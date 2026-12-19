@@ -1397,9 +1397,12 @@ fn vertical(
     let ys: Vec<i64> = (0..count).map(|local| body.top(local)).collect();
     // What a frame grows upward is in its block when the stacking counts it (#315).
     let blocks = column_blocks(body, columns, column_count, &ys);
-    let ends = crate::routing::ends_in(&wire_ends(body, frame, &left, &right), columns, column_count, 0, |local| Some((0, *ys.get(local)?)));
+    let ends = crate::routing::ends_in(&wire_ends(body, frame, &left, &right), column_count, 0, |local| {
+        let column = *columns.get(local)?;
+        Some(((column, column), (0, *ys.get(local)?)))
+    });
     let axis = has_axis.then_some(0);
-    let plan = route::plan(&route::BodyIn { ends: &ends, sources, columns: column_count, blocks: &blocks, axis, vias, origin: 0 });
+    let plan = route::plan(&route::BodyIn { ends: &ends, sources, columns: column_count, blocks: &blocks, over: &[], axis, vias, origin: 0 });
     (members, left, right, plan)
 }
 

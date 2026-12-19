@@ -582,8 +582,9 @@ mod tests {
         use labcraft_diagram::{DiagramLimits, Drawn, Theme, ViewState, draw, svg};
         on_the_stack_of_a_host(|| {
             let mut written = BTreeMap::new();
-            // The rules of routing, on every drawing (notation 2.2).
+            // The rules of routing, on every drawing (notation 2.2); where the file places a node, the one that holds there.
             let mut faults: Vec<String> = Vec::new();
+            let mut placed = 0;
             for root in ["examples/", "libs/", "docs/rfc/"] {
                 let files = PROGRAMS.iter().filter(|program| program.path.starts_with(root));
                 let mut names = Interner::new();
@@ -599,6 +600,8 @@ mod tests {
                             panic!("{root}{}: not drawn", file.shown)
                         };
                         faults.extend(super::routing::faults(&drawing).into_iter().map(|fault| format!("{root}{stem}{suffix}: {fault}")));
+                        faults.extend(super::routing::crossings(&drawing).into_iter().map(|fault| format!("{root}{stem}{suffix}: {fault}")));
+                        placed += usize::from(drawing.bodies.iter().any(|body| body.from_file));
                         written.insert(format!("tests/harness/snapshots/diagram/{root}{stem}{suffix}.svg"), svg(&drawing, Theme::Both));
                     }
                 }
@@ -612,6 +615,7 @@ mod tests {
                     std::fs::write(path, text).unwrap();
                 }
             }
+            assert!(placed > 0, "no function of the repository places a node");
             assert!(faults.is_empty(), "the rules of routing (notation 2.2):\n{}", faults.join("\n"));
             #[cfg(not(target_arch = "wasm32"))]
             if std::env::var_os("LABCRAFT_BLESS").is_some() {

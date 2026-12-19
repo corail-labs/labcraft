@@ -9,8 +9,9 @@
 //! - nothing but error wires below the main chain of a body, which no other wire crosses, but the way of a wire into a
 //!   terminal of the bottom side of a block: down before the block, along its lane under it, up into the terminal.
 //!
-//! A body whose file places a node is not checked, nor a wire that the file gives waypoints: there the rules hold only
-//! as far as they can (notation 2.1). The titles and the names of the terminals of the frames count as labels.
+//! A body whose file places a node is checked only for the rule that still holds there, by `crossings`: no wire crosses
+//! a node (notation 2.2); the other rules hold only as far as they can (2.1), and `faults` leaves the body out. A wire
+//! that the file gives waypoints is not checked. The titles and the names of the terminals of the frames count as labels.
 
 use labcraft_diagram::{Drawing, Group, Shape};
 use labcraft_types::text::{ASCENT, DESCENT, scale};
@@ -164,14 +165,10 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
                                     Some(&(x, y)) => end.is_some_and(|end| end.0 == x && end.1 < y && on_a_bottom_edge(drawing, body, end)),
                                     None => false,
                                 };
-                                for (index, pair) in points.windows(2).enumerate() {
-                                    let (Some(&a), Some(&b)) = (pair.first(), pair.get(1)) else { continue };
-                                    let a = if index == 0 { toward(a, b, TERMINAL) } else { a };
+                                for (index, segment) in wire_segments(points, net).into_iter().enumerate() {
                                     let into = index + 1 == last || (from_above && index + 2 == last);
                                     let reaches = if into { end } else { None };
-                                    let b = if index + 1 == last { toward(b, a, TERMINAL) } else { b };
-                                    let end = index == 0 || index + 1 == last;
-                                    segments.push(Segment { a, b, net, reaches, end, under: from_below && index + 3 >= last });
+                                    segments.push(Segment { reaches, under: from_below && index + 3 >= last, ..segment });
                                 }
                             }
                             Shape::Rect { x, y, width, height, .. } => boxes.push(Box {
@@ -268,6 +265,87 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
     found
 }
 
+/// What the one rule that holds where the file places a node finds wrong in a drawing (notation 2.2, "Where the file
+/// places a node": what the file writes wins over "never crosses a label" and "8 units apart", never over "never crosses
+/// a node"): in a body whose file places a node, a wire that crosses the block of a node of its body, its edges included,
+/// each said once. `faults` leaves these bodies out; the fuzzing of `diagram` does not call this one yet (#781).
+///
+/// Not a fault, each for its reason:
+/// - a wire with waypoints, which goes where the file says (spec 11);
+/// - a crossing of a block that overlaps another block of its body: the file put one over the other, and there may be no
+///   way round them;
+/// - a vertical segment on the edge where two blocks touch: 2.2 brings the verticals of a channel that has no room down
+///   to that edge.
+pub fn crossings(drawing: &Drawing) -> Vec<String> {
+    let mut found = Vec::new();
+    for (body, of) in drawing.bodies.iter().enumerate() {
+        if !of.from_file {
+            continue;
+        }
+        let blocks: Vec<Box> = drawing.placed.iter().filter(|node| node.body == body).map(block_box).collect();
+        // Strictly: blocks that only touch do not overlap.
+        let overlaps = |one: &Box, other: &Box| one.x0 < other.x1 && other.x0 < one.x1 && one.y0 < other.y1 && other.y0 < one.y1;
+        let alone: Vec<&Box> = blocks
+            .iter()
+            .enumerate()
+            .filter(|&(index, block)| !blocks.iter().enumerate().any(|(other, them)| other != index && overlaps(block, them)))
+            .map(|(_, block)| block)
+            .collect();
+        // On an edge where `block` touches another block, over a height they share.
+        let on_a_shared_edge = |segment: &Segment, block: &Box| {
+            let (x, (y0, y1)) = (segment.a.0, (segment.a.1.min(segment.b.1), segment.a.1.max(segment.b.1)));
+            !segment.horizontal()
+                && (x == block.x0 || x == block.x1)
+                && blocks.iter().any(|other| {
+                    ((x == block.x0 && other.x1 == x) || (x == block.x1 && other.x0 == x))
+                        && y0.max(block.y0).max(other.y0) <= y1.min(block.y1).min(other.y1)
+                })
+        };
+        for group in &drawing.groups {
+            let Some(wire) = group.wire.as_ref().filter(|wire| wire.body == body && !wire.via) else { continue };
+            let crosses = group.shapes.iter().any(|shape| {
+                let Shape::Wire { points, .. } = shape else { return false };
+                wire_segments(points, 0).iter().any(|segment| alone.iter().any(|block| segment.crosses(block) && !on_a_shared_edge(segment, block)))
+            });
+            if crosses {
+                found.push(format!("{}: the wire `{}` crosses a node", drawing.function, wire.value));
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The block of a node, its edges included.
+fn block_box(placed: &labcraft_diagram::Placed) -> Box {
+    Box {
+        x0: placed.x,
+        y0: placed.y,
+        x1: placed.x + placed.width,
+        y1: placed.y + placed.height,
+        net: None,
+        what: "a node",
+        grounded: None,
+        edges: true,
+    }
+}
+
+/// The segments of a wire of net `net`, its ends stopped short of the terminals they reach.
+fn wire_segments(points: &[(i64, i64)], net: usize) -> Vec<Segment> {
+    let last = points.len().saturating_sub(1);
+    points
+        .windows(2)
+        .enumerate()
+        .filter_map(|(index, pair)| {
+            let (&a, &b) = (pair.first()?, pair.get(1)?);
+            let a = if index == 0 { toward(a, b, TERMINAL) } else { a };
+            let b = if index + 1 == last { toward(b, a, TERMINAL) } else { b };
+            Some(Segment { a, b, net, reaches: None, end: index == 0 || index + 1 == last, under: false })
+        })
+        .collect()
+}
+
 /// Whether a point is on the bottom edge of a node of the body, where the terminals of its bottom side are.
 fn on_a_bottom_edge(drawing: &Drawing, body: usize, (x, y): (i64, i64)) -> bool {
     drawing.placed.iter().any(|node| node.body == body && y == node.y + node.height && x > node.x && x < node.x + node.width)
@@ -288,17 +366,7 @@ fn text_box(x: i64, y: i64, size: u32, width: i64, net: Option<usize>, what: &'s
 /// What a node of the body shows that no wire may cross: its block, its texts outside it (a label, a band), its pills
 /// and its band. The frame of a structure is its block: what it holds is in other bodies.
 fn node_boxes(placed: &labcraft_diagram::Placed, group: &Group) -> Vec<Box> {
-    let block = Box {
-        x0: placed.x,
-        y0: placed.y,
-        x1: placed.x + placed.width,
-        y1: placed.y + placed.height,
-        net: None,
-        what: "a node",
-        grounded: None,
-        edges: true,
-    };
-    let mut boxes = vec![block];
+    let mut boxes = vec![block_box(placed)];
     let inside =
         |x0: i64, y0: i64, x1: i64, y1: i64| x0 >= placed.x && x1 <= placed.x + placed.width && y0 >= placed.y && y1 <= placed.y + placed.height;
     for shape in &group.shapes {
@@ -552,6 +620,65 @@ fn main(x: f64) -> () {{
             }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    /// The crossings of nodes (`crossings`) of every function of `main.lcf` texts, each drawn in both views.
+    fn crossings_of(texts: &[String]) -> Vec<String> {
+        let mut found = Vec::new();
+        for text in texts {
+            let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+            root.files.push(SourceFile { shown: "main.lcf".to_owned(), content: Content::Bytes(Cow::Owned(text.clone().into_bytes())) });
+            let mut names = Interner::new();
+            let checked = check(root, &Nothing, &mut names, &Limits::default());
+            assert_eq!(checked.report.errors(), 0, "{text}\n{:?}", checked.report.diagnostics());
+            for standard_everywhere in [false, true] {
+                let view = ViewState { standard_everywhere, ..ViewState::default() };
+                let Drawn::Drawing(drawing) = draw(&checked, 0, &names, &view, &DiagramLimits::default()) else { panic!("not drawn") };
+                assert!(drawing.bodies.iter().any(|body| body.from_file), "{text}");
+                found.extend(super::crossings(&drawing).into_iter().map(|fault| format!("{fault} (standard: {standard_everywhere})\n{text}")));
+            }
+        }
+        found
+    }
+
+    /// #781: a constant that the file places along the top of a row, at every place from before `a` to past `y`, over
+    /// `a` and `b` which a wire links among them. No wire crosses a node (notation 2.2). Before #781, the wires `a` and
+    /// `b` went round the constant. Three places stay out, a fault that #781 does not touch: at 96 and at 176 the
+    /// constant only meets the right edge of `a` or of `b`, and at 0, in the standard view, it covers all of `a`; there a
+    /// wire still crosses a node.
+    #[test]
+    fn a_node_placed_over_a_link_is_not_crossed() {
+        let row: Vec<String> = (1..=30)
+            .filter(|step| ![12, 22].contains(step))
+            .map(|step| {
+                format!(
+                    "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {{\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    \
+                     k = \"SYST:REM\"\n    y = core.abs(b)\n    z = 2.0\n}}\n\nlayout {{\n    node a at (80, 72)\n    node b at (160, 72)\n    \
+                     node k at ({}, 8) size (120, 16)\n    node y at (240, 72)\n}}\n",
+                    8 * step
+                )
+            })
+            .collect();
+        assert_eq!(crossings_of(&row), Vec::<String>::new());
+    }
+
+    /// #781: a small node that the file places over the names of the terminals of the frame, at several places. No wire
+    /// crosses a node (notation 2.2). Before #781, the wires of the frame ran on the left edge of the node. The place
+    /// (8, 8) stays out, a fault that #781 does not touch: in the standard view the next node, `a`, is placed against
+    /// the right edge of the node, and the wire `unit` runs on the left edge of `a`.
+    #[test]
+    fn a_node_placed_over_the_names_of_the_frame_is_not_crossed() {
+        let names: Vec<String> = [(16, 40), (24, 72), (32, 104), (40, 24), (48, 56), (56, 8)]
+            .iter()
+            .map(|(x, y)| {
+                format!(
+                    "labcraft 1\n\nuse core\n\nfn main(host: f64 = 1.5, port: f64 = 502.0, unit: f64 = 1.0, supply: f64 = 3.0, path: f64 = 2.0) -> \
+                     (y: f64) {{\n    t = core.add(port, 1.0)\n    a = core.add(host, unit)\n    b = core.add(supply, path)\n    \
+                     c = core.add(a, b)\n    y = core.add(c, t)\n}}\n\nlayout {{\n    node t at ({x}, {y})\n}}\n"
+                )
+            })
+            .collect();
+        assert_eq!(crossings_of(&names), Vec::<String>::new());
     }
 
     /// The case of two values converted into one output, drawn in the compact view, with no fault.

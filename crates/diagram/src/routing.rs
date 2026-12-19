@@ -93,40 +93,50 @@ impl FieldStub {
 }
 
 impl Routing {
-    /// The ends of each wire, its nodes standing at `nodes`, in the columns `columns`, `count` of them, the frame `width`
-    /// wide.
-    fn wire_ends(&self, nodes: &[Standing], columns: &[usize], count: usize, width: i64) -> Vec<Option<Ends>> {
-        ends_in(&self.ends, columns, count, width, |local| nodes.get(local).map(|node| (node.x, node.y)))
+    /// The ends of each wire, its nodes standing at `nodes`, each in the columns `columns` (the first and the last it
+    /// stands over), `count` of them, the frame `width` wide.
+    fn wire_ends(&self, nodes: &[Standing], columns: &[(usize, usize)], count: usize, width: i64) -> Vec<Option<Ends>> {
+        ends_in(&self.ends, count, width, |local| Some((*columns.get(local)?, nodes.get(local).map(|node| (node.x, node.y))?)))
     }
 
     /// The top and the bottom of each node of `nodes` that each column holds, what is above it included, by column from
-    /// the left edge (0) to the right edge (`count + 1`).
-    fn blocks(nodes: &[Standing], columns: &[usize], count: usize) -> Vec<Vec<(i64, i64)>> {
+    /// the left edge (0) to the right edge (`count + 1`); and apart, each once, those that stand over several columns,
+    /// with the first and the last, by the first (`BodyIn::over`).
+    fn blocks(nodes: &[Standing], columns: &[(usize, usize)], count: usize) -> Blocks {
         let mut blocks: Vec<Vec<(i64, i64)>> = vec![Vec::new(); count + 2];
-        for (node, &column) in nodes.iter().zip(columns) {
-            if let Some(list) = blocks.get_mut(column + 1) {
-                list.push((node.y - node.up, node.y + node.down));
+        let mut over = Vec::new();
+        for (node, &(first, last)) in nodes.iter().zip(columns) {
+            let band = (node.y - node.up, node.y + node.down);
+            if first == last {
+                if let Some(list) = blocks.get_mut(first + 1) {
+                    list.push(band);
+                }
+            } else {
+                over.push((first + 1, last + 1, band));
             }
         }
-        blocks
+        over.sort_by_key(|&(first, _, _)| first);
+        (blocks, over)
     }
 
     /// The plan and the routes of its wires, the nodes in the columns `columns`, `count` of them, each channel starting at
     /// `channel_at` and as wide as `room` says.
     pub(crate) fn routes_in(&self, columns: &[usize], count: usize, channel_at: &[i64], room: &[Option<Room>]) -> (Plan, Vec<Routed>) {
-        let ends = self.wire_ends(&self.nodes, columns, count, self.width);
-        let plan = self.plan(&self.nodes, &ends, columns, count);
+        let columns: Vec<(usize, usize)> = columns.iter().map(|&column| (column, column)).collect();
+        let ends = self.wire_ends(&self.nodes, &columns, count, self.width);
+        let plan = self.plan(&self.nodes, &ends, &columns, count);
         let routes = route::geometry(&plan, &ends, channel_at, room);
         (plan, routes)
     }
 
-    fn plan(&self, nodes: &[Standing], ends: &[Option<Ends>], columns: &[usize], count: usize) -> Plan {
-        let blocks = Routing::blocks(nodes, columns, count);
+    fn plan(&self, nodes: &[Standing], ends: &[Option<Ends>], columns: &[(usize, usize)], count: usize) -> Plan {
+        let (blocks, over) = Routing::blocks(nodes, columns, count);
         route::plan(&route::BodyIn {
             ends,
             sources: &self.sources,
             columns: count,
             blocks: &blocks,
+            over: &over,
             axis: self.axis,
             vias: &self.vias,
             origin: self.origin,
@@ -138,7 +148,7 @@ impl Routing {
     /// (`stood`). With `right_zone`, the room of the names on the right of the frame, the frame grows to hold its last
     /// channel, and the width it ends at is given; without, it keeps its width, as the preview of a drag sees it.
     pub(crate) fn routes_where_they_stand(&self, nodes: &[Standing], right_zone: Option<i64>) -> (Plan, Vec<Routed>, i64) {
-        let (columns, count, channel_at, room) = stood(nodes, self.left_zone);
+        let Stood { columns, count, channel_at, room } = stood(nodes, &self.ends, self.left_zone);
         let mut width = self.width;
         let mut ends = self.wire_ends(nodes, &columns, count, width);
         let plan = self.plan(nodes, &ends, &columns, count);
@@ -169,20 +179,20 @@ impl Routing {
     }
 }
 
-/// The ends of each wire of `ends`, in the columns `columns` of the nodes, `count` of them, each node at its `corner`, the
-/// frame `width` wide.
+/// The ends of each wire of `ends`, `count` columns of nodes, the frame `width` wide; `node` gives, by node, the first
+/// and the last column it stands over and its corner. A wire leaves a node in the channel after its last column and
+/// reaches it in the channel before its first.
 pub(crate) fn ends_in(
     ends: &[Option<(Anchor, At, Anchor, At)>],
-    columns: &[usize],
     count: usize,
     width: i64,
-    corner: impl Fn(usize) -> Option<(i64, i64)>,
+    node: impl Fn(usize) -> Option<((usize, usize), (i64, i64))>,
 ) -> Vec<Option<Ends>> {
-    let at = |anchor: Anchor, at: At| -> Option<(usize, At)> {
+    let at = |anchor: Anchor, at: At, leaves: bool| -> Option<(usize, At)> {
         match anchor {
             Anchor::Node(local) => {
-                let (x, y) = corner(local)?;
-                Some((columns.get(local)? + 1, at.moved(x, y)))
+                let ((first, last), (x, y)) = node(local)?;
+                Some((if leaves { last } else { first } + 1, at.moved(x, y)))
             }
             Anchor::Left => Some((0, at)),
             Anchor::Right => Some((count + 1, at.moved(width, 0))),
@@ -191,11 +201,14 @@ pub(crate) fn ends_in(
     ends.iter()
         .map(|ends| {
             let &(from_anchor, from, to_anchor, to) = ends.as_ref()?;
-            let ((from_column, from), (to_column, to)) = (at(from_anchor, from)?, at(to_anchor, to)?);
+            let ((from_column, from), (to_column, to)) = (at(from_anchor, from, true)?, at(to_anchor, to, false)?);
             Some(Ends { from_column, from, to_column, to })
         })
         .collect()
 }
+
+/// The bands of the nodes by column, and those of the nodes that stand over several columns (`Routing::blocks`).
+type Blocks = (Vec<Vec<(i64, i64)>>, Vec<(usize, usize, (i64, i64))>);
 
 /// Across, what a node or a column of the routes reaches: its blocks, and its names on either side.
 #[derive(Clone, Copy)]
@@ -207,6 +220,11 @@ struct Span {
 }
 
 impl Span {
+    fn of(node: &Standing) -> Span {
+        let right = node.x + node.width;
+        Span { left: node.x, right, names_left: node.x - node.left, names_right: right + node.right }
+    }
+
     fn join(&mut self, other: Span) {
         self.left = self.left.min(other.left);
         self.right = self.right.max(other.right);
@@ -215,29 +233,112 @@ impl Span {
     }
 }
 
-/// The columns of the routes of a body where the file places a node: the nodes whose blocks overlap across, left to
-/// right, each with the nodes it overlaps; by node its column, how many there are, where each channel starts (after the
-/// names on the right of the column before it) and its [`route::Room`] up to the column after it. Channel 0 is never
-/// used and the last one, to the right edge of the frame, has no room: it is as wide as its slots.
-fn stood(nodes: &[Standing], left_zone: i64) -> (Vec<usize>, usize, Vec<i64>, Vec<Option<Room>>) {
-    let mut spans: Vec<(usize, Span)> = nodes
+/// The nodes of `spans` that stand over the gap between two nodes that a wire of `ends` links and whose blocks do not
+/// overlap across: by node, whether it does.
+fn over_a_link(spans: &[Span], ends: &[Option<(Anchor, At, Anchor, At)>]) -> Vec<bool> {
+    // The gaps, by their left end, each with the least right end of those that start at it or further right.
+    let mut gaps: Vec<(i64, i64)> = ends
         .iter()
-        .enumerate()
-        .map(|(local, node)| {
-            let right = node.x + node.width;
-            (local, Span { left: node.x, right, names_left: node.x - node.left, names_right: right + node.right })
+        .filter_map(|ends| {
+            let &(Anchor::Node(from), _, Anchor::Node(to), _) = ends.as_ref()? else { return None };
+            let (from, to) = (spans.get(from)?, spans.get(to)?);
+            let (left, right) = (from.right.min(to.right), from.left.max(to.left));
+            (left <= right).then_some((left, right))
         })
         .collect();
-    spans.sort_by_key(|(_, span)| span.left);
-    let mut columns = vec![0usize; nodes.len()];
-    let mut reach: Vec<Span> = Vec::new();
-    for (local, span) in spans {
-        match reach.last_mut() {
-            Some(last) if span.left < last.right => last.join(span),
-            _ => reach.push(span),
+    gaps.sort_unstable();
+    let mut least: Vec<i64> = gaps
+        .iter()
+        .rev()
+        .scan(i64::MAX, |least, &(_, right)| {
+            *least = (*least).min(right);
+            Some(*least)
+        })
+        .collect();
+    least.reverse();
+    spans
+        .iter()
+        .map(|span| {
+            let after = gaps.partition_point(|&(left, _)| left <= span.left);
+            least.get(after).is_some_and(|&right| right < span.right)
+        })
+        .collect()
+}
+
+/// The columns of the routes of a body where the file places a node (`stood`).
+#[derive(Debug, PartialEq, Eq)]
+struct Stood {
+    /// By node, the first column it stands in and the last.
+    columns: Vec<(usize, usize)>,
+    /// How many columns there are.
+    count: usize,
+    /// By channel, where it starts: after the names on the right of the column before it.
+    channel_at: Vec<i64>,
+    /// By channel, its room up to the column after it.
+    room: Vec<Option<Room>>,
+}
+
+/// The columns of the routes of a body where the file places a node: the nodes whose blocks overlap across, left to
+/// right, each with the nodes it overlaps, but a node that stands over the gap between two nodes that a wire links
+/// (`over_a_link`): that one joins no column and stands over those it overlaps, from the first to the last, which the
+/// wires go round. Channel 0 is never used and the last one, to the right edge of the frame, has no room: it is as wide
+/// as its slots.
+fn stood(nodes: &[Standing], ends: &[Option<(Anchor, At, Anchor, At)>], left_zone: i64) -> Stood {
+    let spans: Vec<Span> = nodes.iter().map(Span::of).collect();
+    let over = over_a_link(&spans, ends);
+    // The columns of `reach`, left to right and apart, that `span` overlaps across: from the first to the last.
+    let range = |reach: &[Span], span: &Span| {
+        (reach.partition_point(|column| column.right <= span.left), reach.partition_point(|column| column.left < span.right))
+    };
+    // The columns of the nodes that stand over no link; then again with those over a link that overlap none of them.
+    let sweep = |chosen: &dyn Fn(usize) -> bool| {
+        let mut order: Vec<usize> = (0..spans.len()).filter(|&local| chosen(local)).collect();
+        order.sort_by_key(|&local| spans.get(local).map_or(0, |span| span.left));
+        let mut columns = vec![0usize; spans.len()];
+        let mut reach: Vec<Span> = Vec::new();
+        for local in order {
+            let Some(&span) = spans.get(local) else { continue };
+            match reach.last_mut() {
+                Some(last) if span.left < last.right => last.join(span),
+                _ => reach.push(span),
+            }
+            if let Some(column) = columns.get_mut(local) {
+                *column = reach.len().saturating_sub(1);
+            }
         }
-        if let Some(column) = columns.get_mut(local) {
-            *column = reach.len().saturating_sub(1);
+        (columns, reach)
+    };
+    let over_a = |local: usize| over.get(local).copied().unwrap_or(false);
+    let apart = sweep(&|local| !over_a(local));
+    // By node, whether it stands in one column: it is over no link, or it overlaps no column of the others.
+    let in_one: Vec<bool> = spans
+        .iter()
+        .enumerate()
+        .map(|(local, span)| {
+            let (first, end) = range(&apart.1, span);
+            !over_a(local) || first >= end
+        })
+        .collect();
+    let (in_column, mut reach) = if over.contains(&true) { sweep(&|local| in_one.get(local).copied().unwrap_or(true)) } else { apart };
+    let over_nodes = || spans.iter().enumerate().filter(|&(local, _)| !in_one.get(local).copied().unwrap_or(true));
+    // A node over a link stands over the columns it overlaps, from the first to the last; the first of them starts at its
+    // left, the last ends at its right.
+    let mut columns: Vec<(usize, usize)> = in_column.iter().map(|&column| (column, column)).collect();
+    for (local, span) in over_nodes() {
+        let (first, end) = range(&reach, span);
+        if let Some(entry) = columns.get_mut(local) {
+            *entry = (first, end.saturating_sub(1).max(first));
+        }
+    }
+    for (local, span) in over_nodes() {
+        let Some(&(first, last)) = columns.get(local) else { continue };
+        if let Some(column) = reach.get_mut(first) {
+            column.left = column.left.min(span.left);
+            column.names_left = column.names_left.min(span.names_left);
+        }
+        if let Some(column) = reach.get_mut(last) {
+            column.right = column.right.max(span.right);
+            column.names_right = column.names_right.max(span.names_right);
         }
     }
     // Channel `k` lies between columns `k - 1` and `k` of the routes, counted from 1: `reach[k - 2]` before it,
@@ -251,8 +352,71 @@ fn stood(nodes: &[Standing], left_zone: i64) -> (Vec<usize>, usize, Vec<i64>, Ve
             let after = reach.get(channel.checked_sub(1)?)?;
             let start = channel_at.get(channel).copied().unwrap_or(left_zone);
             let blocks_start = before(channel).map_or(frame_wires.min(after.left), |column| column.right);
-            Some(Room { names: after.names_left - start, blocks_start, blocks: after.left - blocks_start })
+            // Channel 1 comes back over the names of the terminals of the frame too, as far as the edge of the frame, where
+            // the wires of its terminals are drawn from.
+            let at_least = if before(channel).is_some() { blocks_start } else { blocks_start.min(0) };
+            Some(Room { names: after.names_left - start, blocks_start, blocks: after.left - blocks_start, at_least })
         })
         .collect();
-    (columns, reach.len(), channel_at, room)
+    Stood { columns, count: reach.len(), channel_at, room }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::route::Side;
+
+    /// A node of a row, `width` wide at `x`, names 4 on either side, at the height 72.
+    fn node(x: i64, width: i64) -> Standing {
+        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, placed: None }
+    }
+
+    /// A wire from the right edge of node `from` to the left edge of node `to`, at the height 8 in each.
+    fn wire(from: usize, to: usize) -> Option<(Anchor, At, Anchor, At)> {
+        Some((Anchor::Node(from), At::side(0, 8, Side::Right), Anchor::Node(to), At::side(0, 8, Side::Left)))
+    }
+
+    /// #781, the case of the issue across: `a` from 80 to 96, `b` from 160 to 176, `k` from 72 to 192, `y` from 240 to
+    /// 256. `k` overlaps `a` and `b`, which do not overlap; worked out by hand from notation 2.2.
+    #[test]
+    fn a_node_over_two_linked_nodes_stands_over_their_columns() {
+        let nodes = [node(80, 16), node(160, 16), node(72, 120), node(240, 16)];
+        let left_zone = 40;
+        // Unlinked, `k` joins `a` and `b` in one column, which ends at 192: `y` stands in the second.
+        let Stood { columns, count, channel_at, .. } = stood(&nodes, &[], left_zone);
+        assert_eq!((columns, count), (vec![(0, 0), (0, 0), (0, 0), (1, 1)], 2));
+        assert_eq!(channel_at, [40, 40, 196, 260]);
+        // `a` → `b`: the gap from 96 to 160 is under `k`, which stands over the columns of `a` and `b`. The first starts at
+        // 72 (its names at 68), the second ends at 192 (its names at 196); channel 2 lies between `a` and `b`, from 100.
+        let ends = [wire(0, 1), wire(1, 3)];
+        let Stood { columns, count, channel_at, room } = stood(&nodes, &ends, left_zone);
+        assert_eq!((columns, count), (vec![(0, 0), (1, 1), (0, 1), (2, 2)], 3));
+        assert_eq!(channel_at, [40, 40, 100, 196, 260]);
+        let room = |channel: usize| room.get(channel).copied().flatten().map(|room| (room.names, room.blocks_start, room.blocks));
+        // Channel 1: from 40 to the names of `k` at 68, and from its blocks start, min(40 - grid + padding, 72), to 72.
+        let frame_wires = left_zone - style::grid() + style::padding();
+        assert_eq!(room(1), Some((28, frame_wires, 72 - frame_wires)));
+        // Channel 2: from the names of `a` at 100 to those of `b` at 156; its blocks from 96 to 160.
+        assert_eq!(room(2), Some((56, 96, 64)));
+        // Channel 3: from the names of `b` and `k` at 196 to those of `y` at 236; the blocks from 192 to 240.
+        assert_eq!(room(3), Some((40, 192, 48)));
+        // A wire between two nodes that overlap does not count, nor one between a node and itself.
+        let spans = [node(80, 16), node(90, 16), node(72, 120)].map(|node| Span::of(&node));
+        assert_eq!(over_a_link(&spans, &[wire(0, 1), wire(2, 2)]), [false; 3]);
+        // `k` overlapping only `b` and touching `a` covers no gap: it joins the column of `b`.
+        let Stood { columns, .. } = stood(&[node(80, 16), node(160, 16), node(96, 96), node(240, 16)], &ends, left_zone);
+        assert_eq!(columns, [(0, 0), (1, 1), (1, 1), (2, 2)]);
+    }
+
+    /// Two nodes that the file places over one gap that a wire crosses both stand over its two columns; a wire from one of
+    /// them to a node it overlaps changes nothing.
+    #[test]
+    fn nodes_over_one_link_both_stand_over_its_columns() {
+        // `p` from 0 to 10 → `q` from 100 to 110; `k1` from 5 to 105 and `k2` from 8 to 102 both cover 10..100.
+        let nodes = [node(0, 10), node(100, 10), node(5, 100), node(8, 94)];
+        for ends in [vec![wire(0, 1)], vec![wire(0, 1), wire(2, 1)]] {
+            let Stood { columns, count, .. } = stood(&nodes, &ends, 0);
+            assert_eq!((columns, count), (vec![(0, 0), (1, 1), (0, 1), (0, 1)], 2));
+        }
+    }
 }

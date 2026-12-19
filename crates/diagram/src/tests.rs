@@ -4556,6 +4556,68 @@ layout {
     assert!(into.iter().all(|branch| branch.iter().all(|&(x, _)| x <= 4500)), "{found:?}");
 }
 
+/// #781: a constant that the file places along the top, 120 wide, over `a` (80 to 96) and `b` (160 to 176) which a wire
+/// links, does not send that wire round them (notation 2.2). At 56 and 72 it covers the gap from `a` to `b`, at 136 the
+/// gap from `b` to `y` (240 to 256), at 200 none: at each, the wire `a`, under it, is the one it gives at 240, where it
+/// overlaps only `y`, and each of `a` and `b` goes right from its source to its reader, never above the row. At 56 its
+/// names on the right reach past those of `b`, so the channel after `b` starts further right, and the wire `b` with it.
+/// At 72, as in the issue, where neither its left nor its right, nor its names, reach past what `a` and `b` reach, so are
+/// `x` and `b`: no wire changes but those of the frame on the right, which is narrower.
+#[test]
+fn a_node_over_two_linked_ones_changes_none_of_their_wires() {
+    let main = |x: i64| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {{\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    \
+             k = \"SYST:REM\"\n    y = core.abs(b)\n    z = 2.0\n}}\n\nlayout {{\n    node a at (80, 72)\n    node b at (160, 72)\n    \
+             node k at ({x}, 8) size (120, 16)\n    node y at (240, 72)\n}}\n"
+        )
+    };
+    let wires = |drawing: &crate::Drawing| -> Vec<Vec<(i64, i64)>> {
+        ["x", "a", "b"].iter().flat_map(|value| branches(wire_of(drawing, value)).into_iter().cloned()).collect()
+    };
+    let aside = drawing_of(&main(240));
+    assert_eq!(wires(&drawing_of(&main(72))), wires(&aside), "k at 72");
+    for x in [56, 72, 136, 200] {
+        let drawing = drawing_of(&main(x));
+        assert_eq!(branches(wire_of(&drawing, "a")), branches(wire_of(&aside, "a")), "k at {x}");
+        let block = |key: &str| drawing.placed.iter().find(|placed| placed.key.ends_with(key)).map(|placed| placed.y).unwrap();
+        for value in ["a", "b"] {
+            let found = branches(wire_of(&drawing, value));
+            let [branch] = found.as_slice() else { panic!("{found:?}") };
+            assert!(branch.windows(2).all(|pair| pair[0].0 <= pair[1].0), "k at {x}: {value}: {branch:?}");
+            assert!(branch.iter().all(|&(_, y)| y >= block("a").min(block("b"))), "k at {x}: {value}: {branch:?}");
+        }
+    }
+}
+
+/// #781: a node that the file places over the names of the terminals of the frame, above them, its constant reaching
+/// past the frame: the two wires that rise to it come back over those names, as far as the edge of the frame, left of
+/// its block, 8 apart when the 24 they need fit before it (notation 2.2). At 20, they share 20 in three: 6 on the grid of
+/// one unit. Before, they all ran on its left edge, one over the other.
+#[test]
+fn the_wires_into_a_node_over_the_names_of_the_frame_keep_apart() {
+    for (at, apart) in [("(20, 8)", 600), ("(24, 8)", 800), ("(28, 0)", 800), ("(36, 16)", 800)] {
+        let main = format!(
+            "labcraft 1\n\nuse core\n\nfn main(p: f64, q: f64, r: f64) -> (y: f64) {{\n    a = core.select(true, p, q)\n    \
+             b = core.add(a, r)\n    y = b\n}}\n\nlayout {{\n    node a at {at}\n}}\n"
+        );
+        let drawing = drawing_of(&main);
+        let block = drawing.placed.iter().find(|placed| placed.key.ends_with('a')).unwrap();
+        // The vertical segments of `p` and `q`: their x, and their heights.
+        let mut verticals: Vec<(i64, (i64, i64))> = Vec::new();
+        for value in ["p", "q"] {
+            for branch in branches(wire_of(&drawing, value)) {
+                for pair in branch.windows(2).filter(|pair| pair[0].0 == pair[1].0 && pair[0].1 != pair[1].1) {
+                    verticals.push((pair[0].0, (pair[0].1.min(pair[1].1), pair[0].1.max(pair[1].1))));
+                }
+            }
+        }
+        assert_eq!(verticals.len(), 2, "{at}: {verticals:?}");
+        assert!(verticals.iter().all(|&(x, _)| x < block.x), "{at}: {verticals:?} against {}", block.x);
+        assert_eq!((verticals[0].0 - verticals[1].0).abs(), apart, "{at}: {verticals:?}");
+    }
+}
+
 /// A neutral node taller than what stood above the error axis grows the placement upward: every node moves down by the
 /// same, and `shift_between` finds that shift, which the canvas follows and the figure of stability leaves out (#266).
 #[test]

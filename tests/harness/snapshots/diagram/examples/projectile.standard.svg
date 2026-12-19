@@ -8,14 +8,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="19" y="16" width="2712" height="784" rx="2" style="fill: none; stroke: var(--frame-stroke); stroke-width: 1"/>
 <text x="31" y="31.65" font-size="10" style="fill: var(--node-title)">fn projectile</text>
 <g data-wire="drag" data-from="fn.drag" data-to="k.a">
-<path d="M19 720 L157.71 720 Q163.71 720 163.71 714 L163.71 574 Q163.71 568 169.71 568 L203 568" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M19 720 L157 720 Q163 720 163 714 L163 574 Q163 568 169 568 L203 568" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="mass" data-from="fn.mass" data-to="k.b">
-<path d="M19 696 L150.71 696 Q156.71 696 156.71 690 L156.71 598 Q156.71 592 162.71 592 L203 592" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M19 696 L149 696 Q155 696 155 690 L155 598 Q155 592 161 592 L203 592" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="vx0" data-from="fn.vx0" data-to="flight_time.vx">
-<path d="M19 600 L164.71 600 Q170.71 600 170.71 606 L170.71 634 Q170.71 640 176.71 640 L376 640 Q382 640 382 634 L382 614 Q382 608 388 608 L459 608" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="267.32" y="637" font-size="10" style="fill: var(--ink-muted)">vx0</text>
+<path d="M19 600 L165 600 Q171 600 171 606 L171 634 Q171 640 177 640 L376 640 Q382 640 382 634 L382 614 Q382 608 388 608 L459 608" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="267.47" y="637" font-size="10" style="fill: var(--ink-muted)">vx0</text>
 </g>
 <g data-wire="vy0" data-from="fn.vy0" data-to="flight_time.vy">
 <path d="M19 624 L386 624 Q390 624 390 628 L390 628 Q390 632 394 632 L459 632" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -30,8 +30,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <path d="M2603 656 L2607 656 Q2611 656 2611 652 L2611 652 Q2611 648 2615 648 L2731 648" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="dt" data-from="fn.dt" data-to="flight_time.dt">
-<path d="M19 744 L164.71 744 Q170.71 744 170.71 738 L170.71 710 Q170.71 704 176.71 704 L459 704" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<text x="308.83" y="701" font-size="10" style="fill: var(--ink-muted)">dt</text>
+<path d="M19 744 L165 744 Q171 744 171 738 L171 710 Q171 704 177 704 L459 704" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="308.98" y="701" font-size="10" style="fill: var(--ink-muted)">dt</text>
 </g>
 <g data-wire="g" data-from="g.value" data-to="flight_time.g">
 <path d="M271.23 744 L376 744 Q382 744 382 738 L382 734 Q382 728 388 728 L459 728" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>

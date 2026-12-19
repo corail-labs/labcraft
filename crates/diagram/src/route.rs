@@ -86,6 +86,9 @@ pub struct BodyIn<'a> {
     pub columns: usize,
     /// By column `0..=n + 1`: the top and the bottom of each node it holds, a band or a label included.
     pub blocks: &'a [Vec<(i64, i64)>],
+    /// The nodes that stand over several columns of `blocks` (#781), each once and not in `blocks`: the first column, the
+    /// last, its top and its bottom; by first column.
+    pub over: &'a [(usize, usize, (i64, i64))],
     /// The height of the main error chain.
     pub axis: Option<i64>,
     /// By wire: the waypoints that the file gives it (spec 11).
@@ -171,12 +174,14 @@ const UNIT: i64 = 100;
 
 /// How wide a channel is between two columns whose nodes the file places: from the names on the right of the column
 /// before it to those on the left of the column after it, and from the right of the blocks before it (`blocks_start`) to the
-/// left of the blocks after it.
+/// left of the blocks after it. Channel 1 may reach further left, over the names of the terminals of the frame, as far as
+/// `at_least`, the edge of the frame; the others start at `blocks_start`, which is their `at_least`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
     pub names: i64,
     pub blocks_start: i64,
     pub blocks: i64,
+    pub at_least: i64,
 }
 
 /// A net routed: a polyline per wire, from its source to its reader, and the junction points of the net.
@@ -239,11 +244,33 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
         by_source.entry(first).or_default().push(index);
     }
     // By column, the top of what it holds and its bottom.
-    let extents: Vec<Option<(i64, i64)>> = body
-        .blocks
-        .iter()
-        .map(|blocks| blocks.iter().copied().reduce(|(top, bottom), (other_top, other_bottom)| (top.min(other_top), bottom.max(other_bottom))))
-        .collect();
+    let join = |(top, bottom): (i64, i64), (other_top, other_bottom): (i64, i64)| (top.min(other_top), bottom.max(other_bottom));
+    let mut extents: Vec<Option<(i64, i64)>> = body.blocks.iter().map(|blocks| blocks.iter().copied().reduce(join)).collect();
+    // The nodes that stand over several columns, in each of them: a sweep across, which holds those that stand over the
+    // column it is at, so that each counts once.
+    let mut leaving: Vec<(usize, (i64, i64))> = body.over.iter().map(|&(_, last, band)| (last, band)).collect();
+    leaving.sort_unstable();
+    let (mut entered, mut left) = (body.over.iter().peekable(), leaving.iter().peekable());
+    let (mut held_tops, mut held_bottoms): (BTreeMap<i64, usize>, BTreeMap<i64, usize>) = (BTreeMap::new(), BTreeMap::new());
+    for (column, extent) in extents.iter_mut().enumerate() {
+        while let Some(&(_, _, (top, bottom))) = entered.next_if(|&&(first, _, _)| first <= column) {
+            *held_tops.entry(top).or_default() += 1;
+            *held_bottoms.entry(bottom).or_default() += 1;
+        }
+        while let Some(&(_, (top, bottom))) = left.next_if(|&&(last, _)| last < column) {
+            for (held, at) in [(&mut held_tops, top), (&mut held_bottoms, bottom)] {
+                if let Some(count) = held.get_mut(&at) {
+                    *count -= 1;
+                    if *count == 0 {
+                        held.remove(&at);
+                    }
+                }
+            }
+        }
+        if let (Some((&top, _)), Some((&bottom, _))) = (held_tops.first_key_value(), held_bottoms.last_key_value()) {
+            *extent = Some(extent.map_or((top, bottom), |extent| join(extent, (top, bottom))));
+        }
+    }
     let mut tops = Tree::new(extents.iter().map(|extent| extent.map_or(i64::MAX, |(top, _)| top)).collect(), i64::MAX, i64::min);
     let mut bottoms = Tree::new(extents.iter().map(|extent| extent.map_or(i64::MIN, |(_, bottom)| bottom)).collect(), i64::MIN, i64::max);
     // An error from the axis to the axis runs straight along it when no column on its way holds a node there: the main
@@ -325,7 +352,11 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
             Some(*held)
         }))
         .collect();
-    let held = |from: usize, to: usize| held_before.get(to + 1).copied().unwrap_or(0).saturating_sub(held_before.get(from).copied().unwrap_or(0));
+    // A search reads too the nodes that stand over several columns and start at the last column it crosses or before.
+    let held = |from: usize, to: usize| {
+        let over = body.over.partition_point(|&(first, _, _)| first <= to);
+        held_before.get(to + 1).copied().unwrap_or(0).saturating_sub(held_before.get(from).copied().unwrap_or(0)) + over
+    };
     let mut laid: Vec<(usize, usize, i64)> = Vec::new();
     let mut work = 0usize;
     let budget = LANE_WORK.0.saturating_add(LANE_WORK.1.saturating_mul(held(0, channels.saturating_sub(1)).saturating_add(body.ends.len())));
@@ -478,10 +509,9 @@ fn lane(
     // The positions of the skylines that the track runs over: from the channel after the source to the last one.
     let (start, end) = (2 * columns.0, 2 * (columns.1 + 1));
     let mut blocked: BTreeMap<i64, i64> = BTreeMap::new();
-    for blocks in body.blocks.get(columns.0..=columns.1).unwrap_or_default() {
-        for &(top, bottom) in blocks {
-            block(&mut blocked, top - clear + 1, bottom + clear - 1);
-        }
+    let over = body.over.iter().take_while(|&&(first, _, _)| first <= columns.1).filter(|&&(_, last, _)| last >= columns.0);
+    for &(top, bottom) in body.blocks.get(columns.0..=columns.1).unwrap_or_default().iter().flatten().chain(over.map(|(_, _, band)| band)) {
+        block(&mut blocked, top - clear + 1, bottom + clear - 1);
     }
     for &(from, to, height) in laid {
         if from <= end && start <= to {
@@ -893,9 +923,11 @@ pub fn assign_slots(intervals: &[(i64, i64)]) -> Vec<u32> {
 ///
 /// `room`, by channel, says how wide it is when the nodes around it stand where the file puts them (#274). A channel
 /// whose slots, 8 apart with a margin of 8 on each side, do not fit between the names of its two columns takes the gap
-/// between their blocks, across the names; when they do not fit there either, its slots come closer, on the grid of one
-/// unit while they are a unit apart or more, so that its verticals stay between the blocks rather than inside the next
-/// one; blocks that touch have them on their edge. A channel that `room` leaves out
+/// between their blocks, across the names; channel 1 reaches back over the names of the frame too, as far as `at_least`,
+/// before the names of the node after it when they fit there, otherwise before its block (#781); when they do not fit
+/// there either, its slots come closer, on the grid of one unit while they are a unit apart or more, so that its
+/// verticals stay between the blocks rather than inside the next one; blocks that touch have them on their edge. A
+/// channel that `room` leaves out
 /// is as wide as its slots.
 pub fn geometry(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Option<Room>]) -> Vec<Routed> {
     // By channel: where its first slot counts from, and how far apart its slots are.
@@ -906,11 +938,20 @@ pub fn geometry(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Op
             let slots = i64::from(plan.slots.get(channel).copied().unwrap_or(0));
             let need = style::wire_gap() * (slots + 1);
             match room.get(channel).copied().flatten().filter(|room| room.names < need) {
-                Some(room) if room.blocks < need => {
-                    let step = room.blocks.max(0) / (slots + 1);
-                    (room.blocks_start, if step >= UNIT { step / UNIT * UNIT } else { step })
+                Some(room) if room.blocks >= need => (room.blocks_start, style::wire_gap()),
+                // Further left, as little as it needs, as far as `at_least`: before the names after it, else before its
+                // blocks; then closer.
+                Some(room) => {
+                    let (names, end) = (start + room.names, room.blocks_start + room.blocks);
+                    if names - room.at_least >= need {
+                        (names - need, style::wire_gap())
+                    } else if end - room.at_least >= need {
+                        (end - need, style::wire_gap())
+                    } else {
+                        let step = (end - room.at_least).max(0) / (slots + 1);
+                        (room.at_least, if step >= UNIT { step / UNIT * UNIT } else { step })
+                    }
                 }
-                Some(room) => (room.blocks_start, style::wire_gap()),
                 None => (start, style::wire_gap()),
             }
         })
@@ -1423,7 +1464,8 @@ mod tests {
             let blocks: Vec<Vec<(i64, i64)>> = blocks.iter().map(|list| list.iter().map(|&(top, bottom)| (top * U, bottom * U)).collect()).collect();
             let laid: Vec<(usize, usize, i64)> = laid.iter().map(|&(start, end, height)| (start, end, height * U)).collect();
             let ends: Vec<(i64, usize)> = ends.iter().map(|&(height, net)| (height * U, net)).collect();
-            let body = BodyIn { ends: &[], sources: &[], columns: 2, blocks: &blocks, axis: axis.map(|axis| axis * U), vias: &[], origin: 0 };
+            let body =
+                BodyIn { ends: &[], sources: &[], columns: 2, blocks: &blocks, over: &[], axis: axis.map(|axis| axis * U), vias: &[], origin: 0 };
             lane(&body, (1, 2), &laid, [ends.as_slice(), &[]], 0, source * U, None) / U
         }
         // Column 1: a node from -32 to 0 and one 24 above it, from -88 to -56; column 2: a node from -32 to 0. Blocked:
@@ -1456,7 +1498,7 @@ mod tests {
             .iter()
             .map(|list| list.iter().map(|&(top, bottom)| (top * U, bottom * U)).collect())
             .collect();
-        let body = BodyIn { ends: &[], sources: &[], columns: 2, blocks: &blocks, axis: None, vias: &[], origin: 0 };
+        let body = BodyIn { ends: &[], sources: &[], columns: 2, blocks: &blocks, over: &[], axis: None, vias: &[], origin: 0 };
         let at = |source: i64, reader: Option<i64>| lane(&body, (1, 2), &[], [&[], &[]], 0, source * U, reader.map(|reader| reader * U)) / U;
         // Held source, free readers below or above: theirs, not the nearest free height (-48).
         assert_eq!(at(-40, Some(24)), 24);
@@ -1465,6 +1507,46 @@ mod tests {
         assert_eq!(at(-40, Some(-8)), -48);
         // A free source: its own height.
         assert_eq!(at(-120, Some(24)), -120);
+    }
+
+    /// #781 (notation 2.2): channel 1 before a node that the file places over the names of the terminals of the frame.
+    /// Three wires leave the frame at 19 and fall to a node at 60, each across the others: three slots, which need 32
+    /// (8 apart, 8 on each side). Channel 1 starts at 50; the names of the node start at 55, its block at 60, and the
+    /// blocks of the channel at 44. Worked out by hand from the room, in units of 1/100.
+    #[test]
+    fn channel_1_comes_back_over_the_names_of_the_frame() {
+        let ends = [(0, 3000), (1000, 4000), (2000, 5000)].map(|(from, to)| {
+            Some(Ends { from_column: 0, from: At::side(1900, from, Side::Right), to_column: 1, to: At::side(6000, to, Side::Left) })
+        });
+        let sources = [0, 1, 2].map(|node| (End::Node { node, terminal: 0 }, false));
+        let blocks = [vec![], vec![(2000, 6000)], vec![]];
+        let body =
+            BodyIn { ends: &ends, sources: &sources, columns: 1, blocks: &blocks, over: &[], axis: None, vias: &[None, None, None], origin: 0 };
+        let plan = plan(&body);
+        assert_eq!(plan.slots.get(1), Some(&3));
+        let verticals = |names: i64, blocks: i64, at_least: i64| {
+            let room = [None, Some(Room { names, blocks_start: 4400, blocks, at_least }), None];
+            let mut found: Vec<i64> = geometry(&plan, &ends, &[0, 5000, 9000], &room)
+                .iter()
+                .flat_map(|routed| &routed.branches)
+                .flat_map(|branch| branch.windows(2).filter(|pair| pair[0].0 == pair[1].0).map(|pair| pair[0].0).collect::<Vec<_>>())
+                .collect();
+            found.sort_unstable();
+            found.dedup();
+            found
+        };
+        // Room between the names: from 50, 8 apart.
+        assert_eq!(verticals(4000, 1600, 4400), [5800, 6600, 7400]);
+        // Room between the blocks only: from 44.
+        assert_eq!(verticals(500, 3200, 4400), [5200, 6000, 6800]);
+        // Neither, but as far as 19, before the names of the node at 55: from 55 - 32 = 23.
+        assert_eq!(verticals(500, 1600, 1900), [3100, 3900, 4700]);
+        // From 25 only: not before its names (30 < 32), before its block at 60: from 60 - 32 = 28.
+        assert_eq!(verticals(500, 1600, 2500), [3600, 4400, 5200]);
+        // From 30: 30 to the block, 7.5 apart, on the grid of one unit, 7: from 30.
+        assert_eq!(verticals(500, 1600, 3000), [3700, 4400, 5100]);
+        // As before #781 where `at_least` is where the blocks start: closer, from 44, 16 / 4 = 4 apart.
+        assert_eq!(verticals(500, 1600, 4400), [4800, 5200, 5600]);
     }
 
     /// A body moved down, with its origin, has the same plan moved: as many slots in each channel, the same jogs and
@@ -1486,7 +1568,8 @@ mod tests {
             let sources = [0, 1, 2].map(|node| (End::Node { node, terminal: 0 }, false));
             let column = vec![(-2000 + dy, 3000 + dy), (7000 + dy, 12000 + dy)];
             let blocks = [vec![], column.clone(), column.clone(), column, vec![]];
-            let body = BodyIn { ends: &ends, sources: &sources, columns: 3, blocks: &blocks, axis: None, vias: &[None, None, None], origin };
+            let body =
+                BodyIn { ends: &ends, sources: &sources, columns: 3, blocks: &blocks, over: &[], axis: None, vias: &[None, None, None], origin };
             let plan = plan(&body);
             let routes = geometry(&plan, &ends, &[0, 0, 6000, 16000, 26000], &[]);
             (plan.slots, plan.highest.map(|track| track - dy), routes.into_iter().map(|routed| routed.moved(0, -dy)).collect::<Vec<_>>())
@@ -1566,7 +1649,16 @@ mod tests {
                 families.push((End::Node { node: source, terminal: 0 }, error));
             }
             let vias = vec![None; wires];
-            let body = BodyIn { ends: &ends, sources: &families, columns, blocks: &blocks, axis: axis.map(|axis| axis + dy), vias: &vias, origin };
+            let body = BodyIn {
+                ends: &ends,
+                sources: &families,
+                columns,
+                blocks: &blocks,
+                over: &[],
+                axis: axis.map(|axis| axis + dy),
+                vias: &vias,
+                origin,
+            };
             let plan = plan(&body);
             let channels: Vec<i64> = (0..columns as i64 + 2).map(|channel| 100_000 * channel).collect();
             let routes = geometry(&plan, &ends, &channels, &[]).into_iter().map(|routed| routed.moved(0, -dy)).collect();
