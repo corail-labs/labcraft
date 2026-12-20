@@ -146,9 +146,32 @@ pub struct Shown {
     /// The setting "right-click on the empty canvas" on `menu` (notation 2.7): a menu first, with "Add a node…" and
     /// "Paste". Off by default (`list`): the list of quick insertion.
     pub right_click_menu: bool,
-    /// The setting "click on a terminal" on `select` (notation 2.7): a click on a terminal only selects it. Off by default
-    /// (`wire`): it selects it and starts a wire.
-    pub click_terminal_selects: bool,
+    /// The setting "click on a terminal" (notation 2.7).
+    pub click_terminal: ClickTerminal,
+}
+
+/// What a click on a terminal, a hole, a notch or the end of an open wire does: the setting "click on a terminal"
+/// (notation 2.6; decision of the owner, 2026-12-20, #741).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClickTerminal {
+    /// The first click selects it, a click on it once selected starts a wire.
+    #[default]
+    SelectThenWire,
+    /// A click selects it and starts a wire.
+    Wire,
+    /// A click only selects it.
+    Select,
+}
+
+impl ClickTerminal {
+    /// Whether a click there starts a wire, `selected` or not before it.
+    fn wires(self, selected: bool) -> bool {
+        match self {
+            ClickTerminal::SelectThenWire => selected,
+            ClickTerminal::Wire => true,
+            ClickTerminal::Select => false,
+        }
+    }
 }
 
 impl Shown {
@@ -442,10 +465,13 @@ pub struct Canvas {
     /// The terminal of a constant clicked, which takes the focus when the selection that the click emptied comes back
     /// from the host.
     focus_after: Option<usize>,
-    /// The open wire selected by a click on its line, or on its end with the setting "click on a terminal" on `select`
-    /// (decisions of the owner, 2026-12-17): `view.select` names no open wire, so the canvas holds it, as a terminal in
-    /// focus, and Delete removes it.
+    /// The open wire selected by a click on its line, or on its end but with the setting "click on a terminal" on `wire`
+    /// (decisions of the owner, 2026-12-17 and 2026-12-20): `view.select` names no open wire, so the canvas holds it, as a
+    /// terminal in focus, and Delete removes it.
     open_focus: Option<open::Open>,
+    /// The notch selected by a click (notation 2.6), by its index in [`Drawing::ports`]: no command names one, so the canvas
+    /// holds it. Delete has nothing to remove there.
+    notch_focus: Option<usize>,
     /// The open wire that a right-click was on, for its menu.
     open_context: Option<OpenEnd>,
     /// The settings that a drop reads, from the host ([`Shown`]).
@@ -714,6 +740,7 @@ impl Canvas {
             port_focus: None,
             focus_after: None,
             open_focus: None,
+            notch_focus: None,
             open_context: None,
             rules: Rules::default(),
             retract: None,
@@ -859,6 +886,9 @@ impl Canvas {
         }
         self.open_focus = self.open_focus.take().and_then(|found| open::again(&drawing, &found));
         self.open_context = None;
+        // As a terminal clicked, which is of no node selected.
+        self.notch_focus = None;
+        self.focus_after = None;
         // The terminal of the focus, found again by its name and its node.
         self.port_focus = self.port_focus.and_then(|at| {
             let old = self.drawing.as_ref()?.ports.get(at)?;
@@ -1127,6 +1157,7 @@ impl Canvas {
             // The open wire selected goes with any other selection: a rectangle, Ctrl+A, a selection of an agent.
             if !self.found.is_empty() {
                 self.open_focus = None;
+                self.notch_focus = None;
             }
             // A constant clicked while something else was selected: its terminal, once nothing is.
             if let Some(port) = self.focus_after.take().filter(|_| self.found.is_empty()) {
@@ -1144,6 +1175,11 @@ impl Canvas {
         self.rules = rules_of(shown, false);
         let mut input = Input::default();
         let frame = self.begin(ui, &response, (rect, theme), drawing, shown, &mut input);
+        // A terminal or a notch that another arm hides is not selected any more: Delete would empty what does not show.
+        let visible = |within: Option<usize>| frame.visible(within);
+        let shows = |at: &usize| frame.drawing.ports.get(*at).is_some_and(|port| visible(port.within));
+        self.port_focus = self.port_focus.filter(shows);
+        self.notch_focus = self.notch_focus.filter(shows);
         // The keyboard comes back to the canvas when a field closes (notation 2.6).
         if std::mem::take(&mut self.refocus) {
             response.request_focus();
@@ -1546,7 +1582,10 @@ impl Canvas {
             && self.wiring_by_clicks()
             && let Some(at) = response.interact_pointer_pos()
         {
-            consumed = self.double_with_wire(frame, shown, at, input);
+            // On a terminal selected before, the first click of the two has started the wire: it goes on, since a double-click
+            // is the two clicks that start one (decision of the owner, 2026-12-20).
+            consumed = (shown.click_terminal == ClickTerminal::SelectThenWire && self.just_started(frame, unit_of(at)))
+                || self.double_with_wire(frame, shown, at, input);
         }
         self.select_by_pointer(response, frame, shown, clicked_unit.filter(|_| !consumed), input);
         self.select_by_keys(ui, response, frame, input);
@@ -2200,8 +2239,11 @@ impl Canvas {
             wiring.pointer = true;
         }
         // A drag gives a wire by clicks up: it is a gesture of its own.
-        if response.drag_started_by(PointerButton::Primary) && self.wiring_by_clicks() {
-            self.wiring = None;
+        if response.drag_started_by(PointerButton::Primary) {
+            self.notch_focus = None;
+            if self.wiring_by_clicks() {
+                self.wiring = None;
+            }
         }
         // The thumb of an enlarged array held: its lines follow the pointer (notation 2.7, "Size").
         if self.arrays.holds() {
@@ -2622,6 +2664,7 @@ impl Canvas {
                 found.nodes.extend(select::rectangle(drawing, &self.index, from, to, &visible));
                 if !adding {
                     self.pinned = None;
+                    self.port_focus = None;
                 }
                 input.intents.push(Intent::Select(self.index.name(drawing, &found)));
                 self.asked_found = Some(found);
@@ -2630,14 +2673,20 @@ impl Canvas {
         }
         let Some(at) = clicked else { return };
         let adding = modifiers.shift || modifiers.command;
-        // Another click forgets the focus that the last one was to give, and the open wire selected.
-        self.focus_after = None;
-        self.open_focus = None;
         // A wire by clicks takes the click: a bend, its end, or nothing, and why (notation 2.7).
         if self.wiring_by_clicks() {
+            // On the end of the open wire that it took up once selected, it gives it up, as on the terminal of another wire.
+            if self.open_focus.is_some() && self.just_started(frame, at) {
+                self.wiring = None;
+                return;
+            }
             self.click_with_wire(frame, at, rules, input);
             return;
         }
+        // Another click forgets the focus that the last one was to give, and the open wire or the notch selected.
+        self.focus_after = None;
+        let open_before = self.open_focus.take();
+        let notch_before = self.notch_focus.take();
         // Alt and a click on a wire start a branch, as Alt and a drag do (notation 2.7).
         if modifiers.alt
             && (modifiers.shift || !shown.route_with_shift_alt)
@@ -2686,42 +2735,58 @@ impl Canvas {
             }
             return;
         }
-        // A click on the end of an open wire takes it up again, its bends kept; on its line, or with the setting "click on a
-        // terminal" on `select`, it selects it (notation 2.7; decisions of the owner, 2026-12-17). A terminal there goes first.
+        // A click on the end of an open wire takes it up again, its bends kept, or selects it, as on a terminal; on its line, it
+        // selects it (notation 2.7; decisions of the owner, 2026-12-17 and 2026-12-20). A terminal there goes first.
         if !adding
             && frame.offsets.is_none()
             && terminal_near(drawing, at, zoom, &visible).is_none()
             && let Some((found, end)) = self.open_under(frame, at)
         {
-            match (end && !shown.click_terminal_selects).then(|| Wiring::open(drawing, &found, at, wiring::State::Clicks)).flatten() {
-                Some(taken) => self.wiring = Some(taken),
+            let again = open_before.as_ref().is_some_and(|before| before.end == found.end);
+            match (end && shown.click_terminal.wires(again)).then(|| Wiring::open(drawing, &found, at, wiring::State::Clicks)).flatten() {
+                // Given up, it is selected as it was.
+                Some(taken) => {
+                    (self.wiring, self.open_focus) = (Some(taken), open_before.filter(|_| shown.click_terminal == ClickTerminal::SelectThenWire))
+                }
                 None => self.focus_open(found, input),
             }
             return;
         }
-        // A click on a terminal selects it and starts a wire, from an output or back from an input (notation 2.7); the
-        // setting "click on a terminal" on `select` only selects it. A terminal of a node takes the focus, as the box of its
-        // constant gives it, so that Delete empties it; one of the frame of the function is selected, by its dot or its name.
-        if !adding
-            && !shown.click_terminal_selects
-            && frame.offsets.is_none()
-            && let Some(port) = terminal_near(drawing, at, zoom, &visible)
-            && let Some(started) = Wiring::new(drawing, port, at, wiring::State::Clicks)
-        {
-            self.wiring = Some(started);
-            if drawing.ports.get(port).is_some_and(|found| found.placed.is_some() && !found.frame) {
+        // A click on a terminal selects it, and a click on it once selected starts a wire, from an output or back from an
+        // input; the setting "click on a terminal" says whether the first does both, or none does (notation 2.6, 2.7; decision
+        // of the owner, 2026-12-20). A terminal of a node takes the focus, as the box of its constant gives it, so that Delete
+        // empties it; one of the frame of the function is selected, by its dot or its name.
+        // On `wire`, a terminal inside a structure and a notch start the wire and leave the selection to what is under them.
+        let alone = shown.click_terminal != ClickTerminal::Wire;
+        let terminal = terminal_near(drawing, at, zoom, &visible).filter(|_| !adding && frame.offsets.is_none());
+        let mut of_the_function = None;
+        if let Some((port, found)) = terminal.and_then(|port| Some((port, drawing.ports.get(port)?))) {
+            if shown.click_terminal.wires(self.terminal_selected(drawing, port)) {
+                self.wiring = Wiring::new(drawing, port, at, wiring::State::Clicks);
+            }
+            if found.placed.is_some() && (alone || (self.wiring.is_some() && !found.frame)) {
                 self.focus_terminal(port, input);
                 return;
             }
+            of_the_function = signature::frame_terminal(found).filter(|_| alone).and_then(|name| self.index.terminal(&name));
         } else if !adding
-            && !shown.click_terminal_selects
             && frame.offsets.is_none()
-            && let Some(started) = self.wire_from_a_notch(frame, at, wiring::State::Clicks)
+            && let Some((_, notch)) = self.notch_under(frame, at)
         {
-            // A notch stands for the value that enters there; the click selects what is under it too.
-            self.wiring = Some(started);
+            // A notch stands for the value that enters there. It is selected alone, so that Delete takes neither the structure
+            // nor the wire under it.
+            if shown.click_terminal.wires(is_port(drawing, notch_before, notch)) {
+                self.wiring = self.wire_from_a_notch(frame, at, wiring::State::Clicks);
+            }
+            if alone {
+                self.port_focus = None;
+                self.notch_focus = drawing.ports.iter().position(|port| std::ptr::eq(port, notch));
+                self.unselect(input);
+                return;
+            }
         }
-        let hit = select::hit(drawing, &self.index, &frame.groups, at, reach, &visible);
+        self.port_focus = None;
+        let hit = of_the_function.or_else(|| select::hit(drawing, &self.index, &frame.groups, at, reach, &visible));
         let base = self.asked_found.clone().unwrap_or_else(|| self.found.clone());
         let found = select::click(&base, hit, adding);
         self.pinned = match hit {
@@ -2766,23 +2831,54 @@ impl Canvas {
     /// The open wire `found` is selected (notation 2.7): what was selected goes, as for a terminal in focus.
     fn focus_open(&mut self, found: open::Open, input: &mut Input) {
         self.port_focus = None;
-        self.pinned = None;
         self.open_focus = Some(found);
+        self.unselect(input);
+    }
+
+    /// Nothing that the host holds is selected: what was goes.
+    fn unselect(&mut self, input: &mut Input) {
+        self.pinned = None;
         if !self.asked_found.as_ref().unwrap_or(&self.found).is_empty() {
             input.intents.push(Intent::Select(Selection::default()));
             self.asked_found = Some(Found::default());
         }
     }
 
+    /// Whether the terminal `port` is selected alone (notation 2.6): in focus, by a click or by the keys; of the frame of the
+    /// function, held by the selection. The two terminals at one point of a structure count as one: they show one ring.
+    fn terminal_selected(&self, drawing: &Drawing, port: usize) -> bool {
+        self.port_focus.is_some_and(|focus| wiring::at_one_point(drawing, focus, port)) || self.selected_frame_terminal(drawing) == Some(port)
+    }
+
     /// The terminal `port` of a node takes the focus, as the keys give it: what was selected, or asked for, goes, and the
     /// focus stays once the host has the new selection.
     fn focus_terminal(&mut self, port: usize, input: &mut Input) {
         self.port_focus = Some(port);
-        self.pinned = None;
-        if !self.asked_found.as_ref().unwrap_or(&self.found).is_empty() {
-            self.focus_after = Some(port);
-            input.intents.push(Intent::Select(Selection::default()));
-            self.asked_found = Some(Found::default());
+        // The answer of the host to an empty selection, asked for here or by the click before, takes the focus away.
+        let pending = !self.found.is_empty() || self.asked_found.as_ref().is_some_and(|asked| !asked.is_empty());
+        self.focus_after = pending.then_some(port);
+        self.unselect(input);
+    }
+
+    /// Whether `at` is where the wire by clicks starts: on its notch, or on its terminal or the one that faces it.
+    fn on_start(&self, frame: &Frame, at: Pos2) -> bool {
+        let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
+        let Some(wiring) = &self.wiring else { return false };
+        match wiring.start {
+            Some(notch) => notch.distance(at) <= (6.0 / zoom).max(5.0),
+            None => {
+                terminal_near(drawing, at, zoom, &|within| frame.visible(within)).is_some_and(|near| wiring::at_one_point(drawing, near, wiring.from))
+            }
+        }
+    }
+
+    /// Whether `at` is where the click before started the wire by clicks: where it starts, or the end of the open wire that it
+    /// took up.
+    fn just_started(&self, frame: &Frame, at: Pos2) -> bool {
+        let Some(wiring) = self.wiring.as_ref().filter(|wiring| !wiring.bent) else { return false };
+        match &wiring.open {
+            Some(open) => open::end_on_canvas(&frame.drawing, open).distance(at) <= open_end_reach(self.viewport.zoom),
+            None => self.on_start(frame, at),
         }
     }
 
@@ -2794,13 +2890,8 @@ impl Canvas {
     fn click_with_wire(&mut self, frame: &Frame, at: Pos2, rules: Rules, input: &mut Input) {
         let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
         let visible = |within: Option<usize>| frame.visible(within);
-        let Some((from, plain)) = self.wiring.as_ref().map(|wiring| (wiring.from, wiring.branch.is_none())) else { return };
-        let start = self.wiring.as_ref().and_then(|wiring| wiring.start);
-        let on_start = match start {
-            Some(notch) => notch.distance(at) <= (6.0 / zoom).max(5.0),
-            None => terminal_near(drawing, at, zoom, &visible).is_some_and(|near| wiring::at_one_point(drawing, near, from)),
-        };
-        if plain && on_start {
+        let Some(plain) = self.wiring.as_ref().map(|wiring| wiring.branch.is_none()) else { return };
+        if plain && self.on_start(frame, at) {
             self.wiring = None;
             return;
         }
@@ -3111,6 +3202,11 @@ impl Canvas {
                 at.map(|at| input.events.remove(at)).is_some()
             })
         };
+        // What the canvas holds selected, which the host does not know.
+        if (self.notch_focus.is_some() || self.open_focus.is_some()) && self.drag.is_none() && pressed(egui::Key::Escape, egui::Modifiers::NONE) {
+            (self.notch_focus, self.open_focus) = (None, None);
+            return;
+        }
         if pressed(egui::Key::Escape, egui::Modifiers::NONE) {
             // A gesture first, then a list open, then up one level, then nothing.
             if self.wiring.as_ref().is_some_and(|wiring| wiring.state == wiring::State::Dragging) {
@@ -3323,7 +3419,8 @@ impl Canvas {
             }
             return true;
         }
-        let Some(placed) = port.placed else { return false };
+        // A terminal inside a structure is on no side of its block: the arrows go from what is selected.
+        let Some(placed) = port.placed.filter(|_| !port.frame) else { return false };
         let ports = node_ports(drawing, placed);
         let side: Vec<usize> = ports.iter().copied().filter(|&at| drawing.ports.get(at).is_some_and(|found| found.input == port.input)).collect();
         let other: Vec<usize> = ports.iter().copied().filter(|&at| drawing.ports.get(at).is_some_and(|found| found.input != port.input)).collect();
@@ -3566,7 +3663,9 @@ impl Canvas {
         if frame.offsets.is_none() {
             let mut wires: Vec<usize> = self.found.groups.iter().copied().collect();
             wires.extend(self.pinned.map(|(group, _)| group).filter(|group| !wires.contains(group)));
-            wires.extend(self.open_focus.as_ref().map(|open| open.group).filter(|group| !wires.contains(group)));
+            // Not while it is taken up: its drawing hides.
+            let open = self.open_focus.as_ref().filter(|_| self.wiring.as_ref().is_none_or(|wiring| wiring.open.is_none()));
+            wires.extend(open.map(|open| open.group).filter(|group| !wires.contains(group)));
             for group in wires {
                 if drawing.groups.get(group).is_some_and(|found| visible(found.within)) {
                     let painted =
@@ -3747,8 +3846,10 @@ impl Canvas {
         let port = inside.is_none().then(|| port_at(drawing, at, (6.0 / zoom).max(5.0), &visible)).flatten();
         let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
         let by_label = inside.is_none() && !held.command && port.is_none_or(of_the_function);
-        if by_label && signature::terminal_by_label(drawing, at).is_some() {
-            return Some(hints::Over::of(hints::Target::Name));
+        if by_label && let Some(port) = signature::terminal_by_label(drawing, at) {
+            let named = signature::terminal_by_name(drawing, at).is_some();
+            let target = if named { hints::Target::Name } else { hints::Target::Default };
+            return Some(hints::Over { selected: self.terminal_selected(drawing, port), ..hints::Over::of(target) });
         }
         // The pill of a field, as a click takes it (notation 2.7).
         if pill.is_none() && !held.alt && !held.command && paths::pill_under(drawing, at, &visible).is_some() {
@@ -3757,9 +3858,10 @@ impl Canvas {
         // An open wire, by its end or its line, as the press takes it (notation 2.7).
         if port.is_none()
             && pill.is_none()
-            && let Some((_, end)) = self.open_under(frame, at)
+            && let Some((open, end)) = self.open_under(frame, at)
         {
-            return Some(hints::Over::of(if end { hints::Target::OpenEnd } else { hints::Target::OpenWire }));
+            let selected = self.open_focus.as_ref().is_some_and(|held| held.end == open.end);
+            return Some(hints::Over { selected, ..hints::Over::of(if end { hints::Target::OpenEnd } else { hints::Target::OpenWire }) });
         }
         if let Some((index, found)) = port.and_then(|port| drawing.ports.get(port).map(|found| (port, found))) {
             let target = if found.input { hints::Target::Input } else { hints::Target::Output };
@@ -3769,14 +3871,19 @@ impl Canvas {
                 block: blockdrag::BlockDrag::new(drawing, index, at).is_ok(),
                 frame: found.frame && found.placed.is_none(),
                 named: false,
+                selected: self.terminal_selected(drawing, index),
             });
         }
         if pill.is_some() {
             return Some(hints::Over::of(hints::Target::Pill));
         }
         // A notch, as the press takes it: the value that enters there.
-        if !held.alt && !held.command && self.notch_under(frame, at).is_some() {
-            return Some(hints::Over::of(hints::Target::Output));
+        if !held.alt
+            && !held.command
+            && let Some((_, notch)) = self.notch_under(frame, at)
+        {
+            let selected = is_port(drawing, self.notch_focus, notch);
+            return Some(hints::Over { selected, ..hints::Over::of(hints::Target::Output) });
         }
         if let Some((_, grip)) = frame.grip {
             return Some(hints::Over::of(if grip == Grip::Move { hints::Target::Header } else { hints::Target::Resize }));
@@ -4119,8 +4226,9 @@ impl Canvas {
             painter.add(egui::Shape::line(part.into_iter().map(screen).collect(), stroke));
             frame.ctx.request_repaint();
         }
-        if let Some(port) = self.port_focus.and_then(|focus| drawing.ports.get(focus)).filter(|_| self.wiring.is_none()) {
-            painter.circle_stroke(screen(wiring::centre(port)), 6.0 * zoom, ring);
+        let focus = self.port_focus.or(self.notch_focus).and_then(|focus| drawing.ports.get(focus));
+        if let Some(focus) = focus.filter(|_| self.wiring.is_none()) {
+            painter.circle_stroke(screen(wiring::centre(focus)), 6.0 * zoom, ring);
         }
         if let Some(rerouting) = &self.rerouting {
             // The route it will have, in the colour of what is being placed; the old one stays until the drawing comes.
@@ -4453,6 +4561,11 @@ pub(crate) fn bends_left_out(count: usize) -> String {
 /// How near the free end of an open wire a press takes it, in units: as near as a terminal (notation 2.7).
 fn open_end_reach(zoom: f32) -> f32 {
     (6.0 / zoom).max(5.0)
+}
+
+/// Whether `at`, an index in [`Drawing::ports`], is that of `port`, one of them.
+fn is_port(drawing: &Drawing, at: Option<usize>, port: &labcraft_diagram::Port) -> bool {
+    at.and_then(|at| drawing.ports.get(at)).is_some_and(|found| std::ptr::eq(found, port))
 }
 
 /// The terminal under a click at `at`: its dot, or for a terminal of the frame of the function, its name too.

@@ -173,6 +173,11 @@ impl Index {
         index
     }
 
+    /// The terminal of the frame of the function that a command names `name`.
+    pub fn terminal(&self, name: &str) -> Option<Hit> {
+        self.terminals.get(name).copied().map(Hit::Terminal)
+    }
+
     /// These nodes and every node that depends on them.
     pub fn depend_on(&self, nodes: BTreeSet<usize>) -> BTreeSet<usize> {
         spread(&Found { nodes, ..Found::default() }, &self.downstream, true).nodes

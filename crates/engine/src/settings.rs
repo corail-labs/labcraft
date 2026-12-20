@@ -203,8 +203,8 @@ pub const KEYS: &[Key] = &[
     key(
         CLICK_TERMINAL,
         "Click on a terminal",
-        "Wire: a click selects the terminal and starts a wire, each click on the canvas a bend. Select: it only selects it.",
-        Kind::Choice(&["wire", "select"], "wire"),
+        "Select then wire: a first click selects the terminal, a second one starts a wire, each click on the canvas a bend. Wire: the first click does both. Select: a click only selects it.",
+        Kind::Choice(&["select_then_wire", "wire", "select"], "select_then_wire"),
         true,
     ),
     key(RECORD_VALUES, "Record values", "A run records its values, its trace, for the wires.", Kind::Bool(false), false),
@@ -511,7 +511,11 @@ impl Stores {
             autopatch: on(AUTOPATCH),
             into_wire: on(INTO_WIRE),
             right_click_menu: named(RIGHT_CLICK) == "menu",
-            click_terminal_selects: named(CLICK_TERMINAL) == "select",
+            click_terminal: match named(CLICK_TERMINAL).as_str() {
+                "wire" => ClickTerminal::Wire,
+                "select" => ClickTerminal::Select,
+                _ => ClickTerminal::SelectThenWire,
+            },
             record_values: on(RECORD_VALUES),
             real_time: on(REAL_TIME),
             ai: on(AI_ENABLED),
@@ -542,6 +546,17 @@ pub fn set_user(keys: &mut Map<String, Value>, id: &str, value: Option<Value>) -
         return Err(why);
     }
     Ok(put_in(keys, key.id, value))
+}
+
+/// What a click on a terminal does, by `editor.click_terminal` (notation 2.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClickTerminal {
+    /// The first click selects it, a click on it once selected starts a wire.
+    SelectThenWire,
+    /// A click selects it and starts a wire.
+    Wire,
+    /// A click only selects it.
+    Select,
 }
 
 /// What the keys give, typed.
@@ -582,8 +597,8 @@ pub struct Values {
     pub into_wire: bool,
     /// `editor.right_click` is `menu`: a right-click on the empty canvas opens a menu before the list (notation 2.7).
     pub right_click_menu: bool,
-    /// `editor.click_terminal` is `select`: a click on a terminal only selects it, and starts no wire (notation 2.7).
-    pub click_terminal_selects: bool,
+    /// `editor.click_terminal`: whether a click on a terminal selects it, starts a wire, or both (notation 2.7).
+    pub click_terminal: ClickTerminal,
     pub record_values: bool,
     /// `run.real_time`: the clock of a run of the window (ide.md 2, #578); the operator window runs in real time whatever it is.
     pub real_time: bool,
@@ -906,13 +921,17 @@ mod tests {
         assert!(find(RIGHT_CLICK).unwrap().refuses(&json!("palette")).is_some());
     }
 
-    /// `editor.click_terminal` on `select` only selects a terminal (notation 2.7); `wire` is the default.
+    /// `editor.click_terminal` (notation 2.7): `select_then_wire` is the default (decision of the owner, 2026-12-20), and a
+    /// project that says `wire` or `select` keeps it.
     #[test]
-    fn a_click_on_a_terminal_starts_a_wire_but_on_select() {
+    fn a_click_on_a_terminal_selects_then_wires_but_on_wire_and_on_select() {
         let mut stores = Stores::default();
-        assert!(!stores.values().click_terminal_selects);
-        stores.project.insert(CLICK_TERMINAL.to_owned(), json!("select"));
-        assert!(stores.values().click_terminal_selects);
+        assert_eq!(stores.values().click_terminal, ClickTerminal::SelectThenWire);
+        for (value, means) in [("wire", ClickTerminal::Wire), ("select", ClickTerminal::Select), ("select_then_wire", ClickTerminal::SelectThenWire)]
+        {
+            stores.project.insert(CLICK_TERMINAL.to_owned(), json!(value));
+            assert_eq!(stores.values().click_terminal, means);
+        }
         assert!(find(CLICK_TERMINAL).unwrap().refuses(&json!("drag")).is_some());
     }
 

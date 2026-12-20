@@ -55,7 +55,7 @@ fn end_of_x() -> OpenEnd {
 /// click alone, the first click of the two adding none.
 #[test]
 fn a_double_click_from_an_output_leaves_the_wire_open_with_its_bends() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(WIRED, &shown);
     let low = below(&drawing);
     tap(&ctx, &mut canvas, port_of(&drawing, "x", false), 1.0, &shown);
@@ -69,7 +69,7 @@ fn a_double_click_from_an_output_leaves_the_wire_open_with_its_bends() {
 /// From an input, the double-click opens the list of what gives its value.
 #[test]
 fn a_double_click_from_an_input_opens_the_list() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(WIRED, &shown);
     let low = below(&drawing);
     tap(&ctx, &mut canvas, port_of(&drawing, "b.a", true), 1.0, &shown);
@@ -85,7 +85,7 @@ fn a_double_click_from_an_input_opens_the_list() {
 #[test]
 fn a_wire_is_not_left_open_outside_the_frame_of_its_value() {
     let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (y: [f64]) {\n    y = for v in xs {\n        s = core.add(v, 1.0)\n        collect s\n    }\n}\n\nlayout {\n    node y at (160, 40)\n    frame y size (320, 240)\n}\n";
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(text, &shown);
     let low = below(&drawing);
     tap(&ctx, &mut canvas, port_of(&drawing, "s", false), 1.0, &shown);
@@ -97,7 +97,7 @@ fn a_wire_is_not_left_open_outside_the_frame_of_its_value() {
 /// A click on its end takes it up again, its `via` as bends; a click on an input wires it, and removes it first, one step.
 #[test]
 fn a_click_on_its_end_takes_it_up_and_an_input_wires_it_with_its_bends() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(LEFT_OPEN, &shown);
     tap(&ctx, &mut canvas, on_grid(&drawing, (40, 320)), 1.0, &shown);
     assert!(canvas.wiring_by_clicks());
@@ -119,7 +119,7 @@ fn a_click_on_its_end_takes_it_up_and_an_input_wires_it_with_its_bends() {
 /// Taken up, Escape leaves it as it was; a double-click elsewhere leaves it open there, its old end removed first.
 #[test]
 fn taken_up_escape_leaves_it_and_a_double_click_moves_it() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(LEFT_OPEN, &shown);
     tap(&ctx, &mut canvas, on_grid(&drawing, (40, 320)), 1.0, &shown);
     let intents = frame_shown(&ctx, &mut canvas, 2.0, vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &shown).2;
@@ -147,7 +147,7 @@ fn a_drag_of_its_end_moves_it() {
 /// and takes nothing up. Taken up, Delete removes it.
 #[test]
 fn a_click_on_its_line_selects_it_and_delete_removes_it() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(LEFT_OPEN, &shown);
     tap(&ctx, &mut canvas, on_grid(&drawing, (28, 320)), 1.0, &shown);
     assert_eq!(canvas.open_in_focus(), Some(end_of_x()));
@@ -160,7 +160,7 @@ fn a_click_on_its_line_selects_it_and_delete_removes_it() {
     assert!(canvas.give_up_wire());
     assert_eq!(canvas.open_in_focus(), Some(end_of_x()));
 
-    let selects = Shown { click_terminal_selects: true, ..Shown::default() };
+    let selects = Shown { click_terminal: ClickTerminal::Select, ..on_wire() };
     let (ctx, mut canvas, drawing) = canvas_of(LEFT_OPEN, &selects);
     tap(&ctx, &mut canvas, on_grid(&drawing, (40, 320)), 1.0, &selects);
     assert!(!canvas.wiring_by_clicks());
@@ -170,7 +170,7 @@ fn a_click_on_its_line_selects_it_and_delete_removes_it() {
 /// The list that a wire taken up opens says the open wire it removes, and leaves it open where the list opens.
 #[test]
 fn the_list_of_a_wire_taken_up_removes_it_and_can_leave_it_open() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(LEFT_OPEN, &shown);
     tap(&ctx, &mut canvas, on_grid(&drawing, (40, 320)), 1.0, &shown);
     let quick = canvas.quick_insert(&shown, false, None).expect("the list");
@@ -232,7 +232,7 @@ fn a_drag_of_its_end_on_an_input_wires_it_and_on_a_wire_writes_nothing() {
 /// Taken up, a double-click on its own end writes nothing.
 #[test]
 fn a_double_click_on_its_own_end_writes_nothing() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(LEFT_OPEN, &shown);
     tap(&ctx, &mut canvas, on_grid(&drawing, (40, 320)), 1.0, &shown);
     let intents = double(&ctx, &mut canvas, on_grid(&drawing, (40, 320)), 2.0, &shown);
@@ -243,7 +243,7 @@ fn a_double_click_on_its_own_end_writes_nothing() {
 /// Taken up, a new drawing of the same file keeps it taken up, its bends kept.
 #[test]
 fn taken_up_it_goes_on_over_a_new_drawing() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = canvas_of(LEFT_OPEN, &shown);
     tap(&ctx, &mut canvas, on_grid(&drawing, (40, 320)), 1.0, &shown);
     canvas.set_drawing(super::drawing(LEFT_OPEN, &ViewState::default()), false);

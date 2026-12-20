@@ -31,7 +31,7 @@ fn a_struct_ended_where_fields_fit_opens_their_list_and_the_pill_opens_it_again(
     let step = drawing.ports.iter().find(|port| port.name == "step" && !port.input).unwrap();
     let under = drawing.ports.iter().find(|port| port.name == "under.b" && port.input).unwrap();
     // A wire by clicks from `step`, over the input of `under`: it takes it, and says the fields.
-    click_at(&mut harness, to_screen(unit(step)), Modifiers::NONE);
+    start_wire_at(&mut harness, to_screen(unit(step)));
     harness.input_mut().events.push(egui::Event::PointerMoved(to_screen(unit(under))));
     steps(&mut harness, 2);
     shot(&mut harness, "fields-over-the-input");

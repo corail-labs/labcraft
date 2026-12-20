@@ -1146,7 +1146,7 @@ saying so (decision of the owner, 2026-11-15).
 | `editor.autopatch` | boolean | `true` | yes | Autopatch from the keyboard (visual notation 2.6) |
 | `editor.into_wire` | boolean | `true` | yes | Inserting into a wire (visual notation 2.6) |
 | `editor.right_click` | `list`, `menu` | `list` | yes | What a right-click on the empty canvas opens: the list of quick insertion, or a menu with "Add a node…" and "Paste" (visual notation 2.7) |
-| `editor.click_terminal` | `wire`, `select` | `wire` | yes | What a click on a terminal does: `wire` selects it and starts a wire, `select` only selects it; the same for the end of an open wire, which `wire` takes up (visual notation 2.7) |
+| `editor.click_terminal` | `select_then_wire`, `wire`, `select` | `select_then_wire` | yes | What a click on a terminal does: `select_then_wire` selects it, and starts a wire when it is already selected; `wire` selects it and starts a wire at once; `select` only selects it. The same for a hole, for a notch, and for the end of an open wire, which is taken up (visual notation 2.6 and 2.7; decision of the owner, 2026-12-20) |
 | `run.record_values` | boolean | `false` | no | A run records its values, its trace, for the wires (ide.md 3) |
 | `run.real_time` | boolean | `true` | no | A run of the window goes on the real clock (`mode: "real_time"`); off, on the simulated clock; the operator window runs in real time whatever it says, and `run.start` keeps its own default (ide.md 3) |
 | `ai.enabled` | boolean | `true` | no | The switch of AI: off, no agent attaches to the window, and the window shows nothing of AI (ide.md 8) |

@@ -23,12 +23,12 @@ fn canvas() -> (egui::Context, Canvas, Arc<Drawing>) {
     let drawing = drawing_of(&[("main.lcf", MAIN), ("Step.lct", STEP), ("Limit.lct", LIMIT)], &view);
     canvas.set_drawing(drawing.clone(), false);
     canvas.set_viewport(1.0, Vec2::ZERO);
-    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &Shown::default());
+    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &on_wire());
     (ctx, canvas, drawing)
 }
 
 fn tap(ctx: &egui::Context, canvas: &mut Canvas, at: Pos2, time: f64) -> Vec<Intent> {
-    click_with(ctx, canvas, at, time, egui::Modifiers::NONE, &Shown::default()).1
+    click_with(ctx, canvas, at, time, egui::Modifiers::NONE, &on_wire()).1
 }
 
 fn offer(path: &str, ty: &str, why: &str) -> FieldFit {

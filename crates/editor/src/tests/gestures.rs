@@ -303,10 +303,10 @@ fn a_wire_from_a_carry_is_that_of_the_side_it_goes_to() {
         };
         let expected = Some((source.to_owned(), reader.to_owned()));
         let (ctx, mut canvas) = canvas_of(&drawn);
-        assert_eq!(wire(drag_with(&ctx, &mut canvas, (from, to), 0.2, &Shown::default())), expected, "{what}, by a drag");
+        assert_eq!(wire(drag_with(&ctx, &mut canvas, (from, to), 0.2, &on_wire())), expected, "{what}, by a drag");
         let (ctx, mut canvas) = canvas_of(&drawn);
-        assert_eq!(wire(click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &Shown::default()).1), None, "{what}");
-        assert_eq!(wire(click_with(&ctx, &mut canvas, to, 1.0, egui::Modifiers::NONE, &Shown::default()).1), expected, "{what}, by clicks");
+        assert_eq!(wire(click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &on_wire()).1), None, "{what}");
+        assert_eq!(wire(click_with(&ctx, &mut canvas, to, 1.0, egui::Modifiers::NONE, &on_wire()).1), expected, "{what}, by clicks");
     }
 }
 
@@ -316,10 +316,10 @@ fn a_second_click_on_a_carry_gives_the_wire_up() {
     let drawn = drawing(CARRY, &ViewState::default());
     let carry = of_the_loop(&drawn, true, false, "n");
     let (ctx, mut canvas) = canvas_of(&drawn);
-    click_with(&ctx, &mut canvas, carry, 0.2, egui::Modifiers::NONE, &Shown::default());
+    click_with(&ctx, &mut canvas, carry, 0.2, egui::Modifiers::NONE, &on_wire());
     frame_with(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(carry + Vec2::new(40.0, 0.0))]);
     assert!(canvas.wiring.as_ref().is_some_and(|wiring| drawn.ports[wiring.from].frame), "inside, it starts from the value of the carry");
-    let intents = click_with(&ctx, &mut canvas, carry, 2.0, egui::Modifiers::NONE, &Shown::default()).1;
+    let intents = click_with(&ctx, &mut canvas, carry, 2.0, egui::Modifiers::NONE, &on_wire()).1;
     assert!(canvas.wiring.is_none() && intents.is_empty(), "{intents:?}");
 }
 
@@ -336,18 +336,18 @@ fn a_wire_from_a_carry_ends_on_the_edge_of_its_loop() {
             let from = of_the_loop(&drawn, true, false, source);
             let to = next + Vec2::new(past, 0.0);
             let (ctx, mut canvas) = canvas_of(&drawn);
-            let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &Shown::default());
+            let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &on_wire());
             let wired = intents.iter().any(|intent| matches!(intent, Intent::Wire { from, to, .. } if from == source && to == "n.next.m"));
             assert!(wired, "{source}, {past} past the terminal: {intents:?}");
             let edge = Pos2::new(next.x + past, header);
             for clicks in [false, true] {
                 let (ctx, mut canvas) = canvas_of(&drawn);
                 let intents = if clicks {
-                    click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &Shown::default());
+                    click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &on_wire());
                     frame_with(&ctx, &mut canvas, 0.8, vec![egui::Event::PointerMoved(from + Vec2::new(30.0, 0.0))]);
-                    click_with(&ctx, &mut canvas, edge, 1.0, egui::Modifiers::NONE, &Shown::default()).1
+                    click_with(&ctx, &mut canvas, edge, 1.0, egui::Modifiers::NONE, &on_wire()).1
                 } else {
-                    drag_with(&ctx, &mut canvas, (from, edge), 0.2, &Shown::default())
+                    drag_with(&ctx, &mut canvas, (from, edge), 0.2, &on_wire())
                 };
                 let collects = intents.iter().any(|intent| matches!(intent, Intent::AddCollect { value, .. } if value == source));
                 assert!(collects, "{source}, {past} past the edge, clicks {clicks}: {intents:?}");
@@ -371,7 +371,7 @@ fn a_wire_led_inside_a_loop_stays_that_of_its_carry() {
     assert_eq!(drawn.placed[0].name, "k");
     let led = || {
         let (ctx, mut canvas) = canvas_of(&drawn);
-        click_with(&ctx, &mut canvas, carry, 0.2, egui::Modifiers::NONE, &Shown::default());
+        click_with(&ctx, &mut canvas, carry, 0.2, egui::Modifiers::NONE, &on_wire());
         frame_with(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(carry + Vec2::new(20.0, 0.0))]);
         canvas
     };
@@ -414,11 +414,11 @@ fn the_mark_of_a_hole_takes_a_wire() {
                 })
             };
             let (ctx, mut canvas) = canvas_of(&drawn);
-            let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &Shown::default());
+            let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &on_wire());
             assert!(wired(&intents), "{reader}, {what}, by a drag: {intents:?}");
             let (ctx, mut canvas) = canvas_of(&drawn);
-            click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &Shown::default());
-            let intents = click_with(&ctx, &mut canvas, to, 1.0, egui::Modifiers::NONE, &Shown::default()).1;
+            click_with(&ctx, &mut canvas, from, 0.2, egui::Modifiers::NONE, &on_wire());
+            let intents = click_with(&ctx, &mut canvas, to, 1.0, egui::Modifiers::NONE, &on_wire()).1;
             assert!(wired(&intents), "{reader}, {what}, by clicks: {intents:?}");
         }
     }
@@ -437,7 +437,7 @@ fn the_notch_of_a_value_starts_and_ends_a_wire() {
     let text = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool) -> (y: f64) {\n    y = match on {\n        true => {\n            a = core.abs(x)\n            yield a\n        }\n        false => yield ?\n    }\n}\n";
     for tabs in [false, true] {
         let drawn = drawing(text, &ViewState { tabs, ..ViewState::default() });
-        let shown = Shown { arms: drawn.arms.iter().map(|arm| (arm.structure.clone(), 1)).collect(), ..Shown::default() };
+        let shown = Shown { arms: drawn.arms.iter().map(|arm| (arm.structure.clone(), 1)).collect(), ..on_wire() };
         let centre = |port: &labcraft_diagram::Port| Pos2::new(port.x as f32, port.y as f32) / 100.0;
         let hole = centre(drawn.ports.iter().find(|port| port.input && port.name == "y" && port.arm == "false").unwrap());
         let notch = centre(drawn.ports.iter().find(|port| port.input && !port.frame && port.name.is_empty() && port.caption == "x").unwrap());
@@ -487,16 +487,16 @@ fn a_wire_from_a_notch_is_that_of_the_value_read_there() {
         let notch = notch_of(&drawn, "y", "x");
         for (what, from, to) in [("from the notch", notch, hole), ("to the notch", hole, notch)] {
             let (ctx, mut canvas) = canvas_of(&drawn);
-            let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &Shown::default());
+            let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &on_wire());
             assert!(matches!(intents.as_slice(), [Intent::Wire { from, to, .. }] if from == "x" && to == "y"), "{what}: {intents:?}");
         }
         // A bend inside the arm, then the hole: no route is written for the wire outside.
         let (ctx, mut canvas) = canvas_of(&drawn);
-        click_with(&ctx, &mut canvas, notch, 0.2, egui::Modifiers::NONE, &Shown::default());
-        click_with(&ctx, &mut canvas, hole - Vec2::new(40.0, 0.0), 1.0, egui::Modifiers::NONE, &Shown::default());
+        click_with(&ctx, &mut canvas, notch, 0.2, egui::Modifiers::NONE, &on_wire());
+        click_with(&ctx, &mut canvas, hole - Vec2::new(40.0, 0.0), 1.0, egui::Modifiers::NONE, &on_wire());
         let bends: Vec<(i64, i64)> = canvas.wiring.as_ref().unwrap().bends.iter().map(|bend| bend.via).collect();
         assert_eq!(bends.len(), 1);
-        let intents = click_with(&ctx, &mut canvas, hole, 2.0, egui::Modifiers::NONE, &Shown::default()).1;
+        let intents = click_with(&ctx, &mut canvas, hole, 2.0, egui::Modifiers::NONE, &on_wire()).1;
         let Some(Intent::Wire { routes, .. }) = intents.iter().find(|intent| matches!(intent, Intent::Wire { .. })) else { panic!("{intents:?}") };
         assert_eq!(routes.iter().map(|(_, via)| via.clone()).collect::<Vec<_>>(), [bends], "{routes:?}");
     }
@@ -511,17 +511,17 @@ const READ_IN_AN_ARM: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool
 fn a_notch_is_a_terminal_to_the_clicks_and_the_hints() {
     let drawn = drawing(READ_IN_AN_ARM, &ViewState::default());
     let notch = notch_of(&drawn, "y", "x");
-    let none = Shown::default();
+    let none = on_wire();
     let (ctx, mut canvas) = canvas_of(&drawn);
     click_with(&ctx, &mut canvas, notch, 0.2, egui::Modifiers::NONE, &none);
     assert!(canvas.wiring.is_some());
     let intents = click_with(&ctx, &mut canvas, notch, 1.0, egui::Modifiers::NONE, &none).1;
     assert!(canvas.wiring.is_none() && intents.iter().all(|intent| !matches!(intent, Intent::Say(_))), "{intents:?}");
-    let selects = Shown { click_terminal_selects: true, ..Shown::default() };
+    let selects = Shown { click_terminal: ClickTerminal::Select, ..on_wire() };
     let (ctx, mut canvas) = canvas_of(&drawn);
     click_with(&ctx, &mut canvas, notch, 0.2, egui::Modifiers::NONE, &selects);
     assert!(canvas.wiring.is_none(), "the setting only selects");
-    let hints = Shown { gesture_hints: true, ..Shown::default() };
+    let hints = Shown { gesture_hints: true, ..on_wire() };
     let (ctx, mut canvas) = canvas_of(&drawn);
     frame_shown(&ctx, &mut canvas, 0.1, vec![egui::Event::PointerMoved(notch)], &hints);
     let hint = canvas.hint().map(str::to_owned).unwrap_or_default();
@@ -533,7 +533,7 @@ fn a_notch_is_a_terminal_to_the_clicks_and_the_hints() {
 fn delete_gives_up_a_wire_from_a_notch_alone() {
     let drawn = drawing(READ_IN_AN_ARM, &ViewState::default());
     let (ctx, mut canvas) = canvas_of(&drawn);
-    click_with(&ctx, &mut canvas, notch_of(&drawn, "y", "x"), 0.2, egui::Modifiers::NONE, &Shown::default());
+    click_with(&ctx, &mut canvas, notch_of(&drawn, "y", "x"), 0.2, egui::Modifiers::NONE, &on_wire());
     assert!(canvas.wiring_by_clicks());
     assert!(!canvas.give_up_wire(), "Delete goes no further");
     assert!(canvas.wiring.is_none() && canvas.port_focus.is_none(), "{:?}", canvas.port_focus);
@@ -545,7 +545,7 @@ fn delete_gives_up_a_wire_from_a_notch_alone() {
 fn a_wire_from_a_notch_keeps_its_start_in_a_new_drawing() {
     let drawn = drawing(READ_IN_AN_ARM, &ViewState::default());
     let (ctx, mut canvas) = canvas_of(&drawn);
-    let none = Shown::default();
+    let none = on_wire();
     let before = notch_of(&drawn, "y", "x");
     click_with(&ctx, &mut canvas, before, 0.2, egui::Modifiers::NONE, &none);
     let changed = drawing(&READ_IN_AN_ARM.replace("    y = match", "    z = core.abs(x)\n    w = core.abs(z)\n    y = match"), &ViewState::default());

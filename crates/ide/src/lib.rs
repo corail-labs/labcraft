@@ -4641,7 +4641,11 @@ fn canvas_shown(window: &WindowShown, settings: &Values) -> Shown {
         scroll_bars_always: settings.scroll_bars_always,
         gesture_hints: settings.gesture_hints,
         right_click_menu: settings.right_click_menu,
-        click_terminal_selects: settings.click_terminal_selects,
+        click_terminal: match settings.click_terminal {
+            keyed::ClickTerminal::SelectThenWire => labcraft_editor::ClickTerminal::SelectThenWire,
+            keyed::ClickTerminal::Wire => labcraft_editor::ClickTerminal::Wire,
+            keyed::ClickTerminal::Select => labcraft_editor::ClickTerminal::Select,
+        },
     }
 }
 

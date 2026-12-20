@@ -1,7 +1,7 @@
 //! An open wire in the window (scenario 5 of `docs/acceptance-0.8.0.md`, items 3 and 4; notation 2.6 and 2.7). What is
 //! expected is written by hand from notation 2.7, commands.md 9.11 and spec 11: a double-click on the empty canvas, a wire
 //! started from an output, writes `wire value -> ? via … at …`, which `check` gives as `LC5025` and which the drawing of the
-//! file draws again; a click on its end then on an input writes the wire with its bends and leaves no `?`; a click on its
+//! file draws again; two clicks on its end then one on an input write the wire with its bends and leaves no `?`; a click on its
 //! line then Delete removes it; "Leave the wire open" at the bottom of the list leaves it where the list opened. Each is
 //! one step.
 
@@ -48,14 +48,14 @@ fn open_line<'t>(text: &'t str, value: &str) -> Option<&'t str> {
     text.lines().map(str::trim).find(|line| line.starts_with(&format!("wire {value} -> ? ")))
 }
 
-/// A click on the output of `a`, one on the canvas below, a double-click further on: the wire is left open, with the one
+/// Two clicks on the output of `a`, one on the canvas below, a double-click further on: the wire is left open, with the one
 /// bend, `LC5025`, a run refused; the file drawn again draws it; undo takes it back whole.
 #[test]
 fn a_double_click_leaves_a_wire_open_which_check_reports_and_the_drawing_draws() {
     let mut harness = harness(fake());
     steps(&mut harness, 4);
     let (from, _) = canvas_element(&harness, "output result of a, f64");
-    click_at(&mut harness, from, Modifiers::NONE);
+    start_wire_at(&mut harness, from);
     click_at(&mut harness, from + egui::vec2(40.0, 160.0), Modifiers::NONE);
     double_click(&mut harness, from + egui::vec2(120.0, 200.0));
     steps(&mut harness, 4);
@@ -76,7 +76,7 @@ fn a_double_click_leaves_a_wire_open_which_check_reports_and_the_drawing_draws()
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN, "one step");
 }
 
-/// A click on the end of an open wire, then on the constant input of `y`: the wire of `x`, its bend kept, and no `?` left,
+/// Two clicks on the end of an open wire, then one on the constant input of `y`: the wire of `x`, its bend kept, and no `?` left,
 /// in one step.
 #[test]
 fn a_click_on_its_end_then_on_an_input_wires_it_with_its_bends() {
@@ -86,7 +86,7 @@ fn a_click_on_its_end_then_on_an_input_wires_it_with_its_bends() {
     let to_screen = screen_of(&harness, "a", "a, core.mul");
     let input = drawing.ports.iter().find(|port| port.name == "y.b" && port.input).unwrap();
     let end = in_frame(&harness, (48, 160));
-    click_at(&mut harness, to_screen(end), Modifiers::NONE);
+    start_wire_at(&mut harness, to_screen(end));
     harness.input_mut().events.push(egui::Event::PointerMoved(to_screen(egui::pos2(input.x as f32, input.y as f32) / 100.0)));
     steps(&mut harness, 2);
     shot(&mut harness, "open-wire-taken-up");
@@ -121,7 +121,7 @@ fn leave_the_wire_open_at_the_bottom_of_the_list_leaves_it_there() {
     let mut harness = harness(fake());
     steps(&mut harness, 4);
     let (from, _) = canvas_element(&harness, "output result of a, f64");
-    click_at(&mut harness, from, Modifiers::NONE);
+    start_wire_at(&mut harness, from);
     let there = from + egui::vec2(80.0, 160.0);
     harness.input_mut().events.push(egui::Event::PointerMoved(there));
     steps(&mut harness, 1);

@@ -34,8 +34,10 @@ pub(crate) enum Target {
     Corner,
     /// The left edge of a text or an array (notation 2.7, "Size").
     LeftEdge,
-    /// The name of a terminal of the frame of the function, or the pill of its default.
+    /// The name of a terminal of the frame of the function.
     Name,
+    /// The box of the default of an input of the function, where no wire starts.
+    Default,
     /// The header or the left edge of a structure.
     Header,
     /// The right edge, the bottom edge or the corner of a frame or of a structure.
@@ -60,11 +62,13 @@ pub(crate) struct Over {
     pub frame: bool,
     /// A node that has a name: a drag moves only that (a press on one without a name selects it, and moves nothing).
     pub named: bool,
+    /// A terminal, a notch or an open wire selected: the next click starts a wire (notation 2.6).
+    pub selected: bool,
 }
 
 impl Over {
     pub(crate) fn of(target: Target) -> Over {
-        Over { target, wired: false, block: false, frame: false, named: false }
+        Over { target, wired: false, block: false, frame: false, named: false, selected: false }
     }
 }
 
@@ -86,9 +90,9 @@ enum Needs {
     Block,
     Frame,
     Named,
-    /// The setting "click on a terminal" on `wire`, the default (notation 2.7).
+    /// The next click starts a wire, by the setting "click on a terminal" and what is selected (notation 2.6).
     ClickWires,
-    /// The setting "click on a terminal" on `select`.
+    /// The next click only selects.
     ClickSelects,
 }
 
@@ -134,7 +138,7 @@ const ROWS: &[Row] = &[
     row(&[Target::Dot], Keys::None, true, "wire to a second input", ("Drag", "the dot right of the box of an inline constant")),
     row(&[Target::Corner], Keys::None, true, "enlarge", ("Drag", "the corner of a text or an array")),
     row(&[Target::LeftEdge], Keys::None, true, "change its width", ("Drag", "the left edge of a text or an array")),
-    row(&[Target::Name], Keys::None, true, "slide along its edge", FRAME_TERMINAL),
+    row(&[Target::Name, Target::Default], Keys::None, true, "slide along its edge", FRAME_TERMINAL),
     row(&[Target::Header], Keys::None, true, "move", ("Drag", "the header or the left edge of a structure")),
     row(&[Target::Resize], Keys::None, true, "resize", ("Drag", "the right edge, the bottom edge")),
     row(&[Target::Values], Keys::None, true, "add or remove values", ("Drag", "the bottom edge of a variadic")),
@@ -153,8 +157,8 @@ const ROWS: &[Row] = &[
         cursor: Some(CursorIcon::Move),
         ..row(&[Target::Input, Target::Output], Keys::Alt, true, "slide along its edge", FRAME_TERMINAL)
     },
-    Row { needs: Needs::ClickWires, ..row(&[Target::Input, Target::Output], Keys::None, false, "start a wire", CLICK_TERMINAL) },
-    Row { needs: Needs::ClickSelects, ..row(&[Target::Input, Target::Output], Keys::None, false, "select", CLICK_TERMINAL) },
+    Row { needs: Needs::ClickWires, ..row(&[Target::Input, Target::Output, Target::Name], Keys::None, false, "start a wire", CLICK_TERMINAL) },
+    Row { needs: Needs::ClickSelects, ..row(&[Target::Input, Target::Output, Target::Name], Keys::None, false, "select", CLICK_TERMINAL) },
     row(&[Target::OpenEnd], Keys::None, true, "move it, or wire it", ("Drag", "the end of an open wire")),
     Row { needs: Needs::ClickWires, ..row(&[Target::OpenEnd], Keys::None, false, "take it up", ("Click", "the end of an open wire")) },
     Row { needs: Needs::ClickSelects, ..row(&[Target::OpenEnd], Keys::None, false, "select", ("Click", "the end of an open wire")) },
@@ -243,6 +247,7 @@ pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
     let any = held != (false, false, false);
     let mut parts = Vec::new();
     let mut exact = Vec::new();
+    let click_wires = shown.click_terminal.wires(over.selected);
     for row in ROWS.iter().filter(|row| row.targets.contains(&over.target)) {
         let holds = match row.needs {
             Needs::Nothing => true,
@@ -250,8 +255,8 @@ pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
             Needs::Block => over.block,
             Needs::Frame => over.frame,
             Needs::Named => over.named,
-            Needs::ClickWires => !shown.click_terminal_selects,
-            Needs::ClickSelects => shown.click_terminal_selects,
+            Needs::ClickWires => click_wires,
+            Needs::ClickSelects => !click_wires,
         };
         if !holds {
             continue;
@@ -289,6 +294,7 @@ pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ClickTerminal;
 
     fn text(over: Over, held: Modifiers, shown: &Shown) -> Option<String> {
         hint(over, held, shown).map(|hint| hint.text)
@@ -339,13 +345,20 @@ mod tests {
     fn a_terminal_says_the_rows_that_hold_for_it() {
         let plain = Shown::default();
         let free = Over::of(Target::Output);
-        assert_eq!(text(free, Modifiers::NONE, &plain).as_deref(), Some("drag: wire · click: start a wire"));
-        // The setting "click on a terminal" on `select` (notation 2.7).
-        let selects = Shown { click_terminal_selects: true, ..Shown::default() };
-        assert_eq!(text(free, Modifiers::NONE, &selects).as_deref(), Some("drag: wire · click: select"));
+        // The click that comes, by the setting "click on a terminal" (notation 2.6).
+        let selected = Over { selected: true, ..free };
+        for (click_terminal, first, next) in [
+            (ClickTerminal::SelectThenWire, "select", "start a wire"),
+            (ClickTerminal::Wire, "start a wire", "start a wire"),
+            (ClickTerminal::Select, "select", "select"),
+        ] {
+            let shown = Shown { click_terminal, ..Shown::default() };
+            assert_eq!(text(free, Modifiers::NONE, &shown), Some(format!("drag: wire · click: {first}")));
+            assert_eq!(text(selected, Modifiers::NONE, &shown), Some(format!("drag: wire · click: {next}")));
+        }
         assert_eq!(text(free, Modifiers::COMMAND, &plain), None);
         let wired = Over { wired: true, ..free };
-        assert_eq!(text(wired, Modifiers::NONE, &plain), Some(format!("drag: wire · {CTRL}+drag: move the end of its wire · click: start a wire")));
+        assert_eq!(text(wired, Modifiers::NONE, &plain), Some(format!("drag: wire · {CTRL}+drag: move the end of its wire · click: select")));
         assert_eq!(hint(wired, Modifiers::COMMAND, &plain).map(|hint| hint.cursor), Some(Some(CursorIcon::Grab)));
         let block = Over { block: true, ..free };
         assert_eq!(text(block, alt(), &plain), Some(format!("{ALT}+drag: move it")));

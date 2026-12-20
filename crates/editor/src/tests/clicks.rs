@@ -55,7 +55,7 @@ fn wired(from: &str, to: &str, replace: bool, routes: Vec<(String, Vec<(i64, i64
 /// clicks.
 #[test]
 fn a_click_on_an_output_two_on_the_canvas_and_one_on_an_input_make_a_wire_with_its_bends() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = wired_canvas(&shown);
     let low = below(&drawing);
     tap(&ctx, &mut canvas, port_of(&drawing, "x", false), 1.0, &shown);
@@ -71,7 +71,7 @@ fn a_click_on_an_output_two_on_the_canvas_and_one_on_an_input_make_a_wire_with_i
 /// Backspace takes the last bend away; drawn back from an input, the bends go in the order of the wire, from its value.
 #[test]
 fn backspace_takes_a_bend_away_and_a_wire_back_from_an_input_keeps_the_order_of_its_value() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = wired_canvas(&shown);
     let low = below(&drawing);
     tap(&ctx, &mut canvas, port_of(&drawing, "b.a", true), 1.0, &shown);
@@ -88,7 +88,7 @@ fn backspace_takes_a_bend_away_and_a_wire_back_from_an_input_keeps_the_order_of_
 /// and nothing is written.
 #[test]
 fn a_refusal_keeps_the_wire_a_node_is_no_bend_and_escape_gives_it_up() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = wired_canvas(&shown);
     tap(&ctx, &mut canvas, port_of(&drawing, "flag", false), 1.0, &shown);
     let intents = tap(&ctx, &mut canvas, port_of(&drawing, "b.a", true), 2.0, &shown);
@@ -108,7 +108,7 @@ fn a_refusal_keeps_the_wire_a_node_is_no_bend_and_escape_gives_it_up() {
 /// focus, so that the host empties it (decision of the owner, 2026-12-17).
 #[test]
 fn a_second_click_on_its_terminal_or_delete_gives_the_wire_up() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = wired_canvas(&shown);
     let input = port_of(&drawing, "b.a", true);
     tap(&ctx, &mut canvas, input, 1.0, &shown);
@@ -123,7 +123,7 @@ fn a_second_click_on_its_terminal_or_delete_gives_the_wire_up() {
 /// With the setting "click on a terminal" on `select`, a click starts no wire.
 #[test]
 fn on_select_a_click_on_a_terminal_starts_no_wire() {
-    let shown = Shown { click_terminal_selects: true, ..Shown::default() };
+    let shown = Shown { click_terminal: ClickTerminal::Select, ..Shown::default() };
     let (ctx, mut canvas, drawing) = wired_canvas(&shown);
     tap(&ctx, &mut canvas, port_of(&drawing, "x", false), 1.0, &shown);
     assert!(!canvas.wiring_by_clicks());
@@ -133,7 +133,7 @@ fn on_select_a_click_on_a_terminal_starts_no_wire() {
 /// (#349).
 #[test]
 fn a_wire_ended_on_the_order_terminal_of_a_node_writes_its_first_after() {
-    let shown = Shown::default();
+    let shown = on_wire();
     let (ctx, mut canvas, drawing) = wired_canvas(&shown);
     let after = drawing.ports.iter().find(|port| port.latent && port.name == "b.after").expect("the `after:` that `b` would have");
     tap(&ctx, &mut canvas, port_of(&drawing, "flag", false), 1.0, &shown);
@@ -152,7 +152,7 @@ fn a_bend_in_a_frame_that_the_wire_does_not_cross_is_left_out_and_said() {
     let drawing = drawing(text, &ViewState::default());
     canvas.set_drawing(drawing.clone(), false);
     canvas.set_viewport(1.0, Vec2::ZERO);
-    let shown = Shown::default();
+    let shown = on_wire();
     frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &shown);
     let looped = drawing.placed.iter().position(|placed| placed.name == "y").unwrap();
     let body = drawing.bodies.iter().position(|body| body.owner == Some(looped)).unwrap();

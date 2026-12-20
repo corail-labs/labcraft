@@ -1251,6 +1251,12 @@ fn click_at(harness: &mut Harness<'_, State>, at: egui::Pos2, modifiers: egui::M
     click_with(harness, at, egui::PointerButton::Primary, modifiers);
 }
 
+/// The two clicks on a terminal that start a wire (notation 2.6): the first selects it.
+fn start_wire_at(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+    click_at(harness, at, egui::Modifiers::NONE);
+    click_at(harness, at, egui::Modifiers::NONE);
+}
+
 /// A press and release of `button` at `at`, with `modifiers` held.
 fn click_with(harness: &mut Harness<'_, State>, at: egui::Pos2, button: egui::PointerButton, modifiers: egui::Modifiers) {
     let events = &mut harness.input_mut().events;
@@ -4727,7 +4733,7 @@ fn the_status_bar_names_the_gestures_on_what_the_pointer_is_over() {
     assert!(harness.query_by_label(&format!("{alt}+drag: branch")).is_some());
     assert!(harness.query_by_label_contains("click: select").is_none());
     shot(&mut harness, "status-hint-wire-alt");
-    let terminal = format!("drag: wire · {ctrl}+drag: move the end of its wire · click: start a wire");
+    let terminal = format!("drag: wire · {ctrl}+drag: move the end of its wire · click: select");
     hover(&mut harness, to, Modifiers::NONE);
     assert!(harness.query_by_label(&terminal).is_some(), "no `{terminal}`");
     shot(&mut harness, "status-hint-terminal");

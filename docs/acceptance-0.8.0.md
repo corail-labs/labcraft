@@ -96,12 +96,13 @@ placed.
 
 **Expected.**
 
-1. A click on an output, two on the canvas, one on an input: one `wire.connect` and its `via`, in one step; Backspace
-   takes a bend away; Escape writes nothing. From an input back to an output, the same wire.
+1. A click on an output selects it, and writes nothing. A second one there, two on the canvas, one on an input: one
+   `wire.connect` and its `via`, in one step; Backspace takes a bend away; Escape writes nothing. From an input back to an
+   output, the same wire.
 2. A click on an input that refuses the value writes nothing, says why, and the wire goes on.
 3. A double-click on the canvas leaves the wire open: `wire value -> ? via … at …`, `LC5025`, a run refused; `fmt`
    keeps it, and the file opened again draws it.
-4. A click on its end, then on an input: the wire, with its bends, and no `?` left in `layout`.
+4. Two clicks on its end, the first selecting it, then one on an input: the wire, with its bends, and no `?` left in `layout`.
 5. The value renamed, its open wire follows; its node deleted, the entry goes.
 6. A wire ended on the order terminal of a node that had none gives `after: e10` (#349).
 7. `labcraft-cli check` gives `LC5025` on a file written by hand, worked out from the spec by the oracle agent.

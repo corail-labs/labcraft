@@ -6,6 +6,8 @@
 
 use super::*;
 
+use labcraft_engine::settings::CLICK_TERMINAL;
+
 /// A `for` fixed and enlarged, so that its body has room for a bend below its node.
 const LOOPED: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, xs: [f64]) -> (y: [f64]) {\n    y = for v in xs {\n        s = core.add(v, 1.0)\n        collect s\n    }\n}\n\nlayout {\n    node y at (160, 40)\n    frame y size (320, 240)\n}\n";
 
@@ -21,7 +23,7 @@ fn via_of(text: &str, name: &str) -> Vec<(i64, i64)> {
         .collect()
 }
 
-/// A click on `x`, one on the canvas of the function, one in the body of the `for`, one on the constant input of `s`: the
+/// Two clicks on `x`, one on the canvas of the function, one in the body of the `for`, one on the constant input of `s`: the
 /// wire replaces the constant, with a bend in each frame, in one step that undo takes back whole.
 #[test]
 fn a_wire_by_clicks_is_written_with_a_bend_in_each_frame_in_one_step() {
@@ -37,7 +39,7 @@ fn a_wire_by_clicks_is_written_with_a_bend_in_each_frame_in_one_step() {
     // Left of the `for`, on the canvas of the function; in its body, left of `s` and below it.
     let outside = egui::pos2(looped.x as f32 / 100.0 - 40.0, unit(input).y + 64.0);
     let inside = egui::pos2(unit(input).x - 40.0, unit(input).y + 64.0);
-    click_at(&mut harness, to_screen(unit(x)), egui::Modifiers::NONE);
+    start_wire_at(&mut harness, to_screen(unit(x)));
     click_at(&mut harness, to_screen(outside), egui::Modifiers::NONE);
     click_at(&mut harness, to_screen(inside), egui::Modifiers::NONE);
     harness.input_mut().events.push(egui::Event::PointerMoved(to_screen(unit(input))));
@@ -62,7 +64,7 @@ fn a_wire_by_clicks_is_written_with_a_bend_in_each_frame_in_one_step() {
     assert_eq!(text_of(&harness, "/p/main.lcf"), LOOPED);
 }
 
-/// A click on `x`, then on the input of `y` that takes a number, after one on the order terminal that `y` does not have
+/// Two clicks on `x`, then one on the order terminal that `y` does not have
 /// yet: `after: x`, whatever the type of `x` (#349); Escape before the end writes nothing.
 #[test]
 fn a_wire_by_clicks_on_the_order_terminal_writes_the_first_after_and_escape_writes_nothing() {
@@ -73,7 +75,7 @@ fn a_wire_by_clicks_on_the_order_terminal_writes_the_first_after_and_escape_writ
     let unit = |port: &labcraft_diagram::Port| egui::pos2(port.x as f32, port.y as f32) / 100.0;
     let x = drawing.ports.iter().find(|port| port.name == "x" && !port.input).unwrap();
     let after = drawing.ports.iter().find(|port| port.latent && port.name == "y.after").expect("the `after:` that `y` would have");
-    click_at(&mut harness, to_screen(unit(x)), egui::Modifiers::NONE);
+    start_wire_at(&mut harness, to_screen(unit(x)));
     harness.input_mut().events.push(egui::Event::Key {
         key: egui::Key::Escape,
         physical_key: None,
@@ -85,7 +87,7 @@ fn a_wire_by_clicks_on_the_order_terminal_writes_the_first_after_and_escape_writ
     click_at(&mut harness, to_screen(unit(after)), egui::Modifiers::NONE);
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN);
-    click_at(&mut harness, to_screen(unit(x)), egui::Modifiers::NONE);
+    start_wire_at(&mut harness, to_screen(unit(x)));
     harness.input_mut().events.push(egui::Event::PointerMoved(to_screen(unit(after))));
     steps(&mut harness, 2);
     shot(&mut harness, "first-after-preview");
@@ -94,7 +96,7 @@ fn a_wire_by_clicks_on_the_order_terminal_writes_the_first_after_and_escape_writ
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN.replace("y = core.add(a, 1.0)", "y = core.add(a, 1.0, after: x)"));
 }
 
-/// A click on the output of `a`, one on the canvas, then a right-click there: the list of what takes the wire, and
+/// Two clicks on the output of `a`, one on the canvas, then a right-click there: the list of what takes the wire, and
 /// `core.abs` chosen falls there, wired, its bend kept, in one step (notation 2.7, "The list").
 #[test]
 fn the_list_opened_from_a_wire_by_clicks_keeps_its_bend() {
@@ -102,7 +104,7 @@ fn the_list_opened_from_a_wire_by_clicks_keeps_its_bend() {
     steps(&mut harness, 4);
     let (from, _) = canvas_element(&harness, "output result of a, f64");
     let bend = from + egui::vec2(40.0, 120.0);
-    click_at(&mut harness, from, egui::Modifiers::NONE);
+    start_wire_at(&mut harness, from);
     click_at(&mut harness, bend, egui::Modifiers::NONE);
     let there = bend + egui::vec2(80.0, 40.0);
     harness.input_mut().events.push(egui::Event::PointerMoved(there));
@@ -116,4 +118,49 @@ fn the_list_opened_from_a_wire_by_clicks_keeps_its_bend() {
     assert_eq!(via_of(&text, "a -> abs").len(), 1, "{text}");
     undo(&mut harness);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN, "one step");
+}
+
+/// A first click on a terminal only selects it (notation 2.6; decision of the owner, 2026-12-20): a click on another one
+/// then wires nothing, and Delete takes away the wire that the input selected holds. With the setting "click on a
+/// terminal" on `wire`, the two clicks wire it.
+#[test]
+fn a_click_on_a_terminal_then_on_another_wires_only_on_wire() {
+    for (value, wires) in [(None, false), (Some("wire"), true), (Some("select"), false)] {
+        let prefs = value.map_or_else(Prefs::default, |value| prefs_with(CLICK_TERMINAL, json!(value)));
+        let mut harness = harness_with(fake(), prefs);
+        steps(&mut harness, 4);
+        let (output, _) = canvas_element(&harness, "output result of a, f64");
+        let (input, _) = canvas_element(&harness, "input b of y, f64, constant 1.0");
+        click_at(&mut harness, output, egui::Modifiers::NONE);
+        click_at(&mut harness, input - egui::vec2(1.0, 0.0), egui::Modifiers::NONE);
+        steps(&mut harness, 4);
+        let wired = MAIN.replace("y = core.add(a, 1.0)", "y = core.add(a, a)");
+        assert_eq!(text_of(&harness, "/p/main.lcf"), if wires { wired } else { MAIN.to_owned() }, "{value:?}");
+    }
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    let (input, _) = canvas_element(&harness, "input a of y, wired from a");
+    click_at(&mut harness, input, egui::Modifiers::NONE);
+    shot(&mut harness, "terminal-selected");
+    harness.key_press(egui::Key::Delete);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN.replace("y = core.add(a, 1.0)", "y = core.add(?, 1.0)"));
+}
+
+/// A first click on the notch of a value selects it alone: Delete removes neither the structure nor the wire under it.
+#[test]
+fn delete_on_a_notch_selected_writes_nothing() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool) -> (y: f64) {\n    y = match on {\n        true => {\n            a = core.abs(x)\n            yield a\n        }\n        false => yield 0.0\n    }\n}\n";
+    let mut harness = harness(fake_with(&[("/p/main.lcf", text)]));
+    steps(&mut harness, 4);
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let to_screen = screen_of(&harness, "a", "a, core.abs");
+    let notch = drawing.ports.iter().find(|port| port.input && !port.frame && port.name.is_empty() && port.caption == "x").unwrap();
+    click_at(&mut harness, to_screen(egui::pos2(notch.x as f32, notch.y as f32) / 100.0), egui::Modifiers::NONE);
+    shot(&mut harness, "notch-selected");
+    let selected = selection(&harness);
+    assert!(selected.nodes.is_empty() && selected.wires.is_empty(), "{selected:?}");
+    harness.key_press(egui::Key::Delete);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), text);
 }

@@ -13,6 +13,7 @@ use labcraft_types::{Interner, Limits, WireName};
 use super::*;
 
 mod access;
+mod click_selects;
 mod clicks;
 mod constants;
 mod events;
@@ -674,6 +675,12 @@ fn click_with(
     raw.events = vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)];
     intents.extend(run_frame(ctx, canvas, raw, shown).2);
     (first.or(second), intents)
+}
+
+/// The setting "click on a terminal" on `wire`, for the tests of what comes once a wire by clicks is started: one click
+/// starts it. How it starts by default is in `click_selects`.
+fn on_wire() -> Shown {
+    Shown { click_terminal: ClickTerminal::Wire, ..Shown::default() }
 }
 
 /// A click at `at`, over two frames, from `time`: what the second asks for.
