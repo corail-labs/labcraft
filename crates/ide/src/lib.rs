@@ -1040,7 +1040,11 @@ impl Ide {
             // Only the window's own commands: a command of another Craft crate is nothing here.
             let own = |id: &str| self.catalog.as_ref().is_some_and(|catalog| catalog.defs().iter().any(|def| def.command.id == id));
             let fired = output.fired.into_iter().filter(|fired| fired.phase == FirePhase::Press && own(&fired.command.id));
-            self.asked.extend(fired.map(|fired| fired.command));
+            // The pointer is on the menu, not where the list of quick insertion goes.
+            self.asked.extend(fired.map(|fired| match fired.command.id.as_str() {
+                keys::QUICK_INSERT => CommandRef::with_params(keys::QUICK_INSERT, json!({ "menu": true })),
+                _ => fired.command,
+            }));
             let mode = if self.settings.dark { craft_theme::ModeChoice::Dark } else { craft_theme::ModeChoice::Light };
             let motion = if self.settings.reduced_motion { craft_behavior::MotionMode::Reduced } else { craft_behavior::MotionMode::Full };
             let mut commands = CommandInput::new().states(&self.command_states);
@@ -3868,9 +3872,16 @@ impl Ide {
             params.get("file").or_else(|| params.get("path")).and_then(Value::as_str).map(str::to_owned).or_else(|| panel_batch_file(&id, &params));
         // A key of the view `Panel` that has the keyboard acts on the panel of its function, which is the file now (ide.md 3,
         // #611).
-        let on_panel = self.panel_focus.as_ref().map(|(function, _)| function.clone()).filter(|_| keys::on_canvas_only(&id));
+        // So does a row of `Edit` while the tab shows the panel and no diagram, whatever has the keyboard.
+        let panel_alone = |function: &&String| {
+            let tab = tab_of(view, function);
+            self.canvas_focus.is_none() && tab.view == ViewKind::Panel && tab.split != Some(ViewKind::Diagram)
+        };
+        let on_panel = (self.panel_focus.as_ref().map(|(function, _)| function).or_else(|| shown.as_ref().filter(panel_alone)))
+            .filter(|_| keys::on_canvas_only(&id))
+            .cloned();
         let on_drawing = named.is_none() && on_panel.is_none();
-        let target = named.or_else(|| on_panel.or_else(|| shown.clone()).and_then(|function| file_of(view, &function)));
+        let target = named.or_else(|| on_panel.clone().or_else(|| shown.clone()).and_then(|function| file_of(view, &function)));
         if edits && let Some(why) = target.and_then(|file| self.diagram_locked(view, &file, on_drawing)) {
             self.say(why);
             return;
@@ -3881,9 +3892,7 @@ impl Ide {
             return;
         }
         // The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3).
-        if let Some(function) = self.panel_focus.as_ref().map(|(function, _)| function.clone())
-            && keys::on_canvas_only(&id)
-        {
+        if let Some(function) = on_panel {
             if let Some(host) = host {
                 self.panel_key(host, view, &function, &id);
             }
@@ -4037,7 +4046,7 @@ impl Ide {
                 let Some(function) = self.canvas_focus.as_ref().map(|(function, _)| function.clone()).or(shown) else { return };
                 let Some(window) = view.window_of(&function) else { return };
                 let canvas_shown = canvas_shown(window, &self.settings);
-                let pointer = self.pointer;
+                let pointer = self.pointer.filter(|_| params.get("menu").and_then(Value::as_bool) != Some(true));
                 let autopatch = self.settings.autopatch;
                 let quick = self.drawn.get_mut(&function).and_then(|drawn| drawn.canvas.quick_insert(&canvas_shown, autopatch, pointer));
                 if let Some(quick) = quick {
@@ -4049,6 +4058,12 @@ impl Ide {
             keys::DELETE => {
                 let function = self.canvas_focus.as_ref().map(|(function, _)| function.clone()).or(shown);
                 let (Some(host), Some(function)) = (host, function) else { return };
+                // From `Edit`, a wire by clicks is given up first, as the key does (`key_hits`).
+                if let Some(canvas) = self.drawn.get_mut(&function).map(|drawn| &mut drawn.canvas).filter(|canvas| canvas.wiring_by_clicks())
+                    && !canvas.give_up_wire()
+                {
+                    return;
+                }
                 self.delete(host, view, &function);
             }
             // Copy, cut and duplicate (notation 2.6): the nodes selected on the canvas that has the keyboard.

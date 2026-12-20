@@ -307,21 +307,16 @@ pub fn keymap(platform: Platform) -> Keymap {
         .with_typing_rule(craft_keymap::TypingRule::PlainKeysWait)
 }
 
-/// The chords the canvas keeps from the Craft runtime (notation 2.6): the keys of the scope `Diagram` in [`keymap`], and
-/// the arrows it reads with no command of its own (select by the arrows, move by Ctrl and Ctrl+Shift), which would
-/// otherwise be the runtime's nudges and moves.
+/// The chords the canvas keeps from the Craft runtime (notation 2.6): the arrows it reads with no command of its own (select by
+/// the arrows, move by Ctrl and Ctrl+Shift), which would otherwise be the runtime's nudges and moves. Not the keys of the
+/// scope `Diagram` in [`keymap`]: the runtime leaves them in egui's input as those of any command that the window runs
+/// itself (`runtime_catalog`), and a row of a menu whose key the canvas claims would come to it as that key, not as its
+/// command.
 static CANVAS_CLAIMS: std::sync::LazyLock<Vec<craft_keymap::Chord>> = std::sync::LazyLock::new(|| {
     let arrows = ["Left", "Right", "Up", "Down"];
     let held = ["", "Cmd+", "Cmd+Shift+"];
     let moves = held.iter().flat_map(|held| arrows.iter().map(move |arrow| format!("{held}{arrow}")));
-    // The default keys do not depend on the platform, which decides only how they are matched.
-    let diagram: Vec<craft_keymap::Chord> = keymap(Platform::Windows)
-        .catalog()
-        .iter()
-        .filter(|def| def.scope.as_str() == DIAGRAM_SCOPE)
-        .flat_map(|def| def.defaults.iter().map(|binding| binding.trigger.chord))
-        .collect();
-    moves.filter_map(|text| craft_keymap::Chord::parse(&text).ok()).chain(diagram).collect()
+    moves.filter_map(|text| craft_keymap::Chord::parse(&text).ok()).collect()
 });
 
 /// The commands of the keys of the scope `Diagram`, which act on the canvas that has the keyboard only.
@@ -336,10 +331,13 @@ pub fn on_canvas_only(id: &str) -> bool {
 }
 
 /// The keys of a canvas, as the window declares it to the Craft runtime (`host_canvas`): Tab and Shift+Tab move through
-/// its nodes, its claims stay in egui's input for it, and Escape and Enter are its own while it has the focus.
+/// its nodes, its claims stay in egui's input for it, and Escape and Enter are its own while it has the focus. So do the
+/// copy, the cut and the paste of the platform, which the runtime takes for itself when a canvas does not declare them.
 pub fn canvas_keys() -> craft_ui_contract::runtime::focus::KeyUse {
-    use craft_ui_contract::runtime::focus::{KeepKeys, KeyUse};
-    KeyUse::CANVAS.with_keep(KeepKeys::Tab).with_claims(CANVAS_CLAIMS.as_slice())
+    use craft_behavior::EditCommand;
+    use craft_ui_contract::runtime::focus::{EditSet, KeepKeys, KeyUse};
+    const CLIPBOARD: EditSet = EditSet::NONE.with(EditCommand::Copy).with(EditCommand::Cut).with(EditCommand::Paste);
+    KeyUse::CANVAS.with_keep(KeepKeys::Tab).with_claims(CANVAS_CLAIMS.as_slice()).with_edits(CLIPBOARD)
 }
 
 /// The commands of the menu of a tab (`Ide::panel_rows`) with no key and no entry in the menus, and their labels.
@@ -585,17 +583,14 @@ mod tests {
     }
 
     #[test]
-    fn the_canvas_claims_the_keys_of_its_scope_and_the_arrows_it_moves_by() {
-        let claims: Vec<String> = CANVAS_CLAIMS.iter().map(ToString::to_string).collect();
+    fn the_canvas_claims_the_arrows_it_moves_by_and_no_key_of_a_command() {
         let claimed = |text: &str| craft_keymap::Chord::parse(text).is_ok_and(|chord| CANVAS_CLAIMS.contains(&chord));
-        for key in ["Cmd+A", "Shift+Alt+F", "W", "Space", "Delete", "Backspace", "F2", "Cmd+C", "Cmd+X", "Cmd+V", "Cmd+D"] {
-            assert!(claimed(key), "{key}: {claims:?}");
+        for held in ["", "Cmd+", "Cmd+Shift+"] {
+            assert!(["Left", "Right", "Up", "Down"].iter().all(|arrow| claimed(&format!("{held}{arrow}"))), "{held}");
         }
-        for held in ["", "Cmd+", "Cmd+Shift+", "Alt+", "Shift+Alt+"] {
-            assert!(claimed(&format!("{held}Left")) && claimed(&format!("{held}Right")), "{held}: {claims:?}");
+        for def in keymap(Platform::Windows).catalog() {
+            assert!(!def.defaults.iter().any(|binding| CANVAS_CLAIMS.contains(&binding.trigger.chord)), "{}", def.command.id);
         }
-        // A key of the view Text alone is not the canvas's.
-        assert!(!claimed("F12"));
     }
 
     #[test]

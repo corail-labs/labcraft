@@ -390,3 +390,155 @@ fn the_left_edge_of_a_box_changes_its_width() {
     steps(&mut harness, 2);
     assert_eq!(text_of(&harness, path()), ARRAY);
 }
+
+const TWO_NODES: &str =
+    "labcraft 1\n\nuse core\n\nfn main(x: bool) -> (y: bool, b: bool) {\n    b = core.not(x)\n    txt = \"test1\"\n    y = core.and(x, true)\n}\n";
+
+/// What a line calls or holds, without the arguments of a call: a copy leaves out an input wired from outside.
+fn value(line: &str) -> &str {
+    line.split_once(" = ").map_or(line, |(_, value)| value.split('(').next().unwrap_or(value))
+}
+
+/// What the window put on the clipboard in the next frames.
+fn copied(harness: &mut Harness<'_, State>) -> Option<String> {
+    let mut found = None;
+    for _ in 0..6 {
+        steps(harness, 1);
+        for command in &harness.output().platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                found = Some(text.clone());
+            }
+        }
+    }
+    found
+}
+
+/// The copy, the paste and the cut of the platform, which come as events of their own and not as keys, reach the canvas
+/// (notation 2.6): a constant and a call, each clicked then copied, pasted, then cut.
+#[test]
+fn the_clipboard_keys_reach_the_canvas() {
+    for (name, line) in [("txt", "txt = \"test1\""), ("b", "b = core.not(x)")] {
+        let mut harness = on(TWO_NODES);
+        let at = area(&harness, |drawing| {
+            let node = drawing.placed.iter().find(|placed| placed.name == name).unwrap();
+            (node.x, node.y, node.width, node.height)
+        });
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 3);
+        harness.input_mut().events.push(egui::Event::Copy);
+        let text = copied(&mut harness).unwrap_or_else(|| panic!("{name}: nothing copied"));
+        assert!(text.starts_with("labcraft 1\n") && text.contains(&format!("= {}", value(line))), "{text}");
+        assert_eq!(body(&harness), TWO_NODES, "{name}: a copy writes nothing");
+        harness.input_mut().events.push(egui::Event::Paste(text));
+        steps(&mut harness, 6);
+        let pasted = body(&harness);
+        assert_eq!(pasted.matches(&format!("= {}", value(line))).count(), 2, "{pasted}");
+        // What was pasted is selected: the cut takes it away, and only it.
+        harness.input_mut().events.push(egui::Event::Cut);
+        assert!(copied(&mut harness).is_some(), "{name}: the cut copies");
+        assert_eq!(body(&harness), TWO_NODES, "{name}: the cut");
+    }
+}
+
+/// Clicks `row` of the menu `menu`, and gives what the window put on the clipboard meanwhile, and whether it asked the
+/// platform for a paste, which gets `clipboard`.
+fn choose(harness: &mut Harness<'_, State>, menu: &str, row: &str, clipboard: &str) -> (Option<String>, bool) {
+    let (mut copied, mut asked) = (None, false);
+    for label in [menu, row] {
+        let at = harness
+            .query_all_by(|node| node.label().is_some_and(|found| found == label) && node.role() == egui::accesskit::Role::MenuItem)
+            .map(|node| egui::pos2(node.rect().min.x + 12.0, node.rect().center().y))
+            .next()
+            .unwrap_or_else(|| panic!("no row {label}"));
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        for frame in 0..14 {
+            let events = &mut harness.input_mut().events;
+            match frame {
+                0 => events.push(egui::Event::PointerMoved(at)),
+                2 => events.push(button(true)),
+                3 => events.push(button(false)),
+                _ => {}
+            }
+            steps(harness, 1);
+            let output = harness.output();
+            for command in &output.platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = command {
+                    copied = Some(text.clone());
+                }
+            }
+            let commands = || output.viewport_output.values().flat_map(|viewport| &viewport.commands);
+            if commands().any(|command| matches!(command, egui::ViewportCommand::RequestPaste)) {
+                asked = true;
+                harness.input_mut().events.push(egui::Event::Paste(clipboard.to_owned()));
+            }
+        }
+    }
+    (copied, asked)
+}
+
+/// The rows of `Edit` whose key is the canvas's act on the node selected, as that key does: the Craft runtime gives them
+/// to the canvas as the key it claims, not as a command.
+#[test]
+fn the_rows_of_edit_act_on_the_selection() {
+    let text_of_copy = "labcraft 1\n\nfn clipboard() -> () {\n    txt = \"test1\"\n}\n";
+    let on_txt = || {
+        let mut harness = on(TWO_NODES);
+        harness.set_size(egui::vec2(1280.0, 1200.0));
+        steps(&mut harness, 6);
+        let at = area(&harness, |drawing| {
+            let node = drawing.placed.iter().find(|placed| placed.name == "txt").unwrap();
+            (node.x, node.y, node.width, node.height)
+        });
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 3);
+        harness
+    };
+    let count = |harness: &Harness<'_, State>| body(harness).matches("\"test1\"").count();
+    let mut harness = on_txt();
+    let (copied, _) = choose(&mut harness, "Edit", "Copy", "");
+    assert!(copied.is_some_and(|text| text.contains("txt = \"test1\"")), "Copy");
+    let (_, asked) = choose(&mut harness, "Edit", "Paste", text_of_copy);
+    assert!(asked, "Paste asks the platform for its text");
+    assert_eq!(count(&harness), 2, "Paste: {}", body(&harness));
+    for (row, left) in [("Cut", 0), ("Delete", 0), ("Duplicate", 2)] {
+        let mut harness = on_txt();
+        choose(&mut harness, "Edit", row, "");
+        assert_eq!(count(&harness), left, "{row}: {}", body(&harness));
+    }
+    let mut harness = on_txt();
+    choose(&mut harness, "Edit", "Select all", "");
+    let mut nodes = harness.state().host.session.borrow().view().main.selection.nodes.clone();
+    nodes.sort();
+    assert_eq!(nodes, ["b", "txt", "y"], "Select all");
+}
+
+/// A row of `Edit` is its own command, not its key: with the diagram beside its text, `Format file` has the key of
+/// `Arrange`, and arranges nothing. With the panel alone, `Delete` leaves the node selected on the diagram, which does not
+/// show (ide.md 3).
+#[test]
+fn a_row_of_edit_is_not_the_command_of_the_same_key() {
+    let fixed = format!("{TWO_NODES}\nlayout {{\n    node txt at (40, 120)\n}}\n");
+    for (view, row) in [
+        (json!({ "function": "main", "view": "diagram", "split": "text" }), "Format file"),
+        (json!({ "function": "main", "view": "panel" }), "Delete"),
+    ] {
+        // Not in canonical form, so that the format shows.
+        let written = if row == "Format file" { fixed.replace("core.not(x)", "core.not( x )") } else { fixed.clone() };
+        let mut harness = on(&written);
+        harness.set_size(egui::vec2(1280.0, 1200.0));
+        harness.state().host.send("view.select", json!({ "function": "main", "nodes": ["txt"] })).take().unwrap().unwrap();
+        harness.state().host.send("view.set_view", view).take().unwrap().unwrap();
+        steps(&mut harness, 8);
+        if row == "Format file" {
+            // The canvas has the keyboard.
+            let at = area(&harness, |drawing| {
+                let node = drawing.placed.iter().find(|placed| placed.name == "txt").unwrap();
+                (node.x, node.y, node.width, node.height)
+            });
+            click_at(&mut harness, at, Modifiers::NONE);
+            steps(&mut harness, 3);
+        }
+        choose(&mut harness, "Edit", row, "");
+        assert_eq!(text_of(&harness, path()), fixed, "{row}");
+    }
+}
