@@ -1894,8 +1894,11 @@ move starts from what the window shows. `node.move` and `node.place` make or cha
 view kept), and give a label first to a node that the section cannot name, from the name of its line or of what it
 calls (decision of the owner, 2026-11-17). As step 3b writes it, `Judge::wires(file, text)` gives each wire of the
 drawing of `text` that a `wire` entry can name, one per reader: its name (`reading -> verdict.a`, `WireOf::entries`),
-its value, its body and its path in the frame of its body. `wire.route` finds with it the wire it is given; and
-after every operation, `apply` makes each junction follow its trunk (notation 2.5): an entry that the operation left
+its value, its body and its path in the frame of its body. `wire.route` finds with it the wire it is given. After every
+operation, `keep::routes` compares, for each `wire` entry of a node that the operation changed, the inputs that its value
+reached in the drawing before and reaches in the one after, and makes the entry name the wire that it named (commands.md
+9.1): one rule for every operation, which none has to know; a file where no such node changed is not drawn for it. Then
+`apply` makes each junction follow its trunk (notation 2.5): an entry that the operation left
 as it was, whose first point lay on another wire of its value in the drawing before, gets the point at the same
 distance from the start of the same segment of that wire in the drawing after, cut to its length, or loses it when
 that wire has another number of segments and the point is no longer on it (decision of the owner, 2026-11-17). Only a file that has a `wire … via`

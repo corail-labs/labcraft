@@ -14,7 +14,7 @@ pub const MAX_VIA: usize = 256;
 
 /// The value, the node and the input of a wire as a command names it: `reading -> verdict.a`, `e3 -> err`,
 /// `#settle -> second.after`.
-fn parts(name: &str) -> Option<(&str, &str, Option<&str>)> {
+pub(crate) fn parts(name: &str) -> Option<(&str, &str, Option<&str>)> {
     let (value, end) = name.split_once("->")?;
     let end = end.trim();
     let (node, input) = match end.split_once('.') {
@@ -146,9 +146,9 @@ fn shown(edit: &Edit, node: &NodeRef) -> String {
 }
 
 /// An entry of `layout` in text: its value, its node, its input.
-type Texts = (String, String, Option<String>);
+pub(crate) type Texts = (String, String, Option<String>);
 
-fn texts_of(edit: &Edit, from: &TerminalRef, to: &TerminalRef) -> Texts {
+pub(crate) fn texts_of(edit: &Edit, from: &TerminalRef, to: &TerminalRef) -> Texts {
     (shown(edit, &from.node), shown(edit, &to.node), to.terminal.map(|terminal| terminal.text(&edit.names)))
 }
 
@@ -377,8 +377,15 @@ fn routes(edit: &Edit) -> Vec<Routed> {
 /// value in the frame of the branch decide (decision of the owner, 2026-11-25): one that goes through the point keeps
 /// it where it is; some, but none through the point, drop it, as for a trunk that moved; none, the trunk was removed and
 /// the branch is alone, so it keeps its whole route. A branch whose entry the command changed is as the command left
-/// it. Part of the same step as the command.
-pub(crate) fn follow(path: &str, before: &str, after: String, judge: &dyn Judge, limits: &labcraft_types::Limits) -> Result<String, EditError> {
+/// it. Part of the same step as the command. `drawn`: the wires of `before`, when they were asked already.
+pub(crate) fn follow(
+    path: &str,
+    before: &str,
+    after: String,
+    drawn: Option<Vec<WireDrawn>>,
+    judge: &dyn Judge,
+    limits: &labcraft_types::Limits,
+) -> Result<String, EditError> {
     if before == after {
         return Ok(after);
     }
@@ -391,16 +398,19 @@ pub(crate) fn follow(path: &str, before: &str, after: String, judge: &dyn Judge,
     // The entries in text, each read in its own file: the two texts do not share their names.
     let was: std::collections::HashSet<(Texts, Vec<(i64, i64)>)> =
         routes(&old).into_iter().map(|(_, from, to, points)| (texts_of(&old, &from, &to), points)).collect();
-    // The entries that the command left as they were.
+    // The entries that the command left as they were, or that only name their input now (`keep`).
     let kept: Vec<Kept> = now
         .into_iter()
         .map(|(entry, from, to, points)| (entry, texts_of(&edit, &from, &to), points))
-        .filter(|(_, texts, points)| was.contains(&(texts.clone(), points.clone())))
+        .filter(|(_, (value, node, input), points)| {
+            let old = |input: Option<String>| was.contains(&((value.clone(), node.clone(), input), points.clone()));
+            old(input.clone()) || (input.is_some() && old(None))
+        })
         .collect();
     if kept.is_empty() {
         return Ok(after);
     }
-    let drawn_before = judge.wires(path, before);
+    let drawn_before = drawn.unwrap_or_else(|| judge.wires(path, before));
     let of_value = by_value(&drawn_before);
     let branches: Vec<(usize, &WireDrawn, (i64, i64))> = kept
         .iter()

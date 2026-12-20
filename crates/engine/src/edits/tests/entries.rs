@@ -1,0 +1,300 @@
+//! Each wire keeps its route through a command that draws or removes another wire of its value to the same node (commands.md
+//! 9.1). The entries expected are written by hand from spec 11, "Wires": with several wires, an entry names its input, and one
+//! without designates the input without a name.
+
+use serde_json::{Value, json};
+
+use super::{ok, session, text, wires_of};
+
+/// `e` is read in an arm of `m` (`a`): the wire of `e` outside, up to the edge of `m`, is `e -> m` as long as it is alone.
+const ARMS: &str = "labcraft 1
+
+use core
+
+fn h(x: f64, n: i64) -> (y: f64) {
+    e = core.abs(x)
+    m = match n {
+        0 => {
+            a = core.neg(e)
+            yield a
+        }
+        1 => yield 1.0
+        _ => yield ?
+    }
+    y = m
+}
+";
+
+/// The same for a loop: `e` and `b` cross the edge of `n`.
+const LOOP: &str = "labcraft 1
+
+use core
+
+fn h(x: f64, b: bool) -> (y: f64) {
+    e = core.abs(x)
+    n = loop carry s = 0.0 {
+        a = core.select(b, s, e)
+        next s = a
+        until ?
+    }
+    y = n
+}
+";
+
+fn with(body: &str, entries: &[&str]) -> String {
+    let lines: String = entries.iter().map(|entry| format!("    {entry}\n")).collect();
+    if entries.is_empty() { body.to_owned() } else { format!("{body}\nlayout {{\n{lines}}}\n") }
+}
+
+/// Runs `command` on `body` with the entries `before`, gives the text, checks its entries, and that undo gives the bytes back.
+#[track_caller]
+fn keeps(body: &str, before: &[&str], command: &str, params: Value, after: &[&str]) -> String {
+    let (mut session, memory) = session();
+    let start = with(body, before);
+    memory.put("/p/h.lcf", start.as_str());
+    let mut params = params;
+    params["file"] = json!("h.lcf");
+    ok(&mut session, command, params);
+    let now = text(&memory, "/p/h.lcf");
+    let entries: Vec<&str> =
+        now.split_once("layout {\n").map(|(_, rest)| rest.lines().take_while(|line| *line != "}").map(str::trim).collect()).unwrap_or_default();
+    assert_eq!(entries, after, "{command}\n{now}");
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/h.lcf"), start);
+    now
+}
+
+/// The case of the owner (2026-12-20): `e`, read in an arm and routed by hand outside, is wired to the `yield` of another
+/// arm. The wire outside goes through its points, and the new one does not.
+#[test]
+fn a_wire_to_a_yield_leaves_the_bends_of_the_wire_outside() {
+    let before = "wire e -> m via (110, 176) (130, 200)";
+    let params = json!({ "from": "e", "to": "m", "arm": "_" });
+    let now = keeps(ARMS, &[before], "wire.connect", params, &["wire e -> m.e via (110, 176) (130, 200)"]);
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", now.as_str());
+    let wires = wires_of(&mut session, "h.lcf", &now);
+    let path = |name: &str| wires.iter().find(|wire| wire.name == name).unwrap_or_else(|| panic!("no {name}: {wires:?}")).path.clone();
+    assert!(super::on_path(&path("e -> m.e"), (11000, 17600)), "{:?}", path("e -> m.e"));
+    assert!(!super::on_path(&path("e -> m"), (11000, 17600)), "{:?}", path("e -> m"));
+}
+
+/// Every command that adds a wire of the value to the same node: the entry of the first names its input, whatever the name
+/// that the command gives the structure.
+#[test]
+fn a_new_wire_takes_no_route() {
+    let outside = ["wire e -> m via (110, 176)"];
+    let named = ["wire e -> m.e via (110, 176)"];
+    keeps(ARMS, &outside, "structure.add_yield", json!({ "structure": "m", "arm": "_", "value": "e" }), &named);
+    let outside = ["wire e -> n via (110, 176)"];
+    let named = ["wire e -> n.e via (110, 176)"];
+    keeps(LOOP, &outside, "structure.add_collect", json!({ "structure": "n", "value": "e" }), &named);
+    keeps(LOOP, &outside, "structure.add_last", json!({ "structure": "n", "value": "e" }), &named);
+    keeps(LOOP, &outside, "wire.connect", json!({ "from": "e", "to": "n.next.s", "replace": true }), &named);
+    keeps(LOOP, &outside, "wire.connect", json!({ "from": "e", "to": "n.s", "replace": true }), &named);
+    keeps(LOOP, &["wire b -> n via (110, 176)"], "wire.connect", json!({ "from": "b", "to": "n.until" }), &["wire b -> n.b via (110, 176)"]);
+    // A `for` without its `until`.
+    let each = "labcraft 1\n\nuse core\n\nfn h(b: bool) -> () {\n    #n: _ = for i in 0..3 {\n        c = core.not(b)\n    }\n}\n";
+    keeps(
+        each,
+        &["wire b -> #n via (110, 176)"],
+        "structure.add_until",
+        json!({ "structure": "#n", "value": "b" }),
+        &["wire b -> #n.b via (110, 176)"],
+    );
+    // A structure that gave nothing takes the name of its output; its entry names it by its label.
+    let nothing = "labcraft 1\n\nuse core\n\nfn h(e: f64, n: i64) -> () {\n    #m: _ = match n {\n        0 => {\n            a = core.neg(e)\n        }\n        _ => {\n            c = core.neg(1.0)\n        }\n    }\n}\n";
+    keeps(
+        nothing,
+        &["wire e -> #m via (110, 176)"],
+        "wire.connect",
+        json!({ "from": "e", "to": "#m", "arm": "_" }),
+        &["wire e -> #m.e via (110, 176)"],
+    );
+}
+
+/// The same for a node that is no structure: an input with a name, an element of an array, a value of a variadic parameter.
+#[test]
+fn a_second_input_of_a_node_takes_no_route() {
+    let sum = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {\n    p = core.add(x, ?)\n    y = p\n}\n";
+    let connect = |to: &str| json!({ "from": "x", "to": to });
+    keeps(sum, &["wire x -> p via (110, 176)"], "wire.connect", connect("p.b"), &["wire x -> p.a via (110, 176)"]);
+    let array = "labcraft 1\n\nfn h(x: f64) -> (y: [f64]) {\n    p = [?, x, ?]\n    y = p\n}\n";
+    keeps(array, &["wire x -> p via (110, 176)"], "wire.connect", connect("p.0"), &["wire x -> p.1 via (110, 176)"]);
+    let merge = "labcraft 1\n\nuse errors\n\nfn h(x: error, z: error) -> (y: error) {\n    p = errors.merge(x, z)\n    y = p\n}\n";
+    keeps(merge, &["wire x -> p via (110, 176)"], "wire.connect", connect("p.errs.2"), &["wire x -> p.errs.0 via (110, 176)"]);
+    // One entry for the two wires of `[x, x]`, which count as one (spec 11): one for each once a third one is drawn.
+    let twice = "labcraft 1\n\nfn h(x: f64) -> (y: [f64]) {\n    p = [x, x, ?]\n    y = p\n}\n";
+    keeps(twice, &["wire x -> p via (110, 176)"], "wire.connect", connect("p.2"), &["wire x -> p.0 via (110, 176)", "wire x -> p.1 via (110, 176)"]);
+}
+
+/// A wire that a command removes leaves its route to no other: its entry goes. Alone again, a wire keeps the entry that
+/// names its input.
+#[test]
+fn the_route_of_a_wire_removed_goes_to_no_other() {
+    let yielded = ARMS.replace("yield ?", "yield e");
+    let both = ["wire e -> m via (30, 40)", "wire e -> m.e via (110, 176)"];
+    let outside = ["wire e -> m.e via (110, 176)"];
+    keeps(&yielded, &both, "structure.remove_part", json!({ "structure": "m", "part": "_" }), &outside);
+    keeps(&yielded, &both[..1], "structure.remove_part", json!({ "structure": "m", "part": "_" }), &[]);
+    keeps(&yielded, &both, "wire.disconnect", json!({ "wire": "e -> m", "arm": "_" }), &outside);
+    // An arm removed that held neither wire: nothing changes.
+    keeps(&yielded, &both, "structure.remove_part", json!({ "structure": "m", "part": "1" }), &both);
+}
+
+/// The selector of a `match` serves as the notch of its value (spec 11, "A value that is also the selector"): one wire outside,
+/// which keeps its route when its value becomes the selector, and when it is the selector no more.
+#[test]
+fn the_selector_serves_as_the_notch_of_its_value() {
+    let read = ARMS.replace("x: f64, n: i64", "n: i64").replace("core.abs(x)", "core.abs(n)").replace("f64", "i64").replace("1.0", "1");
+    let outside = ["wire e -> m via (110, 176)"];
+    let hole = read.replace("match n", "match ?");
+    keeps(&hole, &outside, "wire.connect", json!({ "from": "e", "to": "m.0" }), &outside);
+    let selector = read.replace("match n", "match e");
+    keeps(&selector, &outside, "wire.connect", json!({ "from": "n", "to": "m.0", "replace": true }), &outside);
+    // The notch has an entry of its own (spec 11): that of the selector goes with its wire, since a wire has one (`LC5007`).
+    let both = ["wire e -> m via (110, 176)", "wire e -> m.e via (30, 40)"];
+    keeps(&selector, &both, "wire.connect", json!({ "from": "n", "to": "m.0", "replace": true }), &both[1..]);
+    // A `yield` of the selector as it is: the selector is the input 0 of `m` (commands.md 9.2).
+    keeps(&selector, &outside, "wire.connect", json!({ "from": "e", "to": "m", "arm": "_" }), &["wire e -> m.0 via (110, 176)"]);
+}
+
+/// Two arms that yield one value as it is keep an automatic route (spec 11): no entry can name one of them, and the one that
+/// did goes.
+#[test]
+fn a_yield_that_a_second_arm_gives_loses_its_entry() {
+    let yielded = ARMS.replace("yield ?", "yield e");
+    let both = ["wire e -> m via (30, 40)", "wire e -> m.e via (110, 176)"];
+    let params = json!({ "from": "e", "to": "m", "arm": "1", "replace": true });
+    keeps(&yielded, &both, "wire.connect", params, &["wire e -> m.e via (110, 176)"]);
+}
+
+/// The input named after the value that crosses the edge follows a rename of that value.
+#[test]
+fn the_input_of_a_wire_outside_follows_its_value() {
+    let rename = json!({ "value": "e", "name": "g" });
+    keeps(ARMS, &["wire e -> m.e via (110, 176)"], "value.rename", rename.clone(), &["wire g -> m.g via (110, 176)"]);
+    keeps(ARMS, &["wire e -> m via (110, 176)"], "value.rename", rename, &["wire g -> m via (110, 176)"]);
+}
+
+/// A command that leaves the wires of the node as they are leaves its entries as they are, valid or not.
+#[test]
+fn an_entry_whose_wires_do_not_change_stays() {
+    let entries = ["wire e -> m via (110, 176)"];
+    keeps(ARMS, &entries, "node.add", json!({ "call": "core.abs" }), &entries);
+    keeps(ARMS, &entries, "structure.add_arm", json!({ "structure": "m", "patterns": "2" }), &entries);
+    let twice = ARMS.replace("core.neg(e)", "core.add(e, e)");
+    let ambiguous = ["wire e -> a via (30, 40)", "wire e -> m via (110, 176)"];
+    keeps(&twice, &ambiguous, "wire.disconnect", json!({ "wire": "e -> a.b" }), &ambiguous);
+    let array = "labcraft 1\n\nfn h(x: f64, z: f64) -> (y: [f64]) {\n    p = [z, x]\n    y = p\n}\n";
+    keeps(array, &["wire x -> p via (110, 176)"], "input.remove_value", json!({ "to": "p.0" }), &["wire x -> p via (110, 176)"]);
+}
+
+/// Only the outer value that crosses the edge of a structure names its input: a parameter or a field that bears the name of a
+/// value renamed stays what it is.
+#[test]
+fn a_parameter_named_as_a_value_is_not_renamed_with_it() {
+    let square = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {\n    a = core.abs(x)\n    p = core.mul(a, a)\n    y = p\n}\n";
+    keeps(
+        square,
+        &["wire a -> p.a via (110, 176)", "wire a -> p.b via (120, 200)"],
+        "value.rename",
+        json!({ "value": "a", "name": "b" }),
+        &["wire b -> p.a via (110, 176)", "wire b -> p.b via (120, 200)"],
+    );
+}
+
+/// The selector written `m.0` goes with its wire as `m` does.
+#[test]
+fn the_entry_of_the_selector_goes_with_its_wire() {
+    let body = "labcraft 1\n\nfn h(e: i64) -> (y: i64) {\n    m = match e {\n        0 => yield 2\n        _ => yield 1\n    }\n    y = m\n}\n";
+    for entry in ["wire e -> m.0 via (110, 176)", "wire e -> m via (110, 176)"] {
+        keeps(body, &[entry], "wire.disconnect", json!({ "wire": "e -> m.0" }), &[]);
+    }
+}
+
+/// The duration of a `timeout` has no name in an entry (spec 11, 6.5): `check` takes no `h.timeout`, so once an arm yields the
+/// same value no entry names it. It serves as the notch of its value, and a duration replaced leaves that wire its route.
+#[test]
+fn the_duration_of_a_timeout_is_named_by_no_input() {
+    let events = "labcraft 1
+
+use core
+
+fn h(q: notifier<duration>, d: duration, n: duration) -> (y: duration) {
+    h = events {
+        q(got) => yield got
+        timeout d => {
+            a = core.neg(d)
+            yield a
+        }
+    }
+    y = h
+}
+";
+    let outside = ["wire d -> h via (110, 176)"];
+    keeps(events, &outside, "wire.connect", json!({ "from": "n", "to": "h.timeout", "replace": true }), &outside);
+    keeps(events, &outside, "wire.connect", json!({ "from": "d", "to": "h", "arm": "timeout d", "replace": true }), &[]);
+}
+
+/// A wire of a loop that `wire.disconnect` removes takes no other route with it: here the `until` keeps its own.
+#[test]
+fn a_wire_disconnected_takes_its_entry_alone() {
+    let body = "labcraft 1
+
+use core
+
+fn h(x: f64) -> (y: bool) {
+    n = loop carry s = false {
+        b = core.gt(x, 1.0)
+        next s = b
+        until b
+    }
+    y = n
+}
+";
+    let entries = ["wire b -> n via (110, 176)", "wire b -> n.s via (120, 200)"];
+    keeps(body, &entries, "wire.disconnect", json!({ "wire": "b -> n.next.s" }), &entries[..1]);
+    keeps(body, &entries, "wire.disconnect", json!({ "wire": "b -> n.until" }), &entries[1..]);
+}
+
+/// A fragment pasted brings entries of its own, which are none of the file, whatever their rank in it: the routes of both stay.
+#[test]
+fn a_fragment_pasted_takes_no_route() {
+    // `count` nodes of `value`, each with its wire routed: the lines of the body, and its entries. The input of those of the file
+    // has a name, that of those pasted has none.
+    let nodes = |name: &str, value: &str, call: &str, count: usize| -> (String, String) {
+        let body = (1..=count).map(|at| format!("    {name}{at} = {call}\n")).collect();
+        (body, (1..=count).map(|at| format!("    wire {value} -> {name}{at} via ({at}, 40)\n")).collect())
+    };
+    let (body, wires) = nodes("p", "x", "core.neg(x)", 12);
+    let file = format!("labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {{\n{body}    y = p12\n}}\n\nlayout {{\n{wires}}}\n");
+    for count in 1..=12 {
+        let (body, pasted) = nodes("q", "z", "[z]", count);
+        let text_of = format!("labcraft 1\n\nuse core\n\nfn clipboard() -> () {{\n    z = core.abs(2.0)\n{body}}}\n\nlayout {{\n{pasted}}}\n");
+        let (mut session, memory) = session();
+        memory.put("/p/h.lcf", file.as_str());
+        ok(&mut session, "fragment.paste", json!({ "file": "h.lcf", "text": text_of, "at": [400, 400] }));
+        let now = text(&memory, "/p/h.lcf");
+        for at in 1..=12 {
+            assert!(now.contains(&format!(" -> p{at} via ({at}, 40)\n")), "{count}: p{at}\n{now}");
+        }
+        for at in 1..=count {
+            assert!(now.contains(&format!(" -> q{at} via (")), "{count}: q{at}\n{now}");
+        }
+    }
+}
+
+/// Each entry that numbers its place keeps it when one more element reads the value (spec 11).
+#[test]
+fn an_entry_that_numbers_its_place_stays() {
+    let count = 10;
+    let body = format!("labcraft 1\n\nfn h(x: f64) -> (y: [f64]) {{\n    p = [{}?]\n    y = p\n}}\n", "x, ".repeat(count));
+    let entries: String = (0..count).map(|at| format!("    wire x -> p.{at} via (110, 176)\n")).collect();
+    let after = with(&body, &[]) + "\nlayout {\n" + &entries + "}\n";
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", after.as_str());
+    ok(&mut session, "wire.connect", json!({ "file": "h.lcf", "from": "x", "to": format!("p.{count}") }));
+    let now = text(&memory, "/p/h.lcf");
+    assert!(now.ends_with(&format!("\nlayout {{\n{entries}}}\n")), "the entries changed");
+}

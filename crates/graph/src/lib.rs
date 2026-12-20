@@ -32,6 +32,11 @@ impl Id {
     pub fn index(self) -> usize {
         self.0 as usize
     }
+
+    /// The id after this one; more than 2^32 places cannot fit under `Limits`, and the last one stands for them.
+    pub fn next(self) -> Id {
+        Id(self.0.saturating_add(1))
+    }
 }
 
 /// From ids to spans, returned beside a [`File`].

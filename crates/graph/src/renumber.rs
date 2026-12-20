@@ -10,8 +10,8 @@ use crate::{
 };
 
 impl File {
-    /// After this, the spans of the source map that made this model no longer apply.
-    pub fn renumber(&mut self) {
+    /// After this, the spans of the source map that made this model no longer apply. Gives the first id that it does not use.
+    pub fn renumber(&mut self) -> Id {
         let mut ids = Ids(0);
         for line in &mut self.uses {
             ids.next(&mut line.id);
@@ -55,6 +55,7 @@ impl File {
         if let Some(icon) = &mut self.icon {
             ids.icon(icon);
         }
+        Id(ids.0)
     }
 }
 

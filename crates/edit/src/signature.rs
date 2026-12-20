@@ -716,7 +716,7 @@ pub(crate) fn rename_everywhere(
         // A function that calls itself.
         rename_in_calls(&mut edit, judge, path, terminal.name(), new)?;
     }
-    let new_text = crate::route::follow(path, text, edit.finish()?, judge, limits)?;
+    let new_text = crate::keep::finish(edit, text, judge, limits, &edited.renamed)?;
     if new_text != text {
         edited.texts.insert(path.to_owned(), new_text);
     }

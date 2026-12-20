@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use labcraft_format::{canonicalize, format, read};
 use labcraft_graph::{Decl, File, Function, Id, SourceMap};
-use labcraft_types::{Interner, Limits, Name, Position, Report, Span};
+use labcraft_types::{Interner, Limits, Name, Report};
 
 use crate::EditError;
 use crate::scope::{self, Loc};
@@ -21,8 +21,9 @@ pub(crate) struct Edit {
     /// lines are read before it, and kept only when it moved no statement: a place then names the same statement in
     /// both. Empty otherwise, and `@N` names nothing.
     pub lines: HashMap<Loc, u32>,
-    /// Where new ids come from: an id only names a place in the map that made it, and the text is read again at the end.
-    ids: SourceMap,
+    /// The next new id, past those of the file, so that an id names one thing from the start of the operation to its end; the text
+    /// is read again at the end.
+    next: Id,
     limits: Limits,
 }
 
@@ -78,11 +79,12 @@ impl Edit {
         };
         let before = shapes(&file, Some(&reading.source_map));
         let mut changes = Report::for_limits(&limits);
-        let file = canonicalize(file, &reading.source_map, &mut names, &mut changes);
+        let mut file = canonicalize(file, &reading.source_map, &mut names, &mut changes);
+        let next = file.renumber();
         let after = shapes(&file, None);
         let same = before.len() == after.len() && before.iter().zip(&after).all(|(a, b)| a.0 == b.0 && a.2 == b.2);
         let lines = if same { before.into_iter().filter_map(|(loc, line, _)| Some((loc, line?))).collect() } else { HashMap::new() };
-        Ok(Edit { path: path.to_owned(), original: text.to_owned(), names, file, lines, ids: SourceMap::default(), limits })
+        Ok(Edit { path: path.to_owned(), original: text.to_owned(), names, file, lines, next, limits })
     }
 
     /// Another file of the same path, made of the names of this one: the text that `fragment.copy` gives. It has no text
@@ -94,7 +96,7 @@ impl Edit {
             names: self.names.clone(),
             file,
             lines: HashMap::new(),
-            ids: SourceMap::default(),
+            next: self.next,
             limits: self.limits.clone(),
         }
     }
@@ -132,8 +134,9 @@ impl Edit {
 
     /// A new id, for what the operation adds.
     pub fn id(&mut self) -> Id {
-        let nowhere = Position { line: 1, column: 1 };
-        self.ids.add(Span { start: nowhere, end: nowhere })
+        let id = self.next;
+        self.next = id.next();
+        id
     }
 
     /// The text of the model in canonical form, read again: what the operation would write.

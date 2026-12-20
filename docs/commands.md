@@ -866,6 +866,14 @@ What all editing commands share, decided with the owner on 2026-11-14 (spec, sec
 - **Arrange.** One command, on the selection, a branch or the whole function: it removes the `layout` entries
   of what it arranges (spec 11), and the automatic placement places it again, around the fixed nodes outside
   the selection; one step. An agent calls it only when asked to: arranging is the user's choice.
+- **Each wire keeps its route.** An entry of `layout` without an input names the only wire of its value to its node, or of
+  several the one to an input without a name (spec 11), so a command that draws or removes another wire of that value to that
+  node would change what it names. After every editing command, whoever calls it, an entry that was there before names the
+  wire that it named, in the same step: by its input when it must (`wire e -> m via …`, the wire outside, becomes
+  `wire e -> m.e via …` once an arm of `m` yields `e`), and the new wire takes its automatic route. The entry goes when the
+  command removed its wire and others still join the two, or when no entry can name that wire any more, a `yield` that a
+  second arm gives too. An entry that names its input keeps it when its wire is alone again; one that names more than 64
+  places of one value, in an array or a variadic parameter, stays as it is *(proposed)*.
 - **A junction follows its trunk.** After every editing command, whoever calls it, the first point of a branch that
   lay on a wire of its value keeps its distance from the start of that segment, or goes when the trunk no longer has
   it (visual notation 2.5), in the same step; a branch whose entry the command wrote is as the command wrote it

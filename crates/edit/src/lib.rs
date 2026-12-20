@@ -37,6 +37,7 @@ mod fragment;
 mod frame;
 mod imports;
 mod into;
+mod keep;
 mod layout;
 mod members;
 mod model;
@@ -1062,7 +1063,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
             ));
         }
         let inserted = into::node(path, text, judge, limits, call, *at, name.as_deref(), into, &mut edited)?;
-        let new_text = route::follow(path, text, inserted, judge, limits)?;
+        let new_text = route::follow(path, text, inserted, None, judge, limits)?;
         if new_text != text {
             edited.texts.insert(path.to_owned(), new_text);
         }
@@ -1214,7 +1215,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
     };
     imports::follow(&mut edit, &imported, given, &mut edited)?;
     layout::drop_sizes(&mut edit)?;
-    let new_text = route::follow(path, text, edit.finish()?, judge, limits)?;
+    let new_text = keep::finish(edit, text, judge, limits, &edited.renamed)?;
     if new_text != text {
         edited.texts.insert(path.to_owned(), new_text);
     }

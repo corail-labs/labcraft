@@ -1390,15 +1390,25 @@ fn from_output(edit: &Edit, function: &Function, from: &str, output: &str) -> Re
 }
 
 /// Removes the entries of `layout` for the wire of `value` to a node: the one that names the input, and the one that
-/// names none when the value no longer reaches the node.
+/// names none, or the selector by its place, when the value no longer reaches the node, the `until`, the `collect`, the `last` and
+/// the `next` of a loop included, whose wires end at the loop (spec 11).
 pub(crate) fn forget_wire(edit: &mut Edit, value: Name, node: Option<(Name, bool)>, input: Option<&str>) {
     let Some((node, is_label)) = node else { return };
     // Read once, as the file reads the end of an entry.
     let input = input.map(|text| crate::refs::entry_of(edit, text));
+    let is_node = |statement: &Statement| statement_node(statement) == Some((node, is_label));
+    let mut selects = false;
     let still_reaches = edit.function().is_some_and(|function| {
         scope::all(function).into_iter().any(|loc| {
             scope::statement(function, &loc).is_some_and(|statement| {
-                statement_node(statement) == Some((node, is_label))
+                let ends_at_the_loop = match &statement.kind {
+                    StatementKind::Gather(..) | StatementKind::Until(_) => true,
+                    StatementKind::Binding { targets, .. } => targets.iter().any(|target| matches!(target, Target::Next(..))),
+                    StatementKind::Call(_) => false,
+                };
+                let here = is_node(statement);
+                selects |= here && operand(statement, Slot::Selector).is_some();
+                (here || (ends_at_the_loop && loop_of(&loc).ok().and_then(|outer| scope::statement(function, &outer)).is_some_and(is_node)))
                     && (slots(statement, &loc).into_iter().any(|(slot, _)| operand(statement, slot).is_some_and(|operand| reads(operand, value)))
                         || after_holds(statement, value, false))
             })
@@ -1409,7 +1419,8 @@ pub(crate) fn forget_wire(edit: &mut Edit, value: Name, node: Option<(Name, bool
         LayoutKind::Wire { from, to, .. } => {
             let this = from.node.name == value && to.node.name == node && to.node.is_label == is_label;
             let named_input = to.terminal.is_some() && to.terminal == input;
-            !(this && (named_input || (to.terminal.is_none() && !still_reaches)))
+            let unnamed = to.terminal.is_none() || (selects && to.terminal == Some(labcraft_graph::Terminal::Place(0)));
+            !(this && (named_input || (unnamed && !still_reaches)))
         }
         LayoutKind::Node { .. }
         | LayoutKind::OpenWire { .. }

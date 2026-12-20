@@ -768,6 +768,8 @@ pub(crate) fn paste(edit: &mut Edit, judge: &dyn Judge, text: &str, at: Point, f
     let end = body.statements.len();
     if !items.is_empty() {
         let id = edit.id();
+        // Their ids are those of the fragment, which the entries of the file may bear too.
+        let items: Vec<LayoutItem> = items.into_iter().map(|item| LayoutItem { id: edit.id(), ..item }).collect();
         edit.file.layout.get_or_insert_with(|| Layout { id, comments: Attached::default(), items: Vec::new(), end: Vec::new() }).items.extend(items);
     }
     let function = edit.body_function()?;

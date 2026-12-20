@@ -209,7 +209,7 @@ pub fn extract(
     edited.names.insert("function", name.to_owned());
     edited.names.insert("file", new_file.to_owned());
     edited.names.insert("node", shown(&edit, named));
-    let caller = crate::route::follow(path, text, edit.finish()?, judge, limits)?;
+    let caller = crate::keep::finish(edit, text, judge, limits, &edited.renamed)?;
     edited.texts.insert(path.to_owned(), caller);
     edited.texts.insert(new_file.to_owned(), new_text);
     Ok(edited)
