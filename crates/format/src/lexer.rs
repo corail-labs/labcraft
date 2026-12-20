@@ -215,6 +215,26 @@ pub fn numbering(base: &str) -> (&str, &'static str, u64) {
     (stem, gap, first)
 }
 
+/// How the editor numbers a copy of `name`, when `name` is one that it gives what feeds an input called `base` (N-14):
+/// `base`, or numbered as [`numbering`] says, `base2`, `e2_2`, and `e2_3` after `e2_2`. The stem, what goes before the
+/// number, and the number after its own. None for any other name, which someone chose.
+pub fn numbering_after<'b>(name: &str, base: &'b str) -> Option<(&'b str, &'static str, u64)> {
+    if base.is_empty() {
+        return None;
+    }
+    let (stem, gap, first) = numbering(base);
+    if name == base {
+        return Some((stem, gap, first));
+    }
+    let number = name.strip_prefix(stem)?.strip_prefix(gap)?;
+    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) && !number.starts_with('0');
+    let n = number.parse::<u64>().ok().filter(|&n| digits && n >= first)?;
+    Some((stem, gap, n.saturating_add(1)))
+}
+
+/// What a constant is named when the input that it feeds says nothing (notation 2.7, "Its name").
+pub const NAMELESS: &str = "constant";
+
 /// Whether this character shows nothing: a control, or what spec 14.1 keeps out of names.
 pub fn is_invisible(c: char) -> bool {
     c.is_control() || is_default_ignorable(c)

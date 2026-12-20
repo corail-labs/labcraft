@@ -24,6 +24,7 @@ mod open;
 mod reframing;
 mod scrolling;
 mod struct_fields;
+mod structure_constants;
 
 struct Nothing;
 
@@ -2098,8 +2099,8 @@ fn a_pill_double_clicked_edits_its_own_input() {
     let nearest = |to: Pos2| *pills.iter().min_by(|a, b| a.right_center().distance(to).total_cmp(&b.right_center().distance(to))).unwrap();
     for to in ["sum.a", "sum.b"] {
         let pill = nearest(port(to));
-        let (kind, shown, _, _, _) = fields::input_under(&drawn, placed, pill.center(), Vec2::ZERO).unwrap();
-        assert_eq!((kind, shown.as_str()), (FieldKind::Constant { to: to.to_owned(), held: true }, "2.0"));
+        let (kind, shown, _, _, _) = fields::input_under(&drawn, placed, pill.center(), Vec2::ZERO, &|_| true).unwrap();
+        assert_eq!((kind, shown.as_str()), (FieldKind::Constant { to: to.to_owned(), arm: None, held: true }, "2.0"));
     }
     // F2 on the node selected renames its value; Delete in focus takes the constant out; a field waiting for its answer
     // lets no other open.
@@ -2110,7 +2111,7 @@ fn a_pill_double_clicked_edits_its_own_input() {
     assert_eq!(canvas.field.as_ref().map(|field| field.kind.clone()), Some(FieldKind::Rename { value: "sum".to_owned() }));
     canvas.close_field();
     canvas.port_focus = drawn.ports.iter().position(|found| found.name == "sum.b");
-    assert_eq!(canvas.constant_in_focus().as_deref(), Some("sum.b"));
+    assert_eq!(canvas.constant_in_focus(), Some(("sum.b".to_owned(), None)));
     assert_eq!(fields::unquoted("\"{v} V\""), "{v} V");
 }
 
@@ -3307,6 +3308,31 @@ fn a_double_click_on_the_glyph_of_a_unit_asks_for_the_list_of_the_units() {
     let bottom = canvas.screen_of(Pos2::new(w.x as f32, (w.y + w.height) as f32) / 100.0);
     assert!(below.y >= bottom.y, "{below:?} below {bottom:?}");
     assert_eq!((canvas.unit_list_at("z"), canvas.unit_list_at("gone")), (None, None));
+}
+
+/// Notation 2.6 (decision of the owner, 2026-12-20, #741): the menu of a `core.with_unit` or a `core.unitless` has "Unit…",
+/// the list of the double-click, in place of "Type…"; "Remove the types" stays on a call that writes some. Another generic
+/// call keeps "Type…".
+#[test]
+fn the_menu_of_a_unit_says_unit_and_not_type() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[V], u: f64, z: f64) {\n    y = core.with_unit(a, [V])\n    u = core.unitless<f64[V]>(y, [V])\n    z = core.abs(a)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let menu = |node: &str| {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        right_click(&ctx, &mut canvas, centre_of(&drawn, node), 0.1);
+        let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
+        let intents = painted_at(&shapes, "Unit…")
+            .first()
+            .map(|&at| click_with(&ctx, &mut canvas, at + Vec2::splat(4.0), 0.4, egui::Modifiers::NONE, &Shown::default()).1);
+        let entries: Vec<String> =
+            texts(&shapes).into_iter().filter(|text| ["Unit…", "Type…", "Remove the types"].contains(&text.as_str())).collect();
+        (entries, intents.unwrap_or_default())
+    };
+    let (entries, intents) = menu("y");
+    assert_eq!(entries, ["Unit…"]);
+    assert!(intents.contains(&Intent::PickUnit { node: "y".to_owned() }), "{intents:?}");
+    assert_eq!(menu("u").0, ["Unit…", "Remove the types"]);
+    assert_eq!(menu("z").0, ["Type…"]);
 }
 
 #[test]

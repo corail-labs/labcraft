@@ -49,9 +49,10 @@ pub mod theme;
 pub mod values;
 
 pub use block::PITCH as PLACE_PITCH;
-pub use constant::{NAMELESS, NODE_HEIGHT, below_corner};
+pub use constant::{NODE_HEIGHT, below_corner};
 pub use graph::StructureKind;
 pub use labcraft_check::{PathSegment, path_segments};
+pub use labcraft_format::NAMELESS;
 pub use labcraft_graph::{BlockSide, MAX_PLACES, Rgb};
 pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};

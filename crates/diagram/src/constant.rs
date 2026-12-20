@@ -524,20 +524,7 @@ fn array_lines(first: &[Constant], count: usize, width: i64, most: usize, token:
     lines
 }
 
-/// Whether `name` is the one that the editor gives a constant that feeds an input called `base` (notation 2.7, N-14):
-/// `base`, or numbered as `labcraft_format::numbering` says, `base2`, `e2_2`, and `e2_3` after `e2_2`.
+/// Whether `name` is the one that the editor gives a constant that feeds an input called `base` (notation 2.7, N-14).
 pub fn given(name: &str, base: &str) -> bool {
-    if base.is_empty() {
-        return false;
-    }
-    if name == base {
-        return true;
-    }
-    let (stem, gap, first) = labcraft_format::numbering(base);
-    let number = name.strip_prefix(stem).and_then(|rest| rest.strip_prefix(gap)).unwrap_or_default();
-    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) && !number.starts_with('0');
-    digits && number.parse::<u64>().is_ok_and(|n| n >= first)
+    labcraft_format::numbering_after(name, base).is_some()
 }
-
-/// What a constant is named when the input that it feeds says nothing (notation 2.7).
-pub const NAMELESS: &str = "constant";

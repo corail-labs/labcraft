@@ -14,7 +14,7 @@ fn field_on(drawing: &Drawing, name: &str) -> Field {
     let port = drawing.ports.iter().find(|port| port.name == name && port.input).unwrap_or_else(|| panic!("no input {name}"));
     let (x, y, width, height) = port.constant.unwrap_or_else(|| panic!("no box on {name}"));
     let centre = Pos2::new((x + width / 2) as f32, (y + height / 2) as f32) / 100.0;
-    let (kind, literal, at, _, boxed) = fields::input_under(drawing, port.placed.unwrap(), centre, Vec2::ZERO).unwrap();
+    let (kind, literal, at, _, boxed) = fields::input_under(drawing, port.placed.unwrap(), centre, Vec2::ZERO, &|_| true).unwrap();
     let ty = port.ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default();
     Field::constant(kind, &literal, &ty, at, port.placed, boxed)
 }
@@ -63,7 +63,7 @@ fn a_field_of_several_lines_shows_each_line_break_as_a_line() {
 fn a_text_opens_without_its_quotes_in_its_box() {
     let drawn = drawing(SPLIT, &ViewState::default());
     let text = field_on(&drawn, "p.separator");
-    assert_eq!((&text.kind, text.text.as_str()), (&FieldKind::Constant { to: "p.separator".to_owned(), held: true }, ","));
+    assert_eq!((&text.kind, text.text.as_str()), (&FieldKind::Constant { to: "p.separator".to_owned(), arm: None, held: true }, ","));
     assert!(text.quotes && !text.lines());
     let boxed = text.boxed.expect("a box to edit in");
     let port = drawn.ports.iter().find(|port| port.name == "p.separator").unwrap();
@@ -114,7 +114,7 @@ fn a_hole_and_a_dot_open_a_box_where_the_constant_will_be() {
     // The dot of the default `""` of `message`.
     let port = drawn.ports.iter().find(|port| port.name == "b.message" && port.input).unwrap();
     let centre = Pos2::new(port.x as f32, port.y as f32) / 100.0;
-    let (kind, literal, at, _, boxed) = fields::input_under(&drawn, port.placed.unwrap(), centre, Vec2::ZERO).unwrap();
+    let (kind, literal, at, _, boxed) = fields::input_under(&drawn, port.placed.unwrap(), centre, Vec2::ZERO, &|_| true).unwrap();
     let dot = Field::constant(kind, &literal, "string", at, port.placed, boxed);
     assert!(dot.quotes);
     assert_eq!(dot.text, "");
@@ -182,6 +182,6 @@ fn the_enter_that_opens_a_field_held_down_writes_nothing() {
     };
     // egui tells a repeat by the key still down.
     assert_eq!(after_opening([vec![enter(true)], Vec::new()]), Vec::new());
-    let kind = FieldKind::Constant { to: "p.separator".to_owned(), held: false };
+    let kind = FieldKind::Constant { to: "p.separator".to_owned(), arm: None, held: false };
     assert_eq!(after_opening([vec![enter(false)], vec![enter(true)]]), vec![Intent::Field { kind, text: "\"\"".to_owned() }]);
 }

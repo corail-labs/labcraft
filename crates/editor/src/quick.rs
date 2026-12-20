@@ -222,12 +222,13 @@ impl Canvas {
         crate::values::remove_one(drawing, self.port_focus?)
     }
 
-    /// The input in focus when it holds a constant, as `input.clear_constant` names it: Delete takes the constant out
-    /// (notation 2.6).
-    pub fn constant_in_focus(&self) -> Option<String> {
+    /// The input in focus when it holds a constant, as `input.clear_constant` names it, with the arm of a `yield`: Delete
+    /// takes the constant out (notation 2.6).
+    pub fn constant_in_focus(&self) -> Option<(String, Option<String>)> {
         let drawing = self.drawing.as_ref()?;
         let port = self.port_focus.and_then(|at| drawing.ports.get(at))?;
-        (port.input && matches!(port.holds, Holds::Constant(_)) && port.never.is_empty() && !port.name.is_empty()).then(|| port.name.clone())
+        (port.input && matches!(port.holds, Holds::Constant(_)) && port.never.is_empty() && !port.name.is_empty())
+            .then(|| (port.name.clone(), crate::fields::arm_of(port)))
     }
 
     /// The input in focus when it names an element, or holds a value or a constant there by mistake, as
@@ -240,14 +241,17 @@ impl Canvas {
 
     /// The wires that Delete on a terminal removes (notation 2.6): of a terminal of the frame (`input x`, `output y`) or
     /// of the terminal in focus, as `wire.disconnect` names them. An input of a node, or an output of the function, has
-    /// its one wire; an output of a node, or an input of the function, every wire of its value.
+    /// its one wire; an output of a node, or an input of the function, every wire of its value. An input that holds a
+    /// constant has none, even a `next`, which the drawing joins to its constant by a line.
     pub fn wires_of_terminal(&self, terminal: Option<&str>) -> Vec<labcraft_types::WireName> {
         let Some(drawing) = self.drawing.as_ref() else { return Vec::new() };
         let port = match terminal {
             Some(name) => drawing.ports.iter().position(|port| port.frame && port.placed.is_none() && port.name == name),
             None => self.port_focus,
         };
-        let Some(port) = port.and_then(|at| drawing.ports.get(at)) else { return Vec::new() };
+        let Some(port) = port.and_then(|at| drawing.ports.get(at)).filter(|port| !(port.input && matches!(port.holds, Holds::Constant(_)))) else {
+            return Vec::new();
+        };
         let Some(wire) = port.group.and_then(|group| drawing.groups.get(group)).and_then(|group| group.wire.as_ref()) else { return Vec::new() };
         if !port.input {
             return wire.named.clone();

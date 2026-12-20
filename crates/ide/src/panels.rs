@@ -1119,7 +1119,7 @@ fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callabl
         .collect();
     let overlay = shown.overlay.as_deref();
     let answer = match (selection.nodes.as_slice(), values.len(), selection.terminals.as_slice()) {
-        ([node], 0, []) => of_node(ui, drawing, overlay, node, callables),
+        ([node], 0, []) => of_node(ui, drawing, overlay, (function, node), callables),
         ([], 1, []) => {
             let group = values.first().copied()?;
             // "Arrange this wire" (notation 2.4): every wire of the value that the file routes.
@@ -1189,7 +1189,34 @@ fn asked_of(answer: inspector::Answer, file: &str, nodes: &[String], drawing: &D
             Some(Asked::Command("node.set_view".to_owned(), json!({ "file": file, "nodes": nodes, "view": view })))
         }
         inspector::Answer::Pressed { .. } => Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file, "nodes": nodes }))),
-        inspector::Answer::Text { .. } => None,
+        // The name of a value that the node gives.
+        inspector::Answer::Text { key, value: name } => {
+            let value = key.strip_prefix(VALUE).filter(|_| !name.trim().is_empty())?;
+            Some(Asked::Command("value.rename".to_owned(), json!({ "file": file, "value": value, "name": name.trim() })))
+        }
+    }
+}
+
+/// What the key of the field of the name of a value starts with, before the value.
+const VALUE: &str = "value ";
+
+/// The names of the values that a node gives, each a field (ide.md 4; #741): "Node" for its only one, the name of its
+/// output otherwise. That of an output of the function is not edited there: `signature.rename` changes it. A node that
+/// gives no value with a name, a structure with its label, shows how commands name it.
+fn name_fields(drawing: &Drawing, placed: usize, name: &str, own: Option<&Callable>) -> Vec<Field> {
+    let given: Vec<&labcraft_diagram::Port> = labcraft_editor::values_of(drawing, placed).collect();
+    let field = |label: &str, value: &str| {
+        if own.is_some_and(|own| own.typed.outputs.iter().any(|output| output.name == value)) {
+            Field::code(label, value)
+        } else {
+            Field::text(label, format!("{VALUE}{value}"), value, "a name")
+        }
+    };
+    match given.as_slice() {
+        [] => vec![Field::code("Node", name)],
+        [only] => vec![field("Node", &only.value)],
+        // The output of a structure has the name of its value.
+        several => several.iter().map(|port| field(if port.caption == port.value { "Value" } else { &port.caption }, &port.value)).collect(),
     }
 }
 
@@ -1330,9 +1357,15 @@ fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function
     inspector::show(ui, "Function", &sections)
 }
 
-/// The inspector of one node: what it calls, its signature and documentation, where it is, the values of the last run
+/// The inspector of one node: the names of its values, which edit, what it calls, its signature and documentation, where it is, the values of the last run
 /// on the wires it gives (ide.md 4).
-fn of_node(ui: &mut egui::Ui, drawing: &Drawing, overlay: Option<&Overlay>, name: &str, callables: &Callables) -> Option<inspector::Answer> {
+fn of_node(
+    ui: &mut egui::Ui,
+    drawing: &Drawing,
+    overlay: Option<&Overlay>,
+    (function, name): (&str, &str),
+    callables: &Callables,
+) -> Option<inspector::Answer> {
     let Some((placed_at, placed)) = drawing.placed.iter().enumerate().find(|(_, placed)| placed.name == name) else {
         inspector::show(ui, "Node", &[Section { title: None, fields: vec![Field::code("Node", name)], text: None }]);
         return None;
@@ -1343,7 +1376,7 @@ fn of_node(ui: &mut egui::Ui, drawing: &Drawing, overlay: Option<&Overlay>, name
         let full = if callable.library.is_empty() { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) };
         !calls.is_empty() && full == calls
     });
-    let mut fields = vec![Field::code("Node", name)];
+    let mut fields = name_fields(drawing, placed_at, name, callables.own(function));
     if !calls.is_empty() {
         fields.push(Field::code("Calls", calls));
     }

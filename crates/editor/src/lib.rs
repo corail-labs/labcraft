@@ -59,7 +59,7 @@ mod wire_menu;
 pub(crate) mod wiring;
 
 pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch};
-pub use fields::{FieldKind, quoted};
+pub use fields::{FieldKind, quoted, values_of};
 pub use fonts::{FAMILY, HACK, family, has_family, install_fonts};
 pub use frames::{InFrame, Seen};
 pub use framing::{NewStructure, paint_structure_mark};
@@ -306,8 +306,9 @@ pub enum Intent {
     /// of its type `variables`, in order, then writes them with `node.set_types` of `node` (decision of the owner,
     /// 2026-12-09).
     PickTypes { node: String, variables: Vec<String> },
-    /// A double-click on the glyph of a `core.with_unit` or a `core.unitless` (notation 2.7): the host opens the list of
-    /// the units, searched as "Type…" searches them, and writes the one chosen with `node.set_unit` of `node`.
+    /// A double-click on the glyph of a `core.with_unit` or a `core.unitless` (notation 2.7), or "Unit…" of its menu: the
+    /// host opens the list of the units, searched as "Type…" searches them, and writes the one chosen with `node.set_unit`
+    /// of `node`.
     PickUnit { node: String },
     /// `node.set_types` of `node`: "Remove the types" of the menu of a call that writes some, with none.
     SetTypes { node: String, types: Vec<String> },
@@ -336,8 +337,9 @@ pub enum Intent {
     /// The corner of a named constant that is a text or an array dragged (notation 2.7, "Size"): `node.resize` of
     /// `constant` to `size`, in units; by its left edge, after a `node.place` of it `at`, in one `commands.batch`.
     ResizeConstant { constant: String, size: (i64, i64), at: Option<(i64, i64)> },
-    /// "Remove the constant" of the context menu of an input of a node (notation 2.6): `input.clear_constant` of `to`.
-    ClearConstant { to: String },
+    /// "Remove the constant" of the context menu of an input (notation 2.6): `input.clear_constant` of `to`, of the arm
+    /// `arm` for a `yield`.
+    ClearConstant { to: String, arm: Option<String> },
     /// `input.set_element` of `to` (spec 10.1, #525): the element chosen in the list of an input that names one, or none for
     /// "Remove the element" and Delete, which leave the hole `?`.
     SetElement { to: String, element: Option<String> },
@@ -1784,10 +1786,14 @@ impl Canvas {
             // their place in the drawing.
             let pill = at.filter(|_| frame.offsets.is_none()).and_then(|at| fields::box_under(&frame.drawing, at, &visible).map(|found| (found, at)));
             let inside = pill.filter(|((_, capsule), at)| capsule.contains(*at)).map(|((port, _), _)| port);
+            // The terminal of a `yield`, a `next` or a `collect` lies under the output of its structure, which keeps the point
+            // and its menu ("Take a field ▸", "Make an output of the function"): the input has its menu on its box.
             let target = inside.or(port).or(pill.map(|((port, _), _)| port));
-            // An output of a node stands for its node too, for "Take a field ▸".
-            let input_of = target.and_then(|port| frame.drawing.ports.get(port)).filter(|found| !found.frame).and_then(|found| found.placed);
-            self.context = frame.hovered.or(input_of).filter(|_| self.wire_context.is_none());
+            let found = target.and_then(|port| frame.drawing.ports.get(port));
+            // The box of a constant on the edge of a body stands for its structure: that of a `next` is a node of the body.
+            let on_edge_of = inside.and(found).filter(|found| found.frame).and_then(|found| found.placed);
+            let input_of = found.filter(|found| !found.frame || fields::takes_constant(&frame.drawing, found)).and_then(|found| found.placed);
+            self.context = on_edge_of.or(frame.hovered).or(input_of).filter(|_| self.wire_context.is_none());
             self.terminal_context = port
                 .filter(|_| self.wire_context.is_none() && self.context.is_none())
                 .filter(|&port| frame.drawing.ports.get(port).and_then(signature::frame_terminal).is_some());
@@ -1908,7 +1914,8 @@ impl Canvas {
         let opens = frame.drawing.placed.get(placed).map(|found| found.opens.clone()).unwrap_or_default();
         let mut open = false;
         // The type arguments of a call (commands.md 9.10): "Type…" on a generic one, "Remove the types" on one that writes
-        // some; a call that a command cannot name has neither.
+        // some; a call that a command cannot name has neither. "Unit…" in place of "Type…" on a `core.with_unit` or a
+        // `core.unitless`, whose unit is what one chooses, as by a double-click (decision of the owner, 2026-12-20, #741).
         let (generics, typed) = frame
             .drawing
             .placed
@@ -1916,7 +1923,8 @@ impl Canvas {
             .filter(|found| !found.name.is_empty())
             .map(|found| (found.generics.clone(), !found.types.is_empty()))
             .unwrap_or_default();
-        let (mut pick_types, mut untype) = (false, false);
+        let has_unit = frame.drawing.placed.get(placed).is_some_and(|found| found.unit_glyph && !found.name.is_empty());
+        let (mut pick_types, mut pick_unit, mut untype) = (false, false, false);
         let (mut arrange, mut label, mut surround, mut extract) = (false, false, None, false);
         // The node right-clicked, or the selection when it holds that node.
         let around = if name.is_empty() || shown.selection.nodes.contains(&name) { shown.selection.nodes.clone() } else { vec![name.clone()] };
@@ -1980,7 +1988,11 @@ impl Canvas {
                 reset = true;
                 ui.close();
             }
-            if !generics.is_empty() && ui.button("Type…").clicked() {
+            if has_unit && ui.button("Unit…").clicked() {
+                pick_unit = true;
+                ui.close();
+            }
+            if !has_unit && !generics.is_empty() && ui.button("Type…").clicked() {
                 pick_types = true;
                 ui.close();
             }
@@ -2047,7 +2059,7 @@ impl Canvas {
                 if matches!(found.holds, labcraft_diagram::Holds::Constant(_))
                     && ui.add(egui::Button::new("Remove the constant").shortcut_text(key)).clicked()
                 {
-                    clear = Some(found.name.clone());
+                    clear = Some((found.name.clone(), fields::arm_of(found)));
                     ui.close();
                 }
             }
@@ -2076,8 +2088,8 @@ impl Canvas {
             self.edit_input(frame, port, &mut input.intents);
             self.context = None;
         }
-        if let Some(to) = clear {
-            input.intents.push(Intent::ClearConstant { to });
+        if let Some((to, arm)) = clear {
+            input.intents.push(Intent::ClearConstant { to, arm });
             self.context = None;
         }
         match part {
@@ -2117,6 +2129,10 @@ impl Canvas {
         }
         if pick_types {
             input.intents.push(Intent::PickTypes { node: name.clone(), variables: generics });
+            self.context = None;
+        }
+        if pick_unit {
+            input.intents.push(Intent::PickUnit { node: name.clone() });
             self.context = None;
         }
         if untype {
@@ -2718,7 +2734,7 @@ impl Canvas {
         // opens its field; a double-click edits it (notation 2.6, 2.7; decisions of the owner, 2026-12-17).
         if !adding
             && frame.offsets.is_none()
-            && let Some((port, _)) = fields::pill_under(drawing, at, &visible)
+            && let Some((port, _)) = fields::constant_under(drawing, at, &visible)
         {
             self.focus_terminal(port, input);
             return;
@@ -3037,7 +3053,7 @@ impl Canvas {
                 && let Some(wanted) = insertion::Wanted::of_port(drawing, wiring.from)
             {
                 let replace = port.input && matches!(port.holds, labcraft_diagram::Holds::Wire | labcraft_diagram::Holds::Constant(_));
-                let arm = (!port.arm.is_empty()).then(|| port.arm.clone());
+                let arm = fields::arm_of(port);
                 let source = Source::Terminal { name: port.name.clone(), arm, wanted, replace };
                 let (_, at, body) = self.frame_body(drawing, visible, wiring.at);
                 let leave = wiring.leave(drawing, body, at).ok().map(|(leave, _)| leave);

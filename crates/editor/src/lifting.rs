@@ -7,7 +7,7 @@ use egui::{Pos2, Rect, Vec2};
 use labcraft_diagram::{Drawing, Holds, NODE_HEIGHT, below_corner};
 
 use crate::Gesture;
-use crate::fields::{takes_constant, units};
+use crate::fields::{arm_of, lifts_constant, units};
 use crate::frames::{InFrame, in_frame_of, snapped};
 use crate::moving::GRID;
 use crate::rerouting;
@@ -114,7 +114,7 @@ pub(crate) struct Lifting {
 /// that a field can write again (notation 2.6).
 fn inline_box(drawing: &Drawing, port: usize) -> Option<Rect> {
     let found = drawing.ports.get(port)?;
-    let held = matches!(found.holds, Holds::Constant(_)) && !found.literal.is_empty() && takes_constant(drawing, found);
+    let held = matches!(found.holds, Holds::Constant(_)) && !found.literal.is_empty() && lifts_constant(drawing, found);
     found.constant.filter(|_| held).map(units)
 }
 
@@ -405,7 +405,7 @@ fn named(drawing: &Drawing, input: &labcraft_diagram::Port, at: (i64, i64), with
         name,
         at,
         within,
-        first: (input.name.clone(), (!input.arm.is_empty()).then(|| input.arm.clone())),
+        first: (input.name.clone(), arm_of(input)),
         second: None,
         size,
         replace: false,

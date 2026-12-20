@@ -92,17 +92,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 }
             };
             let value = terminal.reads.first().map(|(_, read)| value_of(read)).unwrap_or_default();
-            let holds = if !terminal.reads.is_empty() {
-                Holds::Wire
-            } else {
-                match (&terminal.constant, &terminal.seldom().default) {
-                    (Some(_), _) if terminal.is_left_out() => Holds::Missing,
-                    (Some(_), _) if terminal.is_hole() => Holds::Hole,
-                    (Some(constant), _) => Holds::Constant(constant.text.clone()),
-                    (None, Some(default)) => Holds::Default(default.clone()),
-                    (None, None) => Holds::Missing,
-                }
-            };
+            let holds = if terminal.reads.is_empty() { held(terminal) } else { Holds::Wire };
             let mut never = String::new();
             let (mut meets, mut bound) = (false, None);
             // The type of an input of a type variable is that of the input that settles it, as a refusal writes it.
@@ -354,10 +344,18 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     (false, _) => terminal.terminal.name.clone(),
                     (true, None) => String::new(),
                 };
-                let holds = match (input, wire) {
-                    (true, Some(_)) => Holds::Wire,
-                    (true, None) => Holds::Missing,
-                    (false, _) => Holds::Nothing,
+                // The constant of a `next`, which the drawing shows as a node in the body (notation 5.1), is what it holds.
+                let written =
+                    wire.filter(|_| terminal.edge == Edge::Register).and_then(|wire| next_constant(graph, wire.from)).and_then(|(node, constant)| {
+                        let placed = context.placed_of.get(node).copied().flatten().and_then(|placed| drawing.placed.get(placed))?;
+                        Some((placed, constant))
+                    });
+                let holds = match (input, wire, &written) {
+                    (true, _, Some((_, constant))) if constant.is_hole() => Holds::Hole,
+                    (true, _, Some((_, constant))) => Holds::Constant(constant.text.clone()),
+                    (true, Some(_), None) => Holds::Wire,
+                    (true, None, None) => held(&terminal.terminal),
+                    (false, ..) => Holds::Nothing,
                 };
                 // An outer value read inside is the value of the body around (its notch shows where it crosses).
                 let bound_in = match terminal.edge {
@@ -386,19 +384,32 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     },
                     name,
                     caption: terminal.terminal.name.clone(),
-                    ty: types.of(context, Key::Id(terminal.terminal.ty), &terminal.terminal.ty_text),
+                    // An `until` takes a `bool`, also where a hole says no type.
+                    ty: match terminal.edge {
+                        Edge::Until => types.of(context, Key::Fixed(Ty::Bool), "bool"),
+                        _ => types.of(context, Key::Id(terminal.terminal.ty), &terminal.terminal.ty_text),
+                    },
                     unit: terminal.terminal.unit.clone(),
                     removable: false,
                     meets: false,
                     bound: None,
-                    literal: terminal.terminal.seldom().literal.clone().unwrap_or_default(),
-                    constant,
-                    in_box: terminal
-                        .terminal
-                        .constant
-                        .as_deref()
-                        .and_then(|constant| crate::constant::in_box(constant, terminal.terminal.family, false)),
-                    opening: opening(&terminal.terminal, terminal.terminal.family),
+                    literal: match &written {
+                        Some((node, _)) => node.literal.clone(),
+                        None => terminal.terminal.seldom().literal.clone().unwrap_or_default(),
+                    },
+                    constant: written.as_ref().map_or(constant, |(node, _)| node.constant),
+                    in_box: match &written {
+                        Some((node, _)) => node.in_box,
+                        None => terminal
+                            .terminal
+                            .constant
+                            .as_deref()
+                            .and_then(|constant| crate::constant::in_box(constant, terminal.terminal.family, false)),
+                    },
+                    opening: match &written {
+                        Some((node, constant)) if !constant.is_hole() => node.opening,
+                        _ => opening(&terminal.terminal, terminal.terminal.family),
+                    },
                     enlarges: false,
                     holds,
                     value,
@@ -559,6 +570,26 @@ fn fixed(ty: PrimitiveTy) -> Option<Ty> {
         PrimitiveTy::Error => Ty::ErrorValue,
         _ => return None,
     })
+}
+
+/// What a terminal that no wire reaches holds (notation 2.5).
+fn held(terminal: &graph::Terminal) -> Holds {
+    match (&terminal.constant, &terminal.seldom().default) {
+        (Some(_), _) if terminal.is_left_out() => Holds::Missing,
+        (Some(_), _) if terminal.is_hole() => Holds::Hole,
+        (Some(constant), _) => Holds::Constant(constant.text.clone()),
+        (None, Some(default)) => Holds::Default(default.clone()),
+        (None, None) => Holds::Missing,
+    }
+}
+
+/// The node of a constant that a line `next x = 2.0` writes, and that constant, when the wire of the `next` leaves from it.
+fn next_constant<'g>(graph: &'g Graph<'_>, from: graph::End) -> Option<(usize, &'g crate::constant::Constant)> {
+    let graph::End::Node { node, .. } = from else { return None };
+    let found = graph.nodes.get(node)?;
+    let Kind::Constant { value, .. } = &found.kind else { return None };
+    let next = found.values.first().and_then(Option::as_deref).is_some_and(|value| value.starts_with("next."));
+    next.then_some((node, value))
 }
 
 /// What edits the constant of a terminal (notation 2.7): by the shape of the one it holds; without one (a wire, a default, a

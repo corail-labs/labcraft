@@ -466,6 +466,9 @@ pub struct Ide {
     /// The command of a field in place, by function: its answer closes the field, or leaves it open with the refusal
     /// (notation 2.6).
     field_edits: Vec<(String, Reply)>,
+    /// The `value.rename` of the `Inspector`, by function, and the value it renames: a node selected by that value stays
+    /// selected by its new name.
+    value_renames: Vec<(String, Reply, String)>,
     /// A `string.format` inserted, by function and name: its template field opens once the drawing holds it.
     templates: Vec<(String, String)>,
     /// A `core.with_unit` or a `core.unitless` inserted, by function and name: the list of the units opens below it once
@@ -645,6 +648,7 @@ impl Ide {
             pending: Vec::new(),
             edits: Vec::new(),
             field_edits: Vec::new(),
+            value_renames: Vec::new(),
             copying: Vec::new(),
             pasting: Vec::new(),
             paste_asked: None,
@@ -1712,6 +1716,18 @@ impl Ide {
                 false
             }
         });
+        self.value_renames.retain(|(function, reply, value)| match reply.take() {
+            None => true,
+            Some(Ok(result)) => {
+                let name = result.get("names").and_then(|names| names.get("value")).and_then(Value::as_str);
+                relabelled.extend(name.map(|name| (function.clone(), vec![(value.clone(), name.to_owned())])));
+                false
+            }
+            Some(Err(error)) => {
+                failures.push(format!("{function}: {}", error.message));
+                false
+            }
+        });
         for call in inserted {
             labcraft_editor::insertion::remember(&mut self.prefs.recent, &call);
             self.prefs_changed = true;
@@ -1798,7 +1814,7 @@ impl Ide {
             }
         }
         // A node named by its line that a command gave a label stays selected by its label (decision of the owner,
-        // 2026-11-17).
+        // 2026-11-17), and one whose value the `Inspector` renamed by its new name.
         for (function, renamed) in relabelled {
             let Some(window) = view.window_of(&function) else { continue };
             let selection = &window.selection;
@@ -3708,9 +3724,9 @@ impl Ide {
             .collect();
         // The constant of the terminal in focus goes too (notation 2.6), and the element it names (#525).
         if selection.is_empty()
-            && let Some(to) = drawn.canvas.constant_in_focus()
+            && let Some((to, arm)) = drawn.canvas.constant_in_focus()
         {
-            commands.push(json!({ "id": "input.clear_constant", "params": { "file": file, "to": to } }));
+            commands.push(json!({ "id": "input.clear_constant", "params": clear_params(&file, &to, arm) }));
         }
         if let Some(to) = element {
             commands.push(json!({ "id": "input.set_element", "params": { "file": file, "to": to, "element": null } }));
@@ -4322,10 +4338,12 @@ impl Ide {
                     .then(|| params.get("file").and_then(Value::as_str))
                     .flatten()
                     .and_then(|file| view.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone()));
+                let renames = params.get("value").and_then(Value::as_str).filter(|_| id == "value.rename").map(str::to_owned);
                 let reply = host.send(&id, Value::Object(params));
-                match edited {
-                    Some(function) => self.edits.push((function, reply, None)),
-                    None => self.pending.push((id, reply)),
+                match (edited, renames) {
+                    (Some(function), Some(value)) => self.value_renames.push((function, reply, value)),
+                    (Some(function), None) => self.edits.push((function, reply, None)),
+                    (None, _) => self.pending.push((id, reply)),
                 }
             }
         }
@@ -4384,6 +4402,11 @@ fn put_back_batch(file: &str, constant: &str, to: &str, value: &str) -> Value {
     json!({ "commands": commands, "label": "Put Constant Back" })
 }
 
+/// The parameters of `input.clear_constant` on `to`, of the arm `arm` for a `yield`.
+fn clear_params(file: &str, to: &str, arm: Option<String>) -> Value {
+    insert::with_arm(json!({ "file": file, "to": to }), arm.as_deref())
+}
+
 /// The command of a field in place (notation 2.6, commands.md 6.7).
 fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accept_mismatch: bool) -> (&'static str, Value) {
     use labcraft_editor::FieldKind;
@@ -4391,9 +4414,13 @@ fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accep
         FieldKind::Rename { value } => ("value.rename", json!({ "file": file, "value": value, "name": text })),
         FieldKind::Label { line } => ("node.set_label", json!({ "file": file, "line": line, "label": text })),
         // An empty field clears the constant (notation 2.6): a number, since a text emptied is the text `""` (#778).
-        FieldKind::Constant { to, .. } if text.is_empty() => ("input.clear_constant", json!({ "file": file, "to": to })),
+        FieldKind::Constant { to, arm, .. } if text.is_empty() => ("input.clear_constant", clear_params(file, &to, arm)),
+        FieldKind::Constant { to, arm, .. } => {
+            let set = json!({ "file": file, "to": to, "value": text, "replace": true, "accept_mismatch": accept_mismatch });
+            ("input.set_constant", insert::with_arm(set, arm.as_deref()))
+        }
         // An element of an enlarged array too, and one added by its `+`, one step (notation 2.7, "Size").
-        FieldKind::Constant { to, .. } | FieldKind::Element { to } => {
+        FieldKind::Element { to } => {
             ("input.set_constant", json!({ "file": file, "to": to, "value": text, "replace": true, "accept_mismatch": accept_mismatch }))
         }
         FieldKind::AddElement { array, place } => {
@@ -4497,6 +4524,7 @@ const EDITS: &[&str] = &[
     "signature.rename",
     "signature.set_type",
     "signature.set_default",
+    "value.rename",
     "block.set_terminal",
     "block.set_size",
     "block.set_band",
@@ -5748,8 +5776,8 @@ impl Content<'_> {
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
-                Intent::ClearConstant { to } => {
-                    self.ide.send_edit(self.host, view, function, "input.clear_constant", json!({ "to": to }));
+                Intent::ClearConstant { to, arm } => {
+                    self.ide.send_edit(self.host, view, function, "input.clear_constant", insert::with_arm(json!({ "to": to }), arm.as_deref()));
                 }
                 // An element named, or cleared to the hole `?` (#525).
                 Intent::SetElement { to, element } => {
@@ -6134,9 +6162,9 @@ mod field_tests {
         assert_eq!(rename, ("value.rename", json!({ "file": "f.lcf", "value": "a", "name": "c" })));
         let label = field_command("f.lcf", FieldKind::Label { line: 7 }, "#scale", false);
         assert_eq!(label, ("node.set_label", json!({ "file": "f.lcf", "line": 7, "label": "#scale" })));
-        let set = field_command("f.lcf", FieldKind::Constant { to: "a.b".to_owned(), held: false }, "5 V", true);
+        let set = field_command("f.lcf", FieldKind::Constant { to: "a.b".to_owned(), arm: None, held: false }, "5 V", true);
         assert_eq!(set, ("input.set_constant", json!({ "file": "f.lcf", "to": "a.b", "value": "5 V", "replace": true, "accept_mismatch": true })));
-        let clear = field_command("f.lcf", FieldKind::Constant { to: "a.b".to_owned(), held: true }, "", false);
+        let clear = field_command("f.lcf", FieldKind::Constant { to: "a.b".to_owned(), arm: None, held: true }, "", false);
         assert_eq!(clear, ("input.clear_constant", json!({ "file": "f.lcf", "to": "a.b" })));
         let named = field_command("f.lcf", FieldKind::NamedConstant { constant: "limit".to_owned() }, "250 V", false);
         assert_eq!(named, ("constant.set", json!({ "file": "f.lcf", "constant": "limit", "value": "250 V" })));

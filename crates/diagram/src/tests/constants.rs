@@ -2,12 +2,12 @@
 //! table and from 2.3: a cell is 1233/2048 of the size, so at 10, 1 cell is 6.02, 4 are 24.08, 7 are 42.14, 12 are 72.25
 //! and 14 are 84.29; a text keeps 4 from the edge of its box, and 6 from the round end of a number, half its height.
 
-use super::{checked, index_of};
+use super::{checked, drawing_that_says, index_of};
 use crate::constant::{Constant, ConstantBox, Content, Enlarged, Form, MOST_LINES, NODE_HEIGHT, given, lines_in};
 use crate::graph::{Base, Family};
 use crate::shape::Paint;
 use crate::size::by_type;
-use crate::{DiagramLimits, Drawing, Drawn, Holds, Shape, ViewState, draw};
+use crate::{DiagramLimits, Drawing, Drawn, Holds, Opening, Shape, ViewState, draw};
 
 fn family(base: Base) -> Family {
     Family { base, dimensions: 0 }
@@ -339,6 +339,21 @@ fn the_name_that_nobody_chose_is_hidden() {
     assert_eq!(["duration", "duration2", "constant", "limit", "pause"].map(|name| shows_its_name(&all, name)), [true; 5]);
 }
 
+/// 2.7, "Its name" (#741): a constant pasted beside one whose name nobody chose, `duration3` and `constant10` that feed
+/// nothing yet, is no more drawn than the first; `limit2`, pasted beside a name chosen, and `pause2`, beside no constant of
+/// that name, are drawn.
+#[test]
+fn a_pasted_constant_whose_name_nobody_chose_stays_hidden() {
+    let pasted = NAMES.replace(
+        "    pause = 1 s\n",
+        "    pause = 1 s\n    duration3 = 200 ms\n    constant9 = 4.0\n    constant10 = 4.0\n    limit2 = 2.5\n    pause2 = 1 s\n",
+    );
+    let pasted = pasted.replace("core.add(x, constant)", "core.add(x, constant9)");
+    let drawing = drawing_of(&pasted, &ViewState::default());
+    let shown = ["duration3", "constant10", "limit2", "pause2"].map(|name| shows_its_name(&drawing, name));
+    assert_eq!(shown, [false, false, true, true]);
+}
+
 /// Every constant of a drawing has its line, from the edge of its box to its terminal, in both views; a named one too.
 #[test]
 fn every_constant_is_joined_to_its_terminal() {
@@ -625,4 +640,65 @@ fn the_lines_of_an_array_that_scrolls_go_where_the_bar_says() {
     assert_eq!(scroll.dragged(0, 3300), 32_000);
     // A click below the thumb, a box down; above it, a box up.
     assert_eq!((scroll.paged(0, 5000), scroll.paged(8000, 100), scroll.paged(0, 500)), (8000, 0, 0));
+}
+
+/// What the port of the input `name`, of the arm `arm` for a `yield`, says.
+fn input_port<'d>(drawing: &'d crate::Drawing, name: &str, arm: &str) -> &'d crate::Port {
+    let found = drawing.ports.iter().find(|port| port.input && port.name == name && port.arm == arm);
+    found.unwrap_or_else(|| panic!("no input {name} of the arm `{arm}`"))
+}
+
+fn type_of(drawing: &crate::Drawing, port: &crate::Port) -> Option<String> {
+    port.ty.and_then(|ty| drawing.types.get(ty)).cloned()
+}
+
+/// Notation 2.5 and 2.6: what a body gives its structure holds the constant that the text writes, in its box, or its hole, as an
+/// input of a node; by the text alone (decision of the owner, 2026-12-20, #741).
+#[test]
+fn an_input_of_a_structure_says_what_it_holds() {
+    let main = "labcraft 1\n\nfn main(x: f64, on: bool) -> (y: f64, z: f64) {\n    y = match on {\n        true => yield ?\n        false => yield 1.5\n    }\n    z, _, _ = loop carry s = 0.5, carry t: bool = ?, carry u = x {\n        next s = 2.5\n        next t = ?\n        next u = x\n        until false\n    }\n}\n";
+    let drawing = drawing_that_says(&[("main.lcf", main)], &["LC2101"]);
+    let constant = |text: &str| Holds::Constant(text.to_owned());
+    for (name, arm, holds, literal, ty) in [
+        ("y", "true", Holds::Hole, "?", "f64"),
+        ("y", "false", constant("1.5"), "1.5", "f64"),
+        ("z.next.s", "", constant("2.5"), "2.5", "f64"),
+        ("z.next.t", "", Holds::Hole, "?", "bool"),
+        ("z.until", "", constant("false"), "false", "bool"),
+    ] {
+        let port = input_port(&drawing, name, arm);
+        assert_eq!((&port.holds, port.literal.as_str()), (&holds, literal), "{name} {arm}");
+        assert_eq!(type_of(&drawing, port).as_deref(), Some(ty), "{name} {arm}");
+        assert!(port.constant.is_some(), "{name} {arm} draws its box");
+    }
+    assert_eq!(input_port(&drawing, "z.next.u", "").holds, Holds::Wire);
+    // A hole where a carry starts is of the type that the text gives the carry.
+    assert_eq!(type_of(&drawing, input_port(&drawing, "z.t", "")).as_deref(), Some("bool"));
+    // The hole of an `until` says no type, and takes a `bool`.
+    let hole = drawing_that_says(
+        &[("main.lcf", "labcraft 1\n\nfn main(x: f64) -> (z: f64) {\n    z = loop carry s = x {\n        next s = x\n        until ?\n    }\n}\n")],
+        &["LC2101"],
+    );
+    let until = input_port(&hole, "z.until", "");
+    assert_eq!((type_of(&hole, until).as_deref(), until.opening), (Some("bool"), Opening::List));
+}
+
+/// Notation 2.7: the type written in a generic call is that of its inputs of that variable, whatever they hold, so that an
+/// empty one opens the list of a boolean and the field of a number with its unit (#741, the trial of 2026-12-20).
+#[test]
+fn a_type_written_in_a_call_is_that_of_its_inputs() {
+    let call = |call: &str, name: &str| {
+        let main = format!("labcraft 1\n\nuse core\nuse notifier\n\nfn main() -> () {{\n    n = {call}\n}}\n");
+        let drawing = drawing_that_says(&[("main.lcf", &main)], &["LC2101", "LC3007", "LC3019"]);
+        let port = input_port(&drawing, name, "");
+        (type_of(&drawing, port), port.opening, port.unit.clone())
+    };
+    let bool_list = (Some("bool".to_owned()), Opening::List, None);
+    assert_eq!(call("notifier.new<bool>()", "n.initial"), bool_list);
+    assert_eq!(call("notifier.new<bool>(?)", "n.initial"), bool_list);
+    assert_eq!(call("notifier.new<bool>(true)", "n.initial").0.as_deref(), Some("bool"));
+    assert_eq!(call("notifier.new<f64[V]>()", "n.initial"), (Some("f64[V]".to_owned()), Opening::Field, Some("V".to_owned())));
+    assert_eq!(call("core.eq<bool>(?, ?)", "n.b"), bool_list);
+    // With no type written, nothing says it.
+    assert_eq!(call("notifier.new()", "n.initial").0, None);
 }

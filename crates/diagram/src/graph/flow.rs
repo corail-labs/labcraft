@@ -5,14 +5,16 @@ use std::collections::HashMap;
 
 use labcraft_check::Meaning;
 use labcraft_format::{write_operand, write_pattern};
-use labcraft_graph::{Body, ClauseKind, Constant, Gather, Id, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement, StatementKind, Target};
+use labcraft_graph::{
+    Body, Carry, ClauseKind, Constant, Gather, Id, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement, StatementKind, Target,
+};
 use labcraft_types::{Name, TyId, cut_text};
 
 use crate::constant::{Constant as Written, Form};
 
 use super::{
-    BodyOf, Builder, CONSTANT_BYTES, Counts, Edge, End, Family, FrameTerminal, Graph, Kind, Node, Slot, Structure, StructureKind, Terminal, TooLarge,
-    Walked, Wire, path_text,
+    Base, BodyOf, Builder, CONSTANT_BYTES, Counts, Edge, End, Family, FrameTerminal, Graph, Kind, Node, Slot, Structure, StructureKind, Terminal,
+    TooLarge, Walked, Wire, path_text,
 };
 
 /// What the walk of a function learns, which the wires need.
@@ -159,13 +161,18 @@ impl<'a> Builder<'a> {
     pub(super) fn structure(&self, value: &Rhs, targets: &[Target]) -> (Kind<'a>, Vec<Terminal>, Vec<Terminal>) {
         let text = |operand: &Operand| cut_text(&write_operand(operand, self.names, CONSTANT_BYTES)).into_owned();
         let input = |name: String, operand: &Operand| self.input(name, operand, None);
+        // A hole where a carry starts is of the type of the carry, when the text gives it.
+        let start = |carry: &Carry| {
+            let declared = matches!(carry.value, Operand::Hole(_)).then(|| self.resolved().ty(carry.id));
+            self.input(self.text(carry.name), &carry.value, declared)
+        };
         let mut inputs = Vec::new();
         let mut range_ends = Vec::new();
         let mut sources = 0;
         let (kind, header, badge, parallel) = match value {
             Rhs::Loop(structure) => {
                 inputs.extend(structure.clauses.iter().filter_map(|clause| match &clause.kind {
-                    ClauseKind::Carry(carry) => Some(input(self.text(carry.name), &carry.value)),
+                    ClauseKind::Carry(carry) => Some(start(carry)),
                     ClauseKind::In(_) => None,
                 }));
                 (StructureKind::Loop, "loop".to_owned(), structure.continue_on_error.then_some("continue_on_error"), false)
@@ -174,7 +181,7 @@ impl<'a> Builder<'a> {
                 let mut walked = Vec::new();
                 for clause in &structure.clauses {
                     match &clause.kind {
-                        ClauseKind::Carry(carry) => inputs.push(input(self.text(carry.name), &carry.value)),
+                        ClauseKind::Carry(carry) => inputs.push(start(carry)),
                         ClauseKind::In(clause) => {
                             let mut terminal = input(self.text(clause.name), &clause.source);
                             let source = match &clause.end {
@@ -310,7 +317,10 @@ impl<'a> Builder<'a> {
                     StatementKind::Until(operand) => Some(operand),
                     _ => None,
                 }) {
-                    frame.right.push(self.filled_by("until".to_owned(), operand, Edge::Until));
+                    let mut until = self.filled_by("until".to_owned(), operand, Edge::Until);
+                    // It takes a `bool`, also where a hole says no type.
+                    until.terminal.family = Family { base: Base::Bool, dimensions: 0 };
+                    frame.right.push(until);
                 }
             }
             Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
@@ -365,6 +375,7 @@ impl<'a> Builder<'a> {
                         && super::is_constant(operand, self.resolved())
                     {
                         terminal.constant = Some(Box::new(self.constant(operand)));
+                        terminal.set_literal(self.literal(operand));
                     }
                     frame.right.push(FrameTerminal::new(terminal, Edge::Yield));
                 }
@@ -374,12 +385,13 @@ impl<'a> Builder<'a> {
         frame
     }
 
-    /// A terminal on the right of a loop, the `until` or what a `collect` or a `last` takes: a hole there is the pill `?`
-    /// beside its name (notation 2.5).
+    /// A terminal on the right of a loop, the `until` or what a `collect` or a `last` takes: a constant there is in its box
+    /// beside its name, a hole in the pill `?` (notation 2.5).
     fn filled_by(&self, name: String, operand: &Operand, edge: Edge) -> FrameTerminal {
         let mut terminal = self.frame_terminal(name, self.resolved().ty(operand.id()), edge);
-        if matches!(operand, Operand::Hole(_)) {
-            terminal.terminal.constant = Some(Box::new(Written::hole()));
+        if super::is_constant(operand, self.resolved()) {
+            terminal.terminal.constant = Some(Box::new(self.constant(operand)));
+            terminal.terminal.set_literal(self.literal(operand));
         }
         terminal
     }

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use labcraft_format::{is_name, numbering};
+use labcraft_format::{is_name, numbering, numbering_after};
 use labcraft_graph::{Arg, ClauseKind, Function, LayoutKind, OrderRef, Pattern, Rhs, Statement, StatementKind, Target, Terminal};
 use labcraft_types::Name;
 
@@ -40,6 +40,14 @@ pub(crate) fn fresh(base: &str, taken: &BTreeSet<String>) -> String {
     }
     let (stem, gap, first) = numbering(base);
     (first..).map(|n| format!("{stem}{gap}{n}")).find(|name| !taken.contains(name)).unwrap_or_else(|| base.to_owned())
+}
+
+/// The name of a copy of the constant `name`, which nobody chose, given for an input called `base`: the next number after
+/// its own that is free, `constant10` after `constant9` (notation 2.7, "Its name"; N-14).
+pub(crate) fn fresh_copy(name: &str, base: &str, taken: &BTreeSet<String>) -> Option<String> {
+    let (stem, gap, next) = numbering_after(name, base)?;
+    // Up to the last number, which a name may already hold: past it, none, and the caller numbers the name as any other.
+    (next..=u64::MAX).map(|n| format!("{stem}{gap}{n}")).find(|name| !taken.contains(name))
 }
 
 /// One name of the language, or `name.invalid` of `parameter`.

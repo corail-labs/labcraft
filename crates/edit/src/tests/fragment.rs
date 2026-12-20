@@ -194,3 +194,48 @@ fn a_paste_does_not_name_a_value_after_a_library_that_it_imports() {
     );
     assert_eq!(edited.renamed, renamed(&[("visa", "visa2")]));
 }
+
+/// Notation 2.7, "Its name" (decision of the owner, 2026-12-20, #741): a constant whose name nobody chose, `constant` or
+/// that of an input that it feeds, numbered or not, is pasted under the next number of the same base; a name chosen takes
+/// a suffix as before. The `string.concat` of these tests has an input `first`, then `parts`; `stage2` is chosen.
+#[test]
+fn a_constant_whose_name_nobody_chose_is_pasted_under_the_next_number() {
+    let before = "use string\n\nfn f(x: f64) -> (y: f64) {\n    constant9 = 1.5\n    first = \"V\"\n    first2 = \"A\"\n    limit = 2.5\n    parts = \"B\"\n    stage2 = 3.5\n    t = string.concat(first, stage2)\n    u = string.concat(first2, parts)\n    y = x\n}\n";
+    let pasted = |fragment: &str| {
+        let edited = super::run(&text(before), paste(fragment, 0, 0)).unwrap();
+        edited.renamed.iter().map(|found| (found.from.clone(), found.to.clone())).collect::<Vec<_>>()
+    };
+    let alone = |line: &str| pasted(&format!("labcraft 1\n\nfn clipboard() -> () {{\n    {line}\n}}\n"));
+    let to = |from: &str, to: &str| vec![(from.to_owned(), to.to_owned())];
+    assert_eq!(alone("constant9 = 1.5"), to("constant9", "constant10"));
+    // Alone, what it is named after is in the function that it is pasted into; `first2` is taken, so `first3`.
+    assert_eq!(alone("first = \"V\""), to("first", "first3"));
+    assert_eq!(alone("first2 = \"A\""), to("first2", "first3"));
+    // A variadic parameter, by its name.
+    assert_eq!(alone("parts = \"B\""), to("parts", "parts2"));
+    assert_eq!(alone("limit = 2.5"), to("limit", "limit2"));
+    // `stage2` feeds an input `parts`: chosen, its digit is a part of it.
+    assert_eq!(alone("stage2 = 3.5"), to("stage2", "stage2_2"));
+    // With the node that reads it, the text of the fragment says it, whatever the function holds.
+    let with_reader = pasted(
+        "labcraft 1\n\nuse string\n\nfn clipboard() -> () {\n    limit = \"W\"\n    stage2 = \"X\"\n    w = string.concat(first: stage2)\n    z = string.concat(limit)\n}\n",
+    );
+    assert_eq!(with_reader, [to("limit", "limit2"), to("stage2", "stage2_2")].concat());
+    let with_reader = pasted("labcraft 1\n\nuse string\n\nfn clipboard() -> () {\n    first2 = \"A\"\n    w = string.concat(first2)\n}\n");
+    assert_eq!(with_reader, to("first2", "first3"));
+    // What is no constant keeps the suffix of any name.
+    assert_eq!(
+        pasted("labcraft 1\n\nuse string\n\nfn clipboard() -> () {\n    constant9 = string.concat(\"a\")\n}\n"),
+        to("constant9", "constant9_2")
+    );
+}
+
+/// The copy of a constant whose number is the last one takes none past it, and the paste names it as any other (no
+/// overflow): `constant18446744073709551615` taken gives `None`, `constant9` taken gives `constant10`.
+#[test]
+fn the_number_of_a_copy_stops_at_the_last_one() {
+    let last = format!("constant{}", u64::MAX);
+    let taken: std::collections::BTreeSet<String> = [last.clone(), "constant9".to_owned()].into_iter().collect();
+    assert_eq!(crate::names::fresh_copy(&last, "constant", &taken), None);
+    assert_eq!(crate::names::fresh_copy("constant9", "constant", &taken).as_deref(), Some("constant10"));
+}

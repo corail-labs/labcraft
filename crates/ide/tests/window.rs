@@ -5053,5 +5053,7 @@ mod structures;
 mod types;
 #[path = "window/units.rs"]
 mod units;
+#[path = "window/where_constants_go.rs"]
+mod where_constants_go;
 #[path = "window/wires.rs"]
 mod wires;

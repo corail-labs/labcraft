@@ -48,8 +48,8 @@ pub(super) fn box_of(shape: &labcraft_diagram::Shape) -> Rect {
 fn the_field_of_an_input_opens_on_what_it_holds() {
     let drawn = drawing(TWO, &ViewState::default());
     let field = |name: &str| fields::input_field(&drawn, index_of(&drawn, name)).map(|(kind, text, ..)| (kind, text));
-    assert_eq!(field("a.b"), Some((FieldKind::Constant { to: "a.b".to_owned(), held: true }, "1.0".to_owned())));
-    assert_eq!(field("a.a"), Some((FieldKind::Constant { to: "a.a".to_owned(), held: false }, String::new())));
+    assert_eq!(field("a.b"), Some((FieldKind::Constant { to: "a.b".to_owned(), arm: None, held: true }, "1.0".to_owned())));
+    assert_eq!(field("a.a"), Some((FieldKind::Constant { to: "a.a".to_owned(), arm: None, held: false }, String::new())));
     let output = drawn.ports.iter().position(|port| port.name == "a" && !port.input).unwrap();
     assert!(fields::input_field(&drawn, output).is_none());
     // The field opens where the pill is.
@@ -77,7 +77,7 @@ fn enter_on_an_input_in_focus_opens_its_field() {
     assert!(intents.is_empty(), "{intents:?}");
     assert_eq!(
         canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
-        Some((FieldKind::Constant { to: "b.b".to_owned(), held: true }, "2.0".to_owned()))
+        Some((FieldKind::Constant { to: "b.b".to_owned(), arm: None, held: true }, "2.0".to_owned()))
     );
 }
 
@@ -160,7 +160,7 @@ fn a_double_click_anywhere_on_a_pill_opens_its_field() {
     double_click(&ctx, &mut canvas, far, 0.2);
     assert_eq!(
         canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
-        Some((FieldKind::Constant { to: "y.b".to_owned(), held: true }, "1234567.125".to_owned()))
+        Some((FieldKind::Constant { to: "y.b".to_owned(), arm: None, held: true }, "1234567.125".to_owned()))
     );
     let (ctx, mut canvas) = canvas_of(&drawn);
     double_click(&ctx, &mut canvas, Pos2::new(pill.min.x - 6.0, pill.center().y), 0.2);
@@ -177,7 +177,7 @@ fn a_pill_inside_a_structure_is_its_input_not_the_structure() {
     let pill = pill_of(&drawn, "s.b");
     let (ctx, mut canvas) = canvas_of(&drawn);
     double_click(&ctx, &mut canvas, pill.center(), 0.2);
-    assert_eq!(canvas.field.as_ref().map(|field| field.kind.clone()), Some(FieldKind::Constant { to: "s.b".to_owned(), held: true }));
+    assert_eq!(canvas.field.as_ref().map(|field| field.kind.clone()), Some(FieldKind::Constant { to: "s.b".to_owned(), arm: None, held: true }));
     let (ctx, mut canvas) = canvas_of(&drawn);
     right_click(&ctx, &mut canvas, pill.center(), 0.1);
     let port = index_of(&drawn, "s.b");
@@ -202,22 +202,6 @@ fn enter_on_a_wired_input_in_focus_selects_its_wire() {
     let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.3, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &b);
     assert!(matches!(intents.as_slice(), [Intent::Select(_)]), "{intents:?}");
     assert!(canvas.field.is_none());
-}
-
-/// The inputs of a structure take no constant from the canvas (decision of the owner, 2026-11-29): the initial value of
-/// a carry has no "Constant…", and its pill is not dragged.
-#[test]
-fn the_inputs_of_a_structure_take_no_constant_from_the_canvas() {
-    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    y = for i in 0..10, carry s = 0.0 {\n        next s = core.add(s, x)\n    }\n}\n";
-    let drawn = drawing(text, &ViewState::default());
-    let carry = index_of(&drawn, "y.s");
-    assert!(matches!(drawn.ports.get(carry).map(|port| &port.holds), Some(labcraft_diagram::Holds::Constant(_))));
-    assert!(fields::input_field(&drawn, carry).is_none());
-    let port = drawn.ports.get(carry).unwrap();
-    assert!(!fields::takes_constant(&drawn, port));
-    // Its pill, left of its terminal, is no pill that a drag takes.
-    let point = port_of(&drawn, "y.s", true);
-    assert!(fields::pill_under(&drawn, point - Vec2::new(12.0, 0.0), &|_| true).is_none());
 }
 
 /// A pill inside an arm dropped on an input outside the structure: refused, and why; nothing is written, since the
@@ -296,7 +280,7 @@ fn a_toggle_takes_the_gestures_of_a_constant() {
     let inline = drawn.ports.get(index_of(&drawn, "y.b")).and_then(|port| port.constant).map(fields::units).unwrap();
     assert_eq!(inline.size(), Vec2::new(24.0, 12.0));
     for at in [inline.right_center() - Vec2::new(5.0, 0.0), inline.left_center() + Vec2::new(2.0, 0.0)] {
-        assert_eq!(opened(at), Some((FieldKind::Constant { to: "y.b".to_owned(), held: true }, "false".to_owned())));
+        assert_eq!(opened(at), Some((FieldKind::Constant { to: "y.b".to_owned(), arm: None, held: true }, "false".to_owned())));
     }
     let spare = drawn.placed.iter().find(|node| node.name == "spare").and_then(|node| node.constant).map(fields::units).unwrap();
     assert_eq!(opened(spare.center()), Some((FieldKind::NamedConstant { constant: "spare".to_owned() }, "true".to_owned())));
@@ -327,7 +311,7 @@ fn a_double_click_on_a_box_with_an_arrow_asks_for_its_values() {
             _ => None,
         })
     };
-    let constant = |to: &str| FieldKind::Constant { to: to.to_owned(), held: true };
+    let constant = |to: &str| FieldKind::Constant { to: to.to_owned(), arm: None, held: true };
     assert_eq!(asked(pill_of(&drawn, "m.mode").center()), Some((constant("m.mode"), "Mode".to_owned(), false, "Mode.Fast".to_owned())));
     assert_eq!(asked(pill_of(&drawn, "a.err").center()), Some((constant("a.err"), "error".to_owned(), false, "none".to_owned())));
     let category = drawn.placed.iter().find(|node| node.name == "b").and_then(|node| node.category.clone()).unwrap();
@@ -352,7 +336,7 @@ const PICKED: [(&str, &str); 3] = [
 #[test]
 fn a_dot_or_a_hole_asks_for_the_values_of_its_type() {
     let drawn = drawing_of(&PICKED, &ViewState::default());
-    let constant = |to: &str| FieldKind::Constant { to: to.to_owned(), held: false };
+    let constant = |to: &str| FieldKind::Constant { to: to.to_owned(), arm: None, held: false };
     let asked = |to: &str| {
         let (ctx, mut canvas) = canvas_of(&drawn);
         let intents = double_click(&ctx, &mut canvas, port_of(&drawn, to, true), 0.1);
@@ -409,7 +393,7 @@ fn enter_on_an_input_in_focus_asks_for_its_values() {
     let enter = || vec![key(egui::Key::Enter, egui::Modifiers::NONE)];
     let asked = |intents: Vec<Intent>| {
         intents.into_iter().find_map(|intent| match intent {
-            Intent::PickConstant { kind: FieldKind::Constant { to, held }, ty, current, at: Some(at), .. } => Some((to, held, ty, current, at)),
+            Intent::PickConstant { kind: FieldKind::Constant { to, held, .. }, ty, current, at: Some(at), .. } => Some((to, held, ty, current, at)),
             _ => None,
         })
     };
@@ -471,7 +455,7 @@ fn a_click_on_a_constant_gives_its_terminal_the_focus() {
     let drawn = drawing(TWO, &ViewState::default());
     let (ctx, mut canvas) = canvas_of(&drawn);
     click(&ctx, &mut canvas, pill_of(&drawn, "a.b").center(), 0.1);
-    assert_eq!(canvas.constant_in_focus().as_deref(), Some("a.b"));
+    assert_eq!(canvas.constant_in_focus(), Some(("a.b".to_owned(), None)));
     assert!(canvas.field.is_none());
 }
 

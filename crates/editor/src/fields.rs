@@ -23,9 +23,9 @@ pub enum FieldKind {
     Rename { value: String },
     /// `node.set_label` on the node that starts on `line`, which has no label yet.
     Label { line: u32 },
-    /// `input.set_constant` on the input `to`, with `replace`; an empty text clears the constant `held`
-    /// (`input.clear_constant`), and does nothing on a dot or a hole, but for a text, `""`.
-    Constant { to: String, held: bool },
+    /// `input.set_constant` on the input `to`, of the arm `arm` for a `yield`, with `replace`; an empty text clears the
+    /// constant `held` (`input.clear_constant`), and does nothing on a dot or a hole, but for a text, `""`.
+    Constant { to: String, arm: Option<String>, held: bool },
     /// `constant.set`: the value of the named constant `constant`, from its pill; an empty text writes nothing (#380).
     NamedConstant { constant: String },
     /// `input.set_constant` on the element `to` of an enlarged array (`k.1`), with `replace`; an empty text writes nothing,
@@ -259,14 +259,10 @@ pub(crate) fn texts_of(drawing: &Drawing, placed: usize) -> Vec<Written> {
     found
 }
 
-/// The values that a node gives, by its outputs.
-fn values_of(drawing: &Drawing, placed: usize) -> Vec<String> {
-    drawing
-        .ports
-        .iter()
-        .filter(|port| port.placed == Some(placed) && !port.input && !port.frame && !port.value.is_empty() && port.value != "_")
-        .map(|port| port.value.clone())
-        .collect()
+/// The outputs of a node that give a value with a name, which `value.rename` changes.
+pub fn values_of(drawing: &Drawing, placed: usize) -> impl Iterator<Item = &Port> {
+    let given = move |port: &&Port| port.placed == Some(placed) && !port.input && !port.frame && !port.value.is_empty() && port.value != "_";
+    drawing.ports.iter().filter(given)
 }
 
 /// The text of a template or of a text as the field shows it: between its quotes, which [`quoted`] writes back (decision
@@ -279,11 +275,38 @@ pub fn unquoted(literal: &str) -> String {
 /// Where a field opens on an input with no pill, from its terminal, in units.
 const BESIDE: Vec2 = Vec2::new(24.0, 6.0);
 
-/// Whether an input takes a constant from the canvas (notation 2.6): an input of a node, named, not `after:` nor the
-/// template of a `string.format`, nor an input of a structure (decision of the owner, 2026-11-29).
+/// Whether an input takes a constant from the canvas (notation 2.6), named, not `after:` nor the template of a
+/// `string.format`: an input of a node; of a structure, what its body gives it (a `yield`, an `until`, a `next`, a
+/// `collect`, a `last`) and the initial value of a carry (decision of the owner, 2026-12-20, #741), not what its header
+/// reads.
 pub(crate) fn takes_constant(drawing: &Drawing, port: &Port) -> bool {
+    let Some(placed) = port.placed else { return false };
+    let Some(node) = drawing.placed.get(placed) else { return false };
+    port.input
+        && !port.order
+        && !port.name.is_empty()
+        && port.never.is_empty()
+        && (port.frame || node.holds.is_empty() || starts_a_carry(drawing, placed, port))
+}
+
+/// Whether the input `port` of the structure `placed` is the initial value of a carry: its body has that carry.
+fn starts_a_carry(drawing: &Drawing, placed: usize, port: &Port) -> bool {
+    drawing
+        .ports
+        .iter()
+        .any(|other| other.frame && other.placed == Some(placed) && other.part.strip_prefix("carry ").is_some_and(|carry| carry == port.caption))
+}
+
+/// Whether a drag takes the constant of an input off its terminal (notation 2.7, "Moving"), or a wire from its dot: that
+/// of a node only.
+pub(crate) fn lifts_constant(drawing: &Drawing, port: &Port) -> bool {
     let of_a_node = port.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|node| node.holds.is_empty());
-    port.input && !port.frame && !port.order && !port.name.is_empty() && port.never.is_empty() && of_a_node
+    !port.frame && of_a_node && takes_constant(drawing, port)
+}
+
+/// The arm of the `yield` that `port` is, as a command takes it; none for another terminal.
+pub(crate) fn arm_of(port: &Port) -> Option<String> {
+    (!port.arm.is_empty()).then(|| port.arm.clone())
 }
 
 /// Whether "Constant…" and Enter open a field on the input (notation 2.6), without reading where.
@@ -344,15 +367,22 @@ fn box_of_default(port: &Port) -> Option<Boxed> {
 /// An input of a node under `unit` that a field edits, with the text it opens with as the file writes it, where, its
 /// port, by its index in [`Drawing::ports`], and the box it is edited in (notation 2.6): a constant or a hole, by the
 /// box of that input (two boxes may show the same text), else the dot of a default, a hole or an input that holds
-/// nothing near its terminal; the template of a `string.format`, which has no box to edit in.
-pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: Vec2) -> Option<(FieldKind, String, Pos2, usize, Option<Boxed>)> {
+/// nothing near its terminal; the template of a `string.format`, which has no box to edit in. For a structure, in the arms
+/// that `visible` shows.
+pub(crate) fn input_under(
+    drawing: &Drawing,
+    placed: usize,
+    unit: Pos2,
+    offset: Vec2,
+    visible: &dyn Fn(Option<usize>) -> bool,
+) -> Option<(FieldKind, String, Pos2, usize, Option<Boxed>)> {
     let mut near: Option<(f32, FieldKind, String, Pos2, usize, Option<Boxed>)> = None;
     for (index, port) in
         drawing.ports.iter().enumerate().filter(|(_, port)| port.placed == Some(placed) && port.input && !port.order && !port.name.is_empty())
     {
         // A wire is selected, not edited. An input that holds nothing opens the field of "Constant…", empty, where the
         // node takes a constant (#380).
-        if port.holds == Holds::Wire || (port.holds == Holds::Missing && !takes_constant(drawing, port)) {
+        if port.holds == Holds::Wire || !visible(port.within) || ((port.frame || port.holds == Holds::Missing) && !takes_constant(drawing, port)) {
             continue;
         }
         let Some((held, opens_with)) = opening(port) else { continue };
@@ -367,7 +397,7 @@ pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: 
         }
         let at = pill.map_or(point - BESIDE, |rect| rect.min) - offset;
         let (kind, boxed) = if port.never.is_empty() {
-            (FieldKind::Constant { to: port.name.clone(), held }, box_for(port))
+            (FieldKind::Constant { to: port.name.clone(), arm: arm_of(port), held }, box_for(port))
         } else {
             match drawing.placed.get(placed) {
                 Some(found) if !found.name.is_empty() => (FieldKind::Template { node: found.name.clone() }, None),
@@ -382,10 +412,15 @@ pub(crate) fn input_under(drawing: &Drawing, placed: usize, unit: Pos2, offset: 
 /// The box of an inline constant of a node under `unit`, which a drag takes off its terminal (notation 2.7): its input,
 /// by its index in [`Drawing::ports`], and its box in units, of whichever shape (2.7).
 pub(crate) fn pill_under(drawing: &Drawing, unit: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, Rect)> {
+    held_under(drawing, unit, &|port| matches!(opening(port), Some((true, _))) && visible(port.within) && lifts_constant(drawing, port))
+}
+
+/// As [`pill_under`], on a structure too: what a click gives the focus to.
+pub(crate) fn constant_under(drawing: &Drawing, unit: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, Rect)> {
     held_under(drawing, unit, &|port| matches!(opening(port), Some((true, _))) && visible(port.within))
 }
 
-/// As [`pill_under`], the box of a hole too: what a double-click and a right-click take.
+/// As [`constant_under`], the box of a hole too: what a double-click and a right-click take.
 pub(crate) fn box_under(drawing: &Drawing, unit: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, Rect)> {
     held_under(drawing, unit, &|port| opening(port).is_some() && visible(port.within))
 }
@@ -407,7 +442,7 @@ pub(crate) fn input_field(drawing: &Drawing, port: usize) -> Option<(FieldKind, 
     let (held, text) = opening(port)?;
     let pill = if held { box_of(port, Vec2::ZERO) } else { None };
     let at = pill.map_or(centre(port) - BESIDE, |pill| pill.min);
-    Some((FieldKind::Constant { to: port.name.clone(), held }, text, at, placed))
+    Some((FieldKind::Constant { to: port.name.clone(), arm: arm_of(port), held }, text, at, placed))
 }
 
 /// The label of a node, `#close`, when it has one.
@@ -486,7 +521,7 @@ impl Canvas {
             _ => return false,
         };
         let texts = texts_of(&drawing, placed);
-        if let Some(value) = values_of(&drawing, placed).into_iter().next() {
+        if let Some(value) = values_of(&drawing, placed).next().map(|port| port.value.clone()) {
             let at = texts.iter().find(|written| written.text == value).map(|written| written.rect.min);
             let at = at.unwrap_or_else(|| self.corner_of(&drawing, placed));
             self.field = Some(Field::new(FieldKind::Rename { value: value.clone() }, value, at, Some(placed)));
@@ -669,12 +704,18 @@ impl Canvas {
             (inside && self.index.node_shown(index, &|within| frame.visible(within))).then_some(category)
         });
         if let Some(category) = category {
-            let kind = FieldKind::Constant { to: category.to.clone(), held: true };
+            let kind = FieldKind::Constant { to: category.to.clone(), arm: None, held: true };
             intents.push(Intent::PickConstant { kind, ty: String::new(), category: true, current: category.text.clone(), at: None });
             return true;
         }
-        let Some(placed) = frame
-            .hovered
+        let still = frame.offsets.is_none();
+        let visible = |within: Option<usize>| frame.visible(within);
+        let pill = still.then(|| box_under(&drawing, unit, &visible)).flatten().and_then(|(port, _)| drawing.ports.get(port));
+        // The box of a constant on the edge of a body, before the node there: that of a `next` is one of the body.
+        let Some(placed) = pill
+            .filter(|port| port.frame)
+            .and_then(|port| port.placed)
+            .or(frame.hovered)
             .or_else(|| {
                 drawing.ports.iter().filter(|port| port.input && frame.visible(port.within)).find_map(|port| {
                     let at = centre(port) + frame.offset_of(port.placed);
@@ -684,9 +725,7 @@ impl Canvas {
             .or_else(|| {
                 // Anywhere on the pill of a constant or on a hole, which lies outside the box of its node (#351); not
                 // while nodes glide, where the pills are drawn away from their place in the drawing.
-                let still = frame.offsets.is_none();
-                let visible = |within: Option<usize>| frame.visible(within);
-                still.then(|| box_under(&drawing, unit, &visible)).flatten().and_then(|(port, _)| drawing.ports.get(port)?.placed)
+                pill.and_then(|port| port.placed)
             })
         else {
             return false;
@@ -695,7 +734,7 @@ impl Canvas {
         let texts = texts_of(&drawing, placed);
         let under = |text: &str| texts.iter().find(|written| written.text == text && written.rect.translate(offset).expand(2.0).contains(unit));
         // An input: a pill of a constant, a dot of a default, a hole; the template of a `string.format`.
-        if let Some((kind, text, at, port, boxed)) = input_under(&drawing, placed, unit, offset) {
+        if let Some((kind, text, at, port, boxed)) = input_under(&drawing, placed, unit, offset, &visible) {
             let shaped = drawing.ports.get(port).map(|port| (port.opening, type_of(&drawing, port.ty)));
             self.open_constant(kind, text, at, Some(placed), shaped, boxed, intents);
             return true;
@@ -758,7 +797,7 @@ impl Canvas {
             self.field = Some(Field::new(FieldKind::Rename { value: label.clone() }, label, written.rect.min, Some(placed)));
             return true;
         }
-        for value in values_of(&drawing, placed) {
+        for value in values_of(&drawing, placed).map(|port| port.value.clone()) {
             if let Some(written) = under(&value) {
                 self.field = Some(Field::new(FieldKind::Rename { value: value.clone() }, value, written.rect.min, Some(placed)));
                 return true;
@@ -868,9 +907,12 @@ impl Canvas {
         let gives_a_text = enter
             && field.quotes
             && match &field.kind {
-                FieldKind::Constant { to, held: false } => {
-                    frame.drawing.ports.iter().any(|port| port.input && port.name == *to && matches!(port.holds, Holds::Hole | Holds::Missing))
-                }
+                FieldKind::Constant { to, arm, held: false } => frame.drawing.ports.iter().any(|port| {
+                    port.input
+                        && port.name == *to
+                        && port.arm == arm.as_deref().unwrap_or_default()
+                        && matches!(port.holds, Holds::Hole | Holds::Missing)
+                }),
                 FieldKind::AddElement { .. } => true,
                 _ => false,
             };

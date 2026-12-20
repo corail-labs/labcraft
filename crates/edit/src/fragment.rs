@@ -8,9 +8,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use labcraft_format::{Lexer, TokenKind, canonicalize, read};
+use labcraft_format::{Lexer, NAMELESS, TokenKind, canonicalize, read};
 use labcraft_graph::{
-    Arg, Attached, Body, Decl, File, Function, Layout, LayoutItem, LayoutKind, NodeRef, Operand, OrderRef, Signature, StatementKind, Target, Use,
+    Arg, Attached, Body, Decl, File, Function, Layout, LayoutItem, LayoutKind, NodeRef, Operand, OrderRef, Rhs, Signature, StatementKind, Target, Use,
 };
 use labcraft_types::{Name, Report};
 
@@ -18,8 +18,8 @@ use crate::add::{coordinate, in_range};
 use crate::delete::{label_readers, readers, take_out};
 use crate::layout::{Designation, Look, node_item, point_of, shown, value_of};
 use crate::model::Edit;
-use crate::names::{fresh, taken};
-use crate::places::{args, args_mut, bracket_name, operand, operand_mut, slots};
+use crate::names::{fresh, fresh_copy, taken};
+use crate::places::{Slot, args, args_mut, bracket_name, operand, operand_mut, slots};
 use crate::refs::{NodeName, node};
 use crate::scope::{self, Bound, Loc, Step, Value};
 use crate::{EditError, Edited, Judge, MAX_COORDINATE, Point, Renamed};
@@ -601,17 +601,84 @@ fn rename_all(edit: &mut Edit, values: &HashMap<Name, Name>, labels: &HashMap<Na
     Ok(())
 }
 
+/// The named constants of a function (`limit = 240 V`), by name.
+fn constants(edit: &Edit, judge: &dyn Judge, function: &Function) -> HashSet<Name> {
+    let mut found = HashSet::new();
+    for loc in scope::all(function) {
+        if let Some(StatementKind::Binding { targets, value: Rhs::Operand(held) }) = scope::statement(function, &loc).map(|line| &line.kind)
+            && let [Target::Name(_, name)] = targets.as_ref()
+            && (crate::add::is_constant(held) || crate::add::names_a_function(edit, judge, held))
+        {
+            found.insert(*name);
+        }
+    }
+    found
+}
+
+/// Of the constants `among` of the function of `edit`, those whose name nobody chose, each with what it is named after
+/// (notation 2.7, "Its name"): an input that it feeds, or `constant`.
+fn unchosen(edit: &Edit, judge: &dyn Judge, among: &HashSet<Name>) -> Result<HashMap<Name, String>, EditError> {
+    let function = edit.body_function()?;
+    let mut found: HashMap<Name, String> = HashMap::new();
+    for &name in &constants(edit, judge, function) {
+        if among.contains(&name) && labcraft_format::numbering_after(edit.text(name), NAMELESS).is_some() {
+            found.insert(name, NAMELESS.to_owned());
+        }
+    }
+    let mut read = Vec::new();
+    for loc in scope::all(function) {
+        let Some(statement) = scope::statement(function, &loc) else { continue };
+        let mut callable = None;
+        let mut position = 0;
+        for (slot, _) in slots(statement, &loc) {
+            // An argument by its position, counted here: `input_name` counts them again for each.
+            let at = match slot {
+                Slot::Arg(index) if matches!(args(statement).and_then(|args| args.get(index)), Some(Arg::Value { name: None, .. })) => {
+                    position += 1;
+                    Some(position - 1)
+                }
+                _ => None,
+            };
+            read.clear();
+            if let Some(operand) = operand(statement, slot) {
+                read_names(operand, true, &mut read);
+            }
+            read.retain(|name| among.contains(name) && !found.contains_key(name));
+            if read.is_empty() {
+                continue;
+            }
+            let base = match at {
+                Some(at) => callable
+                    .get_or_insert_with(|| crate::delete::callee(edit, judge, statement))
+                    .as_ref()
+                    .and_then(|callable| callable.inputs.get(at).or(callable.inputs.last().filter(|input| input.variadic)))
+                    .map(|input| input.name.clone()),
+                None => crate::wire::input_name(edit, judge, statement, slot),
+            };
+            let Some(base) = base else { continue };
+            for &name in &read {
+                if labcraft_format::numbering_after(edit.text(name), &base).is_some() {
+                    found.insert(name, base.clone());
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// The fragment, in `edit` in place of the file: what it reads from outside taken out, its names free in the function
-/// (`taken`, with those of its open wires, `left_open`), and the entries of its `layout` that come, moved so that its top-left corner is at `at`; with the `use`
+/// (`taken`, with those of its open wires, `left_open`; `unchosen`, its constants whose name nobody chose there), and the entries of its `layout` that come, moved so that its top-left corner is at `at`; with the `use`
 /// lines it needs.
 fn prepare(
     edit: &mut Edit,
     judge: &dyn Judge,
-    (taken, left_open): (&BTreeSet<String>, &HashSet<Name>),
+    (taken, left_open, unchosen_there): (&BTreeSet<String>, &HashSet<Name>, &HashMap<Name, String>),
     at: Point,
     edited: &mut Edited,
     file: &str,
 ) -> Result<(Vec<LayoutItem>, Vec<Use>), EditError> {
+    let held = constants(edit, judge, edit.body_function()?);
+    let unchosen_here = unchosen(edit, judge, &held)?;
     let (values, waited) = unbound(edit.body_function()?);
     take_out_all(edit, judge, values, waited)?;
     crate::open::heads_alone(edit, taken, left_open, edited, file)?;
@@ -633,7 +700,9 @@ fn prepare(
         if !taken.contains(&from) {
             continue;
         }
-        let to = fresh(&from, &all);
+        // A constant whose name nobody chose takes the next one of the same base, and its name stays hidden (notation 2.7).
+        let base = unchosen_here.get(&name).or_else(|| unchosen_there.get(&name)).filter(|_| !is_label);
+        let to = base.and_then(|base| fresh_copy(&from, base, &all)).unwrap_or_else(|| fresh(&from, &all));
         all.insert(to.clone());
         let to_name = edit.intern(&to);
         if is_label {
@@ -736,10 +805,14 @@ pub(crate) fn paste(edit: &mut Edit, judge: &dyn Judge, text: &str, at: Point, f
     taken.extend(fragment.uses.iter().map(|used| edit.text(used.path.first).to_owned()));
     let path = edit.path.clone();
     let left_open: HashSet<Name> = crate::open::names(edit).collect();
+    // A constant copied alone feeds nothing in the text: what it is named after is in the function that it came from, when
+    // that is this one.
+    let copied = constants(edit, judge, function);
+    let unchosen = unchosen(edit, judge, &copied)?;
     // The fragment is edited as the file of `edit`, in the names of the file, then the file comes back whatever happens.
     let own = std::mem::replace(&mut edit.file, fragment);
     let own_lines = std::mem::take(&mut edit.lines);
-    let prepared = prepare(edit, judge, (&taken, &left_open), at, edited, &path);
+    let prepared = prepare(edit, judge, (&taken, &left_open, &unchosen), at, edited, &path);
     let fragment = std::mem::replace(&mut edit.file, own);
     edit.lines = own_lines;
     let (items, uses) = prepared?;

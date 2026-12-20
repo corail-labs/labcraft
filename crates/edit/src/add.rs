@@ -388,7 +388,7 @@ pub(crate) fn names_a_function(edit: &Edit, judge: &dyn Judge, operand: &Operand
     path.rest.is_empty() && matches!(judge.callable(&edit.path, edit.text(path.first)), Lookup::Found(found) if found.kind == Kind::Function)
 }
 
-fn is_constant(operand: &Operand) -> bool {
+pub(crate) fn is_constant(operand: &Operand) -> bool {
     match operand {
         Operand::Path(path) => !path.rest.is_empty(),
         Operand::Array(_, values) => values.iter().all(is_constant),

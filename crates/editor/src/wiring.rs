@@ -307,7 +307,7 @@ impl Wiring {
     /// A drag from the pill of the inline constant of the input `from`, whose box is `pill` in units (notation 2.6).
     pub fn constant(drawing: &Drawing, from: usize, pill: egui::Rect, at: Pos2) -> Option<Wiring> {
         let port = drawing.ports.get(from)?;
-        if !crate::fields::takes_constant(drawing, port) || port.literal.is_empty() || !matches!(port.holds, Holds::Constant(_)) {
+        if !crate::fields::lifts_constant(drawing, port) || port.literal.is_empty() || !matches!(port.holds, Holds::Constant(_)) {
             return None;
         }
         // The named constant goes in the frame of its node, which a command must name (commands.md 9.2).

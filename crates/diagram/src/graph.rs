@@ -867,11 +867,11 @@ impl<'a> Builder<'a> {
         for &position in &callee.wires {
             match callee.params.get(position) {
                 Some(param) if param.variadic => {
-                    let mut terminal = self.of_param(param);
+                    let mut terminal = self.of_param(param, param.ty);
                     terminal.place = Some(0);
                     inputs.push(terminal);
                 }
-                Some(param) => inputs.push(self.of_param(param)),
+                Some(param) => inputs.push(self.of_param(param, param.ty)),
                 None => {}
             }
         }
@@ -1070,24 +1070,44 @@ impl<'a> Builder<'a> {
     }
 
     /// The named constants whose name nobody chose, which is not drawn beside them (notation 2.7): that of an input that
-    /// they feed, or `constant`, numbered or not, as the editor gives it. The rule reads the text alone.
+    /// they feed, or `constant`, numbered or not, as the editor gives it. A copy that feeds nothing yet has the name of such a
+    /// constant, numbered: `duration2` beside a `duration` that feeds an input `duration`. The rule reads the text alone.
     fn hide_given_names(&self, graph: &mut Graph<'_>, flow: &flow::Flow) {
         let mut hidden: HashSet<usize> = HashSet::new();
+        let mut bases: HashSet<&str> = HashSet::new();
         for input in graph.nodes.iter().flat_map(|node| &node.inputs) {
             // A field of a value is no constant: a constant is read whole.
             for (read, _) in input.reads.iter().filter(|(_, text)| !text.contains('.')) {
                 if let Meaning::Value(def) = self.resolved().of(*read)
                     && let Some(End::Node { node, .. }) = flow.defined_at(def)
                     && let Some(Kind::Constant { name, .. }) = graph.nodes.get(node).map(|node| &node.kind)
-                    && constant::given(name, input.name.rsplit('.').next().unwrap_or_default())
+                    && let base = input.name.rsplit('.').next().unwrap_or_default()
+                    && constant::given(name, base)
                 {
                     hidden.insert(node);
+                    bases.insert(base);
                 }
+            }
+        }
+        let fed: HashSet<usize> = (graph.bodies.iter().flat_map(|body| &body.wires))
+            .filter_map(|wire| match wire.from {
+                End::Node { node, .. } => Some(node),
+                _ => None,
+            })
+            .collect();
+        for (index, node) in graph.nodes.iter().enumerate().filter(|(index, _)| !fed.contains(index)) {
+            let Kind::Constant { name, .. } = &node.kind else { continue };
+            // Its base is the name itself or what stands before its number (`duration2`, `e2_3`): a few lookups, never a
+            // walk of every base.
+            let stem = name.trim_end_matches(|c: char| c.is_ascii_digit());
+            let candidates = [name.as_str(), stem, stem.trim_end_matches('_')];
+            if candidates.into_iter().filter_map(|base| bases.get(base)).any(|base| constant::given(name, base)) {
+                hidden.insert(index);
             }
         }
         for (index, node) in graph.nodes.iter_mut().enumerate() {
             if let Kind::Constant { name, unnamed, .. } = &mut node.kind {
-                *unnamed = hidden.contains(&index) || constant::given(name, constant::NAMELESS);
+                *unnamed = hidden.contains(&index) || constant::given(name, labcraft_format::NAMELESS);
             }
         }
     }
@@ -1883,6 +1903,14 @@ impl<'a> Builder<'a> {
             }
         }
         wired.sort_by_key(|&(position, index, _)| (position, index));
+        // The types that the call writes, one per type variable: the type of a parameter that is a variable, which nothing
+        // else says where no wire enters.
+        let written = self.resolved().call(call.id).map_or(&[][..], |resolved| &resolved.type_args);
+        let written = if written.len() == callee.variables.len() { written } else { &[] };
+        let written = |param: &Param| match param.takes {
+            Some(Expects::Variable { variable, .. }) => written.get(variable).copied().filter(|&ty| !self.types().has_error(ty)),
+            _ => None,
+        };
         let mut inputs = Vec::new();
         let mut unwired = callee.wires.iter().copied().peekable();
         // The place of each value in its variadic parameter.
@@ -1891,7 +1919,7 @@ impl<'a> Builder<'a> {
             // The parameters that come before, and that no argument wires: a terminal each, so that the drawing shows
             // where (a missing one, which `check` says, or one with a default).
             while let Some(free) = unwired.next_if(|&free| free < position) {
-                self.unwired(callee, free, &mut inputs);
+                self.unwired(callee, free, &written, &mut inputs);
             }
             let _ = unwired.next_if_eq(&position);
             let Some(param) = callee.params.get(position) else {
@@ -1901,14 +1929,15 @@ impl<'a> Builder<'a> {
                 continue;
             };
             if param.is_wire {
-                let mut input = self.input(param.name.clone(), operand, param.ty);
+                let ty = param.ty.or_else(|| written(param).filter(|_| self.reads(operand).is_empty()));
+                let mut input = self.input(param.name.clone(), operand, ty);
                 if param.element {
                     self.element_argument(&mut input, operand);
                 }
                 if let (true, Some(text)) = (param.fixed, &param.ty_text) {
                     input.ty_text.clone_from(text);
                 }
-                if let (None, Some(takes)) = (param.ty, param.takes) {
+                if let (None, Some(takes)) = (ty, param.takes) {
                     input.expects = takes;
                 }
                 if param.variadic {
@@ -1920,7 +1949,7 @@ impl<'a> Builder<'a> {
             }
         }
         for free in unwired {
-            self.unwired(callee, free, &mut inputs);
+            self.unwired(callee, free, &written, &mut inputs);
         }
         let Some(position) = callee.template else {
             // What `core.call` passes, an argument too many, of an unknown name or of an unknown callee, in its order.
@@ -2035,28 +2064,28 @@ impl<'a> Builder<'a> {
         terminal
     }
 
-    /// A parameter that no argument wires: a terminal of its type, or of the family of its table for a primitive; a
-    /// variadic parameter given no value has none, since it has the inputs that the call gives (notation 3.2). A required
-    /// one is drawn as a hole (notation 2.5).
-    fn unwired(&self, callee: &Callee<'_>, position: usize, inputs: &mut Vec<Terminal>) {
+    /// A parameter that no argument wires: a terminal of its type, or of the one that the call writes (`written`), or of the
+    /// family of its table for a primitive; a variadic parameter given no value has none, since it has the inputs that the
+    /// call gives (notation 3.2). A required one is drawn as a hole (notation 2.5).
+    fn unwired(&self, callee: &Callee<'_>, position: usize, written: &dyn Fn(&Param) -> Option<TyId>, inputs: &mut Vec<Terminal>) {
         let Some(param) = callee.params.get(position).filter(|param| !param.variadic) else { return };
-        let mut terminal = self.of_param(param);
+        let mut terminal = self.of_param(param, param.ty.or_else(|| written(param)));
         if terminal.seldom().default.is_none() {
             terminal.leave_out();
         }
         inputs.push(terminal);
     }
 
-    /// The terminal of a parameter that no argument wires: of its type, or of the family of its table for a primitive.
-    fn of_param(&self, param: &Param) -> Terminal {
-        let mut terminal = self.terminal(param.name.clone(), param.ty.unwrap_or(TyId::ERROR), None, false);
-        if let (None, Some(family)) = (param.ty, param.family) {
+    /// The terminal of a parameter that no argument wires: of the type `ty`, or of the family of its table for a primitive.
+    fn of_param(&self, param: &Param, ty: Option<TyId>) -> Terminal {
+        let mut terminal = self.terminal(param.name.clone(), ty.unwrap_or(TyId::ERROR), None, false);
+        if let (None, Some(family)) = (ty, param.family) {
             terminal.family = family;
         }
-        if let (None, Some(text)) = (param.ty, &param.ty_text) {
+        if let (None, Some(text)) = (ty, &param.ty_text) {
             terminal.ty_text.clone_from(text);
         }
-        terminal.expects = match param.ty {
+        terminal.expects = match ty {
             Some(ty) if !self.types().has_error(ty) => Expects::Type,
             None => param.takes.unwrap_or(Expects::Any),
             Some(_) => Expects::Any,

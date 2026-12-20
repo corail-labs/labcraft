@@ -504,7 +504,10 @@ not read opens on `Text`.
   says so; on the web, which holds the project in memory (section 12), the view is not there.
 - **`Inspector`**: what the selection is (decision of the owner, 2026-11-14):
   - one node: its function, its signature, its documentation, the help of each parameter, its values of the last run,
-    whether it is fixed, with "Remove the fixed position";
+    whether it is fixed, with "Remove the fixed position"; the name of the value it gives is a field, "Node"
+    (`value.rename`), and the node stays selected by its new name; a node that gives several has a field for each, under
+    the name of its output. The name of an output of the function is not edited there, since `signature.rename` changes
+    it, nor is a label (decision of the owner, 2026-12-20, #741);
   - one wire: its type, its source and its destination, its value of the last run, its `via` line;
   - one terminal of the frame: its name, its type, its default, each a field (`signature.rename`,
     `signature.set_type`, `signature.set_default`), whether it is fixed and its height on its edge (`terminal.move`),

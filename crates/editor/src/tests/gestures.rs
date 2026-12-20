@@ -56,7 +56,7 @@ fn a_double_click_on_an_input_that_holds_nothing_opens_an_empty_field() {
         assert!(intents.iter().all(|intent| !matches!(intent, Intent::Field { .. })), "{intents:?}");
         assert_eq!(
             canvas.field.as_ref().map(|field| (field.kind.clone(), field.text.clone())),
-            Some((FieldKind::Constant { to: "a.b".to_owned(), held: false }, String::new())),
+            Some((FieldKind::Constant { to: "a.b".to_owned(), arm: None, held: false }, String::new())),
             "{at:?}"
         );
     }
@@ -426,7 +426,7 @@ fn the_mark_of_a_hole_takes_a_wire() {
     let (ctx, mut canvas) = canvas_of(&drawn);
     double_click(&ctx, &mut canvas, hole.center(), 0.2);
     let kind = canvas.field.as_ref().map(|field| field.kind.clone());
-    assert_eq!(kind, Some(FieldKind::Constant { to: "b.b".to_owned(), held: false }));
+    assert_eq!(kind, Some(FieldKind::Constant { to: "b.b".to_owned(), arm: None, held: false }));
     assert!(canvas.wiring.is_none());
 }
 
