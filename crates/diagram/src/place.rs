@@ -513,7 +513,7 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             let last = arms.last();
             // The last arm is on the axis (notation 5.2): the error enters and leaves on that line, whichever arm reads it.
             let axis = last.and_then(|(y, placed)| placed.axis.map(|axis| y + axis));
-            block.inputs = frame_inputs(structure, found.inputs.len(), axis, (height, style::frame_header() / 2 - over), |arm, left| {
+            block.inputs = frame_inputs(structure, found.inputs.len(), axis, style::frame_header() / 2 - over, |arm, left| {
                 let (y, placed) = arms.get(arm)?;
                 Some(y + placed.left.get(left).copied()?)
             });
@@ -623,7 +623,7 @@ fn tabs_block(
     let mut block = Sized::new(0, height, Vec::new());
     block.over = over;
     block.left = own_pills(structure, found);
-    block.inputs = frame_inputs(structure, found.inputs.len(), axis, (height, style::frame_header() / 2 - over), |arm, left| {
+    block.inputs = frame_inputs(structure, found.inputs.len(), axis, style::frame_header() / 2 - over, |arm, left| {
         let (_, corner, placed) = arms.get(arm)?;
         Some(corner + placed.left.get(left).copied()?)
     });
@@ -690,31 +690,27 @@ fn tabs_block(
 }
 
 /// Where the inputs of a `match`, a `handle` or an `events` stand on the left edge of its frame, unfolded or in tabs
-/// (notation 5.2, 5.3): the one that carries the error on the axis, the selector on the top line (a `handle`, whose
-/// selector is an error: on the bottom line, the axis when there is one), the terminals of an `events` from the top line
-/// down, the others at the notch of the last arm that reads them. `notch`
+/// (notation 5.2, 5.3): the selector on the top line, that of a `handle` too, so that no notch of an arm meets it; the
+/// terminals of an `events` from the top line down; the one that carries the error on the axis; the others at the notch of
+/// the last arm that reads them. `notch`
 /// gives the height of the notch `left` of the arm `arm`, from the top of the frame; `header`, the middle of its header,
 /// which stands higher when an arm grows upward (`Sized::over`).
 fn frame_inputs(
     structure: &crate::graph::Structure,
     count: usize,
     axis: Option<i64>,
-    (height, header): (i64, i64),
+    header: i64,
     notch: impl Fn(usize, usize) -> Option<i64>,
 ) -> Vec<(i64, i64)> {
     let entry = structure.pair.map(|(input, _)| input);
     (0..count)
         .map(|input| {
-            if let (Some(axis), true) = (axis, entry == Some(input)) {
-                return (0, axis);
-            }
             // From the middle of its header down, a place apart (notation 5.3).
             if input < structure.header_inputs() {
-                let y = match structure.kind {
-                    StructureKind::Handle => axis.unwrap_or(height - style::frame_pad()),
-                    _ => header + i64::try_from(input).unwrap_or(0) * style::slot(),
-                };
-                return (0, y);
+                return (0, header + i64::try_from(input).unwrap_or(0) * style::slot());
+            }
+            if let (Some(axis), true) = (axis, entry == Some(input)) {
+                return (0, axis);
             }
             let at = structure.inputs_at.get(input).map_or(&[][..], Vec::as_slice);
             (0, at.iter().rev().find_map(|&(arm, left)| notch(arm, left)).unwrap_or(header))
@@ -1048,7 +1044,9 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     let mut chain_of: Vec<Option<(usize, i64)>> = vec![None; column_count];
     for &local in &chain {
         let pair = nodes.get(local).and_then(|&node| graph.nodes.get(node)).and_then(pair_of);
-        let pair_y = pair.and_then(|(input, _)| body.sized.get(local).map(|sized| input_y(sized, input))).unwrap_or(0);
+        // The output of the pair is on the axis: the input is at the same height, but for a `handle`, whose selector stands at
+        // its header (notation 5.2).
+        let pair_y = pair.and_then(|(_, output)| body.sized.get(local).map(|sized| output_y(sized, output))).unwrap_or(0);
         if let Some(slot) = columns.get(local).and_then(|&column| chain_of.get_mut(column)) {
             *slot = Some((local, pair_y));
         }

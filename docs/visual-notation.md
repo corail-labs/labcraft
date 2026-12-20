@@ -124,15 +124,16 @@ are the nodes that a `layout` section does not place (spec 11).
   numbers").
 - **Error pairs of structures.** A `loop` or a `for` with an error register has the two boxes of the
   register as its pair. A `match` or a `handle` whose arms take an outer error and yield an error output
-  has a pair too: that error, entering by its notch or as the selector of a `handle`, on the bottom line
-  of the left edge, and that output. With two error registers or two error outputs, the first in the
+  has a pair too: that error, entering by its notch on the bottom line of the left edge, or as the selector of a `handle`
+  at the level of its header (5.2), and that output. With two error registers or two error outputs, the first in the
   text makes the pair. Inside a body, the chain starts at the inner side of the pair (the register box,
   the notch, the value bound by the arm) and ends at `next` of the register or at the error that the arm
   yields.
 - **Through structures.** A structure on the chain is placed so that its error input and output sit on
   the axis around it, and the chain inside goes on along the same line: one straight line through every
-  level of nesting. Structures grow upward, and their error lines line up. A structure off the main
-  chain keeps its own chain straight along its own bottom.
+  level of nesting. Structures grow upward, and their error lines line up. Before a `handle` whose selector is the error
+  of the chain, the wire rises to its header (5.2); its output is on the axis, where the chain goes on. A structure off the
+  main chain keeps its own chain straight along its own bottom.
 - **The numbers** *(proposed)*. In a column, the blocks are aligned on their left edge, and the column is as
   wide as its widest node. Two nodes stacked are 24 apart, plus what a label adds above the lower one (a band is inside its block, 3.2);
   a column with no node of the chain starts 40 above the axis. The order in a column comes from four sweeps of
@@ -1787,9 +1788,9 @@ chain crosses the frame in a straight line (2.1).
 
 ### 5.2 `match` and `handle`
 
-- **Selector**: terminal on the left edge, at the level of the header. The selector of a `handle`,
-  which is an error, enters on the bottom line instead, which is the axis when the `handle` is on the
-  error chain (2.1).
+- **Selector**: terminal on the left edge, at the level of the header, always: that of a `handle` too, though it is an
+  error. Until 0.7.0 it entered on the bottom line, where an outer error that an arm reads enters as well: in tabs the two
+  stood at one point (decision of the owner, 2026-12-20, #741).
 - **One branch at a time**: the frame is as large as its largest branch, so that showing another
   branch moves nothing around it. A tab bar in the header lists the branches (`true`, `false`;
   `Init`, `WaitDut` …, the variant alone (3.3); `_` is written `other`). A branch with several patterns is one

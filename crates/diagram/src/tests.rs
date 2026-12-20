@@ -1911,6 +1911,49 @@ fn a_node_is_followed_by_its_arm() {
     assert!(placed.contains_key("y:1/v") && placed.contains_key("y:2/v"), "{:?}", placed.keys().collect::<Vec<_>>());
 }
 
+/// The selector of a `handle` stands at the level of its header, as that of a `match` does, unfolded and in tabs: an outer
+/// error that an arm reads, on the bottom line, has a point of its own (notation 5.2; decision of the owner, 2026-12-20,
+/// #741). Until then both were at one point in tabs.
+#[test]
+fn the_selector_of_a_handle_stands_at_its_header() {
+    let text = "labcraft 1\n\nuse time\n\nfn main(a: error, e: error) -> (err: error) {\n    err = loop carry e = e {\n        e1 = time.wait(1 ms, err: a)\n        e2 = handle e1 {\n            ok => {\n                e3 = time.wait(1 ms, err: e)\n                yield e3\n            }\n            _(other) => yield other\n        }\n        next e = e2\n        until true\n    }\n}\n";
+    for tabs in [false, true] {
+        let (checked, names) = checked(&[("main.lcf", text)]);
+        assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+        let view = ViewState { tabs, ..ViewState::default() };
+        let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &view, &DiagramLimits::default()) else {
+            panic!("not drawn")
+        };
+        let handle = drawing.placed.iter().position(|node| node.name == "e2").unwrap();
+        let left = |caption: &str| {
+            let of = |port: &&crate::Port| port.placed == Some(handle) && port.input && !port.frame && port.caption == caption;
+            drawing.ports.iter().find(of).unwrap_or_else(|| panic!("no input {caption}")).y
+        };
+        let top = drawing.placed[handle].y;
+        assert_eq!(left("e1"), top + crate::style::frame_header() / 2, "tabs {tabs}: the middle of the header");
+        assert!(left("e") > top + crate::style::frame_header(), "tabs {tabs}: {} under the header of {top}", left("e"));
+    }
+}
+
+/// On the error chain, the wire rises to the header of a `handle`, whose output is on the axis: the chain goes on there, and
+/// the frame stands above it as that of a `match` does (notation 2.1, "Through structures").
+#[test]
+fn the_output_of_a_handle_is_on_the_axis() {
+    let text = "labcraft 1\n\nuse time\n\nfn main(err: error) -> (err: error) {\n    e1 = time.wait(1 ms, err: err)\n    e2 = handle e1 {\n        ok => yield none\n        _(other) => yield other\n    }\n    err = time.wait(1 ms, err: e2)\n}\n";
+    for tabs in [false, true] {
+        let (checked, names) = checked(&[("main.lcf", text)]);
+        let view = ViewState { tabs, ..ViewState::default() };
+        let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &view, &DiagramLimits::default()) else {
+            panic!("not drawn")
+        };
+        let out = |name: &str| {
+            let node = drawing.placed.iter().position(|node| node.name == name).unwrap();
+            drawing.ports.iter().find(|port| port.placed == Some(node) && !port.input && !port.frame && port.name == name).unwrap().y
+        };
+        assert_eq!(out("e2"), out("e1"), "tabs {tabs}");
+    }
+}
+
 /// A value that is also the selector enters by the selector, which serves as its notch: one wire outside (notation 5).
 #[test]
 fn the_selector_is_the_notch_of_its_value() {
@@ -4827,16 +4870,18 @@ fn a_node_added_in_an_arm_where_it_is_dropped_stays_there() {
 fn a_node_replaced_in_an_arm_moves_the_canvas_with_its_place_alone() {
     let before = arm_of(&["s = core.neg(a)"], "");
     let surrounded = ["k = match c {", "    true => {", "        s = core.neg(a)", "        yield s", "    }", "    _ => yield 0.0", "}"];
-    let arm = |drawing: &crate::Drawing| drawing.bodies[placed_named(drawing, "y").holds[0]].origin.1;
+    let arm = |drawing: &crate::Drawing| drawing.bodies[placed_named(drawing, "y").holds[0]].origin;
     let free = arm_of(&surrounded, "");
     let chain = placed_named(&free, "e3").y - placed_named(&before, "e3").y;
     assert_eq!(crate::shift_between(&before, &free), (0, chain));
     assert_eq!(crate::shift_between(&free, &before), (0, -chain));
     let drawn = arm_of(&surrounded, "    node k at (48, 160)\n");
     let chain = placed_named(&drawn, "e3").y - placed_named(&before, "e3").y;
-    assert_ne!(chain, arm(&drawn) - arm(&before), "the arm parts from the chain");
-    assert_eq!(crate::shift_between(&before, &drawn), (0, arm(&drawn) - arm(&before)));
-    assert_eq!(crate::shift_between(&drawn, &before), (0, arm(&before) - arm(&drawn)));
+    // Across too: the wires that rise to the header of the `handle` can widen the channel before it (5.2).
+    let moved = (arm(&drawn).0 - arm(&before).0, arm(&drawn).1 - arm(&before).1);
+    assert_ne!(chain, moved.1, "the arm parts from the chain");
+    assert_eq!(crate::shift_between(&before, &drawn), moved);
+    assert_eq!(crate::shift_between(&drawn, &before), (-moved.0, -moved.1));
 }
 
 /// A node dropped into an arm from the frame of the function (`node.reframe` with `at`) stays where it was dropped: the
