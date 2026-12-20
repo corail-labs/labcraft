@@ -1954,6 +1954,45 @@ fn the_output_of_a_handle_is_on_the_axis() {
     }
 }
 
+/// The wire to the header of a `handle` goes along the axis past the columns that the chain skips, then up in the channel
+/// before the `handle`: never below the axis (notation 2.1, "Through structures").
+#[test]
+fn the_error_goes_along_the_axis_to_the_handle() {
+    let text = "labcraft 1\n\nuse core\nuse time\n\nfn main(d: f64, err: error) -> (y: f64, err: error) {\n    a = core.add(d, 1.0)\n    b = core.mul(a, 2.0)\n    c = core.mul(b, 3.0)\n    e1 = time.wait(1 ms, err: err)\n    y, err = handle e1 {\n        ok => yield (c, none)\n        _(other) => yield (0.0, other)\n    }\n}\n";
+    let (checked, names) = checked(&[("main.lcf", text)]);
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!("not drawn")
+    };
+    let points = points_of(&drawing, "e1");
+    let out = drawing.ports.iter().find(|port| !port.input && port.name == "e1").unwrap().y;
+    assert_eq!(points.iter().map(|&(_, y)| y).max(), Some(out), "{points:?}");
+    let rises = points.windows(2).filter(|pair| pair[0].0 == pair[1].0).count();
+    assert_eq!(rises, 1, "{points:?}");
+}
+
+/// A node that the file places in an arm, above its header, raises the header and moves no other node that the file places
+/// (notation 2.1, "A partial `layout` section"): `f` keeps its distance to the axis, beside a `match` and a `handle`.
+#[test]
+fn a_header_raised_by_an_arm_moves_no_placed_node() {
+    let shapes =
+        [("handle a {\n            ok => {", "error", "_(other) => yield other"), ("match a {\n            true => {", "bool", "_ => yield none")];
+    for (head, family, last) in shapes {
+        let to_axis = |at: i64| {
+            let text = format!(
+                "labcraft 1\n\nuse core\nuse errors\nuse time\n\nfn main(a: {family}, err: error) -> (err: error) {{\n    err = loop carry e = err {{\n        e1 = time.wait(1 ms, err: e)\n        f = time.wait(3 ms)\n        k = {head}\n                n = time.wait(2 ms)\n                yield n\n            }}\n            {last}\n        }}\n        e2 = errors.merge(e1, k)\n        e9 = errors.merge(e2, f)\n        next e = e9\n        until true\n    }}\n}}\n\nlayout {{\n    node f at (40, 64)\n    node n at (64, {at})\n}}\n"
+            );
+            let (checked, names) = checked(&[("main.lcf", &text)]);
+            assert!(checked.report.diagnostics().is_empty(), "{:?}", checked.report.diagnostics());
+            let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default())
+            else {
+                panic!("not drawn")
+            };
+            placed_named(&drawing, "e1").y - placed_named(&drawing, "f").y
+        };
+        assert_eq!(to_axis(40), to_axis(-400), "{head}");
+    }
+}
+
 /// A value that is also the selector enters by the selector, which serves as its notch: one wire outside (notation 5).
 #[test]
 fn the_selector_is_the_notch_of_its_value() {

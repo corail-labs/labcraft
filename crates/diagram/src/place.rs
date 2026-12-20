@@ -169,7 +169,8 @@ struct BodyPlace {
     routing: Routing,
 }
 
-/// The error pair of a node: its input and its output on its bottom line (notation 3.1), or those of a structure.
+/// The error pair of a node: its input and its output on its bottom line (notation 3.1), or those of a structure, where the
+/// input of a `handle` is at its header (5.2).
 pub fn pair_of(node: &Node<'_>) -> Option<(usize, usize)> {
     if let Kind::Structure(structure) = &node.kind {
         return structure.pair;
@@ -511,7 +512,8 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             block.over = over;
             block.left = own_pills(structure, found);
             let last = arms.last();
-            // The last arm is on the axis (notation 5.2): the error enters and leaves on that line, whichever arm reads it.
+            // The last arm is on the axis (notation 5.2): the error enters and leaves on that line, whichever arm reads it, but
+            // for the selector of a `handle`.
             let axis = last.and_then(|(y, placed)| placed.axis.map(|axis| y + axis));
             block.inputs = frame_inputs(structure, found.inputs.len(), axis, style::frame_header() / 2 - over, |arm, left| {
                 let (y, placed) = arms.get(arm)?;
@@ -922,11 +924,22 @@ impl Body<'_> {
         }
     }
 
-    /// The height of where a wire ends.
+    /// The height of where a wire ends. While the body is not `risen`, an input on a header is where the header stands when
+    /// no arm grows upward, so that the corner of the frame does not count it either.
     fn end_y(&self, end: &End) -> i64 {
         match end {
             End::Node { node, terminal } => {
-                self.local.get(node).map_or(0, |&local| self.top(local) + self.sized.get(local).map_or(0, |sized| input_y(sized, *terminal)))
+                let on_header = || match self.graph.nodes.get(*node).map(|node| &node.kind) {
+                    Some(Kind::Structure(structure)) => *terminal < structure.header_inputs(),
+                    _ => false,
+                };
+                self.local.get(node).map_or(0, |&local| {
+                    self.top(local)
+                        + self.sized.get(local).map_or(0, |sized| {
+                            let back = if !self.risen && sized.over > 0 && on_header() { sized.over } else { 0 };
+                            input_y(sized, *terminal) + back
+                        })
+                })
             }
             other => self.start_y(other),
         }
@@ -962,7 +975,7 @@ impl Body<'_> {
         self.sized.get(local).map_or(0, |sized| sized.height + sized.below)
     }
 
-    /// Stacks a column from the bottom: its node of the chain, its pair on the axis, then the others in order, each 24
+    /// Stacks a column from the bottom: its node of the chain, the output of its pair on the axis, then the others in order, each 24
     /// above what the one below reaches up (`Body::up`).
     fn stack(&mut self, chain: Option<(usize, i64)>, members: &[usize], has_axis: bool) {
         if let Some((local, pair)) = chain

@@ -367,7 +367,12 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
         let leaves_chain = error && body.axis == Some(net.source.y);
         let (start, end) = (2 * (from_column + 1), 2 * farthest);
         let columns = (from_column + 1, farthest.saturating_sub(1));
-        let track = if leaves_chain {
+        // Along the axis to the last channel when no node of the chain stands on the way: to the header of the next `handle`
+        // of the chain, past columns that the chain skips (notation 2.1, "Through structures").
+        let held_on_axis = |column: usize| on_axis.get(column).copied().unwrap_or(0);
+        let track = if leaves_chain && held_on_axis(farthest) == held_on_axis(from_column + 1) && alone(farthest, net.source.y, index) {
+            net.source.y
+        } else if leaves_chain {
             let lowest = bottoms.query(columns.0, columns.1).max(body.axis.unwrap_or(i64::MIN));
             let track = lowest.saturating_add(style::clear()).max(below.query(start, end).saturating_add(style::wire_gap()));
             below.update(start, end, track);
