@@ -17,7 +17,9 @@ pub(crate) struct PartsMenu {
     pub(crate) part: Option<String>,
     /// Whether the body reads the value of that terminal: a carry that it reads becomes no `collect` or `last`.
     pub(crate) read_inside: bool,
-    /// Whether that terminal carries an `error`: a carry of one stops a `loop` on the first error (spec 6.3).
+    /// The value whose notch was right-clicked on a loop, by the name that the body reads: "Make it a carry".
+    outer: Option<String>,
+    /// Whether that terminal or notch carries an `error`: a carry of one stops a `loop` on the first error (spec 6.3).
     error: bool,
 }
 
@@ -41,6 +43,39 @@ fn terminal_of_a_part(drawing: &Drawing, placed: usize, port: usize) -> Option<&
     let found = drawing.ports.get(port).filter(|found| found.placed == Some(placed))?;
     let here = |other: &&Port| other.placed == Some(placed) && (other.x, other.y) == (found.x, found.y) && !other.part.is_empty();
     drawing.ports.iter().find(here)
+}
+
+/// The notch within `reach` units of `at`: `named`, the terminal there, or one without a name, since a value read under two
+/// names has two, which name neither.
+pub(crate) fn notch_near(drawing: &Drawing, at: Pos2, named: Option<usize>, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
+    let unnamed = || {
+        let notches = drawing.ports.iter().enumerate().filter(|(_, port)| port.notch && visible(port.within));
+        let near = notches.map(|(index, port)| (index, centre(port).distance(at))).filter(|(_, distance)| *distance <= reach);
+        near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(index, _)| index)
+    };
+    named.or_else(unnamed)
+}
+
+/// The loop whose edge has the notch `port`, where an outer value enters it; an arm has none of its own (notation 5.2).
+/// None when `under`, the node under the pointer, is another one than that loop or the structure around it: the reach of
+/// a terminal covers it at a small zoom.
+pub(crate) fn notch_of_a_loop(drawing: &Drawing, port: usize, under: Option<usize>) -> Option<usize> {
+    let placed = drawing.ports.get(port).filter(|found| found.notch)?.placed?;
+    let node = drawing.placed.get(placed)?;
+    drawing.bodies.get(*node.holds.first()?).filter(|body| body.looping)?;
+    let around = |other: usize| drawing.placed.get(other).is_some_and(|other| other.holds.contains(&node.body));
+    under.is_none_or(|other| other == placed || around(other)).then_some(placed)
+}
+
+/// The name that the body of the loop `placed` reads the value of its `notch` under: that of the value, or one that a line
+/// gives it (`a = b`, R-4), which the notch does not show. Each has a notch of its own.
+fn name_read(drawing: &Drawing, placed: usize, notch: &Port) -> Option<String> {
+    let body = *drawing.placed.get(placed)?.holds.first()?;
+    let inside = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).filter(|wire| wire.body == body);
+    inside
+        .flat_map(|wire| wire.readers.iter().zip(&wire.entries))
+        .filter(|(reader, _)| reader.1.first() == Some(&(notch.x, notch.y)))
+        .find_map(|(_, entry)| entry.as_deref()?.split_once(" -> ").map(|(name, _)| name.to_owned()))
 }
 
 /// What the menu chose.
@@ -68,10 +103,12 @@ impl PartsMenu {
         // The terminal of a carry on the left edge knows whether the body reads it, the one on the right edge does not.
         let read_inside =
             terminal.is_some_and(|found| drawing.ports.iter().any(|other| other.read && other.placed == Some(placed) && other.part == found.part));
-        let error = terminal
-            .and_then(|found| found.ty)
-            .and_then(|ty| drawing.types.get(ty))
-            .is_some_and(|text| text.trim_start_matches('[').trim_end_matches(']') == "error");
+        let notch = port.filter(|&at| notch_of_a_loop(drawing, at, None) == Some(placed)).and_then(|at| drawing.ports.get(at));
+        let outer = notch.and_then(|found| name_read(drawing, placed, found));
+        let type_of = |found: Option<&'_ Port>| found.and_then(|found| found.ty).and_then(|ty| drawing.types.get(ty));
+        // A `collect` of errors gives an `[error]`; a notch has the type that its carry will have.
+        let error = type_of(terminal).is_some_and(|text| text.trim_start_matches('[').trim_end_matches(']') == "error")
+            || type_of(notch).is_some_and(|text| *text == "error");
         let shape = if first.looping {
             let carries = node.holds.iter().any(|&body| drawing.ports.iter().any(|port| port.body == body && port.part.starts_with("carry ")));
             let until = first.each && has_until(drawing, placed);
@@ -85,7 +122,7 @@ impl PartsMenu {
             let value = body.filter(|body| body.events).and_then(|body| crate::sources::toggled(drawing, &body.arm));
             Shape::Arms { arm: body.map(|body| body.arm.clone()), count: node.holds.len(), value }
         };
-        Some(PartsMenu { structure: node.name.clone(), shape, part, read_inside, error })
+        Some(PartsMenu { structure: node.name.clone(), shape, part, read_inside, outer, error })
     }
 
     /// Its entries, after those of any node; what one chose.
@@ -135,6 +172,18 @@ impl PartsMenu {
                     && let Some(to) = passage_menu(ui, part, *parallel, self.read_inside, self.error && !each && !continue_on_error)
                 {
                     chosen = Some(Chosen::Intent(crate::Intent::SetPassage { structure: structure.clone(), part: part.clone(), to }));
+                }
+                // The notch of an outer value (#785): the loop carries it from then on.
+                if let Some(value) = &self.outer {
+                    let entry = ui.add_enabled(!parallel, egui::Button::new("Make it a carry"));
+                    let entry = entry.on_disabled_hover_text("A `for parallel` takes no carry (spec 6.2)");
+                    let entry = match passage_warning("", "carry", self.error && !each && !continue_on_error) {
+                        Some(warning) => entry.on_hover_text(warning),
+                        None => entry,
+                    };
+                    if entry.clicked() {
+                        chosen = Some(Chosen::Intent(crate::Intent::MakeCarry { structure: structure.clone(), value: value.clone() }));
+                    }
                 }
                 if *each {
                     let mut on = *parallel;

@@ -5684,6 +5684,10 @@ impl Content<'_> {
                     }
                     self.ide.send_edit(self.host, view, function, "frame.resize", params);
                 }
+                Intent::MakeCarry { structure, value } => {
+                    let params = json!({ "structure": structure, "name": value, "initial": value });
+                    self.ide.send_edit(self.host, view, function, "structure.add_carry", params);
+                }
                 Intent::SetPassage { structure, part, to } => {
                     let params = json!({ "structure": structure, "part": part, "to": to });
                     self.ide.send_edit(self.host, view, function, "structure.set_passage", params);

@@ -481,3 +481,30 @@ fn a_structure_of_the_palette_is_clicked_or_dragged() {
     assert_eq!(without(&harness, line), H);
     assert!(text_of(&harness, path()).contains("    node #loop_node at (240, 304)\n"));
 }
+
+/// "Make it a carry" of the context menu of the notch of `k` on a `for` (notation 2.6, #785), the example of the issue: the
+/// text written by hand from spec 6.2, R-3 and N-14, in one step that undo takes back byte for byte.
+#[test]
+fn the_notch_of_a_loop_makes_its_value_a_carry() {
+    let before = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (y: f64) {\n    y = for x in xs {\n        t = core.add(x, k)\n        last t\n    }\n}\n";
+    let mut harness = harness(fake_with(&[("/p/main.lcf", before)]));
+    steps(&mut harness, 4);
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let notch = drawing.ports.iter().find(|port| port.notch && port.caption == "k").unwrap();
+    let at = screen_of(&harness, "t", "t, core.add")(egui::pos2(notch.x as f32, notch.y as f32) / 100.0);
+    click_with(&mut harness, at, egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    steps(&mut harness, 2);
+    shot(&mut harness, "make-a-carry-menu");
+    click_role(&mut harness, "Make it a carry", egui::accesskit::Role::Button);
+    steps(&mut harness, 2);
+    redrawn(&mut harness);
+    shot(&mut harness, "make-a-carry-done");
+    let after = before.replace("y = for x in xs {", "k2, y = for x in xs, carry k = k {");
+    assert_eq!(text_of(&harness, "/p/main.lcf"), after);
+    // What is left to do shows: the `next` terminal of the carry, on the right edge, misses its value (`LC4003`).
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let next = drawing.ports.iter().find(|port| port.name == "k2.next.k").expect("the `next` terminal");
+    assert_eq!((next.part.as_str(), next.holds.clone()), ("carry k", labcraft_diagram::Holds::Missing));
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), before, "one step");
+}

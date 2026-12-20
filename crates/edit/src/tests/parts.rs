@@ -389,10 +389,98 @@ fn a_carry_of_a_type_of_a_library_renames_a_value_named_after_it_but_not_its_own
     refused(LOOP, add_carry("visa", None, Some("visa.Session")), "name.taken", "name");
 }
 
+/// The carry keeps the name asked for, which hides that of the frame around in the body (R-3); its output, seen in that
+/// frame, takes the first free one (N-14).
+#[test]
+fn a_carry_hides_an_outer_name_and_its_output_is_numbered() {
+    let hidden = "fn f(x: f64) -> () {\n    #l: x2 = loop carry x = 0 {\n        until ?\n    }\n}\n";
+    let edited = gives(LOOP, add_carry("x", Some("0"), None), hidden);
+    assert_eq!(edited.names.get("output").map(String::as_str), Some("x2"));
+    let edited = gives(LOOP, add_carry("acc", Some("0"), None), &hidden.replace("x2", "acc").replace("carry x", "carry acc"));
+    assert_eq!(edited.names.get("output").map(String::as_str), Some("acc"));
+    // The case of the owner: `e` is the carry of another loop, its output and the output of the function; this body reads none.
+    gives(
+        "fn f(e0: error) -> (e: error) {\n    #a: e = loop carry e = e0 {\n        next e = e\n        until true\n    }\n    #l: _ = loop {\n        until ?\n    }\n}\n",
+        add_carry("e", Some("none"), None),
+        "fn f(e0: error) -> (e: error) {\n    #a: e = loop carry e = e0 {\n        next e = e\n        until true\n    }\n    #l: e2 = loop carry e = none {\n        until ?\n    }\n}\n",
+    );
+    // A body inside that binds the name for itself still reads its own.
+    gives(
+        "fn f(x: f64) -> () {\n    #l: _ = loop {\n        c = loop carry x = 1 {\n            next x = x\n            until true\n        }\n        until ?\n    }\n}\n",
+        add_carry("x", Some("0"), None),
+        "fn f(x: f64) -> () {\n    #l: x2 = loop carry x = 0 {\n        c = loop carry x = 1 {\n            next x = x\n            until true\n        }\n        until ?\n    }\n}\n",
+    );
+}
+
+/// Names are compared normalized (R-20): `μ` (U+03BC) is the `µ` (U+00B5) of the file.
+#[test]
+fn the_name_of_a_carry_is_compared_normalized() {
+    let before = "use core\n\nfn f(\u{b5}: f64) -> () {\n    #l: _ = loop {\n        t = core.abs(\u{b5})\n        until ?\n    }\n}\n";
+    let after = "use core\n\nfn f(\u{b5}: f64) -> () {\n    #l: \u{b5}2 = loop carry \u{b5} = \u{b5} {\n        t = core.abs(\u{b5})\n        until ?\n    }\n}\n";
+    gives(before, add_carry("\u{3bc}", Some("\u{3bc}"), None), after);
+}
+
+/// #785: a carry that starts from the outer value of its name takes its readers in the body, those of the structures it
+/// holds too; what reads the value outside, a clause of the loop included, keeps it.
+#[test]
+fn a_carry_that_starts_from_the_value_of_its_name_takes_its_readers() {
+    let to_y = |initial: &str, name: &str| add_carry_to("y", name, Some(initial));
+    let edited = gives(
+        "use core\n\nfn f(xs: [f64], k: f64) -> (y: f64) {\n    y = for x in xs {\n        t = core.add(x, k)\n        last t\n    }\n}\n",
+        to_y("k", "k"),
+        "use core\n\nfn f(xs: [f64], k: f64) -> (y: f64) {\n    k2, y = for x in xs, carry k = k {\n        t = core.add(x, k)\n        last t\n    }\n}\n",
+    );
+    assert_eq!(edited.names.get("output").map(String::as_str), Some("k2"));
+    // Two readers, one in a `match` of the body, and a clause that reads `k` from outside (spec 6.2).
+    gives(
+        "use core\n\nfn f(k: i32) -> (y: i32) {\n    y = for i in 0..k {\n        t = core.add(i, k)\n        m = match t {\n            0 => yield k\n            _ => yield t\n        }\n        last m\n    }\n}\n",
+        to_y("k", "k"),
+        "use core\n\nfn f(k: i32) -> (y: i32) {\n    k2, y = for i in 0..k, carry k = k {\n        t = core.add(i, k)\n        m = match t {\n            0 => yield k\n            _ => yield t\n        }\n        last m\n    }\n}\n",
+    );
+    // The value is a carry of the loop around.
+    gives(
+        "use core\n\nfn f(xs: [f64]) -> (z: f64) {\n    z = for x in xs, carry acc = 0.0 {\n        y = for w in xs {\n            t = core.add(w, acc)\n            last t\n        }\n        next acc = y\n    }\n}\n",
+        to_y("acc", "acc"),
+        "use core\n\nfn f(xs: [f64]) -> (z: f64) {\n    z = for x in xs, carry acc = 0.0 {\n        acc2, y = for w in xs, carry acc = acc {\n            t = core.add(w, acc)\n            last t\n        }\n        next acc = y\n    }\n}\n",
+    );
+}
+
+/// What the body reads from outside never becomes a read of the carry without a word: a carry of that name that starts
+/// from something else is refused, as are the names that the body binds and those that R-1 refuses.
+#[test]
+fn a_carry_takes_no_name_that_the_body_reads_or_binds() {
+    let taken = |before: &str, name: &str, initial: Option<&str>, says: &str| {
+        let ty = initial.is_none().then_some("f64");
+        let error = run(before, add_carry(name, initial, ty)).err().unwrap_or_else(|| panic!("`{name}` is taken in {before}"));
+        assert_eq!((error.code, error.parameter), ("name.taken", Some("name")));
+        assert!(error.message.contains(says), "{}", error.message);
+    };
+    let reads = |body: &str| format!("use core\n\nfn f(k: f64, j: f64) -> () {{\n    #l: _ = loop {{\n{body}        until ?\n    }}\n}}\n");
+    let direct = reads("        t = core.abs(k)\n");
+    let nested = reads("        m = match 1 {\n            _ => yield k\n        }\n");
+    for before in [&direct, &nested, &reads("        t = core.abs(1.0, after: k)\n")] {
+        for initial in [Some("0.0"), Some("j"), None] {
+            taken(before, "k", initial, "reads the `k` from outside");
+        }
+        run(before, add_carry("k", Some("k"), None)).unwrap_or_else(|error| panic!("{error:?}"));
+    }
+    // An output of the function that no line gives yet, read back in the body (R-2).
+    let output = "use core\n\nfn f() -> (k: f64) {\n    #l: _ = loop {\n        t = core.abs(k)\n        until ?\n    }\n}\n";
+    taken(output, "k", Some("0.0"), "reads the `k` from outside");
+    // A line of the body, a clause, another carry.
+    taken(&direct, "t", Some("0.0"), "a name of the body");
+    let each = "fn f(k: f64, xs: [f64]) -> () {\n    #l: c = for x in xs, carry c = 0.0 {\n        next c = c\n    }\n}\n";
+    taken(each, "x", Some("0.0"), "a name of the body");
+    taken(each, "c", Some("0.0"), "a name of the body");
+    // R-1: a library of the file, an element parameter.
+    taken(&direct, "core", Some("0.0"), "already a name");
+    let element = "fn f(dial: element f64) -> () {\n    #l: _ = loop {\n        until ?\n    }\n}\n";
+    taken(element, "dial", Some("0.0"), "already a name");
+}
+
 #[test]
 fn a_carry_needs_a_type_a_new_name_and_a_loop_that_takes_it() {
     refused(LOOP, add_carry("acc", None, None), "params.invalid", "type");
-    refused(LOOP, add_carry("x", Some("0"), None), "name.taken", "name");
     refused(LOOP, add_carry("acc", Some("nothing"), None), "edit.unknown", "initial");
     refused(LOOP, add_carry("acc", Some("0"), Some("f64 {")), "params.invalid", "type");
     let parallel = "fn f(xs: [f64]) -> () {\n    #l: _ = for parallel v in xs {}\n}\n";

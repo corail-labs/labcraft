@@ -562,3 +562,94 @@ fn a_wire_from_a_notch_keeps_its_start_in_a_new_drawing() {
     click_with(&ctx, &mut canvas, after, 1.0, egui::Modifiers::NONE, &none);
     assert!(canvas.wiring.is_none(), "the second click gives it up");
 }
+
+/// The menu of the notch of `value` on the structure `node`, right-clicked `aside` units beside it, then its entry
+/// "Make it a carry" hovered and clicked: what the canvas paints while it is hovered, and what the click asks for; none
+/// without that entry.
+fn make_a_carry(drawn: &Arc<Drawing>, node: &str, value: &str, aside: f32) -> Option<(Vec<String>, Vec<Intent>)> {
+    let (ctx, mut canvas) = canvas_of(drawn);
+    right_click(&ctx, &mut canvas, notch_of(drawn, node, value) + Vec2::new(aside, 0.0), 0.1);
+    let (menu, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
+    let entry = *painted_at(&menu, "Make it a carry").first()? + Vec2::new(8.0, 5.0);
+    frame_with(&ctx, &mut canvas, 0.4, vec![egui::Event::PointerMoved(entry)]);
+    // The pointer rests there: the tooltip comes.
+    let hovered = (1..6).map(|step| frame_with(&ctx, &mut canvas, 0.4 + f64::from(step) * 0.5, Vec::new()).0).last().unwrap_or_default();
+    let hovered = texts(&hovered);
+    let intents = click_with(&ctx, &mut canvas, entry, 4.0, egui::Modifiers::NONE, &Shown::default()).1;
+    Some((hovered, intents))
+}
+
+/// #785: the notch of a value on a loop offers "Make it a carry", on either side of the edge, whatever the wires of the
+/// value are there: several readers in the body, a route by hand.
+#[test]
+fn the_notch_of_a_loop_offers_to_make_its_value_a_carry() {
+    let body = "    y = for x in xs {\n        t = core.add(x, k)\n        m = match t {\n            0 => yield k\n            _ => yield t\n        }\n        last m\n    }\n}\n";
+    let text = format!("labcraft 1\n\nuse core\n\nfn main(xs: [i32], k: i32) -> (y: i32) {{\n{body}");
+    let routed = format!("{text}\nlayout {{\n    wire k -> y via (60, 200) (60, 220)\n}}\n");
+    let asked = vec![Intent::MakeCarry { structure: "y".to_owned(), value: "k".to_owned() }];
+    for text in [&text, &routed] {
+        let drawn = drawing(text, &ViewState::default());
+        for aside in [-3.0, 0.0, 3.0] {
+            let (_, intents) = make_a_carry(&drawn, "y", "k", aside).unwrap_or_else(|| panic!("no entry {aside} beside the notch:\n{text}"));
+            assert_eq!(intents, asked, "{aside}\n{text}");
+        }
+    }
+    // The same value at the notch of the `match` of the body: a `match` has no carry.
+    let drawn = drawing(&text, &ViewState::default());
+    assert!(make_a_carry(&drawn, "m", "k", 0.0).is_none());
+}
+
+/// #785: on a `for parallel` the entry is greyed, and its tooltip says why; a click on it asks for nothing.
+#[test]
+fn the_notch_of_a_for_parallel_says_why_it_makes_no_carry() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (all: [f64]) {\n    all = for parallel x in xs {\n        t = core.add(x, k)\n        collect t\n    }\n}\n";
+    let (hovered, intents) = make_a_carry(&drawing(text, &ViewState::default()), "all", "k", 0.0).unwrap();
+    assert!(hovered.iter().any(|text| text == "A `for parallel` takes no carry (spec 6.2)"), "{hovered:?}");
+    assert_eq!(intents, Vec::new());
+}
+
+/// A carry of an `error` stops a `loop` on the first one (spec 6.3), which its tooltip says, as "Make it a carry" of a
+/// `last` does (decisions of the owner, 2026-11-18 and 2026-12-20); not for a loop that continues on an error.
+#[test]
+fn a_carry_of_an_error_says_that_the_loop_will_stop() {
+    let text = "labcraft 1\n\nuse time\n\nfn main(e: error) -> (last_e: error) {\n    last_e = loop {\n        e2 = time.wait(10 ms, err: e)\n        last e2\n        until false\n    }\n}\n";
+    let says = |text: &str| {
+        let (hovered, intents) = make_a_carry(&drawing(text, &ViewState::default()), "last_e", "e", 0.0).unwrap();
+        assert_eq!(intents, vec![Intent::MakeCarry { structure: "last_e".to_owned(), value: "e".to_owned() }]);
+        hovered.iter().any(|text| text.starts_with("This loop will stop on the first error"))
+    };
+    assert!(says(text));
+    assert!(!says(&text.replace("loop {", "loop continue_on_error {")));
+    // An array of errors stops nothing.
+    assert!(!says(&text.replace("(e: error)", "(e: [error])")));
+}
+
+/// A line that gives the value a new name (`gain = k`, R-4) draws no node: the notch shows `k`, and the carry takes the
+/// name that the body reads. Read under both, the value has two notches, the first for the first that the body reads.
+#[test]
+fn a_value_read_under_another_name_is_carried_under_that_name() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (y: f64) {\n    gain = k\n    y = for x in xs {\n        t = core.mul(x, gain)\n        last t\n    }\n}\n";
+    let (_, intents) = make_a_carry(&drawing(text, &ViewState::default()), "y", "k", 0.0).unwrap();
+    assert_eq!(intents, vec![Intent::MakeCarry { structure: "y".to_owned(), value: "gain".to_owned() }]);
+    let both = text.replace("        last t\n", "        u = core.add(t, k)\n        last u\n");
+    let (_, intents) = make_a_carry(&drawing(&both, &ViewState::default()), "y", "k", 0.0).unwrap();
+    assert_eq!(intents, vec![Intent::MakeCarry { structure: "y".to_owned(), value: "gain".to_owned() }]);
+}
+
+/// A wire routed by hand keeps its menu where it enters a `match`, which has no carry; and a node beside the edge of a loop
+/// keeps its own at a small zoom, where the reach of the notch covers it.
+#[test]
+fn the_notch_of_a_loop_takes_no_other_menu() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(n: i32, k: f64) -> (y: f64) {\n    y = match n {\n        0 => yield 1.0\n        _ => {\n            t = core.abs(k)\n            yield t\n        }\n    }\n}\n\nlayout {\n    wire k -> y via (40, 200) (40, 220)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    right_click(&ctx, &mut canvas, notch_of(&drawn, "y", "k"), 0.1);
+    assert!(canvas.wire_context.is_some());
+    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (y: f64) {\n    y = for x in xs {\n        t = core.add(x, k)\n        last t\n    }\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let index = |name: &str| drawn.placed.iter().position(|node| node.name == name);
+    let notch = drawn.ports.iter().position(|port| port.notch && port.caption == "k").unwrap();
+    for (under, found) in [(None, index("y")), (index("y"), index("y")), (index("t"), None)] {
+        assert_eq!(crate::parts::notch_of_a_loop(&drawn, notch, under), found, "{under:?}");
+    }
+}

@@ -809,6 +809,14 @@ structure selected:
 - **A carry.** "Add carry…", in the context menu of a `loop` or a `for`, opens a field in place at its left edge,
   `name = initial` (`acc = 0 V`), or `name: type = ?` for a carry that starts from a hole: `structure.add_carry`. Its
   `next` is wired as any input.
+- **An outer value made a carry** (0.9.0, #785). "Make it a carry", in the context menu of the notch where a value enters a
+  `loop` or a `for` (5, "Outer values"): `structure.add_carry` with the name of the value, which starts from it. What read
+  the value in the body reads the carry, and the wire from outside goes to its initial value, its route kept. Its `next` is
+  left to wire. A value that a line gives another name (`b = k`, spec 5.1) is carried under the name that the body
+  reads. Disabled on a `for parallel`, and its tooltip says why (spec 6.2); for an `error` in a `loop` without
+  `continue_on_error`, the tooltip says that the loop will stop on the first error (spec 6.3, decision of the owner,
+  2026-12-20). There, this menu comes before that of the wire. The notch of a `match`, a `handle` or an `events` has no such
+  entry.
 - **The `until` of a `for`** (0.7.0). A wire of a `bool` from inside a `for` dropped on its inner right edge, in the
   corner above the error register where the `until` of a `loop` stands, 24 high, above the bottom of its frame when it
   has no error register (decision of the owner, 2026-12-09): the `until` terminal appears under the pointer

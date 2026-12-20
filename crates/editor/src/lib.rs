@@ -285,6 +285,9 @@ pub enum Intent {
     SetPatterns { structure: String, arm: String, patterns: String },
     /// `structure.remove_part` (notation 2.6): an arm by its patterns, `carry x`, `in x` or `collect y`.
     RemovePart { structure: String, part: String },
+    /// "Make it a carry" on the notch of `value` on a loop (notation 2.6): `structure.add_carry` with the name of the value,
+    /// which starts from it.
+    MakeCarry { structure: String, value: String },
     /// `structure.set_passage` (notation 2.6): a part `carry x`, `collect y` or `last y` of a loop becomes a `to`, `carry`,
     /// `collect` or `last`, from the context menu of its terminal.
     SetPassage { structure: String, part: String, to: &'static str },
@@ -1762,17 +1765,18 @@ impl Canvas {
             let reach = (5.0 / self.viewport.zoom).max(WIRE_REACH);
             // An open wire has its menu: Delete (decision of the owner, 2026-12-17).
             let pointer = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of);
-            self.open_context = pointer
-                .filter(|&at| port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible).is_none())
-                .and_then(|at| self.open_under(frame, at))
-                .map(|(found, _)| found.end);
+            let port = pointer.and_then(|at| port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible));
+            self.open_context = pointer.filter(|_| port.is_none()).and_then(|at| self.open_under(frame, at)).map(|(found, _)| found.end);
+            // The notch of a value on a loop is a terminal, whose menu comes before that of its wire (notation 2.6).
+            let notch = pointer.and_then(|at| parts::notch_near(&frame.drawing, at, port, (6.0 / self.viewport.zoom).max(5.0), &visible));
+            let notched = notch.and_then(|port| parts::notch_of_a_loop(&frame.drawing, port, frame.hovered));
             // A wire routed by hand within reach has its menu, over a node too; so has a wire of a struct, off a node: "Take
             // a field" (notation 2.7); a branch to take away, only where a click would take the wire, not a terminal or a
             // node (notation 2.6); otherwise the node under the pointer.
-            self.wire_context = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of).and_then(|at| {
+            self.wire_context = pointer.filter(|_| notched.is_none()).and_then(|at| {
                 let group = select::wire_at(&frame.drawing, &frame.groups, at, reach, &visible)?;
-                let bare = port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible).is_none()
-                    && matches!(select::hit(&frame.drawing, &self.index, &frame.groups, at, reach, &visible), Some(Hit::Wire(_)));
+                let bare =
+                    port.is_none() && matches!(select::hit(&frame.drawing, &self.index, &frame.groups, at, reach, &visible), Some(Hit::Wire(_)));
                 let fields = frame.hovered.is_none()
                     && wiring::source_of_group(&frame.drawing, group).is_some_and(|source| !paths::of_value(&frame.drawing, source).is_empty());
                 wire_menu::WireMenu::at(&frame.drawing, group, at, reach, bare, fields)
@@ -1780,7 +1784,6 @@ impl Canvas {
             // The tab and the terminal under the pointer, for the parts of a structure (notation 2.6).
             let at = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of);
             self.context_at = at;
-            let port = at.and_then(|at| port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible));
             // The pill of an inline constant, or a hole, stands for its input, and an input of a node, outside its box,
             // for its node (notation 2.6, "Constant…"). Not while nodes glide, where the pills are drawn away from
             // their place in the drawing.
@@ -1793,7 +1796,7 @@ impl Canvas {
             // The box of a constant on the edge of a body stands for its structure: that of a `next` is a node of the body.
             let on_edge_of = inside.and(found).filter(|found| found.frame).and_then(|found| found.placed);
             let input_of = found.filter(|found| !found.frame || fields::takes_constant(&frame.drawing, found)).and_then(|found| found.placed);
-            self.context = on_edge_of.or(frame.hovered).or(input_of).filter(|_| self.wire_context.is_none());
+            self.context = notched.or(on_edge_of).or(frame.hovered).or(input_of).filter(|_| self.wire_context.is_none());
             self.terminal_context = port
                 .filter(|_| self.wire_context.is_none() && self.context.is_none())
                 .filter(|&port| frame.drawing.ports.get(port).and_then(signature::frame_terminal).is_some());
@@ -1808,7 +1811,7 @@ impl Canvas {
                     (tab.kind == TabKind::Tab && area.contains(at)).then(|| frame.drawing.arms.get(tab.arm).map(|arm| arm.arm)).flatten()
                 })
             });
-            self.context_port = target;
+            self.context_port = notch.filter(|_| notched.is_some()).or(target);
             // Nothing there: the list of quick insertion, or a menu first by the setting (notation 2.7).
             let held = self.open_context.is_some()
                 || self.wire_context.is_some()

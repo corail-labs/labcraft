@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{ok, session, text, wires_of};
+use super::{Author, ok, refused, session, text, wires_of};
 
 /// `e` is read in an arm of `m` (`a`): the wire of `e` outside, up to the edge of `m`, is `e -> m` as long as it is alone.
 const ARMS: &str = "labcraft 1
@@ -297,4 +297,54 @@ fn an_entry_that_numbers_its_place_stays() {
     ok(&mut session, "wire.connect", json!({ "file": "h.lcf", "from": "x", "to": format!("p.{count}") }));
     let now = text(&memory, "/p/h.lcf");
     assert!(now.ends_with(&format!("\nlayout {{\n{entries}}}\n")), "the entries changed");
+}
+
+/// `k` read in the body of `y`.
+const EACH: &str =
+    "labcraft 1\n\nuse core\n\nfn h(xs: [f64], k: f64) -> (y: f64) {\n    y = for x in xs {\n        t = core.add(x, k)\n        last t\n    }\n}\n";
+
+/// #785: a value read in a loop becomes its carry. The wire outside, to the notch `n.e`, is now that of the initial value,
+/// which has the same name (spec 11), and the one inside leaves the carry: both keep their routes, and undo gives every byte.
+#[test]
+fn a_value_made_a_carry_keeps_its_wires() {
+    let entries = ["node e at (80, 40)", "node n at (240, 40)", "wire e -> a via (40, 60) (60, 60)", "wire e -> n via (200, 60) (200, 90)"];
+    let params = json!({ "structure": "n", "name": "e", "initial": "e" });
+    let now = keeps(LOOP, &entries, "structure.add_carry", params, &entries);
+    assert!(now.contains("    n, e2 = loop carry s = 0.0, carry e = e {\n        a = core.select(b, s, e)\n"), "{now}");
+    // The first output of the loop is now that of the carry: its entries follow its name.
+    keeps(
+        EACH,
+        &["node y at (80, 40)", "wire k -> t via (40, 60) (60, 60)", "wire k -> y via (40, 90) (60, 90)"],
+        "structure.add_carry",
+        json!({ "structure": "y", "name": "k", "initial": "k" }),
+        // In canonical order (spec 5.2): the node `k2` comes before `t`.
+        &["node k2 at (80, 40)", "wire k -> k2 via (40, 90) (60, 90)", "wire k -> t via (40, 60) (60, 60)"],
+    );
+}
+
+/// An open wire starts at a name that one body binds (spec 11): a carry of that name would take the wire off the drawing.
+#[test]
+fn a_carry_is_refused_the_name_of_a_value_with_an_open_wire() {
+    let (mut session, memory) = session();
+    let start = with(EACH, &["wire k -> ? via (110, 200) at (220, 200)"]);
+    memory.put("/p/h.lcf", start.as_str());
+    let params = json!({ "file": "h.lcf", "structure": "y", "name": "k", "initial": "k" });
+    let error = refused(&mut session, &Author::User, "structure.add_carry", params);
+    assert_eq!((error.code, error.parameter.as_deref()), ("name.taken", Some("name")));
+    assert!(error.message.contains("left open"), "{}", error.message);
+    assert_eq!(text(&memory, "/p/h.lcf"), start);
+}
+
+/// `ui.get(gain)` and the source `gain` name the element of the panel, even where a value has that name (R-1, R-23): a
+/// carry `gain` hides the input, and takes nothing from them.
+#[test]
+fn a_carry_hides_an_input_whose_element_the_body_reads() {
+    let before = "labcraft 1\n\nuse ui\n\nfn h(gain: f64, xs: [f64]) -> (y: f64) {\n    y = for x in xs {\n        e = events {\n            gain(v) => yield v\n        }\n        g = ui.get(gain)\n        last e\n    }\n}\n\npanel {\n    control gain: numeric\n}\n";
+    let params = json!({ "structure": "y", "name": "gain", "initial": "0.0" });
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", before);
+    let mut all = params;
+    all["file"] = json!("h.lcf");
+    ok(&mut session, "structure.add_carry", all);
+    assert_eq!(text(&memory, "/p/h.lcf"), before.replace("y = for x in xs {", "gain2, y = for x in xs, carry gain = 0.0 {"));
 }

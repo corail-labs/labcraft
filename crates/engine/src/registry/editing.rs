@@ -1389,7 +1389,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "Add Carry",
             "Add `carry name = initial` to a loop",
             imports_its_library!(
-                "Adds `carry name = initial` to a loop (spec 6.2), and its output. Without `initial`, the carry starts from a hole, and then needs `type`. Its `next` has no line until it is wired: `check` says so.",
+                "Adds `carry name = initial` to a loop (spec 6.2), and its output, numbered when the function has `name` already (`k2`). With `initial` the outer value `name` itself, what read it in the body reads the carry. Without `initial`, the carry starts from a hole, and then needs `type`. Its `next` has no line until it is wired: `check` says so.",
                 "constant"
             ),
             object(

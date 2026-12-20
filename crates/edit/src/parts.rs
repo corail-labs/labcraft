@@ -487,7 +487,7 @@ pub(crate) fn add_carry(
     if parallel {
         return Err(EditError::invalid("structure", format!("`{}` is a `for parallel`, which takes no carry (spec 6.2)", shown(structure))));
     }
-    let name = given(name.trim(), &taken(edit), "name")?;
+    let name = carry_name(edit, judge, &loc, name.trim(), initial.map(str::trim))?;
     let ty = match ty {
         Some(text) => {
             let found = read_type(edit, text).ok_or_else(|| EditError::invalid("type", format!("`{}` is not a type", shown(text))))?;
@@ -508,16 +508,60 @@ pub(crate) fn add_carry(
         }
         None => Operand::Hole(edit.id()),
     };
-    let carry = edit.intern(&name);
-    push_carry(edit, &loc, carry, ty, value)?;
-    edited.names.insert("output", name);
+    // The frame around may have the name already, which the carry hides in the body alone: its output is numbered (N-14).
+    let output = fresh(&name, &taken(edit));
+    let (carry, target) = (edit.intern(&name), edit.intern(&output));
+    push_carry(edit, &loc, carry, target, ty, value)?;
+    edited.names.insert("output", output);
     Ok(())
 }
 
-/// Adds `carry name = value` to the loop at `loc`, after its other clauses, and its output `name`, after the outputs of
+/// The name of a new carry of the loop at `loc`: one that its body can bind (R-3), though the frame around has it. What
+/// the body reads under that name from outside would read the carry: refused, unless the carry starts from that value.
+fn carry_name(edit: &Edit, judge: &dyn Judge, loc: &Loc, name: &str, initial: Option<&str>) -> Result<String, EditError> {
+    let function = edit.body_function()?;
+    // Compared as names are (R-20).
+    let name = labcraft_types::normalize(name);
+    // A value never bears the name of a library of the file nor of an element parameter (R-1).
+    let mut refused = crate::imports::imported(edit);
+    refused.extend(function.signature.params.iter().filter(|param| param.element).map(|param| edit.text(param.name).to_owned()));
+    let name = given(&name, &refused, "name")?;
+    let Some(found) = edit.names.find(&name) else { return Ok(name) };
+    let taken = |message: String| Err(EditError::new("name.taken", message).of("name"));
+    // What the name designates in the body now: what the body binds, else the nearest value around (R-3), else an output of
+    // the function that no line gives yet.
+    let body = loc.sub(0);
+    let seen = scope::values(function).into_iter().find(|value| value.name == found && scope::sees(function, value, &body));
+    let output = || function.signature.outputs.iter().any(|output| output.name == found);
+    let seen = seen.or_else(|| output().then(|| Value { name: found, bound: Bound::Input, seen_in: Vec::new() }));
+    if seen.as_ref().is_some_and(|seen| seen.seen_in == body) {
+        return taken(format!("`{name}` is already a name of the body of the loop"));
+    }
+    if crate::open::leaves(edit, found) {
+        return taken(format!(
+            "a wire of `{name}` is left open, and starts at a name that one body binds (spec 11): wire it or remove it first, or take another name"
+        ));
+    }
+    let Some(seen) = seen else { return Ok(name) };
+    let same = initial.is_some_and(|initial| edit.names.find(initial) == Some(found));
+    let read = || {
+        readers(function, &seen, &[])
+            .iter()
+            .any(|reader| reader.loc().body.starts_with(&body) && !crate::constant::names_an_element(edit, judge, function, reader))
+    };
+    if !same && read() {
+        return taken(format!(
+            "the body of the loop reads the `{name}` from outside, and would read the carry instead (R-3): start the carry from `{name}`, or take \
+             another name"
+        ));
+    }
+    Ok(name)
+}
+
+/// Adds `carry name = value` to the loop at `loc`, after its other clauses, and its output `output`, after the outputs of
 /// the other carries (spec 6.2); the entries of `layout` follow the name of its line (spec 11). What `structure.add_carry`
 /// and a wire out of a loop share.
-pub(crate) fn push_carry(edit: &mut Edit, loc: &Loc, carry: Name, ty: Option<TypeExpr>, value: Operand) -> Result<(), EditError> {
+pub(crate) fn push_carry(edit: &mut Edit, loc: &Loc, carry: Name, output: Name, ty: Option<TypeExpr>, value: Operand) -> Result<(), EditError> {
     let mut statement = scope::statement(edit.body_function()?, loc).cloned().ok_or_else(|| EditError::internal("a loop that went"))?;
     let before = line_name_at(edit, loc);
     let (carries, collects) = loop_outputs(&statement);
@@ -528,7 +572,7 @@ pub(crate) fn push_carry(edit: &mut Edit, loc: &Loc, carry: Name, ty: Option<Typ
         StatementKind::Binding { value: Rhs::Loop(repeat), .. } => repeat.clauses.push(clause),
         _ => return Err(EditError::internal("a carry for what is not a loop")),
     }
-    insert_target(&mut statement, carries + collects, carries, Target::Name(target_id, carry))?;
+    insert_target(&mut statement, carries + collects, carries, Target::Name(target_id, output))?;
     put_back(edit, loc, statement)?;
     follow_name(edit, loc, before)
 }

@@ -6,7 +6,7 @@
 use labcraft_graph::{Arg, LayoutKind, Operand, Rhs, StatementKind, Terminal};
 use labcraft_types::Code;
 
-use crate::delete::{callee, leave_out_holes};
+use crate::delete::{Reader, callee, leave_out_holes, sources};
 use crate::model::Edit;
 use crate::places::{Slot, args_mut, operand, operand_mut};
 use crate::refs::{InputName, Part};
@@ -200,6 +200,18 @@ pub(crate) fn refuse_literal(edit: &Edit, judge: &dyn Judge, function: &labcraft
         None => return Ok(()),
     };
     Err(EditError::invalid("to", format!("`{}` takes {takes}", cut(&input.name))))
+}
+
+/// Whether what `reader` reads is the name of an element of the panel, even if a value has that name (R-1, R-23): the
+/// argument of an element parameter, the source of an arm of an `events`.
+pub(crate) fn names_an_element(edit: &Edit, judge: &dyn Judge, function: &labcraft_graph::Function, reader: &Reader) -> bool {
+    match reader {
+        Reader::Slot(loc, slot) => element_parameter(edit, judge, function, &End::Slot(loc.clone(), *slot)).is_some(),
+        Reader::Source(loc, arm) => scope::statement(function, loc)
+            .and_then(|statement| sources(statement).into_iter().find(|(index, _)| index == arm))
+            .is_some_and(|(_, source)| crate::panel::exists(edit, edit.text(source)).is_ok()),
+        Reader::After(_) => false,
+    }
 }
 
 /// The element parameter whose argument the end is, by its name.

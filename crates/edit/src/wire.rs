@@ -761,7 +761,7 @@ pub(crate) fn pass(edit: &mut Edit, loc: &Loc, value: Name, passage: Passage, ty
                 }
                 (ty, Operand::Hole(edit.id()))
             };
-            crate::parts::push_carry(edit, loc, output, ty, initial)?;
+            crate::parts::push_carry(edit, loc, output, output, ty, initial)?;
             let id = edit.id();
             add_next(edit, loc, output, Operand::Path(Path { id, first: value, rest: Box::new([]) }))?;
         }
