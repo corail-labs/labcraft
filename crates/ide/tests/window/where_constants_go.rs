@@ -180,7 +180,9 @@ fn the_inspector_gives_a_field_to_each_value_and_none_to_an_output_of_the_functi
     steps(&mut harness, 2);
     shot(&mut harness, "inspector-two-values");
     assert!(name_field(&harness, "err").is_none(), "an output of the function is not edited there");
-    assert!(harness.query_by_label("err").is_some(), "but shown");
+    assert!(harness.query_all_by_label("err").count() >= 2, "but shown, under its output `err`");
+    // Each row under the name of its output.
+    assert!(harness.query_by_label("value").is_some(), "the row of `n`, the output `value`");
     rename(&mut harness, "n", "number");
     assert_eq!(selection(&harness).nodes, ["number"]);
     let renamed = NAMES.replace("n, err = ", "number, err = ").replace("core.add(a, n)", "core.add(a, number)");

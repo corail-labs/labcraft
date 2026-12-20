@@ -1215,8 +1215,8 @@ fn name_fields(drawing: &Drawing, placed: usize, name: &str, own: Option<&Callab
     match given.as_slice() {
         [] => vec![Field::code("Node", name)],
         [only] => vec![field("Node", &only.value)],
-        // The output of a structure has the name of its value.
-        several => several.iter().map(|port| field(if port.caption == port.value { "Value" } else { &port.caption }, &port.value)).collect(),
+        // Each under the name of its output, `value` and `err` of `string.to_f64`.
+        several => several.iter().map(|port| field(if port.caption.is_empty() { "Value" } else { &port.caption }, &port.value)).collect(),
     }
 }
 
