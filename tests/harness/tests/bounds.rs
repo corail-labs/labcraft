@@ -297,6 +297,11 @@ const CASES: &[Case] = &[
     },
     Case { name: "drawn-chain-of-structures", folders: drawn_chain_of_structures, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-waypoints-for-every-wire", folders: drawn_waypoints, fmt: false, diagram: true, seconds: SECONDS, codes: None },
+    Case { name: "drawn-nodes-placed-anywhere", folders: drawn_nodes_placed_anywhere, fmt: false, diagram: true, seconds: SECONDS, codes: None },
+    Case { name: "drawn-readers-placed-anywhere", folders: drawn_readers_placed_anywhere, fmt: false, diagram: true, seconds: SECONDS, codes: None },
+    Case { name: "drawn-readers-along-a-track", folders: drawn_readers_along_a_track, fmt: false, diagram: true, seconds: SECONDS, codes: None },
+    Case { name: "drawn-crowded-loops", folders: drawn_crowded_loops, fmt: false, diagram: true, seconds: SECONDS, codes: None },
+    Case { name: "drawn-heaps-of-nodes", folders: drawn_heaps_of_nodes, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-match-of-many-arms", folders: drawn_match_of_many_arms, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-calls-of-huge-icons", folders: drawn_calls_of_huge_icons, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case {
@@ -1512,6 +1517,80 @@ fn drawn_waypoints() -> Vec<Folder> {
     let count = DRAWN / 2;
     let lines: String = (0..count).map(|k| format!("    y{k} = core.neg(x)\n")).collect();
     let entries: String = (0..count).map(|k| format!("    wire x -> y{k} via (100, {})\n", 40 + k % 1000)).collect();
+    alone("f.lcf", format!("{HEAD}fn f(x: f64) -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n"))
+}
+
+/// Nodes that the file places anywhere, over each other too, each read by the next: wires that cross nodes by thousands, for
+/// which a way round is searched up to its budget (`docs/architecture.md`, 11.3).
+fn drawn_nodes_placed_anywhere() -> Vec<Folder> {
+    let count = DRAWN;
+    let lines: String =
+        (0..count).map(|k| if k == 0 { "    y0 = core.neg(x)\n".to_owned() } else { format!("    y{k} = core.neg(y{})\n", k - 1) }).collect();
+    // 7,919 and 10,007, 104,729 and 9,973 are primes: the places go all over a square of 600 by 600 steps of 8.
+    let entries: String =
+        (0..count).map(|k| format!("    node y{k} at ({}, {})\n", 8 * (k * 7_919 % 10_007 % 600), 8 * (k * 104_729 % 9_973 % 600))).collect();
+    alone("f.lcf", format!("{HEAD}fn f(x: f64) -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n"))
+}
+
+/// The same places, and one value read by every node: a wire that goes round the nodes may leave the routes of all the others.
+fn drawn_readers_placed_anywhere() -> Vec<Folder> {
+    let lines: String = (0..DRAWN).map(|k| format!("    y{k} = core.neg(x)\n")).collect();
+    let entries: String =
+        (0..DRAWN).map(|k| format!("    node y{k} at ({}, {})\n", 8 * (k * 7_919 % 10_007 % 600), 8 * (k * 104_729 % 9_973 % 600))).collect();
+    alone("f.lcf", format!("{HEAD}fn f(x: f64) -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n"))
+}
+
+/// 18,000 readers of one value in a row, so that as many routes run along its track, with constants that leave places on
+/// each side of it; and a node that four constants pen in, read outside: each way out of there is searched in the whole
+/// body.
+fn drawn_readers_along_a_track() -> Vec<Folder> {
+    let mut lines = "    s = core.neg(1.5)\n    x = core.neg(2.5)\n".to_owned();
+    let mut entries = "    node s at (200, 192)\n    node x at (400, 192)\n".to_owned();
+    for (name, x, y, width, height) in [("pl", 120, 140, 24, 120), ("pr", 280, 140, 24, 120), ("pt", 120, 140, 184, 24), ("pb", 120, 236, 184, 24)] {
+        lines.push_str(&format!("    {name} = \"a\"\n"));
+        entries.push_str(&format!("    node {name} at ({x}, {y}) size ({width}, {height})\n"));
+    }
+    for k in 0..12 {
+        lines.push_str(&format!("    u{k} = 1.0\n    d{k} = 1.0\n"));
+        entries.push_str(&format!("    node u{k} at ({0}, {1})\n    node d{k} at ({0}, {2})\n", 500 + 64 * k, 168 - k, 216 + k));
+    }
+    for k in 0..18_000 {
+        lines.push_str(&format!("    y{k} = core.neg(x)\n"));
+        entries.push_str(&format!("    node y{k} at ({}, 224)\n", 1_268 + 40 * (k / 6)));
+    }
+    for k in 0..6 {
+        lines.push_str(&format!("    g{k} = core.neg(s)\n"));
+        entries.push_str(&format!("    node g{k} at ({}, 350)\n", 340 + 48 * k));
+    }
+    alone("f.lcf", format!("{HEAD}fn f() -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n"))
+}
+
+/// Loops whose 60 nodes the file throws one over the other, each read by the next: each body searches its ways round
+/// them, and what they spend together stays bounded.
+fn drawn_crowded_loops() -> Vec<Folder> {
+    let (count, held) = (DRAWN / 62, 60);
+    let mut lines = String::new();
+    let mut entries = String::new();
+    for k in 0..count {
+        let chain: String = (1..held).map(|n| format!("        d{k}_{n} = core.neg(d{k}_{})\n", n - 1)).collect();
+        let last = held - 1;
+        lines.push_str(&format!(
+            "    v{k} = loop carry c = x {{\n        d{k}_0 = core.neg(c)\n{chain}        s{k} = core.gt(d{k}_{last}, 0.0)\n        next c = d{k}_{last}\n        until s{k}\n    }}\n"
+        ));
+        // 37 and 29 are primes: the places go all over 24 by 18 steps of 8.
+        for n in 0..held {
+            entries.push_str(&format!("    node d{k}_{n} at ({}, {})\n", 40 + 8 * ((k + n) * 37 % 101 % 24), 8 * ((k + n) * 29 % 97 % 18)));
+        }
+    }
+    alone("f.lcf", format!("{HEAD}fn f(x: f64) -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n"))
+}
+
+/// Nodes in heaps, 16 wide: half of them at one place, read by the others, which touch them or stand lower, so that the
+/// wire to each of these runs down the edge that all the blocks above share.
+fn drawn_heaps_of_nodes() -> Vec<Folder> {
+    let lines: String = (0..DRAWN / 2).map(|k| format!("    a{k} = core.neg(x)\n    b{k} = core.neg(a{k})\n")).collect();
+    let entries: String =
+        (0..DRAWN / 2).map(|k| format!("    node a{k} at (80, 72)\n    node b{k} at (96, {})\n", if k % 2 == 0 { 72 } else { 200 })).collect();
     alone("f.lcf", format!("{HEAD}fn f(x: f64) -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n"))
 }
 

@@ -36,7 +36,8 @@ const AT_THE_NODE: i64 = 1_600;
 /// A wire leaves a terminal and enters one straight for this far, in hundredths, before it turns back.
 const STRAIGHT: i64 = 1_200;
 /// The most that one preview routes again with the router, in nodes and wires of the bodies it routes ([`Routing::work`]):
-/// it stays within the budget of a frame, 4 ms *(proposed)* (architecture 12.4). Past it, the square route.
+/// it stays within the budget of a frame, 4 ms *(proposed)* (architecture 12.4), but for the ways round the nodes, which
+/// have a budget of their own. Past it, the square route.
 pub const PREVIEW_WORK: usize = 400;
 
 /// The preview of the nodes `moved` (indices in [`Drawing::placed`]) moved by `by`, in hundredths. A wire to a node that

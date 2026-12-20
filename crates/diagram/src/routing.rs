@@ -4,6 +4,7 @@
 //! nodes dragged moved, through the same function, so that the wires of the preview are those of the drawing after the
 //! drop when nothing else moves there.
 
+use crate::detour::{self, Extent, Obstacle, Scene};
 use crate::graph::End;
 use crate::route::{self, At, Ends, Plan, Room, Routed};
 use crate::shape::WireStyle;
@@ -31,6 +32,8 @@ pub struct Routing {
     /// The width of the frame that the routes reach, where its terminals on the right stand: the frame may be drawn
     /// wider, and the branches that end on its right edge then go on to it.
     pub(crate) width: i64,
+    /// How many bodies the function has, which share the budget of the ways round the nodes ([`detour::around_nodes`]).
+    pub(crate) bodies: usize,
     /// By wire: how the drawing draws it, once it does.
     pub(crate) drawn: Vec<Option<WireDrawn>>,
 }
@@ -48,8 +51,20 @@ pub(crate) struct Standing {
     /// What it reaches above the corner of its block and below it.
     pub up: i64,
     pub down: i64,
+    /// The top and the bottom of its block from its corner: above it when the frame of a structure grows upward.
+    pub block: (i64, i64),
     /// Its index in [`crate::Drawing::placed`].
     pub placed: Option<usize>,
+}
+
+impl Standing {
+    /// What the wires go round where it stands.
+    fn obstacle(&self) -> Obstacle {
+        Obstacle {
+            block: Extent { x: (self.x, self.x + self.width), y: (self.y + self.block.0, self.y + self.block.1) },
+            reach: Extent { x: (self.x - self.left, self.x + self.width + self.right), y: (self.y - self.up, self.y + self.down) },
+        }
+    }
 }
 
 /// What an end of a wire is at: a node of the body, by its place in it, whose corner its point is measured from; a
@@ -60,6 +75,15 @@ pub(crate) enum Anchor {
     Node(usize),
     Left,
     Right,
+}
+
+impl Anchor {
+    fn node(self) -> Option<usize> {
+        match self {
+            Anchor::Node(local) => Some(local),
+            Anchor::Left | Anchor::Right => None,
+        }
+    }
 }
 
 /// How the drawing draws a wire: its style, whether it is an order, the group that draws it, and the stub of the field it
@@ -151,7 +175,7 @@ impl Routing {
         let Stood { columns, count, channel_at, room } = stood(nodes, &self.ends, self.left_zone);
         let mut width = self.width;
         let mut ends = self.wire_ends(nodes, &columns, count, width);
-        let plan = self.plan(nodes, &ends, &columns, count);
+        let mut plan = self.plan(nodes, &ends, &columns, count);
         // The last channel of the routes, before the terminals on the right, as wide as its slots: the plan reads only the
         // heights of the ends, so the terminals on the right move out with the frame and the plan stays.
         if let (Some(right_zone), Some(&last)) = (right_zone, channel_at.get(count + 1)) {
@@ -161,7 +185,24 @@ impl Routing {
                 ends = self.wire_ends(nodes, &columns, count, width);
             }
         }
-        let routes = route::geometry(&plan, &ends, &channel_at, &room);
+        let routes = route::automatic(&plan, &ends, &channel_at, &room);
+        let (routes, reached) = detour::around_nodes(
+            &Scene {
+                obstacles: &nodes.iter().map(Standing::obstacle).collect::<Vec<_>>(),
+                ends: &ends,
+                nodes: &self.ends.iter().map(|ends| ends.map_or((None, None), |(from, _, to, _)| (from.node(), to.node()))).collect::<Vec<_>>(),
+                sources: &self.sources,
+                axis: self.axis,
+                width,
+                bodies: self.bodies,
+            },
+            routes,
+            |routes| route::finish(&plan, &ends, routes),
+        );
+        // The frame holds the ways found as it holds a track.
+        if let Some(reached) = reached {
+            plan.hold(reached);
+        }
         (plan, routes, width)
     }
 
@@ -173,7 +214,8 @@ impl Routing {
 
     /// What routing it again reads: its nodes, its wires and the waypoints of the file. The preview of a drag routes a
     /// body again while the bodies it routes stay within [`crate::PREVIEW_WORK`] of it; a body of a drawing past it keeps
-    /// an empty routing, whose work is 0.
+    /// an empty routing, whose work is 0. The ways round the nodes are not in it: they have a budget of their own, the same
+    /// in the preview as in the drawing (`detour.rs`).
     pub fn work(&self) -> usize {
         self.nodes.len() + self.ends.len() + self.vias.iter().flatten().map(Vec::len).sum::<usize>()
     }
@@ -368,7 +410,7 @@ mod tests {
 
     /// A node of a row, `width` wide at `x`, names 4 on either side, at the height 72.
     fn node(x: i64, width: i64) -> Standing {
-        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, placed: None }
+        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, block: (0, 16), placed: None }
     }
 
     /// A wire from the right edge of node `from` to the left edge of node `to`, at the height 8 in each.

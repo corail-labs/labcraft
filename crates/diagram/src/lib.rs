@@ -26,6 +26,7 @@ use labcraft_types::{Code, Diagnostic, Interner, WireName};
 mod block;
 mod colour;
 mod constant;
+mod detour;
 mod elements;
 mod graph;
 mod marks;

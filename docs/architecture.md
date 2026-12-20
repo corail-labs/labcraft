@@ -1529,7 +1529,14 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
      The plan is made again on the placed heights, and is the first one moved: its lanes and jogs are on a grid that
      starts on the main chain of the body, or where it would run (`BodyIn::origin`), itself on the grid of 8 of the
      frame, as each column is across (notation 2.2), so each channel needs the slots
-     that its width was given (a test on random bodies checks it). A body that the file places can need more.
+     that its width was given (a test on random bodies checks it). A body that the file places can need more: there,
+     each wire whose route crosses a node has a second try, `detour.rs`, once the others are drawn: a shortest path (A*)
+     on the lines 8 or 16 from what it goes round, from its source or from the routes of its value, in a window around
+     its two ends that grows while it holds no way; then, with the steps left, in wider ones for each way that one out of
+     its window could better. A way counts its length, 160 for each wire that it crosses, 32 times what it runs within 8
+     of another wire or below the main chain, 4 times what it runs within 8 of a node or over a name, then its bends. A wire that crosses no node keeps its route, to the unit;
+     one with waypoints that starts on a wire that has a way now (notation 2.4) starts there still, or at its source when
+     that way leaves its first point.
      The names and the pills of the wires, `names.rs`, are placed where they cover nothing, tested against the
      edges of what the body draws, kept merged by line.
   5. **Shapes**, with their tokens, marks and badges.
@@ -1544,7 +1551,10 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
 - **Bounded on purpose.** Every step is near linear: a fixed number of sweeps to lower crossings, intervals
   sorted once for channels and tracks, no search whose cost grows with the square of the nodes: the search for a
   lane between the nodes (notation 2.2) reads at most 4,096 items and 64 more for each node and wire of its body, past
-  which a track goes over the nodes. A function of
+  which a track goes over the nodes; the second tries of a body that the file places share 262,144 steps, or its share of
+  4,194,304 in a function of more than 16 bodies, and 512 more for each of its nodes and wires, past which a wire keeps
+  its first route, or the way it has when a better one is looked for. Both count steps, not time, so that a file has
+  the same routes on every machine. A function of
   20,000 nodes is placed and routed within 2 s and 512 MB, one of 1,000 nodes and 2,000 wires within 1 s
   (scenarios 4 and 6). Above `--max-diagram-nodes`, `LC7002` (cli.md 7.6).
 - **Text.** `diagram` cuts texts and counts their cells; it does not reorder them. The canvas and the SVG both
@@ -1963,7 +1973,10 @@ fuzzing looks for (12.10).
   stays within 4 ms. On a Windows laptop with a Core i7-8550U, in release, that median is 1.3 to 1.8 ms, and its slowest
   frames 2.4 to 4.6 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere.
   Past it the preview keeps the square route of step 2b, as the drag of 100 nodes of the function of 1,000 that
-  `cargo xtask frames` times does; a move by nothing routes nothing again. Since #707 the preview routes again the body
+  `cargo xtask frames` times does; a move by nothing routes nothing again. The second
+  tries of wires that cross nodes (11.3) have a budget of their own, the same in the preview as in the drawing: on that
+  laptop, a body of 130 nodes thrown one over the other, which spends it all, takes 10 ms a frame (#795).
+  Since #707 the preview routes again the body
   where a node dragged stands even when no wire reaches it, and `Preview::others` holds the other wires of the bodies
   routed again whose routes as drawn (`stubbed_net_shapes`, the stub of a field included) differ from the drawing, with
   their pills and their names as the drawing draws them, which stand where their ends do; a wire drawn as it is stays

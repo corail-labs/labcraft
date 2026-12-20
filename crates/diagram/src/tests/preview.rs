@@ -215,6 +215,42 @@ fn a_wire_that_touches_no_node_dragged_takes_the_route_of_the_drop() {
     }
 }
 
+/// The case of #795: the file places every node, and `k` dragged 40 down covers the channel of the wire from `a` to `c`,
+/// which goes round it during the drag as after the drop (architecture 11.3).
+#[test]
+fn a_wire_goes_round_a_node_dragged_as_after_the_drop() {
+    let text = "labcraft 1
+
+use core
+
+fn main(x: f64) -> (y: f64, z: f64) {
+    a = core.add(x, 1.0)
+    b = core.mul(a, 2.0)
+    c = core.neg(a)
+    k = \"SYST:REM:STATE ON\"
+    y = core.abs(b)
+    z = c
+}
+
+layout {
+    node a at (80, 72)
+    node b at (160, 72)
+    node c at (208, 8)
+    node k at (72, 0)
+    node y at (240, 72)
+}
+";
+    assert_eq!(holds(text, "k", (0, 40)), ["a"]);
+    // It crosses no block of `k`, its edges included.
+    let (_, _, after) = drag(text, "k", (0, 40));
+    let k = &after.placed[node(&after, "k")];
+    let wires = after.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| &wire.readers);
+    for pair in wires.flat_map(|(_, points)| points.windows(2)) {
+        let (across, down) = ((pair[0].0.min(pair[1].0), pair[0].0.max(pair[1].0)), (pair[0].1.min(pair[1].1), pair[0].1.max(pair[1].1)));
+        assert!(across.1 < k.x || k.x + k.width < across.0 || down.1 < k.y || k.y + k.height < down.0, "{pair:?}");
+    }
+}
+
 /// The wire of a struct that reads a field stops at its pill, and its stub goes on to the terminal: the preview draws it
 /// so, where the drop does, the pill where the end of the route puts it.
 #[test]

@@ -229,8 +229,13 @@ are the nodes that a `layout` section does not place (spec 11).
   terminals of its two columns takes the gap between their blocks, across those names; the first channel comes back
   over the names of the terminals of the frame too, as far as the edge of the frame, before the names of the node after
   it when it can, otherwise before its block; narrower still, its vertical segments come closer than 8, on the grid of
-  one unit, down to the edges of two blocks that touch. What the file writes wins over "never crosses a label" and "8
-  units apart" (2.1), never over "never crosses a node".
+  one unit, down to the edges of two blocks that touch. A wire that still crosses a node goes round the nodes, anywhere
+  in its body (#795): from its source or from where it best leaves the routes of its value, by the shortest way that
+  keeps 8 from the nodes, their names and the other wires and stays above the main chain, as far as it can; a gap
+  between two nodes, however narrow, lets it through its middle. A crossing of another wire is worth 160 more of length
+  (decision of the owner, 2026-12-20). It keeps its first route when there is no way, a terminal shut in by nodes or
+  nodes that overlap all the way, or when the search passes its budget (architecture 11.3). What the file writes
+  wins over "never crosses a label" and "8 units apart" (2.1), never over "never crosses a node".
 - **The numbers of routing** *(proposed)*. The wires of one value (its readers, an `after:` that names it) are one
   net: from its source, a vertical in the channel after it reaches the readers of the next column and goes to its
   track, which drops in the channel before each column further on. The track runs at the height nearest its source

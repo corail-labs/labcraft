@@ -136,7 +136,8 @@ type Back = (usize, i64, Option<usize>, Option<usize>, Option<usize>);
 pub struct Plan {
     /// By channel `0..=n + 1` (channel 0 is never used).
     pub slots: Vec<u32>,
-    /// The highest track and the lowest: above the nodes or between them, and below the chain.
+    /// The highest track and the lowest, above the nodes or between them, and below the chain; or the highest and the lowest
+    /// horizontal of the ways round the nodes ([`Plan::hold`]), when they go further: what the frame holds.
     pub highest: Option<i64>,
     pub lowest: Option<i64>,
     verticals: Vec<Vertical>,
@@ -157,6 +158,12 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The frame holds the heights from `high` to `low` too.
+    pub(crate) fn hold(&mut self, (high, low): (i64, i64)) {
+        self.highest = Some(self.highest.map_or(high, |highest| highest.min(high)));
+        self.lowest = Some(self.lowest.map_or(low, |lowest| lowest.max(low)));
+    }
+
     /// The width that channel `k` needs: its slots 8 apart, a margin of 8 on each side.
     pub fn channel(&self, k: usize) -> i64 {
         channel_width(self.slots.get(k).copied().unwrap_or(0))
@@ -935,7 +942,13 @@ pub fn assign_slots(intervals: &[(i64, i64)]) -> Vec<u32> {
         .collect()
 }
 
-/// The geometry of a body, once its channels are placed: `channels[k]` is where channel `k` starts.
+/// The geometry of a body, once its channels are placed: `automatic`, then `finish`.
+pub fn geometry(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Option<Room>]) -> Vec<Routed> {
+    finish(plan, ends, automatic(plan, ends, channels, room))
+}
+
+/// The routes of the wires that the file gives no waypoint, up to the ways round their own blocks (`finish`), once the
+/// channels are placed: `channels[k]` is where channel `k` starts.
 ///
 /// `room`, by channel, says how wide it is when the nodes around it stand where the file puts them (#274). A channel
 /// whose slots, 8 apart with a margin of 8 on each side, do not fit between the names of its two columns takes the gap
@@ -943,9 +956,8 @@ pub fn assign_slots(intervals: &[(i64, i64)]) -> Vec<u32> {
 /// before the names of the node after it when they fit there, otherwise before its block (#781); when they do not fit
 /// there either, its slots come closer, on the grid of one unit while they are a unit apart or more, so that its
 /// verticals stay between the blocks rather than inside the next one; blocks that touch have them on their edge. A
-/// channel that `room` leaves out
-/// is as wide as its slots.
-pub fn geometry(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Option<Room>]) -> Vec<Routed> {
+/// channel that `room` leaves out is as wide as its slots.
+pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Option<Room>]) -> Vec<Routed> {
     // By channel: where its first slot counts from, and how far apart its slots are.
     let placed: Vec<(i64, i64)> = channels
         .iter()
@@ -1070,6 +1082,12 @@ pub fn geometry(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Op
             found.junctions = junctions(&found.branches);
         }
     }
+    routed
+}
+
+/// The routes of `automatic`, with the wires that the file gives waypoints, and round their block for the terminals off
+/// their default side.
+pub fn finish(plan: &Plan, ends: &[Option<Ends>], mut routed: Vec<Routed>) -> Vec<Routed> {
     through(plan, ends, &mut routed);
     around(ends, &mut routed);
     routed
@@ -1084,16 +1102,24 @@ fn around(ends: &[Option<Ends>], routed: &mut [Routed]) {
             if ends.from.head.is_none() && ends.to.foot.is_none() {
                 continue;
             }
-            let mut points: Vec<(i64, i64)> = ends.from.head.map(|head| head.to_vec()).unwrap_or_default();
-            points.append(branch);
-            points.extend(ends.to.foot);
-            *branch = simplify(points);
+            *branch = round_its_block(ends, std::mem::take(branch));
             changed = true;
         }
         if changed {
             found.junctions = junctions(&found.branches);
         }
     }
+}
+
+/// A route with the ways that the terminals of its ends take round their blocks, by `head` and `foot`.
+pub fn round_its_block(ends: &Ends, branch: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+    if ends.from.head.is_none() && ends.to.foot.is_none() {
+        return branch;
+    }
+    let mut points: Vec<(i64, i64)> = ends.from.head.map(|head| head.to_vec()).unwrap_or_default();
+    points.extend(branch);
+    points.extend(ends.to.foot);
+    simplify(points)
 }
 
 /// A wire with waypoints not routed yet: the wire, its ends, its points.

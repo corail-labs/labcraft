@@ -372,7 +372,7 @@ pub struct Slot {
 }
 
 /// Where a wire starts or ends, in the body that holds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum End {
     /// A terminal of a node: an output where a wire starts, an input where it ends.

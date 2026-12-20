@@ -1,7 +1,8 @@
 //! On any input, `diagram` draws every function that `check` lets it draw without an internal error, gives the same SVG
 //! when it draws it again, and keeps the rules of routing of the notation (2.2), as the checker of the harness reads them
 //! (`tests/harness/src/routing.rs`): no wire crosses a node, a label, a pill or a wire name of its body, parallel wires
-//! keep 8 apart, only error wires go below the main chain. Both views are drawn, and once more under a low limit of nodes,
+//! keep 8 apart, only error wires go below the main chain; and in a body whose file places a node, no wire crosses a node
+//! when it has a way round. Both views are drawn, and once more under a low limit of nodes,
 //! which `LC7002` must refuse without drawing.
 //!
 //! The input is a library as for the target `check`: up to 32 files separated by two NUL bytes, each named after what it
@@ -23,6 +24,12 @@ mod routing;
 
 const SEPARATOR: &[u8] = b"\0\0";
 const FILES: usize = 32;
+/// The wires of a body whose file places a node, past which its ways round the nodes are not judged, as past twice as many
+/// nodes: the search of them all has one budget (architecture 11.3), and of random bodies of up to so many wires, none took
+/// half of it.
+const WIRES: usize = 12;
+/// The bodies of a function past which each has less than that budget (architecture 11.3).
+const BODIES: usize = 16;
 
 struct Shipped;
 
@@ -79,6 +86,8 @@ fn judge(bytes: &[u8]) {
             assert!(svg(&again, Theme::Both) == first, "two drawings of one function differ");
             let faults = routing::faults(&drawing);
             assert!(faults.is_empty(), "the rules of routing (notation 2.2):\n{}", faults.join("\n"));
+            let crossed = if drawing.bodies.len() <= BODIES { routing::crossings(&drawing, WIRES) } else { Vec::new() };
+            assert!(crossed.is_empty(), "where the file places a node (notation 2.2):\n{}", crossed.join("\n"));
             if drawing.placed.len() > 3 {
                 assert!(matches!(draw(&checked, index, &names, &view, &few), Drawn::NotDrawn(_)), "more than 3 nodes drawn under a limit of 3");
             }

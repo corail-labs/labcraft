@@ -268,53 +268,205 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
 /// What the one rule that holds where the file places a node finds wrong in a drawing (notation 2.2, "Where the file
 /// places a node": what the file writes wins over "never crosses a label" and "8 units apart", never over "never crosses
 /// a node"): in a body whose file places a node, a wire that crosses the block of a node of its body, its edges included,
-/// each said once. `faults` leaves these bodies out; the fuzzing of `diagram` does not call this one yet (#781).
+/// each said once.
+///
+/// A body of more than `most` wires, or of more than twice as many nodes, is left out: one with many to bring round its
+/// nodes may go past the budget that bounds them all, and those left keep their first route (`docs/architecture.md`, 11.3).
 ///
 /// Not a fault, each for its reason:
 /// - a wire with waypoints, which goes where the file says (spec 11);
-/// - a crossing of a block that overlaps another block of its body: the file put one over the other, and there may be no
-///   way round them;
-/// - a vertical segment on the edge where two blocks touch: 2.2 brings the verticals of a channel that has no room down
+/// - a wire that has no way round: a block shuts in one of its terminals, or blocks that touch or overlap stand all the way
+///   between the two (`Free`);
+/// - a vertical segment on the edge of a block where others touch it all along the segment: 2.2 brings the verticals of a channel that has no room down
 ///   to that edge.
-pub fn crossings(drawing: &Drawing) -> Vec<String> {
+pub fn crossings(drawing: &Drawing, most: usize) -> Vec<String> {
     let mut found = Vec::new();
     for (body, of) in drawing.bodies.iter().enumerate() {
         if !of.from_file {
             continue;
         }
+        let wires = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).filter(|wire| wire.body == body);
         let blocks: Vec<Box> = drawing.placed.iter().filter(|node| node.body == body).map(block_box).collect();
-        // Strictly: blocks that only touch do not overlap.
-        let overlaps = |one: &Box, other: &Box| one.x0 < other.x1 && other.x0 < one.x1 && one.y0 < other.y1 && other.y0 < one.y1;
-        let alone: Vec<&Box> = blocks
-            .iter()
-            .enumerate()
-            .filter(|&(index, block)| !blocks.iter().enumerate().any(|(other, them)| other != index && overlaps(block, them)))
-            .map(|(_, block)| block)
-            .collect();
-        // On an edge where `block` touches another block, over a height they share.
+        if wires.map(|wire| wire.readers.len()).sum::<usize>() > most || blocks.len() > most.saturating_mul(2) {
+            continue;
+        }
+        // On an edge of `block`, with blocks that touch it there beside all that it passes of it.
         let on_a_shared_edge = |segment: &Segment, block: &Box| {
-            let (x, (y0, y1)) = (segment.a.0, (segment.a.1.min(segment.b.1), segment.a.1.max(segment.b.1)));
-            !segment.horizontal()
-                && (x == block.x0 || x == block.x1)
-                && blocks.iter().any(|other| {
-                    ((x == block.x0 && other.x1 == x) || (x == block.x1 && other.x0 == x))
-                        && y0.max(block.y0).max(other.y0) <= y1.min(block.y1).min(other.y1)
-                })
+            let x = segment.a.0;
+            let mut down = segment.a.1.min(segment.b.1).max(block.y0);
+            let end = segment.a.1.max(segment.b.1).min(block.y1);
+            let mut beside: Vec<&Box> = blocks
+                .iter()
+                .filter(|other| (x == block.x0 && other.x1 == x) || (x == block.x1 && other.x0 == x))
+                .filter(|other| other.y0 <= end && down <= other.y1)
+                .collect();
+            beside.sort_by_key(|other| other.y0);
+            for other in &beside {
+                if other.y0 <= down {
+                    down = down.max(other.y1);
+                }
+            }
+            !segment.horizontal() && !beside.is_empty() && end <= down
         };
+        let crossed = |points: &[(i64, i64)]| {
+            wire_segments(points, 0).iter().any(|segment| blocks.iter().any(|block| segment.crosses(block) && !on_a_shared_edge(segment, block)))
+        };
+        // The terminals of the frame, with their names.
+        let labels: Vec<Box> = drawing
+            .groups
+            .iter()
+            .filter(|group| group.terminals.is_some() && group.placed == of.owner)
+            .flat_map(|group| &group.shapes)
+            .filter_map(|shape| match shape {
+                Shape::Text { x, y, size, width, .. } => Some(text_box(*x, *y, *size, *width, None, "a name")),
+                Shape::Rect { x, y, width, height, .. } => {
+                    Some(Box { x0: *x, y0: *y, x1: x + width, y1: y + height, ..text_box(0, 0, 900, 0, None, "a constant") })
+                }
+                _ => None,
+            })
+            .collect();
+        let mut free: Option<Free> = None;
         for group in &drawing.groups {
             let Some(wire) = group.wire.as_ref().filter(|wire| wire.body == body && !wire.via) else { continue };
-            let crosses = group.shapes.iter().any(|shape| {
-                let Shape::Wire { points, .. } = shape else { return false };
-                wire_segments(points, 0).iter().any(|segment| alone.iter().any(|block| segment.crosses(block) && !on_a_shared_edge(segment, block)))
-            });
-            if crosses {
-                found.push(format!("{}: the wire `{}` crosses a node", drawing.function, wire.value));
+            for (_, points) in &wire.readers {
+                if !crossed(points) {
+                    continue;
+                }
+                let mouth = |from_source: bool| mouth(points, from_source, &blocks, &labels, of.frame);
+                let (Some(from), Some(to)) = (mouth(true), mouth(false)) else { continue };
+                if free.get_or_insert_with(|| Free::new(&blocks, (of.frame.0, of.frame.0 + of.frame.2))).joined(from, to) {
+                    found.push(format!("{}: the wire `{}` crosses a node", drawing.function, wire.value));
+                }
             }
         }
     }
     found.sort();
     found.dedup();
     found
+}
+
+/// Where a wire can first turn after its source, or last before its reader (`from_source` false): past its name at a
+/// terminal of a frame, just off its block at a node, and at a terminal off its default side (spec 11.2) at the end of the
+/// way that the notation gives it round its own block. None when a block stands before there: no way leaves the terminal.
+fn mouth(points: &[(i64, i64)], from_source: bool, blocks: &[Box], labels: &[Box], frame: (i64, i64, i64, i64)) -> Option<(i64, i64)> {
+    let points: Vec<(i64, i64)> = if from_source { points.to_vec() } else { points.iter().rev().copied().collect() };
+    let (&at, &next) = (points.first()?, points.get(1)?);
+    // Out of a source to the right, into a reader from the left.
+    let out = if from_source { 1 } else { -1 };
+    let on_its_edge = |block: &&Box| {
+        (at.0 - block.x0).min(block.x1 - at.0).min(at.1 - block.y0).min(block.y1 - at.1) >= -TERMINAL / 2
+            && ((at.0 - block.x0).abs().min((block.x1 - at.0).abs()) <= TERMINAL || (at.1 - block.y0).abs().min((block.y1 - at.1).abs()) <= TERMINAL)
+    };
+    let edge = if from_source { frame.0 } else { frame.0 + frame.2 };
+    let (own, way) = if at.0 == edge {
+        // Past the texts and the box of its line, each near the one before.
+        let mut end = at.0;
+        loop {
+            let further = labels
+                .iter()
+                .filter(|label| label.y0 <= at.1 && at.1 <= label.y1)
+                .map(|label| if from_source { (label.x0, label.x1) } else { (label.x1, label.x0) })
+                .filter(|&(near, far)| (near - end) * out <= 2 * PARALLEL && (far - end) * out > 0)
+                .map(|(_, far)| far)
+                .max_by_key(|far| far * out);
+            match further {
+                Some(far) => end = far,
+                None => break,
+            }
+        }
+        (None, vec![at, (end + out * PARALLEL / 2, at.1)])
+    } else if let Some(own) = blocks.iter().find(on_its_edge) {
+        let (side, past) = if from_source { (own.x1, own.x1 + 1) } else { (own.x0, own.x0 - 1) };
+        if (at.0 - side).abs() <= TERMINAL && own.y0 < at.1 && at.1 < own.y1 {
+            (Some(own), vec![at, (past, at.1)])
+        } else {
+            // Round its block: up or down to its lane, or out and to its lane; a source then goes on over its block.
+            let corners = if at.1 == next.1 { 3 } else { 2 };
+            let mut way = points.get(..corners)?.to_vec();
+            if from_source {
+                way.push((past, way.last()?.1));
+            }
+            (Some(own), way)
+        }
+    } else {
+        // From a label.
+        (None, vec![at, (at.0 + out, at.1)])
+    };
+    let blocked = way.windows(2).any(|pair| {
+        let segment = Segment { a: pair[0], b: pair[1], net: 0, reaches: None, end: true, under: false };
+        blocks.iter().any(|block| own.is_none_or(|own| !std::ptr::eq(own, block)) && segment.crosses(block))
+    });
+    if blocked { None } else { way.last().copied() }
+}
+
+/// What the blocks of a body leave free, in parts: two places of one part have a way between them that meets no block, not
+/// even an edge. Worked out on the places that the edges of the blocks cut, each edge and each gap between two, not on the
+/// lines of the router.
+struct Free {
+    xs: Vec<i64>,
+    ys: Vec<i64>,
+    /// The part of each place, row by row; none where a block stands.
+    parts: Vec<Option<usize>>,
+}
+
+impl Free {
+    /// `frame`: its left and right edges, which no way passes.
+    fn new(blocks: &[Box], frame: (i64, i64)) -> Free {
+        let sorted = |mut edges: Vec<i64>| {
+            edges.sort_unstable();
+            edges.dedup();
+            edges
+        };
+        let xs = sorted(blocks.iter().flat_map(|block| [block.x0, block.x1]).chain([frame.0, frame.1]).collect());
+        let ys = sorted(blocks.iter().flat_map(|block| [block.y0, block.y1]).collect());
+        let place = Free::place;
+        let (across, down) = (2 * xs.len() + 1, 2 * ys.len() + 1);
+        let mut held = vec![false; across * down];
+        for y in 0..down {
+            held[y * across..=y * across + place(&xs, frame.0)].fill(true);
+            held[y * across + place(&xs, frame.1)..(y + 1) * across].fill(true);
+        }
+        for block in blocks {
+            for y in place(&ys, block.y0)..=place(&ys, block.y1) {
+                held[y * across + place(&xs, block.x0)..=y * across + place(&xs, block.x1)].fill(true);
+            }
+        }
+        // A gap of one hundredth holds no line.
+        let closed = |edges: &[i64], place: usize| {
+            place.is_multiple_of(2) && place > 0 && place / 2 < edges.len() && edges[place / 2] - edges[place / 2 - 1] < 2
+        };
+        for y in 0..down {
+            for x in 0..across {
+                held[y * across + x] |= closed(&xs, x) || closed(&ys, y);
+            }
+        }
+        let mut parts = vec![None; across * down];
+        for first in 0..parts.len() {
+            let mut pending = vec![first];
+            while let Some(at) = pending.pop() {
+                if held[at] || parts[at].is_some() {
+                    continue;
+                }
+                parts[at] = Some(first);
+                let (x, y) = (at % across, at / across);
+                pending.extend((x > 0).then(|| at - 1));
+                pending.extend((x + 1 < across).then_some(at + 1));
+                pending.extend((y > 0).then(|| at - across));
+                pending.extend((y + 1 < down).then_some(at + across));
+            }
+        }
+        Free { xs, ys, parts }
+    }
+
+    /// Place `2k + 1` is edge `k`, place `2k` the gap before it.
+    fn place(edges: &[i64], at: i64) -> usize {
+        edges.binary_search(&at).map_or_else(|gap| 2 * gap, |edge| 2 * edge + 1)
+    }
+
+    fn joined(&self, one: (i64, i64), other: (i64, i64)) -> bool {
+        let part = |(x, y): (i64, i64)| self.parts[Free::place(&self.ys, y) * (2 * self.xs.len() + 1) + Free::place(&self.xs, x)];
+        part(one).is_some() && part(one) == part(other)
+    }
 }
 
 /// The block of a node, its edges included.
@@ -635,7 +787,9 @@ fn main(x: f64) -> () {{
                 let view = ViewState { standard_everywhere, ..ViewState::default() };
                 let Drawn::Drawing(drawing) = draw(&checked, 0, &names, &view, &DiagramLimits::default()) else { panic!("not drawn") };
                 assert!(drawing.bodies.iter().any(|body| body.from_file), "{text}");
-                found.extend(super::crossings(&drawing).into_iter().map(|fault| format!("{fault} (standard: {standard_everywhere})\n{text}")));
+                found.extend(
+                    super::crossings(&drawing, usize::MAX).into_iter().map(|fault| format!("{fault} (standard: {standard_everywhere})\n{text}")),
+                );
             }
         }
         found
@@ -643,13 +797,11 @@ fn main(x: f64) -> () {{
 
     /// #781: a constant that the file places along the top of a row, at every place from before `a` to past `y`, over
     /// `a` and `b` which a wire links among them. No wire crosses a node (notation 2.2). Before #781, the wires `a` and
-    /// `b` went round the constant. Three places stay out, a fault that #781 does not touch: at 96 and at 176 the
-    /// constant only meets the right edge of `a` or of `b`, and at 0, in the standard view, it covers all of `a`; there a
-    /// wire still crosses a node.
+    /// `b` went round the constant; before #795, they crossed a node where it only meets the right edge of one of the two,
+    /// at 96 and at 176.
     #[test]
     fn a_node_placed_over_a_link_is_not_crossed() {
-        let row: Vec<String> = (1..=30)
-            .filter(|step| ![12, 22].contains(step))
+        let row: Vec<String> = (0..=30)
             .map(|step| {
                 format!(
                     "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {{\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    \
@@ -663,12 +815,12 @@ fn main(x: f64) -> () {{
     }
 
     /// #781: a small node that the file places over the names of the terminals of the frame, at several places. No wire
-    /// crosses a node (notation 2.2). Before #781, the wires of the frame ran on the left edge of the node. The place
-    /// (8, 8) stays out, a fault that #781 does not touch: in the standard view the next node, `a`, is placed against
-    /// the right edge of the node, and the wire `unit` runs on the left edge of `a`.
+    /// crosses a node (notation 2.2). Before #781, the wires of the frame ran on the left edge of the node; before
+    /// #795, at (8, 8) in the standard view, where `a` is placed against the right edge of the node, the wire `unit` ran
+    /// on the left edge of `a`.
     #[test]
     fn a_node_placed_over_the_names_of_the_frame_is_not_crossed() {
-        let names: Vec<String> = [(16, 40), (24, 72), (32, 104), (40, 24), (48, 56), (56, 8)]
+        let names: Vec<String> = [(8, 8), (16, 40), (24, 72), (32, 104), (40, 24), (48, 56), (56, 8)]
             .iter()
             .map(|(x, y)| {
                 format!(
@@ -681,14 +833,88 @@ fn main(x: f64) -> () {{
         assert_eq!(crossings_of(&names), Vec::<String>::new());
     }
 
-    /// The case of two values converted into one output, drawn in the compact view, with no fault.
-    fn drawn_case() -> Drawing {
+    /// #795, the case of the issue: the file places `k` over `a` and `b`, and `c` after them, so that the vertical of the
+    /// wire from `a` to `c` has only the gap between `a` and `b`, under `k`.
+    const NO_CHANNEL: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    \
+                              c = core.neg(a)\n    k = \"SYST:REM\"\n    y = core.abs(b)\n    z = c\n}\n\nlayout {\n    node a at (80, 72)\n    node b at \
+                              (160, 72)\n    node c at (208, 8)\n    node k at (72, 40) size (120, 16)\n    node y at (240, 72)\n}\n";
+
+    /// Its way, worked out by hand from notation 2.2 in the compact view. The blocks, in units of the drawing: `a` 99 to 115
+    /// across and 136 to 168 down, `b` 179 to 195 and the same heights, `k` 91 to 233.02 and 104 to 120, `c` 227 to 243 and
+    /// 72 to 88. The wire leaves `a` at (115, 152) with the trunk of its value, whose vertical to `b` stands at 126. It goes
+    /// on up there to 128, 8 from `k` above and 8 from `b` below, runs right past `k`, whose names end at 236.02, up 8
+    /// after them, at 244.02, back left between `k` and `c`, in the middle of the 16 between the two, at 96, and up 8 before
+    /// the names of `c`, which start at 224, to enter `c` at 80.
+    #[test]
+    fn a_wire_whose_channel_holds_a_node_goes_round_it() {
+        assert_eq!(crossings_of(&[NO_CHANNEL.to_owned()]), Vec::<String>::new());
+        let mut drawing = drawn_text(NO_CHANNEL);
+        let to_c = |drawing: &mut Drawing| -> Vec<(i64, i64)> {
+            let wire = group_of(drawing, "a").wire.clone().expect("a wire");
+            wire.readers.iter().map(|(_, points)| points.clone()).find(|points| points.last() == Some(&(22_700, 8_000))).expect("a wire to `c`")
+        };
+        let way = [(115, 152), (126, 152), (126, 128), (244, 128), (244, 96), (216, 96), (216, 80), (227, 80)];
+        let in_units = |points: Vec<(i64, i64)>| -> Vec<(i64, i64)> { points.iter().map(|&(x, y)| (x / 100, y / 100)).collect() };
+        assert_eq!(in_units(to_c(&mut drawing)), way);
+        // The checker says it of the route that the wire had before, straight up its channel through `k`.
+        for (_, points) in &mut group_of(&mut drawing, "a").wire.as_mut().expect("a wire").readers {
+            if points.last() == Some(&(22_700, 8_000)) {
+                *points = vec![(11_500, 15_200), (12_600, 15_200), (12_600, 8_000), (22_700, 8_000)];
+            }
+        }
+        assert_eq!(super::crossings(&drawing, usize::MAX), ["main: the wire `a` crosses a node"]);
+        // It leaves out a body of more wires than it is asked to judge: `x`, `a` twice, `b`, `y` and `c`.
+        assert_eq!(super::crossings(&drawing, 6).len(), 1);
+        assert_eq!(super::crossings(&drawing, 5), Vec::<String>::new());
+    }
+
+    /// Bodies whose every node the file places at random, over each other and over the names of the frame too, drawn from a
+    /// fixed seed: a wire that has a way round the nodes crosses none.
+    #[test]
+    fn nodes_placed_at_random_are_not_crossed() {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut below = |most: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % most as u64) as usize
+        };
+        let texts: Vec<String> = (0..120)
+            .map(|_| {
+                let mut values = vec!["x".to_owned(), "w".to_owned()];
+                let (mut body, mut layout) = (String::new(), String::new());
+                let spread = 10 + below(30);
+                for node in 0..2 + below(6) {
+                    let (one, other) = (&values[below(values.len())], &values[below(values.len())]);
+                    let call = match below(4) {
+                        0 => format!("core.neg({one})"),
+                        1 => format!("core.add({one}, {node}.5)"),
+                        _ => format!("core.mul({one}, {other})"),
+                    };
+                    body.push_str(&format!("    n{node} = {call}\n"));
+                    layout.push_str(&format!("    node n{node} at ({}, {})\n", 8 * (3 + below(spread)), 8 * (3 + below(spread / 2 + 4))));
+                    values.push(format!("n{node}"));
+                }
+                let (last, other) = (&values[values.len() - 1], &values[below(values.len())]);
+                format!("labcraft 1\n\nuse core\n\nfn main(x: f64, w: f64) -> (y: f64, z: f64) {{\n{body}    y = {last}\n    z = {other}\n}}\n\nlayout {{\n{layout}}}\n")
+            })
+            .collect();
+        assert_eq!(crossings_of(&texts), Vec::<String>::new());
+    }
+
+    /// One function, drawn in the compact view.
+    fn drawn_text(text: &str) -> Drawing {
         let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
-        let text = include_str!("../routing-cases/two_conversions_into_one.lcf");
-        root.files.push(SourceFile { shown: "two_conversions_into_one.lcf".to_owned(), content: Content::Bytes(Cow::Borrowed(text.as_bytes())) });
+        root.files.push(SourceFile { shown: "main.lcf".to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) });
         let mut names = Interner::new();
         let checked = check(root, &Nothing, &mut names, &Limits::default());
         let Drawn::Drawing(drawing) = draw(&checked, 0, &names, &ViewState::default(), &DiagramLimits::default()) else { panic!("not drawn") };
+        drawing
+    }
+
+    /// The case of two values converted into one output, drawn in the compact view, with no fault.
+    fn drawn_case() -> Drawing {
+        let drawing = drawn_text(include_str!("../routing-cases/two_conversions_into_one.lcf"));
         assert_eq!(super::faults(&drawing), Vec::<String>::new());
         drawing
     }

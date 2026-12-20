@@ -1227,6 +1227,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
                     right: sized.right,
                     up: body.reach_up(local),
                     down: body.reach_down(local),
+                    block: (-sized.over, sized.height),
                     placed: None,
                 }
             })
@@ -1242,6 +1243,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         origin: shift,
         left_zone,
         width,
+        bodies: graph.bodies.len(),
         drawn: Vec::new(),
     };
     // A node that the file places is, for the routes, in the column where it stands: its wires take the channels beside

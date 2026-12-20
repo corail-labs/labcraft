@@ -600,7 +600,9 @@ mod tests {
                             panic!("{root}{}: not drawn", file.shown)
                         };
                         faults.extend(super::routing::faults(&drawing).into_iter().map(|fault| format!("{root}{stem}{suffix}: {fault}")));
-                        faults.extend(super::routing::crossings(&drawing).into_iter().map(|fault| format!("{root}{stem}{suffix}: {fault}")));
+                        faults.extend(
+                            super::routing::crossings(&drawing, usize::MAX).into_iter().map(|fault| format!("{root}{stem}{suffix}: {fault}")),
+                        );
                         placed += usize::from(drawing.bodies.iter().any(|body| body.from_file));
                         written.insert(format!("tests/harness/snapshots/diagram/{root}{stem}{suffix}.svg"), svg(&drawing, Theme::Both));
                     }
