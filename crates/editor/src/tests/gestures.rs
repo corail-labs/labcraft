@@ -551,8 +551,14 @@ fn a_wire_from_a_notch_keeps_its_start_in_a_new_drawing() {
     let changed = drawing(&READ_IN_AN_ARM.replace("    y = match", "    z = core.abs(x)\n    w = core.abs(z)\n    y = match"), &ViewState::default());
     let after = notch_of(&changed, "y", "x");
     assert_ne!(before, after, "the structure moved");
-    canvas.set_drawing(changed, false);
+    canvas.set_drawing(changed.clone(), false);
     assert_eq!(canvas.wiring.as_ref().and_then(|wiring| wiring.start), Some(after));
+    let gone = READ_IN_AN_ARM.replace("core.abs(x)", "core.abs(1.0)");
+    canvas.set_drawing(drawing(&gone, &ViewState::default()), false);
+    assert!(canvas.wiring.is_none(), "no arm reads the value any more");
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    click_with(&ctx, &mut canvas, before, 0.2, egui::Modifiers::NONE, &none);
+    canvas.set_drawing(changed, false);
     click_with(&ctx, &mut canvas, after, 1.0, egui::Modifiers::NONE, &none);
     assert!(canvas.wiring.is_none(), "the second click gives it up");
 }

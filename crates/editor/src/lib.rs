@@ -844,7 +844,11 @@ impl Canvas {
                 let old = self.drawing.as_ref()?;
                 again.bends = wiring.bends.iter().filter_map(|bend| bend.again(old, &drawing)).collect();
                 again.open = open;
-                again.start = wiring.start.and_then(|start| wiring::notch_again(old, &drawing, start));
+                // From a notch that is gone, it ends: it would go on from a terminal that took no click.
+                again.start = match wiring.start {
+                    Some(start) => Some(wiring::notch_again(old, &drawing, start)?),
+                    None => None,
+                };
                 Some(again)
             });
         if let Some(retract) = &mut self.retract {

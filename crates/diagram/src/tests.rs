@@ -1968,14 +1968,26 @@ fn the_error_goes_along_the_axis_to_the_handle() {
     assert_eq!(points.iter().map(|&(_, y)| y).max(), Some(out), "{points:?}");
     let rises = points.windows(2).filter(|pair| pair[0].0 == pair[1].0).count();
     assert_eq!(rises, 1, "{points:?}");
+    // A node that the file places on the way, its bottom edge at the height of the axis: the wire goes 16 below it.
+    let (b, (fx, fy, ..)) = (placed_named(&drawing, "b"), drawing.bodies[0].frame);
+    let at = ((b.x - fx) / 100, (out - b.height - fy) / 100);
+    let near = drawing_of(&format!("{text}\nlayout {{\n    node b at ({}, {})\n}}\n", at.0, at.1));
+    let b = placed_named(&near, "b");
+    let out = near.ports.iter().find(|port| !port.input && port.name == "e1").unwrap().y;
+    assert_eq!(b.y + b.height, out);
+    assert!(points_of(&near, "e1").iter().any(|&(_, y)| y >= out + 1600), "{:?}", points_of(&near, "e1"));
 }
 
 /// A node that the file places in an arm, above its header, raises the header and moves no other node that the file places
 /// (notation 2.1, "A partial `layout` section"): `f` keeps its distance to the axis, beside a `match` and a `handle`.
 #[test]
 fn a_header_raised_by_an_arm_moves_no_placed_node() {
-    let shapes =
-        [("handle a {\n            ok => {", "error", "_(other) => yield other"), ("match a {\n            true => {", "bool", "_ => yield none")];
+    let shapes = [
+        ("handle a {\n            ok => {", "error", "_(other) => yield other"),
+        ("match a {\n            true => {", "bool", "_ => yield none"),
+        // Fed by a node of the loop, whose wire the straightening and the tracks follow.
+        ("handle f {\n            ok => {", "error", "_(other) => yield other"),
+    ];
     for (head, family, last) in shapes {
         let to_axis = |at: i64| {
             let text = format!(
