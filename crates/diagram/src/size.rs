@@ -229,6 +229,9 @@ pub struct Sized {
     pub latent_order: Option<(i64, i64)>,
     /// Where an order wire from its label starts: right after the label, at its middle.
     pub label_end: Option<(i64, i64)>,
+    /// The box of its label (`#close:`), its line as tall as `text.medium` sets it, from the top-left of the block: what
+    /// the free segments of a wire go round, as they go round the block (notation 3.2, #685).
+    pub label: Option<Area>,
     /// A `match` or a `handle` in tabs: the wires in its margins that each arm draws, from the top-left of the block.
     pub arms: Vec<Vec<Shape>>,
     /// For each input with a pill outside (an inline constant, the pill of its wire), how far left of the terminal the
@@ -289,6 +292,7 @@ impl Sized {
             order: None,
             latent_order: None,
             label_end: None,
+            label: None,
             arms: Vec::new(),
             reaches: Vec::new(),
             constants: Vec::new(),
@@ -1136,6 +1140,7 @@ impl Sizer {
             sized.shapes.push(text.at(start, middle, "ink.muted"));
             sized.right = sized.right.max(start + text.width - sized.width);
             sized.label_end = Some((start + text.width + style::padding(), middle));
+            sized.label = Some((start, middle - line_height(medium()) / 2, text.width, line_height(medium())));
         }
         sized
     }

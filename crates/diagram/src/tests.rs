@@ -5455,6 +5455,69 @@ fn a_via_below_and_right_of_the_frame_of_the_function_grows_it() {
     the_route_of_w_keeps_to_the_frame_of_the_function(&drawing, &[(60000, 30000), (64000, 30000)]);
 }
 
+/// The function of #685: the loop of #653, its `time.wait` with a label, and a layout that places `w`, `wait` and `done`.
+const RISE_685: &str = "labcraft 1
+
+use core
+use time
+
+fn main(a: f64, b: f64, err: error = none) -> (y: f64, z: f64, err: error) {
+    x = core.abs(b)
+    y, e = loop carry v = a, carry e = err {
+        w = core.neg(v)
+        done = core.gt(w, 0.0)
+        #wait: next e = time.wait(1 ms, err: e)
+        next v = w
+        until done
+    }
+    z = core.neg(x)
+    err = e
+}
+
+layout {
+    node #wait at (112, 96)
+    node done at (192, 80)
+    node w at (88, 80)
+";
+
+/// #685: the free segments of a wire go round the label of a node as round its block; only a segment that the file fixes
+/// may cross it, and the label never moves (notation 3.2, decision of the owner, 2026-12-21). Worked out by hand, in units
+/// of the frame of the loop: `wait` placed at (112, 96), its label `#wait:` 6 cells of 1233/2048 of 10 (notation 2.3),
+/// 36.12 wide, from 112 to 148.12, and a line of 2384/2048 of 10, 11.64 high, whose bottom is 4 above the block: from
+/// 80.36 to 92 (in hundredths, 11 200 to 14 812 and 8 036 to 9 200). The waypoints of `w → done`: (108, 88), on the wire of `w` to `next v`, its junction (notation 2.4), then
+/// (130, -16) and (170, 88). From the first to the second, across then down would run at 88 from 108 to 130, over the
+/// label: the wire goes up at 108, 4 left of it, to -16, then across past the second to 170, and down to 88, the height
+/// of `done`, which it reaches across. Two waypoints in line fix the segment between them: through (108, 88) and (160, 88),
+/// the wire runs at 88 over the label, which stays where it is.
+#[test]
+fn a_free_segment_goes_round_the_label_of_a_node() {
+    let label = ((11_200, 14_812), (8_036, 9_200));
+    let meets = |path: &[(i64, i64)], origin: (i64, i64)| {
+        path.windows(2).any(|pair| {
+            let (a, b) = ((pair[0].0 - origin.0, pair[0].1 - origin.1), (pair[1].0 - origin.0, pair[1].1 - origin.1));
+            a.0.min(b.0) <= label.0.1 && label.0.0 <= a.0.max(b.0) && a.1.min(b.1) <= label.1.1 && label.1.0 <= a.1.max(b.1)
+        })
+    };
+    let to_done = |drawing: &crate::Drawing| -> ((i64, i64), Vec<(i64, i64)>) {
+        let group = drawing.groups.iter().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "w")).unwrap();
+        let wire = group.wire.as_ref().unwrap();
+        let path = wire.readers.iter().find(|(form, _)| form.as_deref().is_some_and(|form| form.starts_with("done"))).unwrap().1.clone();
+        (drawing.bodies[wire.body].origin, path)
+    };
+    let drawing = drawing_of(&format!("{RISE_685}    wire w -> done via (108, 88) (130, -16) (170, 88)\n}}\n"));
+    let (origin, path) = to_done(&drawing);
+    let corners: Vec<(i64, i64)> = path.iter().map(|&(x, y)| ((x - origin.0) / 100, (y - origin.1) / 100)).collect();
+    let at = corners.iter().position(|&point| point == (108, 88)).unwrap_or_else(|| panic!("{corners:?}"));
+    assert_eq!(corners[at..corners.len() - 1], [(108, 88), (108, -16), (170, -16), (170, 88)], "{corners:?}");
+    assert!(!meets(&path, origin), "{corners:?}");
+    let wait = drawing.placed.iter().position(|placed| placed.name == "#wait").unwrap();
+    assert_eq!(drawing.in_frame(wait), Some((11_200, 9_600)), "where the file places it");
+    let fixed = drawing_of(&format!("{RISE_685}    wire w -> done via (108, 88) (160, 88)\n}}\n"));
+    let (origin, path) = to_done(&fixed);
+    assert!(path.iter().all(|&(_, y)| y - origin.1 == 8_800), "{path:?}");
+    assert!(meets(&path, origin), "{path:?}");
+}
+
 /// A node of the chain that the file moves away, up and to the right, in a loop, leaves the free node that stood above it
 /// where it was: nothing is in its way any more (notation 2.1, the others move apart only as far as needed). In the
 /// frame of the function, the axis would follow it (notation 2.1): a loop, whose axis stays.

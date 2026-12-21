@@ -55,6 +55,9 @@ pub(crate) struct Standing {
     pub block: (i64, i64),
     /// Its index in [`crate::Drawing::placed`].
     pub placed: Option<usize>,
+    /// The box of its label, from its corner: across, down, and its size (`Sized::label`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub label: Option<crate::shape::Area>,
 }
 
 impl Standing {
@@ -63,6 +66,7 @@ impl Standing {
         Obstacle {
             block: Extent { x: (self.x, self.x + self.width), y: (self.y + self.block.0, self.y + self.block.1) },
             reach: Extent { x: (self.x - self.left, self.x + self.width + self.right), y: (self.y - self.up, self.y + self.down) },
+            label: self.label.map(|(x, y, width, height)| Extent { x: (self.x + x, self.x + x + width), y: (self.y + y, self.y + y + height) }),
         }
     }
 }
@@ -149,7 +153,7 @@ impl Routing {
         let columns: Vec<(usize, usize)> = columns.iter().map(|&column| (column, column)).collect();
         let ends = self.wire_ends(&self.nodes, &columns, count, self.width);
         let plan = self.plan(&self.nodes, &ends, &columns, count, false);
-        let routes = route::geometry(&plan, &ends, channel_at, room);
+        let routes = route::geometry(&plan, &ends, channel_at, room, &walls(&self.nodes));
         (plan, routes)
     }
 
@@ -188,6 +192,7 @@ impl Routing {
             }
         }
         let routes = route::automatic(&plan, &ends, &channel_at, &room);
+        let walls = walls(nodes);
         let (routes, reached) = detour::around_nodes(
             &Scene {
                 obstacles: &nodes.iter().map(Standing::obstacle).collect::<Vec<_>>(),
@@ -199,7 +204,7 @@ impl Routing {
                 bodies: self.bodies,
             },
             routes,
-            |routes| route::finish(&plan, &ends, routes),
+            |routes| route::finish(&plan, &ends, routes, &walls),
         );
         // The frame holds the ways found as it holds a track.
         if let Some(reached) = reached {
@@ -221,6 +226,11 @@ impl Routing {
     pub fn work(&self) -> usize {
         self.nodes.len() + self.ends.len() + self.vias.iter().flatten().map(Vec::len).sum::<usize>()
     }
+}
+
+/// What the free segments of a wire with waypoints go round where `nodes` stand: their blocks and their labels.
+fn walls(nodes: &[Standing]) -> Vec<Extent> {
+    nodes.iter().flat_map(|node| node.obstacle().walls()).collect()
 }
 
 /// The ends of each wire of `ends`, `count` columns of nodes, the frame `width` wide; `node` gives, by node, the first
@@ -412,7 +422,7 @@ mod tests {
 
     /// A node of a row, `width` wide at `x`, names 4 on either side, at the height 72.
     fn node(x: i64, width: i64) -> Standing {
-        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, block: (0, 16), placed: None }
+        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, block: (0, 16), placed: None, label: None }
     }
 
     /// A wire from the right edge of node `from` to the left edge of node `to`, at the height 8 in each.

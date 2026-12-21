@@ -232,12 +232,14 @@ are the nodes that a `layout` section does not place (spec 11).
   over the names of the terminals of the frame too, as far as the edge of the frame, before the names of the node after
   it when it can, otherwise before its block; narrower still, its vertical segments come closer than 8, on the grid of
   one unit, down to the edges of two blocks that touch. A wire that still crosses a node goes round the nodes, anywhere
-  in its body (#795): from its source or from where it best leaves the routes of its value, by the shortest way that
-  keeps 8 from the nodes, their names and the other wires and stays above the main chain, as far as it can; a gap
+  in its body (#795), and so does a wire that crosses the label of a node (3.2, #685): from its source or from where it
+  best leaves the routes of its value, by the shortest way that keeps 8 from the nodes, their names and the other wires and
+  stays above the main chain, as far as it can, and crosses no node and no label of a node; a gap
   between two nodes, however narrow, lets it through its middle. A crossing of another wire is worth 160 more of length
   (decision of the owner, 2026-12-20). It keeps its first route when there is no way, a terminal shut in by nodes or
   nodes that overlap all the way, or when the search passes its budget (architecture 11.3). What the file writes
-  wins over "never crosses a label" and "8 units apart" (2.1), never over "never crosses a node".
+  wins over "never crosses a label" and "8 units apart" (2.1), never over "never crosses a node"; over the label of a
+  node, only on a segment that its waypoints fix (3.2).
 - **The numbers of routing** *(proposed)*. The wires of one value (its readers, an `after:` that names it) are one
   net: from its source, a vertical in the channel after it reaches the readers of the next column and goes to its
   track, which drops in the channel before each column further on. The track runs at the height nearest its source
@@ -291,11 +293,13 @@ are the nodes that a `layout` section does not place (spec 11).
   the nodes (#795) still costs more below the main chain.
 - Order wires are routed like the others.
 - The waypoints that a `via` gives (spec 11) are kept, and the routing joins them: across, then down to each, and
-  from the last down to the height of the reader *(proposed)*. The frame of a body, of the function or of a structure (a
-  loop, an arm), holds the waypoints of its wires, as it holds a track *(proposed, #653, #681)*: a waypoint above its corner
-  makes it grow upward, keeping its origin, as a node placed there does (2.1), with the room of a wire name above it; one
-  below it makes it grow down, 8 below it, then its margin; one right of it makes it grow to the right, 8 right of it,
-  then the names of its terminals on that edge. A waypoint left of the origin of the body stays outside its frame (open).
+  from the last down to the height of the reader *(proposed)*. From one waypoint to the next, when the two are not in
+  line, the corner is free: down then across when only that crosses no node and no label of a node (3.2, #685). The
+  frame of a body, of the function or of a structure (a loop, an arm), holds the waypoints of its wires, as it holds a
+  track *(proposed, #653, #681)*: a waypoint above its corner makes it grow upward, keeping its origin, as a node placed
+  there does (2.1), with the room of a wire name above it; one below it makes it grow down, 8 below it, then its margin;
+  one right of it makes it grow to the right, 8 right of it, then the names of its terminals on that edge. A waypoint
+  left of the origin of the body stays outside its frame (open).
   A `wire` entry keeps its waypoints when it names one
   wire by its value and the node it reaches, an output of the function or an input named after it, and from inside
   a structure, the wire to its `next`, `until`, `collect`, `last` or `yield` (`wire stop -> n`). A wire whose first waypoint
@@ -1337,7 +1341,13 @@ When the function comes from another library, a **band** at the top of the block
   shows the full path. The texts compared are those drawn, after the cut: when they still read the
   same, each is cut in the middle instead, keeping its start and its end (above a block of 40,
   `measurement_a` and `measurement_b` give `me…_a` and `me…_b`). The label (`#close:`) is drawn above the block, in 10
-  (`text.medium`) and `ink.muted`, 4 above it, right of an `after:` terminal on the top edge *(proposed)*. It does not
+  (`text.medium`) and `ink.muted`, 4 above it, right of an `after:` terminal on the top edge *(proposed)*. A wire goes
+  round it as round the block, as far as it can (2.2): its box, as wide as its text and as high as a line of 10 (2.3),
+  its edges included, is crossed only by a segment that the waypoints of the file fix (between two waypoints in line,
+  from the terminal that the wire leaves across to its first waypoint, or from its last waypoint to the terminal that it
+  reaches across), by a wire with waypoints whose two corners between two of them both cross a node or a label, and by a
+  wire that has no way round, as one that a node shuts in, or past a budget (architecture 11.3); the label never moves
+  for a wire *(proposed, decision of the owner, 2026-12-21, #685)*. It does not
   count in the position: `node x at (40, 80)` places the top-left corner of the block (spec 11). In v0 every band has
   the colours of `band.fill` and `band.text`. From M1 the mask of a library (spec 11.3) gives its band a shorter text,
   a place, `inside`, `above` or `hidden`, and a colour it proposes, from which the theme derives the fill and the text

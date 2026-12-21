@@ -565,7 +565,9 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
         let over = block.over;
         block.above = style::label_above() + size::line_height(crate::size::medium());
         let width = Text::new(&format!("{label}:"), crate::size::any_text(), crate::size::medium()).width;
-        block.label_end = Some((width + style::padding(), -over - style::label_above() - size::line_height(crate::size::medium()) / 2));
+        let line = size::line_height(crate::size::medium());
+        block.label_end = Some((width + style::padding(), -over - style::label_above() - line / 2));
+        block.label = Some((0, -over - style::label_above() - line, width, line));
     }
     if let Some(slot) = sized.get_mut(node) {
         *slot = block;
@@ -1227,6 +1229,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
                     down: body.reach_down(local),
                     block: (-sized.over, sized.height),
                     placed: None,
+                    label: sized.label,
                 }
             })
             .collect(),

@@ -41,11 +41,20 @@ pub(crate) struct Scene<'a> {
 }
 
 /// A node to go round: its block, which a wire never crosses, its edges included; and what it reaches, its names and its
-/// pills included.
+/// pills included. Its label, which the way of a wire never crosses either (notation 3.2, #685), is in what it reaches above
+/// it, and across too but for a structure, whose label can pass the right edge of its frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Obstacle {
     pub block: Extent,
     pub reach: Extent,
+    pub label: Option<Extent>,
+}
+
+impl Obstacle {
+    /// Its block, then its label, which a wire crosses no more than its block.
+    pub fn walls(self) -> impl Iterator<Item = Extent> {
+        std::iter::once(self.block).chain(self.label)
+    }
 }
 
 /// A box, across and down.
@@ -57,7 +66,7 @@ pub(crate) struct Extent {
 
 impl Extent {
     /// Whether the two meet, their edges included.
-    fn meets(&self, other: &Extent) -> bool {
+    pub fn meets(&self, other: &Extent) -> bool {
         self.x.0 <= other.x.1 && other.x.0 <= self.x.1 && self.y.0 <= other.y.1 && other.y.0 <= self.y.1
     }
 
@@ -66,7 +75,7 @@ impl Extent {
         Extent { x: join(self.x, other.x), y: join(self.y, other.y) }
     }
 
-    fn of_segment(a: (i64, i64), b: (i64, i64)) -> Extent {
+    pub fn of_segment(a: (i64, i64), b: (i64, i64)) -> Extent {
         Extent { x: (a.0.min(b.0), a.0.max(b.0)), y: (a.1.min(b.1), a.1.max(b.1)) }
     }
 }
@@ -100,13 +109,21 @@ const WINDOW: i64 = 16;
 /// starts on the way found, or from its source when that way leaves its first point.
 pub(crate) fn around_nodes(scene: &Scene<'_>, mut routes: Vec<Routed>, finish: impl Fn(Vec<Routed>) -> Vec<Routed>) -> (Vec<Routed>, Option<Span>) {
     let mut left = WORK.0.min(SHARED / scene.bodies.max(1)) + WORK.1.saturating_mul(scene.obstacles.len() + scene.ends.len());
-    let index = Index::new(scene.obstacles.iter().map(|obstacle| obstacle.block), left);
-    // Each wire that crosses a node, with its place in the routes, in the order of the wires of the body.
+    let index =
+        Index::of(scene.obstacles.iter().enumerate().flat_map(|(node, obstacle)| obstacle.walls().map(move |wall| (wall, node))).collect(), left);
+    // Each wire that crosses a node or a label, with its place in the routes, in the order of the wires of the body; and
+    // those that cross a block, whose ways are searched first: a block is never crossed, a label only when that is all
+    // that the steps allow (notation 2.2, 3.2).
+    let blocks = Index::new(scene.obstacles.iter().map(|obstacle| obstacle.block), left);
     let mut crossing: Vec<(usize, usize, usize)> = Vec::new();
+    let mut through_blocks: BTreeSet<usize> = BTreeSet::new();
     for (net, routed) in routes.iter().enumerate() {
         for (branch, (&wire, points)) in routed.wires.iter().zip(&routed.branches).enumerate() {
             if index.crossed(points) {
                 crossing.push((wire, net, branch));
+                if blocks.crossed(points) {
+                    through_blocks.insert(wire);
+                }
             }
         }
     }
@@ -135,7 +152,9 @@ pub(crate) fn around_nodes(scene: &Scene<'_>, mut routes: Vec<Routed>, finish: i
     body.merge();
     // The wires that have a way, when a better one may stand out of the window read: what it costs, and how far that went.
     let mut better: Vec<((usize, usize, usize), Reach)> = Vec::new();
-    for &(wire, net, branch) in &crossing {
+    let mut order = crossing.clone();
+    order.sort_by_key(|&(wire, _, _)| (!through_blocks.contains(&wire), wire));
+    for &(wire, net, branch) in &order {
         // No search takes less, and the next ones take no less.
         if left < scene.obstacles.len() + body.segments.len() {
             break;
@@ -289,7 +308,11 @@ struct Index {
 
 impl Index {
     fn new(areas: impl Iterator<Item = Extent>, left: usize) -> Index {
-        let mut order: Vec<(Extent, usize)> = areas.enumerate().map(|(node, area)| (area, node)).collect();
+        Index::of(areas.enumerate().map(|(node, area)| (area, node)).collect(), left)
+    }
+
+    /// The same, each box with the node it belongs to: a node may have several.
+    fn of(mut order: Vec<(Extent, usize)>, left: usize) -> Index {
         let mut index = Index { boxes: Vec::with_capacity(2 * order.len()), left: Cell::new(left) };
         index.add(&mut order, true);
         index
@@ -529,7 +552,7 @@ impl<'a> Search<'a> {
 
     /// Whether no block but that of `own` meets `area`.
     fn free(&self, area: &Extent, own: Option<usize>) -> bool {
-        self.scene.obstacles.iter().enumerate().all(|(node, obstacle)| Some(node) == own || !obstacle.block.meets(area))
+        self.scene.obstacles.iter().enumerate().all(|(node, obstacle)| Some(node) == own || !obstacle.walls().any(|wall| wall.meets(area)))
     }
 }
 
@@ -578,7 +601,9 @@ impl<'a> Window<'a> {
         let block_of = |node: Option<usize>| node.and_then(|node| scene.obstacles.get(node)).map(|obstacle| obstacle.block);
         // What stands within 8 of the window counts in it.
         let near = Extent { x: (window.x.0 - gap, window.x.1 + gap), y: (window.y.0 - gap, window.y.1 + gap) };
-        let obstacles: Vec<&Obstacle> = scene.obstacles.iter().filter(|obstacle| obstacle.reach.join(obstacle.block).meets(&near)).collect();
+        // A label is in what its node reaches, but for that of a structure, which can pass the right edge of its frame.
+        let obstacles: Vec<&Obstacle> =
+            scene.obstacles.iter().filter(|obstacle| obstacle.walls().fold(obstacle.reach, Extent::join).meets(&near)).collect();
         let segments: Vec<&Drawn> = search.body.segments.iter().filter(|segment| segment.area().meets(&near)).collect();
         let across = matches!(to.side, Side::Left | Side::Right);
         let within = |places: &[i64], span: Span| -> Vec<i64> {
@@ -598,9 +623,10 @@ impl<'a> Window<'a> {
             let &[a, b] = pair else { continue };
             if a.1 == b.1 { ys.push(a.1) } else { xs.push(a.0) }
         }
-        // The ends and the frame leave a way beside a block too.
-        let edges_across = obstacles.iter().flat_map(|obstacle| [obstacle.block.x.0, obstacle.block.x.1]).chain([from.x, to.x, 0, scene.width]);
-        let edges_down = obstacles.iter().flat_map(|obstacle| [obstacle.block.y.0, obstacle.block.y.1]);
+        // The ends and the frame leave a way beside a block too; a label is a block for this.
+        let walls = || obstacles.iter().flat_map(|obstacle| obstacle.walls());
+        let edges_across = walls().flat_map(|wall| [wall.x.0, wall.x.1]).chain([from.x, to.x, 0, scene.width]);
+        let edges_down = walls().flat_map(|wall| [wall.y.0, wall.y.1]);
         through_each_gap(&mut xs, edges_across.collect());
         through_each_gap(&mut ys, edges_down.collect());
         xs.retain(|&x| 0 < x && x < scene.width && window.x.0 <= x && x <= window.x.1);
@@ -630,13 +656,11 @@ impl<'a> Window<'a> {
             let runs = segments.iter().filter(|segment| segment.horizontal == horizontal);
             runs.map(|segment| (segment.along, segment.at, segment.source == Some(search.source))).collect()
         };
-        let areas = |area: fn(&Obstacle) -> Extent, across: bool| -> Vec<(Span, Span)> {
-            obstacles.iter().map(|obstacle| area(obstacle)).map(|area| if across { (area.x, area.y) } else { (area.y, area.x) }).collect()
-        };
+        let turned = |area: Extent, across: bool| if across { (area.x, area.y) } else { (area.y, area.x) };
         let along = |places: Vec<i64>, across: bool| Along {
             places,
-            blocks: areas(|obstacle| obstacle.block, across),
-            reaches: areas(|obstacle| obstacle.reach, across),
+            blocks: obstacles.iter().flat_map(|obstacle| obstacle.walls()).map(|wall| turned(wall, across)).collect(),
+            reaches: obstacles.iter().map(|obstacle| turned(obstacle.reach, across)).collect(),
             beside: runs(across),
             over: runs(!across),
         };
@@ -959,7 +983,7 @@ mod tests {
     /// A block, its names and its reach no larger, from `x` to `x1` across and `y` to `y1` down, in units.
     fn block(x: Span, y: Span) -> Obstacle {
         let area = Extent { x: (100 * x.0, 100 * x.1), y: (100 * y.0, 100 * y.1) };
-        Obstacle { block: area, reach: area }
+        Obstacle { block: area, reach: area, label: None }
     }
 
     /// Wires from one point to another, in units, each of a source of its own, from node 0 to node 1 of `obstacles`.

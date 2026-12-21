@@ -9,12 +9,13 @@
 //! - nothing but error wires below the main chain of a body, which no other wire crosses, but the way of a wire into a
 //!   terminal of the bottom side of a block: down before the block, along its lane under it, up into the terminal.
 //!
-//! A body whose file places a node is checked only for the rule that still holds there, by `crossings`: no wire crosses
-//! a node (notation 2.2); the other rules hold only as far as they can (2.1), and `faults` leaves the body out. A wire
+//! A body whose file places a node is checked only for the rules that still hold there, by `crossings`: no wire crosses
+//! a node (notation 2.2) or its label (3.2); the other rules hold only as far as they can (2.1), and `faults` leaves the
+//! body out. A wire
 //! that the file gives waypoints is not checked. The titles and the names of the terminals of the frames count as labels.
 
 use labcraft_diagram::{Drawing, Group, Shape};
-use labcraft_types::text::{ASCENT, DESCENT, scale};
+use labcraft_types::text::{ASCENT, CAP_HEIGHT, DESCENT, scale};
 
 /// Between parallel wires (notation 2.2).
 const PARALLEL: i64 = 800;
@@ -265,10 +266,10 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
     found
 }
 
-/// What the one rule that holds where the file places a node finds wrong in a drawing (notation 2.2, "Where the file
-/// places a node": what the file writes wins over "never crosses a label" and "8 units apart", never over "never crosses
-/// a node"): in a body whose file places a node, a wire that crosses the block of a node of its body, its edges included,
-/// each said once.
+/// What the rules that hold where the file places a node find wrong in a drawing (notation 2.2, "Where the file places a
+/// node": what the file writes wins over "8 units apart", never over "never crosses a node"; notation 3.2: a wire goes
+/// round the label of a node as round its block, #685): in a body whose file places a node, a wire that crosses the block
+/// or the label of a node of its body, their edges included, each said once.
 ///
 /// A body of more than `most` wires, or of more than twice as many nodes, is left out: one with many to bring round its
 /// nodes may go past the budget that bounds them all, and those left keep their first route (`docs/architecture.md`, 11.3).
@@ -290,6 +291,18 @@ pub fn crossings(drawing: &Drawing, most: usize) -> Vec<String> {
         if wires.map(|wire| wire.readers.len()).sum::<usize>() > most || blocks.len() > most.saturating_mul(2) {
             continue;
         }
+        // The blocks, then the labels of the nodes.
+        let mut walls = blocks.clone();
+        let in_body =
+            |group: &&Group| group.is_node() && group.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|node| node.body == body);
+        walls.extend(drawing.groups.iter().filter(in_body).filter_map(|group| {
+            group.shapes.iter().find_map(|shape| match shape {
+                Shape::Text { x, y, size, width, runs, .. } if runs.first().is_some_and(|run| run.text.starts_with('#')) => {
+                    Some(line_box(*x, *y, *size, *width))
+                }
+                _ => None,
+            })
+        }));
         // On an edge of `block`, with blocks that touch it there beside all that it passes of it.
         let on_a_shared_edge = |segment: &Segment, block: &Box| {
             let x = segment.a.0;
@@ -309,7 +322,10 @@ pub fn crossings(drawing: &Drawing, most: usize) -> Vec<String> {
             !segment.horizontal() && !beside.is_empty() && end <= down
         };
         let crossed = |points: &[(i64, i64)]| {
-            wire_segments(points, 0).iter().any(|segment| blocks.iter().any(|block| segment.crosses(block) && !on_a_shared_edge(segment, block)))
+            wire_segments(points, 0)
+                .iter()
+                .find_map(|segment| walls.iter().find(|wall| segment.crosses(wall) && !on_a_shared_edge(segment, wall)))
+                .map(|wall| wall.what)
         };
         // The terminals of the frame, with their names.
         let labels: Vec<Box> = drawing
@@ -329,13 +345,11 @@ pub fn crossings(drawing: &Drawing, most: usize) -> Vec<String> {
         for group in &drawing.groups {
             let Some(wire) = group.wire.as_ref().filter(|wire| wire.body == body && !wire.via) else { continue };
             for (_, points) in &wire.readers {
-                if !crossed(points) {
-                    continue;
-                }
-                let mouth = |from_source: bool| mouth(points, from_source, &blocks, &labels, of.frame);
+                let Some(what) = crossed(points) else { continue };
+                let mouth = |from_source: bool| mouth(points, from_source, &walls, &labels, of.frame);
                 let (Some(from), Some(to)) = (mouth(true), mouth(false)) else { continue };
-                if free.get_or_insert_with(|| Free::new(&blocks, (of.frame.0, of.frame.0 + of.frame.2))).joined(from, to) {
-                    found.push(format!("{}: the wire `{}` crosses a node", drawing.function, wire.value));
+                if free.get_or_insert_with(|| Free::new(&walls, (of.frame.0, of.frame.0 + of.frame.2))).joined(from, to) {
+                    found.push(format!("{}: the wire `{}` crosses {what}", drawing.function, wire.value));
                 }
             }
         }
@@ -508,6 +522,14 @@ fn toward(from: (i64, i64), to: (i64, i64), by: i64) -> (i64, i64) {
     let length = (to.0 - from.0).abs() + (to.1 - from.1).abs();
     let by = by.min(length);
     (from.0 + (to.0 - from.0).signum() * by, from.1 + (to.1 - from.1).signum() * by)
+}
+
+/// The line of the label of a node, its edges included, from the baseline of its text: as tall as a line of its size, its
+/// capitals in the middle (notation 2.3).
+fn line_box(x: i64, y: i64, size: u32, width: i64) -> Box {
+    let height = scale(u64::from(ASCENT + DESCENT), size).unwrap_or(0);
+    let middle = y - (scale(u64::from(CAP_HEIGHT), size).unwrap_or(0) + 1) / 2;
+    Box { edges: true, ..text_box(x, middle - height / 2 + height, size, width, None, "a label") }
 }
 
 fn text_box(x: i64, y: i64, size: u32, width: i64, net: Option<usize>, what: &'static str) -> Box {
@@ -872,6 +894,18 @@ fn main(x: f64) -> () {{
     /// fixed seed: a wire that has a way round the nodes crosses none.
     #[test]
     fn nodes_placed_at_random_are_not_crossed() {
+        assert_eq!(crossings_of(&placed_at_random(false)), Vec::<String>::new());
+    }
+
+    /// The same bodies, each node with a label (`#l0:`): a wire that has a way round the nodes and their labels crosses
+    /// none (notation 3.2, #685).
+    #[test]
+    fn labels_placed_at_random_are_not_crossed() {
+        assert_eq!(crossings_of(&placed_at_random(true)), Vec::<String>::new());
+    }
+
+    /// Functions whose every node the file places at random, from a fixed seed, each node with a label or none.
+    fn placed_at_random(labels: bool) -> Vec<String> {
         let mut state = 0x9E37_79B9_7F4A_7C15_u64;
         let mut below = |most: usize| {
             state ^= state << 13;
@@ -879,7 +913,7 @@ fn main(x: f64) -> () {{
             state ^= state << 17;
             (state % most as u64) as usize
         };
-        let texts: Vec<String> = (0..120)
+        (0..120)
             .map(|_| {
                 let mut values = vec!["x".to_owned(), "w".to_owned()];
                 let (mut body, mut layout) = (String::new(), String::new());
@@ -891,15 +925,16 @@ fn main(x: f64) -> () {{
                         1 => format!("core.add({one}, {node}.5)"),
                         _ => format!("core.mul({one}, {other})"),
                     };
-                    body.push_str(&format!("    n{node} = {call}\n"));
-                    layout.push_str(&format!("    node n{node} at ({}, {})\n", 8 * (3 + below(spread)), 8 * (3 + below(spread / 2 + 4))));
+                    // A labelled node is named by its label (spec 11).
+                    let (label, named) = if labels { (format!("#l{node}: "), format!("#l{node}")) } else { (String::new(), format!("n{node}")) };
+                    body.push_str(&format!("    {label}n{node} = {call}\n"));
+                    layout.push_str(&format!("    node {named} at ({}, {})\n", 8 * (3 + below(spread)), 8 * (3 + below(spread / 2 + 4))));
                     values.push(format!("n{node}"));
                 }
                 let (last, other) = (&values[values.len() - 1], &values[below(values.len())]);
                 format!("labcraft 1\n\nuse core\n\nfn main(x: f64, w: f64) -> (y: f64, z: f64) {{\n{body}    y = {last}\n    z = {other}\n}}\n\nlayout {{\n{layout}}}\n")
             })
-            .collect();
-        assert_eq!(crossings_of(&texts), Vec::<String>::new());
+            .collect()
     }
 
     /// One function, drawn in the compact view.

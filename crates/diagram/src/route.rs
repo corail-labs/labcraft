@@ -16,6 +16,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::detour::Extent;
 use crate::graph::End;
 use crate::style;
 
@@ -1010,8 +1011,8 @@ pub fn assign_slots(intervals: &[(i64, i64)]) -> Vec<u32> {
 }
 
 /// The geometry of a body, once its channels are placed: `automatic`, then `finish`.
-pub fn geometry(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Option<Room>]) -> Vec<Routed> {
-    finish(plan, ends, automatic(plan, ends, channels, room))
+pub fn geometry(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Option<Room>], walls: &[Extent]) -> Vec<Routed> {
+    finish(plan, ends, automatic(plan, ends, channels, room), walls)
 }
 
 /// The routes of the wires that the file gives no waypoint, up to the ways round their own blocks (`finish`), once the
@@ -1152,10 +1153,10 @@ pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[O
     routed
 }
 
-/// The routes of `automatic`, with the wires that the file gives waypoints, and round their block for the terminals off
-/// their default side.
-pub fn finish(plan: &Plan, ends: &[Option<Ends>], mut routed: Vec<Routed>) -> Vec<Routed> {
-    through(plan, ends, &mut routed);
+/// The routes of `automatic`, with the wires that the file gives waypoints, which turn clear of `walls` where they may,
+/// and round their block for the terminals off their default side.
+pub fn finish(plan: &Plan, ends: &[Option<Ends>], mut routed: Vec<Routed>, walls: &[Extent]) -> Vec<Routed> {
+    through(plan, ends, &mut routed, walls);
     around(ends, &mut routed);
     routed
 }
@@ -1197,11 +1198,17 @@ type Pending<'a> = (usize, Ends, &'a [(i64, i64)]);
 /// square (notation 2.2, a budget as those of architecture 11.3).
 const MAX_BRANCHES: usize = 64;
 
-/// The wires with waypoints of the file (spec 11): across, then down to each; down to the height of the reader from the
-/// last. Each joins the other wires of its value, so that the trunk is drawn once and a junction shows where it leaves
-/// them. A wire whose first point lies on a wire of its value is a branch of it (notation 2.4): it starts at that point,
-/// its junction; the others run from their source. A branch may start on another wire with waypoints: those run first.
-fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>) {
+/// What the free corners of the wires with waypoints of one body may read, in walls (blocks and labels), each corner tried
+/// reading every wall for its two segments *(proposed)*: past it, each turns across then down, so that many waypoints and
+/// many nodes cost no more than this (a budget, as those of architecture 11.3).
+const CORNERS: usize = 1 << 20;
+
+/// The wires with waypoints of the file (spec 11): across, then down to each, or down then across from one waypoint to the
+/// next when only that crosses none of `walls`; down to the height of the reader from the last. Each joins the other
+/// wires of its value, so that the trunk is drawn once and a junction shows where it leaves them. A wire whose first point
+/// lies on a wire of its value is a branch of it (notation 2.4): it starts at that point, its junction; the others run
+/// from their source. A branch may start on another wire with waypoints: those run first.
+fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: &[Extent]) {
     let last_column = plan.slots.len().saturating_sub(1);
     // The net of each source, by the point it starts at.
     let mut hosts: std::collections::HashMap<(i64, i64), usize> = std::collections::HashMap::new();
@@ -1213,6 +1220,7 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>) {
     let mut pending: std::collections::VecDeque<Pending<'_>> =
         plan.through.iter().filter_map(|(wire, points)| Some((*wire, ends.get(*wire).copied().flatten()?, points.as_slice()))).collect();
     let look = pending.len() <= MAX_BRANCHES;
+    let mut corners = CORNERS;
     let mut touched = std::collections::BTreeSet::new();
     let mut join = |routed: &mut Vec<Routed>, hosts: &mut std::collections::HashMap<(i64, i64), usize>, wire: usize, found: &Ends, points| {
         let source = (found.from.x, found.from.y);
@@ -1245,7 +1253,7 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>) {
                 });
                 match prefix {
                     Some(prefix) => {
-                        let points = waypoints_from(prefix, waypoints.get(1..).unwrap_or_default(), &found);
+                        let points = waypoints_from(prefix, waypoints.get(1..).unwrap_or_default(), &found, walls, &mut corners);
                         join(routed, &mut hosts, wire, &found, points);
                         attached = true;
                     }
@@ -1255,7 +1263,7 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>) {
             pending = left;
         }
         let Some((wire, found, waypoints)) = pending.pop_front() else { break };
-        let points = waypoints_from(vec![(found.from.x, found.from.y)], waypoints, &found);
+        let points = waypoints_from(vec![(found.from.x, found.from.y)], waypoints, &found, walls, &mut corners);
         join(routed, &mut hosts, wire, &found, points);
     }
     for at in touched {
@@ -1265,14 +1273,45 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>) {
     }
 }
 
-/// The route from `start` (the source, or a branch up to its junction) through the waypoints to the reader.
-fn waypoints_from(mut points: Vec<(i64, i64)>, waypoints: &[(i64, i64)], found: &Ends) -> Vec<(i64, i64)> {
-    through_points(&mut points, waypoints);
+/// The route from `start` (the source, or a branch up to its junction) through the waypoints to the reader. From the
+/// source, across then down to the first waypoint: the wire leaves its terminal across. From a waypoint, the junction of a
+/// branch included, to the next, the corner is free when the two are not in line (notation 3.2, #685).
+fn waypoints_from(mut points: Vec<(i64, i64)>, waypoints: &[(i64, i64)], found: &Ends, walls: &[Extent], left: &mut usize) -> Vec<(i64, i64)> {
+    // The source alone, or a branch up to its junction, which is a waypoint.
+    let from_its_source = points.len() == 1;
+    if from_its_source {
+        through_points(&mut points, waypoints.first());
+    }
+    for &waypoint in waypoints.iter().skip(usize::from(from_its_source)) {
+        turn_clear(&mut points, waypoint, walls, left);
+    }
     if let Some(&(x, _)) = points.last() {
         points.push((x, found.to.approach));
     }
     tail(&found.to, &mut points);
     simplify(points)
+}
+
+/// Goes on from the last of `points` to `to`: across then down, or down then across when only that crosses none of `walls`,
+/// the blocks and the labels of the nodes, their edges included (notation 3.2, #685). When both cross one, across then
+/// down, as the file would have it without the rule; and so past the walls that `left` lets it read ([`CORNERS`]).
+fn turn_clear(points: &mut Vec<(i64, i64)>, to: (i64, i64), walls: &[Extent], left: &mut usize) {
+    let from = points.last().copied().unwrap_or(to);
+    let (across, down) = ((to.0, from.1), (from.0, to.1));
+    // Whether the way by `corner` crosses a wall; none past the budget.
+    let mut crosses = |corner| -> Option<bool> {
+        *left = left.checked_sub(2 * walls.len())?;
+        Some([(from, corner), (corner, to)].into_iter().any(|(a, b)| walls.iter().any(|wall| wall.meets(&Extent::of_segment(a, b)))))
+    };
+    // Down then across never goes back up or down the way that came to `from`: the waypoint would be left out.
+    let back = points
+        .len()
+        .checked_sub(2)
+        .and_then(|at| points.get(at))
+        .is_some_and(|&before| before.0 == from.0 && before.1 != from.1 && (from.1 - before.1).signum() != (to.1 - from.1).signum());
+    let turns = !back && crosses(across) == Some(true) && crosses(down) == Some(false);
+    points.push(if turns { down } else { across });
+    points.push(to);
 }
 
 /// Goes on from the last of `points` through the waypoints, across then down to each.
@@ -1670,7 +1709,7 @@ mod tests {
         assert_eq!(plan.slots.get(1), Some(&3));
         let verticals = |names: i64, blocks: i64, at_least: i64| {
             let room = [None, Some(Room { names, blocks_start: 4400, blocks, at_least }), None];
-            let mut found: Vec<i64> = geometry(&plan, &ends, &[0, 5000, 9000], &room)
+            let mut found: Vec<i64> = geometry(&plan, &ends, &[0, 5000, 9000], &room, &[])
                 .iter()
                 .flat_map(|routed| &routed.branches)
                 .flat_map(|branch| branch.windows(2).filter(|pair| pair[0].0 == pair[1].0).map(|pair| pair[0].0).collect::<Vec<_>>())
@@ -1724,7 +1763,7 @@ mod tests {
                 origin,
             };
             let plan = plan(&body);
-            let routes = geometry(&plan, &ends, &[0, 0, 6000, 16000, 26000], &[]);
+            let routes = geometry(&plan, &ends, &[0, 0, 6000, 16000, 26000], &[], &[]);
             (plan.slots, plan.highest.map(|track| track - dy), routes.into_iter().map(|routed| routed.moved(0, -dy)).collect::<Vec<_>>())
         };
         let at_rest = routed(0, 0);
@@ -1756,7 +1795,7 @@ mod tests {
             let blocks = [vec![], column.clone(), column.clone(), column, vec![]];
             let body =
                 BodyIn { ends: &ends, sources: &sources, columns: 3, blocks: &blocks, over: &[], axis, placed, vias: &[None, None, None], origin: 0 };
-            geometry(&plan(&body), &ends, &[0, 0, 6000, 16000, 26000], &[])
+            geometry(&plan(&body), &ends, &[0, 0, 6000, 16000, 26000], &[], &[])
         };
         let highest = |routes: &[Routed]| -> Vec<i64> {
             routes.iter().map(|routed| routed.branches.iter().flatten().map(|&(_, y)| y).min().unwrap_or(i64::MAX)).collect()
@@ -1847,7 +1886,7 @@ mod tests {
             };
             let plan = plan(&body);
             let channels: Vec<i64> = (0..columns as i64 + 2).map(|channel| 100_000 * channel).collect();
-            let routes = geometry(&plan, &ends, &channels, &[]).into_iter().map(|routed| routed.moved(0, -dy)).collect();
+            let routes = geometry(&plan, &ends, &channels, &[], &[]).into_iter().map(|routed| routed.moved(0, -dy)).collect();
             (plan.slots, plan.highest.map(|track| track - dy), plan.lowest.map(|track| track - dy), routes)
         }
         let mut without_origin = 0;
@@ -1906,5 +1945,30 @@ mod tests {
         // A trunk that goes on straight through the split.
         let branches = vec![vec![(0, 0), (30, 0)], vec![(0, 0), (10, 0), (10, 40), (30, 40)]];
         assert_eq!(junctions(&branches), vec![(10, 0)]);
+    }
+
+    /// From (0, 0) to (100, -100), the corner turns down then across when only across then down crosses a wall (notation
+    /// 3.2, #685); it stays across then down when both cross one, when neither does, and past the budget.
+    #[test]
+    fn a_free_corner_turns_only_clear_of_the_walls() {
+        let wall = |x: (i64, i64), y: (i64, i64)| Extent { x, y };
+        // On the way across, at the height of the first point.
+        let label = wall((40, 60), (-4, 4));
+        // On the way up, at the across of the first point.
+        let block = wall((-4, 4), (-60, -40));
+        let corner = |walls: &[Extent], left: usize| {
+            let (mut points, mut left) = (vec![(0, 0)], left);
+            turn_clear(&mut points, (100, -100), walls, &mut left);
+            points[1]
+        };
+        assert_eq!(corner(&[label], CORNERS), (0, -100));
+        assert_eq!(corner(&[label, block], CORNERS), (100, 0));
+        assert_eq!(corner(&[], CORNERS), (100, 0));
+        // Room to read the way across, not the way up: it does not turn on a way it has not read.
+        assert_eq!(corner(&[label], 2), (100, 0));
+        // Come down to (0, 0), it does not go back up: across then down keeps the waypoint.
+        let (mut points, mut left) = (vec![(-50, -60), (0, -60), (0, 0)], CORNERS);
+        turn_clear(&mut points, (100, -100), &[label], &mut left);
+        assert_eq!(points[3], (100, 0));
     }
 }
