@@ -449,11 +449,10 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
             };
             // Above the axis by 8, unless the axis does not bound the track and the wire starts below it or reaches all
             // those readers below it: then 8 from it, where the chain may run.
-            let floored = walled
-                || body.axis.is_none_or(|axis| source <= axis && (further().next().is_none() || further().any(|height| height <= axis)));
-            let clear_of_axis = body
-                .axis
-                .is_none_or(|axis| if floored { source <= axis - style::wire_gap() } else { (source - axis).abs() >= style::wire_gap() });
+            let floored =
+                walled || body.axis.is_none_or(|axis| source <= axis && (further().next().is_none() || further().any(|height| height <= axis)));
+            let clear_of_axis =
+                body.axis.is_none_or(|axis| if floored { source <= axis - style::wire_gap() } else { (source - axis).abs() >= style::wire_gap() });
             let track = if source <= limit && alone(from_column + 1, source, index) && alone(farthest, source, index) && clear_of_axis {
                 source
             } else if work.saturating_add(cost) <= budget {
@@ -563,7 +562,9 @@ const LANE_WORK: (usize, usize) = (4096, 64);
 /// is free; else that of its readers further on, `reader`, when they all have one and it is free; else the free height
 /// nearest its source. Free is 16 from every node of those columns, 8 from every track laid over them and from the end of
 /// another net in the channel where the track starts or the one where it ends, and above the main chain by 8 when
-/// `floored`, otherwise 8 from it: a lane between the nodes when there is one across them all, otherwise over them.
+/// `floored`, otherwise 8 from it: a lane between the nodes when there is one across them all, otherwise over them. A
+/// track that is not `floored` runs below the chain because the wire starts or ends there: the nearest free height is
+/// sought from 8 below it at least, so that it does not rise over the chain to come back down.
 fn lane(
     body: &BodyIn<'_>,
     columns: (usize, usize),
@@ -598,7 +599,11 @@ fn lane(
     }
     let held = |y: i64| blocked.range(..=y).next_back().is_some_and(|(_, &end)| end >= y);
     // The readers' height is as long as the nearest free one, with one bend fewer: the track reaches them straight.
-    [Some(source), reader].into_iter().flatten().find(|&y| !held(y)).unwrap_or_else(|| nearest_free(&blocked, source, body.origin))
+    let from = match body.axis {
+        Some(axis) if !floored => source.max(axis + style::wire_gap()),
+        _ => source,
+    };
+    [Some(source), reader].into_iter().flatten().find(|&y| !held(y)).unwrap_or_else(|| nearest_free(&blocked, from, body.origin))
 }
 
 /// Wires that cross in a channel so that each must stand left of the next, round a cycle (an entry of each within 8 of
@@ -1620,6 +1625,23 @@ mod tests {
         assert_eq!(at(-40, Some(-8)), -48);
         // A free source: its own height.
         assert_eq!(at(-120, Some(24)), -120);
+    }
+
+    /// A track that is not floored (notation 2.2, "The main chain in a placed body"): its source on the chain at 56, its
+    /// readers held. Blocked as above, gap of 32, and 48.01 to 63.99 around the chain: 48 and 64, each 8 from the source,
+    /// are free; sought from 64, below the chain, the track does not take the upper one, over the chain.
+    #[test]
+    fn a_track_that_may_run_below_the_chain_seeks_its_lane_there() {
+        const U: i64 = 100;
+        let blocks: Vec<Vec<(i64, i64)>> = [vec![], vec![(-32, 0), (-96, -64)], vec![(-32, 0)], vec![]]
+            .iter()
+            .map(|list| list.iter().map(|&(top, bottom)| (top * U, bottom * U)).collect())
+            .collect();
+        let body = BodyIn { ends: &[], sources: &[], columns: 2, blocks: &blocks, over: &[], axis: Some(56 * U), placed: true, vias: &[], origin: 0 };
+        let at = |floored: bool| lane(&body, (1, 2), &[], [&[], &[]], (0, floored), 56 * U, Some(-8 * U)) / U;
+        assert_eq!(at(false), 64);
+        // Floored, above the chain.
+        assert_eq!(at(true), 48);
     }
 
     /// #781 (notation 2.2): channel 1 before a node that the file places over the names of the terminals of the frame.
