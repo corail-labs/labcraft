@@ -1184,10 +1184,12 @@ pub fn round_its_block(ends: &Ends, branch: Vec<(i64, i64)>) -> Vec<(i64, i64)> 
     if ends.from.head.is_none() && ends.to.foot.is_none() {
         return branch;
     }
+    // The waypoints that the branch turns back at stay (#679).
+    let kept = turns(&branch);
     let mut points: Vec<(i64, i64)> = ends.from.head.map(|head| head.to_vec()).unwrap_or_default();
     points.extend(branch);
     points.extend(ends.to.foot);
-    simplify(points)
+    simplify_keeping(points, &kept)
 }
 
 /// A wire with waypoints not routed yet: the wire, its ends, its points.
@@ -1289,7 +1291,7 @@ fn waypoints_from(mut points: Vec<(i64, i64)>, waypoints: &[(i64, i64)], found: 
         points.push((x, found.to.approach));
     }
     tail(&found.to, &mut points);
-    simplify(points)
+    simplify_keeping(points, waypoints)
 }
 
 /// Goes on from the last of `points` to `to`: across then down, or down then across when only that crosses none of `walls`,
@@ -1358,6 +1360,12 @@ fn tail(to: &At, points: &mut Vec<(i64, i64)>) {
 
 /// Without repeated points, and without a point in the middle of a straight run.
 pub fn simplify(points: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+    simplify_keeping(points, &[])
+}
+
+/// As [`simplify`], but a point of `kept` where the route turns back along its line stays: a waypoint of the file stays
+/// in the route, even when the route comes back along the same line (notation 2.2, #679).
+pub fn simplify_keeping(points: Vec<(i64, i64)>, kept: &[(i64, i64)]) -> Vec<(i64, i64)> {
     let mut out: Vec<(i64, i64)> = Vec::with_capacity(points.len());
     for point in points {
         if out.last() == Some(&point) {
@@ -1365,12 +1373,31 @@ pub fn simplify(points: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
         }
         if let [.., a, b] = out.as_slice()
             && ((a.0 == b.0 && b.0 == point.0) || (a.1 == b.1 && b.1 == point.1))
+            && !(kept.contains(b) && turns_back(*a, *b, point))
         {
             out.pop();
         }
         out.push(point);
     }
     out
+}
+
+/// Whether a route from `a` through `b` to `c`, on one line, turns back at `b`: `b` is not between the two others.
+fn turns_back(a: (i64, i64), b: (i64, i64), c: (i64, i64)) -> bool {
+    let along = |p: (i64, i64)| if a.0 == b.0 { p.1 } else { p.0 };
+    (along(a) - along(b)).signum() == (along(c) - along(b)).signum()
+}
+
+/// The points of a route where it turns back along its line: after [`simplify`], only the waypoints of the file that
+/// [`simplify_keeping`] kept.
+fn turns(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    points
+        .windows(3)
+        .filter_map(|three| match three {
+            &[a, b, c] if ((a.0 == b.0 && b.0 == c.0) || (a.1 == b.1 && b.1 == c.1)) && turns_back(a, b, c) => Some(b),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The points where three directions of a net meet: where a branch leaves the trunk.

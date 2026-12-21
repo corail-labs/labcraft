@@ -290,7 +290,8 @@ pub enum Corner {
     Round { from: (i64, i64), corner: (i64, i64), to: (i64, i64) },
 }
 
-/// The points of an orthogonal polyline with its corners rounded: one `Corner` per point (notation 4.1).
+/// The points of an orthogonal polyline with its corners rounded: one `Corner` per point (notation 4.1). Where it turns
+/// back along its line, at a waypoint of the file (notation 2.2, #679), the point stays sharp, so that the wire reaches it.
 pub fn corners(points: &[(i64, i64)]) -> Vec<Corner> {
     points
         .iter()
@@ -299,6 +300,9 @@ pub fn corners(points: &[(i64, i64)]) -> Vec<Corner> {
             let (Some(&(px, py)), Some(&(nx, ny))) = (index.checked_sub(1).and_then(|before| points.get(before)), points.get(index + 1)) else {
                 return Corner::Point((x, y));
             };
+            if ((x - px).signum(), (y - py).signum()) == ((x - nx).signum(), (y - ny).signum()) {
+                return Corner::Point((x, y));
+            }
             let before = (x - px).abs() + (y - py).abs();
             let after = (nx - x).abs() + (ny - y).abs();
             let radius = style::wire_radius().min(before / 2).min(after / 2);

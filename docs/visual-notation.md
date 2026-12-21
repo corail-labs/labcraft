@@ -294,12 +294,14 @@ are the nodes that a `layout` section does not place (spec 11).
 - Order wires are routed like the others.
 - The waypoints that a `via` gives (spec 11) are kept, and the routing joins them: across, then down to each, and
   from the last down to the height of the reader *(proposed)*. From one waypoint to the next, when the two are not in
-  line, the corner is free: down then across when only that crosses no node and no label of a node (3.2, #685). The
-  frame of a body, of the function or of a structure (a loop, an arm), holds the waypoints of its wires, as it holds a
-  track *(proposed, #653, #681)*: a waypoint above its corner makes it grow upward, keeping its origin, as a node placed
-  there does (2.1), with the room of a wire name above it; one below it makes it grow down, 8 below it, then its margin;
-  one right of it makes it grow to the right, 8 right of it, then the names of its terminals on that edge. A waypoint
-  left of the origin of the body stays outside its frame (open).
+  line, the corner is free: down then across when only that crosses no node and no label of a node (3.2, #685). A
+  waypoint stays in the route even where the route comes back along the same line, as for a bend clicked below both
+  ends of the wire, or above both: the route goes to it and back, as the wire by clicks shows it (2.7; decision of the
+  owner, 2026-12-21, #679). The frame of a body, of the function or of a structure (a loop, an arm), holds the waypoints
+  of its wires, as it holds a track *(proposed, #653, #681)*: a waypoint above its corner makes it grow upward, keeping
+  its origin, as a node placed there does (2.1), with the room of a wire name above it; one below it makes it grow down,
+  8 below it, then its margin; one right of it makes it grow to the right, 8 right of it, then the names of its
+  terminals on that edge. A waypoint left of the origin of the body stays outside its frame (open).
   A `wire` entry keeps its waypoints when it names one
   wire by its value and the node it reaches, an output of the function or an input named after it, and from inside
   a structure, the wire to its `next`, `until`, `collect`, `last` or `yield` (`wire stop -> n`). A wire whose first waypoint

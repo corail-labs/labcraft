@@ -1621,7 +1621,7 @@ fn open_path(body: &Body<'_>, frame: &BodyOf, left: &[i64], placed: &[(usize, No
     let Some(start) = start else { return Vec::new() };
     let mut points: Vec<(i64, i64)> = start.head.into_iter().flatten().chain([(start.x, start.y)]).collect();
     crate::route::through_points(&mut points, open.via.iter().chain([&open.at]));
-    crate::route::simplify(points)
+    crate::route::simplify_keeping(points, &open.via)
 }
 
 /// Where each wire of a body leaves and reaches its terminals: at a node, from the corner of its block; at a terminal of

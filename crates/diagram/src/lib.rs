@@ -61,7 +61,7 @@ pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, hole_t
 pub use ports::{FieldFit, Refusal, Verdict, constant_wiring, field_wiring, fields_for, occupied, passage_refusal, refusal_of, takes_field, wiring};
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
-pub use route::{on_segment, prefix_to, simplify, through_points};
+pub use route::{on_segment, prefix_to, simplify, simplify_keeping, through_points};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing,

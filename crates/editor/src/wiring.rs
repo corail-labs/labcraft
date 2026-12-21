@@ -527,7 +527,8 @@ impl Wiring {
                     down_then_across(&mut points, end);
                 }
             }
-            return vec![labcraft_diagram::simplify(points).into_iter().map(unit).collect()];
+            // A bend stays where the wire turns back at it, as the drawing keeps it (notation 2.2, #679).
+            return vec![labcraft_diagram::simplify_keeping(points, &bends).into_iter().map(unit).collect()];
         }
         self.ends(drawing).into_iter().map(|(from, to)| route(from, to)).collect()
     }

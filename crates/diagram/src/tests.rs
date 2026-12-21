@@ -5390,6 +5390,53 @@ fn a_via_right_of_the_body_of_a_loop_grows_its_frame_to_the_right() {
     assert_eq!((frame.0, frame.2), (origin.0, 67200));
 }
 
+/// #679, the case of the issue: a waypoint 600 right of the origin of the loop's body and 300 below it, right of the
+/// reader and below both ends, stays in the route, which goes down to it and back along the same line (notation 2.2,
+/// decision of the owner, 2026-12-21). The frame holds it as before (#653): 8 below it, then the margin of 16, 324, on
+/// the grid of the tracks, 328 below its origin; across, 8 right of it, then 12, `next v` or `next e`, 36.1, and 8,
+/// 664.1, up to the grid of 8, 672. Every point of the route is inside the frame.
+#[test]
+fn a_via_that_the_route_comes_back_from_stays_in_the_body_of_a_loop() {
+    let drawing = drawing_of(&format!("{LOOP_653}\nlayout {{\n    wire w -> done via (600, 300)\n}}\n"));
+    let body = drawing.placed.iter().find(|placed| placed.key == "y").unwrap().holds[0];
+    let (frame, origin) = (drawing.bodies[body].frame, drawing.bodies[body].origin);
+    assert_eq!((frame.0, frame.2, frame.1 + frame.3), (origin.0, 67200, origin.1 + 32800));
+    let points = points_of(&drawing, "w");
+    assert!(points.contains(&(origin.0 + 60000, origin.1 + 30000)), "{points:?}");
+    let outside: Vec<&(i64, i64)> = points.iter().filter(|&&point| !in_body(&drawing, body, point)).collect();
+    assert_eq!(outside, Vec::<&(i64, i64)>::new(), "{frame:?}");
+}
+
+/// #679, the case of its comment: a bend clicked below both ends of a wire, `via (100, 160)` in the frame of the function.
+/// The route goes across from its source to 100 right of the origin, down to the bend, back up that vertical to the
+/// height of the reader, then across to it (notation 2.2): five points, the bend the third, as the wire by clicks shows
+/// it (2.7, `route::through_points`).
+#[test]
+fn a_bend_below_both_ends_of_a_wire_stays_in_its_route() {
+    let main = "labcraft 1
+
+use core
+
+fn main(x: f64) -> (y: f64) {
+    y = core.neg(x)
+}
+
+layout {
+    frame size (400, 300)
+    wire x -> y via (100, 160)
+}
+";
+    let drawing = drawing_of(main);
+    let origin = drawing.bodies[0].origin;
+    let found = branches(wire_of(&drawing, "x"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    let branch = found[0];
+    let bend = (origin.0 + 10000, origin.1 + 16000);
+    assert_eq!(branch.len(), 5, "{branch:?}");
+    let (source, reader) = (branch[0], branch[4]);
+    assert_eq!(&branch[1..4], &[(bend.0, source.1), bend, (bend.0, reader.1)], "{branch:?}");
+}
+
 /// The function of #681: two nodes in a row, with no error chain.
 const ROW_681: &str = "labcraft 1
 
