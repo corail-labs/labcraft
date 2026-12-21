@@ -1420,7 +1420,8 @@ fn vertical(
         Some(((column, column), (0, *ys.get(local)?)))
     });
     let axis = has_axis.then_some(0);
-    let plan = route::plan(&route::BodyIn { ends: &ends, sources, columns: column_count, blocks: &blocks, over: &[], axis, vias, origin: 0 });
+    let plan =
+        route::plan(&route::BodyIn { ends: &ends, sources, columns: column_count, blocks: &blocks, over: &[], axis, placed: false, vias, origin: 0 });
     (members, left, right, plan)
 }
 

@@ -1978,6 +1978,92 @@ fn the_error_goes_along_the_axis_to_the_handle() {
     assert!(points_of(&near, "e1").iter().any(|&(_, y)| y >= out + 1600), "{:?}", points_of(&near, "e1"));
 }
 
+/// The loop of #684: `wait`, the only node of its chain, placed above the axis, and `w` placed just above the axis, on the
+/// way of the error from `e` to `wait`.
+const LOOP_684: &str = "labcraft 1
+
+use core
+use time
+
+fn main(a: f64, b: f64, err: error = none) -> (y: f64, z: f64, err: error) {
+    x = core.abs(b)
+    y, e = loop carry v = a, carry e = err {
+        w = core.neg(v)
+        done = core.gt(w, 0.0)
+        #wait: next e = time.wait(1 ms, err: e)
+        next v = w
+        until done
+    }
+    z = core.neg(x)
+    err = e
+}
+
+layout {
+    node #wait at (112, 96)
+    node w at (40, 144)
+}
+";
+
+/// #684: in a body where the file places a node, an error that leaves an axis on which no node stands goes to its reader
+/// as a value does, above the axis (notation 2.2, decision of the owner, 2026-12-21): `w`, placed just above the axis, no
+/// longer sends the wire from `e` to `wait` 16 below it. With `wait` placed below the axis, the wire goes down to it
+/// without rising over `w`. While a node stands on the axis, the error still goes below
+/// (`the_error_goes_along_the_axis_to_the_handle`).
+#[test]
+fn an_error_leaves_an_empty_axis_above_it() {
+    let route = |text: &str| {
+        let drawing = drawing_of(text);
+        let body = placed_named(&drawing, "y").holds[0];
+        let axis = drawing.bodies[body].axis.unwrap();
+        let w = placed_named(&drawing, "w");
+        assert!(w.y + w.height < axis && w.y + w.height + 1600 > axis, "`w` just above the axis: {} {axis}", w.y + w.height);
+        let points: Vec<(i64, i64)> = points_of(&drawing, "e").into_iter().filter(|&point| in_body(&drawing, body, point)).collect();
+        (axis, points)
+    };
+    let (axis, points) = route(LOOP_684);
+    assert!(points.iter().all(|&(_, y)| y <= axis), "{points:?} below {axis}");
+    let (axis, points) = route(&LOOP_684.replace("node #wait at (112, 96)", "node #wait at (112, 240)"));
+    assert!(points.iter().all(|&(_, y)| y >= axis), "{points:?} above {axis}");
+}
+
+/// A function whose values `p` and `r` the file places below the axis, `q` above it between them: the wire from `p` to
+/// `r` passes over the column of `q`. Without a position for `err`, the node of the chain stands between them.
+const BELOW_THE_AXIS: &str = "labcraft 1
+
+use core
+use time
+
+fn main(a: f64, err: error = none) -> (y: f64, err: error) {
+    p = core.neg(a)
+    q = core.abs(p)
+    r = core.neg(p)
+    y = core.add(q, r)
+    err = time.wait(1 ms, err: err)
+}
+
+layout {
+    node p at (40, 176)
+    node q at (120, 40)
+    node r at (200, 176)
+    node y at (280, 40)
+";
+
+/// In a body where the file places a node, the axis bounds a wire only over the columns where a node stands on it
+/// (notation 2.2, decision of the owner, 2026-12-21). The node of the chain placed right of `r`, the wire
+/// from `p` to `r`, both below the axis, runs below it, straight, instead of over the axis and back, across the chain
+/// twice; where the node of the chain stands between them, it still goes over the axis.
+#[test]
+fn a_wire_below_the_axis_stays_there_where_no_node_stands_on_it() {
+    let route = |layout: &str| {
+        let drawing = drawing_of(&format!("{BELOW_THE_AXIS}{layout}}}\n"));
+        (drawing.bodies[0].axis.unwrap(), reader_paths(&drawing, "p").into_iter().nth(1).unwrap())
+    };
+    let (axis, path) = route("    node err at (360, 120)\n");
+    assert!(path.iter().all(|&(_, y)| y == path[0].1 && y > axis), "{path:?}, the axis at {axis}");
+    let (axis, path) = route("");
+    assert!(path.iter().any(|&(_, y)| y < axis), "{path:?}, the axis at {axis}");
+}
+
 /// A node that the file places in an arm, above its header, raises the header and moves no other node that the file places
 /// (notation 2.1, "A partial `layout` section"): `f` keeps its distance to the axis, beside a `match` and a `handle`.
 #[test]

@@ -148,12 +148,13 @@ impl Routing {
     pub(crate) fn routes_in(&self, columns: &[usize], count: usize, channel_at: &[i64], room: &[Option<Room>]) -> (Plan, Vec<Routed>) {
         let columns: Vec<(usize, usize)> = columns.iter().map(|&column| (column, column)).collect();
         let ends = self.wire_ends(&self.nodes, &columns, count, self.width);
-        let plan = self.plan(&self.nodes, &ends, &columns, count);
+        let plan = self.plan(&self.nodes, &ends, &columns, count, false);
         let routes = route::geometry(&plan, &ends, channel_at, room);
         (plan, routes)
     }
 
-    fn plan(&self, nodes: &[Standing], ends: &[Option<Ends>], columns: &[(usize, usize)], count: usize) -> Plan {
+    /// The plan of its wires; `placed` when the file places a node of the body.
+    fn plan(&self, nodes: &[Standing], ends: &[Option<Ends>], columns: &[(usize, usize)], count: usize, placed: bool) -> Plan {
         let (blocks, over) = Routing::blocks(nodes, columns, count);
         route::plan(&route::BodyIn {
             ends,
@@ -162,6 +163,7 @@ impl Routing {
             blocks: &blocks,
             over: &over,
             axis: self.axis,
+            placed,
             vias: &self.vias,
             origin: self.origin,
         })
@@ -175,7 +177,7 @@ impl Routing {
         let Stood { columns, count, channel_at, room } = stood(nodes, &self.ends, self.left_zone);
         let mut width = self.width;
         let mut ends = self.wire_ends(nodes, &columns, count, width);
-        let mut plan = self.plan(nodes, &ends, &columns, count);
+        let mut plan = self.plan(nodes, &ends, &columns, count, true);
         // The last channel of the routes, before the terminals on the right, as wide as its slots: the plan reads only the
         // heights of the ends, so the terminals on the right move out with the frame and the plan stays.
         if let (Some(right_zone), Some(&last)) = (right_zone, channel_at.get(count + 1)) {

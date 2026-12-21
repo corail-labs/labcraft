@@ -118,8 +118,9 @@ are the nodes that a `layout` section does not place (spec 11).
   stacked in its column, in the order that keeps crossings low, ties broken by the canonical order of
   lines. Below the axis, apart from the lower edge of the nodes on the chain, there are only error wires
   that leave the main chain (`e2` in `check_voltage` leaves it at `query` and joins `handle e2`), and what reaches
-  the bottom side of a block: the lanes of its wires (2.2) and the pills of its constants (3.2). A
-  function with no error pair at all (`projectile`) has no axis: its nodes stack upward from the bottom
+  the bottom side of a block: the lanes of its wires (2.2) and the pills of its constants (3.2). In a body where the
+  file places a node, the wires keep to this only over the columns where a node stands on the axis (2.2, "The main
+  chain in a placed body"). A function with no error pair at all (`projectile`) has no axis: its nodes stack upward from the bottom
   of the frame, by the same rules, and the first node of a column may go below it to straighten its wire ("The
   numbers").
 - **Error pairs of structures.** A `loop` or a `for` with an error register has the two boxes of the
@@ -211,7 +212,8 @@ are the nodes that a `layout` section does not place (spec 11).
   error wire, runs on a horizontal track, with one vertical segment at each end: through a lane free across all
   the nodes it passes over, between them or under them and above the main chain (`voltage` in `check_voltage`,
   under the `match`), or above them (`low` and `high`), whichever is nearest its source *(decided 2026-11-11)*;
-  a secondary error wire runs below the chain, when a node of the chain is on its way.
+  a secondary error wire runs below the chain, when a node of the chain is on its way (in a body where the file
+  places a node, see "The main chain in a placed body" below).
 - Two wires never share a segment: parallel wires are 8 units apart. Two values that reach one terminal share the
   way into it: an input that reads several values, or a value bound twice, which `check` refuses.
 - **Narrow channels** *(proposed)*. The channel between two columns is as wide as its vertical segments need,
@@ -241,7 +243,8 @@ are the nodes that a `layout` section does not place (spec 11).
   track, which drops in the channel before each column further on. The track runs at the height nearest its source
   that is 16 from every node of the columns it passes over (what is above a node included), 8 from every other
   track over them, 8 from where another wire ends in the channel where it starts or the one where it ends, and 8
-  above the main chain: at the height of its source when that one is free, with no vertical; otherwise at the height
+  above the main chain, or 8 from it where a value may run below it (below, "The main chain in a placed body"): at
+  the height of its source when that one is free, with no vertical; otherwise at the height
   where it reaches its readers past the next column, when they all are at one and it is free, as long and with one bend
   fewer (#279, decision of the owner, 2026-11-23); otherwise on the grid of 8, the upper one on a tie. That grid, and the one of the jogs below, starts on the main chain of the body (or
   where it would run), so that they keep their place against its nodes wherever the body lies; the placement puts that
@@ -255,7 +258,8 @@ are the nodes that a `layout` section does not place (spec 11).
   the other's; otherwise those that rise stand left of those that fall. Wires that must each stand left of the next,
   round a cycle, cannot all keep 8 apart: all but the first of the cycle jog, a vertical where they enter, across at a
   height of the grid that no other wire of the channel enters, leaves or crosses within 8 (a track over it included),
-  above the main chain, the nearest the middle of their vertical, then their own vertical. The main error chain runs straight on its axis past the columns that hold nothing there
+  above the main chain (below it, 8 from it, for a vertical that stands 8 below it at least in a body where the file
+  places a node), the nearest the middle of their vertical, then their own vertical. The main error chain runs straight on its axis past the columns that hold nothing there
   (2.1). A wire leaves a terminal of a frame past its name, and reaches one before its name; an order wire from a
   label starts right after the label, at its middle; a terminal on the top side (`after:` of a compact block) is
   reached from 8 above what is above the node, and the label of that block starts right of it; a terminal on the
@@ -275,7 +279,16 @@ are the nodes that a `layout` section does not place (spec 11).
   chain and never crosses it, but one that reaches a terminal on the bottom side of a block: it goes down in the channel
   before that block, to its lane under it (#254). An error wire that leaves the main chain runs below it, and crosses it
   once, in the channel before the node it reaches; when no node of the chain stands on its way, it runs along the axis
-  instead, up to that channel.
+  instead, up to that channel. A body where the file places a node follows the next point.
+- **The main chain in a placed body** (#684, decision of the owner, 2026-12-21). In a body where the file places a
+  node, the main chain bounds the wires only over the columns where a node stands on its axis, from above it to below
+  it, as a node of the chain does. A wire that starts below the axis, where the file put its node, or whose readers
+  past the next column are all below it, runs below it, 8 from it, when no node stands on the axis in the columns that
+  its track passes over, instead of rising over the chain and crossing it twice; over a column where one stands, it goes
+  above the axis as elsewhere. An error that leaves the main chain while no node of the body stands on its axis (the
+  file has moved them all off it) goes to its reader as a value does, straight across when it can: above the axis, or
+  below it when that reader is; while one stands there, it runs below the chain as above. A body that the file does not place keeps the rules above, so that its drawing does not move. A way round
+  the nodes (#795) still costs more below the main chain.
 - Order wires are routed like the others.
 - The waypoints that a `via` gives (spec 11) are kept, and the routing joins them: across, then down to each, and
   from the last down to the height of the reader *(proposed)*. The frame of a body of a structure (a loop, an arm) holds
