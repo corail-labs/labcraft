@@ -508,3 +508,27 @@ fn the_notch_of_a_loop_makes_its_value_a_carry() {
     undo(&mut harness);
     assert_eq!(text_of(&harness, "/p/main.lcf"), before, "one step");
 }
+
+/// "Make it a notch" of the context menu of the terminal of the carry `k` on the left edge of its `for` (notation 2.6,
+/// #808), the example of the issue: the text written by hand from spec 6.2 and R-3, in one step that undo takes back byte
+/// for byte.
+#[test]
+fn the_terminal_of_a_carry_makes_it_a_notch() {
+    let before = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (y: f64) {\n    k2, y = for x in xs, carry k = k {\n        t = core.add(x, k)\n        next k = t\n        last t\n    }\n}\n";
+    let mut harness = harness(fake_with(&[("/p/main.lcf", before)]));
+    steps(&mut harness, 4);
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let carry = drawing.ports.iter().find(|port| port.frame && !port.input && port.part == "carry k").unwrap();
+    let at = screen_of(&harness, "t", "t, core.add")(egui::pos2(carry.x as f32, carry.y as f32) / 100.0);
+    click_with(&mut harness, at, egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    steps(&mut harness, 2);
+    shot(&mut harness, "make-a-notch-menu");
+    click_role(&mut harness, "Make it a notch", egui::accesskit::Role::Button);
+    steps(&mut harness, 2);
+    redrawn(&mut harness);
+    shot(&mut harness, "make-a-notch-done");
+    let after = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (y: f64) {\n    y = for x in xs {\n        t = core.add(x, k)\n        last t\n    }\n}\n";
+    assert_eq!(text_of(&harness, "/p/main.lcf"), after);
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), before, "one step");
+}

@@ -85,6 +85,8 @@ pub struct Seldom {
     /// (spec 3.3): the node gives the value before the conversion, as `ir` lowers it, and so does the trace
     /// (`docs/commands.md`, 8).
     pub traced: Option<String>,
+    /// For the input where a carry starts: whether the text writes the type of the carry (`carry n: f64 = 1`).
+    pub typed: bool,
 }
 
 impl labcraft_check::places::Slot for Terminal {
@@ -232,7 +234,7 @@ pub struct Structure {
 
 impl Terminal {
     pub fn seldom(&self) -> &Seldom {
-        static NONE: Seldom = Seldom { literal: None, pill: None, element: None, default: None, traced: None };
+        static NONE: Seldom = Seldom { literal: None, pill: None, element: None, default: None, traced: None, typed: false };
         self.seldom.as_deref().unwrap_or(&NONE)
     }
 

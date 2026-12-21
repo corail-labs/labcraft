@@ -288,6 +288,9 @@ pub enum Intent {
     /// "Make it a carry" on the notch of `value` on a loop (notation 2.6): `structure.add_carry` with the name of the value,
     /// which starts from it.
     MakeCarry { structure: String, value: String },
+    /// "Make it a notch" on the terminal of the carry `carry` on the left edge of a loop (notation 2.6, #808):
+    /// `structure.inline_carry`, what read the carry reads its initial value.
+    InlineCarry { structure: String, carry: String },
     /// `structure.set_passage` (notation 2.6): a part `carry x`, `collect y` or `last y` of a loop becomes a `to`, `carry`,
     /// `collect` or `last`, from the context menu of its terminal.
     SetPassage { structure: String, part: String, to: &'static str },
@@ -1770,6 +1773,9 @@ impl Canvas {
             // The notch of a value on a loop is a terminal, whose menu comes before that of its wire (notation 2.6).
             let notch = pointer.and_then(|at| parts::notch_near(&frame.drawing, at, port, (6.0 / self.viewport.zoom).max(5.0), &visible));
             let notched = notch.and_then(|port| parts::notch_of_a_loop(&frame.drawing, port, frame.hovered));
+            // So is the terminal of a part of a structure, a carry, a clause, a `collect`, though its wire is routed by hand:
+            // from here on, `notched` is the structure whose terminal has the menu.
+            let notched = notched.or_else(|| port.and_then(|port| parts::structure_of_a_part(&frame.drawing, port)));
             // A wire routed by hand within reach has its menu, over a node too; so has a wire of a struct, off a node: "Take
             // a field" (notation 2.7); a branch to take away, only where a click would take the wire, not a terminal or a
             // node (notation 2.6); otherwise the node under the pointer.

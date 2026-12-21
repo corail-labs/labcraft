@@ -272,7 +272,7 @@ pub(crate) fn rename_sources(statement: &mut Statement, from: Name, to: Name) {
 }
 
 /// The `after:` of a call that wait for the value `from` wait for `to`.
-fn rename_after(args: &mut [Arg], from: Name, to: Name) {
+pub(crate) fn rename_after(args: &mut [Arg], from: Name, to: Name) {
     for arg in args.iter_mut() {
         if let Arg::After { refs, .. } = arg {
             for reference in refs.iter_mut() {

@@ -17,6 +17,9 @@ use crate::scope::{self, Bound, Loc, Value};
 use crate::wire::unbind_next;
 use crate::{EditError, Edited, Judge, StructureOption};
 
+mod inline;
+pub(crate) use inline::inline_carry;
+
 /// The structure that `structure` names, and its statement.
 fn structure_at(edit: &Edit, text: &str) -> Result<(Loc, Statement), EditError> {
     let function = edit.body_function()?;

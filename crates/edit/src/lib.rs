@@ -416,6 +416,12 @@ pub enum Op {
         part: String,
         to: Passage,
     },
+    /// `structure.inline_carry` (#808): a carry of a loop gives way to its initial value, which its readers read.
+    StructureInlineCarry {
+        file: String,
+        structure: String,
+        carry: String,
+    },
     /// `structure.set_option`.
     StructureSetOption {
         file: String,
@@ -682,6 +688,7 @@ impl Op {
             | Op::StructureAddYield { file, .. }
             | Op::StructureRemovePart { file, .. }
             | Op::StructureSetPassage { file, .. }
+            | Op::StructureInlineCarry { file, .. }
             | Op::StructureSetOption { file, .. }
             | Op::FunctionSetDoc { file, .. }
             | Op::TypeAddMember { file, .. }
@@ -1176,6 +1183,7 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         }
         Op::StructureRemovePart { structure, part, .. } => parts::remove_part(&mut edit, judge, structure, part)?,
         Op::StructureSetPassage { structure, part, to, .. } => parts::set_passage(&mut edit, judge, structure, part, *to, &mut edited)?,
+        Op::StructureInlineCarry { structure, carry, .. } => parts::inline_carry(&mut edit, judge, structure, carry, &mut edited)?,
         Op::StructureSetOption { structure, option, on, .. } => parts::set_option(&mut edit, structure, *option, *on)?,
         Op::FunctionSetDoc { doc, .. } => signature::set_doc(&mut edit, doc)?,
         // Handled above, since they edit a type and not a function.

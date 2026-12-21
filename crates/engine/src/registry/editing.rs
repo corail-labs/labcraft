@@ -1535,6 +1535,23 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "structure.inline_carry",
+            "Inline Carry",
+            "Make a carry of a loop the value it starts from",
+            "The way back of a carry: what read the carry in the body reads its initial value, and a constant becomes a line before the loop that they read, named as the carry was, or numbered (`s2`). The carry, its `next` and its output go; a node that binds `next x` itself binds a value named after the carry, and what read the output outside becomes unwired, or gets a hole. A carry that starts from a hole, one that starts from a constant and writes its type (`carry n: f64 = 1`), which a named constant cannot keep, or one read where the body binds another value of the name of its initial value (R-3), is `params.invalid`. `names.value` gives the line of a constant.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("structure", string("The loop.")),
+                    ("carry", string("The name of the carry.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "structure", "carry"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "structure.set_option",
             "Set Option",
             "Turn `continue_on_error` or `parallel` on or off",

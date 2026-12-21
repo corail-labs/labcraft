@@ -836,12 +836,23 @@ structure selected:
   one shown in tabs, or, unfolded, the one whose edge it is; an arm has no box, so its edge is that of its structure. A
   wire from that output then takes it further.
 - **Removing a part.** "Remove carry `x`", "Remove clause `x`", "Remove collect `y`", "Remove last `y`", in the context menu of its
-  terminal: `structure.remove_part`. Delete on the terminal still removes only what it holds (its wires, its constant).
-- **Changing how a loop takes a value out.** The context menu of the terminal of a carry, a `collect` or a `last` (`↻`,
-  `[•]`, `•]`) offers the other two: "Make it a carry", "Make it a collect", "Make it a last" (`structure.set_passage`).
+  terminal, a carry on either edge: `structure.remove_part`. Delete on the terminal still removes only what it holds (its
+  wires, its constant). The menu of a terminal of a part comes before that of a wire routed by hand there.
+- **Changing how a loop takes a value out.** The context menu of the terminal of a carry on the right edge, where its
+  `next` comes, of a `collect` or of a `last` (`↻`, `[•]`, `•]`) offers the other two: "Make it a carry", "Make it a
+  collect", "Make it a last" (`structure.set_passage`); that of a carry on the left edge, where its initial value enters,
+  offers "Make it a notch" (below) (decision of the owner, 2026-12-20).
   The output keeps its wires. "Make it a collect" and "Make it a last" are disabled while the body reads the carry, and
   their tooltip says why; a `for parallel` has no "Make it a carry" (spec 6.2). For an `error` in a `loop` without
   `continue_on_error`, the tooltip says that the loop no longer stops, or now stops, on the first error (spec 6.3).
+- **A carry made a notch** (0.9.0, #808), the way back of "Make it a carry". "Make it a notch", in the context menu of the
+  terminal of a carry on the left edge of its loop: `structure.inline_carry`, one step. What read the carry in the body
+  reads its initial value, which enters the loop by a notch (5, "Outer values"), the wire from outside keeping its route; a
+  constant becomes a named constant before the loop (spec 5.1), as the carry was named or numbered (`s2`, N-14). The
+  `next` goes, and what read the output of the loop outside is left unwired, or with a hole. Disabled, its tooltip saying
+  why, for a carry that starts from a hole, for one that starts from a constant and writes its type, which a named
+  constant cannot keep, and for one read where the body binds another value of the name of its initial value (R-3); for an `error` in a `loop` without `continue_on_error`, the tooltip says that the loop no longer
+  stops on the first error (spec 6.3).
 - **Options.** "Continue on error" for a `loop`, "Parallel" for a `for`, checked when on, in the context menu of the
   structure: `structure.set_option`. "Parallel" is disabled while the `for` has a carry, and its tooltip says why
   (spec 6.2).

@@ -1087,3 +1087,130 @@ fn what_a_pattern_binds_is_not_the_name_of_its_library_nor_hidden_by_it() {
         assert_eq!(error.map_err(|error| (error.code, error.parameter)), Err(("name.taken", Some("patterns"))));
     }
 }
+
+fn inline_carry(structure: &str, carry: &str) -> Op {
+    Op::StructureInlineCarry { file: FILE.to_owned(), structure: owned(structure), carry: owned(carry) }
+}
+
+/// #808, the example of the issue: what read the carry reads its initial value, the carry, its `next` and its output go.
+/// Written by hand from spec 6.2 (a carry, its `next`, its output first among those of the loop) and R-3; the inverse of
+/// `structure.add_carry` with the value of its name (#785), which gives the first text back.
+#[test]
+fn a_carry_inlined_reads_its_initial_value() {
+    let plain = "use core\n\nfn f(xs: [f64], k: f64) -> (y: f64) {\n    y = for x in xs {\n        t = core.add(x, k)\n        last t\n    }\n}\n";
+    let carried = "use core\n\nfn f(xs: [f64], k: f64) -> (y: f64) {\n    k2, y = for x in xs, carry k = k {\n        t = core.add(x, k)\n        next k = t\n        last t\n    }\n}\n";
+    gives(carried, inline_carry("k2", "k"), plain);
+    // "Make it a carry", then this command: the first file, byte for byte.
+    let made = gives(plain, add_carry_to("y", "k", Some("k")), &carried.replace("        next k = t\n", ""));
+    let made = made.texts.get(FILE).cloned().unwrap_or_default();
+    let back = super::run(&made, inline_carry("k2", "k")).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(back.texts.get(FILE), Some(&text(plain)));
+}
+
+/// Two readers, one in a `match` of the body, and a carry whose name is not that of its initial value: both read `k`. The
+/// clause of the loop reads `k` from outside already (spec 6.2), and keeps it.
+#[test]
+fn every_reader_of_the_carry_reads_its_initial_value() {
+    gives(
+        "use core\n\nfn f(k: i32) -> (y: i32) {\n    acc, y = for i in 0..k, carry acc = k {\n        t = core.add(i, acc)\n        m = match t {\n            0 => yield acc\n            _ => yield t\n        }\n        next acc = t\n        last m\n    }\n}\n",
+        inline_carry("acc", "acc"),
+        "use core\n\nfn f(k: i32) -> (y: i32) {\n    y = for i in 0..k {\n        t = core.add(i, k)\n        m = match t {\n            0 => yield k\n            _ => yield t\n        }\n        last m\n    }\n}\n",
+    );
+    // A field of a value (decision of the owner, 2026-12-20): its readers read the path, and a field of the carry a field of it.
+    gives(
+        "use core\n\nfn f(xs: [f64], step: Step) -> (y: f64) {\n    lo, y = for x in xs, carry lo = step.low {\n        t = core.add(x, lo)\n        u = core.add(t, lo.margin)\n        next lo = t\n        last u\n    }\n}\n",
+        inline_carry("lo", "lo"),
+        "use core\n\nfn f(xs: [f64], step: Step) -> (y: f64) {\n    y = for x in xs {\n        t = core.add(x, step.low)\n        u = core.add(t, step.low.margin)\n        last u\n    }\n}\n",
+    );
+}
+
+/// A node that binds `next k` itself stays, its value named after the carry (N-14) once the carry and its output are gone;
+/// a reader of the output outside is left with a hole, or unwired where the call can leave it out (9.1), never wired to the
+/// initial value.
+#[test]
+fn the_node_of_the_next_stays_and_the_readers_outside_lose_the_output() {
+    gives(
+        "use core\n\nfn f(xs: [f64], k: f64) -> (z: f64) {\n    k2, y = for x in xs, carry k = k {\n        next k = core.add(x, k)\n        last x\n    }\n    w = core.add(k2, y)\n    z = core.add(y, k2)\n}\n",
+        inline_carry("k2", "k"),
+        "use core\n\nfn f(xs: [f64], k: f64) -> (z: f64) {\n    y = for x in xs {\n        k2 = core.add(x, k)\n        last x\n    }\n    w = core.add(?, y)\n    z = core.add(y)\n}\n",
+    );
+}
+
+/// A carry that starts from a constant (decision of the owner, 2026-12-21): the constant becomes a line before the loop
+/// (spec 5.1), named as the carry was, or the first free name when the function has that one (N-14), and its readers read
+/// it; a type written on the carry goes, since a named constant takes that of each terminal (spec 5.1).
+#[test]
+fn a_carry_of_a_constant_becomes_a_named_constant() {
+    gives(
+        "use core\n\nfn f(xs: [f64]) -> (y: f64) {\n    s, y = for x in xs, carry s = 0.0 {\n        t = core.add(x, s)\n        next s = t\n        last t\n    }\n}\n",
+        inline_carry("s", "s"),
+        "use core\n\nfn f(xs: [f64]) -> (y: f64) {\n    s = 0.0\n    y = for x in xs {\n        t = core.add(x, s)\n        last t\n    }\n}\n",
+    );
+    let edited = gives(
+        "use core\n\nfn f(xs: [f64], s: f64) -> (y: f64) {\n    s2, y = for x in xs, carry s = 0.0 {\n        t = core.add(x, s)\n        next s = t\n        last t\n    }\n}\n",
+        inline_carry("s2", "s"),
+        "use core\n\nfn f(xs: [f64], s: f64) -> (y: f64) {\n    s2 = 0.0\n    y = for x in xs {\n        t = core.add(x, s2)\n        last t\n    }\n}\n",
+    );
+    assert_eq!(edited.names.get("value").map(String::as_str), Some("s2"));
+    // A type written on the carry has no place on a named constant (spec 5.1): `core.div` would divide integers, `[]`
+    // would have no type (decision of the owner, 2026-12-21).
+    for (carry, initial) in [("n: f64", "1"), ("v: [f64]", "[]")] {
+        let name = carry.split(':').next().unwrap_or_default();
+        let before = format!(
+            "use core\n\nfn f(xs: [f64]) -> () {{\n    #l: {name} = for x in xs, carry {carry} = {initial} {{\n        next {name} = {name}\n    }}\n}}\n"
+        );
+        let error = refused(&before, inline_carry("#l", name), "params.invalid", "carry");
+        assert_eq!(
+            error.message,
+            format!("The carry `{name}` writes its type, which a named constant cannot keep: its readers could read another type")
+        );
+    }
+    // A value of an enumeration is a constant too, not an outer value; the loop, which reads it no more, comes first (spec
+    // 5.2: `l` before `v`).
+    gives(
+        "fn f(n: i32) -> () {\n    #l: v = loop carry v = State.Init {\n        next v = v\n        until true\n    }\n}\n",
+        inline_carry("#l", "v"),
+        "fn f(n: i32) -> () {\n    #l: _ = loop {\n        until true\n    }\n    v = State.Init\n}\n",
+    );
+}
+
+/// Greyed in the editor and refused by the command, with the same reason (#808): a carry that starts from a hole, and a
+/// reader where a binding of the body hides the name of the initial value (R-3), which it would read instead.
+#[test]
+fn a_carry_without_an_outer_value_to_read_stays() {
+    let hole = "fn f(x: f64) -> () {\n    #l: k = loop carry k: f64 = ? {\n        next k = k\n        until true\n    }\n}\n";
+    let error = refused(hole, inline_carry("#l", "k"), "params.invalid", "carry");
+    assert_eq!(error.message, "The carry `k` starts from a hole: there is no outer value to read");
+    let hidden = |body: &str| {
+        format!(
+            "use core\n\nfn f(xs: [f64], k: f64) -> (y: f64) {{\n    acc, y = for x in xs, carry acc = k {{\n{body}        next acc = x\n        last x\n    }}\n}}\n"
+        )
+    };
+    let by_a_line = hidden("        k = core.abs(x)\n        t = core.add(acc, k)\n");
+    let by_a_clause = hidden("        z = for k in xs {\n            u = core.add(k, acc)\n            last u\n        }\n");
+    for before in [&by_a_line, &by_a_clause] {
+        let error = refused(before, inline_carry("acc", "acc"), "params.invalid", "carry");
+        assert_eq!(error.message, "A reader of the carry `acc` stands where the body binds another `k` (R-3): it would read that one", "{before}");
+    }
+    // A body that binds `k` where nothing reads the carry hides nothing from it.
+    let apart = hidden("        z = for k in xs {\n            last k\n        }\n        t = core.add(acc, z)\n");
+    gives(
+        &apart,
+        inline_carry("acc", "acc"),
+        &apart
+            .replace("acc, y = for x in xs, carry acc = k {", "y = for x in xs {")
+            .replace("        next acc = x\n", "")
+            .replace("core.add(acc, z)", "core.add(k, z)"),
+    );
+    refused(&by_a_line, inline_carry("acc", "sum"), "edit.unknown", "carry");
+    refused(MATCH, inline_carry("y", "n"), "params.invalid", "structure");
+}
+
+/// After the code review of #808: no comment is lost (spec 5.2), those of a carry that leaves no line included.
+#[test]
+fn the_comment_of_a_carry_inlined_stays() {
+    let before = "use core\n\nfn f(xs: [f64], k: f64) -> (y: f64) {\n    acc, y = for x in xs,\n        // the sum\n        carry acc = k\n    {\n        t = core.add(x, acc)\n        next acc = t\n        last t\n    }\n}\n";
+    let edited = run(before, inline_carry("acc", "acc")).unwrap_or_else(|error| panic!("{error:?}"));
+    let after = edited.texts.get(FILE).cloned().unwrap_or_default();
+    assert!(after.contains("// the sum") && after.contains("t = core.add(x, k)"), "{after}");
+}

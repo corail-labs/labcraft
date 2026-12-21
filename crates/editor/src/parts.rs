@@ -2,8 +2,10 @@
 //! clauses, its `collect` lines, the `until` of a `for` and its options. The menu says what the structure has; the
 //! commands judge it again.
 
+use std::collections::HashSet;
+
 use egui::{Pos2, Ui};
-use labcraft_diagram::{Drawing, Port};
+use labcraft_diagram::{Drawing, Holds, Port};
 
 use crate::fields::FieldKind;
 use crate::wiring::centre;
@@ -21,7 +23,20 @@ pub(crate) struct PartsMenu {
     outer: Option<String>,
     /// Whether that terminal or notch carries an `error`: a carry of one stops a `loop` on the first error (spec 6.3).
     error: bool,
+    /// For the terminal of a carry on the left edge, where its initial value enters: "Make it a notch", and why it is
+    /// greyed when it is. Its terminal on the right edge has "Make it a collect" and "Make it a last" (decision of the
+    /// owner, 2026-12-20).
+    inline: Option<Inline>,
 }
+
+/// "Make it a notch" of the terminal of a carry on the left edge: the carry, and why the entry is greyed, if it is.
+struct Inline {
+    carry: String,
+    why: Option<String>,
+}
+
+/// The text of the entry of [`PartsMenu`] that makes a carry give way to its initial value (#808).
+pub(crate) const MAKE_IT_A_NOTCH: &str = "Make it a notch";
 
 enum Shape {
     /// A `match`, a `handle` or an `events`: the patterns of the arm right-clicked or shown, how many arms it has, and for
@@ -43,6 +58,69 @@ fn terminal_of_a_part(drawing: &Drawing, placed: usize, port: usize) -> Option<&
     let found = drawing.ports.get(port).filter(|found| found.placed == Some(placed))?;
     let here = |other: &&Port| other.placed == Some(placed) && (other.x, other.y) == (found.x, found.y) && !other.part.is_empty();
     drawing.ports.iter().find(here)
+}
+
+/// The structure whose part the terminal `port` stands for, a carry, a clause, a `collect`, a `last` or the `until` of a
+/// `for`: its menu comes before that of a wire there (notation 2.6).
+pub(crate) fn structure_of_a_part(drawing: &Drawing, port: usize) -> Option<usize> {
+    let placed = drawing.ports.get(port)?.placed?;
+    drawing.placed.get(placed).filter(|node| !node.holds.is_empty() && !node.name.is_empty())?;
+    terminal_of_a_part(drawing, placed, port).map(|_| placed)
+}
+
+/// Why the carry whose terminal on the left edge of the loop `placed` is `carry` cannot give way to its initial value, as
+/// `structure.inline_carry` says it: it starts from a hole, or a reader of it stands where the body, or a structure in it,
+/// binds another value of the name of that value, which it would read instead (R-3). None when it can.
+pub(crate) fn why_not_inline(drawing: &Drawing, placed: usize, carry: &Port) -> Option<String> {
+    let name = carry.part.strip_prefix("carry ")?;
+    let here = |port: &&Port| port.placed == Some(placed) && port.input && port.part.is_empty() && (port.x, port.y) == (carry.x, carry.y);
+    let initial = drawing.ports.iter().find(here)?;
+    match initial.holds {
+        Holds::Hole => return Some(format!("The carry `{name}` starts from a hole: there is no outer value to read")),
+        Holds::Wire => {}
+        // A named constant has no type of its own (spec 5.1); the command refuses it with the same text.
+        _ if initial.typed => {
+            return Some(format!("The carry `{name}` writes its type, which a named constant cannot keep: its readers could read another type"));
+        }
+        _ => return None,
+    }
+    // Compared by the first segment of a path (`step` of `step.low`), as the scopes name values.
+    let first = |value: &str| value.split('.').next().unwrap_or_default().to_owned();
+    let outer = first(&initial.value);
+    let outer = outer.as_str();
+    let body = *drawing.placed.get(placed)?.holds.first()?;
+    // The bodies that bind the name of the carry, and that of the value, for themselves: by an output of one of their
+    // nodes, a value given at their head; not an outer value read there, nor the carry itself. One pass over the ports.
+    let (mut own, mut other) = (HashSet::new(), HashSet::new());
+    for port in drawing.ports.iter().filter(|port| !port.input && !port.notch && !(port.body == body && port.part == carry.part)) {
+        if port.name == name {
+            own.insert(port.body);
+        }
+        if port.name == outer {
+            other.insert(port.body);
+        }
+    }
+    // A reader of that name in the body of the loop or in a structure in it, up to the body of the loop, a body at a time
+    // (as many as there are bodies at most): one outside reads the output, not the carry.
+    let hidden = drawing.ports.iter().filter(|port| port.input && first(&port.value) == name).any(|reader| {
+        let (mut at, mut hides) = (reader.body, false);
+        for _ in 0..=drawing.bodies.len() {
+            // A body that binds the name of the carry for itself: the reader reads that one, not the carry.
+            if at != body && own.contains(&at) {
+                return false;
+            }
+            hides |= other.contains(&at);
+            if at == body {
+                return hides;
+            }
+            match drawing.bodies.get(at).and_then(|found| found.owner).and_then(|owner| drawing.placed.get(owner)) {
+                Some(around) => at = around.body,
+                None => return false,
+            }
+        }
+        false
+    });
+    hidden.then(|| format!("A reader of the carry `{name}` stands where the body binds another `{outer}` (R-3): it would read that one"))
 }
 
 /// The notch within `reach` units of `at`: `named`, the terminal there, or one without a name, since a value read under two
@@ -122,7 +200,12 @@ impl PartsMenu {
             let value = body.filter(|body| body.events).and_then(|body| crate::sources::toggled(drawing, &body.arm));
             Shape::Arms { arm: body.map(|body| body.arm.clone()), count: node.holds.len(), value }
         };
-        Some(PartsMenu { structure: node.name.clone(), shape, part, read_inside, outer, error })
+        // The terminal of a carry on the left edge gives its value to the body; the one on the right edge takes its `next`.
+        let inline = terminal.filter(|found| !found.input).and_then(|found| {
+            let carry = found.part.strip_prefix("carry ")?.to_owned();
+            Some(Inline { carry, why: why_not_inline(drawing, placed, found) })
+        });
+        Some(PartsMenu { structure: node.name.clone(), shape, part, read_inside, outer, error, inline })
     }
 
     /// Its entries, after those of any node; what one chose.
@@ -168,8 +251,21 @@ impl PartsMenu {
                 {
                     chosen = Some(Chosen::Intent(crate::Intent::RemovePart { structure: structure.clone(), part: part.clone() }));
                 }
-                if let Some(part) = &self.part
-                    && let Some(to) = passage_menu(ui, part, *parallel, self.read_inside, self.error && !each && !continue_on_error)
+                let stops = self.error && !each && !continue_on_error;
+                if let Some(Inline { carry, why }) = &self.inline {
+                    let entry = ui.add_enabled(why.is_none(), egui::Button::new(MAKE_IT_A_NOTCH));
+                    let entry = match why {
+                        Some(why) => entry.on_disabled_hover_text(why),
+                        None => match passage_warning("carry", "notch", stops) {
+                            Some(warning) => entry.on_hover_text(warning),
+                            None => entry,
+                        },
+                    };
+                    if entry.clicked() {
+                        chosen = Some(Chosen::Intent(crate::Intent::InlineCarry { structure: structure.clone(), carry: carry.clone() }));
+                    }
+                } else if let Some(part) = &self.part
+                    && let Some(to) = passage_menu(ui, part, *parallel, self.read_inside, stops)
                 {
                     chosen = Some(Chosen::Intent(crate::Intent::SetPassage { structure: structure.clone(), part: part.clone(), to }));
                 }

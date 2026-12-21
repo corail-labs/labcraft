@@ -164,7 +164,11 @@ impl<'a> Builder<'a> {
         // A hole where a carry starts is of the type of the carry, when the text gives it.
         let start = |carry: &Carry| {
             let declared = matches!(carry.value, Operand::Hole(_)).then(|| self.resolved().ty(carry.id));
-            self.input(self.text(carry.name), &carry.value, declared)
+            let mut input = self.input(self.text(carry.name), &carry.value, declared);
+            if carry.ty.is_some() {
+                input.seldom_mut().typed = true;
+            }
+            input
         };
         let mut inputs = Vec::new();
         let mut range_ends = Vec::new();

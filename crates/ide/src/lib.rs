@@ -5688,6 +5688,10 @@ impl Content<'_> {
                     let params = json!({ "structure": structure, "name": value, "initial": value });
                     self.ide.send_edit(self.host, view, function, "structure.add_carry", params);
                 }
+                Intent::InlineCarry { structure, carry } => {
+                    let params = json!({ "structure": structure, "carry": carry });
+                    self.ide.send_edit(self.host, view, function, "structure.inline_carry", params);
+                }
                 Intent::SetPassage { structure, part, to } => {
                     let params = json!({ "structure": structure, "part": part, "to": to });
                     self.ide.send_edit(self.host, view, function, "structure.set_passage", params);

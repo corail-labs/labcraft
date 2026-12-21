@@ -2301,6 +2301,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   `structure.set_passage` (#215) turns one part into another in `edit/parts.rs`, in place: `next x = v` and `collect v`
   are the same line of the body, and the output moves among the targets so that the carries stay first. The menu of a
   terminal knows whether the body reads a carry by `Port::read`, the wire that leaves the terminal inside.
+  `structure.inline_carry` (#808, `edit/parts/inline.rs`) gives a carry up for its initial value: its readers read that
+  value, by the same places that `node.delete` takes a value out of, and the routes of the carry move to that value. The
+  menu greys it from the drawing alone (`parts::why_not_inline`): the initial value that the terminal holds, whether the carry writes its type
+  (`Port::typed`), and the values that each body binds, by the outputs of its nodes and the terminals at its head; the command says the same reason.
 
 ### 12.8 `mcp` (L7)
 

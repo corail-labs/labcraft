@@ -813,6 +813,10 @@ pub struct Port {
     /// struct"). None without one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub pill: Option<Area>,
+    /// For the input of a structure where a carry starts: whether the text writes the type of the carry
+    /// (`carry n: f64 = 1`), which a named constant cannot keep (notation 2.6, "A carry made a notch"). False otherwise.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub typed: bool,
 }
 
 /// A field of a struct, as a path reads it after the value (`source.limit`), and its type, by its index in

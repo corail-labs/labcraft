@@ -80,6 +80,7 @@ pub const EDITING: &[&str] = &[
     "structure.add_yield",
     "structure.remove_part",
     "structure.set_passage",
+    "structure.inline_carry",
     "structure.set_option",
     "function.set_doc",
     "type.add_member",
@@ -550,6 +551,9 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
                 return Err(CommandError::of("params.invalid", "to", format!("`{text}` is no passage: `carry`, `collect` or `last`")));
             };
             Op::StructureSetPassage { file, structure: params.text("structure")?.to_owned(), part: params.text("part")?.to_owned(), to }
+        }
+        "structure.inline_carry" => {
+            Op::StructureInlineCarry { file, structure: params.text("structure")?.to_owned(), carry: params.text("carry")?.to_owned() }
         }
         "structure.set_option" => {
             let option = match params.text("option")? {

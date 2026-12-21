@@ -348,3 +348,84 @@ fn a_carry_hides_an_input_whose_element_the_body_reads() {
     ok(&mut session, "structure.add_carry", all);
     assert_eq!(text(&memory, "/p/h.lcf"), before.replace("y = for x in xs {", "gain2, y = for x in xs, carry gain = 0.0 {"));
 }
+
+/// #808, the way back: the wire of the initial value is again the one by which `k` enters the loop, and the one inside
+/// leaves the notch; both keep their routes, the node its place under the name of its line, and undo gives every byte.
+/// After "Make it a carry", the first file, byte for byte.
+#[test]
+fn a_carry_inlined_keeps_its_wires() {
+    let entries = ["node y at (80, 40)", "wire k -> t via (40, 60) (60, 60)", "wire k -> y via (40, 90) (60, 90)"];
+    let carried = EACH
+        .replace("    y = for x in xs {\n", "    k2, y = for x in xs, carry k = k {\n")
+        .replace("        last t\n", "        next k = t\n        last t\n");
+    let made = ["node k2 at (80, 40)", "wire k -> k2 via (40, 90) (60, 90)", "wire k -> t via (40, 60) (60, 60)"];
+    let now = keeps(&carried, &made, "structure.inline_carry", json!({ "structure": "k2", "carry": "k" }), &entries);
+    assert_eq!(now, with(EACH, &entries));
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", with(EACH, &entries).as_str());
+    ok(&mut session, "structure.add_carry", json!({ "file": "h.lcf", "structure": "y", "name": "k", "initial": "k" }));
+    ok(&mut session, "structure.inline_carry", json!({ "file": "h.lcf", "structure": "k2", "carry": "k" }));
+    assert_eq!(text(&memory, "/p/h.lcf"), with(EACH, &entries));
+}
+
+/// A carry whose name is not that of its initial value: the wires inside, from the carry, are those of `k` now; the wire
+/// to its `next` goes; the one of its initial value takes the name of the value that crosses the edge (spec 11).
+#[test]
+fn the_wires_of_a_carry_inlined_take_the_name_of_its_initial_value() {
+    let carried = "labcraft 1\n\nuse core\n\nfn h(xs: [f64], k: f64) -> (y: f64) {\n    acc, y = for x in xs, carry acc = k {\n        t = core.add(x, acc)\n        next acc = t\n        last t\n    }\n}\n";
+    let before = [
+        "node acc at (80, 40)",
+        "wire acc -> t via (40, 60) (60, 60)",
+        "wire k -> acc.acc via (40, 90) (60, 90)",
+        "wire t -> acc.acc via (120, 60) (140, 60)",
+    ];
+    keeps(
+        carried,
+        &before,
+        "structure.inline_carry",
+        json!({ "structure": "acc", "carry": "acc" }),
+        &["node y at (80, 40)", "wire k -> t via (40, 60) (60, 60)", "wire k -> y.k via (40, 90) (60, 90)"],
+    );
+}
+
+/// After the review of #808: an entry renamed onto one that names the same wire goes (one entry per wire, `LC5007`); one
+/// from the output to a reader outside goes with the wire, though a value takes that name again (`k2`, N-14); one into a
+/// structure of the body by the name of the carry takes the name of the value read now (spec 11).
+#[test]
+fn the_routes_of_a_carry_inlined_stay_one_per_wire() {
+    let each = |body: &str, after: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn h(xs: [f64], k: f64, n: i32) -> (y: f64) {{\n    acc, y = for x in xs, carry acc = k {{\n{body}        next acc = x\n        last t\n    }}\n{after}}}\n"
+        )
+    };
+    let twice = each("        t = core.add(acc, k)\n", "");
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", with(&twice, &["wire acc -> t via (40, 60) (60, 60)", "wire k -> t via (40, 80) (60, 80)"]).as_str());
+    ok(&mut session, "structure.inline_carry", json!({ "file": "h.lcf", "structure": "acc", "carry": "acc" }));
+    let now = text(&memory, "/p/h.lcf");
+    assert!(now.contains("        t = core.add(k, k)\n"), "{now}");
+    assert_eq!(now.matches("wire k -> t").count(), 1, "{now}");
+    let output = "labcraft 1\n\nuse core\n\nfn h(xs: [f64], k: f64) -> (z: f64) {\n    k2, y = for x in xs, carry k = k {\n        next k = core.add(x, k)\n        last x\n    }\n    z = core.add(y, k2)\n}\n";
+    keeps(output, &["wire k2 -> z via (300, 60) (320, 60)"], "structure.inline_carry", json!({ "structure": "k2", "carry": "k" }), &[]);
+    let nested = each("        m = match n {\n            0 => yield acc\n            _ => yield x\n        }\n        t = core.add(m, x)\n", "");
+    keeps(
+        &nested,
+        &["wire acc -> m.acc via (100, 60) (120, 60)"],
+        "structure.inline_carry",
+        json!({ "structure": "acc", "carry": "acc" }),
+        &["wire k -> m.k via (100, 60) (120, 60)"],
+    );
+}
+
+/// After the code review of #808: a carry that the body did not read leaves no notch, and the route of its initial value
+/// goes; an open wire of the output goes with it; a node that binds `next` among its outputs, whose line takes the name
+/// of the carry as its first output, keeps its place under that name (spec 11).
+#[test]
+fn the_entries_of_a_carry_inlined_follow_what_is_left() {
+    let unread = "labcraft 1\n\nuse core\n\nfn h(xs: [f64], k: f64) -> (y: f64) {\n    acc, y = for x in xs, carry acc = k {\n        next acc = x\n        last x\n    }\n}\n";
+    keeps(unread, &["wire k -> acc.acc via (40, 90) (60, 90)"], "structure.inline_carry", json!({ "structure": "acc", "carry": "acc" }), &[]);
+    let open = "labcraft 1\n\nuse core\n\nfn h(xs: [f64], k: f64) -> () {\n    k2, y = for x in xs, carry k = k {\n        next k = core.add(x, k)\n        last x\n    }\n}\n";
+    keeps(open, &["wire k2 -> ? via (300, 60) at (320, 60)"], "structure.inline_carry", json!({ "structure": "k2", "carry": "k" }), &[]);
+    let pair = "labcraft 1\n\nuse visa\n\nfn h(xs: [string], k: string, e: error) -> (y: string) {\n    acc, y = for x in xs, carry acc = k {\n        next acc, e2 = visa.open(x, err: e)\n        last x\n    }\n}\n";
+    keeps(pair, &["node e2 at (80, 40)"], "structure.inline_carry", json!({ "structure": "acc", "carry": "acc" }), &["node acc at (80, 40)"]);
+}
