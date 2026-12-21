@@ -1046,14 +1046,16 @@ written on a terminal, named (3.1), the default of an input of the function, the
   escaped; a number keeps its unit (`500 ms`). While it is edited, the box shows its whole text and grows to the left,
   its right edge and its wire staying; once written, it is drawn by the rules above, cut again if it is too long. Enter,
   or a click elsewhere, writes; Escape writes nothing. In a box of several lines (below, "Size"), each `\n` is a line:
-  Enter makes one, Ctrl+Enter writes. A refusal leaves the box in edition, its text kept, its outline in `mark.invalid`
-  and the message under it. Emptied, a text writes the empty text `""`, anything else clears its constant; on a text
-  that holds nothing yet, Enter with nothing typed writes `""` too, a click elsewhere nothing (decision of the owner,
-  2026-12-19, #741). A hole is edited in its box; at a dot, a box appears where the constant will stand, left of the
-  terminal. Where the text of the box would be under 10 points on the screen, below 100 % for its size of 10, the field
-  opens over the box instead, with the same rules; an array keeps that field. A text stays a text: what is typed is its
-  content, quotes included, and the Text view makes it another value; a text default is made required there too, since
-  emptied on the canvas it is `""` (decisions of the owner, 2026-12-19, #778).
+  Enter makes one, Ctrl+Enter writes. While it is edited, only a line break makes a line, each where the box draws it;
+  once written, a line too long for the box goes on under itself, and the lines under it move down (#794). A refusal
+  leaves the box in edition, its text kept, its outline in `mark.invalid` and the message under it. Emptied, a text
+  writes the empty text `""`, anything else clears its constant; on a text that holds nothing yet, Enter with nothing
+  typed writes `""` too, a click elsewhere nothing (decision of the owner, 2026-12-19, #741). A hole is edited in its
+  box; at a dot, a box appears where the constant will stand, left of the terminal. Where the text of the box would be
+  under 10 points on the screen, below 100 % for its size of 10, the field opens over the box instead, with the same
+  rules; an array keeps that field. A text stays a text: what is typed is its content, quotes included, and the Text
+  view makes it another value; a text default is made required there too, since emptied on the canvas it is `""`
+  (decisions of the owner, 2026-12-19, #778).
 - **Moving.** A drag moves it, on the grid of 8. A constant written on a terminal becomes a named constant (spec 5.1)
   where it is dropped, named after the input it feeds (`duration`), or `constant` when that name says nothing, a name
   of one letter (`a` and `b` of `core`) or a value of a variadic parameter (decision of the owner, 2026-12-17), numbered

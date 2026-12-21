@@ -988,8 +988,17 @@ enum Did {
 /// The text edit of `field`, of one line or several, `styled`, and what it did: the text written when it lost the
 /// keyboard, or Escape. The first time, it takes the keyboard, all of its text selected (decision of the owner,
 /// 2026-11-17); after a source chosen, the cursor at its end, for `(x)`.
-fn text_edit(ui: &mut egui::Ui, field: &mut Field, styled: impl for<'t> FnOnce(egui::TextEdit<'t>) -> egui::TextEdit<'t>) -> Did {
+fn text_edit(
+    ui: &mut egui::Ui,
+    field: &mut Field,
+    layouter: Option<&mut Layouter<'_>>,
+    styled: impl for<'t> FnOnce(egui::TextEdit<'t>) -> egui::TextEdit<'t>,
+) -> Did {
     let edit = if field.lines() { egui::TextEdit::multiline(&mut field.text).desired_rows(1) } else { egui::TextEdit::singleline(&mut field.text) };
+    let edit = match layouter {
+        Some(layouter) => edit.layouter(layouter),
+        None => edit,
+    };
     let output = styled(edit.interactive(!field.pending)).show(ui);
     let response = output.response;
     if !field.focused || field.refocus {
@@ -1015,9 +1024,27 @@ fn text_edit(ui: &mut egui::Ui, field: &mut Field, styled: impl for<'t> FnOnce(e
     Did::Nothing
 }
 
+/// How a text edit lays out its text, as [`egui::TextEdit::layouter`] takes it.
+type Layouter<'l> = dyn FnMut(&egui::Ui, &dyn egui::TextBuffer, f32) -> std::sync::Arc<egui::Galley> + 'l;
+
+/// `galley` with its rows `step` apart, as the lines of a box are: egui rounds the height of each row to the pixel, which
+/// at a zoom that is not whole would add up, line after line (#794).
+fn stepped(mut galley: std::sync::Arc<egui::Galley>, step: f32) -> std::sync::Arc<egui::Galley> {
+    let laid = std::sync::Arc::make_mut(&mut galley);
+    let first = laid.rows.first().map_or(0.0, |row| row.pos.y);
+    for (index, row) in laid.rows.iter_mut().enumerate() {
+        row.pos.y = first + step * index as f32;
+    }
+    let bottom = first + step * laid.rows.len() as f32;
+    laid.mesh_bounds.max.y += bottom - laid.rect.max.y;
+    laid.rect.max.y = bottom;
+    galley
+}
+
 /// The field in the box of its constant, `(min, max)` on the screen (#778): its text in the font of the box, at the zoom
 /// of the canvas; the box shows all of it and grows to the left, its right edge where it was, and down for a text of
-/// several lines. A refusal outlines it in `mark.invalid`, the message under it. What it did, and where it is.
+/// several lines, whose lines stand where the box draws them and never wrap (#794). A refusal outlines it in
+/// `mark.invalid`, the message under it. What it did, and where it is.
 fn in_its_box(field: &mut Field, frame: &Frame, boxed: &Boxed, (min, max): (Pos2, Pos2), zoom: f32) -> (Did, Rect) {
     let ctx = &frame.ctx;
     let points = style::medium() as f32 / 100.0 * zoom;
@@ -1025,19 +1052,41 @@ fn in_its_box(field: &mut Field, frame: &Frame, boxed: &Boxed, (min, max): (Pos2
     let font = egui::FontId::new(points, family);
     let ink = frame.theme.color("pill.text");
     let red = frame.theme.color("mark.invalid");
+    // A text of several lines: a line of the box a row, never wrapped, only a line break makes one (notation 2.7, "Size").
+    let step = field.lines().then(|| labcraft_diagram::LINE as f32 / 100.0 * zoom);
+    let format = egui::TextFormat { font_id: font.clone(), color: ink, line_height: step, ..egui::TextFormat::default() };
+    let lay = |text: String| {
+        let mut job = egui::text::LayoutJob::single_section(text, format.clone());
+        job.wrap.max_width = f32::INFINITY;
+        let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
+        match step {
+            Some(step) => stepped(galley, step),
+            None => galley,
+        }
+    };
     // What it shows, measured: an empty field keeps the place of a character, and the cursor its own.
     let shown = if field.text.is_empty() { " ".to_owned() } else { field.text.clone() };
-    let galley = ctx.fonts_mut(|fonts| fonts.layout_job(egui::text::LayoutJob::simple(shown, font.clone(), ink, f32::INFINITY)));
+    let galley = lay(shown);
     let text = galley.size();
     // The cursor after the last character, drawn over the padding.
     let cursor = Vec2::new((points * 0.15).max(1.0), 0.0);
     let row = galley.rows.first().map_or(points * 1.2, |row| row.size.y);
     let (lead, trail) = (boxed.lead * zoom, boxed.trail * zoom);
-    // Its first line on the middle of a box of one line, where the terminal is.
-    let middle = min.y + style::constant_height() as f32 / 100.0 * zoom / 2.0;
-    let top = middle - row / 2.0;
+    let (top, height) = if step.is_some() {
+        // Its first baseline on that of the first line of the box, the next ones a line of the box apart.
+        let baseline = labcraft_diagram::first_baseline() as f32 / 100.0 * zoom;
+        // Where a baseline is in its row, from a character of the font of the box: the first of the text may be empty,
+        // or of a fallback font placed otherwise.
+        let probe = lay("x".to_owned());
+        let in_row = probe.rows.first().and_then(|row| Some(row.pos.y + row.row.glyphs.first()?.pos.y)).unwrap_or(row / 2.0);
+        let top = min.y + baseline - in_row;
+        (top, (max.y - min.y).max(top - min.y + text.y))
+    } else {
+        // Its line on the middle of a box of one line, where the terminal is.
+        let top = min.y + style::constant_height() as f32 / 100.0 * zoom / 2.0 - row / 2.0;
+        (top, (max.y - min.y).max(top - min.y + text.y + (top - min.y)))
+    };
     let width = (max.x - min.x).max(lead + text.x + trail);
-    let height = (max.y - min.y).max(top - min.y + text.y + (top - min.y));
     let rect = Rect::from_min_max(Pos2::new(max.x - width, min.y), Pos2::new(max.x, min.y + height));
     let outline = if field.error.is_some() { red } else { frame.theme.color(boxed.token) };
     let stroke = egui::Stroke::new((style::outline() as f32 / 100.0 * zoom).max(1.0), outline);
@@ -1062,7 +1111,8 @@ fn in_its_box(field: &mut Field, frame: &Frame, boxed: &Boxed, (min, max): (Pos2
             ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
                 // No height of a widget: the text edit is as high as its text, in the box.
                 ui.spacing_mut().interact_size = Vec2::ZERO;
-                did = text_edit(ui, field, |edit| {
+                let mut layouter = |_: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| lay(text.as_str().to_owned());
+                did = text_edit(ui, field, step.is_some().then_some(&mut layouter as &mut Layouter<'_>), |edit| {
                     let size = text + cursor;
                     edit.frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font).text_color(ink).desired_width(size.x).min_size(size)
                 });
@@ -1093,7 +1143,7 @@ fn over_the_canvas(field: &mut Field, frame: &Frame, corner: Pos2) -> (Did, Rect
             let width = (longest as f32 * 8.0 + 24.0).clamp(if field.offers.is_some() { 200.0 } else { 64.0 }, 360.0);
             // The area keeps the size of the last field shown, which would hold this one to it.
             ui.set_min_width(width);
-            did = text_edit(ui, field, |edit| edit.desired_width(width));
+            did = text_edit(ui, field, None, |edit| edit.desired_width(width));
             if let Some(error) = &field.error {
                 ui.label(egui::RichText::new(error.as_str()).color(red).small());
             }

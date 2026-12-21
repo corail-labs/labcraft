@@ -142,10 +142,9 @@ impl Text {
 
     /// The text at `x`, its capitals centred on `middle` (notation 2.3).
     pub fn at(&self, x: i64, middle: i64, token: Token) -> Shape {
-        let cap = text::scale(u64::from(text::CAP_HEIGHT), self.size).unwrap_or(0);
         Shape::Text {
             x,
-            y: middle + (cap + 1) / 2,
+            y: middle + half_cap(self.size),
             size: self.size,
             width: self.width,
             runs: self.shown.runs.iter().map(|(ink, run)| Run { token: token_of(*ink, token), text: run.clone() }).collect(),
@@ -166,6 +165,11 @@ impl Text {
     pub fn centred(&self, centre: i64, middle: i64, token: Token) -> Shape {
         self.at(centre - self.width / 2, middle, token)
     }
+}
+
+/// From the middle of a line to the baseline of its text of `size`: its capitals centred on the middle (notation 2.3).
+pub(crate) fn half_cap(size: u32) -> i64 {
+    (text::scale(u64::from(text::CAP_HEIGHT), size).unwrap_or(0) + 1) / 2
 }
 
 /// The height of a line of text: 2384/2048 of its size (notation 2.3).

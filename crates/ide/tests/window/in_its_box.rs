@@ -305,3 +305,85 @@ fn a_template_refused_stays_in_its_box_and_a_hole_takes_the_empty_text() {
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, path()), hole.replace('?', "\"\""));
 }
+
+/// An enlarged text of twelve lines, its longest the second, in a box as high as they are and wide enough that none goes
+/// on under itself.
+const LINES: &str = "labcraft 1\n\nuse string\n\nfn main() -> (p: [string]) {\n    \
+                     greeting = \"ab\\nthe longest line\\ncd\\nd\\ne\\nf\\ng\\nh\\ni\\nj\\nk\\nl\"\n    \
+                     p = string.split(greeting, \",\")\n}\n\nlayout {\n    node greeting at (40, 40) size (240, 192)\n}\n";
+
+/// The field of several lines that has the keyboard: where it is, and its text.
+fn field_of_lines(harness: &Harness<'_, State>) -> (egui::Rect, String) {
+    use egui_kittest::kittest::NodeT as _;
+    let mut fields = harness.query_all_by_role(egui::accesskit::Role::MultilineTextInput);
+    let node = fields.find(|node| node.accesskit_node().is_focused()).expect("a field of several lines open");
+    (node.rect(), node.accesskit_node().value().unwrap_or_default().to_owned())
+}
+
+/// The rows of the field of several lines that has the keyboard, top to bottom: their text and where they are.
+fn rows(harness: &Harness<'_, State>) -> Vec<(String, egui::Rect)> {
+    use egui_kittest::kittest::NodeT as _;
+    let mut rows: Vec<(String, egui::Rect)> = harness
+        .query_all_by_role(egui::accesskit::Role::TextRun)
+        .filter(|run| {
+            run.accesskit_node().parent().is_some_and(|field| field.role() == egui::accesskit::Role::MultilineTextInput && field.is_focused())
+        })
+        .map(|run| (run.accesskit_node().value().unwrap_or_default().to_owned(), run.rect()))
+        .collect();
+    rows.sort_by(|a, b| a.1.min.y.total_cmp(&b.1.min.y));
+    rows
+}
+
+/// #794, notation 2.7, "Size": an enlarged text edited in its box never wraps by itself, and its lines stand where the box
+/// draws them. `!` typed at the end of its longest line stays on it, on the frame of the key too; each line of the field
+/// is centred where the box draws it, worked out by hand from 2.7: the first 8 under the top of the box, half the height
+/// of a node, each next one 16 lower, at the zoom of the canvas, 100 %, 200 % and 110 %, where a line is 17.6 pixels and
+/// the twelfth 193.6 under the first. Ctrl+Enter writes the text, one step, which one undo takes back byte for byte. In the
+/// dark theme too for the pictures.
+#[test]
+fn the_lines_of_an_enlarged_text_stay_put_while_it_is_typed() {
+    let mut runs = vec![("light", "100 %", 1.0), ("light", "200 %", 2.0), ("light", "110 %", 1.1)];
+    if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() {
+        runs.push(("dark", "100 %", 1.0));
+    }
+    let lines = ["ab", "the longest line", "cd", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    let typed = lines.map(|line| if line == "the longest line" { "the longest line!" } else { line });
+    for (theme, percent, scale) in runs {
+        let mut harness = shown(LINES, theme, if percent == "110 %" { "100 %" } else { percent });
+        if percent == "110 %" {
+            harness.state_mut().ide.shown_canvas("main").unwrap().0.zoom_to(1.1);
+            steps(&mut harness, 6);
+        }
+        let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+        let (x, y, width, height) = drawing.placed.iter().find(|node| node.name == "greeting").and_then(|node| node.constant).unwrap();
+        let to_screen = screen_of(&harness, "p", "p, string.split");
+        let area = egui::Rect::from_min_size(egui::pos2(x as f32, y as f32) / 100.0, egui::vec2(width as f32, height as f32) / 100.0);
+        let drawn = egui::Rect::from_min_max(to_screen(area.min), to_screen(area.max));
+        assert!((drawn.width() - 240.0 * scale).abs() < 0.5, "{drawn:?} at {percent}");
+        double_click(&mut harness, drawn.center());
+        assert_eq!(field_of_lines(&harness).1, lines.join("\n"));
+        for key in [Key::ArrowLeft, Key::ArrowDown, Key::End] {
+            harness.key_press(key);
+            steps(&mut harness, 1);
+        }
+        harness.input_mut().events.push(egui::Event::Text("!".to_owned()));
+        harness.step();
+        let texts =
+            |harness: &Harness<'_, State>| rows(harness).into_iter().map(|(text, _)| text.trim_end_matches('\n').to_owned()).collect::<Vec<_>>();
+        assert_eq!(texts(&harness), typed, "on the frame of the key, at {percent}");
+        steps(&mut harness, 2);
+        assert_eq!(texts(&harness), typed, "at {percent}");
+        for (index, (text, rect)) in rows(&harness).into_iter().enumerate() {
+            let middle = drawn.min.y + (8.0 + 16.0 * index as f32) * scale;
+            assert!((rect.center().y - middle).abs() <= 1.0, "{text:?}: {rect:?} centred {middle} at {percent}");
+        }
+        if percent == "100 %" {
+            shot(&mut harness, &format!("in-its-box-lines-{theme}"));
+        }
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+        steps(&mut harness, 4);
+        assert_eq!(text_of(&harness, path()), LINES.replace("line\\ncd", "line!\\ncd"), "at {percent}");
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, path()), LINES, "at {percent}");
+    }
+}

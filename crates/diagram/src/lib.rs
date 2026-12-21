@@ -50,7 +50,7 @@ pub mod theme;
 pub mod values;
 
 pub use block::PITCH as PLACE_PITCH;
-pub use constant::{NODE_HEIGHT, below_corner};
+pub use constant::{LINE, NODE_HEIGHT, below_corner, first_baseline};
 pub use graph::StructureKind;
 pub use labcraft_check::{PathSegment, path_segments};
 pub use labcraft_format::NAMELESS;

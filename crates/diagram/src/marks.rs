@@ -83,8 +83,8 @@ fn line(diagnostic: &Diagnostic, x: i64, middle: i64) -> Shape {
         runs.extend(shown.runs.into_iter().map(|(ink, text)| Run { token: token_of(ink, token), text }));
     }
     let width = text::width(cells, crate::size::medium()).unwrap_or(i64::MAX / 4);
-    let cap = text::scale(u64::from(text::CAP_HEIGHT), crate::size::medium()).unwrap_or(0);
-    Shape::Text { x, y: middle + (cap + 1) / 2, size: crate::size::medium(), width, runs, detail: crate::Detail::Title, ground: None }
+    let y = middle + crate::size::half_cap(crate::size::medium());
+    Shape::Text { x, y, size: crate::size::medium(), width, runs, detail: crate::Detail::Title, ground: None }
 }
 
 /// The marks of the errors of `diagnostics` on a drawing (`docs/cli.md`, 7.1): each wire at fault drawn again in

@@ -6,7 +6,7 @@ use labcraft_types::text;
 
 use crate::graph::{Base, Family};
 use crate::shape::{Detail, InBox, Paint, Run, Shape, Token, token_of};
-use crate::size::{HOLE_TOKEN, Text, any_text, cells_in, compact_constant, compact_text, medium, small, wire_token};
+use crate::size::{HOLE_TOKEN, Text, any_text, cells_in, compact_constant, compact_text, half_cap, medium, small, wire_token};
 use crate::style;
 
 /// A constant as the drawing needs it.
@@ -89,7 +89,7 @@ pub enum Content {
 }
 
 /// Between two lines of an enlarged constant, in hundredths: two steps of the grid of terminals.
-pub(crate) const LINE: i64 = 1600;
+pub const LINE: i64 = 1600;
 /// The middle of its first line, from its top: that of the terminal of a constant that is not enlarged.
 pub const FIRST_LINE: i64 = NODE_HEIGHT / 2;
 /// The height of a named constant that is not enlarged (notation 3.1), and the least of an enlarged one: two steps of the
@@ -448,9 +448,14 @@ fn with_unit(mut text: Shape, digits: usize, token: Token) -> Shape {
 
 /// A text of several inks, its capitals centred on `middle` (notation 2.3).
 fn runs_at(x: i64, middle: i64, size: u32, cells: u64, runs: &[Run]) -> Shape {
-    let cap = text::scale(u64::from(text::CAP_HEIGHT), size).unwrap_or(0);
     let width = text::width(cells, size).unwrap_or(0);
-    Shape::Text { x, y: middle + (cap + 1) / 2, size, width, runs: runs.to_vec(), detail: Detail::Label, ground: None }
+    Shape::Text { x, y: middle + half_cap(size), size, width, runs: runs.to_vec(), detail: Detail::Label, ground: None }
+}
+
+/// Where the baseline of the first line of an enlarged text is, from the top of its box, each next one [`LINE`] lower:
+/// where the box draws it (notation 2.7, "Size"), and so where a field that edits it in its box puts it (#794).
+pub fn first_baseline() -> i64 {
+    FIRST_LINE + half_cap(medium())
 }
 
 /// What does not hold: the last line of an enlarged constant.
