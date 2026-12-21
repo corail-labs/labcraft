@@ -30,10 +30,18 @@ fn shown(text: &str, theme: &str, percent: &str) -> Harness<'static, State> {
     harness
 }
 
-/// The box of the constant of the input `name` on the screen.
+/// A `string.format` whose template is `{v} in volts` (#793).
+const FORMAT: &str = "labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string) {\n    t = string.format(\"{v} in volts\", v: x)\n}\n";
+
+/// The box of the constant of the input `name` of [`SPLIT`] on the screen.
 fn box_of(harness: &Harness<'_, State>, name: &str) -> egui::Rect {
+    box_in(harness, "p", "p, string.split", name)
+}
+
+/// The box of the constant of the input `name` on the screen, its node `node` labelled `label`.
+fn box_in(harness: &Harness<'_, State>, node: &str, label: &str, name: &str) -> egui::Rect {
     let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
-    let to_screen = screen_of(harness, "p", "p, string.split");
+    let to_screen = screen_of(harness, node, label);
     let (x, y, width, height) = drawing.ports.iter().find(|port| port.name == name && port.input).and_then(|port| port.constant).unwrap();
     let area = egui::Rect::from_min_size(egui::pos2(x as f32, y as f32) / 100.0, egui::vec2(width as f32, height as f32) / 100.0);
     egui::Rect::from_min_max(to_screen(area.min), to_screen(area.max))
@@ -241,4 +249,59 @@ fn the_empty_text_goes_in_a_hole_and_an_array_and_never_over_a_wire() {
     harness.key_press(Key::Enter);
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, path()), array.replace("[\"a\", \"b\"]", "[\"a\", \"b\", \"\"]"));
+}
+
+/// #793: the template of a `string.format` is edited in its box, as a text is: a double-click on the far left of the box
+/// of `{v} in volts`, away from its terminal, opens it without its quotes, in its box; `say "{v}"` typed grows the box to
+/// the left, its right edge where it was, and Enter writes it with its `"` escaped, one step (`node.set_template` keeps
+/// the wire of `v`, a field that stays), which one undo takes back byte for byte. In both themes for the pictures.
+#[test]
+fn a_template_is_typed_in_its_box() {
+    let themes: &[&str] = if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() { &["light", "dark"] } else { &["light"] };
+    for theme in themes {
+        let mut harness = shown(FORMAT, theme, "100 %");
+        let template = box_in(&harness, "t", "t, string.format", "t.template");
+        double_click(&mut harness, template.left_center() + egui::vec2(4.0, 0.0));
+        let (rect, text) = field(&harness);
+        assert_eq!(text, "{v} in volts");
+        assert!(template.expand(0.5).contains_rect(rect), "{rect:?} in {template:?}");
+        typed(&mut harness, "say \"{v}\" in volts");
+        let (long, text) = field(&harness);
+        assert_eq!(text, "say \"{v}\" in volts");
+        assert!(long.max.x <= template.max.x && long.min.x < template.min.x, "{long:?} beside {template:?}");
+        shot(&mut harness, &format!("in-its-box-template-{theme}"));
+        harness.key_press(Key::Enter);
+        steps(&mut harness, 4);
+        assert_eq!(text_of(&harness, path()), FORMAT.replace("\"{v} in volts\"", "\"say \\\"{v}\\\" in volts\""));
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, path()), FORMAT);
+    }
+}
+
+/// #793, by the rules of 2.7: a template that `node.set_template` refuses, `{v` whose field is not closed (spec 5.4),
+/// leaves the box in edition, its text kept, and Escape then writes nothing; a template that is a hole takes the empty
+/// text `""` on Enter with nothing typed, as a text that holds nothing does.
+#[test]
+fn a_template_refused_stays_in_its_box_and_a_hole_takes_the_empty_text() {
+    let template_of = |harness: &Harness<'_, State>| box_in(harness, "t", "t, string.format", "t.template").center();
+    let mut harness = shown(FORMAT, "light", "100 %");
+    let at = template_of(&harness);
+    double_click(&mut harness, at);
+    typed(&mut harness, "{v");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 6);
+    assert_eq!(text_of(&harness, path()), FORMAT);
+    assert_eq!(field(&harness).1, "{v", "the box stays in edition, its text kept");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 4);
+    assert!(!harness.state_mut().ide.shown_canvas("main").is_some_and(|(canvas, _)| canvas.field_open()), "Escape closes it");
+    assert_eq!(text_of(&harness, path()), FORMAT);
+    let hole = "labcraft 1\n\nuse string\n\nfn main() -> (t: string) {\n    t = string.format(?)\n}\n";
+    let mut harness = shown(hole, "light", "100 %");
+    let at = template_of(&harness);
+    double_click(&mut harness, at);
+    assert_eq!(field(&harness).1, "");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), hole.replace('?', "\"\""));
 }

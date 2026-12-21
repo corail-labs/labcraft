@@ -3,9 +3,10 @@
 //! inserted. Enter, or a click elsewhere, writes what was typed (decision of the owner, 2026-11-17); Escape writes
 //! nothing. A command that refuses leaves the field open, its text kept, a red border and the message under it.
 //!
-//! A text, a number or a duration is edited in its box itself (notation 2.7, "Editing in its box"; #778): in its font,
-//! at the zoom of the canvas, a text without its quotes; the box grows to the left as one types. Below the zoom where
-//! its text would be under [`LEAST_POINTS`] on the screen, the field opens over the box instead.
+//! A text, a number, a duration and the template of a `string.format` are edited in their box itself (notation 2.7,
+//! "Editing in its box"; #778, #793): in its font, at the zoom of the canvas, a text without its quotes; the box grows to
+//! the left as one types. Below the zoom where its text would be under [`LEAST_POINTS`] on the screen, the field opens
+//! over the box instead.
 
 use egui::{Pos2, Rect, Vec2};
 use labcraft_diagram::{Area, Drawing, Holds, InBox, Opening, Port, Shape, style};
@@ -367,8 +368,8 @@ fn box_of_default(port: &Port) -> Option<Boxed> {
 /// An input of a node under `unit` that a field edits, with the text it opens with as the file writes it, where, its
 /// port, by its index in [`Drawing::ports`], and the box it is edited in (notation 2.6): a constant or a hole, by the
 /// box of that input (two boxes may show the same text), else the dot of a default, a hole or an input that holds
-/// nothing near its terminal; the template of a `string.format`, which has no box to edit in. For a structure, in the arms
-/// that `visible` shows.
+/// nothing near its terminal; the template of a `string.format`, in its box as a text (#793). For a structure, in the
+/// arms that `visible` shows.
 pub(crate) fn input_under(
     drawing: &Drawing,
     placed: usize,
@@ -396,14 +397,16 @@ pub(crate) fn input_under(
             continue;
         }
         let at = pill.map_or(point - BESIDE, |rect| rect.min) - offset;
-        let (kind, boxed) = if port.never.is_empty() {
-            (FieldKind::Constant { to: port.name.clone(), arm: arm_of(port), held }, box_for(port))
+        // Another input that takes no wire (an argument that no field names, an element) has no field here.
+        let kind = if port.never.is_empty() {
+            FieldKind::Constant { to: port.name.clone(), arm: arm_of(port), held }
+        } else if port.is_template() {
+            let Some(found) = drawing.placed.get(placed).filter(|found| !found.name.is_empty()) else { continue };
+            FieldKind::Template { node: found.name.clone() }
         } else {
-            match drawing.placed.get(placed) {
-                Some(found) if !found.name.is_empty() => (FieldKind::Template { node: found.name.clone() }, None),
-                _ => continue,
-            }
+            continue;
         };
+        let boxed = box_for(port);
         near = Some((distance, kind, opens_with, at, index, boxed));
     }
     near.map(|(_, kind, text, at, port, boxed)| (kind, text, at, port, boxed))
@@ -425,11 +428,28 @@ pub(crate) fn box_under(drawing: &Drawing, unit: Pos2, visible: &dyn Fn(Option<u
     held_under(drawing, unit, &|port| opening(port).is_some() && visible(port.within))
 }
 
+/// The node named `node` and the port of its template, for a `string.format`.
+fn template_of<'d>(drawing: &'d Drawing, node: &str) -> Option<(usize, &'d Port)> {
+    let placed = drawing.placed.iter().position(|found| found.name == node)?;
+    drawing.ports.iter().find(|port| port.placed == Some(placed) && port.is_template()).map(|port| (placed, port))
+}
+
+/// The box of the template of a `string.format` under `unit`, which a double-click edits in it (notation 2.6; #793): its
+/// input takes no constant from the canvas, the template being text of the call, so [`box_under`] does not see it.
+pub(crate) fn template_under(drawing: &Drawing, unit: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, Rect)> {
+    boxed_under(drawing, unit, &|port| port.is_template() && visible(port.within))
+}
+
 /// The box under `unit` of what an input that takes a constant holds, of those that `taken` says.
 fn held_under(drawing: &Drawing, unit: Pos2, taken: &dyn Fn(&Port) -> bool) -> Option<(usize, Rect)> {
+    boxed_under(drawing, unit, &|port| takes_constant(drawing, port) && taken(port))
+}
+
+/// The box under `unit` of what a terminal holds, of those that `taken` says.
+fn boxed_under(drawing: &Drawing, unit: Pos2, taken: &dyn Fn(&Port) -> bool) -> Option<(usize, Rect)> {
     drawing.ports.iter().enumerate().find_map(|(index, port)| {
         let found = box_of(port, Vec2::ZERO).filter(|found| found.expand(2.0).contains(unit))?;
-        (takes_constant(drawing, port) && taken(port)).then_some((index, found))
+        taken(port).then_some((index, found))
     })
 }
 
@@ -647,23 +667,21 @@ impl Canvas {
         true
     }
 
-    /// The template field of a `string.format` that quick insertion added, open as it arrives (notation 2.6). False
-    /// while the drawing does not hold it yet.
+    /// The template field of a `string.format` that quick insertion added, open as it arrives (notation 2.6), in its box
+    /// (#793). False while the drawing does not hold it yet.
     pub fn edit_template(&mut self, node: &str) -> bool {
         if self.waiting() {
             return false;
         }
         let Some(drawing) = self.drawing.clone() else { return false };
-        let Some(placed) = drawing.placed.iter().position(|found| found.name == node) else { return false };
-        let template = drawing.ports.iter().find(|port| port.placed == Some(placed) && port.input && !port.never.is_empty());
-        let Some(port) = template else { return false };
+        let Some((placed, port)) = template_of(&drawing, node) else { return false };
         let literal = match &port.holds {
             Holds::Constant(_) if port.literal.is_empty() => return false,
             Holds::Constant(_) => port.literal.clone(),
             _ => "\"\"".to_owned(),
         };
         let at = box_of(port, Vec2::ZERO).map_or_else(|| self.corner_of(&drawing, placed), |pill| pill.min);
-        self.field = Some(Field::constant(FieldKind::Template { node: node.to_owned() }, &literal, "", at, Some(placed), None));
+        self.field = Some(Field::constant(FieldKind::Template { node: node.to_owned() }, &literal, "", at, Some(placed), box_for(port)));
         true
     }
 
@@ -710,7 +728,10 @@ impl Canvas {
         }
         let still = frame.offsets.is_none();
         let visible = |within: Option<usize>| frame.visible(within);
-        let pill = still.then(|| box_under(&drawing, unit, &visible)).flatten().and_then(|(port, _)| drawing.ports.get(port));
+        let pill = still
+            .then(|| box_under(&drawing, unit, &visible).or_else(|| template_under(&drawing, unit, &visible)))
+            .flatten()
+            .and_then(|(port, _)| drawing.ports.get(port));
         // The box of a constant on the edge of a body, before the node there: that of a `next` is one of the body.
         let Some(placed) = pill
             .filter(|port| port.frame)
@@ -914,6 +935,10 @@ impl Canvas {
                         && matches!(port.holds, Holds::Hole | Holds::Missing)
                 }),
                 FieldKind::AddElement { .. } => true,
+                // A template that is a hole, `string.format(?)` (#793).
+                FieldKind::Template { node } => {
+                    template_of(&frame.drawing, node).is_some_and(|(_, port)| matches!(port.holds, Holds::Hole | Holds::Missing))
+                }
                 _ => false,
             };
         let unchanged = text == original && !gives_a_text;

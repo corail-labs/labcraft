@@ -1812,9 +1812,7 @@ impl<'a> Builder<'a> {
                                     | PrimitiveTy::Function
                             ),
                             takes: Some(match param.ty {
-                                _ if primitive.open && param.name == "template" => {
-                                    Expects::Never("the template of `string.format` takes only text written in it, never a wire (spec 5.4)")
-                                }
+                                _ if primitive.open && param.name == "template" => Expects::Never(TEMPLATE),
                                 PrimitiveTy::Var(variable) => Expects::Variable { variable, bound: primitive.variables.bound },
                                 PrimitiveTy::Texts | PrimitiveTy::U8s => Expects::Family(primitive_family(param.ty)),
                                 PrimitiveTy::Bool
@@ -2308,6 +2306,9 @@ struct Param {
     takes: Option<Expects>,
     default: Option<String>,
 }
+
+/// What the template of a `string.format` says to a wire (spec 5.4): [`crate::Port::is_template`] knows it by this.
+pub(crate) const TEMPLATE: &str = "the template of `string.format` takes only text written in it, never a wire (spec 5.4)";
 
 /// What the terminal of an element parameter says to a wire (spec 10.1).
 pub(crate) const ELEMENT: &str = "an element parameter takes an element of the panel, written by its name, not a wire (10.1)";

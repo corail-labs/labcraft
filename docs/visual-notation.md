@@ -1040,20 +1040,20 @@ written on a terminal, named (3.1), the default of an input of the function, the
 - **What has none.** An input left to its default keeps its dot (2.5). A struct is a construction, whose fields have
   their constants.
 - **Editing in its box.** A text, a number or a duration is edited in its box itself, written on a terminal, named, or
-  the default of an input of the function: the cursor and the selection are in the box, in its font, at the zoom of the
-  canvas, all of its text selected at first. A text shows what is between its quotes, escapes kept, and the field writes
-  the quotes back, a `"` that no `\` escapes then escaped; a number keeps its unit (`500 ms`). While it is edited, the box
-  shows its whole text and grows to the left, its right edge and its wire staying; once written, it is drawn by the
-  rules above, cut again if it is too long. Enter, or a click elsewhere, writes; Escape writes nothing. In a box of
-  several lines (below, "Size"), each `\n` is a line: Enter makes one, Ctrl+Enter writes. A refusal leaves the box in
-  edition, its text kept, its outline in `mark.invalid` and the message under it. Emptied, a text writes the empty text
-  `""`, anything else clears its constant; on a text that holds nothing yet, Enter with nothing typed writes `""` too, a
-  click elsewhere nothing (decision of the owner, 2026-12-19, #741). A hole is edited in its box; at a dot, a box appears
-  where the constant will stand, left of the terminal. Where the text of the box would be under 10 points on the screen, below 100 % for its
-  size of 10, the field opens over the box instead, with the same rules; an array, and the template of `string.format`,
-  keep that field. A text stays a text: what is typed is its content, quotes included, and the Text view makes it
-  another value; a text default is made required there too, since emptied on the canvas it is `""` (decisions of the
-  owner, 2026-12-19, #778).
+  the default of an input of the function, and so is the template of a `string.format`, a text (#793): the cursor and
+  the selection are in the box, in its font, at the zoom of the canvas, all of its text selected at first. A text shows
+  what is between its quotes, escapes kept, and the field writes the quotes back, a `"` that no `\` escapes then
+  escaped; a number keeps its unit (`500 ms`). While it is edited, the box shows its whole text and grows to the left,
+  its right edge and its wire staying; once written, it is drawn by the rules above, cut again if it is too long. Enter,
+  or a click elsewhere, writes; Escape writes nothing. In a box of several lines (below, "Size"), each `\n` is a line:
+  Enter makes one, Ctrl+Enter writes. A refusal leaves the box in edition, its text kept, its outline in `mark.invalid`
+  and the message under it. Emptied, a text writes the empty text `""`, anything else clears its constant; on a text
+  that holds nothing yet, Enter with nothing typed writes `""` too, a click elsewhere nothing (decision of the owner,
+  2026-12-19, #741). A hole is edited in its box; at a dot, a box appears where the constant will stand, left of the
+  terminal. Where the text of the box would be under 10 points on the screen, below 100 % for its size of 10, the field
+  opens over the box instead, with the same rules; an array keeps that field. A text stays a text: what is typed is its
+  content, quotes included, and the Text view makes it another value; a text default is made required there too, since
+  emptied on the canvas it is `""` (decisions of the owner, 2026-12-19, #778).
 - **Moving.** A drag moves it, on the grid of 8. A constant written on a terminal becomes a named constant (spec 5.1)
   where it is dropped, named after the input it feeds (`duration`), or `constant` when that name says nothing, a name
   of one letter (`a` and `b` of `core`) or a value of a variadic parameter (decision of the owner, 2026-12-17), numbered
@@ -1101,8 +1101,10 @@ written on a terminal, named (3.1), the default of an input of the function, the
 - **What stays in its place.** The template of a `string.format` (spec 5.4), an error category (`category: io.timeout`)
   and a unit are text of the call, which no wire could bring: they are neither moved nor enlarged, and the refusal says
   so. An error category has no terminal: its box, whole, in the color of an error, stands left of the block on the first
-  place of its left side that no terminal takes, its line to the edge, and in standard view after the name of the block. A click on a template opens a field of several lines. The default of an input of the function belongs to its
-  signature: a click acts on it, and a drag moves its terminal, as in 2.6.
+  place of its left side that no terminal takes, its line to the edge, and in standard view after the name of the block.
+  A double-click on a template edits it in its box, on one line, as it is never enlarged ("Editing in its box"; #793).
+  The default of an input of the function belongs to its signature: a click acts on it, and a drag moves its terminal,
+  as in 2.6.
 - **The unit of `core.with_unit` and `core.unitless`** (#378) is given where the glyph shows it: a double-click on
   the glyph opens a field with the list of the units (`V`, `mV`, `Ω`…), searched as "Type…" searches them (2.6), and
   the field is open when the node is inserted. Enter writes it (`node.set_unit`); Escape writes nothing, and a node just

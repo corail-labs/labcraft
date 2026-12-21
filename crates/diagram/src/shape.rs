@@ -819,6 +819,14 @@ pub struct Port {
     pub typed: bool,
 }
 
+impl Port {
+    /// Whether it is the template of a `string.format` (spec 5.4): an input that takes only text written in it, edited in
+    /// its box as a text (notation 2.7, #793), unlike another input that takes no wire.
+    pub fn is_template(&self) -> bool {
+        self.input && self.never == crate::graph::TEMPLATE
+    }
+}
+
 /// A field of a struct, as a path reads it after the value (`source.limit`), and its type, by its index in
 /// [`Drawing::types`]; none when `check` does not know it.
 #[derive(Clone, Debug, PartialEq, Eq)]

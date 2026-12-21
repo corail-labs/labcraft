@@ -146,6 +146,40 @@ fn an_element_is_edited_after_the_column_of_the_places() {
     assert!(drawn_end.is_some_and(|end| (end - (line.max.x - boxed.trail)).abs() < 0.01), "{drawn_end:?} {line:?} {boxed:?}");
 }
 
+/// #793: the template of a `string.format` is edited in its box as a text is, without its quotes, its text after its bar,
+/// 3.5, and the padding, 4; on one line, since it is never enlarged (2.7, "What stays in its place"). A double-click opens
+/// it there, and so does the field that quick insertion opens on the empty template of a new node. Another input that
+/// takes no wire, an argument `2.0` given by its position, which no field names, is no template: it has no field, and its
+/// box is not one.
+#[test]
+fn a_template_opens_in_its_box() {
+    let text = "labcraft 1\n\nuse string\n\nfn main(x: f64) -> (t: string, u: string) {\n    t = string.format(\"say \\\"{v}\\\"\", v: x, 2.0)\n    \
+                u = string.format(\"\")\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let template = field_on(&drawn, "t.template");
+    assert_eq!((&template.kind, template.text.as_str()), (&FieldKind::Template { node: "t".to_owned() }, "say \\\"{v}\\\""));
+    assert!(template.quotes && !template.lines());
+    let boxed = template.boxed.expect("a box to edit in");
+    let port = drawn.ports.iter().find(|port| port.name == "t.template").unwrap();
+    assert_eq!(Some(boxed.area), port.constant.map(fields::units));
+    assert_eq!((boxed.bar, boxed.lead, boxed.trail, boxed.right, boxed.rounded), (3.5, 7.5, 4.0, false, false));
+    assert_eq!(Some(boxed.token), stroke_at(&drawn, boxed.area));
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    assert!(canvas.edit_template("u"));
+    let inserted = canvas.field.as_ref().unwrap();
+    assert_eq!((&inserted.kind, inserted.text.as_str()), (&FieldKind::Template { node: "u".to_owned() }, ""));
+    let port = drawn.ports.iter().find(|port| port.name == "u.template").unwrap();
+    assert_eq!(inserted.boxed.map(|boxed| boxed.area), port.constant.map(fields::units), "in the box of its empty template");
+    let t = drawn.placed.iter().position(|node| node.name == "t");
+    let unnamed = drawn.ports.iter().find(|port| port.placed == t && port.input && port.name != "t.template" && !port.never.is_empty());
+    let unnamed = unnamed.expect("an argument that no wire reaches");
+    let centre = unnamed.constant.map(fields::units).expect("the box of `2.0`").center();
+    let opened = fields::input_under(&drawn, unnamed.placed.unwrap(), centre, Vec2::ZERO, &|_| true);
+    assert!(!opened.is_some_and(|(kind, ..)| matches!(kind, FieldKind::Template { .. })), "`2.0` is no template");
+    assert_eq!(fields::template_under(&drawn, centre, &|_| true), None);
+}
+
 /// What the drawing lays out no box for keeps the field over it: an array on an input. The template of a
 /// `string.format` is a text even when it is a hole, which has no type to say so.
 #[test]
