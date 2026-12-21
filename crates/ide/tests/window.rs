@@ -2016,14 +2016,16 @@ fn the_status_bar_switches_color_by_type_and_the_drawing_follows() {
 /// The entry of an open menu whose text starts with `text`, its key after it: the last such node, after the segment
 /// that shows the same text.
 fn menu_entry<'a>(harness: &'a Harness<'_, State>, text: &'a str) -> egui_kittest::Node<'a> {
+    find_entry(harness, text).unwrap_or_else(|| panic!("no entry {text}"))
+}
+
+/// The entry of an open menu as [`menu_entry`] finds it, or none.
+fn find_entry<'a>(harness: &'a Harness<'_, State>, text: &'a str) -> Option<egui_kittest::Node<'a>> {
     use egui_kittest::kittest::NodeT as _;
-    harness
-        .query_all_by_label_contains(text)
-        .rfind(|node| {
-            let node = node.accesskit_node();
-            node.role() == egui::accesskit::Role::Button && node.label().is_some_and(|label| label.starts_with(text))
-        })
-        .unwrap_or_else(|| panic!("no entry {text}"))
+    harness.query_all_by_label_contains(text).rfind(|node| {
+        let node = node.accesskit_node();
+        node.role() == egui::accesskit::Role::Button && node.label().is_some_and(|label| label.starts_with(text))
+    })
 }
 
 /// Ctrl+1 and the menu of the zoom of the status bar (ide.md 2, #476): `Fit`, `100 %`, 50 % and 200 %, each around the

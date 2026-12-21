@@ -4443,7 +4443,7 @@ fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accep
         FieldKind::AddCarry { structure } => ("structure.add_carry", carry_params(file, &structure, text)),
         // The signature (notation 2.4).
         FieldKind::TerminalName { terminal } => ("signature.rename", json!({ "file": file, "terminal": terminal, "name": text })),
-        // An empty field makes the input required.
+        // An empty field, or "Make required" of the menu of the input (#792), makes the input required.
         FieldKind::TerminalDefault { terminal } => {
             let default = if text.is_empty() { Value::Null } else { json!(text) };
             ("signature.set_default", json!({ "file": file, "terminal": terminal, "default": default }))

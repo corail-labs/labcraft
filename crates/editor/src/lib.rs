@@ -265,7 +265,8 @@ pub enum Intent {
     /// done or [`Canvas::field_refused`] with the message of a refusal.
     Field { kind: FieldKind, text: String },
     /// A constant written without a field (notation 2.7): a boolean changed by a double-click, a value picked in the list
-    /// of its values. The host sends what [`Intent::Field`] sends for `kind`, and says a refusal.
+    /// of its values, a default taken away by "Make required" (notation 2.4). The host sends what [`Intent::Field`] sends
+    /// for `kind`, and says a refusal.
     Write { kind: FieldKind, text: String },
     /// A double-click on a constant whose box has an arrow, or on an input that takes such a constant, "Constant…" and
     /// Enter on it (notation 2.7): the host opens, at `at` of the screen or else at the pointer, the list of the
@@ -2159,13 +2160,14 @@ impl Canvas {
     }
 
     /// The menu of a terminal of the frame of the function (notation 2.4): "Rename", "Type…", "Default…" for an input,
-    /// "Remove", and "Add input", "Add output".
+    /// "Make required" for an input that has a default (#792), "Remove", and "Add input", "Add output".
     fn terminal_menu(&mut self, response: &Response, frame: &Frame, port: usize, input: &mut Input) {
         let Some(found) = frame.drawing.ports.get(port) else { return };
         let Some(terminal) = signature::frame_terminal(found) else { return };
         let is_input = !found.input;
         let fixed = found.fixed;
         let caption = found.caption.clone();
+        let optional = is_input && !signature::default_at(&frame.drawing, port).is_empty();
         let mut chosen: Option<&'static str> = None;
         let fields = paths::of_value(&frame.drawing, port);
         let mut take = None;
@@ -2175,11 +2177,13 @@ impl Canvas {
                 chosen = Some("unfix");
                 ui.close();
             }
-            for (entry, shown) in [("rename", true), ("type", true), ("default", is_input), ("remove", true)] {
+            let entries = [("rename", true), ("type", true), ("default", is_input), ("required", optional), ("remove", true)];
+            for (entry, shown) in entries {
                 let label = match entry {
                     "rename" => "Rename",
                     "type" => "Type…",
                     "default" => "Default…",
+                    "required" => "Make required",
                     _ => "Remove",
                 };
                 if shown && ui.button(label).clicked() {
@@ -2216,6 +2220,8 @@ impl Canvas {
                     self.edit_default(&frame.drawing, port, FieldKind::TerminalDefault { terminal }, default, at);
                 }
             }
+            // Whatever the type of its default, a text too, which its field emptied makes `""` (#778, #792).
+            "required" => input.intents.push(Intent::Write { kind: FieldKind::TerminalDefault { terminal }, text: String::new() }),
             "remove" => input.intents.push(Intent::RemoveTerminal { terminal }),
             "unfix" => input.intents.push(Intent::Arrange(Selection { terminals: vec![terminal], ..Selection::default() })),
             "add input" => self.add_terminal(&frame.drawing, true),

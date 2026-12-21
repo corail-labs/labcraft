@@ -387,3 +387,51 @@ fn the_lines_of_an_enlarged_text_stay_put_while_it_is_typed() {
         assert_eq!(text_of(&harness, path()), LINES, "at {percent}");
     }
 }
+
+/// Two inputs of the function with a default, a text and a number, and one without (#792).
+const DEFAULTS: &str = "labcraft 1\n\nfn main(v: f64, n: f64 = 2.5, x: string = \"abc\") -> (y: string) {\n    y = x\n}\n";
+/// [`DEFAULTS`], `x` required.
+const TEXT_REQUIRED: &str = "labcraft 1\n\nfn main(v: f64, n: f64 = 2.5, x: string) -> (y: string) {\n    y = x\n}\n";
+/// [`DEFAULTS`], `n` required.
+const NUMBER_REQUIRED: &str = "labcraft 1\n\nfn main(v: f64, n: f64, x: string = \"abc\") -> (y: string) {\n    y = x\n}\n";
+
+/// A right-click on the terminal of the frame of the input `name`: its menu.
+fn menu_of_input(harness: &mut Harness<'_, State>, name: &str) {
+    use egui_kittest::kittest::NodeT as _;
+    let label = format!("input {name}");
+    let at = harness
+        .query_all_by_label_contains(&label)
+        .find(|node| {
+            let node = node.accesskit_node();
+            node.role() == egui::accesskit::Role::ListBoxOption && node.label().is_some_and(|found| found.starts_with(&format!("{label},")))
+        })
+        .map(|node| node.rect().center())
+        .unwrap_or_else(|| panic!("no terminal `{label}` on the canvas"));
+    click_with(harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
+    steps(harness, 2);
+}
+
+/// #792 (notation 2.4, 2.6): "Make required", in the menu of an input of the function that has a default, beside
+/// "Default…", makes it required, a text as a number: `signature.set_default` with no default, one step, which undo
+/// takes back byte for byte. An input without a default has no such entry. The files expected are written by hand from
+/// spec 14: a required input is `name: type`.
+#[test]
+fn make_required_takes_the_default_of_an_input_of_the_function() {
+    for (theme, input, required) in [("light", "x", TEXT_REQUIRED), ("dark", "x", TEXT_REQUIRED), ("light", "n", NUMBER_REQUIRED)] {
+        let mut harness = shown(DEFAULTS, theme, "100 %");
+        menu_of_input(&mut harness, "v");
+        assert!(find_entry(&harness, "Default…").is_some(), "the menu of `v` is open");
+        assert!(find_entry(&harness, "Make required").is_none(), "`v` has no default");
+        harness.key_press(Key::Escape);
+        steps(&mut harness, 2);
+        menu_of_input(&mut harness, input);
+        if input == "x" {
+            shot(&mut harness, &format!("make-required-{theme}"));
+        }
+        menu_entry(&harness, "Make required").click();
+        steps(&mut harness, 4);
+        assert_eq!(text_of(&harness, path()), required, "`{input}` in {theme}");
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, path()), DEFAULTS, "`{input}` in {theme}");
+    }
+}
