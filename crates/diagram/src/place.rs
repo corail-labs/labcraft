@@ -1181,17 +1181,15 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         height = height.max(at.y + sized.height + sized.below + style::frame_pad());
         highest = highest.min(at.y - sized.reach_up());
     }
-    // The waypoints that the file gives a wire are in the frame of that wire (spec 11), and a wire enters a structure only
-    // through its terminals and its notches (notation 2.2): the frame holds them as it holds a track, above with room for
-    // the name of the wire; below, 8 then its margin; on the right, 8 then the names of its terminals (notation 2.2, #653).
-    // Only the frame of a structure: the frame of the function does not grow for them.
+    // The waypoints that the file gives a wire are in the frame of that wire (spec 11): the frame of every body, the
+    // function's included, holds them as it holds a track (notation 2.2, #653, #681), above with room for the name of the
+    // wire, growing upward from its origin as for a node placed there; below, 8 then its margin; on the right, 8 then the
+    // names of its terminals.
     let opens = graph.opens.get(&index).map_or(&[][..], Vec::as_slice);
-    if index != 0 {
-        for &(x, y) in vias.iter().flatten().flatten().chain(opens.iter().flat_map(|open| &open.via)) {
-            width = width.max(size::up(x + style::wire_gap() + right_zone));
-            height = height.max(y + style::wire_gap() + style::frame_pad());
-            highest = highest.min(y - style::track_room());
-        }
+    for &(x, y) in vias.iter().flatten().flatten().chain(opens.iter().flat_map(|open| &open.via)) {
+        width = width.max(size::up(x + style::wire_gap() + right_zone));
+        height = height.max(y + style::wire_gap() + style::frame_pad());
+        highest = highest.min(y - style::track_room());
     }
     // The end of an open wire is held as a node is, in the frame of the function too (commands.md 9.11).
     for &(x, y) in opens.iter().map(|open| &open.at) {

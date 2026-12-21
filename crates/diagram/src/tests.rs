@@ -5390,11 +5390,8 @@ fn a_via_right_of_the_body_of_a_loop_grows_its_frame_to_the_right() {
     assert_eq!((frame.0, frame.2), (origin.0, 67200));
 }
 
-/// #653 is about the frame of a structure: the frame of the function does not grow for a waypoint above it, as on
-/// `main` before it (a question left to the owner).
-#[test]
-fn a_via_above_the_frame_of_the_function_leaves_it_as_it_was() {
-    let main = "labcraft 1
+/// The function of #681: two nodes in a row, with no error chain.
+const ROW_681: &str = "labcraft 1
 
 use core
 
@@ -5403,10 +5400,59 @@ fn main(a: f64) -> (y: f64) {
     y = core.abs(w)
 }
 ";
-    let without = drawing_of(main);
-    let with = drawing_of(&format!("{main}\nlayout {{\n    wire w -> y via (100, -200) (140, -200)\n}}\n"));
-    let size = |drawing: &crate::Drawing| (drawing.bodies[0].frame.2, drawing.bodies[0].frame.3);
-    assert_eq!(size(&with), size(&without));
+
+/// That the route of `w` goes through `waypoints`, from the origin of the frame of the function, and stays in that frame.
+fn the_route_of_w_keeps_to_the_frame_of_the_function(drawing: &crate::Drawing, waypoints: &[(i64, i64)]) {
+    let (frame, origin) = (drawing.bodies[0].frame, drawing.bodies[0].origin);
+    let points = points_of(drawing, "w");
+    for waypoint in waypoints {
+        assert!(points.contains(&(origin.0 + waypoint.0, origin.1 + waypoint.1)), "{waypoint:?} in {points:?}");
+    }
+    let outside: Vec<&(i64, i64)> = points.iter().filter(|&&point| !in_body(drawing, 0, point)).collect();
+    assert_eq!(outside, Vec::<&(i64, i64)>::new(), "{frame:?}");
+}
+
+/// #681: the frame of the function holds the waypoints of its vias as the frame of a structure does (notation 2.2): a
+/// waypoint 200 above its origin makes it grow upward, keeping its origin, as a node placed there does (2.1). Above the
+/// waypoint, the room of a wire name, 24 (`wire.track_room`), then the margin of 16 and the header of 24 (2.1, "The
+/// numbers"): the frame starts 264 above its origin, and is 264 higher. On the right, 8 past the waypoint at 140, then the
+/// names of its terminals: 12 to the name (`place.label_start`), `y`, one cell of 1233/2048 of 10 (notation 2.3), 6.02,
+/// and 8 after it, 174.02, up to the grid of 8, 176: the frame is at least 176 wide. Every point of the route is inside it.
+#[test]
+fn a_via_above_the_frame_of_the_function_grows_it_upward() {
+    let without = drawing_of(ROW_681);
+    let with = drawing_of(&format!("{ROW_681}\nlayout {{\n    wire w -> y via (100, -200) (140, -200)\n}}\n"));
+    let (frame, origin) = (with.bodies[0].frame, with.bodies[0].origin);
+    assert_eq!((frame.0, frame.1), (origin.0, origin.1 - 26400), "grown upward from its origin");
+    assert_eq!(frame.3, without.bodies[0].frame.3 + 26400);
+    assert_eq!(frame.2, without.bodies[0].frame.2.max(17600));
+    the_route_of_w_keeps_to_the_frame_of_the_function(&with, &[(10000, -20000), (14000, -20000)]);
+}
+
+/// #681, an open wire (spec 11): the frame of the function holds its bends as it holds those of a wire (notation 2.2). A
+/// bend 200 above the origin raises it by 264, as above; its end, 60 below the origin, 3 for half its terminal and 16
+/// of margin, 79, stays inside the 84 that the frame had: it is 264 higher, from its origin.
+#[test]
+fn the_bend_of_an_open_wire_above_the_frame_of_the_function_grows_it_upward() {
+    let without = drawing_of(ROW_681);
+    let open = format!("{ROW_681}\nlayout {{\n    wire w -> ? via (100, -200) at (140, 60)\n}}\n");
+    let with = drawing_that_says(&[("main.lcf", &open)], &["LC5025"]);
+    let (frame, origin) = (with.bodies[0].frame, with.bodies[0].origin);
+    assert_eq!(without.bodies[0].frame.3, 8400);
+    assert_eq!((frame.0, frame.1, frame.3), (origin.0, origin.1 - 26400, 8400 + 26400));
+}
+
+/// #681, below and right of the frame of the function: waypoints 600 and 640 right of its origin, 300 below it, make it
+/// grow down and to the right (notation 2.2), as the frame of a structure. Down, 8 below them, then the margin of 16 (2.1,
+/// "The numbers"): 324, the frame of the function not being on the grid of the tracks. Across, 8 right of the last, then
+/// 12, `y`, 6.02, and 8 (as above), 674.02, up to the grid of 8: 680. It grows no higher. The route goes through both
+/// points, inside the frame.
+#[test]
+fn a_via_below_and_right_of_the_frame_of_the_function_grows_it() {
+    let drawing = drawing_of(&format!("{ROW_681}\nlayout {{\n    wire w -> y via (600, 300) (640, 300)\n}}\n"));
+    let (frame, origin) = (drawing.bodies[0].frame, drawing.bodies[0].origin);
+    assert_eq!(frame, (origin.0, origin.1, 68000, 32400));
+    the_route_of_w_keeps_to_the_frame_of_the_function(&drawing, &[(60000, 30000), (64000, 30000)]);
 }
 
 /// A node of the chain that the file moves away, up and to the right, in a loop, leaves the free node that stood above it
