@@ -809,7 +809,7 @@ structure selected:
 - **A carry.** "Add carry…", in the context menu of a `loop` or a `for`, opens a field in place at its left edge,
   `name = initial` (`acc = 0 V`), or `name: type = ?` for a carry that starts from a hole: `structure.add_carry`. Its
   `next` is wired as any input.
-- **An outer value made a carry** (0.9.0, #785). "Make it a carry", in the context menu of the notch where a value enters a
+- **An outer value made a carry** (0.8.0, #785). "Make it a carry", in the context menu of the notch where a value enters a
   `loop` or a `for` (5, "Outer values"): `structure.add_carry` with the name of the value, which starts from it. What read
   the value in the body reads the carry, and the wire from outside goes to its initial value, its route kept. Its `next` is
   left to wire. A value that a line gives another name (`b = k`, spec 5.1) is carried under the name that the body
@@ -845,7 +845,7 @@ structure selected:
   The output keeps its wires. "Make it a collect" and "Make it a last" are disabled while the body reads the carry, and
   their tooltip says why; a `for parallel` has no "Make it a carry" (spec 6.2). For an `error` in a `loop` without
   `continue_on_error`, the tooltip says that the loop no longer stops, or now stops, on the first error (spec 6.3).
-- **A carry made a notch** (0.9.0, #808), the way back of "Make it a carry". "Make it a notch", in the context menu of the
+- **A carry made a notch** (0.8.0, #808), the way back of "Make it a carry". "Make it a notch", in the context menu of the
   terminal of a carry on the left edge of its loop: `structure.inline_carry`, one step. What read the carry in the body
   reads its initial value, which enters the loop by a notch (5, "Outer values"), the wire from outside keeping its route; a
   constant becomes a named constant before the loop (spec 5.1), as the carry was named or numbered (`s2`, N-14). The
