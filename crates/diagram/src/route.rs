@@ -990,6 +990,83 @@ fn slots(plan: &mut Plan, channels: usize) {
     }
 }
 
+/// The verticals of a channel that come within 8 of each other, one above the next: their slots are numbered among
+/// them alone (`slots`), so a group takes the room of its channel at its own heights (`automatic`, #826).
+struct Group {
+    /// The top of its verticals and their bottom.
+    heights: (i64, i64),
+    /// How many slots its verticals take.
+    slots: u32,
+    verticals: Vec<usize>,
+}
+
+/// The groups of the verticals of each channel of `plan`, by channel, each top to bottom.
+fn groups(plan: &Plan) -> BTreeMap<usize, Vec<Group>> {
+    let mut by_channel: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (index, vertical) in plan.verticals.iter().enumerate() {
+        by_channel.entry(vertical.channel).or_default().push(index);
+    }
+    by_channel
+        .into_iter()
+        .map(|(channel, mut list)| {
+            list.sort_by_key(|&index| plan.verticals.get(index).map_or(0, |vertical| vertical.y0));
+            let mut found: Vec<Group> = Vec::new();
+            for index in list {
+                let Some(vertical) = plan.verticals.get(index) else { continue };
+                match found.last_mut() {
+                    // The half-open intervals `[y0, y1 + 8)` of the slots meet.
+                    Some(group) if vertical.y0 < group.heights.1.saturating_add(style::wire_gap()) => {
+                        group.heights.1 = group.heights.1.max(vertical.y1);
+                        group.slots = group.slots.max(vertical.slot + 1);
+                        group.verticals.push(index);
+                    }
+                    _ => found.push(Group { heights: (vertical.y0, vertical.y1), slots: vertical.slot + 1, verticals: vec![index] }),
+                }
+            }
+            (channel, found)
+        })
+        .collect()
+}
+
+/// Where each vertical of a group stands across, from where its room starts and where it ends at its heights, by
+/// vertical: in the order of their slots, each 8 right of where its room starts and of every vertical of the group before
+/// it that comes within 8 of it, one above the other. Where every room is as wide as the slot of one vertical, they stand
+/// 8 apart, in the order of their slots. Each takes the first of its rooms where it fits, 8 before its end. None when one
+/// does not fit in any, unless no room of its own could hold it alone while another vertical's could: that one stands
+/// after the others in its first room, on what it crosses, which the second try goes round (#795).
+fn packed(plan: &Plan, mut bounds: Vec<(usize, [(i64, i64); 2])>) -> Option<Vec<(usize, i64)>> {
+    let vertical = |index: usize| plan.verticals.get(index);
+    bounds.sort_by_key(|&(index, _)| vertical(index).map_or(0, |vertical| vertical.slot));
+    // Half-open intervals `[y0, y1 + 8)`, as for the slots.
+    let mut ys: Vec<i64> = bounds
+        .iter()
+        .filter_map(|&(index, _)| vertical(index))
+        .flat_map(|vertical| [vertical.y0, vertical.y1.saturating_add(style::wire_gap())])
+        .collect();
+    ys.sort_unstable();
+    ys.dedup();
+    let at = |y: i64| ys.partition_point(|&known| known < y);
+    let mut taken = Tree::new(vec![i64::MIN; ys.len()], i64::MIN, i64::max);
+    let mut found = Vec::with_capacity(bounds.len());
+    let gap = style::wire_gap();
+    let hopeless = |rooms: &[(i64, i64); 2]| rooms.iter().all(|&(from, to)| from.saturating_add(gap) > to.saturating_sub(gap));
+    let some_hope = bounds.iter().any(|(_, rooms)| !hopeless(rooms));
+    for (index, rooms) in bounds {
+        let Some(vertical) = vertical(index) else { continue };
+        let (start, end) = (at(vertical.y0), at(vertical.y1.saturating_add(gap)).saturating_sub(1));
+        let after = taken.query(start, end).saturating_add(gap);
+        let fits = rooms.iter().map(|&(from, to)| (from.saturating_add(gap).max(after), to)).find(|&(x, to)| x <= to.saturating_sub(gap));
+        let x = match fits {
+            Some((x, _)) => x,
+            None if some_hope && hopeless(&rooms) => rooms[0].0.saturating_add(gap).max(after),
+            None => return None,
+        };
+        taken.update(start, end, x);
+        found.push((index, x));
+    }
+    Some(found)
+}
+
 /// The slots of vertical intervals taken in this order: each right of every one before it that comes within 8 of it,
 /// so that two verticals of one slot keep 8 between them.
 pub fn assign_slots(intervals: &[(i64, i64)]) -> Vec<u32> {
@@ -1010,53 +1087,183 @@ pub fn assign_slots(intervals: &[(i64, i64)]) -> Vec<u32> {
         .collect()
 }
 
-/// The geometry of a body, once its channels are placed: `automatic`, then `finish`.
+/// The geometry of a body, once its channels are placed: `automatic`, then `finish`. Channel `k` starts at
+/// `channels[k]`, as wide as `room[k]` says at every height.
 pub fn geometry(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Option<Room>], walls: &[Extent]) -> Vec<Routed> {
-    finish(plan, ends, automatic(plan, ends, channels, room), walls)
+    finish(plan, ends, automatic(plan, ends, &Whole { channels, room }), walls)
+}
+
+/// Where a channel starts and how wide it is at some heights (`automatic`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Here {
+    /// Where it starts after the names of the nodes of the column before it that stand there, and after their blocks: none
+    /// where none does.
+    pub names: Option<i64>,
+    pub blocks: Option<i64>,
+    /// Where it starts after the names of the whole column before it, and its room from there (`Room`) up to the nodes of
+    /// the column after it that stand there, or up to the whole column where none does.
+    pub whole: i64,
+    pub room: Option<Room>,
+}
+
+/// A node of the column before a channel: the top and the bottom of what it reaches, where its names end on the right
+/// and where its block does.
+pub type Before = ((i64, i64), i64, i64);
+
+/// The channels of a body, for `automatic`.
+pub trait Channels {
+    /// For channel `channel`, by height of `heights`, each from its top to its bottom: where it starts and how wide it is;
+    /// none for a channel that the body does not have.
+    fn at(&self, channel: usize, heights: &[(i64, i64)]) -> Option<Vec<Here>>;
+    /// The nodes of the column before channel `channel`: the top and the bottom of what each reaches, where its names end
+    /// on the right and where its block does.
+    fn before(&self, channel: usize) -> Vec<Before>;
+}
+
+/// The channels of a body that the file does not place: each as wide at every height (`geometry`).
+struct Whole<'a> {
+    channels: &'a [i64],
+    room: &'a [Option<Room>],
+}
+
+impl Channels for Whole<'_> {
+    fn at(&self, channel: usize, heights: &[(i64, i64)]) -> Option<Vec<Here>> {
+        let &whole = self.channels.get(channel)?;
+        let room = self.room.get(channel).copied().flatten();
+        Some(vec![Here { names: Some(whole), blocks: room.map(|room| room.blocks_start), whole, room }; heights.len()])
+    }
+
+    fn before(&self, _: usize) -> Vec<Before> {
+        Vec::new()
+    }
 }
 
 /// The routes of the wires that the file gives no waypoint, up to the ways round their own blocks (`finish`), once the
-/// channels are placed: `channels[k]` is where channel `k` starts.
+/// channels are placed.
 ///
-/// `room`, by channel, says how wide it is when the nodes around it stand where the file puts them (#274). A channel
-/// whose slots, 8 apart with a margin of 8 on each side, do not fit between the names of its two columns takes the gap
-/// between their blocks, across the names; channel 1 reaches back over the names of the frame too, as far as `at_least`,
-/// before the names of the node after it when they fit there, otherwise before its block (#781); when they do not fit
-/// there either, its slots come closer, on the grid of one unit while they are a unit apart or more, so that its
-/// verticals stay between the blocks rather than inside the next one; blocks that touch have them on their edge. A
-/// channel that `room` leaves out is as wide as its slots.
-pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &[i64], room: &[Option<Room>]) -> Vec<Routed> {
-    // By channel: where its first slot counts from, and how far apart its slots are.
-    let placed: Vec<(i64, i64)> = channels
+/// The verticals of a channel that come within 8 of each other, one above the next, are a group, and each group of a
+/// channel takes its own room, from where `at` says the channel starts at its heights. A room says how wide the channel
+/// is when the nodes around it stand where the file puts them (#274), at the heights of the group: a node above or below
+/// it, by 16 or more, takes none of it (#826). A group whose slots, 8 apart with a margin of 8 on each side, do not fit
+/// between the names of the two columns takes the gap between their blocks, across the names; in channel 1 it reaches
+/// back over the names of the frame too, as far as `at_least`, before the names of the node after it when they fit there,
+/// otherwise before its block (#781); when they do not fit there either, its slots come closer, on the grid of one unit
+/// while they are a unit apart or more, so that its verticals stay between the blocks rather than inside the next one;
+/// blocks that touch have them on their edge. A group without room is as wide as its slots.
+pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &dyn Channels) -> Vec<Routed> {
+    // By vertical: where it stands across.
+    let mut placed: Vec<Option<i64>> = vec![None; plan.verticals.len()];
+    let mut by_channel = groups(plan);
+    // What stands left of each height, channel after channel, for a vertical whose heights the column before its channel
+    // leaves free: the nodes of the columns before it, 16 around them, and the verticals of the channels before it, 8
+    // around them; where their names end or their blocks, and where the verticals stand.
+    let befores: Vec<Vec<Before>> = (0..plan.slots.len()).map(|channel| channels.before(channel)).collect();
+    let gap = style::wire_gap();
+    // A node 16 away, above or below, is clear of a vertical.
+    let near = style::clear().saturating_sub(1).max(0);
+    let mut ys: Vec<i64> = plan
+        .verticals
         .iter()
-        .enumerate()
-        .map(|(channel, &start)| {
-            let slots = i64::from(plan.slots.get(channel).copied().unwrap_or(0));
-            let need = style::wire_gap() * (slots + 1);
-            match room.get(channel).copied().flatten().filter(|room| room.names < need) {
-                Some(room) if room.blocks >= need => (room.blocks_start, style::wire_gap()),
-                // Further left, as little as it needs, as far as `at_least`: before the names after it, else before its
-                // blocks; then closer.
-                Some(room) => {
-                    let (names, end) = (start + room.names, room.blocks_start + room.blocks);
-                    if names - room.at_least >= need {
-                        (names - need, style::wire_gap())
-                    } else if end - room.at_least >= need {
-                        (end - need, style::wire_gap())
-                    } else {
-                        let step = (end - room.at_least).max(0) / (slots + 1);
-                        (room.at_least, if step >= UNIT { step / UNIT * UNIT } else { step })
+        .flat_map(|vertical| [vertical.y0, vertical.y1, vertical.y0 - gap + 1, vertical.y1 + gap - 1])
+        .chain(befores.iter().flatten().flat_map(|&((top, bottom), _, _)| [top - near, bottom + near]))
+        .collect();
+    ys.sort_unstable();
+    ys.dedup();
+    let y_at = |y: i64| ys.partition_point(|&known| known < y);
+    let mut left = [Tree::new(vec![i64::MIN; ys.len()], i64::MIN, i64::max), Tree::new(vec![i64::MIN; ys.len()], i64::MIN, i64::max)];
+    // With nothing else left of it, a vertical stands after the names of the terminals of the frame: where channel 1
+    // starts, which no node moves.
+    if let Some(frame) = channels.at(1, &[(0, 0)]).and_then(|found| found.first().map(|here| here.whole)) {
+        left[0].update(0, ys.len().saturating_sub(1), frame);
+    }
+    for (channel, before) in befores.iter().enumerate() {
+        for &((top, bottom), names, block) in before {
+            let (start, end) = (y_at(top - near), y_at(bottom + near));
+            for (tree, value) in left.iter_mut().zip([names, block]) {
+                tree.update(start, end, value);
+            }
+        }
+        let Some(groups) = by_channel.remove(&channel) else { continue };
+        // The room at the heights of each vertical, then at those of each group.
+        let heights: Vec<(i64, i64)> = groups
+            .iter()
+            .flat_map(|group| group.verticals.iter().filter_map(|&index| plan.verticals.get(index).map(|vertical| (vertical.y0, vertical.y1))))
+            .chain(groups.iter().map(|group| group.heights))
+            .collect();
+        let Some(found) = channels.at(channel, &heights) else { continue };
+        // Channel 1, or a body that the file does not place.
+        let before_is_empty = befores.get(channel).is_none_or(Vec::is_empty);
+        // Where the column before holds nothing at those heights, but the column has nodes: after what stands left there.
+        let found: Vec<(i64, Option<Room>)> = found
+            .iter()
+            .zip(&heights)
+            .map(|(here, &(top, bottom))| {
+                let mut from_left = |which: usize| {
+                    let most = left.get_mut(which).map_or(i64::MIN, |tree| tree.query(y_at(top), y_at(bottom)));
+                    (most != i64::MIN && !before_is_empty).then_some(most)
+                };
+                let start = here.names.or_else(|| from_left(0)).unwrap_or(here.whole);
+                let room = here.room.map(|room| {
+                    let names_end = here.whole + room.names;
+                    let blocks_end = room.blocks_start + room.blocks;
+                    match here.blocks.or_else(|| from_left(1)) {
+                        Some(blocks_start) if channel >= 2 => {
+                            Room { names: names_end - start, blocks_start, blocks: blocks_end - blocks_start, at_least: blocks_start }
+                        }
+                        _ => Room { names: names_end - start, ..room },
+                    }
+                });
+                (start, room)
+            })
+            .collect();
+        let (own, whole) = found.split_at(found.len().saturating_sub(groups.len()));
+        let mut own = own.iter();
+        for (group, &(start, room)) in groups.iter().zip(whole) {
+            let rooms: Vec<(usize, (i64, Option<Room>))> = group.verticals.iter().copied().zip(own.by_ref().copied()).collect();
+            // Between the names of the two columns at the heights of each vertical, else between their blocks: each 8
+            // right of what is before it there and of the verticals of its group that it meets and stands right of.
+            let bounds = rooms.iter().map(|&(index, (start, room))| {
+                (
+                    index,
+                    room.map_or([(start, i64::MAX); 2], |room| [(start, start + room.names), (room.blocks_start, room.blocks_start + room.blocks)]),
+                )
+            });
+            let found = packed(plan, bounds.collect()).unwrap_or_else(|| {
+                // Neither: the group further left, as little as it needs, as far as `at_least`: before the names after
+                // it, else before its blocks; then closer.
+                let slots = i64::from(group.slots);
+                let need = style::wire_gap() * (slots + 1);
+                let (from, step) = match room {
+                    Some(room) => {
+                        let (names, end) = (start + room.names, room.blocks_start + room.blocks);
+                        if names - room.at_least >= need {
+                            (names - need, style::wire_gap())
+                        } else if end - room.at_least >= need {
+                            (end - need, style::wire_gap())
+                        } else {
+                            let step = (end - room.at_least).max(0) / (slots + 1);
+                            (room.at_least, if step >= UNIT { step / UNIT * UNIT } else { step })
+                        }
+                    }
+                    None => (start, style::wire_gap()),
+                };
+                let slot = |index: usize| plan.verticals.get(index).map_or(0, |vertical| i64::from(vertical.slot));
+                group.verticals.iter().map(|&index| (index, from + step * (1 + slot(index)))).collect()
+            });
+            for (index, x) in found {
+                if let Some(entry) = placed.get_mut(index) {
+                    *entry = Some(x);
+                }
+                if let Some(vertical) = plan.verticals.get(index) {
+                    let (start, end) = (y_at(vertical.y0 - gap + 1), y_at(vertical.y1 + gap - 1));
+                    for tree in &mut left {
+                        tree.update(start, end, x);
                     }
                 }
-                None => (start, style::wire_gap()),
             }
-        })
-        .collect();
-    let slot_x = |index: usize| -> Option<i64> {
-        let vertical = plan.verticals.get(index)?;
-        let &(start, step) = placed.get(vertical.channel)?;
-        Some(start + step * (1 + i64::from(vertical.slot)))
-    };
+        }
+    }
+    let slot_x = |index: usize| -> Option<i64> { placed.get(index).copied().flatten() };
     // Into a vertical at the height `from`: by its lead first when it jogs.
     let enter = |index: usize, from: i64, points: &mut Vec<(i64, i64)>| {
         let Some(x) = slot_x(index) else { return };
@@ -1487,7 +1694,7 @@ fn merge(mut list: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
 
 /// A segment tree that keeps, for a range, the best of its values under `pick` (min or max), and raises a whole range
 /// to a value at least as good as what it holds: what the skylines of the tracks and the slots need.
-struct Tree {
+pub(crate) struct Tree {
     size: usize,
     best: Vec<i64>,
     lazy: Vec<Option<i64>>,
@@ -1496,7 +1703,7 @@ struct Tree {
 }
 
 impl Tree {
-    fn new(values: Vec<i64>, none: i64, pick: fn(i64, i64) -> i64) -> Tree {
+    pub(crate) fn new(values: Vec<i64>, none: i64, pick: fn(i64, i64) -> i64) -> Tree {
         let size = values.len().max(1).next_power_of_two();
         let mut best = vec![none; 2 * size];
         for (index, value) in values.into_iter().enumerate() {
@@ -1514,7 +1721,7 @@ impl Tree {
     }
 
     /// The best value over `start..=end`; `none` for an empty range.
-    fn query(&mut self, start: usize, end: usize) -> i64 {
+    pub(crate) fn query(&mut self, start: usize, end: usize) -> i64 {
         if start > end || start >= self.size {
             return self.none;
         }
@@ -1522,7 +1729,7 @@ impl Tree {
     }
 
     /// Every value of `start..=end` taken to the best of itself and `value`.
-    fn update(&mut self, start: usize, end: usize, value: i64) {
+    pub(crate) fn update(&mut self, start: usize, end: usize, value: i64) {
         if start > end || start >= self.size {
             return;
         }

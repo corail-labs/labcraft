@@ -31,6 +31,10 @@ include!(concat!(env!("OUT_DIR"), "/corpus.rs"));
 #[path = "../../../crates/format/tests/deep/mod.rs"]
 mod deep;
 
+// Natively: in WASM, its test takes more than a minute.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod drags;
+
 #[cfg(test)]
 mod editing;
 
@@ -121,7 +125,7 @@ mod tests {
     }
 
     /// The libraries shipped with LabCraft.
-    struct Shipped;
+    pub(crate) struct Shipped;
 
     impl Libraries for Shipped {
         fn find(&self, name: &str, _: Origin) -> Found {
@@ -151,6 +155,15 @@ mod tests {
     /// `root` is the start of the path of every file, with its last `/`. The manifests of the repository under it
     /// (`MANIFESTS`) go with their folders, as a walk of them would give them.
     fn project<'a>(root: &str, files: impl IntoIterator<Item = &'a Embedded>) -> LibrarySource {
+        project_replacing(root, files, &std::collections::HashMap::new())
+    }
+
+    /// [`project`], with the texts of `replaced`, by path under `root`, in place of those of their files.
+    pub(crate) fn project_replacing<'a>(
+        root: &str,
+        files: impl IntoIterator<Item = &'a Embedded>,
+        replaced: &std::collections::HashMap<String, String>,
+    ) -> LibrarySource {
         let mut tree = Tree::default();
         let manifests = MANIFESTS.iter().filter(|manifest| manifest.path.starts_with(root));
         for file in files.into_iter().chain(manifests) {
@@ -164,7 +177,8 @@ mod tests {
             if name == Some("labcraft.toml") {
                 folder.manifest = Some(String::from_utf8_lossy(file.bytes).into_owned());
             } else {
-                folder.files.push(SourceFile { shown: relative.to_owned(), content: Content::Bytes(Cow::Borrowed(file.bytes)) });
+                let bytes = replaced.get(relative).map_or(Cow::Borrowed(file.bytes), |text| Cow::Owned(text.clone().into_bytes()));
+                folder.files.push(SourceFile { shown: relative.to_owned(), content: Content::Bytes(bytes) });
             }
         }
         tree.into_source("")

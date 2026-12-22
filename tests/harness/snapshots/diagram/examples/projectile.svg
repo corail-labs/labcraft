@@ -46,10 +46,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <path d="M19 544 L163.71 544 Q169.71 544 169.71 550 L169.71 586 Q169.71 592 175.71 592 L203 592" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 </g>
 <g data-wire="vx0" data-from="fn.vx0" data-to="flight_time.vx">
-<path d="M19 400 L378 400 Q382 400 382 404 L382 404 Q382 408 386 408 L459 408" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M19 400 L278.23 400 Q282.23 400 282.23 404 L282.23 404 Q282.23 408 286.23 408 L459 408" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="361.58" y="405" font-size="10" style="fill: var(--ink-muted)">vx0</text>
 </g>
 <g data-wire="vy0" data-from="fn.vy0" data-to="flight_time.vy">
-<path d="M19 424 L378 424 Q382 424 382 428 L382 428 Q382 432 386 432 L459 432" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M19 424 L278.23 424 Q282.23 424 282.23 428 L282.23 428 Q282.23 432 286.23 432 L459 432" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="361.58" y="429" font-size="10" style="fill: var(--ink-muted)">vy0</text>
 </g>
 <g data-wire="flight_time" data-from="flight_time.flight_time" data-to="fn.flight_time">
 <path d="M1155 224 L1159 224 Q1163 224 1163 220 L1163 220 Q1163 216 1167 216 L1283 216" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
@@ -65,7 +67,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="304.33" y="501" font-size="10" style="fill: var(--ink-muted)">dt</text>
 </g>
 <g data-wire="g" data-from="g.value" data-to="flight_time.g">
-<path d="M271.23 448 L376 448 Q382 448 382 454 L382 474 Q382 480 388 480 L459 480" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M271.23 448 L276.73 448 Q282.23 448 282.23 453.5 L282.23 474 Q282.23 480 288.23 480 L459 480" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="367.6" y="477" font-size="10" style="fill: var(--ink-muted)">g</text>
 </g>
 <g data-wire="k" data-from="k.result" data-to="flight_time.k">
 <path d="M371 568 L413 568 Q419 568 419 562 L419 534 Q419 528 425 528 L459 528" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>

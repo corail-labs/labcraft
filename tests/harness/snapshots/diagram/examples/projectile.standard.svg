@@ -34,7 +34,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="308.98" y="701" font-size="10" style="fill: var(--ink-muted)">dt</text>
 </g>
 <g data-wire="g" data-from="g.value" data-to="flight_time.g">
-<path d="M271.23 744 L376 744 Q382 744 382 738 L382 734 Q382 728 388 728 L459 728" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M271.23 744 L276.73 744 Q282.23 744 282.23 738.5 L282.23 734 Q282.23 728 288.23 728 L459 728" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<text x="367.6" y="725" font-size="10" style="fill: var(--ink-muted)">g</text>
 </g>
 <g data-wire="k" data-from="k.result" data-to="flight_time.k">
 <path d="M371 568 L413 568 Q419 568 419 574 L419 674 Q419 680 425 680 L459 680" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>

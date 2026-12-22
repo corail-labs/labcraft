@@ -6,7 +6,7 @@
 
 use crate::detour::{self, Extent, Obstacle, Scene};
 use crate::graph::End;
-use crate::route::{self, At, Ends, Plan, Room, Routed};
+use crate::route::{self, At, Channels, Ends, Here, Plan, Room, Routed};
 use crate::shape::WireStyle;
 use crate::{size, style};
 
@@ -58,6 +58,9 @@ pub(crate) struct Standing {
     /// The box of its label, from its corner: across, down, and its size (`Sized::label`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub label: Option<crate::shape::Area>,
+    /// Whether the file places it (spec 11).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub fixed: bool,
 }
 
 impl Standing {
@@ -178,20 +181,22 @@ impl Routing {
     /// (`stood`). With `right_zone`, the room of the names on the right of the frame, the frame grows to hold its last
     /// channel, and the width it ends at is given; without, it keeps its width, as the preview of a drag sees it.
     pub(crate) fn routes_where_they_stand(&self, nodes: &[Standing], right_zone: Option<i64>) -> (Plan, Vec<Routed>, i64) {
-        let Stood { columns, count, channel_at, room } = stood(nodes, &self.ends, self.left_zone);
+        let stood = stood(nodes, &self.ends, self.left_zone);
+        let Stood { columns, count, channel_at, .. } = &stood;
+        let (columns, count) = (columns.as_slice(), *count);
         let mut width = self.width;
-        let mut ends = self.wire_ends(nodes, &columns, count, width);
-        let mut plan = self.plan(nodes, &ends, &columns, count, true);
+        let mut ends = self.wire_ends(nodes, columns, count, width);
+        let mut plan = self.plan(nodes, &ends, columns, count, true);
         // The last channel of the routes, before the terminals on the right, as wide as its slots: the plan reads only the
         // heights of the ends, so the terminals on the right move out with the frame and the plan stays.
         if let (Some(right_zone), Some(&last)) = (right_zone, channel_at.get(count + 1)) {
             let wide = size::up(last + plan.channel(count + 1) + right_zone);
             if wide > width {
                 width = wide;
-                ends = self.wire_ends(nodes, &columns, count, width);
+                ends = self.wire_ends(nodes, columns, count, width);
             }
         }
-        let routes = route::automatic(&plan, &ends, &channel_at, &room);
+        let routes = route::automatic(&plan, &ends, &stood);
         let walls = walls(nodes);
         let (routes, reached) = detour::around_nodes(
             &Scene {
@@ -213,10 +218,14 @@ impl Routing {
         (plan, routes, width)
     }
 
-    /// Its nodes, those among `carried` (by their index in [`crate::Drawing::placed`]) moved by `by`.
+    /// Its nodes, those among `carried` (by their index in [`crate::Drawing::placed`]) moved by `by`, where the file will
+    /// place them once they are dropped.
     pub(crate) fn nodes_moved(&self, carried: &std::collections::BTreeSet<usize>, by: (i64, i64)) -> Vec<Standing> {
         let moves = |node: &Standing| node.placed.is_some_and(|placed| carried.contains(&placed));
-        self.nodes.iter().map(|&node| if moves(&node) { Standing { x: node.x + by.0, y: node.y + by.1, ..node } } else { node }).collect()
+        self.nodes
+            .iter()
+            .map(|&node| if moves(&node) { Standing { x: node.x + by.0, y: node.y + by.1, fixed: true, ..node } } else { node })
+            .collect()
     }
 
     /// What routing it again reads: its nodes, its wires and the waypoints of the file. The preview of a drag routes a
@@ -330,6 +339,50 @@ struct Stood {
     channel_at: Vec<i64>,
     /// By channel, its room up to the column after it.
     room: Vec<Option<Room>>,
+    /// By channel, the nodes of the column before it and those of the column after it.
+    beside: Vec<(Vec<Beside>, Vec<Beside>)>,
+    /// Where the wires of the terminals on the left of the frame start (`room_between`).
+    frame_wires: i64,
+}
+
+impl Channels for Stood {
+    /// After the names of the column before it, up to the names of the column after it, as `channel_at` and `room` say;
+    /// but where some nodes of one of these columns stand at those heights, less than 16 away, after those or up to those
+    /// alone: a node 16 or more above or below them takes none of its room (#826). Before it, a node that the file places
+    /// counts at its heights; one that the placement puts, at every height of its column, as in a body that the file does
+    /// not place.
+    fn at(&self, channel: usize, heights: &[(i64, i64)]) -> Option<Vec<Here>> {
+        let &whole = self.channel_at.get(channel)?;
+        let room = self.room.get(channel).copied().flatten();
+        let (before, after) = self.beside.get(channel)?;
+        let (fixed, loose): (Vec<Beside>, Vec<Beside>) = before.iter().partition(|beside| beside.fixed);
+        let loose_most = |key: fn(&Beside) -> i64| loose.iter().map(key).max();
+        let with_loose = |found: Vec<Option<i64>>, most: Option<i64>| found.into_iter().map(|found| found.max(most)).collect::<Vec<_>>();
+        let names_before = with_loose(most_at(&fixed, heights, |beside| beside.names), loose_most(|beside| beside.names));
+        let blocks_before = with_loose(most_at(&fixed, heights, |beside| beside.block), loose_most(|beside| beside.block));
+        // The least, as the most of its opposite.
+        let names_after = most_at(after, heights, |beside| -beside.names);
+        let blocks_after = most_at(after, heights, |beside| -beside.block);
+        let found = (0..heights.len()).map(|asked| {
+            let here = |list: &[Option<i64>]| list.get(asked).copied().flatten();
+            // From the whole column; `automatic` takes it from where the channel starts there. Channel 1 has no column
+            // before it.
+            let room = room.map(|room| {
+                let names_end = here(&names_after).map_or(whole + room.names, |names| -names);
+                let blocks_end = here(&blocks_after).map_or(room.blocks_start + room.blocks, |block| -block);
+                room_between(whole, (channel >= 2).then_some(room.blocks_start), (names_end, blocks_end), self.frame_wires)
+            });
+            Here { names: here(&names_before), blocks: here(&blocks_before), whole, room }
+        });
+        Some(found.collect())
+    }
+
+    fn before(&self, channel: usize) -> Vec<route::Before> {
+        self.beside
+            .get(channel)
+            .map(|(before, _)| before.iter().map(|beside| (beside.band, beside.names, beside.block)).collect())
+            .unwrap_or_default()
+    }
 }
 
 /// The columns of the routes of a body where the file places a node: the nodes whose blocks overlap across, left to
@@ -405,14 +458,73 @@ fn stood(nodes: &[Standing], ends: &[Option<(Anchor, At, Anchor, At)>], left_zon
         .map(|channel| {
             let after = reach.get(channel.checked_sub(1)?)?;
             let start = channel_at.get(channel).copied().unwrap_or(left_zone);
-            let blocks_start = before(channel).map_or(frame_wires.min(after.left), |column| column.right);
-            // Channel 1 comes back over the names of the terminals of the frame too, as far as the edge of the frame, where
-            // the wires of its terminals are drawn from.
-            let at_least = if before(channel).is_some() { blocks_start } else { blocks_start.min(0) };
-            Some(Room { names: after.names_left - start, blocks_start, blocks: after.left - blocks_start, at_least })
+            Some(room_between(start, before(channel).map(|column| column.right), (after.names_left, after.left), frame_wires))
         })
         .collect();
-    Stood { columns, count: reach.len(), channel_at, room }
+    // By channel, the nodes of the column before it, which a wire leaves there, and those of the column after it, which a
+    // wire reaches there; a node over several columns, after its last one and before its first one.
+    let mut beside: Vec<(Vec<Beside>, Vec<Beside>)> = vec![(Vec::new(), Vec::new()); reach.len() + 2];
+    for ((node, span), &(first, last)) in nodes.iter().zip(&spans).zip(&columns) {
+        let band = (node.y - node.up, node.y + node.down);
+        if let Some((before, _)) = beside.get_mut(last + 2) {
+            before.push(Beside { band, block: span.right, names: span.names_right, fixed: node.fixed });
+        }
+        if let Some((_, after)) = beside.get_mut(first + 1) {
+            after.push(Beside { band, block: span.left, names: span.names_left, fixed: node.fixed });
+        }
+    }
+    Stood { columns, count: reach.len(), channel_at, room, beside, frame_wires }
+}
+
+/// The room of a channel that starts at `start`, after the blocks of the column before it, which end at `blocks_start`
+/// (none for channel 1), up to the names and the block of the column after it, `after`. Channel 1 comes back over the
+/// names of the terminals of the frame too, as far as the edge of the frame, where the wires of its terminals are drawn
+/// from, its blocks from where they start, `frame_wires`, or before.
+fn room_between(start: i64, blocks_start: Option<i64>, (names_end, blocks_end): (i64, i64), frame_wires: i64) -> Room {
+    let (blocks_start, at_least) = match blocks_start {
+        Some(blocks_start) => (blocks_start, blocks_start),
+        None => {
+            let blocks_start = frame_wires.min(blocks_end);
+            (blocks_start, blocks_start.min(0))
+        }
+    };
+    Room { names: names_end - start, blocks_start, blocks: blocks_end - blocks_start, at_least }
+}
+
+/// A node beside a channel, for the room of the channel at its heights: the top and the bottom of what it reaches, and
+/// where its block and its names end toward the channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Beside {
+    band: (i64, i64),
+    block: i64,
+    names: i64,
+    /// Whether the file places it.
+    fixed: bool,
+}
+
+/// By height of `heights`, each from its top to its bottom: the most of `key` among the nodes of `list` that stand
+/// there, less than 16 away (`style::clear`); none where none does. A tree of the heights where a node or a height asked starts or
+/// ends, which each node raises over its own.
+fn most_at(list: &[Beside], heights: &[(i64, i64)], key: impl Fn(&Beside) -> i64) -> Vec<Option<i64>> {
+    // 16 away is clear of it.
+    let near = style::clear().saturating_sub(1).max(0);
+    let asked: Vec<(i64, i64)> = heights.iter().map(|&(top, bottom)| (top - near, bottom + near)).collect();
+    let mut ys: Vec<i64> =
+        list.iter().flat_map(|beside| [beside.band.0, beside.band.1]).chain(asked.iter().flat_map(|&(top, bottom)| [top, bottom])).collect();
+    ys.sort_unstable();
+    ys.dedup();
+    let at = |y: i64| ys.partition_point(|&known| known < y);
+    let mut tree = route::Tree::new(vec![i64::MIN; ys.len()], i64::MIN, i64::max);
+    for beside in list {
+        tree.update(at(beside.band.0), at(beside.band.1), key(beside));
+    }
+    asked
+        .iter()
+        .map(|&(top, bottom)| {
+            let most = tree.query(at(top), at(bottom));
+            (most != i64::MIN).then_some(most)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -422,7 +534,7 @@ mod tests {
 
     /// A node of a row, `width` wide at `x`, names 4 on either side, at the height 72.
     fn node(x: i64, width: i64) -> Standing {
-        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, block: (0, 16), placed: None, label: None }
+        Standing { x, y: 72, width, left: 4, right: 4, up: 0, down: 16, block: (0, 16), placed: None, label: None, fixed: true }
     }
 
     /// A wire from the right edge of node `from` to the left edge of node `to`, at the height 8 in each.
@@ -443,7 +555,7 @@ mod tests {
         // `a` → `b`: the gap from 96 to 160 is under `k`, which stands over the columns of `a` and `b`. The first starts at
         // 72 (its names at 68), the second ends at 192 (its names at 196); channel 2 lies between `a` and `b`, from 100.
         let ends = [wire(0, 1), wire(1, 3)];
-        let Stood { columns, count, channel_at, room } = stood(&nodes, &ends, left_zone);
+        let Stood { columns, count, channel_at, room, .. } = stood(&nodes, &ends, left_zone);
         assert_eq!((columns, count), (vec![(0, 0), (1, 1), (0, 1), (2, 2)], 3));
         assert_eq!(channel_at, [40, 40, 100, 196, 260]);
         let room = |channel: usize| room.get(channel).copied().flatten().map(|room| (room.names, room.blocks_start, room.blocks));

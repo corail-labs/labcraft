@@ -231,8 +231,16 @@ are the nodes that a `layout` section does not place (spec 11).
   terminals of its two columns takes the gap between their blocks, across those names; the first channel comes back
   over the names of the terminals of the frame too, as far as the edge of the frame, before the names of the node after
   it when it can, otherwise before its block; narrower still, its vertical segments come closer than 8, on the grid of
-  one unit, down to the edges of two blocks that touch. A wire that still crosses a node goes round the nodes, anywhere
-  in its body (#795), and so does a wire that crosses the label of a node (3.2, #685): from its source or from where it
+  one unit, down to the edges of two blocks that touch. Each vertical segment counts only the nodes beside it at its
+  own heights, less than 16 above or below *(proposed, #826)*. On its left, a node that the file places counts at its
+  heights, one that the placement puts over its whole column, as in a body where the file places none; on its right,
+  each node at its heights. Where the column before has no node at those heights, the segment stands 8 after what is
+  left of it there, the nodes and the vertical segments of the channels before, or after the names of the terminals of
+  the frame. The segments of a channel that come within 8 of each other, one above the next, take their
+  slots and their room together; one with no room at all at its heights leaves the others theirs, and goes round what
+  it crosses. So a drag seldom moves a wire far above or below the node moved. A wire that still crosses
+  a node goes round the nodes, anywhere in its body (#795), and so does a wire that crosses the label of a node (3.2,
+  #685): from its source or from where it
   best leaves the routes of its value, by the shortest way that keeps 8 from the nodes, their names and the other wires and
   stays above the main chain, as far as it can, and crosses no node and no label of a node; a gap
   between two nodes, however narrow, lets it through its middle. A crossing of another wire is worth 160 more of length

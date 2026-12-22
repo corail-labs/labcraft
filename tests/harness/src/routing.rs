@@ -836,6 +836,33 @@ fn main(x: f64) -> () {{
         assert_eq!(crossings_of(&row), Vec::<String>::new());
     }
 
+    /// #797, #826: the constant of `a_node_placed_over_a_link_is_not_crossed`, 48 above the row, over the gap between `a`
+    /// and `b` (at 96 and 97) or over `b` and the gap after it (at 176), takes none of the room of their channels: in the
+    /// compact view, the wires `a` and `b` are drawn as they are with the constant at 240, where nothing is in their way
+    /// (notation 2.2). In the standard view, `a` and `b` overlap across, and the wire `a` goes back round the row, over the
+    /// heights of the constant: there it is in the way at 240 too.
+    #[test]
+    fn a_node_far_above_a_row_leaves_its_wires_where_they_are() {
+        let wires = |x: i64| {
+            let drawing = drawn_text(&format!(
+                "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {{\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    \
+                 k = \"SYST:REM\"\n    y = core.abs(b)\n    z = 2.0\n}}\n\nlayout {{\n    node a at (80, 72)\n    node b at (160, 72)\n    \
+                 node k at ({x}, 8) size (120, 16)\n    node y at (240, 72)\n}}\n"
+            ));
+            // From the corner of `a`: the frame grows by what is above the row.
+            let a = drawing.placed.iter().find(|placed| placed.name == "a").expect("a node `a`");
+            let from_a = |&(x, y): &(i64, i64)| (x - a.x, y - a.y);
+            ["a", "b"].map(|value| {
+                let group = drawing.groups.iter().find(|group| group.wire.as_ref().is_some_and(|wire| wire.value == value)).expect("a wire");
+                group.wire.as_ref().map(|wire| wire.readers.iter().map(|(_, points)| points.iter().map(from_a).collect()).collect::<Vec<Vec<_>>>())
+            })
+        };
+        let free = wires(240);
+        for x in [96, 97, 176] {
+            assert_eq!(wires(x), free, "k at {x}");
+        }
+    }
+
     /// #781: a small node that the file places over the names of the terminals of the frame, at several places. No wire
     /// crosses a node (notation 2.2). Before #781, the wires of the frame ran on the left edge of the node; before
     /// #795, at (8, 8) in the standard view, where `a` is placed against the right edge of the node, the wire `unit` ran

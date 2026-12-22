@@ -267,8 +267,9 @@ fn the_stub_of_a_field_is_drawn_as_the_drop_draws_it() {
     }
 }
 
-/// A node that no wire reaches, dragged, routes its body again: the drop routes the other wires around it, and the
-/// preview draws them so.
+/// A node that no wire reaches, dragged, routes its body again: the drop routes the other wires around it where it
+/// stands at their heights, and the preview draws them so. Below them, it takes none of the room of their channel
+/// (notation 2.2): no wire is routed again.
 #[test]
 fn a_node_with_no_wire_dragged_routes_the_others_around_it() {
     let text = with_a_lone_node();
@@ -278,9 +279,11 @@ fn a_node_with_no_wire_dragged_routes_the_others_around_it() {
         !before.groups.iter().filter_map(|group| group.wire.as_ref()).any(|wire| wire.from_node.as_ref() == Some(key) || wire.to_nodes.contains(key)),
         "a wire reaches k"
     );
-    for by in [(-16, 0), (-32, 64)] {
+    for by in [(-16, 0), (-32, -48)] {
         assert!(!holds(&text, "k", by).is_empty(), "k by {by:?}: the drop changes no other wire");
     }
+    let (_, below, _) = drag(&text, "k", (-32, 64));
+    assert!(below.wires.is_empty() && below.others.is_empty(), "k by (-32, 64): a wire routed again");
 }
 
 /// A move by nothing routes nothing again, so a drag back where it started draws every wire as the drawing does, the

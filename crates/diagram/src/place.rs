@@ -1217,7 +1217,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         nodes: placed
             .iter()
             .enumerate()
-            .map(|(local, (_, at))| {
+            .map(|(local, &(node, at))| {
                 let sized = body.sized.get(local).copied().unwrap_or(&empty);
                 Standing {
                     x: at.x,
@@ -1230,6 +1230,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
                     block: (-sized.over, sized.height),
                     placed: None,
                     label: sized.label,
+                    fixed: graph.nodes.get(node).is_some_and(|node| node.at.is_some()),
                 }
             })
             .collect(),
