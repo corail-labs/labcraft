@@ -823,6 +823,18 @@ fn errors_are_made_raised_and_merged_flat() {
     assert!(matches!(nothing.done(Errors, "merge").as_slice(), [Value::Error(None)]));
 }
 
+/// `errors.clear` gives `none`, whether it is given an error or `none` (appendix A.2).
+#[test]
+fn an_error_is_cleared() {
+    let mut world = World::new();
+    let error_ty = world.ty(Ty::ErrorValue);
+    let error = Value::error(ErrorData { category: "io.timeout".into(), code: 0, message: "".into(), origin: None, others: Arc::default() });
+    for given in [error, Value::NONE] {
+        let clear = Case::new(&world, vec![(given, error_ty)], vec![error_ty]);
+        assert!(matches!(clear.done(Errors, "clear").as_slice(), [Value::Error(None)]));
+    }
+}
+
 #[test]
 fn a_node_that_skips_passes_on_the_error_it_received() {
     let mut world = World::new();

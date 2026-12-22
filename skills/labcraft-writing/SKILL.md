@@ -126,7 +126,7 @@ What it shows, rule by rule:
 | Building | `p = Pair { low: a, high: b }`, read back as `p.low`; `r = Reading.Value(x)`; `Mode.Fast` is a value |
 | A named constant | `limit = 2.5 A`, read like any wire |
 | Choosing | `match` on a `bool`, an integer, a `string` or an enumeration; every value has an arm, `_` for the rest |
-| Errors | `handle e { ok => … io.timeout(err) => … _ => … }`; `errors.merge(e1, e2)`; `errors.raise_if(c, my.category)` |
+| Errors | `handle e { ok => … io.timeout(err) => … _ => … }`; `errors.merge(e1, e2)`; `errors.raise_if(c, my.category)`; `errors.clear(e)` |
 | Loops | `for x in values, carry acc = 0 V { … next acc = … collect y }`; `loop carry n = 0 { … last s … until done }`; a `for` stops early with one `until` too |
 | Order with no data | `after: e2`, `after: #close` on any call |
 | Text | `string.format("VOLT {v:.3}", v: volts)`, `string.concat(a, "-", b)` |

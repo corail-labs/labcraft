@@ -2727,7 +2727,8 @@ side, the language (1, 2, 3, 5) and the window (4a after 1 and 2, then 4b after 
 [commands.md](commands.md) (9.11), [ide.md](ide.md) (3 and 4) and [cli.md](cli.md) (`LC5025`); the scenarios are
 [acceptance-0.8.0.md](acceptance-0.8.0.md). What follows is the arrangement of the code.*
 
-The release adds no concept to the language: its program runs as in 0.7.0. `ir` and `runtime` do not change.
+The release adds no concept to the language, one primitive apart (`errors.clear`, spec A.2): its program runs as in
+0.7.0. `ir` does not change, and `runtime` only gains the body of that primitive.
 
 ### 15.1 Crates and layers
 

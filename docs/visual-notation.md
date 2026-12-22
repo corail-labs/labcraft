@@ -1542,7 +1542,7 @@ square grid, what the value is in the top left corner and what the function does
 colour of its wire, `fill` and `stroke` alike: `#7F593D`, the brown of `type.text`, for `string`, with the `abc` of
 Tabler Icons and `plus` (`concat`), `braces` (`format`), `arrows-join` (`join`), `arrows-split` (`split`), `decimal`
 (`to_f64`) and `number-123` (`to_i32`); `#AD3A0B`, the red of `wire.error`, for `errors`, with `alert-triangle` and
-`plus` (`make`), `question-mark` (`raise_if`) and `arrows-join` (`merge`). `concat`, `format` and `merge` start from
+`plus` (`make`), `question-mark` (`raise_if`), `arrows-join` (`merge`) and `eraser` (`clear`). `concat`, `format` and `merge` start from
 one place and grow by one per value (3.2, above); their icon fits what the block leaves. The other outputs take the
 places of the defaults, but that of `join` and `split`, on the second place of the right side (decisions of the owner,
 2026-12-06).

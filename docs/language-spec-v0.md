@@ -1056,6 +1056,11 @@ fields as a path in v0: `e.code` is rejected, and `handle` is how an error is to
   `queue.close` (0.7.0, A.5), so that a producer that fails still closes its queue. From 0.5.0 the manifest can mark functions
   `atomic` too (8.1), which is the other way round: `atomic` can only mark functions written in LabCraft, since what a
   native call guarantees on its resource is up to its library (8.1).
+- **To run a node after an error, two means side by side**, and the user picks one. `after: e` (5.3) makes the node
+  wait for the error and run, and the error stays on its wire, for the `errors.merge` at the end. `errors.clear` (A.2),
+  whose input is not named `err`, is never skipped and gives `none`: it removes the error from the chain, and the nodes
+  after it run; the error is then reported only if it reaches an `err` output by another path: through an
+  `errors.merge` where that path meets the chain (7.4, 7.5).
 - **A native function that fails** gives its other outputs their default value, as when it is skipped: the `value` of a
   `string.to_i32` that reads no number is `0`, that of `string.to_f64` is `0.0`. Only `notifier.wait`, on its
   timeout, gives another value, the one that the notifier holds (A.5).
@@ -1485,6 +1490,7 @@ to it.
 | `string` | `concat` (variadic), `join`, `format` (5.4), `split`, number parsing (`to_f64`, `to_i32`) | M0 |
 | `array` | size, index (`len`, `get`, `set`), subarray (`slice`), construction (`push`, `concat`, `repeat`), rows (`from_rows`, `to_rows`), `sum` | M0 |
 | `errors` | `merge`, error creation (`make`, `raise_if`) | M0 |
+| `errors` | `clear`, which removes an error from the error wire (7.2) | 0.8.0 (M1) |
 | `visa` | `open`, `close`, `write`, `read`, `query` (text). Native (`extern rust`) until 0.5.0, shipped in `libs/visa`, with its simulator: the `SIM::` resources answer as the instruments described in TOML files (D-17) | M0 |
 | `visa` | Real instruments over TCP (`::SOCKET`) and serial (`ASRL`), a simulated instrument by its real name; `read_bytes`, `write_bytes`, `set_serial`. Written in LabCraft over `net`, `serial` and `visa.sim` (the simulator, its part in Rust), names resolved by `visa.resolve` ([io.md](io.md), [libs/visa/README.md](../libs/visa/README.md)) | 0.5.0 (M4) |
 | `scpi` | `query_f64`, `check_errors` (`SYST:ERR?`). Written in LabCraft over `visa`, shipped in `libs/scpi` | M0 |
@@ -3030,6 +3036,7 @@ fn errors.make(category: kind category, code: i32 = 0,
 fn errors.raise_if(condition: bool, category: kind category, message: string = "",
                    err: error = none) -> (err: error)
 fn errors.merge(errs: error...) -> (err: error)            // 7.4; the PoC takes up to six
+fn errors.clear(e: error) -> (err: error)                  // 7.2; never skipped
 
 fn ui.get<T>(element: kind element) -> (value: T)          // T: type of the element, section 10
 fn ui.set<T>(element: kind element, value: T) -> (value: T)   // same; never read, T: what this node is given
@@ -3053,7 +3060,7 @@ adds from the first item to the last. `string.to_f64` and
 infinity that would look measured, and one too small gives zero with its sign (decision of the owner, 2026-11-13); `to_i32` reads an
 optional sign and digits, in the range of `i32`. `errors.make` produces an error of the given category and
 code; `errors.raise_if` produces an error of the given category when `condition` is true, `none`
-otherwise.
+otherwise. `errors.clear` gives `none`, whatever it is given (7.2).
 
 **Blocks of `string` and `errors` (0.6.0).** Each primitive above of `string` and of `errors` has its file in
 `libs/string` and `libs/errors`, as those of `core` drawn as a D have theirs in `libs/core` (A.1), and known as those
