@@ -918,7 +918,33 @@ fn category_box(node: &Node<'_>) -> Option<ConstantBox> {
     }
 }
 
-/// What stands outside an input, left of it.
+/// A pill placed beside the left or the right side of a block: its middle, half its height, where it starts and ends.
+type PillBeside = (i64, i64, i64, i64);
+
+/// Where a pill `width` wide, about `middle` and `half` high on each side of it, starts beside `side`, the left or the
+/// right side of a block, from `start`: past each pill of `placed`, which go from the top down, that it would overlap,
+/// stepping outward, its near end 8 beyond that pill (notation 3.2). Each move leaves one pill behind for good, so that a
+/// pill moves at most once past each of the few that are less than a pill above it.
+fn clear_of(placed: &[PillBeside], (middle, half): (i64, i64), width: i64, mut start: i64, side: BlockSide) -> i64 {
+    let tallest = style::pill_height().max(style::constant_height());
+    loop {
+        let mut moved = false;
+        for &(above, half_above, from, to) in placed.iter().rev() {
+            if middle - above >= tallest {
+                break;
+            }
+            if middle - above < half + half_above && start - style::grid() < to && start + width + style::grid() > from {
+                start = if side == BlockSide::Left { from - style::grid() - width } else { to + style::grid() };
+                moved = true;
+            }
+        }
+        if !moved {
+            return start;
+        }
+    }
+}
+
+/// What stands outside an input, beside it.
 enum Outside {
     /// An inline constant, or a hole, which the block draws with the line to its terminal (notation 2.7).
     Constant(ConstantBox),
@@ -954,6 +980,12 @@ impl Outside {
             Outside::Constant(constant) => constant.height,
             Outside::Wire(_) | Outside::Tag(_) => style::pill_height(),
         }
+    }
+
+    /// How far from the edge of its terminal it stands on the left or the right side: 8, and a tag a little further, wired
+    /// to it (notation 3.1, 3.2).
+    fn gap(&self) -> i64 {
+        if matches!(self, Outside::Tag(_)) { 2 * style::grid() } else { style::grid() }
     }
 
     /// What a block draws of it, from `x`: a constant, or a tag; the pill of a wire is the wire's.
@@ -1191,9 +1223,7 @@ impl Sizer {
             order.push((None, 0, y));
         }
         order.sort_by_key(|&(_, _, y)| y);
-        // The pills placed, from the top: the middle of each, half its height, where it starts and ends.
-        let mut placed: Vec<(i64, i64, i64, i64)> = Vec::new();
-        let tallest = style::pill_height().max(style::constant_height());
+        let mut placed: Vec<PillBeside> = Vec::new();
         for (input, x, y) in order {
             let (outside, family) = match input {
                 Some(input) => {
@@ -1207,27 +1237,9 @@ impl Sizer {
                 }
             };
             let (width, half) = (outside.width(), outside.height() / 2);
-            let edge = x - style::terminal() / 2;
-            // A tag stands a little before its terminal, wired to it (notation 3.1).
-            let mut end = edge - if matches!(outside, Outside::Tag(_)) { 2 * style::grid() } else { style::grid() };
-            // Past each pill above that it would overlap: each move leaves one pill behind for good, so that a pill moves
-            // at most once past each of the few that are less than a pill above it.
-            loop {
-                let mut moved = false;
-                for &(above, half_above, start, stop) in placed.iter().rev() {
-                    if y - above >= tallest {
-                        break;
-                    }
-                    if y - above < half + half_above && end + style::grid() > start && end - width < stop + style::grid() {
-                        end = start - style::grid();
-                        moved = true;
-                    }
-                }
-                if !moved {
-                    break;
-                }
-            }
-            let start = end - width;
+            let end = x - style::terminal() / 2 - outside.gap();
+            let start = clear_of(&placed, (y, half), width, end - width, BlockSide::Left);
+            let end = start + width;
             shapes.extend(outside.shapes(family, start, y));
             let Some(input) = input else {
                 // No terminal: its line goes to the edge.
@@ -1465,10 +1477,7 @@ impl Sizer {
         let mut constants = vec![None; node.inputs.len()];
         let mut tops: Vec<SidePill> = Vec::new();
         let mut bottoms: Vec<SidePill> = Vec::new();
-        // On the right side: what the block draws there (a constant, a tag), by its height, its start and its end; and
-        // the pills of wires, which go past it (#680).
-        let mut on_right: Vec<(i64, i64, i64)> = Vec::new();
-        let mut right_wires: Vec<(usize, i64, i64, i64)> = Vec::new();
+        let mut rights = Vec::new();
         for (index, (terminal_of, at)) in node.inputs.iter().zip(&places.inputs).enumerate() {
             let (x, y) = start(index).unwrap_or_else(|| places.at(*at));
             shapes.extend(terminal_on(at.0, true, terminal_of.family, (x, y), false));
@@ -1477,24 +1486,7 @@ impl Sizer {
                 BlockSide::Left => pills.push((index, x, y)),
                 BlockSide::Right => {
                     shapes.push(chevron(x + half + 400, y, (-1, 0)));
-                    if let Some(outside) = Outside::of(terminal_of) {
-                        let width_of = outside.width();
-                        if matches!(outside, Outside::Wire(_)) {
-                            right_wires.push((index, x, y, width_of));
-                        } else {
-                            let gap = if matches!(outside, Outside::Tag(_)) { 2 * style::grid() } else { style::grid() };
-                            let start = x + half + gap;
-                            shapes.extend(outside.shapes(terminal_of.family, start, y));
-                            // To the point of the terminal of an error on that side, not to its notch.
-                            let reach = |short: i64| (x + short.max(half), y);
-                            shapes.extend(outside.lead(terminal_of.family, (start, y), reach));
-                            if let (Outside::Constant(_), Some(slot)) = (&outside, constants.get_mut(index)) {
-                                *slot = Some((start, y - outside.height() / 2, width_of, outside.height()));
-                            }
-                            on_right.push((y, start, start + width_of));
-                            right = right.max(start + width_of - width);
-                        }
-                    }
+                    rights.push((index, x, y));
                 }
                 BlockSide::Top => {
                     tops.extend(Outside::of(terminal_of).map(|outside| (index, x, terminal_of.family, outside)));
@@ -1540,32 +1532,32 @@ impl Sizer {
                 *slot = Some((reach, middle - y));
             }
         }
-        // The pill of a wire to the right side, on its last horizontal, 8 right of its terminal as a constant's (notation
-        // 3.2): when it would overlap a pill above it, it steps outward, its left end 8 right of that pill, the mirror of
-        // the left side; its wire comes down past it (#680).
-        right_wires.sort_by_key(|&(_, _, y, _)| y);
-        // Where each of those pills ends, by its height.
-        let mut wire_pills: Vec<(i64, i64)> = Vec::new();
-        for (input, x, y, width_of) in right_wires {
-            let mut start = x + half + style::grid();
-            loop {
-                let mut moved = false;
-                for &(other, from, to) in &on_right {
-                    if (y - other).abs() < style::pill_height() && start - style::grid() < to && start + width_of + style::grid() > from {
-                        start = to + style::grid();
-                        moved = true;
-                    }
-                }
-                if !moved {
-                    break;
-                }
-            }
-            if let Some(slot) = reaches.get_mut(input) {
-                *slot = Some((x - start, 0));
-            }
-            on_right.push((y, start, start + width_of));
-            wire_pills.push((y, start + width_of));
+        // On the right side, the mirror of the left one (notation 3.2): its constants, its tags and the pills of its wires,
+        // each 8 right of its terminal, a tag 16, from the top down, stepping outward past a pill above that it would
+        // overlap (#680, #719); a wire comes down past them (below).
+        rights.sort_by_key(|&(_, _, y)| y);
+        let mut placed: Vec<PillBeside> = Vec::new();
+        for (input, x, y) in rights {
+            let Some(terminal_of) = node.inputs.get(input) else { continue };
+            let Some(outside) = Outside::of(terminal_of) else { continue };
+            let (width_of, half_of) = (outside.width(), outside.height() / 2);
+            let start = clear_of(&placed, (y, half_of), width_of, x + half + outside.gap(), BlockSide::Right);
+            placed.push((y, half_of, start, start + width_of));
             right = right.max(start + width_of - width);
+            if matches!(outside, Outside::Wire(_)) {
+                // The pill of its wire, on its last horizontal, which the wire draws.
+                if let Some(slot) = reaches.get_mut(input) {
+                    *slot = Some((x - start, 0));
+                }
+                continue;
+            }
+            shapes.extend(outside.shapes(terminal_of.family, start, y));
+            // To the point of the terminal of an error on that side, not to its notch.
+            let reach = |short: i64| (x + short.max(half), y);
+            shapes.extend(outside.lead(terminal_of.family, (start, y), reach));
+            if let (Outside::Constant(_), Some(slot)) = (&outside, constants.get_mut(input)) {
+                *slot = Some((start, y - half_of, width_of, 2 * half_of));
+            }
         }
         // The `after:` terminal starts where the outline crosses its place, wherever that is (11.4).
         let after = drawn.as_ref().and_then(|(drawn, _)| crossing(drawn, BlockSide::Top, style::grid()));
@@ -1575,8 +1567,8 @@ impl Sizer {
         // below it for the bottom side, counted up from the bottom of what the node reserves there.
         let (mut lane, mut lane_below, mut beside_left, mut beside_right) = (0_i64, 0_i64, 0_i64, 0_i64);
         let gap = style::wire_gap();
-        // Beside a side, each wire one gap further out than the one before, and past the pills of wires that it passes on
-        // its way down to its terminal, its own included, by 8 at least (#680).
+        // Beside a side, each wire one gap further out than the one before, and past the pills of the right side that it
+        // passes on its way down to its terminal, its own included, constants and tags too, by 8 at least (#680, #719).
         let mut take = |side: BlockSide, default: BlockSide, least: i64| {
             (side != default).then(|| {
                 let counter = if side == BlockSide::Bottom { &mut lane_below } else { &mut lane };
@@ -1596,9 +1588,11 @@ impl Sizer {
             .inputs
             .iter()
             .zip(&inputs)
-            .map(|(at, &(x, y))| {
-                let past = (at.0 == BlockSide::Right)
-                    .then(|| wire_pills.iter().filter(|&&(other, _)| other <= y).map(|&(_, end)| end - x + style::grid()).max())
+            .zip(&node.inputs)
+            .map(|((at, &(x, y)), terminal_of)| {
+                // A constant has no wire.
+                let past = (at.0 == BlockSide::Right && terminal_of.constant.is_none())
+                    .then(|| placed.iter().filter(|&&(other, ..)| other <= y).map(|&(.., end)| end - x + style::grid()).max())
                     .flatten();
                 take(at.0, BlockSide::Left, past.unwrap_or(0))
             })

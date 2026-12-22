@@ -4046,6 +4046,72 @@ fn the_pill_of_a_wire_on_the_right_side_steps_past_a_neighbour() {
     );
 }
 
+/// The lines of a block that end on its right edge: the leads of the constants of the right side.
+fn right_leads(sized: &crate::size::Sized) -> Vec<&Vec<(i64, i64)>> {
+    sized
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Poly { points, closed: false, .. } if points.last().is_some_and(|&(x, _)| x == 4300) => Some(points),
+            _ => None,
+        })
+        .collect()
+}
+
+/// #719 (notation 3.2): of two constants on neighbouring inputs of the right side, 8 apart, the lower one steps outward,
+/// its left end 8 right of the one above, the mirror of the left side. A number of 3 cells at 10, 18.06, 6 in its round
+/// end and 4 on its right: 28.06 wide, 12 high. `1.5` from 40 + 3 + 8 = 51 to 79.06, about place 1, 8 below the top, so
+/// from 2 to 14; `2.5`, about place 2, from 10 to 22, would overlap it: from 79.06 + 8 = 87.06 to 115.12. Each has its
+/// line to its terminal, 3 out of the edge.
+#[test]
+fn a_constant_on_the_right_side_steps_past_a_neighbour() {
+    const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let sized = block_sized(P, "r = p(1.5, 2.5)", "\nterminals {\n    right 1 a\n    right 2 b\n}\n");
+    assert_eq!(sized.constants, [Some((5100, 200, 2806, 1200)), Some((8706, 1000, 2806, 1200))]);
+    assert_eq!(sized.right, 7512);
+    assert_eq!(right_leads(&sized), [&vec![(5100, 800), (4300, 800)], &vec![(8706, 1600), (4300, 1600)]]);
+}
+
+/// #719 (notation 3.2): the pill of a wire above a constant on the right side keeps its place, 8 right of its terminal,
+/// and the constant below steps outward past it, as on the left side. `.low` from 51 to 83.08, 14 high about place 1, so
+/// from 1 to 15; `2.5` about place 2, from 10 to 22, would overlap it: from 83.08 + 8 = 91.08 to 119.14. The wire comes
+/// down 8 past its own pill, at 91.08, to place 1.
+#[test]
+fn a_constant_on_the_right_side_steps_past_the_pill_of_a_wire_above() {
+    const P: &str = "fn p(a: f64, b: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let ty = "labcraft 1\n\ntype R = struct { low: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R) -> (n: i64) {\n    n = p(r.low, 2.5)\n}\n";
+    let callee = format!("labcraft 1\n\n{P}\nterminals {{\n    right 1 a\n    right 2 b\n}}\n");
+    let files = [("main.lcf", main), ("p.lcf", callee.as_str()), ("R.lct", ty)];
+    let (checked, names) = checked(&files);
+    let graph = graph(&checked, &names, "main.lcf");
+    let call = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap();
+    let sized = Sizer::new(false).size(call, None, None);
+    assert_eq!(sized.reaches, [Some((-1100, 0)), None]);
+    assert_eq!(sized.constants, [None, Some((9108, 1000, 2806, 1200))]);
+    assert_eq!(right_leads(&sized), [&vec![(9108, 1600), (4300, 1600)]]);
+    let drawing = drawing_with(&files);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+    assert_eq!(wire_pills(&drawing), [(node.x + 5100, node.y + 100, 3208, 1400)]);
+    let path = reader_paths(&drawing, "r").into_iter().next().unwrap();
+    assert_eq!(path[path.len() - 2..], [(node.x + 9108, node.y + 800), (node.x + 4000, node.y + 800)], "{path:?}");
+}
+
+/// #719 (notation 3.2): a wire that comes down beside the right side to a lower place passes the constants above it too,
+/// stepped or not. `.low` from 51 to 83.08 on place 1, `2.5` stepped past it, from 91.08 to 119.14, on place 2; the wire
+/// of `v`, to place 4, comes down 8 past the farther of them, at 127.14, clear of the constant.
+#[test]
+fn a_wire_beside_the_right_side_comes_down_past_a_stepped_constant() {
+    const P: &str = "fn p(a: f64, b: f64, c: f64, d: f64) -> (n: i64) {\n    n = 1\n}\n";
+    let ty = "labcraft 1\n\ntype R = struct { low: f64 }\n";
+    let main = "labcraft 1\n\nfn main(r: R, v: f64) -> (n: i64) {\n    n = p(r.low, 2.5, 1.0, v)\n}\n";
+    let callee = format!("labcraft 1\n\n{P}\nterminals {{\n    right 1 a\n    right 2 b\n    right 4 d\n}}\n");
+    let drawing = drawing_with(&[("main.lcf", main), ("p.lcf", &callee), ("R.lct", ty)]);
+    let node = drawing.placed.iter().find(|placed| placed.width == 4000 && placed.height == 4000).unwrap();
+    let path = reader_paths(&drawing, "v").into_iter().next().unwrap();
+    assert_eq!(path[path.len() - 2..], [(node.x + 12714, node.y + 3200), (node.x + 4000, node.y + 3200)], "{path:?}");
+}
+
 // The outline of a block (spec 11.4). `g(x) -> (n)`: 40 × 40, `x` on the left at 8, `n` on the right at 8. Worked out by
 // hand from 11.4: a piece moves where a terminal starts and how far the block reaches.
 

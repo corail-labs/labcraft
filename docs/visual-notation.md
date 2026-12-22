@@ -1459,8 +1459,8 @@ When the function comes from another library, a **band** at the top of the block
   An output on the bottom side carries none: down is the way of a vertical flow, as an input on the top side goes the
   way of one (decision of the owner, 2026-12-05).
   A constant on an input of the right side is a pill 8 right of it, the mirror of the left side; so is the pill of its
-  wire, on the last horizontal of the wire, which comes down 8 past it and past the pills of the wires above it, and
-  which steps outward, its left end 8 right of a pill it would overlap (#680). The places are
+  wire, on the last horizontal of the wire, which comes down 8 past it and past the pills above it, constants and tags
+  too; each steps outward, its left end 8 right of a pill above it that it would overlap (#680, #719). The places are
   `node.pitch` apart, 8, on every block of every library, so that two blocks in a row join by a straight wire. From
   M1 the pitch is a constant of the notation, since a `terminals` section counts in places, and leaves table 10 with
   the program of M1; `canvas.grid` and `node.square` stay values of the style, but a block with a section has the
