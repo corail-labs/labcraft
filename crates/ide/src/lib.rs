@@ -5807,12 +5807,19 @@ impl Content<'_> {
                 Intent::Surround { kind, nodes } => self.ide.surround(self.host, view, function, kind, Some(nodes)),
                 Intent::Extract { nodes } => self.ide.extract(view, function, Some(nodes)),
                 // A terminal of a node made an input or an output of the function, in one step (notation 2.4).
-                Intent::MakeTerminal { terminal, ty, from, to } => {
+                // An input of a structure that held a constant: the constant becomes its default, and the wire replaces it
+                // (notation 2.6, #831).
+                Intent::MakeTerminal { terminal, ty, from, to, arm, default } => {
                     if let Some(file) = file_of(view, function) {
                         let label = if terminal.starts_with("input ") { "Make Input" } else { "Make Output" };
+                        let mut add = json!({ "file": file, "terminal": terminal, "type": ty });
+                        if let (Some(default), Some(params)) = (&default, add.as_object_mut()) {
+                            params.insert("default".to_owned(), json!(default));
+                        }
+                        let connect = json!({ "file": file, "from": from, "to": to, "replace": default.is_some() });
                         let commands = json!([
-                            { "id": "signature.add", "params": { "file": file, "terminal": terminal, "type": ty } },
-                            { "id": "wire.connect", "params": { "file": file, "from": from, "to": to } },
+                            { "id": "signature.add", "params": add },
+                            { "id": "wire.connect", "params": insert::with_arm(connect, arm.as_deref()) },
                         ]);
                         let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": label }));
                         self.ide.edits.push((function.to_owned(), reply, None));

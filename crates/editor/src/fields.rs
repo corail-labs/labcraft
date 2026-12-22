@@ -292,10 +292,17 @@ pub(crate) fn takes_constant(drawing: &Drawing, port: &Port) -> bool {
 
 /// Whether the input `port` of the structure `placed` is the initial value of a carry: its body has that carry.
 fn starts_a_carry(drawing: &Drawing, placed: usize, port: &Port) -> bool {
-    drawing
-        .ports
-        .iter()
-        .any(|other| other.frame && other.placed == Some(placed) && other.part.strip_prefix("carry ").is_some_and(|carry| carry == port.caption))
+    carry_started(drawing, placed, port).next().is_some()
+}
+
+/// The terminals of the carry whose initial value is the input `port` of the structure `placed`, in its body.
+pub(crate) fn carry_started<'a>(drawing: &'a Drawing, placed: usize, port: &'a Port) -> impl Iterator<Item = &'a Port> {
+    drawing.ports.iter().filter(move |other| other.placed == Some(placed) && carry_of(other) == Some(port.caption.as_str()))
+}
+
+/// The carry that a terminal in the body of a structure stands for, as the drawing names its part: `s` for `carry s`.
+pub(crate) fn carry_of(port: &Port) -> Option<&str> {
+    port.part.strip_prefix("carry ").filter(|_| port.frame)
 }
 
 /// Whether a drag takes the constant of an input off its terminal (notation 2.7, "Moving"), or a wire from its dot: that
@@ -320,13 +327,21 @@ pub(crate) fn opens_field(drawing: &Drawing, port: &Port) -> bool {
 /// for what holds nothing that a field edits.
 fn opening(port: &Port) -> Option<(bool, String)> {
     match &port.holds {
-        Holds::Constant(_) if port.literal.is_empty() => None,
+        Holds::Constant(_) if is_cut(port) => None,
         Holds::Constant(_) => Some((true, port.literal.clone())),
         Holds::Default(text) => Some((false, text.clone())),
         Holds::Hole | Holds::Wire | Holds::Missing => Some((false, String::new())),
         Holds::Nothing => None,
     }
 }
+
+/// Whether `port` holds a constant too long for a field (`LITERAL_BYTES`), whose text the drawing does not give.
+pub(crate) fn is_cut(port: &Port) -> bool {
+    matches!(port.holds, Holds::Constant(_)) && port.literal.is_empty()
+}
+
+/// What the canvas says of a constant too long for a field.
+pub(crate) const CUT_CONSTANT: &str = "This constant is too long to edit here: edit it in the view Text";
 
 /// A box of a drawing, in units.
 pub(crate) fn units((x, y, width, height): Area) -> Rect {
@@ -681,7 +696,7 @@ impl Canvas {
         let Some(drawing) = self.drawing.clone() else { return false };
         let Some((placed, port)) = template_of(&drawing, node) else { return false };
         let literal = match &port.holds {
-            Holds::Constant(_) if port.literal.is_empty() => return false,
+            Holds::Constant(_) if is_cut(port) => return false,
             Holds::Constant(_) => port.literal.clone(),
             _ => "\"\"".to_owned(),
         };

@@ -2401,13 +2401,27 @@ fn a_terminal_of_a_node_that_holds_nothing_becomes_one_of_the_function() {
     let hole = port_named(&drawing, "r.v", true);
     assert_eq!(
         signature::make(&drawing, hole),
-        Some(Intent::MakeTerminal { terminal: "input v".to_owned(), ty: "f64[V]".to_owned(), from: "v".to_owned(), to: "r.v".to_owned() })
+        Some(Intent::MakeTerminal {
+            terminal: "input v".to_owned(),
+            ty: "f64[V]".to_owned(),
+            from: "v".to_owned(),
+            to: "r.v".to_owned(),
+            arm: None,
+            default: None
+        })
     );
     // The output `r`, read by nothing, keeps its own name.
     let output = port_named(&drawing, "r", false);
     assert_eq!(
         signature::make(&drawing, output),
-        Some(Intent::MakeTerminal { terminal: "output r".to_owned(), ty: "f64".to_owned(), from: "r".to_owned(), to: "output r".to_owned() })
+        Some(Intent::MakeTerminal {
+            terminal: "output r".to_owned(),
+            ty: "f64".to_owned(),
+            from: "r".to_owned(),
+            to: "output r".to_owned(),
+            arm: None,
+            default: None
+        })
     );
     // `k` holds its default: it holds nothing, and its name is free.
     assert!(signature::make(&drawing, port_named(&drawing, "r.k", true)).is_some());
@@ -2431,6 +2445,82 @@ fn a_wired_terminal_is_not_made_one_of_the_function() {
     // A terminal of the frame is one already.
     let frame = drawing.ports.iter().position(|port| port.frame && port.placed.is_none()).unwrap();
     assert_eq!(signature::makeable(&drawing, frame), None);
+}
+
+// An input of a structure that takes a constant (notation 2.6, #831). The intents expected are written by hand from the
+// issue: the name of what the input gives, numbered when the drawing shows it (N-14), `stop` for an `until`, a reserved
+// word; the type that `check` gives it; the constant it held as the default.
+
+const PARTS: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool) -> (a: f64, b: f64, c: f64) {\n    a = match on {\n        true => yield 1.5\n        false => yield ?\n    }\n    b = loop carry s = 0.5 {\n        next s = 2.5\n        until ?\n    }\n    c = core.mul(x, 3.0)\n}\n";
+
+fn input_of_a_structure(drawing: &Drawing, name: &str, arm: &str) -> usize {
+    drawing.ports.iter().position(|port| port.input && port.name == name && port.arm == arm).unwrap_or_else(|| panic!("no input {name} {arm}"))
+}
+
+fn made(terminal: &str, ty: &str, to: &str, arm: Option<&str>, default: Option<&str>) -> Option<Intent> {
+    let from = terminal.strip_prefix("input ").unwrap_or(terminal).to_owned();
+    Some(Intent::MakeTerminal {
+        terminal: terminal.to_owned(),
+        ty: ty.to_owned(),
+        from,
+        to: to.to_owned(),
+        arm: arm.map(str::to_owned),
+        default: default.map(str::to_owned),
+    })
+}
+
+#[test]
+fn an_input_of_a_structure_becomes_one_of_the_function() {
+    let drawing = drawing_of(&[("main.lcf", PARTS)], &ViewState::default());
+    let make = |name: &str, arm: &str| signature::make(&drawing, input_of_a_structure(&drawing, name, arm));
+    // The initial value of the carry `s`, which the body shows: `s2`, its constant the default.
+    assert_eq!(make("b.s", ""), made("input s2", "f64", "b.s", None, Some("0.5")));
+    // A `next` gives its carry, a `yield` the output `a`, of its arm.
+    assert_eq!(make("b.next.s", ""), made("input s2", "f64", "b.next.s", None, Some("2.5")));
+    assert_eq!(make("a", "true"), made("input a2", "f64", "a", Some("true"), Some("1.5")));
+    // A hole: no default.
+    assert_eq!(make("b.until", ""), made("input stop", "bool", "b.until", None, None));
+}
+
+#[test]
+fn a_hole_on_the_initial_value_of_a_carry_becomes_an_input_of_the_function() {
+    let text =
+        "labcraft 1\n\nfn main(x: f64) -> (b: f64) {\n    b = loop carry total: f64 = ? {\n        next total = x\n        until true\n    }\n}\n";
+    let drawing = drawing_of(&[("main.lcf", text)], &ViewState::default());
+    let at = input_of_a_structure(&drawing, "b.total", "");
+    assert_eq!(signature::make(&drawing, at), made("input total2", "f64", "b.total", None, None));
+}
+
+#[test]
+fn an_input_of_a_structure_whose_type_is_not_known_is_greyed() {
+    let text = "labcraft 1\n\nfn main() -> (b: f64) {\n    b = 1.0\n    t = loop carry s = ? {\n        next s = ?\n        until true\n    }\n}\n";
+    let drawing = drawing_of(&[("main.lcf", text)], &ViewState::default());
+    let at = input_of_a_structure(&drawing, "t.s", "");
+    assert_eq!(signature::in_the_menu(&drawing, at), Some((true, None)));
+    assert_eq!(signature::make(&drawing, at), None);
+}
+
+/// A constant too long for a field (`LITERAL_BYTES`, 4096), whose text the drawing does not give, would be a default cut:
+/// the entry is greyed (decision of the owner, 2026-12-22).
+#[test]
+fn an_input_of_a_structure_that_holds_a_constant_too_long_is_greyed() {
+    let long = "x".repeat(5000);
+    let text = format!(
+        "labcraft 1\n\nfn main(on: bool) -> (a: string) {{\n    a = match on {{\n        true => yield \"{long}\"\n        false => yield \"\"\n    }}\n}}\n"
+    );
+    let drawing = drawing_of(&[("main.lcf", &text)], &ViewState::default());
+    let at = input_of_a_structure(&drawing, "a", "true");
+    assert_eq!(signature::in_the_menu(&drawing, at), Some((true, Some("string".to_owned()))));
+    assert!(signature::cut_constant(&drawing, at));
+    assert_eq!(signature::make(&drawing, at), None);
+}
+
+#[test]
+fn a_wired_input_of_a_structure_is_not_offered() {
+    let text = "labcraft 1\n\nfn main(xs: [f64], x: f64) -> (b: f64) {\n    b = for v in xs, carry s = x {\n        next s = v\n    }\n}\n";
+    let drawing = drawing_of(&[("main.lcf", text)], &ViewState::default());
+    assert_eq!(signature::in_the_menu(&drawing, input_of_a_structure(&drawing, "b.s", "")), None);
+    assert_eq!(signature::in_the_menu(&drawing, input_of_a_structure(&drawing, "b.next.s", "")), None);
 }
 
 #[test]
