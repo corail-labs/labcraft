@@ -5684,6 +5684,24 @@ fn the_end_of_an_open_wire_takes_the_corner_of_a_waypoint() {
     assert_eq!(line[at..], [(108, 88), (108, -16), (130, -16)], "{line:?}");
 }
 
+/// #853: an open wire whose first waypoint lies on a wire of its value is a branch of it (notation 2.4). In the loop of
+/// #685, the wire of `w` comes down at 160 from 64 to `done`; `w -> ? via (160, 72) at (200, 120)` starts at (160, 72), its
+/// junction, with a junction point there, and turns from it as from the end of that trunk, which comes down: across then
+/// down would run down at 200 through the block of `done` (192 to 208, 80 to 112), down then across crosses nothing. From
+/// its source it would come up at 160 to (160, 72) and go across at 72, through `done`.
+#[test]
+fn an_open_branch_starts_at_its_junction() {
+    let text = format!("{RISE_685}    wire w -> ? via (160, 72) at (200, 120)\n}}\n");
+    let drawing = drawing_that_says(&[("main.lcf", &text)], &["LC5025"]);
+    let open = |group: &&crate::Group| group.wire.as_ref().is_some_and(|wire| wire.value == "w") && !group.open_line().is_empty();
+    let group = drawing.groups.iter().find(open).unwrap();
+    let origin = drawing.bodies[group.wire.as_ref().unwrap().body].origin;
+    let line: Vec<(i64, i64)> = group.open_line().iter().map(|&(x, y)| ((x - origin.0) / 100, (y - origin.1) / 100)).collect();
+    assert_eq!(line, [(160, 72), (160, 120), (200, 120)]);
+    let junction = (origin.0 + 16_000, origin.1 + 7_200);
+    assert!(group.shapes.iter().any(|shape| matches!(shape, Shape::Circle { x, y, radius: 300, .. } if (*x, *y) == junction)), "{:?}", group.shapes);
+}
+
 /// A node of the chain that the file moves away, up and to the right, in a loop, leaves the free node that stood above it
 /// where it was: nothing is in its way any more (notation 2.1, the others move apart only as far as needed). In the
 /// frame of the function, the axis would follow it (notation 2.1): a loop, whose axis stays.

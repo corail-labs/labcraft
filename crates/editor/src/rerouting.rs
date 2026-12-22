@@ -151,13 +151,17 @@ impl Rerouting {
     /// `wire.route` takes it, with its new path in hundredths and its points in units of its frame.
     pub fn routes(&self, drawing: &Drawing) -> Vec<(String, Vec<At>, Vec<At>)> {
         let Some(wire) = drawing.groups.get(self.group).and_then(|group| group.wire.as_ref()) else { return Vec::new() };
-        // An open wire: its line moved, and its waypoints; its last segment reaches its end, which stays (`at`).
+        // An open wire: its line moved, and its waypoints; its last segment reaches its end, which stays (`at`). A branch
+        // keeps its junction, where its line starts, first (notation 2.4, #853).
         if let Some(end) = &self.open {
             let path = crate::open::path(drawing, self.group);
             let Some(moved) = moved(path, self.segment, self.by, self.vertical).filter(|_| self.by != 0) else { return Vec::new() };
             let origin = origin_of(drawing, self.group);
-            let via: Vec<At> =
-                vias_of(drawing, wire.body, &moved, Start::Source, true).into_iter().map(|(x, y)| (unit(x - origin.0), unit(y - origin.1))).collect();
+            let points = match crate::open::trunk(drawing, self.group) {
+                Some(trunk) => trunk.last().copied().into_iter().chain(vias_of(drawing, wire.body, &moved, Start::Branch(&trunk), true)).collect(),
+                None => vias_of(drawing, wire.body, &moved, Start::Source, true),
+            };
+            let via: Vec<At> = points.into_iter().map(|(x, y)| (unit(x - origin.0), unit(y - origin.1))).collect();
             return vec![(end.wire(), moved, via)];
         }
         let Some((_, path)) = wire.readers.get(self.reader) else { return Vec::new() };

@@ -1405,7 +1405,7 @@ type Pending<'a> = (usize, Ends, &'a [(i64, i64)]);
 /// At most this many wires with waypoints in a body look for the wire of their value that their first point lies on
 /// *(proposed)*: past it, each runs from its source, so that the routing of many entries costs their number, not its
 /// square (notation 2.2, a budget as those of architecture 11.3).
-const MAX_BRANCHES: usize = 64;
+pub(crate) const MAX_BRANCHES: usize = 64;
 
 /// What the free corners of the wires with waypoints of one body may read, in walls (blocks and labels), each corner tried
 /// reading every wall for its two segments *(proposed)*: past it, each turns across then down, so that many waypoints and
@@ -1490,9 +1490,7 @@ fn waypoints_from(mut points: Vec<(i64, i64)>, waypoints: &[(i64, i64)], found: 
     if points.len() == 1 {
         from_source(&mut points, waypoints, walls, left);
     } else {
-        for &waypoint in waypoints {
-            turn_clear(&mut points, waypoint, walls, left);
-        }
+        from_junction(&mut points, waypoints, walls, left);
     }
     if let Some(&(x, _)) = points.last() {
         points.push((x, found.to.approach));
@@ -1556,6 +1554,15 @@ impl Walls {
 pub(crate) fn from_source(points: &mut Vec<(i64, i64)>, waypoints: &[(i64, i64)], walls: &[Extent], left: &mut usize) {
     through_points(points, waypoints.first());
     for &waypoint in waypoints.iter().skip(1) {
+        turn_clear(points, waypoint, walls, left);
+    }
+}
+
+/// Goes on from the last of `points`, a branch along its trunk up to its junction, through `waypoints`, each by the corner
+/// of [`turn_clear`]: from the junction as from the end of the trunk that comes there (notation 2.4, #834). The end of an
+/// open wire is its last point (#853).
+pub(crate) fn from_junction(points: &mut Vec<(i64, i64)>, waypoints: &[(i64, i64)], walls: &[Extent], left: &mut usize) {
+    for &waypoint in waypoints {
         turn_clear(points, waypoint, walls, left);
     }
 }

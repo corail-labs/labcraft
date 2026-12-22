@@ -686,6 +686,9 @@ pub struct BranchOf {
 pub struct OpenPoints {
     pub at: (i64, i64),
     pub via: Vec<(i64, i64)>,
+    /// For a branch, the wire of its value up to its junction, its first waypoint, where its line starts (notation 2.4,
+    /// #853); empty for one that runs from its source.
+    pub trunk: Vec<(i64, i64)>,
 }
 
 /// What the tooltip says over an area of the canvas: a terminal, its name, its exact type, and the default of an input

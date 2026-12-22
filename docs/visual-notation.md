@@ -1186,7 +1186,9 @@ same *(proposed)*.
   `wire value -> ? via (110, 56) (110, 96) at (220, 96)` (spec 11). It is an error, `LC5025`: the program does not run
   until it is wired or removed, as with a hole.
 - **Drawn** in `mark.invalid`, dashed, with a hollow end, in every drawing, as the other states of the file (2.5). Its
-  tooltip says "`value` goes nowhere yet".
+  tooltip says "`value` goes nowhere yet". One whose first point lies on a wire of its value is a branch of it (2.4):
+  drawn from that point, its junction, with a junction point in `mark.invalid`, and turning there as from the end of
+  the wire that comes there, as its preview did; taken up again, it is a branch again (#853).
 - **A click on its end** selects it, and a click there once it is selected takes it up again, its bends kept, its drawing
   hidden meanwhile; wired, the entry becomes that of the wire, in one step. Escape leaves it as it was. A drag of its end
   moves it, or wires it on a terminal that takes it. A click on its line selects it, and Delete removes it. The setting

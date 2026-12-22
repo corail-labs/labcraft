@@ -1887,8 +1887,8 @@ fn wire_groups(
             }
         }
     }
-    for path in placement.opens.get(body).into_iter().flatten() {
-        for pair in path.windows(2) {
+    for open in placement.opens.get(body).into_iter().flatten() {
+        for pair in open.path.windows(2) {
             if let (Some(&a), Some(&b)) = (pair.first(), pair.get(1)) {
                 obstacles.segment(a, b);
             }
@@ -2168,15 +2168,22 @@ fn open_wires(graph: &Graph<'_>, body: usize, placement: &place::Placement) -> V
     opens
         .iter()
         .zip(paths)
-        .filter_map(|(open, path)| {
+        .filter_map(|(open, placed)| {
+            let path = &placed.path;
             let &(x, y) = path.last()?;
-            let from_left = matches!(open.from, graph::End::Left(_));
+            // A branch starts at its junction, its first waypoint, on a wire of its value (notation 2.4, #853): a junction
+            // point there, as where a wire leaves the others.
+            let junction = placed.trunk.last().copied();
+            let origin = frame.map_or((0, 0), |frame| frame.origin);
+            let trunk = placed.trunk.iter().map(|&(x, y)| (x - origin.0, y - origin.1)).collect();
+            let from_left = matches!(open.from, graph::End::Left(_)) && junction.is_none();
             let points = to_frame_terminals(edges, from_left, &[], std::slice::from_ref(path)).pop()?;
-            let shapes = vec![
+            let mut shapes = vec![
                 Shape::Wire { points, style },
                 // Hollow: the fill of the frame hides the end of the dashes in it.
                 Shape::Circle { x, y, radius: half, paint: Paint::both(ground, "mark.invalid", style::width_data()) },
             ];
+            shapes.extend(junction.map(|(x, y)| Shape::Circle { x, y, radius: 300, paint: Paint::fill("mark.invalid") }));
             let wire = WireOf {
                 body,
                 error: false,
@@ -2197,7 +2204,7 @@ fn open_wires(graph: &Graph<'_>, body: usize, placement: &place::Placement) -> V
                 arm_sources: Vec::new(),
                 branches: Vec::new(),
                 left_open: Some(open.line),
-                open: Some(OpenPoints { at: open.at, via: open.via.clone() }),
+                open: Some(OpenPoints { at: open.at, via: open.via.clone(), trunk }),
             };
             let group =
                 Group { node: String::new(), title: String::new(), shapes, arm: None, wire: Some(wire), placed: None, within: None, terminals: None };
