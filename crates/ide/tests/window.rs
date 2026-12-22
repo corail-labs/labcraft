@@ -5068,6 +5068,8 @@ mod constants;
 mod fields;
 #[path = "window/in_its_box.rs"]
 mod in_its_box;
+#[path = "window/locked.rs"]
+mod locked;
 #[path = "window/open.rs"]
 mod open;
 #[path = "window/structures.rs"]

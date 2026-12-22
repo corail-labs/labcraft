@@ -112,7 +112,7 @@ pub(crate) enum Purpose {
 /// The list open, over the window.
 pub(crate) struct TypeList {
     pub function: String,
-    file: String,
+    pub file: String,
     /// `input x` or `output x`.
     terminal: String,
     purpose: Purpose,

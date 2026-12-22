@@ -1388,7 +1388,7 @@ impl Ide {
         if let Some(host) = host
             && !quick_elsewhere
         {
-            self.show_quick(ui.ctx(), host);
+            self.show_quick(ui.ctx(), host, &view);
         }
         let arms_elsewhere = self.arms.as_ref().is_some_and(|list| self.native.contains(&Opened::Function(list.function.clone())));
         if let Some(host) = host
@@ -1409,13 +1409,13 @@ impl Ide {
         if let Some(host) = host
             && !values_elsewhere
         {
-            self.show_values(ui.ctx(), host);
+            self.show_values(ui.ctx(), host, &view);
         }
         let picks_elsewhere = self.picks.as_ref().is_some_and(|list| self.native.contains(&Opened::Function(list.function.clone())));
         if let Some(host) = host
             && !picks_elsewhere
         {
-            self.show_picks(ui.ctx(), host);
+            self.show_picks(ui.ctx(), host, &view);
         }
         // The palette opened in a window of the system is drawn there (`Content::window_drawn`).
         let elsewhere = self.palette_in.as_ref().is_some_and(|tab| self.native.contains(tab));
@@ -3078,6 +3078,10 @@ impl Ide {
             panels::Asked::PickDefinition { path } => self.open_definitions(&path),
             panels::Asked::Rename { file, name } => match host {
                 Some(host) => {
+                    if let Some(why) = self.diagram_locked(view, &file, false) {
+                        self.renaming.refused(why);
+                        return;
+                    }
                     let id = if file.ends_with(".lct") { "type.rename" } else { "function.rename" };
                     self.renamed = Some(host.send(id, json!({ "file": file, "name": name })));
                 }
@@ -3094,17 +3098,34 @@ impl Ide {
             match intent {
                 Intent::Move { nodes, by } => self.ask_move(host, view, &function, &nodes, by),
                 Intent::MoveTerminal { terminal, y } => {
-                    self.send_edit(host, view, &function, "terminal.move", json!({ "terminal": terminal, "y": y }))
+                    if self.refuse_move(view, &function) {
+                        continue;
+                    }
+                    self.send_edit(host, view, &function, "terminal.move", json!({ "terminal": terminal, "y": y }));
                 }
                 _ => {}
             }
         }
     }
 
+    /// Refuses a move asked for on the canvas of `function` when no gesture edits its diagram: what moved goes back now, as
+    /// when the session refuses the move, and the window says why. Whether it is refused.
+    fn refuse_move(&mut self, view: &Published, function: &str) -> bool {
+        let Some(why) = self.read_only(view, function) else { return false };
+        if let Some(drawn) = self.drawn.get_mut(function) {
+            drawn.canvas.cancel_move();
+        }
+        self.say(why);
+        true
+    }
+
     /// `node.move` for a drag or a run of keys on the canvas of `function`; with the setting "fix every node at the first
     /// move", in one batch with a `node.place` of every other free node where it is (notation 2.4; decision of the owner,
     /// 2026-11-17).
     fn ask_move(&mut self, host: &dyn Host, view: &Published, function: &str, nodes: &[String], by: (i64, i64)) {
+        if self.refuse_move(view, function) {
+            return;
+        }
         let Some(file) = file_of(view, function) else { return };
         let moving = json!({ "file": file, "nodes": nodes, "by": [by.0, by.1] });
         self.send_fixing(host, view, function, &file, "node.move", moving, "Move Nodes");
@@ -3397,7 +3418,6 @@ impl Ide {
         self.values = Some(values::ValueList::new(function.to_owned(), file, "for", around, screen, seen, canvas));
     }
 
-    /// The list of values, while it is open: Enter makes the structure, one step (notation 2.6).
     /// The list of types open, and the command of the type chosen (notation 2.4).
     fn show_types(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
         let Some(mut list) = self.types.take() else { return };
@@ -3405,6 +3425,11 @@ impl Ide {
             types::Closed::Open => self.types = Some(list),
             types::Closed::Cancelled => self.untyped = None,
             types::Closed::Refused(why) => self.say(why),
+            // By its file, not `read_only`: the list can be of a `.lct` or of a new type, which has no function.
+            types::Closed::Typed(_) | types::Closed::Picked(..) if let Some(why) = self.diagram_locked(view, &list.file, true) => {
+                self.untyped = None;
+                self.say(why);
+            }
             // The insertion that waited for its type, with it or without one (notation 2.6).
             types::Closed::Typed(chosen) => {
                 if let Some(untyped) = self.untyped.take() {
@@ -3486,7 +3511,7 @@ impl Ide {
 
     /// The list of the values of a constant, while it is open (notation 2.7): a value picked is written as its field would
     /// write it, one step.
-    fn show_picks(&mut self, ctx: &egui::Context, host: &dyn Host) {
+    fn show_picks(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
         let Some(mut list) = self.picks.take() else { return };
         match list.show(ctx) {
             picks::Picked::Open => {
@@ -3494,6 +3519,7 @@ impl Ide {
                 return;
             }
             picks::Picked::Cancelled => {}
+            picks::Picked::Value(_) if let Some(why) = self.read_only(view, &list.function) => self.say(why),
             picks::Picked::Value(value) => {
                 let (id, params) = field_command(&list.file, list.kind.clone(), &value, self.settings.accept_mismatch);
                 let reply = host.send(id, params);
@@ -3505,7 +3531,8 @@ impl Ide {
         }
     }
 
-    fn show_values(&mut self, ctx: &egui::Context, host: &dyn Host) {
+    /// The list of values, while it is open: Enter makes the structure, one step (notation 2.6).
+    fn show_values(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
         let Some(mut list) = self.values.take() else { return };
         match list.show(ctx) {
             values::Chosen::Open => {
@@ -3514,8 +3541,8 @@ impl Ide {
             }
             values::Chosen::Cancelled => {}
             values::Chosen::Value(value) => {
-                let reply = host.send(values::command_id(&list.around), values::command(&list.file, list.kind, &list.around, Some(&value)));
-                self.edits.push((list.function.clone(), reply, None));
+                let params = values::command(&list.file, list.kind, &list.around, Some(&value));
+                self.send_edit(host, view, &list.function, values::command_id(&list.around), params);
             }
         }
         if let Some(canvas) = list.canvas {
@@ -3579,6 +3606,10 @@ impl Ide {
     fn send_wire(&mut self, host: &dyn Host, view: &Published, function: &str, wire: Intent) {
         let Intent::Wire { from, to, arm, replace, accept_mismatch, routes, branch, through, open } = wire else { return };
         let Some(file) = file_of(view, function) else { return };
+        if let Some(why) = self.diagram_locked(view, &file, true) {
+            self.say(why);
+            return;
+        }
         let mut params = json!({ "file": file, "from": from, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
         // Out of loops: how each takes the value out (notation 2.6).
         if let (false, Some(object)) = (through.is_empty(), params.as_object_mut()) {
@@ -3605,7 +3636,7 @@ impl Ide {
     }
 
     /// The list of quick insertion, while it is open: a choice is one step, the node and its wire (notation 2.6).
-    fn show_quick(&mut self, ctx: &egui::Context, host: &dyn Host) {
+    fn show_quick(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
         let Some(mut list) = self.quick.take() else { return };
         let catalog = self.callables.catalog.clone();
         let theme = self.theme();
@@ -3618,6 +3649,8 @@ impl Ide {
                 return;
             }
             insert::Closed::Cancelled => {}
+            // A paste is refused where it is written; every other choice, here.
+            insert::Closed::Leave | insert::Closed::Picked(_) if let Some(why) = self.read_only(view, &list.function) => self.say(why),
             // A structure is drawn by its two corners, on the wire it was chosen from, or on a hole (notation 2.7).
             insert::Closed::Picked(insert::Picked::Structure(kind)) => {
                 let library = structures::library_of(&list.file);
@@ -5041,7 +5074,7 @@ impl Content<'_> {
             }
         }
         if self.ide.quick.as_ref().is_some_and(|list| list.function == function) {
-            self.ide.show_quick(&ctx, self.host);
+            self.ide.show_quick(&ctx, self.host, self.view);
         }
         if self.ide.arms.as_ref().is_some_and(|list| list.function == function) {
             self.ide.show_arms(&ctx, self.host, self.view);
@@ -5050,10 +5083,10 @@ impl Content<'_> {
             self.ide.show_fields(&ctx, self.host, self.view);
         }
         if self.ide.values.as_ref().is_some_and(|list| list.function == function) {
-            self.ide.show_values(&ctx, self.host);
+            self.ide.show_values(&ctx, self.host, self.view);
         }
         if self.ide.picks.as_ref().is_some_and(|list| list.function == function) {
-            self.ide.show_picks(&ctx, self.host);
+            self.ide.show_picks(&ctx, self.host, self.view);
         }
         if self.ide.palette_in.as_ref().is_some_and(|tab| tab.is_function(&function))
             && let Some(chosen) = self.ide.palette.show(&ctx, self.entries)
@@ -5538,14 +5571,11 @@ impl Content<'_> {
         if view.main.function.as_deref() == Some(function) {
             self.ide.canvas_rect = Some(response.response.rect);
         }
-        // A structure dropped from `Palette` on a diagram that nothing edits: its preview goes, and the window says why.
-        if let Some(why) =
-            self.ide.read_only(view, function).filter(|_| response.intents.iter().any(|intent| matches!(intent, Intent::Structure { .. })))
-        {
-            if let Some(drawn) = self.ide.drawn.get_mut(function) {
-                drawn.canvas.cancel_move();
-            }
-            self.ide.say(why);
+        // A structure dropped from `Palette`, or a move that the canvas ends itself, on a diagram that nothing edits: the
+        // preview goes, and the window says why.
+        let previewed = |intent: &Intent| matches!(intent, Intent::Structure { .. } | Intent::Move { .. } | Intent::MoveTerminal { .. });
+        if response.intents.iter().any(previewed) {
+            self.ide.refuse_move(view, function);
         }
         if window.is_none() || disabled {
             return;
