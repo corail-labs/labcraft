@@ -1432,6 +1432,10 @@ pub struct Placed {
     /// opens the list of the units (notation 2.7). False for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub unit_glyph: bool,
+    /// A node of [`Placed::unit_glyph`] whose call gives its unit, which its glyph shows: one inserted from a wire that
+    /// wrote it gets no list of the units (notation 2.7, #833). False for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unit_written: bool,
     /// Its plain rectangle below the coarse zoom (notation 7): a compact block in the colours of its body and its
     /// outline, another node in [`COARSE_NODE`].
     #[cfg_attr(feature = "serde", serde(default = "coarse_node"))]

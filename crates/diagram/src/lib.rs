@@ -631,6 +631,8 @@ fn shapes(
             Kind::Call { types, .. } | Kind::Ui { types, .. } => Some(types),
             _ => None,
         };
+        let unit_glyph =
+            matches!(&node.kind, Kind::Call { primitive: Some(PrimitiveLibrary::Core), short, .. } if short == "with_unit" || short == "unitless");
         drawing.placed.push(Placed {
             key: node.stable.clone(),
             x: at.x,
@@ -682,7 +684,8 @@ fn shapes(
             array: match (&node.kind, sized.value, command_names.get(index).and_then(Option::as_deref)) {
                 (
                     Kind::Constant {
-                        enlarged: Some(constant::Enlarged { content: constant::Content::Array { first, count, literals, element_ty }, .. }), ..
+                        enlarged: Some(constant::Enlarged { content: constant::Content::Array { first, count, literals, element_ty }, .. }),
+                        ..
                     },
                     Some((x, y, width, height)),
                     Some(name),
@@ -734,7 +737,8 @@ fn shapes(
             below: sized.below,
             generics: type_args.map(|types| types.variables.iter().map(|&name| name.to_owned()).collect()).unwrap_or_default(),
             types: type_args.map(|types| types.written.clone()).unwrap_or_default(),
-            unit_glyph: matches!(&node.kind, Kind::Call { primitive: Some(PrimitiveLibrary::Core), short, .. } if short == "with_unit" || short == "unitless"),
+            unit_glyph,
+            unit_written: unit_glyph && matches!(&node.kind, Kind::Call { glyph: Some(graph::Glyph::Unit(_)), .. }),
             coarse: sized.coarse,
         });
         let placed = Some(drawing.placed.len() - 1);

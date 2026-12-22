@@ -555,13 +555,17 @@ fn the_arrow_of_a_unit_says_its_direction() {
 }
 
 /// Notation 2.7 (#378): the glyph of a `core.with_unit` and of a `core.unitless` opens the list of the units, with a unit
-/// or without one (`LC2101`); no other node has it, `core.abs` with its sign neither.
+/// or without one (`LC2101`); no other node has it, `core.abs` with its sign neither. Written by hand from the text.
 #[test]
 fn a_with_unit_and_a_unitless_say_that_their_glyph_takes_a_unit() {
     let source = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[V], u: f64, z: f64, w: f64) {\n    y = core.with_unit(a, [V])\n    u = core.unitless(y, [V])\n    z = core.abs(a)\n    w = core.with_unit(a)\n}\n";
     let drawing = drawing_that_says(&[("main.lcf", source)], &["LC2101", "LC3001"]);
     let glyph = |name: &str| drawing.placed.iter().find(|placed| placed.name == name).map(|placed| placed.unit_glyph);
     assert_eq!([glyph("y"), glyph("u"), glyph("z"), glyph("w")], [Some(true), Some(true), Some(false), Some(true)]);
+    // Whether the call gives its unit: the list does not open on a `core.unitless` inserted from a wire that gave it one
+    // (#833, notation 2.7).
+    let written = |name: &str| drawing.placed.iter().find(|placed| placed.name == name).map(|placed| placed.unit_written);
+    assert_eq!([written("y"), written("u"), written("z"), written("w")], [Some(true), Some(true), Some(false), Some(false)]);
 }
 
 /// Decided at step 2 of M0v: 24 for the header, the first line at 40, lines 24 apart, the last 16 above the bottom, 12

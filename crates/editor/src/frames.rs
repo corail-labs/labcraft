@@ -198,9 +198,19 @@ impl Canvas {
     /// Where on the screen the list of the units of `node` opens, a `core.with_unit` or a `core.unitless` that quick
     /// insertion added (notation 2.7): below its block. None while the drawing does not hold it yet.
     pub fn unit_list_at(&self, node: &str) -> Option<Pos2> {
-        let drawing = self.drawing.as_ref()?;
-        drawing.placed.iter().find(|placed| placed.name == node && placed.unit_glyph)?;
+        self.unit_node(node)?;
         self.selection_screen(&Selection { nodes: vec![node.to_owned()], ..Selection::default() })
+    }
+
+    /// Whether the drawing holds `node`, a `core.with_unit` or a `core.unitless`, with its unit written: one that quick
+    /// insertion added from a wire that gave it its unit, whose list of the units does not open (notation 2.7, #833).
+    pub fn unit_written(&self, node: &str) -> bool {
+        self.unit_node(node).is_some_and(|placed| placed.unit_written)
+    }
+
+    /// `node` in the drawing, when it is a `core.with_unit` or a `core.unitless`.
+    fn unit_node(&self, node: &str) -> Option<&labcraft_diagram::Placed> {
+        self.drawing.as_ref()?.placed.iter().find(|placed| placed.name == node && placed.unit_glyph)
     }
 
     /// [`Canvas::frame_under`] a point of the screen, when the canvas holds a drawing.

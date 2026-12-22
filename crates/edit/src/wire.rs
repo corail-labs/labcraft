@@ -349,7 +349,7 @@ pub(crate) fn connect(
         return Err(EditError::invalid("from", format!("`{from}` is a label: a wire from a label is an order wire, to `node.after`")));
     }
     // A field that the struct does not have, as its type lists them; deeper, or of another type, `check` says it after.
-    if let Some(known) = known.filter(|known| known.complete && !rest.is_empty())
+    if let Some(known) = known.as_ref().filter(|known| known.complete && !rest.is_empty())
         && !known.fields.iter().any(|field| field.path == rest)
     {
         let expected = known.fields.iter().map(|field| field.path.join(".")).collect();
@@ -375,8 +375,8 @@ pub(crate) fn connect(
     }
     match &end {
         End::Output(output) => {
-            let Start::Value(value) = start else { return Err(EditError::internal("a label to an output")) };
-            to_output(edit, judge, &value, *output, replace, edited)?;
+            let Start::Value(value) = &start else { return Err(EditError::internal("a label to an output")) };
+            to_output(edit, judge, value, *output, replace, edited)?;
         }
         End::After(loc) => {
             let reference = match &start {
@@ -461,6 +461,16 @@ pub(crate) fn connect(
             let read = read_of(edit, value.name, &fields);
             add_next(edit, &loop_of(loc)?, *carry, read)?;
         }
+    }
+    // A `core.unitless` without a unit takes that of the wire on `x`, the one input of it that a wire reaches (#833).
+    if let (End::Slot(loc, _) | End::NewArg { loc, .. }, Start::Value(value)) = (&end, &start) {
+        crate::rename::unit_from_wire(edit, judge, loc, |edit| {
+            if rest.is_empty() {
+                Some(type_now(edit, judge, value).shown)
+            } else {
+                known.as_ref().and_then(|known| known.fields.iter().find(|field| field.path == rest)).map(|field| field.ty.clone())
+            }
+        })?;
     }
     // A field that its value does not have, past what its type lists (`LC2006`).
     if !fields.is_empty()

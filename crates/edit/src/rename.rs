@@ -16,7 +16,7 @@ use crate::names::{given, rename_except, taken};
 use crate::refs::{NodeName, find_nodes, nearest, node};
 use crate::scope::{self, Bound};
 use crate::wire::{edit_node_text, forget_wire, format_call, place_arg, statement_node, step_five, template_of};
-use crate::{EditError, Edited, Judge, cut};
+use crate::{Callable, EditError, Edited, Judge, cut};
 
 /// `value.rename`.
 pub(crate) fn value(edit: &mut Edit, judge: &dyn Judge, value: &str, name: &str, edited: &mut Edited) -> Result<(), EditError> {
@@ -238,24 +238,79 @@ pub(crate) fn set_unit(edit: &mut Edit, judge: &dyn Judge, node_name: &str, unit
         return Err(EditError::invalid("node", format!("`{}` is not a `core.with_unit` or a `core.unitless`", cut(node_name))));
     }
     let written = unit.map(|text| read_unit(edit, text)).transpose()?;
-    let callable = crate::delete::callee(edit, judge, &statement).ok_or_else(|| EditError::internal("a primitive that the check does not know"))?;
+    let given = unit_given(edit, judge, &statement)?;
+    write_unit(edit, judge, &loc, given, written)
+}
+
+/// `wire.connect` on `x` of a `core.unitless` that gives no unit, or a hole for it (#833): the unit of the type of the value
+/// wired, which `ty` asks of the check only then, as the check writes it, when it is a number with one and that text reads
+/// as a unit, written as `node.set_unit` writes it. A unit already written stays.
+pub(crate) fn unit_from_wire(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    loc: &scope::Loc,
+    ty: impl FnOnce(&Edit) -> Option<String>,
+) -> Result<(), EditError> {
+    let Some(statement) = scope::statement(edit.body_function()?, loc) else { return Ok(()) };
+    let unitless = match &statement.kind {
+        StatementKind::Call(call) | StatementKind::Binding { value: Rhs::Call(call), .. } => edit_node_text(edit, call) == "core.unitless",
+        _ => false,
+    };
+    if !unitless {
+        return Ok(());
+    }
+    // A step that comes with the wire: what it cannot do, it leaves undone, and the wire is written all the same; `check`
+    // then says that the unit is missing (`LC2101`).
+    let Ok(given) = unit_given(edit, judge, statement) else { return Ok(()) };
+    if !matches!(given.held, None | Some((_, Operand::Hole(_)))) {
+        return Ok(());
+    }
+    let Some(unit) = ty(edit).and_then(|ty| crate::form::unit_of_number(&ty, edit.limits())) else { return Ok(()) };
+    let Ok(written) = read_unit(edit, &unit) else { return Ok(()) };
+    write_unit(edit, judge, loc, given, Some(written))
+}
+
+/// Where the call of a `core.with_unit` or a `core.unitless` gives its unit, as [`unit_given`] finds it.
+struct UnitGiven {
+    callable: Callable,
+    /// The rank of the parameter `unit`.
+    param: usize,
+    /// The argument that gives it, by its index among the arguments, and what it holds.
+    held: Option<(usize, Operand)>,
+}
+
+/// Where the call of `statement`, a `core.with_unit` or a `core.unitless`, gives its unit: by its name, or as its
+/// positional argument of that rank (R-11).
+fn unit_given(edit: &Edit, judge: &dyn Judge, statement: &labcraft_graph::Statement) -> Result<UnitGiven, EditError> {
+    let callable = crate::delete::callee(edit, judge, statement).ok_or_else(|| EditError::internal("a primitive that the check does not know"))?;
     let param = callable.inputs.iter().position(|input| input.name == "unit").ok_or_else(|| EditError::internal("a unit that goes nowhere"))?;
-    // Where the call gives its unit: by its name, or as its positional argument of that rank (R-11).
     let unit_name = edit.names.find("unit");
-    let args = crate::places::args(&statement).unwrap_or_default();
+    let args = crate::places::args(statement).unwrap_or_default();
     let given = args
         .iter()
         .position(|arg| matches!(arg, Arg::Value { name: Some(name), .. } if Some(*name) == unit_name))
         .or_else(|| args.iter().enumerate().filter(|(_, arg)| matches!(arg, Arg::Value { name: None, .. })).nth(param).map(|(index, _)| index));
+    let held = given.and_then(|index| match args.get(index) {
+        Some(Arg::Value { value, .. }) => Some((index, value.clone())),
+        _ => None,
+    });
+    Ok(UnitGiven { callable, param, held })
+}
+
+/// `written`, a unit as [`read_unit`] reads it, or none, in place of the one that the call at `loc` gives, as `given`
+/// finds it; otherwise by position after its value, a hole where nothing gives that value (9.1).
+fn write_unit(edit: &mut Edit, judge: &dyn Judge, loc: &scope::Loc, given: UnitGiven, written: Option<Operand>) -> Result<(), EditError> {
+    let UnitGiven { callable, param, held } = given;
+    let given = held.map(|(index, _)| index);
     match (given, written) {
         (Some(index), Some(operand)) => {
-            let args = crate::wire::call_args(edit, &loc)?;
+            let args = crate::wire::call_args(edit, loc)?;
             if let Some(Arg::Value { value, .. }) = args.get_mut(index) {
                 *value = operand;
             }
         }
         (Some(index), None) => {
-            let args = crate::wire::call_args(edit, &loc)?;
+            let args = crate::wire::call_args(edit, loc)?;
             let mut kept = std::mem::take(args).into_vec();
             kept.remove(index);
             // A hole before it held its place, which nothing holds now: it is left out where it can be (9.1).
@@ -269,7 +324,7 @@ pub(crate) fn set_unit(edit: &mut Edit, judge: &dyn Judge, node_name: &str, unit
             *args = kept.into_boxed_slice();
             crate::delete::leave_out_holes(edit, judge, holes)?;
         }
-        (None, Some(operand)) => place_arg(edit, &loc, &callable, param, false, true, operand)?,
+        (None, Some(operand)) => place_arg(edit, loc, &callable, param, false, true, operand)?,
         (None, None) => {}
     }
     Ok(())
