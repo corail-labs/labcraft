@@ -18,6 +18,7 @@ impl Judge for Project {
     fn function_file(&self, _: &str, call: &str) -> Option<String> {
         match call {
             "f" | "lib.f" => Some("f.lcf".to_owned()),
+            "held" => Some("held.lcf".to_owned()),
             "a.b.g" => Some("a/b/g.lcf".to_owned()),
             _ => None,
         }

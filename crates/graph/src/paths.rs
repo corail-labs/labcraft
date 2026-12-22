@@ -44,7 +44,8 @@ impl File {
     }
 
     /// Calls `path` on every path that can name a member of a type (spec 3.2), a field or a variant, those of
-    /// [`File::paths_mut`], and `field` on every field that a construction gives (`Step { low: 1 V }`).
+    /// [`File::paths_mut`] and those of every argument of the `panel` section, and `field` on every field that a
+    /// construction gives (`Step { low: 1 V }`).
     pub fn members_mut(&mut self, path: &mut dyn FnMut(PathAt, &mut Path), field: &mut dyn FnMut(&mut FieldInit)) {
         let mut walk = Walk { path, field };
         self.walk(&mut walk);
