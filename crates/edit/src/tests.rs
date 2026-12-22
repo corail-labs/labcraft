@@ -1669,6 +1669,21 @@ fn a_junction_follows_its_trunk() {
     assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(after.as_str()));
 }
 
+/// An open branch's junction follows its trunk too (notation 2.4, 2.5): the first point of an open wire that lies on a wire
+/// of its value keeps its distance from the start of that segment, as a wire that ends on an input does.
+#[test]
+fn an_open_branch_junction_follows_its_trunk() {
+    let before = format!("{BRANCHED}\nlayout {{\n    wire a -> ? via (140, 40) at (140, 120)\n}}\n");
+    let trunk_before = drawn("a -> y.x", &[(100, 40), (200, 40)]);
+    // `a` moved down by 16: the trunk now runs at height 56.
+    let trunk_moved = drawn("a -> y.x", &[(100, 56), (200, 56)]);
+    let judge = Drawn { by_text: vec![("node a at (100, 56)", vec![trunk_moved]), ("fn f", vec![trunk_before])] };
+    let move_a = Op::NodePlace { file: FILE.to_owned(), node: "a".to_owned(), at: Point { x: 100, y: 56 } };
+    let edited = run_judged(&judge, &before, move_a).unwrap();
+    let after = text(&format!("{BRANCHED}\nlayout {{\n    node a at (100, 56)\n    wire a -> ? via (140, 56) at (140, 120)\n}}\n"));
+    assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(after.as_str()));
+}
+
 /// A branch that the command routes is as the command leaves it.
 #[test]
 fn a_branch_routed_is_as_the_command_leaves_it() {

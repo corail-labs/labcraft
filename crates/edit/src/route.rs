@@ -370,6 +370,35 @@ fn routes(edit: &Edit) -> Vec<Routed> {
         .collect()
 }
 
+/// An open wire with waypoints: its index in the section, its value, its end and its points in units.
+type Opened = (usize, String, (i64, i64), Vec<(i64, i64)>);
+
+/// An open wire with waypoints, as `was_open` compares it: its value, its end and its points.
+type OpenedAt = (String, (i64, i64), Vec<(i64, i64)>);
+
+/// A junction to follow: its entry, the wire drawn that it branches from (none for an open wire, drawn of no wire of its
+/// own), its value, and its point in hundredths.
+type Branch<'a> = (usize, Option<&'a WireDrawn>, String, (i64, i64));
+
+/// The open wires of a file with waypoints. Their first point is the junction of a branch (notation 2.4).
+fn opened(edit: &Edit) -> Vec<Opened> {
+    let Some(layout) = &edit.file.layout else { return Vec::new() };
+    layout
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let LayoutKind::OpenWire { from, via, at, .. } = &item.kind else { return None };
+            if via.is_empty() {
+                return None;
+            }
+            let points = via.iter().map(|point| Some((value_of(edit, &point.x)?, value_of(edit, &point.y)?))).collect::<Option<Vec<_>>>()?;
+            let end = (value_of(edit, &at.x)?, value_of(edit, &at.y)?);
+            Some((index, edit.text(*from).to_owned(), end, points))
+        })
+        .collect()
+}
+
 /// After a command, each junction follows its trunk (notation 2.5): the first point of a branch that lay on a wire of
 /// its value keeps its distance from the start of that segment of the trunk, cut to its length; when the trunk no
 /// longer has that segment, the point goes, and the junction is automatic again. When no wire after the command has
@@ -391,7 +420,8 @@ pub(crate) fn follow(
     }
     let mut edit = Edit::read(path, &after, limits)?;
     let now = routes(&edit);
-    if now.is_empty() {
+    let now_open = opened(&edit);
+    if now.is_empty() && now_open.is_empty() {
         return Ok(after);
     }
     let old = Edit::read(path, before, limits)?;
@@ -407,25 +437,40 @@ pub(crate) fn follow(
             old(input.clone()) || (input.is_some() && old(None))
         })
         .collect();
-    if kept.is_empty() {
+    // The open wires that the command left as they were: a branch from a wire starts at its first point.
+    let was_open: std::collections::HashSet<OpenedAt> = opened(&old).into_iter().map(|(_, value, end, points)| (value, end, points)).collect();
+    let kept_open: Vec<(usize, String, (i64, i64))> = now_open
+        .into_iter()
+        .filter(|(_, value, end, points)| was_open.contains(&(value.clone(), *end, points.clone())))
+        .filter_map(|(entry, value, _, points)| {
+            let &first = points.first()?;
+            Some((entry, value, first))
+        })
+        .collect();
+    if kept.is_empty() && kept_open.is_empty() {
         return Ok(after);
     }
     let drawn_before = drawn.unwrap_or_else(|| judge.wires(path, before));
     let of_value = by_value(&drawn_before);
-    let branches: Vec<(usize, &WireDrawn, (i64, i64))> = kept
+    // A closed branch is a wire drawn of its own; an open one is not, so its trunk is any wire of its value through its
+    // junction (`None`).
+    let mut branches: Vec<Branch<'_>> = kept
         .iter()
         .filter_map(|(entry, texts, points)| {
             let &(x, y) = points.first()?;
-            Some((*entry, designated(&old, &of_value, texts)?, (x.saturating_mul(100), y.saturating_mul(100))))
+            let branch = designated(&old, &of_value, texts)?;
+            Some((*entry, Some(branch), branch.value.clone(), (x.saturating_mul(100), y.saturating_mul(100))))
         })
         .collect();
+    branches.extend(kept_open.into_iter().map(|(entry, value, (x, y))| (entry, None, value, (x.saturating_mul(100), y.saturating_mul(100)))));
     // A branch runs along its trunk up to its junction: the trunk of another branch is a wire without a junction of its
     // own, when one goes through that point, since the path of a branch follows its junction only after this pass.
-    let with_junction: std::collections::HashSet<&str> = branches.iter().map(|(_, branch, _)| branch.name.as_str()).collect();
+    let with_junction: std::collections::HashSet<&str> = branches.iter().filter_map(|(_, branch, _, _)| branch.map(|b| b.name.as_str())).collect();
     let mut junctions: Vec<(OnTrunk, bool, (i64, i64))> = Vec::new();
-    for (entry, branch, at) in branches {
-        let wires = of_value.get(branch.value.as_str()).map_or(&[][..], Vec::as_slice);
-        let on = |other: &&WireDrawn| other.body == branch.body && other.name != branch.name;
+    for (entry, branch, value, at) in branches {
+        let wires = of_value.get(value.as_str()).map_or(&[][..], Vec::as_slice);
+        let (name, body) = branch.map_or(("", None), |branch| (branch.name.as_str(), Some(branch.body)));
+        let on = |other: &&WireDrawn| other.name != name && body.is_none_or(|body| other.body == body);
         let trunk = wires
             .iter()
             .copied()
@@ -437,16 +482,7 @@ pub(crate) fn follow(
         let vertical = matches!((trunk.path.get(segment), trunk.path.get(segment + 1)), (Some(a), Some(b)) if a.0 == b.0);
         let segments = trunk.path.len().saturating_sub(1);
         junctions.push((
-            OnTrunk {
-                entry,
-                trunk: trunk.name.clone(),
-                body: branch.body,
-                value: branch.value.clone(),
-                branch: branch.name.clone(),
-                segment,
-                along,
-                segments,
-            },
+            OnTrunk { entry, trunk: trunk.name.clone(), body: trunk.body, value, branch: name.to_owned(), segment, along, segments },
             vertical,
             at,
         ));
@@ -499,7 +535,13 @@ pub(crate) fn follow(
         };
         let first: Option<(Numeral, Numeral)> = moved.map(|(x, y)| (coordinate(&mut edit, x), coordinate(&mut edit, y)));
         let Some(layout) = edit.file.layout.as_mut() else { break };
-        let Some(LayoutItem { kind: LayoutKind::Wire { via, .. }, .. }) = layout.items.get_mut(junction.entry) else { continue };
+        let Some(item) = layout.items.get_mut(junction.entry) else { continue };
+        // An open wire with no point left is still written (`wire a -> ? at …`), so only a wire's entry goes with its last one.
+        let (via, is_wire) = match &mut item.kind {
+            LayoutKind::Wire { via, .. } => (via, true),
+            LayoutKind::OpenWire { via, .. } => (via, false),
+            _ => continue,
+        };
         match first {
             Some((x, y)) => {
                 if let Some(point) = via.first_mut()
@@ -514,7 +556,7 @@ pub(crate) fn follow(
                 if !via.is_empty() {
                     via.remove(0);
                     changed = true;
-                    if via.is_empty() {
+                    if via.is_empty() && is_wire {
                         emptied.push(junction.entry);
                     }
                 }
