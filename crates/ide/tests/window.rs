@@ -1295,6 +1295,20 @@ fn selection(harness: &Harness<'_, State>) -> labcraft_engine::view::Selection {
     harness.state().host.session.borrow().view().main.selection.clone()
 }
 
+/// What the window put on the clipboard in the next frames.
+fn copied(harness: &mut Harness<'_, State>) -> Option<String> {
+    let mut found = None;
+    for _ in 0..6 {
+        steps(harness, 1);
+        for command in &harness.output().platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                found = Some(text.clone());
+            }
+        }
+    }
+    found
+}
+
 #[test]
 fn a_click_on_a_node_selects_it_in_the_session_and_the_inspector_and_the_keys_follow() {
     let mut harness = harness(fake());

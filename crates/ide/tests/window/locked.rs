@@ -1,8 +1,11 @@
-//! A choice made on a diagram that locked since it was offered: a list is open, or a run of Ctrl and the arrows goes on, while
-//! the function draws; then its text no longer parses (commands.md 9.1), or it no longer draws and its drawing is kept
-//! (ide.md 3). The choice writes nothing, makes no step, and the window says why. What is expected is worked out by hand from
-//! those two sections: the file and the history as they were before the choice, and the reason once more than where the
-//! diagram itself shows it. A rename from `Project` names the file: only a text that does not parse refuses it.
+//! What the window does with an edit already under way when the diagram locks. A list is open, a run of Ctrl and the arrows
+//! goes on, or the copy of a cut or of a duplicate is on its way, while the function draws; then its text no longer parses, or
+//! it no longer draws and its drawing is kept. Nothing is written, no step is made, and the window says why; a copy alone,
+//! which edits nothing, still goes on the clipboard. A rename from `Project` names the file, so only a text that does not
+//! parse refuses it. An edit of the block of a function called writes in the file of that function, so the text of that
+//! function refuses it too, though the diagram shown is that of its caller. What is expected is worked out by hand from
+//! commands.md 9.1 and ide.md 3: the file and the history as they were before, and the reason once more than where the
+//! diagram itself shows it.
 
 use super::*;
 
@@ -12,7 +15,14 @@ const CATEGORY: &str = "labcraft 1\n\nuse core\nuse errors\n\nfn main(x: f64) ->
 const FIELDS: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, step: Step, volts: f64[V]) -> (a: f64, under: bool) {\n    a = core.mul(x, 2.0)\n    under = core.lt(volts, ?)\n}\n";
 const STEP: &str = "labcraft 1\n\ntype Step = struct { voltage: f64[V], low: f64[V] }\n";
 
+/// `main` calls `helper`, a function of the project.
+const CALLER: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = helper(x)\n    y = core.add(a, 1.0)\n}\n";
+/// The file of `helper`, whose block has 4 places on the left, its input `x` on the first (spec 11.2).
+const CALLED: &str =
+    "labcraft 1\n\nuse core\n\nfn helper(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n\nterminals {\n    left 4\n    left 1 x\n}\n";
+
 const PATH: &str = "/p/main.lcf";
+const CALLED_PATH: &str = "/p/helper.lcf";
 
 /// Why the diagram of `main` is locked.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,8 +41,8 @@ impl Lock {
         }
     }
 
-    /// The times the window shows the reason once a choice is refused: the notice, and for a text that does not parse the
-    /// line over the diagram, there before any choice.
+    /// The times the window shows the reason once something is refused: the notice, and for a text that does not parse the
+    /// line over the diagram, there before any refusal.
     fn shown(self) -> usize {
         match self {
             Lock::Text => 2,
@@ -47,22 +57,28 @@ fn on(text: &str, lock: Lock) -> Harness<'static, State> {
     let mut harness = harness(fake_with(&[(PATH, text), ("/p/Step.lct", STEP)]));
     if lock == Lock::Text {
         *harness.state().host.hold.borrow_mut() = Some("text.save");
-        set_view(&mut harness, "text");
-        harness.get_by_label("Text of main.lcf").click();
-        steps(&mut harness, 1);
-        harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
-        steps(&mut harness, 1);
-        harness.get_by_label("Text of main.lcf").type_text("fn (");
-        steps(&mut harness, 5);
+        types_what_does_not_parse(&mut harness, "main");
         assert_eq!(harness.state().host.held.borrow().len(), 1, "the text typed is sent, its answer held");
-        set_view(&mut harness, "diagram");
+        execute(&mut harness, "view.set_view", &json!({ "function": "main", "view": "diagram" }));
     }
     harness
 }
 
-fn set_view(harness: &mut Harness<'_, State>, view: &str) {
-    harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": view })).unwrap();
+fn execute(harness: &mut Harness<'_, State>, id: &str, params: &Value) {
+    harness.state().host.session.borrow_mut().execute(id, params).unwrap();
     steps(harness, 4);
+}
+
+/// `fn (` typed at the end of the text of `function`, in its view `Text`.
+fn types_what_does_not_parse(harness: &mut Harness<'_, State>, function: &str) {
+    execute(harness, "view.set_view", &json!({ "function": function, "view": "text" }));
+    let field = format!("Text of {function}.lcf");
+    harness.get_by_label(&field).click();
+    steps(harness, 1);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    steps(harness, 1);
+    harness.get_by_label(&field).type_text("fn (");
+    steps(harness, 5);
 }
 
 /// The diagram locks, from the next frame on.
@@ -94,7 +110,7 @@ fn written(harness: &Harness<'_, State>) -> (Option<String>, Value) {
     (file(harness, PATH), history)
 }
 
-/// After the choice, nothing is written since `before`, and the reason of `lock` is said.
+/// Nothing is written since `before`, and the reason of `lock` is said.
 fn refused(harness: &Harness<'_, State>, before: &(Option<String>, Value), lock: Lock) {
     assert_eq!(written(harness), *before, "{lock:?}: nothing is written");
     assert_eq!(harness.query_all_by_label(lock.why()).count(), lock.shown(), "{lock:?}: the window says why");
@@ -389,4 +405,131 @@ fn a_rename_from_project_goes_through_while_the_drawing_is_kept() {
     let (harness, _) = rename(Lock::Kept);
     let renamed = "labcraft 1\n\nuse core\n\nfn renamed(x: f64) -> (y: f64) {\n    a = core.mul(nowhere, 2.0)\n    y = core.add(a, 1.0)\n}\n";
     assert_eq!((file(&harness, PATH), file(&harness, "/p/renamed.lcf").as_deref()), (None, Some(renamed)));
+}
+
+/// `key` pressed on `a`, selected, on the diagram of `main`, which locks before the answer of `fragment.copy` comes: what was
+/// written when it locked, and what the window put on the clipboard once the answer came.
+fn locks_under_a_copy(lock: Lock, key: &egui::Event) -> (Harness<'static, State>, (Option<String>, Value), Option<String>) {
+    let mut harness = on(MAIN, lock);
+    let (on_a, _) = canvas_element(&harness, "a, core.mul");
+    click_at(&mut harness, on_a, Modifiers::NONE);
+    assert_eq!(selection(&harness).nodes, ["a"], "{lock:?}: `a` is selected");
+    let held = |harness: &Harness<'_, State>| harness.state().host.held.borrow().len();
+    let waiting = held(&harness);
+    *harness.state().host.hold.borrow_mut() = Some("fragment.copy");
+    harness.input_mut().events.push(key.clone());
+    steps(&mut harness, 2);
+    assert_eq!(held(&harness), waiting + 1, "{lock:?}: the copy is asked, its answer held");
+    assert!(!says(&harness, lock.why()), "{lock:?}: the diagram is not locked yet");
+    breaks(&harness, MAIN, lock);
+    let before = written(&harness);
+    // For a text, `breaks` lets both answers come, in one frame.
+    if lock == Lock::Kept {
+        steps(&mut harness, 2);
+        assert!(says(&harness, "Not drawn since the last change"), "the diagram locks before the copy comes");
+        *harness.state().host.hold.borrow_mut() = None;
+        harness.state().host.release();
+    }
+    let copied = copied(&mut harness);
+    (harness, before, copied)
+}
+
+/// The clipboard too stays as it was, as for a key pressed on a diagram already locked.
+fn refuses_once_copied(key: &egui::Event) {
+    for lock in [Lock::Text, Lock::Kept] {
+        let (harness, before, copied) = locks_under_a_copy(lock, key);
+        refused(&harness, &before, lock);
+        assert_eq!(copied, None, "{lock:?}: nothing goes on the clipboard");
+    }
+}
+
+#[test]
+fn a_cut_on_its_way_takes_no_node_away() {
+    refuses_once_copied(&egui::Event::Cut);
+}
+
+#[test]
+fn a_duplicate_on_its_way_adds_no_node() {
+    let key = egui::Event::Key { key: Key::D, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND };
+    refuses_once_copied(&key);
+}
+
+/// The input of `a`, wired from outside the copy, is a hole in it (commands.md 6.7).
+#[test]
+fn a_copy_on_its_way_goes_on_the_clipboard() {
+    let (harness, before, copied) = locks_under_a_copy(Lock::Kept, &egui::Event::Copy);
+    assert!(copied.as_ref().is_some_and(|text| text.contains("    a = core.mul(?, 2.0)\n")), "{copied:?}");
+    assert_eq!(written(&harness), before, "a copy writes nothing");
+    assert!(!says(&harness, Lock::Kept.why()), "nor is it refused");
+}
+
+/// The diagram of `main`, which calls `helper`.
+fn caller() -> Harness<'static, State> {
+    harness(fake_with(&[(PATH, CALLER), (CALLED_PATH, CALLED)]))
+}
+
+/// The input `x` of the block of `helper` dragged with Alt from the first place of its left side to the third, 16 units
+/// lower, since the places are 8 apart (spec 11.2).
+fn drags_the_terminal(harness: &mut Harness<'_, State>) {
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let block = drawing.placed.iter().position(|placed| placed.name == "a").unwrap();
+    let x = drawing.ports.iter().find(|port| port.placed == Some(block) && port.input && port.caption == "x").unwrap();
+    let at = egui::pos2(x.x as f32, x.y as f32) / 100.0;
+    let to_screen = screen_of(harness, "a", "a, helper");
+    let (from, to) = (to_screen(at), to_screen(at + egui::vec2(0.0, 16.0)));
+    let button = |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::ALT };
+    for events in [
+        vec![egui::Event::PointerMoved(from), button(from, true)],
+        vec![egui::Event::PointerMoved(from + (to - from) / 2.0)],
+        vec![egui::Event::PointerMoved(to)],
+        vec![egui::Event::PointerMoved(to), button(to, false)],
+    ] {
+        harness.input_mut().events.push(egui::Event::ModifiersChanged(Modifiers::ALT));
+        harness.input_mut().events.extend(events);
+        steps(harness, 1);
+    }
+    harness.input_mut().events.push(egui::Event::ModifiersChanged(Modifiers::NONE));
+    steps(harness, 4);
+}
+
+fn resets_the_block(harness: &mut Harness<'_, State>) {
+    let (on_a, _) = canvas_element(harness, "a, helper");
+    click_with(harness, on_a, egui::PointerButton::Secondary, Modifiers::NONE);
+    menu_entry(harness, "Reset the terminals of this block").click();
+    steps(harness, 4);
+}
+
+/// `edits` the block of `helper` from the diagram of `main`, while the text of `helper`, in its own tab, does not parse.
+fn refuses_on_the_block(edits: impl Fn(&mut Harness<'_, State>)) {
+    let mut harness = caller();
+    execute(&mut harness, "view.show_function", &json!({ "function": "helper" }));
+    types_what_does_not_parse(&mut harness, "helper");
+    execute(&mut harness, "view.show_function", &json!({ "function": "main" }));
+    assert!(!says(&harness, Lock::Text.why()), "the diagram of `main` is not locked");
+    let before = (written(&harness), file(&harness, CALLED_PATH));
+    edits(&mut harness);
+    assert_eq!((written(&harness), file(&harness, CALLED_PATH)), before, "nothing is written");
+    let why = "helper.lcf: The text does not read: fix it in the view Text";
+    assert_eq!(harness.query_all_by_label(why).count(), 1, "the window says why, and of which file");
+}
+
+#[test]
+fn a_terminal_of_a_block_is_not_moved_while_the_text_of_its_function_does_not_parse() {
+    refuses_on_the_block(drags_the_terminal);
+}
+
+#[test]
+fn a_block_is_not_reset_while_the_text_of_its_function_does_not_parse() {
+    refuses_on_the_block(resets_the_block);
+}
+
+/// With no lock, the new place replaces the old one, and the reset removes the section (commands.md 6.7).
+#[test]
+fn the_block_of_a_function_called_is_edited_from_its_caller() {
+    let mut harness = caller();
+    drags_the_terminal(&mut harness);
+    assert_eq!(text_of(&harness, CALLED_PATH), CALLED.replace("left 1 x", "left 3 x"));
+    let mut harness = caller();
+    resets_the_block(&mut harness);
+    assert_eq!(text_of(&harness, CALLED_PATH), CALLED.replace("\nterminals {\n    left 4\n    left 1 x\n}\n", ""));
 }

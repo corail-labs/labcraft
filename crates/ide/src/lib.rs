@@ -1195,7 +1195,7 @@ impl Ide {
             self.take_replies(host, &view);
             self.follow_texts(host, &view, ui.ctx());
             self.follow_type_views(&view, ui.ctx());
-            self.take_clips(ui.ctx(), host);
+            self.take_clips(ui.ctx(), host, &view);
             self.follow_run(host, ui.ctx());
             self.follow_panel_values(host, view.checks, ui.ctx());
             self.sync_tabs(ui.ctx(), &view);
@@ -3382,6 +3382,17 @@ impl Ide {
         }
         if let Some(object) = params.as_object_mut() {
             object.insert("file".to_owned(), json!(file));
+        }
+        let reply = host.send(id, params);
+        self.edits.push((function.to_owned(), reply, None));
+    }
+
+    /// A command on the block of a function called, whose file is `file`, from the diagram of `function`, its caller. The
+    /// reason of a refusal names the file, since the diagram shown is not the one locked.
+    fn send_block(&mut self, host: &dyn Host, view: &Published, function: &str, file: &str, id: &str, params: Value) {
+        if let Some(why) = self.diagram_locked(view, file, false) {
+            self.say(format!("{file}: {why}"));
+            return;
         }
         let reply = host.send(id, params);
         self.edits.push((function.to_owned(), reply, None));
@@ -5881,8 +5892,8 @@ impl Content<'_> {
                 }
                 // The file of the function called, not the one shown: every call to it changes (notation 2.4).
                 Intent::BlockTerminal { file, terminal, side, place } => {
-                    let reply = self.host.send("block.set_terminal", json!({ "file": file, "terminal": terminal, "side": side, "place": place }));
-                    self.ide.edits.push((function.to_owned(), reply, None));
+                    let params = json!({ "file": file, "terminal": terminal, "side": side, "place": place });
+                    self.ide.send_block(self.host, view, function, &file, "block.set_terminal", params);
                 }
                 // A function of the project, shown in a tab, not in preview (ide.md 3), or in its window (ide.md 9).
                 Intent::Open { function } => {
@@ -5894,8 +5905,7 @@ impl Content<'_> {
                     }
                 }
                 Intent::ResetBlock { file } => {
-                    let reply = self.host.send("block.reset", json!({ "file": file }));
-                    self.ide.edits.push((function.to_owned(), reply, None));
+                    self.ide.send_block(self.host, view, function, &file, "block.reset", json!({ "file": file }));
                 }
                 Intent::PickType { terminal } => {
                     if let Some(file) = file_of(view, function) {
