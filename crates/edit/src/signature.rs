@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use labcraft_format::{format, is_name, read};
+use labcraft_format::{format, is_name};
 use labcraft_graph::{
     Arg, Attached, Comment, CommentKind, Constant, LayoutKind, Operand, OrderRef, Output, Param, Rhs, StatementKind, Target, Terminal as Entry,
     TypeExpr,
@@ -275,20 +275,10 @@ fn default_of(edit: &mut Edit, judge: &dyn Judge, text: &str, input: Option<&str
     if trimmed.is_empty() || trimmed.contains(['\n', '\r']) {
         return Err(EditError::invalid("default", format!("`{shown}` is not one constant of the language")));
     }
-    let wrapped = format!("labcraft 1\n\nfn f(x: any = {trimmed}) -> () {{\n}}\n");
     let limits = edit.limits().clone();
-    let reading = read(wrapped.as_bytes(), &mut edit.names, &limits);
-    let Some(file) = reading.file else {
-        let why = reading.report.diagnostics().first().map(|diagnostic| diagnostic.message.clone()).unwrap_or_default();
-        return Err(EditError::invalid("default", format!("`{shown}` does not read: {why}")));
-    };
-    let labcraft_graph::Decl::Function(function) = file.decl else {
-        return Err(EditError::invalid("default", format!("`{shown}` is not one constant of the language")));
-    };
-    let [param] = function.signature.params.as_slice() else {
-        return Err(EditError::invalid("default", format!("`{shown}` is not one constant of the language")));
-    };
-    match &param.default {
+    let default = crate::default::param_default(trimmed, &mut edit.names, &limits)
+        .map_err(|why| EditError::invalid("default", format!("`{shown}` does not read: {why}")))?;
+    match &default {
         // A bare name is a function reference when it names a function (commands.md 9.11): a default reads no value.
         Some(Constant::Operand(operand @ Operand::Path(path))) if path.rest.is_empty() && !crate::add::names_a_function(edit, judge, operand) => {
             Err(EditError::invalid(

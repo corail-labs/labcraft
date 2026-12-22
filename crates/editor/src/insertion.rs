@@ -287,6 +287,11 @@ impl Catalog {
         seen_as(ty, library).into_iter().find_map(of)
     }
 
+    /// Whether `path`, seen from a file of `library`, names a function of the list (`core.lt`, `settle`).
+    pub fn names_a_function(&self, path: &str, library: &str) -> bool {
+        seen_as(path, library).iter().any(|call| self.entry(call).is_some_and(|entry| entry.kind == EntryKind::Function))
+    }
+
     /// Whether the list holds the type that `ty` names, seen from a file of `library`.
     pub fn lists_type(&self, ty: &str, library: &str) -> bool {
         seen_as(ty, library).iter().any(|name| self.types.contains(name))

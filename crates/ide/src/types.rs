@@ -6,6 +6,8 @@
 //! `core.unitless` (0.8.0, notation 2.7), searched the same way.
 
 use egui::RichText;
+use labcraft_edit::DefaultReading;
+use labcraft_editor::insertion::Catalog;
 use serde_json::{Value, json};
 
 /// The types of the language first (spec 3.1), the frequent ones at the top, then numbers with the units of an
@@ -120,6 +122,9 @@ pub(crate) struct TypeList {
     focused: bool,
     /// The revision of `file` that the command is made against: `expected_revision` (commands.md 9.1).
     revision: Option<String>,
+    /// The type that the list opens on, chosen, before anything is typed: that of the default of a new input
+    /// (notation 2.6, #827).
+    pub offered: Option<String>,
 }
 
 /// The first row of the units of a field: its type without a unit.
@@ -139,7 +144,20 @@ pub(crate) enum Closed {
 
 impl TypeList {
     pub fn new(function: String, file: String, terminal: String, purpose: Purpose, project: Vec<String>, at: egui::Pos2) -> TypeList {
-        TypeList { function, file, terminal, purpose, element: false, project, at, query: String::new(), chosen: 0, focused: false, revision: None }
+        TypeList {
+            function,
+            file,
+            terminal,
+            purpose,
+            element: false,
+            project,
+            at,
+            query: String::new(),
+            chosen: 0,
+            focused: false,
+            revision: None,
+            offered: None,
+        }
     }
 
     /// The command chosen is made against this `revision` of the file: a file changed since is `file.stale`.
@@ -165,6 +183,12 @@ impl TypeList {
         let typed = self.query.trim();
         if !typed.is_empty() && !rows.iter().any(|row| row == typed) {
             rows.push(typed.to_owned());
+        }
+        if typed.is_empty()
+            && let Some(offered) = &self.offered
+        {
+            rows.retain(|row| row != offered);
+            rows.insert(0, offered.clone());
         }
         rows
     }
@@ -302,7 +326,8 @@ impl TypeList {
         self.chosen = self.chosen.min(rows.len().saturating_sub(1));
         let mut clicked = None;
         // The frame where the list opens still sees the click that opened it, on a row of quick insertion (#328): that
-        // click does not close it.
+        // click does not close it. Nor does the Enter that wrote the name of a new terminal choose a row: the list opens on
+        // the type of its default, which another Enter takes (#827).
         let first = !self.focused;
         let title = match &self.purpose {
             Purpose::Add { .. } => format!("The type of {}", self.terminal),
@@ -349,7 +374,8 @@ impl TypeList {
                 });
             });
         });
-        let picked = clicked.or(enter.then_some(self.chosen)).and_then(|at| rows.get(at));
+        let opening_enter = first && matches!(self.purpose, Purpose::Add { .. });
+        let picked = clicked.or((enter && !opening_enter).then_some(self.chosen)).and_then(|at| rows.get(at));
         if let Some(ty) = picked {
             return self.chosen(ty);
         }
@@ -371,6 +397,32 @@ pub(crate) fn name_and_default(text: &str) -> (String, Option<String>) {
     match text.split_once('=') {
         Some((name, default)) => (name.trim().to_owned(), Some(default.trim().to_owned()).filter(|default| !default.is_empty())),
         None => (text.trim().to_owned(), None),
+    }
+}
+
+/// The default of a new input, typed in a file of `library`, as `signature.add` takes it, and the type the list opens on
+/// (notation 2.6, #827): a literal as typed, of its type (`0.5 A`, `f64[A]`); a variant of an enumeration that the
+/// project knows as typed, of that enumeration (`Mode.Fast`, `Mode`); a function as typed, of no type; and a text, what
+/// reads as no constant or as a name of no value, between quotes (`soak.log`, `"soak.log"`), of the text type.
+pub(crate) fn read_default(default: &str, catalog: &Catalog, library: &str) -> (String, Option<String>) {
+    let as_typed = |ty: Option<String>| (default.to_owned(), ty);
+    let text = || (labcraft_editor::quoted(default), Some("string".to_owned()));
+    match labcraft_edit::default_reading(default, &labcraft_types::Limits::default()) {
+        DefaultReading::Literal(ty) => as_typed(ty),
+        DefaultReading::Path(path) if catalog.names_a_function(&path, library) => as_typed(None),
+        DefaultReading::Path(path) => match path.rsplit_once('.') {
+            Some((ty, variant))
+                if catalog.enumeration(ty, library).is_some_and(|found| !found.whole || found.variants.iter().any(|known| known.name == variant)) =>
+            {
+                as_typed(Some(ty.to_owned()))
+            }
+            _ => text(),
+        },
+        DefaultReading::Construction(ty) => {
+            let listed = catalog.lists_type(&ty, library);
+            as_typed(listed.then_some(ty))
+        }
+        DefaultReading::Nothing => text(),
     }
 }
 
@@ -496,5 +548,90 @@ mod tests {
         assert_eq!(name_and_default("gain = 2"), ("gain".to_owned(), Some("2".to_owned())));
         assert_eq!(name_and_default(" gain "), ("gain".to_owned(), None));
         assert!(super::has_type("gain: f64 = 2") && !super::has_type("gain = \"a:b\"") && !super::has_type("gain"));
+    }
+
+    /// `Mode`, an enumeration of the project, `sub.Gear` of a sub-library, and two functions, as `functions.list` gives them.
+    fn catalog() -> labcraft_editor::insertion::Catalog {
+        let listed = |library: &str, name: &str, kind: &str, typed: serde_json::Value| labcraft_editor::insertion::Listed {
+            name: name.to_owned(),
+            library: library.to_owned(),
+            kind: kind.to_owned(),
+            signature: String::new(),
+            typed: serde_json::from_value(typed).unwrap(),
+        };
+        labcraft_editor::insertion::Catalog::new(&[
+            listed("", "Mode", "type", json!({ "variants": [{ "name": "Fast" }, { "name": "Slow" }] })),
+            listed("", "Limits", "type", json!({ "fields": [{ "name": "low", "type": "f64[V]" }] })),
+            listed("sub", "sub.Gear", "type", json!({ "variants": [{ "name": "Low" }] })),
+            listed("sub", "sub.shift", "function", json!({})),
+            listed("core", "core.lt", "function", json!({})),
+        ])
+    }
+
+    /// Notation 2.6 and #827, each line worked out by hand from the issue: the type of a literal where nothing is expected
+    /// (spec 3.4), a time a `duration`; a variant of a known enumeration of that enumeration, as the file writes it; a
+    /// function as typed, of no type; a text, a default that reads as no constant or as a name of no value, between
+    /// quotes, of the text type; a default in quotes as typed.
+    #[test]
+    fn the_default_of_a_new_input_gives_its_type_and_a_text_its_quotes() {
+        let catalog = catalog();
+        let read = |default: &str, library: &str| super::read_default(default, &catalog, library);
+        let typed = |default: &str, ty: &str| (default.to_owned(), Some(ty.to_owned()));
+        assert_eq!(read("0.5 A", ""), typed("0.5 A", "f64[A]"));
+        assert_eq!(read("200 ms", ""), typed("200 ms", "duration"));
+        assert_eq!(read("3", ""), typed("3", "i32"));
+        assert_eq!(read("true", ""), typed("true", "bool"));
+        assert_eq!(read("Mode.Fast", ""), typed("Mode.Fast", "Mode"));
+        assert_eq!(read("Gear.Low", "sub"), typed("Gear.Low", "Gear"));
+        assert_eq!(read("sub.Gear.Low", ""), typed("sub.Gear.Low", "sub.Gear"));
+        assert_eq!(read("Limits { low: 1 V }", ""), typed("Limits { low: 1 V }", "Limits"));
+        assert_eq!(read("core.lt", ""), ("core.lt".to_owned(), None));
+        // A number keeps what is typed, for `check` to name what is wrong (`LC2008`, `LC3017`).
+        assert_eq!(read("0.5 ohm", ""), ("0.5 ohm".to_owned(), None));
+        assert_eq!(read("[1, 2.5]", ""), ("[1, 2.5]".to_owned(), None));
+        assert_eq!(read("shift", "sub"), ("shift".to_owned(), None));
+        assert_eq!(read("soak.log", ""), typed("\"soak.log\"", "string"));
+        assert_eq!(read("soak_bench.log", ""), typed("\"soak_bench.log\"", "string"));
+        assert_eq!(read("ASRL3::INSTR", ""), typed("\"ASRL3::INSTR\"", "string"));
+        assert_eq!(read("shift", ""), typed("\"shift\"", "string"));
+        assert_eq!(read("Gear.Low", ""), typed("\"Gear.Low\"", "string"));
+        assert_eq!(read("Mode.Fsat", ""), typed("\"Mode.Fsat\"", "string"));
+        assert_eq!(read("say \"hi\"", ""), typed("\"say \\\"hi\\\"\"", "string"));
+        assert_eq!(read("\"soak.log\"", ""), typed("\"soak.log\"", "string"));
+    }
+
+    /// The list opens on the type offered, chosen, first; Enter takes it, another row can still be chosen, and a search
+    /// lists the rows as before (notation 2.6, #827).
+    #[test]
+    fn the_list_opens_on_the_type_of_the_default() {
+        let mut add = list(Purpose::Add { default: Some("Verdict.Pass".to_owned()) });
+        add.offered = Some("Verdict".to_owned());
+        let rows = add.rows();
+        assert_eq!(rows.first().map(String::as_str), Some("Verdict"));
+        assert_eq!(rows.iter().filter(|row| *row == "Verdict").count(), 1);
+        assert_eq!(add.chosen, 0);
+        add.offered = Some("f64[mA]".to_owned());
+        assert_eq!(add.rows()[..2], ["f64[mA]", "f64"]);
+        // The Enter that wrote the field, seen by the frame where the list opens, chooses nothing; the next one does.
+        let ctx = egui::Context::default();
+        let enter = || egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let mut closed = None;
+        ctx.run_pass(enter(), |ctx| closed = Some(add.show(ctx))).drop_without_applying_deltas();
+        assert!(matches!(closed, Some(super::Closed::Open)));
+        ctx.run_pass(enter(), |ctx| closed = Some(add.show(ctx))).drop_without_applying_deltas();
+        assert!(matches!(closed, Some(super::Closed::Picked("signature.add", ref params)) if params["type"] == "f64[mA]"));
+        add.query = "bool".to_owned();
+        assert_eq!(add.rows(), ["bool"]);
+        assert!(matches!(add.chosen("bool"), super::Closed::Picked("signature.add", params)
+            if params == json!({ "file": "main.lcf", "terminal": "input gain", "type": "bool", "default": "Verdict.Pass" })));
     }
 }

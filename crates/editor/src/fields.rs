@@ -491,6 +491,11 @@ impl Canvas {
         self.field = None;
     }
 
+    /// The field is done, and what it opens takes the keyboard: the list of types of a new terminal (#827).
+    pub fn hand_field_over(&mut self) {
+        self.field = None;
+    }
+
     /// A field holds a text typed and not written yet: changed from what it opened with, or written and its answer not
     /// back. Open and unchanged, it holds nothing (the gesture lock, architecture 12.5).
     pub fn typing(&self) -> bool {

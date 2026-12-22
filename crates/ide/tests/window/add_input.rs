@@ -1,0 +1,99 @@
+//! "Add input" with a default (notation 2.6, #827), from the menu of a terminal of the frame to the file: the list of types
+//! opens on the type of the default, chosen, and Enter takes it; a default that reads as no constant, or as a name of no
+//! value, is written as a text, between quotes. Each signature expected is written by hand from the issue and spec 4
+//! (`name: type = default`), and `check` must find no error in the function made.
+
+use super::*;
+
+/// A function with one input, whose terminal has the menu of the frame, and an enumeration of the project.
+const BENCH: &str = "labcraft 1\n\nfn main(v: f64) -> () {\n}\n";
+const MODE: &str = "labcraft 1\n\ntype Mode = enum { Fast, Slow }\n";
+
+fn bench(theme: &str) -> Harness<'static, State> {
+    let mut harness = harness_with(fake_with(&[("/p/main.lcf", BENCH), ("/p/Mode.lct", MODE)]), prefs_with("appearance.theme", json!(theme)));
+    harness.state().host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    harness
+}
+
+/// "Add input" of the menu of the terminal of `v`, `typed` in its field, then Enter: the list of types opens.
+fn add_input(harness: &mut Harness<'_, State>, typed: &str) {
+    use egui_kittest::kittest::NodeT as _;
+    let at = harness
+        .query_all_by_label_contains("input v")
+        .find(|node| {
+            let node = node.accesskit_node();
+            node.role() == egui::accesskit::Role::ListBoxOption && node.label().is_some_and(|found| found.starts_with("input v,"))
+        })
+        .map(|node| node.rect().center())
+        .expect("the terminal of `v` on the canvas");
+    click_with(harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
+    steps(harness, 2);
+    menu_entry(harness, "Add input").click();
+    steps(harness, 3);
+    harness.input_mut().events.push(egui::Event::Text(typed.to_owned()));
+    steps(harness, 2);
+    harness.key_press(Key::Enter);
+    steps(harness, 3);
+}
+
+/// Enter in the list of types: the row chosen, then the frames of the command and of its check.
+fn take(harness: &mut Harness<'_, State>) {
+    harness.key_press(Key::Enter);
+    steps(harness, 3);
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(harness, 6);
+}
+
+/// The errors that `check` finds in `main.lcf` (the project of the window tests holds a broken file of its own).
+fn errors(harness: &Harness<'_, State>) -> Vec<String> {
+    let report = harness.state().host.session.borrow_mut().execute("library.check", &json!({})).unwrap();
+    let diagnostics = report["diagnostics"].as_array().cloned().unwrap_or_default();
+    let in_main = |diagnostic: &&Value| diagnostic["severity"] == "error" && diagnostic["file"] == "main.lcf";
+    diagnostics.iter().filter(in_main).map(ToString::to_string).collect()
+}
+
+/// #827, the inputs of the issue typed without quotes, and one of each type of "What to do": each opens the list on the
+/// type of its default (its title names the input), Enter takes it, and `check` finds no error.
+#[test]
+fn add_input_takes_its_type_from_the_default_and_a_text_without_quotes() {
+    let mut harness = bench("light");
+    let inputs = [
+        ("supply = ASRL3::INSTR", "supply: string = \"ASRL3::INSTR\""),
+        ("limit = 0.5 A", "limit: f64[A] = 0.5 A"),
+        ("period = 200 ms", "period: duration = 200 ms"),
+        ("log = soak_bench.log", "log: string = \"soak_bench.log\""),
+        ("trace = soak.log", "trace: string = \"soak.log\""),
+        ("count = 3", "count: i32 = 3"),
+        ("on = true", "on: bool = true"),
+        ("mode = Mode.Fast", "mode: Mode = Mode.Fast"),
+        ("name = \"bench 1\"", "name: string = \"bench 1\""),
+    ];
+    for (typed, written) in inputs {
+        add_input(&mut harness, typed);
+        let name = typed.split(' ').next().unwrap_or_default();
+        assert!(harness.query_by_label_contains(&format!("The type of input {name}")).is_some(), "the list of types is open for `{typed}`");
+        if name == "limit" || name == "mode" {
+            shot(&mut harness, &format!("add-input-{name}"));
+        }
+        take(&mut harness);
+        let text = text_of(&harness, "/p/main.lcf");
+        assert!(text.contains(written), "`{typed}` writes `{written}`:\n{text}");
+    }
+    assert_eq!(errors(&harness), Vec::<String>::new());
+}
+
+/// Another row can still be chosen: ArrowDown, then Enter, takes the row after the type of the default, and the default
+/// stays as typed (notation 2.6, #827).
+#[test]
+fn another_type_than_that_of_the_default_can_be_chosen() {
+    let mut harness = bench("dark");
+    add_input(&mut harness, "gain = 2");
+    shot(&mut harness, "add-input-gain-dark");
+    harness.key_press(Key::ArrowDown);
+    steps(&mut harness, 2);
+    take(&mut harness);
+    let text = text_of(&harness, "/p/main.lcf");
+    // The rows: `i32`, the type of `2`, then those of the language in their order, `f64` first.
+    assert!(text.contains("gain: f64 = 2"), "{text}");
+}

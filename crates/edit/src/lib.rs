@@ -29,6 +29,7 @@ use labcraft_types::{Diagnostic, Limits, WireName};
 mod add;
 mod block;
 mod constant;
+mod default;
 mod delete;
 mod extract;
 mod follow;
@@ -60,6 +61,7 @@ mod whole;
 mod wire;
 
 pub use block::BlockAt;
+pub use default::{DefaultReading, default_reading};
 pub use extract::extract;
 pub use follow::{Followed, follow_renames};
 pub use form::{Form, FormKind, Member, keep_unit, type_form, with_unit};

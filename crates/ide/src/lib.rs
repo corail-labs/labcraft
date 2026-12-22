@@ -3469,8 +3469,16 @@ impl Ide {
         // The type of an element parameter stays that of an element (spec 10.1, #525).
         let element =
             purpose == types::Purpose::Set && panels::own_slot(&self.callables, &function, terminal).and_then(panels::element_type).is_some();
+        // The default of a new input gives the type the list opens on, and a text its quotes (notation 2.6, #827).
+        let mut purpose = purpose;
+        let mut offered = None;
+        if let types::Purpose::Add { default: Some(default) } = &mut purpose {
+            let (read, its_type) = types::read_default(default, &self.callables.catalog, &structures::library_of(file));
+            (*default, offered) = (read, its_type);
+        }
         let mut list = types::TypeList::new(function, file.to_owned(), terminal.to_owned(), purpose, project, at);
         list.element = element;
+        list.offered = offered;
         self.types = Some(list);
     }
 
@@ -5826,14 +5834,16 @@ impl Content<'_> {
                 }
                 // A new terminal named with no type: the list of types (decision of the owner, 2026-11-19).
                 Intent::Field { kind: labcraft_editor::FieldKind::AddTerminal { input }, text } if !types::has_type(&text) => {
-                    if let (Some(file), Some(drawn)) = (file_of(view, function), self.ide.drawn.get_mut(function)) {
-                        drawn.canvas.close_field();
+                    if let Some(file) = file_of(view, function) {
                         let (name, default) = types::name_and_default(&text);
-                        if name.is_empty() {
-                            continue;
+                        if !name.is_empty() {
+                            let side = if input { "input" } else { "output" };
+                            self.ide.open_types(view, &file, &format!("{side} {name}"), types::Purpose::Add { default });
                         }
-                        let side = if input { "input" } else { "output" };
-                        self.ide.open_types(view, &file, &format!("{side} {name}"), types::Purpose::Add { default });
+                        // The list of types takes the keyboard when it opens; otherwise it comes back to the canvas.
+                        if let Some(drawn) = self.ide.drawn.get_mut(function) {
+                            if self.ide.types.is_some() { drawn.canvas.hand_field_over() } else { drawn.canvas.close_field() }
+                        }
                     }
                 }
                 // A constant written without a field: a boolean changed, a value picked (notation 2.7).

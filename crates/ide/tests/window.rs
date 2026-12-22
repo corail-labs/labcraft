@@ -5037,6 +5037,8 @@ fn a_window_that_does_not_check_says_so_when_asked_to() {
     assert!(harness.query_by_label_contains("it always serves the latest").is_some());
 }
 
+#[path = "window/add_input.rs"]
+mod add_input;
 #[path = "window/arms.rs"]
 mod arms;
 #[path = "window/branches.rs"]
