@@ -10,6 +10,9 @@ use crate::route::{self, At, Channels, Ends, Here, Plan, Room, Routed};
 use crate::shape::WireStyle;
 use crate::{size, style};
 
+/// An open wire (spec 11): what it starts at and where, then its waypoints and its end.
+pub(crate) type OpenFrom = (Anchor, At, Vec<(i64, i64)>);
+
 /// The routes of one body, before they are routed (see the module). Its lengths are in hundredths, from the corner of its
 /// frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -24,7 +27,7 @@ pub struct Routing {
     /// By wire: the waypoints that the file gives it (spec 11).
     pub(crate) vias: Vec<Option<Vec<(i64, i64)>>>,
     /// The open wires (spec 11): where each starts, then its waypoints and its end.
-    pub(crate) opens: Vec<(Anchor, Vec<(i64, i64)>)>,
+    pub(crate) opens: Vec<OpenFrom>,
     pub(crate) axis: Option<i64>,
     pub(crate) origin: i64,
     /// Where the first channel starts, after the names of the terminals on the left of the frame.
@@ -239,6 +242,24 @@ impl Routing {
     /// The walls of its nodes where they stand (x, y, width, height), for [`crate::BodyDrawn::walls`].
     pub(crate) fn wall_areas(&self) -> Vec<crate::Area> {
         walls(&self.nodes).into_iter().map(|wall| (wall.x.0, wall.y.0, wall.x.1 - wall.x.0, wall.y.1 - wall.y.0)).collect()
+    }
+
+    /// The ways that its wires, open ones included, take round the block of an output off its default side (spec
+    /// 11.2, [`At::head`]): each from the terminal to where the routing takes the wire on, on the right edge, each once.
+    pub(crate) fn heads(&self) -> Vec<Vec<(i64, i64)>> {
+        let starts = self.ends.iter().flatten().map(|&(anchor, at, ..)| (anchor, at)).chain(self.opens.iter().map(|&(anchor, at, _)| (anchor, at)));
+        let mut heads: Vec<Vec<(i64, i64)>> = starts
+            .filter_map(|(anchor, at)| {
+                let (Anchor::Node(local), Some(head)) = (anchor, at.head) else { return None };
+                let node = self.nodes.get(local)?;
+                let at = (at.x + node.x, at.y + node.y);
+                Some(route::simplify(head.iter().map(|&(x, y)| (x + node.x, y + node.y)).chain([at]).collect()))
+            })
+            .collect();
+        // The wires of one output share its way: each once.
+        heads.sort_unstable();
+        heads.dedup();
+        heads
     }
 }
 

@@ -1548,6 +1548,17 @@ impl Walls {
     }
 }
 
+/// The way that a wire of the body `body` of `drawing` takes round the block of the output at `from`, in the coordinates
+/// of the drawing, when that output is off its default side (spec 11.2): from the terminal to where the routing
+/// takes it on, on the right edge of the block, as the drawing draws it before the first waypoint (#852); empty for an
+/// output that the wire leaves across.
+pub fn leaving(drawing: &crate::Drawing, body: usize, from: (i64, i64)) -> Vec<(i64, i64)> {
+    let Some(found) = drawing.bodies.get(body) else { return Vec::new() };
+    let (dx, dy) = found.origin;
+    let head = found.leaves.iter().find(|head| head.first() == Some(&(from.0 - dx, from.1 - dy)));
+    head.map(|head| head.iter().map(|&(x, y)| (x + dx, y + dy)).collect()).unwrap_or_default()
+}
+
 /// Goes on from the last of `points`, a wire leaving its source, through `waypoints`: across then down to the first, as
 /// the wire leaves its terminal across, then to each next by the corner of [`turn_clear`]. The end of an open wire is
 /// its last point (notation 2.2, 2.7).
