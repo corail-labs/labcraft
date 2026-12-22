@@ -923,6 +923,7 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
     }
 
     /// Where the `err` output of a function or a primitive is, with how many outputs it has. `core.call` runs what only a wire says.
+    /// The `err` output of `errors.clear` is not judged: it is always `none`, so no error is lost (7.5).
     fn err_position(&self, callee: Meaning, known: &mut HashMap<(u32, Name), Option<(usize, usize)>>) -> Option<(usize, usize)> {
         let names = self.names();
         match callee {
@@ -930,6 +931,7 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                 let outputs = &self.context.declared.get(library as usize)?.functions.get(&name)?.outputs;
                 Some((outputs.iter().position(|output| names.resolve(output.name) == "err")?, outputs.len()))
             }),
+            Meaning::Primitive { library: PrimitiveLibrary::Errors, name } if names.resolve(name) == "clear" => None,
             Meaning::Primitive { library, name } => {
                 let outputs = self.context.primitives.signature(library, name)?.outputs?;
                 Some((outputs.iter().position(|output| *output == "err")?, outputs.len()))

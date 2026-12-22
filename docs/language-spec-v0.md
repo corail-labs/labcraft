@@ -1126,7 +1126,8 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
 - **At edit time**: warning if an `err` output is wired nowhere: `_` on it, a name that nothing reads,
   a name given to it (`e2 = e`) that nothing reads, or a call written alone (5.1). An order wire
   (`after: e`) is a wire. Only an output named `err` of a call counts, not any value of type `error`;
-  what a `match`, a `handle` or a loop gives is not judged, since clearing an error there is written on purpose.
+  what a `match`, a `handle` or a loop gives is not judged, since clearing an error there is written on purpose,
+  nor is the output of `errors.clear`, since it is always `none` (A.2).
 - **At run time**: when the top-level function returns an error on its `err` output, the run ends
   with a failure status and the error is reported (CLI, MCP, IDE). Never a dialog box.
 
