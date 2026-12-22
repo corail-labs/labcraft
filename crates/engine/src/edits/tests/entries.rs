@@ -429,3 +429,57 @@ fn the_entries_of_a_carry_inlined_follow_what_is_left() {
     let pair = "labcraft 1\n\nuse visa\n\nfn h(xs: [string], k: string, e: error) -> (y: string) {\n    acc, y = for x in xs, carry acc = k {\n        next acc, e2 = visa.open(x, err: e)\n        last x\n    }\n}\n";
     keeps(pair, &["node e2 at (80, 40)"], "structure.inline_carry", json!({ "structure": "acc", "carry": "acc" }), &["node acc at (80, 40)"]);
 }
+
+/// #829: the type of a carry changes, and nothing else does: its `next`, its readers inside and outside, and the routes of
+/// their wires stay, and undo gives every byte back. A type that its initial value does not fit is for `check` to say
+/// (`LC3007`, spec 6.2); one it fits says nothing.
+#[test]
+fn a_carry_retyped_keeps_its_wires() {
+    let body = "labcraft 1\n\nuse core\n\nfn h(xs: [f64], k: f64) -> (y: f64, z: f64) {\n    acc, y = for x in xs, carry acc = k {\n        t = core.add(x, acc)\n        next acc = t\n        last t\n    }\n    z = core.abs(acc)\n}\n";
+    let entries = [
+        "node acc at (80, 40)",
+        "wire acc -> t via (40, 60) (60, 60)",
+        "wire acc -> z via (300, 60) (320, 60)",
+        "wire k -> acc.acc via (40, 90) (60, 90)",
+    ];
+    let now = keeps(body, &entries, "structure.set_carry_type", json!({ "structure": "acc", "carry": "acc", "type": "f64" }), &entries);
+    assert!(now.contains("carry acc: f64 = k {\n        t = core.add(x, acc)\n        next acc = t\n"), "{now}");
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", body);
+    let fits = ok(&mut session, "structure.set_carry_type", json!({ "file": "h.lcf", "structure": "acc", "carry": "acc", "type": "f64" }));
+    assert_eq!(fits["summary"]["errors"], 0, "{fits}");
+    // Without its type, it has that of `k`, an `f64`: the same, so "No type" changes nothing (decision of the owner,
+    // 2026-12-22).
+    ok(&mut session, "structure.set_carry_type", json!({ "file": "h.lcf", "structure": "acc", "carry": "acc" }));
+    assert_eq!(text(&memory, "/p/h.lcf"), body);
+    let wrong = ok(&mut session, "structure.set_carry_type", json!({ "file": "h.lcf", "structure": "acc", "carry": "acc", "type": "bool" }));
+    let codes: Vec<&str> = wrong["diagnostics"].as_array().into_iter().flatten().filter_map(|diagnostic| diagnostic["code"].as_str()).collect();
+    assert!(codes.contains(&"LC3007"), "{wrong}");
+}
+
+/// #829, decision of the owner (2026-12-22): a carry loses its type only when that changes nothing. `carry n: f64 = 100`
+/// without its type is an `i32` (spec 6.2, 3.4), and `core.div` would divide integers: refused, nothing written, as the
+/// check of the real session says it. `carry n: f64 = 100.0` is an `f64` either way.
+#[test]
+fn a_carry_keeps_a_type_that_its_initial_value_does_not_give() {
+    let body = |initial: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn h(xs: [f64]) -> (y: f64) {{\n    y = for x in xs, carry n: f64 = {initial} {{\n        next n = core.div(n, 2.0)\n    }}\n}}\n"
+        )
+    };
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", body("100").as_str());
+    let author = Author::User;
+    let error = refused(&mut session, &author, "structure.set_carry_type", json!({ "file": "h.lcf", "structure": "y", "carry": "n" }));
+    assert_eq!(error.code, "params.invalid", "{}", error.to_json());
+    assert!(error.message.contains("`i32`") && error.message.contains("`f64`"), "{}", error.message);
+    assert_eq!(text(&memory, "/p/h.lcf"), body("100"));
+    // After the code review: the output `b` is that of the carry `a`, an `i32`; the carry `b` is judged by its own type.
+    let crossed = "labcraft 1\n\nuse core\n\nfn h(xs: [f64]) -> (y: i32) {\n    b, total = for x in xs, carry a = 0, carry b: f64 = 100 {\n        next b = core.div(b, 2.0)\n    }\n    y = b\n}\n";
+    memory.put("/p/h.lcf", crossed);
+    let error = refused(&mut session, &author, "structure.set_carry_type", json!({ "file": "h.lcf", "structure": "b", "carry": "b" }));
+    assert_eq!(error.code, "params.invalid", "{}", error.to_json());
+    memory.put("/p/h.lcf", body("100.0").as_str());
+    ok(&mut session, "structure.set_carry_type", json!({ "file": "h.lcf", "structure": "y", "carry": "n" }));
+    assert_eq!(text(&memory, "/p/h.lcf"), body("100.0").replace("carry n: f64 = 100.0", "carry n = 100.0"));
+}

@@ -27,6 +27,17 @@ pub(crate) struct PartsMenu {
     /// greyed when it is. Its terminal on the right edge has "Make it a collect" and "Make it a last" (decision of the
     /// owner, 2026-12-20).
     inline: Option<Inline>,
+    /// For the terminal of a carry, on either edge: "Type…" (#829), the carry, and what its list says of "No type".
+    retype: Option<Retype>,
+}
+
+/// "Type…" of the terminal of a carry (#829): the carry, what its list says of "No type", and the type it has now, which
+/// the list opens on.
+#[derive(Clone)]
+struct Retype {
+    carry: String,
+    no_type: crate::NoType,
+    now: Option<String>,
 }
 
 /// "Make it a notch" of the terminal of a carry on the left edge: the carry, and why the entry is greyed, if it is.
@@ -37,6 +48,9 @@ struct Inline {
 
 /// The text of the entry of [`PartsMenu`] that makes a carry give way to its initial value (#808).
 pub(crate) const MAKE_IT_A_NOTCH: &str = "Make it a notch";
+
+/// The text of the entry of [`PartsMenu`] that changes the type of a carry (#829).
+pub(crate) const TYPE_OF_A_CARRY: &str = "Type…";
 
 enum Shape {
     /// A `match`, a `handle` or an `events`: the patterns of the arm right-clicked or shown, how many arms it has, and for
@@ -68,13 +82,50 @@ pub(crate) fn structure_of_a_part(drawing: &Drawing, port: usize) -> Option<usiz
     terminal_of_a_part(drawing, placed, port).map(|_| placed)
 }
 
+/// The input of the loop `placed` where the carry whose terminal on the left edge is `left` starts: its initial value, at
+/// the same point.
+fn initial_of<'d>(drawing: &'d Drawing, placed: usize, left: &Port) -> Option<&'d Port> {
+    let here = |port: &&Port| port.placed == Some(placed) && port.input && port.part.is_empty() && (port.x, port.y) == (left.x, left.y);
+    drawing.ports.iter().find(here)
+}
+
+/// "Type…" of the terminal `found` of a carry of the loop `placed`, on either edge: the carry, and what its list says of
+/// "No type", as `structure.set_carry_type` judges it (#829). Absent when the carry writes no type, or when its initial
+/// value gives it none, a hole or `[]`; refused when that value has another type than the one written, which the carry
+/// would take without a word (decision of the owner, 2026-12-22): a constant by its own type (spec 3.4), a value wired by
+/// the type of its terminal in the frame of the loop. Offered when the drawing does not tell: the command judges it. Last,
+/// the type the carry has now, which the list opens on, when `check` knows it.
+fn retype(drawing: &Drawing, placed: usize, found: &Port) -> Option<Retype> {
+    let carry = found.part.strip_prefix("carry ")?.to_owned();
+    // The initial value enters where the terminal of the carry on the left edge stands.
+    let left = drawing.ports.iter().find(|port| port.placed == Some(placed) && !port.input && port.part == found.part)?;
+    let initial = initial_of(drawing, placed, left)?;
+    let type_of = |port: &Port| port.ty.and_then(|ty| drawing.types.get(ty)).cloned();
+    let now = type_of(left);
+    if !initial.typed || initial.untyped_start {
+        return Some(Retype { carry, no_type: crate::NoType::Absent, now });
+    }
+    let start = match &initial.holds {
+        Holds::Wire if !initial.value.contains('.') => {
+            let outer = drawing.placed.get(placed)?.body;
+            let source = drawing.ports.iter().find(|port| !port.input && port.body == outer && port.name == initial.value);
+            source.and_then(type_of)
+        }
+        _ => initial.literal_type.clone(),
+    };
+    let no_type = match (start, &now) {
+        (Some(start), Some(written)) if start != *written => crate::NoType::Refused(labcraft_check::carry_keeps_its_type(&start, &carry, written)),
+        _ => crate::NoType::Offered,
+    };
+    Some(Retype { carry, no_type, now })
+}
+
 /// Why the carry whose terminal on the left edge of the loop `placed` is `carry` cannot give way to its initial value, as
 /// `structure.inline_carry` says it: it starts from a hole, or a reader of it stands where the body, or a structure in it,
 /// binds another value of the name of that value, which it would read instead (R-3). None when it can.
 pub(crate) fn why_not_inline(drawing: &Drawing, placed: usize, carry: &Port) -> Option<String> {
     let name = carry.part.strip_prefix("carry ")?;
-    let here = |port: &&Port| port.placed == Some(placed) && port.input && port.part.is_empty() && (port.x, port.y) == (carry.x, carry.y);
-    let initial = drawing.ports.iter().find(here)?;
+    let initial = initial_of(drawing, placed, carry)?;
     match initial.holds {
         Holds::Hole => return Some(format!("The carry `{name}` starts from a hole: there is no outer value to read")),
         Holds::Wire => {}
@@ -213,7 +264,8 @@ impl PartsMenu {
             let carry = found.part.strip_prefix("carry ")?.to_owned();
             Some(Inline { carry, why: why_not_inline(drawing, placed, found) })
         });
-        Some(PartsMenu { structure: node.name.clone(), shape, part, read_inside, outer, error, inline })
+        let retype = terminal.and_then(|found| retype(drawing, placed, found));
+        Some(PartsMenu { structure: node.name.clone(), shape, part, read_inside, outer, error, inline, retype })
     }
 
     /// Its entries, after those of any node; what one chose.
@@ -258,6 +310,12 @@ impl PartsMenu {
                     && ui.button(format!("Remove {}", part_label(part))).clicked()
                 {
                     chosen = Some(Chosen::Intent(crate::Intent::RemovePart { structure: structure.clone(), part: part.clone() }));
+                }
+                if let Some(retype) = &self.retype
+                    && ui.button(TYPE_OF_A_CARRY).clicked()
+                {
+                    let Retype { carry, no_type, now } = retype.clone();
+                    chosen = Some(Chosen::Intent(crate::Intent::PickCarryType { structure: structure.clone(), carry, no_type, now }));
                 }
                 let stops = self.error && !each && !continue_on_error;
                 if let Some(Inline { carry, why }) = &self.inline {

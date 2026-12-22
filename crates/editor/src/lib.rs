@@ -180,6 +180,18 @@ impl Shown {
     }
 }
 
+/// What the list of types of a carry says of "No type" (notation 2.6, #829): the carry loses its written type only when
+/// that changes nothing (decision of the owner, 2026-12-22).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoType {
+    /// Not in the list: the carry writes no type, or its initial value gives it none (a hole, `[]`).
+    Absent,
+    /// First in the list.
+    Offered,
+    /// First in the list, greyed, with the reason as its tooltip: the initial value has another type.
+    Refused(String),
+}
+
 /// What a gesture asks for (architecture 12.6): the host makes it a command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
@@ -292,6 +304,10 @@ pub enum Intent {
     /// "Make it a notch" on the terminal of the carry `carry` on the left edge of a loop (notation 2.6, #808):
     /// `structure.inline_carry`, what read the carry reads its initial value.
     InlineCarry { structure: String, carry: String },
+    /// "Type…" on the terminal of the carry `carry` of a loop, on either edge (notation 2.6, #829): the host opens the list
+    /// of types, "No type" first as `no_type` says, on `now`, the type the carry has, chosen, and writes the one chosen
+    /// with `structure.set_carry_type`.
+    PickCarryType { structure: String, carry: String, no_type: NoType, now: Option<String> },
     /// `structure.set_passage` (notation 2.6): a part `carry x`, `collect y` or `last y` of a loop becomes a `to`, `carry`,
     /// `collect` or `last`, from the context menu of its terminal.
     SetPassage { structure: String, part: String, to: &'static str },

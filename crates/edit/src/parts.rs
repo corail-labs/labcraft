@@ -17,7 +17,9 @@ use crate::scope::{self, Bound, Loc, Value};
 use crate::wire::unbind_next;
 use crate::{EditError, Edited, Judge, StructureOption};
 
+mod carry_type;
 mod inline;
+pub(crate) use carry_type::set_carry_type;
 pub(crate) use inline::inline_carry;
 
 /// The structure that `structure` names, and its statement.
@@ -942,6 +944,20 @@ fn carry_named(edit: &Edit, statement: &Statement, structure: &str, text: &str) 
             .expecting(carries.iter().map(|carry| format!("carry {}", edit.text(*carry))).collect()));
     };
     Ok((rank, carry))
+}
+
+/// [`carry_named`] for a command that names the carry by its parameter `carry` (`structure.inline_carry`,
+/// `structure.set_carry_type`): an unknown one is that parameter's, and the names expected are those of the carries. A
+/// structure that is no loop stays the error of `structure`.
+fn carry_param(edit: &Edit, statement: &Statement, structure: &str, text: &str) -> Result<(usize, Name), EditError> {
+    carry_named(edit, statement, structure, text.trim()).map_err(|error| match error.code {
+        "edit.unknown" => EditError {
+            parameter: Some("carry"),
+            expected: error.expected.iter().map(|text| text.trim_start_matches("carry ").to_owned()).collect(),
+            ..error
+        },
+        _ => error,
+    })
 }
 
 /// The `collect` or `last` of the loop whose output `text` names: the index of its output among those of the loop, and

@@ -1552,6 +1552,24 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "structure.set_carry_type",
+            "Set Carry Type",
+            "Write, change or remove the type of a carry",
+            "Writes `type` on the line of the carry (`carry k: f64 = 0`), or, without `type`, removes it, the carry then having the type of its initial value (spec 6.2). Its `next`, its readers and its output stay wired: `check` judges what the new type does to them. A carry that starts from a hole keeps its type (`params.invalid`). A `type` of a library adds its `use`.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("structure", string("The loop.")),
+                    ("carry", string("The name of the carry.")),
+                    ("type", string("The type, as the text writes it (`f64[V]`); without it, the carry writes none.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "structure", "carry"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "structure.set_option",
             "Set Option",
             "Turn `continue_on_error` or `parallel` on or off",

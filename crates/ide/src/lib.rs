@@ -5760,6 +5760,16 @@ impl Content<'_> {
                 Intent::PickUnit { node } => {
                     self.ide.open_call_types(view, function, types::Purpose::Unit { node }, None);
                 }
+                // "Type…" of a carry (notation 2.6, #829): the list of types, then `structure.set_carry_type`.
+                Intent::PickCarryType { structure, carry, no_type, now } => {
+                    let purpose = types::Purpose::CarryType { structure, carry, no_type };
+                    self.ide.open_call_types(view, function, purpose.clone(), None);
+                    // The list opens on the type the carry has, chosen: Enter keeps it (#829). Not another list that was
+                    // open and stays, one that waits for the type of a queue.
+                    if let Some(list) = self.ide.types.as_mut().filter(|list| list.purpose() == &purpose) {
+                        list.open_on(now);
+                    }
+                }
                 Intent::SetTypes { node, types } => {
                     self.ide.send_edit(self.host, view, function, "node.set_types", json!({ "node": node, "types": types }));
                 }

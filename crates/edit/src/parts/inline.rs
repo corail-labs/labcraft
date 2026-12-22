@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashSet};
 use labcraft_graph::{ClauseKind, LayoutKind, Operand, OrderRef, Path, Rhs, Statement, StatementKind, Target, Terminal};
 use labcraft_types::Name;
 
-use super::{carry_named, clauses_of, follow_name, line_name_at, put_back, remove_target, structure_at, take_values_out};
+use super::{carry_param, clauses_of, follow_name, line_name_at, put_back, remove_target, structure_at, take_values_out};
 use crate::delete::{Reader, forget_in_layout, label_readers, readers, take_out};
 use crate::model::Edit;
 use crate::names::{fresh, rename_after, rename_sources, taken};
@@ -23,11 +23,7 @@ pub(crate) fn inline_carry(edit: &mut Edit, judge: &dyn Judge, structure: &str, 
     let (loc, statement) = structure_at(edit, structure)?;
     let mut held = statement.clone();
     let (clauses, _, _) = clauses_of(&mut held, structure)?;
-    let (rank, name) = carry_named(edit, &statement, structure, carry.trim()).map_err(|error| EditError {
-        parameter: Some("carry"),
-        expected: error.expected.iter().map(|text| text.trim_start_matches("carry ").to_owned()).collect(),
-        ..error
-    })?;
+    let (rank, name) = carry_param(edit, &statement, structure, carry)?;
     let Some((initial, typed, comments)) = clauses.iter().find_map(|clause| match &clause.kind {
         ClauseKind::Carry(found) if found.name == name => Some((found.value.clone(), found.ty.is_some(), clause.comments.clone())),
         _ => None,

@@ -825,6 +825,15 @@ pub struct Port {
     /// (`carry n: f64 = 1`), which a named constant cannot keep (notation 2.6, "A carry made a notch"). False otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub typed: bool,
+    /// For the input of a structure where a carry starts: whether its initial value gives the carry no type, a hole or
+    /// `[]`, so that it keeps the type it writes (notation 2.6, "The type of a carry"). False otherwise.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub untyped_start: bool,
+    /// For the input of a structure where a carry that writes its type starts from a constant: the type of that constant
+    /// where nothing is expected (spec 3.4), the one the carry would have without its written type (#829). None otherwise,
+    /// and for a constant whose type it does not tell.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub literal_type: Option<String>,
 }
 
 impl Port {

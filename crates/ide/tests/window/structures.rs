@@ -532,3 +532,49 @@ fn the_terminal_of_a_carry_makes_it_a_notch() {
     undo(&mut harness);
     assert_eq!(text_of(&harness, "/p/main.lcf"), before, "one step");
 }
+
+/// "Type…" of the context menu of the terminal of the carry `acc` (notation 2.6, #829): the list of types opens on the
+/// type the carry has, chosen; `mV` searched gives `f64[mV]`, which Enter writes on the line of the carry, the wires kept,
+/// in one step that undo takes back byte for byte. Then "No type" is first and greyed: `0 V` is an `f64[V]`, and the carry
+/// would take it without a word (decision of the owner, 2026-12-22). The texts written by hand from spec 6.2 and 3.4.
+#[test]
+fn the_terminal_of_a_carry_changes_its_type() {
+    let before = "labcraft 1\n\nuse core\n\nfn main(xs: [f64[V]]) -> (y: f64[V]) {\n    acc, y = for x in xs, carry acc = 0 V {\n        t = core.add(x, acc)\n        next acc = t\n        last t\n    }\n}\n";
+    let after = before.replace("carry acc = 0 V", "carry acc: f64[mV] = 0 V");
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake_with(&[("/p/main.lcf", before)]), prefs_with("appearance.theme", json!(theme)));
+        steps(&mut harness, 4);
+        let open = |harness: &mut Harness<'_, State>| {
+            let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+            let carry = drawing.ports.iter().find(|port| port.frame && !port.input && port.part == "carry acc").unwrap();
+            let at = screen_of(harness, "t", "t, core.add")(egui::pos2(carry.x as f32, carry.y as f32) / 100.0);
+            click_with(harness, at, egui::PointerButton::Secondary, egui::Modifiers::NONE);
+            steps(harness, 2);
+        };
+        open(&mut harness);
+        shot(&mut harness, &format!("carry-type-menu-{theme}"));
+        click_role(&mut harness, "Type…", egui::accesskit::Role::Button);
+        steps(&mut harness, 3);
+        assert!(harness.query_by_label_contains("A new type for the carry acc").is_some(), "the list of types is open");
+        harness.input_mut().events.push(egui::Event::Text("mV".to_owned()));
+        steps(&mut harness, 2);
+        shot(&mut harness, &format!("carry-type-list-{theme}"));
+        harness.key_press(Key::Enter);
+        steps(&mut harness, 2);
+        redrawn(&mut harness);
+        shot(&mut harness, &format!("carry-type-done-{theme}"));
+        assert_eq!(text_of(&harness, "/p/main.lcf"), after);
+        // "No type" now: first, greyed; Enter keeps the type chosen, which the list opened on.
+        open(&mut harness);
+        click_role(&mut harness, "Type…", egui::accesskit::Role::Button);
+        steps(&mut harness, 3);
+        assert!(harness.query_by_label_contains("No type").is_some(), "\"No type\" is in the list");
+        shot(&mut harness, &format!("carry-type-no-type-{theme}"));
+        harness.key_press(Key::Enter);
+        steps(&mut harness, 2);
+        redrawn(&mut harness);
+        assert_eq!(text_of(&harness, "/p/main.lcf"), after, "Enter keeps the type");
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, "/p/main.lcf"), before, "one step");
+    }
+}

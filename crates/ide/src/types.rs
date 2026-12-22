@@ -7,6 +7,7 @@
 
 use egui::RichText;
 use labcraft_edit::DefaultReading;
+use labcraft_editor::NoType;
 use labcraft_editor::insertion::Catalog;
 use serde_json::{Value, json};
 
@@ -103,6 +104,9 @@ pub(crate) enum Purpose {
     Values { member: String, values: Vec<String>, at: Option<usize> },
     /// `type.set_alias` of the alias `name`.
     Alias { name: String },
+    /// `structure.set_carry_type` of the carry `carry` of the loop `structure` (notation 2.6, #829); [`NO_TYPE`] first
+    /// unless `no_type` is absent, which removes the type that the carry writes, greyed when it is refused.
+    CarryType { structure: String, carry: String, no_type: NoType },
 }
 
 /// The list open, over the window.
@@ -129,6 +133,10 @@ pub(crate) struct TypeList {
 
 /// The first row of the units of a field: its type without a unit.
 pub(crate) const NO_UNIT: &str = "no unit";
+
+/// The first row of the types of a carry that writes one: none, the carry then having the type of its initial value
+/// (spec 6.2, #829).
+pub(crate) const NO_TYPE: &str = "No type";
 
 /// How the list closed.
 pub(crate) enum Closed {
@@ -160,6 +168,25 @@ impl TypeList {
         }
     }
 
+    /// What the type chosen is for.
+    pub fn purpose(&self) -> &Purpose {
+        &self.purpose
+    }
+
+    /// Why "No type" is greyed in the list of a carry, when it is (#829).
+    fn refusal(&self) -> Option<&str> {
+        match &self.purpose {
+            Purpose::CarryType { no_type: NoType::Refused(why), .. } => Some(why),
+            _ => None,
+        }
+    }
+
+    /// The list opens on `ty`, chosen, before anything is typed: the type a carry has (#829), below "No type".
+    pub fn open_on(&mut self, ty: Option<String>) {
+        self.offered = ty;
+        self.chosen = self.rows().iter().position(|row| Some(row) == self.offered.as_ref()).unwrap_or(0);
+    }
+
     /// The command chosen is made against this `revision` of the file: a file changed since is `file.stale`.
     pub fn against(&mut self, revision: Option<String>) {
         self.revision = revision;
@@ -189,6 +216,11 @@ impl TypeList {
         {
             rows.retain(|row| row != offered);
             rows.insert(0, offered.clone());
+        }
+        if let Purpose::CarryType { no_type: NoType::Offered | NoType::Refused(_), .. } = self.purpose
+            && typed.is_empty()
+        {
+            rows.insert(0, NO_TYPE.to_owned());
         }
         rows
     }
@@ -250,6 +282,15 @@ impl TypeList {
                 ("type.set_member", json!({ "file": self.file, "member": member, "values": values }))
             }
             Purpose::Alias { .. } => ("type.set_alias", json!({ "file": self.file, "type": ty })),
+            Purpose::CarryType { structure, carry, no_type } => {
+                let mut params = json!({ "file": self.file, "structure": structure, "carry": carry });
+                if (ty != NO_TYPE || *no_type == NoType::Absent)
+                    && let Some(object) = params.as_object_mut()
+                {
+                    object.insert("type".to_owned(), json!(ty));
+                }
+                ("structure.set_carry_type", params)
+            }
             // Never asked: the insertion takes the type, which [`TypeList::chosen`] gives it.
             Purpose::Insert { .. } => ("node.add", json!({ "file": self.file, "call": ty })),
         }
@@ -279,6 +320,12 @@ impl TypeList {
     }
 
     fn pick(&mut self, ty: &str) -> Closed {
+        // "No type" greyed: Enter on it says why, as its tooltip does (#829).
+        if let Some(why) = self.refusal()
+            && ty == NO_TYPE
+        {
+            return Closed::Refused(why.to_owned());
+        }
         if let Purpose::Insert { .. } = self.purpose {
             return Closed::Typed(vec![ty.to_owned()]);
         }
@@ -346,6 +393,7 @@ impl TypeList {
             Purpose::Values { member, at: Some(_), .. } => format!("A new type for a value of {member}"),
             Purpose::Values { member, at: None, .. } => format!("The type of a new value of {member}"),
             Purpose::Alias { name } => format!("The type that {name} names"),
+            Purpose::CarryType { carry, .. } => format!("A new type for the carry {carry}"),
         };
         let hint = if let Purpose::Unit { .. } | Purpose::MemberUnit { .. } = self.purpose { "Search a unit" } else { "Search a type" };
         let area = egui::Area::new(egui::Id::unique("labcraft-type-list")).order(egui::Order::Foreground).fixed_pos(self.at).show(ctx, |ui| {
@@ -362,8 +410,13 @@ impl TypeList {
                     self.chosen = 0;
                 }
                 egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                    let refused = self.refusal().map(str::to_owned);
                     for (at, row) in rows.iter().take(SHOWN).enumerate() {
-                        let response = ui.selectable_label(at == self.chosen, RichText::new(row).monospace());
+                        let label = egui::Button::selectable(at == self.chosen, RichText::new(row).monospace());
+                        let response = match &refused {
+                            Some(why) if row == NO_TYPE => ui.add_enabled(false, label).on_disabled_hover_text(why),
+                            _ => ui.add(label),
+                        };
                         if at == self.chosen && (down || up) {
                             response.scroll_to_me(None);
                         }
@@ -432,7 +485,7 @@ pub(crate) fn read_default(default: &str, catalog: &Catalog, library: &str) -> (
 mod tests {
     use serde_json::json;
 
-    use super::{Purpose, TypeList, name_and_default};
+    use super::{NO_TYPE, NoType, Purpose, TypeList, name_and_default};
 
     fn list(purpose: Purpose) -> TypeList {
         TypeList::new("main".to_owned(), "main.lcf".to_owned(), "input gain".to_owned(), purpose, vec!["Verdict".to_owned()], egui::Pos2::ZERO)
@@ -547,6 +600,31 @@ mod tests {
         // A queue inserted takes the type chosen, and no command of its own.
         let mut insert = list(Purpose::Insert { call: "queue.new".to_owned() });
         assert!(matches!(insert.chosen("f64[A]"), super::Closed::Typed(types) if types == ["f64[A]"]));
+        // The type of a carry (#829): "No type" first when it writes one, which removes it; a type chosen is written.
+        let carry = |offered: bool| {
+            let no_type = if offered { NoType::Offered } else { NoType::Absent };
+            list(Purpose::CarryType { structure: "acc".to_owned(), carry: "k".to_owned(), no_type })
+        };
+        let set = |ty: &str| ("structure.set_carry_type", json!({ "file": "main.lcf", "structure": "acc", "carry": "k", "type": ty }));
+        assert_eq!(carry(true).rows().first().map(String::as_str), Some(NO_TYPE));
+        assert_eq!(carry(true).command(NO_TYPE), ("structure.set_carry_type", json!({ "file": "main.lcf", "structure": "acc", "carry": "k" })));
+        assert_eq!(carry(true).command("f64[V]"), set("f64[V]"));
+        assert!(!carry(false).rows().iter().any(|row| row == NO_TYPE));
+        assert_eq!(carry(false).command("i32"), set("i32"));
+        let mut searched = carry(true);
+        searched.query = "f64".to_owned();
+        assert!(!searched.rows().iter().any(|row| row == NO_TYPE));
+        // Refused (decision of the owner, 2026-12-22): still first, greyed; chosen, it sends nothing and says why.
+        let why = "Its initial value has the type `i32`: without its written type the carry `k` would have it, not `f64`".to_owned();
+        let mut refused = list(Purpose::CarryType { structure: "acc".to_owned(), carry: "k".to_owned(), no_type: NoType::Refused(why.clone()) });
+        assert_eq!(refused.rows().first().map(String::as_str), Some(NO_TYPE));
+        assert!(matches!(refused.chosen(NO_TYPE), super::Closed::Refused(said) if said == why));
+        assert!(matches!(refused.chosen("i64"), super::Closed::Picked("structure.set_carry_type", _)));
+        // It opens on the type the carry has, chosen, after "No type": Enter keeps it.
+        let mut now = carry(true);
+        now.open_on(Some("f64[V]".to_owned()));
+        assert_eq!(now.rows().get(..2), Some(&[NO_TYPE.to_owned(), "f64[V]".to_owned()][..]));
+        assert_eq!(now.chosen, 1);
         assert_eq!(name_and_default("gain = 2"), ("gain".to_owned(), Some("2".to_owned())));
         assert_eq!(name_and_default(" gain "), ("gain".to_owned(), None));
         assert!(super::has_type("gain: f64 = 2") && !super::has_type("gain = \"a:b\"") && !super::has_type("gain"));

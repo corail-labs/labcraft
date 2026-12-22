@@ -168,6 +168,11 @@ impl<'a> Builder<'a> {
             if carry.ty.is_some() {
                 input.seldom_mut().typed = true;
             }
+            if carry.value.gives_no_type() {
+                input.seldom_mut().untyped_start = true;
+            } else if carry.ty.is_some() {
+                input.seldom_mut().literal_type = labcraft_check::literal_type(&carry.value, self.names, &labcraft_types::Limits::default());
+            }
             input
         };
         let mut inputs = Vec::new();

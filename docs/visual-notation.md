@@ -896,6 +896,14 @@ structure selected:
   why, for a carry that starts from a hole, for one that starts from a constant and writes its type, which a named
   constant cannot keep, and for one read where the body binds another value of the name of its initial value (R-3); for an `error` in a `loop` without `continue_on_error`, the tooltip says that the loop no longer
   stops on the first error (spec 6.3).
+- **The type of a carry** (0.8.0, #829). "Type…", in the context menu of the terminal of a carry, on either edge of its
+  loop, opens the list of types of "Add input" (the table above) on the type the carry has, chosen, which Enter keeps,
+  with "No type" first when the carry writes a type:
+  `structure.set_carry_type`, one step. The carry keeps its `next`, its readers and its output, with their wires; `check`
+  says what no longer fits the new type (`LC3007`). A carry that starts from a hole or `[]` keeps a type, which nothing else
+  gives it: its list has no "No type". "No type" is greyed, its tooltip saying why, when the initial value has another
+  type than the one written, a constant by its own type (spec 3.4: `carry n: f64 = 100` would be an `i32`), a value
+  wired by its type: the carry would take it without a word (decision of the owner, 2026-12-22).
 - **Options.** "Continue on error" for a `loop`, "Parallel" for a `for`, checked when on, in the context menu of the
   structure: `structure.set_option`. "Parallel" is disabled while the `for` has a carry, and its tooltip says why
   (spec 6.2).
