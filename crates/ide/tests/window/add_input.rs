@@ -97,3 +97,23 @@ fn another_type_than_that_of_the_default_can_be_chosen() {
     // The rows: `i32`, the type of `2`, then those of the language in their order, `f64` first.
     assert!(text.contains("gain: f64 = 2"), "{text}");
 }
+
+/// A default that opens like a number and does not read is a number mistyped, never a text (decision of the owner,
+/// 2026-12-22): the list opens as without a default, the default stays as typed, `signature.add` refuses it, and the
+/// notice says it is neither a number nor a text. Nothing is written.
+#[test]
+fn a_number_mistyped_is_refused_and_not_made_a_text() {
+    let mut harness = bench("light");
+    for typed in ["limit = 0,5 A", "step = 1.", "host = 192.168.1.5"] {
+        add_input(&mut harness, typed);
+        let name = typed.split(' ').next().unwrap_or_default();
+        assert!(harness.query_by_label_contains(&format!("The type of input {name}")).is_some(), "the list of types is open for `{typed}`");
+        take(&mut harness);
+        assert_eq!(text_of(&harness, "/p/main.lcf"), BENCH, "`{typed}` is not written");
+        let default = typed.split_once("= ").map(|(_, default)| default).unwrap_or_default();
+        assert!(
+            harness.query_by_label_contains(&format!("`{default}` is neither a number nor a text")).is_some(),
+            "the notice says why `{typed}` is refused"
+        );
+    }
+}

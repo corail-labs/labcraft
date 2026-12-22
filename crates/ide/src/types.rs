@@ -402,8 +402,9 @@ pub(crate) fn name_and_default(text: &str) -> (String, Option<String>) {
 
 /// The default of a new input, typed in a file of `library`, as `signature.add` takes it, and the type the list opens on
 /// (notation 2.6, #827): a literal as typed, of its type (`0.5 A`, `f64[A]`); a variant of an enumeration that the
-/// project knows as typed, of that enumeration (`Mode.Fast`, `Mode`); a function as typed, of no type; and a text, what
-/// reads as no constant or as a name of no value, between quotes (`soak.log`, `"soak.log"`), of the text type.
+/// project knows as typed, of that enumeration (`Mode.Fast`, `Mode`); a function, or a number mistyped, as typed, of no
+/// type (`0,5 A`, which `signature.add` refuses); and a text, what reads as no constant or as a name of no value, between
+/// quotes (`soak.log`, `"soak.log"`), of the text type.
 pub(crate) fn read_default(default: &str, catalog: &Catalog, library: &str) -> (String, Option<String>) {
     let as_typed = |ty: Option<String>| (default.to_owned(), ty);
     let text = || (labcraft_editor::quoted(default), Some("string".to_owned()));
@@ -422,6 +423,7 @@ pub(crate) fn read_default(default: &str, catalog: &Catalog, library: &str) -> (
             let listed = catalog.lists_type(&ty, library);
             as_typed(listed.then_some(ty))
         }
+        DefaultReading::Mistyped => as_typed(None),
         DefaultReading::Nothing => text(),
     }
 }
@@ -589,6 +591,10 @@ mod tests {
         // A number keeps what is typed, for `check` to name what is wrong (`LC2008`, `LC3017`).
         assert_eq!(read("0.5 ohm", ""), ("0.5 ohm".to_owned(), None));
         assert_eq!(read("[1, 2.5]", ""), ("[1, 2.5]".to_owned(), None));
+        // A number mistyped too, for `signature.add` to refuse: never a text (decision of the owner, 2026-12-22).
+        for mistyped in ["0,5 A", "1.", "192.168.1.5"] {
+            assert_eq!(read(mistyped, ""), (mistyped.to_owned(), None));
+        }
         assert_eq!(read("shift", "sub"), ("shift".to_owned(), None));
         assert_eq!(read("soak.log", ""), typed("\"soak.log\"", "string"));
         assert_eq!(read("soak_bench.log", ""), typed("\"soak_bench.log\"", "string"));

@@ -435,6 +435,22 @@ fn a_string_default_says_it_goes_between_quotes() {
     assert!(!error.message.contains("between quotes"), "{}", error.message);
 }
 
+/// A default that opens like a number and does not read is a number mistyped, refused by a message that says it is neither
+/// a number nor a text, and how to write each (notation 2.6, #827; decision of the owner, 2026-12-22).
+#[test]
+fn a_number_mistyped_is_said_neither_a_number_nor_a_text() {
+    for typed in ["0,5 A", "1.", "192.168.1.5", "-0,5"] {
+        let error = refused(SIMPLE, set_default(input("x"), Some(typed)), "params.invalid");
+        assert_eq!(error.parameter, Some("default"));
+        assert!(error.message.contains(&format!("`{typed}` is neither a number nor a text")), "{typed}: {}", error.message);
+        assert!(error.message.contains("`0.5 A`"), "{typed}: {}", error.message);
+        assert!(error.message.contains(&format!("`\"{typed}\"`")), "{typed}: {}", error.message);
+    }
+    // A text that does not open like a number keeps the message of the parser.
+    let error = refused(SIMPLE, set_default(input("x"), Some("soak log")), "params.invalid");
+    assert!(error.message.contains("does not read"), "{}", error.message);
+}
+
 #[test]
 fn an_element_parameter_takes_no_default() {
     let before = "use ui\n\nfn f(stop: element bool) -> (x: bool) {\n    x = ui.get(stop)\n}\n";

@@ -34,8 +34,19 @@ pub enum DefaultReading {
     /// A variant with its values or a struct (`Reading.Value(0 V)`, `Limits { low: 220 V }`): the type that it names, as
     /// written (`Reading`, `Limits`).
     Construction(String),
-    /// No constant of the language: `ASRL3::INSTR`, `0,5 A`, a hole, a call of a function.
+    /// A text that opens like a number, a digit after a sign or none, and reads as no constant: `0,5 A`, `1.`,
+    /// `192.168.1.5`. A number mistyped, never a text: kept as typed, for `signature.add` to refuse (notation 2.6, #827;
+    /// decision of the owner, 2026-12-22).
+    Mistyped,
+    /// No constant of the language: `ASRL3::INSTR`, a hole, a call of a function.
     Nothing,
+}
+
+/// Whether `text` opens like a number: a digit, after a sign or none. One that reads as no constant is a number mistyped,
+/// never a text (notation 2.6, #827).
+pub(crate) fn opens_like_a_number(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    trimmed.strip_prefix(['-', '+']).unwrap_or(trimmed).starts_with(|first: char| first.is_ascii_digit())
 }
 
 /// What `text`, typed as the default of a new input, reads as (notation 2.6, #827).
@@ -45,7 +56,9 @@ pub fn default_reading(text: &str, limits: &Limits) -> DefaultReading {
         return DefaultReading::Nothing;
     }
     let mut names = Interner::new();
-    let Ok(Some(constant)) = param_default(trimmed, &mut names, limits) else { return DefaultReading::Nothing };
+    let Ok(Some(constant)) = param_default(trimmed, &mut names, limits) else {
+        return if opens_like_a_number(trimmed) { DefaultReading::Mistyped } else { DefaultReading::Nothing };
+    };
     match &constant {
         Constant::Operand(Operand::Path(path)) => DefaultReading::Path(written(path.segments(), &names)),
         Constant::Operand(Operand::Bracket(..) | Operand::Hole(_)) => DefaultReading::Nothing,
@@ -156,11 +169,20 @@ mod tests {
     #[test]
     fn what_reads_as_no_constant_is_nothing() {
         assert_eq!(reads("ASRL3::INSTR"), DefaultReading::Nothing);
-        assert_eq!(reads("0,5 A"), DefaultReading::Nothing);
         assert_eq!(reads("?"), DefaultReading::Nothing);
         assert_eq!(reads("g(1)"), DefaultReading::Nothing);
         assert_eq!(reads(""), DefaultReading::Nothing);
         assert_eq!(reads("a\nb"), DefaultReading::Nothing);
         assert_eq!(reads("soak log"), DefaultReading::Nothing);
+        assert_eq!(reads("+x"), DefaultReading::Nothing);
+    }
+
+    /// A text that opens like a number and reads as no constant is a number mistyped, never a text (decision of the
+    /// owner, 2026-12-22).
+    #[test]
+    fn what_opens_like_a_number_and_does_not_read_is_mistyped() {
+        for typed in ["0,5 A", "1.", "192.168.1.5", "-0,5", " 3,3 V", "+1"] {
+            assert_eq!(reads(typed), DefaultReading::Mistyped, "{typed}");
+        }
     }
 }
