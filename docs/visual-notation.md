@@ -1812,7 +1812,21 @@ chain crosses the frame in a straight line (2.1).
   `handle`) are in the order of the height of what feeds them outside, a tie keeping the order in which the text reads
   them, so that their wires do not cross outside: the drawing is placed with the order of the text, then once more
   with that order when it differs (decided 2026-11-11); what the `layout` section places keeps its place, and the
-  notches follow it.
+  notches follow it. In tabs (5.2), the entry of an outer value on the left edge of a `match`, a `handle` or an
+  `events` is never less than a place (`place.slot`) from a value that an arm, any arm, binds on that edge, nor from
+  the entry of another value, read by the same arm or by another: it would read as what gives that value, or two wires
+  would enter as one. The entries keep their order, from the highest, those at one height in the order of the height
+  of what feeds them, followed out to the outermost frame as for the notches (one whose feeder is not placed last),
+  then of the text, each at least a place below the one before, so that their wires cross neither outside nor in the
+  margin; when that order differs from the text, the drawing is placed once more, as for the notches. An entry that is
+  free where it is stays. One that is not moves by whole places from its notch, to the first height down that is a
+  place from every such value, from the terminals of the header and from the entry before, above the error on the axis
+  when there is one, which stays the lowest terminal of the edge (2.1); without one, the frame grows to hold an entry
+  that goes below its arms. When none is free going down, to a place above the axis, it takes the first one up, no
+  higher than where the arms start or than the entry before allows. The terminals of the header and the error stay
+  where they are. When no height is free either, the entry goes under the axis, a last resort that crosses the error
+  chain, and the frame grows to hold it: growing the frame frees nothing in tabs, since every arm stands on the axis
+  and would go down with it, its notches and bound values too (decisions of the owner, 2026-12-22, #830) *(proposed)*.
 - **Nesting**: frames contain each other; the background darkens by one step per level (token
   `frame.fill.n`). The frame of the function is drawn, with no fill: its title and its terminals are on it, on the
   canvas (`canvas.fill`), and a structure in its body is the first level, `frame.fill.1`; from the fifth level on, the

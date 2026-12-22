@@ -204,10 +204,44 @@ pub fn place(graph: &Graph<'_>, sized: &mut [Sized], titles: &Titles, origin: (i
     let first = place_with(graph, sized, titles, origin, None);
     let ranks = notch_ranks(graph, sized, &first);
     let slots: Vec<Vec<Vec<crate::graph::Slot>>> = graph.bodies.iter().zip(&ranks).map(|(frame, ranks)| ordered_slots(frame, ranks)).collect();
-    if graph.bodies.iter().zip(&slots).all(|(frame, slots)| *slots == frame.slots) {
+    // In tabs, entries at one height go in the order of what feeds them (`clear_of_bound`), known after the first pass.
+    let tied = titles.tabs.iter().any(|&node| feeders_reorder(graph, node, &ranks));
+    if !tied && graph.bodies.iter().zip(&slots).all(|(frame, slots)| *slots == frame.slots) {
         return first;
     }
-    place_with(graph, sized, titles, origin, Some(&slots))
+    place_with(graph, sized, titles, origin, Some((&slots, &ranks)))
+}
+
+/// For each body, the height of what feeds each of its notches from outside (`notch_ranks`), followed through the frames
+/// around it to the outermost, so that nested frames follow one order.
+type Ranks = [Vec<Option<i64>>];
+
+/// The height of what feeds each input of the structure `node` from outside, as `ranks` gives it for its notches in its
+/// arms (`notch_ranks`): the highest of them; none for an input that no notch takes, or before the first pass.
+fn feeders_of(graph: &Graph<'_>, node: usize, ranks: Option<&Ranks>) -> Vec<Option<i64>> {
+    let Some((found, structure)) = graph.nodes.get(node).and_then(|found| match &found.kind {
+        Kind::Structure(structure) => Some((found, structure)),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    structure
+        .inputs_at
+        .iter()
+        .map(|at| at.iter().filter_map(|&(arm, left)| ranks?.get(*found.bodies.get(arm)?)?.get(left).copied().flatten()).min())
+        .collect()
+}
+
+/// Whether what feeds the inputs of the structure `node` in tabs from outside is in another order than the text reads
+/// them, so that two of its entries at one height would change places.
+fn feeders_reorder(graph: &Graph<'_>, node: usize, ranks: &Ranks) -> bool {
+    // As `clear_of_bound` sorts them, the terminals of the header left out: one whose feeder is not known after the others.
+    let header = match graph.nodes.get(node).map(|found| &found.kind) {
+        Some(Kind::Structure(structure)) => structure.header_inputs(),
+        _ => 0,
+    };
+    let keys: Vec<i64> = feeders_of(graph, node, Some(ranks)).into_iter().skip(header).map(|feeder| feeder.unwrap_or(i64::MAX)).collect();
+    keys.windows(2).any(|pair| matches!(pair, [above, below] if above > below))
 }
 
 /// For each body, the height of what feeds each of its notches from outside, by the index of its terminal on the left.
@@ -280,7 +314,7 @@ fn place_with(
     sized: &mut [Sized],
     titles: &Titles,
     origin: (i64, i64),
-    slots: Option<&[Vec<Vec<crate::graph::Slot>>]>,
+    order: Option<(&[Vec<Vec<crate::graph::Slot>>], &Ranks)>,
 ) -> Placement {
     let count = graph.bodies.len();
     let mut bodies: Vec<BodyPlace> = vec![BodyPlace::default(); count];
@@ -292,7 +326,7 @@ fn place_with(
             if let Some(found) = graph.nodes.get(node)
                 && let Kind::Structure(_) = found.kind
             {
-                size_structure(graph, node, &mut bodies, &mut offsets, sized, titles);
+                size_structure(graph, node, &mut bodies, &mut offsets, sized, (titles, order.map(|(_, ranks)| ranks)));
             }
         }
         let header = match body.owner.and_then(|owner| Some((owner, &graph.nodes.get(owner)?.kind))) {
@@ -301,7 +335,7 @@ fn place_with(
         };
         let title = titles.bodies.get(index).copied().unwrap_or(0);
         if let Some(slot) = bodies.get_mut(index) {
-            let slots = slots.and_then(|slots| slots.get(index)).map_or(&body.slots[..], Vec::as_slice);
+            let slots = order.and_then(|(slots, _)| slots.get(index)).map_or(&body.slots[..], Vec::as_slice);
             *slot = layout_body(graph, index, sized, header, title, slots);
         }
     }
@@ -430,7 +464,14 @@ pub(crate) fn edge_outputs(count: usize, given: usize, right: &[i64], middle: i6
 /// `handle` unfolded stacks its arms, the last at the bottom, on the axis (notation 5.2). A `frame … size` entry makes it
 /// at least that large (spec 11): a loop its body, a `match` unfolded every arm as wide and its last arm higher, a
 /// `match` in tabs every arm the whole box.
-fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offsets: &mut [(i64, i64, i64)], sized: &mut [Sized], titles: &Titles) {
+fn size_structure(
+    graph: &Graph<'_>,
+    node: usize,
+    bodies: &mut [BodyPlace],
+    offsets: &mut [(i64, i64, i64)],
+    sized: &mut [Sized],
+    (titles, ranks): (&Titles, Option<&Ranks>),
+) {
     let Some(found) = graph.nodes.get(node) else { return };
     let Kind::Structure(structure) = &found.kind else { return };
     let block = match structure.kind {
@@ -470,7 +511,7 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
             block
         }
         StructureKind::Match | StructureKind::Handle | StructureKind::Events if titles.tabs.contains(&node) => {
-            tabs_block(structure, found, node, bodies, offsets, titles)
+            tabs_block(graph, structure, found, node, bodies, offsets, (titles, &feeders_of(graph, node, ranks)))
         }
         StructureKind::Match | StructureKind::Handle | StructureKind::Events => {
             let header_width = titles.structures.get(&node).copied().unwrap_or(0);
@@ -578,12 +619,13 @@ fn size_structure(graph: &Graph<'_>, node: usize, bodies: &mut [BodyPlace], offs
 /// error chains on one axis, in a frame as large as the largest; the wires of its margins, each arm its own, so that the
 /// arm shown is drawn as if it were alone.
 fn tabs_block(
+    graph: &Graph<'_>,
     structure: &crate::graph::Structure,
     found: &Node<'_>,
     node: usize,
     bodies: &mut [BodyPlace],
     offsets: &mut [(i64, i64, i64)],
-    titles: &Titles,
+    (titles, feeders): (&Titles, &[Option<i64>]),
 ) -> Sized {
     let header_width = titles.structures.get(&node).copied().unwrap_or(0);
     let widest = found.bodies.iter().filter_map(|&body| bodies.get(body)).map(|placed| placed.width).max().unwrap_or(0);
@@ -624,13 +666,26 @@ fn tabs_block(
         (arms.iter().map(|(_, corner, placed)| corner + placed.height).max().unwrap_or(top) + style::frame_pad()).max(top + style::frame_pad());
     let axis = reach.map(|reach| top + reach);
     let last = arms.last();
-    let mut block = Sized::new(0, height, Vec::new());
-    block.over = over;
-    block.left = own_pills(structure, found);
-    block.inputs = frame_inputs(structure, found.inputs.len(), axis, style::frame_header() / 2 - over, |arm, left| {
+    let mut inputs = frame_inputs(structure, found.inputs.len(), axis, style::frame_header() / 2 - over, |arm, left| {
         let (_, corner, placed) = arms.get(arm)?;
         Some(corner + placed.left.get(left).copied()?)
     });
+    // The values that the arms bind on the left edge, which no entry stands in front of (notation 5).
+    let bound: Vec<i64> = arms
+        .iter()
+        .filter_map(|&(body, corner, placed)| Some((graph.bodies.get(body)?, corner, placed)))
+        .flat_map(|(frame, corner, placed)| {
+            frame.left.iter().zip(&placed.left).filter(|(terminal, _)| terminal.edge == Edge::Bound).map(move |(_, y)| corner + y)
+        })
+        .collect();
+    let lowest = clear_of_bound(structure, &mut inputs, (&bound, feeders), axis, top);
+    // The frame holds an entry that went down below its arms.
+    let height = height.max(lowest + style::frame_pad());
+    let natural = natural.max(lowest + style::frame_pad());
+    let mut block = Sized::new(0, height, Vec::new());
+    block.over = over;
+    block.left = own_pills(structure, found);
+    block.inputs = inputs;
     let outer_outputs = frame_outputs(found.outputs.len(), height, last.map(|&(_, corner, placed)| (corner, placed)));
     // Each arm: what enters it by a notch, and what it yields to the outputs. Only the inputs it reads, so that a `match`
     // of many arms that all read one value costs its readers, not arms times inputs.
@@ -661,7 +716,22 @@ fn tabs_block(
                 .collect()
         })
         .collect();
-    let left: Vec<(Vec<Option<u32>>, i64)> = entering.iter().map(|lists| gap_slots(lists, |index| index)).collect();
+    // The verticals of the left margin from the highest entry, nearest the edge: an entry that went down to the notch of
+    // the value below it (notation 5) runs to its vertical before that value's vertical starts.
+    let left: Vec<(Vec<Option<u32>>, i64)> = entering
+        .iter()
+        .map(|lists| {
+            let mut by_height: Vec<usize> = (0..lists.len()).collect();
+            by_height.sort_by_key(|&index| (lists.get(index).map_or(0, |(outer, _)| *outer), index));
+            let mut rank = vec![0; lists.len()];
+            for (place, &index) in by_height.iter().enumerate() {
+                if let Some(slot) = rank.get_mut(index) {
+                    *slot = place;
+                }
+            }
+            gap_slots(lists, |index| rank.get(index).copied().unwrap_or(index))
+        })
+        .collect();
     let right: Vec<(Vec<Option<u32>>, i64)> = leaving.iter().map(|lists| gap_slots(lists, |index| lists.len() - 1 - index)).collect();
     let left_gap = left.iter().map(|(_, gap)| *gap).max().unwrap_or(style::frame_pad());
     let right_gap = right.iter().map(|(_, gap)| *gap).max().unwrap_or(style::frame_pad());
@@ -720,6 +790,57 @@ fn frame_inputs(
             (0, at.iter().rev().find_map(|&(arm, left)| notch(arm, left)).unwrap_or(header))
         })
         .collect()
+}
+
+/// In tabs, keeps the entries of outer values clear of the values that the arms bind on the left edge, so that none reads
+/// as what gives such a value (notation 5). From the highest, each entry stands at least a place (`place.slot`) below the
+/// one before, so that they keep their order and their wires do not cross, and a place from every value that an arm
+/// binds and every terminal that stays: by whole places from its notch, at the first such height from there down, above
+/// the error that enters on the axis; when none is free there, the first one up, as high as `top`, where the arms start, and
+/// no higher than the entry before allows; when none is either, under the axis. An entry that is free where it is stays.
+/// Entries at one height go in the order of the height of what feeds them, `feeders`, then of the text (notation 5).
+/// The terminals of the header and the error stay where they are. Returns the height of the lowest entry.
+fn clear_of_bound(
+    structure: &crate::graph::Structure,
+    inputs: &mut [(i64, i64)],
+    (bound, feeders): (&[i64], &[Option<i64>]),
+    axis: Option<i64>,
+    top: i64,
+) -> i64 {
+    let slot = style::slot();
+    let entry = structure.pair.map(|(input, _)| input).filter(|_| axis.is_some());
+    let moves = |input: usize| input >= structure.header_inputs() && Some(input) != entry;
+    // What stays, sorted: whether a height is less than a place from one of them is a search, so that many entries that
+    // pass many bound values cost their number squared, not cubed.
+    let mut fixed: Vec<i64> =
+        bound.iter().copied().chain(inputs.iter().enumerate().filter(|&(input, _)| !moves(input)).map(|(_, &(_, y))| y)).collect();
+    fixed.sort_unstable();
+    let free = |y: i64| !fixed.get(fixed.partition_point(|&other| other <= y - slot)).is_some_and(|&other| other < y + slot);
+    let mut order: Vec<usize> = (0..inputs.len()).filter(|&input| moves(input)).collect();
+    order.sort_by_key(|&input| (inputs.get(input).map_or(0, |at| at.1), feeders.get(input).copied().flatten().unwrap_or(i64::MAX), input));
+    let mut previous: Option<i64> = None;
+    for input in order {
+        let Some(at) = inputs.get_mut(input) else { continue };
+        let from = at.1;
+        // The first height a whole number of places from the notch that is a place below the entry before.
+        let start = previous.map_or(from, |previous| from + ((previous + slot - from).max(0) + slot - 1) / slot * slot);
+        let down = (0..).map(|step| start + step * slot);
+        let above_axis = |y: &i64| axis.is_none_or(|axis| y <= &(axis - slot));
+        let highest = previous.map_or(top, |previous| top.max(previous + slot));
+        let found = down
+            .clone()
+            .take_while(above_axis)
+            .find(|&y| free(y))
+            // Up only from above the axis: a notch under it keeps its entry under it, down from where it is.
+            .or_else(|| {
+                axis.filter(|_| above_axis(&start))
+                    .and_then(|_| (1..).map(|step| from - step * slot).take_while(|&y| y >= highest).find(|&y| free(y)))
+            });
+        let y = found.or_else(|| down.skip_while(above_axis).find(|&y| free(y))).unwrap_or(start);
+        at.1 = y;
+        previous = Some(y);
+    }
+    inputs.iter().map(|&(_, y)| y).max().unwrap_or(0)
 }
 
 /// Where the arms of an `events` start at the highest, from the top of its frame: a place below the last of its

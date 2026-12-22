@@ -4,6 +4,7 @@
 
 mod branches;
 mod constants;
+mod entries;
 mod fields;
 mod open;
 mod panel;
