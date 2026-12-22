@@ -81,6 +81,7 @@ pub const EDITING: &[&str] = &[
     "structure.remove_part",
     "structure.set_passage",
     "structure.inline_carry",
+    "structure.set_carry_type",
     "structure.set_option",
     "function.set_doc",
     "type.add_member",
@@ -555,6 +556,12 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "structure.inline_carry" => {
             Op::StructureInlineCarry { file, structure: params.text("structure")?.to_owned(), carry: params.text("carry")?.to_owned() }
         }
+        "structure.set_carry_type" => Op::StructureSetCarryType {
+            file,
+            structure: params.text("structure")?.to_owned(),
+            carry: params.text("carry")?.to_owned(),
+            ty: params.str("type").map(str::to_owned),
+        },
         "structure.set_option" => {
             let option = match params.text("option")? {
                 "continue_on_error" => StructureOption::ContinueOnError,

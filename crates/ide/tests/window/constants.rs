@@ -399,20 +399,6 @@ fn value(line: &str) -> &str {
     line.split_once(" = ").map_or(line, |(_, value)| value.split('(').next().unwrap_or(value))
 }
 
-/// What the window put on the clipboard in the next frames.
-fn copied(harness: &mut Harness<'_, State>) -> Option<String> {
-    let mut found = None;
-    for _ in 0..6 {
-        steps(harness, 1);
-        for command in &harness.output().platform_output.commands {
-            if let egui::OutputCommand::CopyText(text) = command {
-                found = Some(text.clone());
-            }
-        }
-    }
-    found
-}
-
 /// The copy, the paste and the cut of the platform, which come as events of their own and not as keys, reach the canvas
 /// (notation 2.6): a constant and a call, each clicked then copied, pasted, then cut.
 #[test]

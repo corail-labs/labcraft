@@ -462,7 +462,8 @@ pub struct Group {
     /// The `<title>`: the full name of what it calls, as its tooltip.
     pub title: String,
     pub shapes: Vec<Shape>,
-    /// `data-arm`: a branch of a `match` or a `handle`, as its tab writes it, instead of a node.
+    /// `data-arm`: a branch of a `match` or a `handle`, its patterns as the text writes them (`other` for `_`, docs/cli.md
+    /// 7.2), instead of a node.
     pub arm: Option<String>,
     /// A wire, instead of a node.
     pub wire: Option<WireOf>,
@@ -685,6 +686,9 @@ pub struct BranchOf {
 pub struct OpenPoints {
     pub at: (i64, i64),
     pub via: Vec<(i64, i64)>,
+    /// For a branch, the wire of its value up to its junction, its first waypoint, where its line starts (notation 2.4,
+    /// #853); empty for one that runs from its source.
+    pub trunk: Vec<(i64, i64)>,
 }
 
 /// What the tooltip says over an area of the canvas: a terminal, its name, its exact type, and the default of an input
@@ -821,6 +825,15 @@ pub struct Port {
     /// (`carry n: f64 = 1`), which a named constant cannot keep (notation 2.6, "A carry made a notch"). False otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub typed: bool,
+    /// For the input of a structure where a carry starts: whether its initial value gives the carry no type, a hole or
+    /// `[]`, so that it keeps the type it writes (notation 2.6, "The type of a carry"). False otherwise.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub untyped_start: bool,
+    /// For the input of a structure where a carry that writes its type starts from a constant: the type of that constant
+    /// where nothing is expected (spec 3.4), the one the carry would have without its written type (#829). None otherwise,
+    /// and for a constant whose type it does not tell.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub literal_type: Option<String>,
 }
 
 impl Port {
@@ -1303,6 +1316,9 @@ pub struct BodyDrawn {
     /// Whether it is an arm of an `events` (spec 6.5), which its source names (commands.md 9.2).
     #[cfg_attr(feature = "serde", serde(default))]
     pub events: bool,
+    /// Whether it is an arm of a `handle` (spec 7.3), whose arm `_` binds its error or not (#828).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub handle: bool,
     /// For an arm, its patterns as the text writes them and a command names the arm (`true`, `_`, `1, 3..=5`); empty for
     /// another body.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -1312,6 +1328,11 @@ pub struct BodyDrawn {
     /// whose routing the drawing may not keep (`PREVIEW_WORK`). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub walls: Vec<Area>,
+    /// The ways that its wires take round the block of an output off its default side (spec 11.2), from its origin,
+    /// in hundredths: each from the terminal to where the routing takes the wire on, on the right edge of the block, which
+    /// [`crate::leaving`] reads. Kept for a body of any size, as `walls`. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub leaves: Vec<Vec<(i64, i64)>>,
 }
 
 /// A node placed: the top-left corner of its block, its size, and its place in the columns of its body.
@@ -1425,6 +1446,10 @@ pub struct Placed {
     /// opens the list of the units (notation 2.7). False for another node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub unit_glyph: bool,
+    /// A node of [`Placed::unit_glyph`] whose call gives its unit, which its glyph shows: one inserted from a wire that
+    /// wrote it gets no list of the units (notation 2.7, #833). False for another node.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unit_written: bool,
     /// Its plain rectangle below the coarse zoom (notation 7): a compact block in the colours of its body and its
     /// outline, another node in [`COARSE_NODE`].
     #[cfg_attr(feature = "serde", serde(default = "coarse_node"))]

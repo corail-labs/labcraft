@@ -156,7 +156,7 @@ the error. Values are written as the report writes them: `"230.071217 V"`, `"Mod
 | `visa.resource_not_found`, 2000 ms on the clock | The resource is not in the simulation file, or no `sim` was given | `simulation_describe` the file; give `sim` to `run_start` |
 | `io.timeout` on a query | The instrument does not answer that exact text (`MEAS:VOLT?` is not `MEAS:VOLT:DC?`), or it is set to hang | `simulation_describe`: the queries it answers; `instruments` in the report |
 | Outputs at `0 V`, `""`, the first variant, and status `error` | A failure upstream: the nodes after it skipped | `error.origin`; `run_trace {"event": "skipped"}` |
-| Outputs at defaults and status `ok` | An error was dropped: `_` on an `err`, a `handle` that clears it, a merge left out | The `LC4101` warnings; the `handle` arms |
+| Outputs at defaults and status `ok` | An error was dropped: `_` on an `err`, a `handle` that clears it, an `errors.clear` on the chain, a merge left out | The `LC4101` warnings; the `handle` arms and the `errors.clear` nodes |
 | A decision that looks right after a failure | It was computed on default values | Decide through `handle` on the error of the measurement |
 | `resources.open` not empty | A session that no `visa.close` received | Pass the session through every call to the close |
 | The same values whatever you change on the bench | The program reads another quantity, or a fixed answer of `commands` | `instruments`: the commands and their answers |

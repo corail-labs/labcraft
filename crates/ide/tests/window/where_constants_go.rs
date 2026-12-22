@@ -234,3 +234,34 @@ fn a_collect_and_a_last_take_a_constant() {
     steps(&mut harness, 4);
     one_step(&mut harness, text, "last 2.5", "last ?");
 }
+
+/// "Make an input of the function" on an input of a structure (notation 2.6, #831): the input is added and wired in one
+/// step, the constant it held its default and the wire in its place, a `yield` in its arm, a `next` after its carry, a
+/// `last` after its output, an `until` named `stop`. Each text expected is written by hand: the input added last in the
+/// signature (commands.md, `signature.add`), its name where the constant or the hole was.
+#[test]
+fn the_menu_makes_an_input_of_a_structure_an_input_of_the_function() {
+    let last = "labcraft 1\n\nuse array\nuse core\n\nfn main(v: [f64]) -> (n: i32, z: f64) {\n    w, l = for a in v {\n        collect ?\n        last 2.5\n    }\n    n = array.len(w)\n    z = core.add(l, l)\n}\n";
+    let by_z = ("z", "z, core.add");
+    let cases = [
+        (PARTS, "b.s", "", BY, ("on: bool)", "on: bool, s2: f64 = 0.5)"), ("carry s = 0.5", "carry s = s2")),
+        (PARTS, "b.until", "", BY, ("on: bool)", "on: bool, stop: bool)"), ("until ?", "until stop")),
+        (PARTS, "a", "true", BY, ("on: bool)", "on: bool, a2: f64 = 1.5)"), ("true => yield 1.5", "true => yield a2")),
+        (PARTS, "b.next.s", "", BY, ("on: bool)", "on: bool, s2: f64 = 2.5)"), ("next s = 2.5", "next s = s2")),
+        (last, "l", "", by_z, ("v: [f64])", "v: [f64], l2: f64 = 2.5)"), ("last 2.5", "last l2")),
+    ];
+    for (text, name, arm, by, (signature, signed), (body, wired)) in cases {
+        let mut harness = on(text);
+        let at = box_of(&harness, name, arm, by);
+        click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
+        shot(&mut harness, &format!("make-an-input-of-{name}-{arm}"));
+        menu_entry(&harness, "Make an input of the function").click();
+        steps(&mut harness, 6);
+        assert_eq!(text.matches(signature).count(), 1, "{name}");
+        assert_eq!(text.matches(body).count(), 1, "{name}");
+        let made = text.replace(signature, signed).replace(body, wired);
+        assert_eq!(text_of(&harness, path()), made, "{name}");
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, path()), text, "{name}");
+    }
+}

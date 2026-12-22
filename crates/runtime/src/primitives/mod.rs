@@ -127,6 +127,7 @@ const BODIES: &[(PrimitiveLibrary, &str, Body)] = &[
     (PrimitiveLibrary::Errors, "make", errors::make),
     (PrimitiveLibrary::Errors, "raise_if", errors::raise_if),
     (PrimitiveLibrary::Errors, "merge", errors::merge),
+    (PrimitiveLibrary::Errors, "clear", errors::clear),
     (PrimitiveLibrary::Ui, "get", ui::get),
     (PrimitiveLibrary::Ui, "set", ui::set),
     (PrimitiveLibrary::Bytes, "len", bytes::len),

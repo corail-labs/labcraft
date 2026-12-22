@@ -20,6 +20,9 @@ impl Judge for Typed {
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
         Table.errors(file, text)
     }
+    fn library_of_path(&self, file: &str, path: &str, of_a_value: bool) -> Option<String> {
+        Table.library_of_path(file, path, of_a_value)
+    }
     fn value_type(&self, _: &str, _: &str, _: u32, name: &str) -> ValueType {
         match self.0.get(name) {
             Some((kind, shown)) => ValueType { kind: kind.clone(), shown: (*shown).to_owned() },
@@ -1213,4 +1216,110 @@ fn the_comment_of_a_carry_inlined_stays() {
     let edited = run(before, inline_carry("acc", "acc")).unwrap_or_else(|error| panic!("{error:?}"));
     let after = edited.texts.get(FILE).cloned().unwrap_or_default();
     assert!(after.contains("// the sum") && after.contains("t = core.add(x, k)"), "{after}");
+}
+
+fn set_carry_type(structure: &str, carry: &str, ty: Option<&str>) -> Op {
+    Op::StructureSetCarryType { file: FILE.to_owned(), structure: owned(structure), carry: owned(carry), ty: ty.map(owned) }
+}
+
+/// #829: the type on the line of a carry is written, changed and removed (spec 6.2: the type written there, or else that
+/// of its initial value). Its `next`, the reader in the body, the output and its reader outside keep their names, so
+/// nothing else in the text moves. Written by hand from spec 6.2 and 5.2 (`carry name: type = initial`).
+#[test]
+fn the_type_of_a_carry_is_written_changed_and_removed() {
+    let untyped = "use core\n\nfn f(xs: [f64]) -> (y: f64, s: f64) {\n    acc, y = for x in xs, carry acc = 0 {\n        t = core.add(x, acc)\n        next acc = t\n        last t\n    }\n    s = core.abs(acc)\n}\n";
+    let typed = untyped.replace("carry acc = 0", "carry acc: f64 = 0");
+    gives(untyped, set_carry_type("acc", "acc", Some("f64")), &typed);
+    gives(&typed, set_carry_type("acc", "acc", Some("f64[V]")), &untyped.replace("carry acc = 0", "carry acc: f64[V] = 0"));
+    gives(&typed, set_carry_type("acc", "acc", None), untyped);
+    // The second carry of a loop, named by its name, not by its output (`total`).
+    let two = "fn f(xs: [f64]) -> () {\n    #l: a, total = loop carry a = 0, carry b = 1.0 {\n        until ?\n    }\n}\n";
+    gives(two, set_carry_type("#l", "b", Some("f32")), &two.replace("carry b = 1.0", "carry b: f32 = 1.0"));
+    // A comment of the clause stays with it (spec 5.2).
+    let commented = "fn f(x: f64) -> () {\n    #l: acc = loop\n        // the sum\n        carry acc = x\n    {\n        until ?\n    }\n}\n";
+    let edited = run(commented, set_carry_type("#l", "acc", Some("f64"))).unwrap_or_else(|error| panic!("{error:?}"));
+    let after = edited.texts.get(FILE).cloned().unwrap_or_default();
+    assert!(after.contains("// the sum") && after.contains("carry acc: f64 = x"), "{after}");
+}
+
+/// A type of a library brings its `use`, as `structure.add_carry` does, and a value named after that library takes a
+/// suffix (N-14, commands.md 9.2), as in `a_carry_of_a_type_of_a_library_renames_a_value_named_after_it_but_not_its_own_name`;
+/// a library named inside an array type too.
+#[test]
+fn a_carry_typed_with_a_type_of_a_library_uses_that_library() {
+    let named = "fn f(x: f64) -> () {\n    visa = x\n    #l: acc = loop carry acc: i32 = ? {\n        until ?\n    }\n}\n";
+    gives(
+        named,
+        set_carry_type("#l", "acc", Some("[visa.Session]")),
+        "use visa\n\nfn f(x: f64) -> () {\n    #l: acc = loop carry acc: [visa.Session] = ? {\n        until ?\n    }\n    visa2 = x\n}\n",
+    );
+    let before = "fn f(x: f64) -> () {\n    #l: acc = loop carry acc: i32 = ? {\n        until ?\n    }\n}\n";
+    gives(
+        before,
+        set_carry_type("#l", "acc", Some("visa.Session")),
+        &format!("use visa\n\n{}", before.replace("carry acc: i32 = ?", "carry acc: visa.Session = ?")),
+    );
+}
+
+/// What the command refuses, nothing written: a carry that the loop does not have, a structure that is no loop, a type that
+/// does not read, and the type of a carry that starts from a hole, which nothing else gives it (spec 6.2), as
+/// `structure.add_carry` refuses it.
+#[test]
+fn set_carry_type_refuses_what_it_cannot_write() {
+    let hole = "fn f(x: f64) -> () {\n    #l: acc = loop carry acc: i32 = ? {\n        until ?\n    }\n}\n";
+    let error = refused(hole, set_carry_type("#l", "acc", None), "params.invalid", "type");
+    assert!(error.message.contains("gives it no type"), "{error:?}");
+    // `[]` needs a written type (spec 6.2), and so does an array of holes.
+    for empty in ["[]", "[?, [?]]"] {
+        let before = hole.replace("carry acc: i32 = ?", &format!("carry acc: [i32] = {empty}"));
+        refused(&before, set_carry_type("#l", "acc", None), "params.invalid", "type");
+    }
+    refused(hole, set_carry_type("#l", "sum", Some("f64")), "edit.unknown", "carry");
+    refused(hole, set_carry_type("#l", "acc", Some("f64 {")), "params.invalid", "type");
+    refused(hole, set_carry_type("#l", "acc", Some("element bool")), "params.invalid", "type");
+    refused(MATCH, set_carry_type("y", "n", Some("f64")), "params.invalid", "structure");
+}
+
+/// A judge that types the carry `n` as its text writes it, or as an `i32` from its initial value `100` (spec 3.4), else as
+/// an `f64` (`x`): what `check` gives, worked out by hand from spec 6.2 and 3.4.
+struct Carried;
+
+impl Judge for Carried {
+    fn callable(&self, file: &str, call: &str) -> Lookup {
+        Table.callable(file, call)
+    }
+    fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
+        Table.errors(file, text)
+    }
+    fn value_type(&self, _: &str, text: &str, _: u32, name: &str) -> ValueType {
+        // The command asks for the carry under a name of its own (`n_alone`), so that no output of the loop hides it.
+        if !name.starts_with('n') {
+            return ValueType::default();
+        }
+        let shown = if text.contains(&format!("carry {name} = 100")) { "i32" } else { "f64" };
+        ValueType { kind: if shown == "i32" { TypeKind::Integer } else { TypeKind::Other }, shown: shown.to_owned() }
+    }
+}
+
+/// #829, decision of the owner (2026-12-22): "No type" only when it changes nothing. `carry n: f64 = 100` without its type
+/// would be an `i32` (spec 6.2, 3.4), and `core.div` would divide integers: refused, nothing written. `carry n: f64 = x`,
+/// `x` an `f64`, loses its type.
+#[test]
+fn a_carry_loses_its_type_only_when_that_changes_nothing() {
+    let each = |initial: &str| {
+        format!(
+            "use core\n\nfn f(x: f64) -> () {{\n    #l: n = loop carry n: f64 = {initial} {{\n        next n = core.div(n, 2)\n        until ?\n    }}\n}}\n"
+        )
+    };
+    let apply_with = |before: &str| {
+        let before = text(before);
+        let mut files = Files::new();
+        files.insert(FILE, &before);
+        apply(&files, &set_carry_type("#l", "n", None), &Carried, &Limits::default())
+    };
+    let error = apply_with(&each("100")).err().unwrap_or_else(|| panic!("refused expected"));
+    assert_eq!((error.code, error.parameter), ("params.invalid", Some("type")));
+    assert_eq!(error.message, "Its initial value has the type `i32`: without its written type the carry `n` would have it, not `f64`");
+    let edited = apply_with(&each("x")).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(edited.texts.get(FILE), Some(&text(&each("x").replace("carry n: f64 = x", "carry n = x"))));
 }

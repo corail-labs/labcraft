@@ -111,7 +111,8 @@ fn a_wire_drawn_back_from_an_input_turns_as_the_drawing_turns_it() {
 /// dragged 40 to the left, to 136: from (160, 40) to (136, 94), the path goes across to 136 then down through the label,
 /// where the drawing would go down at 160 then across at 94, below the label and above the block of `wait`, which
 /// starts at 96 (it does not come back up the way it came down to 40). So the drop writes the corner (136, 40) too, and
-/// the open wire drawn after it goes where it was dragged.
+/// the open wire drawn after it goes where it was dragged. Its first point, (108, 88), lies on the wire of `w` to `done`:
+/// it is a branch, and the drop keeps that junction first (notation 2.4, #853).
 #[test]
 fn a_dragged_segment_turns_as_the_wire_drawn_after_the_drop() {
     let drawing = rise("    wire w -> ? via (108, 88) (108, -16) (160, 40) (176, 94) at (184, 94)\n");
@@ -126,7 +127,7 @@ fn a_dragged_segment_turns_as_the_wire_drawn_after_the_drop() {
     let routes = moving.routes(&drawing);
     let [(name, moved, via)] = routes.as_slice() else { panic!("{routes:?}") };
     assert_eq!(name, "w -> ?");
-    assert_eq!(via, &[(108, -16), (160, 40), (136, 40), (136, 94)]);
+    assert_eq!(via, &[(108, 88), (108, -16), (160, 40), (136, 40), (136, 94)]);
     let written: Vec<String> = via.iter().map(|(x, y)| format!("({x}, {y})")).collect();
     let dropped = rise(&format!("    wire w -> ? via {} at (184, 94)\n", written.join(" ")));
     let after = open_of_w(&dropped);
@@ -134,4 +135,81 @@ fn a_dragged_segment_turns_as_the_wire_drawn_after_the_drop() {
     let shown = from_point(&drawing, body, moved, (108, -16));
     assert_eq!(from_point(&dropped, after_body, dropped.groups[after].open_line(), (108, -16)), shown);
     assert_eq!(shown, [(108, -16), (160, -16), (160, 40), (136, 40), (136, 94), (184, 94)]);
+}
+
+/// #853, worked by hand: the wire of `w` runs (103, 88), (108, 88), (108, 64), (160, 64), (160, 88) to `done`, whose block
+/// runs from 192 to 208 across and from 80 to 112 down; that of `wait` from 112 to 152 and from 96 to 136. A branch by
+/// clicks from its junction at (160, 72), on the vertical that comes down at 160, the pointer at (200, 120) on the empty
+/// canvas: from the end of the trunk, which comes down, across then down would run down at 200 through `done`, down then
+/// across crosses nothing, so the preview goes down at 160 to 120, then across. Left open there, the wire keeps its
+/// junction first, and is drawn from it as its preview was. From its source, it would come up at 160 to the junction and
+/// could not go back down: across at 72 to 200, then down through `done`.
+#[test]
+fn an_open_branch_keeps_its_junction_and_turns_as_its_preview() {
+    let drawing = rise("");
+    let group = drawing.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "w")).unwrap();
+    let body = drawing.groups[group].wire.as_ref().unwrap().body;
+    let origin = drawing.bodies[body].origin;
+    let point = |(x, y): (i64, i64)| wiring::unit((origin.0 + x * 100, origin.1 + y * 100));
+    let mut drawn = wiring::Wiring::branch(&drawing, group, point((160, 72)), 1.0).unwrap();
+    drawn.state = wiring::State::Clicks;
+    drawn.at = point((200, 120));
+    let preview: Vec<(i64, i64)> = drawn.paths(&drawing)[0].iter().map(|&at| wiring::hundredths(at)).collect();
+    let shown = from_point(&drawing, body, &preview, (160, 72));
+    assert_eq!(shown, [(160, 72), (160, 120), (200, 120)]);
+    let (leave, left_out) = drawn.leave(&drawing, body, (200, 120)).unwrap();
+    assert_eq!((leave.via.as_slice(), left_out), (&[(160, 72)][..], 0));
+    let left = rise("    wire w -> ? via (160, 72) at (200, 120)\n");
+    let open = open_of_w(&left);
+    let line = left.groups[open].open_line();
+    assert_eq!(from_point(&left, body, line, (160, 72)), shown);
+    assert_eq!(line.len(), shown.len(), "drawn from its junction: {line:?}");
+}
+
+/// #853: the open branch above, taken up again by a click on its end, shows what it showed: from its junction, down at
+/// 160 to 120, then across to the pointer at its end. Left open there again, it keeps its junction first; so it does when
+/// a new drawing comes while it is taken up.
+#[test]
+fn an_open_branch_taken_up_again_turns_as_it_is_drawn() {
+    let drawing = rise("    wire w -> ? via (160, 72) at (200, 120)\n");
+    let group = open_of_w(&drawing);
+    let open = crate::open::of_group(&drawing, group).unwrap();
+    let body = open.body;
+    let line = from_point(&drawing, body, drawing.groups[group].open_line(), (160, 72));
+    assert_eq!(line, [(160, 72), (160, 120), (200, 120)]);
+    let end = crate::open::end_on_canvas(&drawing, &open);
+    let taken = wiring::Wiring::open(&drawing, &open, end, wiring::State::Clicks).unwrap();
+    let preview: Vec<(i64, i64)> = taken.paths(&drawing)[0].iter().map(|&at| wiring::hundredths(at)).collect();
+    assert_eq!(from_point(&drawing, body, &preview, (160, 72)), line);
+    let (leave, left_out) = taken.leave(&drawing, body, (200, 120)).unwrap();
+    assert_eq!((leave.via.as_slice(), left_out), (&[(160, 72)][..], 0));
+    // A new drawing while it is taken up: rebuilt there, it is still a branch from its junction.
+    let mut again = wiring::Wiring::new(&drawing, taken.from, taken.at, taken.state).unwrap();
+    again.open = taken.open.clone();
+    again.branch_again(&taken, &drawing);
+    assert_eq!((again.branch, again.bends.len()), (taken.branch, 0));
+}
+
+/// #853: a segment of an open branch dragged keeps its junction first among the points written. The branch above, its
+/// segment across at 120 moved down 8, to 128: the line dragged goes down at 160 to 128, across to 184, where it jogs back
+/// up to 120, 16 before its end, which stays (`moved`). The drop writes the junction, then the ends of the two verticals;
+/// the drawing goes through them as the line dragged does.
+#[test]
+fn a_dragged_segment_of_an_open_branch_keeps_its_junction() {
+    let drawing = rise("    wire w -> ? via (160, 72) at (200, 120)\n");
+    let group = open_of_w(&drawing);
+    let body = drawing.groups[group].wire.as_ref().unwrap().body;
+    let origin = drawing.bodies[body].origin;
+    let grab = wiring::unit((origin.0 + 18_000, origin.1 + 12_000));
+    let mut moving = rerouting::Rerouting::grab_open(&drawing, group, grab, 1.0).unwrap();
+    moving.by = 800;
+    let routes = moving.routes(&drawing);
+    let [(name, moved, via)] = routes.as_slice() else { panic!("{routes:?}") };
+    assert_eq!(name, "w -> ?");
+    assert_eq!(via, &[(160, 72), (160, 128), (184, 120)]);
+    let dropped = rise("    wire w -> ? via (160, 72) (160, 128) (184, 120) at (200, 120)\n");
+    let after = open_of_w(&dropped);
+    let shown = from_point(&drawing, body, moved, (160, 72));
+    assert_eq!(from_point(&dropped, body, dropped.groups[after].open_line(), (160, 72)), shown);
+    assert_eq!(shown, [(160, 72), (160, 128), (184, 128), (184, 120), (200, 120)]);
 }

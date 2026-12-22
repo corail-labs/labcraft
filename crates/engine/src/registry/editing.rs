@@ -430,7 +430,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "wire.connect",
             "Connect Wire",
             "Wire a value to an input, or to an output of the function",
-            "Wires `from` (a value, `node.output`, or a label for an order wire) to `to` (`node`, `node.input`, `r.0`, `msg.parts.2`, `node.after`, or `output x`). An input that is wired or holds a constant is `wire.occupied` unless `replace`; a value of a type the input does not take is `wire.type_mismatch` unless `accept_mismatch`, which writes it and gives `LC3001`. A wire that closes a cycle is `wire.cycle`; a value the input cannot see is `wire.out_of_scope`. A value wired to an output of the function takes the name of the output, and `renamed` says so. `to` names a `yield` by the output of its structure, with `arm`, the patterns of its arm; a `collect` by the output of its loop, an `until` by the loop, and `next x` by `n.next.x`. A wire from inside an arm to outside adds an output to the structure: that arm yields it, the other arms a hole, and `names.output` gives it. A wire from inside a loop to outside needs `through`: each loop it leaves takes the value out as a `last`, a `collect` or a carry of its last value.",
+            "Wires `from` (a value, `node.output`, or a label for an order wire) to `to` (`node`, `node.input`, `r.0`, `msg.parts.2`, `node.after`, or `output x`). An input that is wired or holds a constant is `wire.occupied` unless `replace`; a value of a type the input does not take is `wire.type_mismatch` unless `accept_mismatch`, which writes it and gives `LC3001`. A wire that closes a cycle is `wire.cycle`; a value the input cannot see is `wire.out_of_scope`. A value wired to an output of the function takes the name of the output, and `renamed` says so. A wire of a type with a unit (`f64[V]`) to `x` of a `core.unitless` that gives no unit writes that unit too (`[V]`); a unit already written stays. `to` names a `yield` by the output of its structure, with `arm`, the patterns of its arm; a `collect` by the output of its loop, an `until` by the loop, and `next x` by `n.next.x`. A wire from inside an arm to outside adds an output to the structure: that arm yields it, the other arms a hole, and `names.output` gives it. A wire from inside a loop to outside needs `through`: each loop it leaves takes the value out as a `last`, a `collect` or a carry of its last value.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1544,6 +1544,24 @@ pub(super) fn catalog() -> Vec<Command> {
                     ("file", string(FILE)),
                     ("structure", string("The loop.")),
                     ("carry", string("The name of the carry.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "structure", "carry"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "structure.set_carry_type",
+            "Set Carry Type",
+            "Write, change or remove the type of a carry",
+            "Writes `type` on the line of the carry (`carry k: f64 = 0`), or, without `type`, removes it, the carry then having the type of its initial value (spec 6.2). Its `next`, its readers and its output stay wired: `check` judges what the new type does to them. A carry that starts from a hole keeps its type (`params.invalid`). A `type` of a library adds its `use`.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("structure", string("The loop.")),
+                    ("carry", string("The name of the carry.")),
+                    ("type", string("The type, as the text writes it (`f64[V]`); without it, the carry writes none.")),
                     ("expected_revision", revision()),
                 ],
                 &["file", "structure", "carry"],

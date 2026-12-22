@@ -958,7 +958,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="735" y="1199.65" font-size="10" style="fill: var(--ink-muted)">queue.closed</text>
 </g>
 <g data-arm="other (other)">
-<text x="735" y="1351.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+<text x="735" y="1351.65" font-size="10" style="fill: var(--ink-muted)">other</text>
 </g>
 <g data-wire="a" data-to="y.x">
 <path d="M723 1096 L773.28 1096 Q777.28 1096 777.28 1092 L777.28 1092 Q777.28 1088 781.28 1088 L795 1088" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>

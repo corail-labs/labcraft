@@ -107,7 +107,7 @@ One statement per line, each one node at most.
 | Building a struct | `p = Pair { low: a, high: b }` | Every field, once |
 | Building a variant | `r = Reading.Value(x)` | One argument per value; `Reading.Missing` alone is a value, no node |
 | A label | `#close: e9 = visa.close(s, err: e8)` | Names the node, for `after:` |
-| A call alone | `#beep: sound.beep()` | For a function with no outputs; one with an `err` output gets `LC4101` |
+| A call alone | `#beep: sound.beep()` | For a function with no outputs; one with an `err` output gets `LC4101`, `errors.clear` apart |
 
 - **No nesting**: an argument is a name, a field (`p.low`), a variant (`Mode.Fast`), a literal, or a unit in
   brackets, never a call (`LC1004`).
@@ -296,10 +296,15 @@ reading = handle e3 {
 - `io.timeout(err) =>` binds the error to a name, to yield it on. **An error that no arm yields is cleared.**
 - `errors.merge(e1, e2, …)` joins errors: the first one that holds an error leads, the others go with it.
   Two error wires meet only there.
+- `errors.clear(e)` gives `none`: put it on the error wire so that the nodes after it run despite an error;
+  that error is then reported only if it reaches an `err` output another way, through an `errors.merge` where
+  the two paths meet. `after: e` instead runs a node after
+  the error and keeps it on its wire.
 - `errors.raise_if(condition, my.category, "message", err: e)` makes an error when `condition` is true;
   `errors.make(my.category, code: 3, message: "…")` makes one. A category is a dotted name of your choice.
 - `LC4101` warns when an `err` output of a call is wired nowhere: an error would be lost. A `match`, a `handle`
-  or a loop that drops an error does it on purpose, and gets no warning.
+  or a loop that drops an error does it on purpose, and gets no warning; nor does `errors.clear`, whose output is
+  always `none`.
 - When the top-level function ends with an error on `err`, the run's status is `error` and the report gives
   the error, its category, its message and where it came from.
 

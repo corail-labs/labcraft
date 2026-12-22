@@ -180,6 +180,18 @@ impl Shown {
     }
 }
 
+/// What the list of types of a carry says of "No type" (notation 2.6, #829): the carry loses its written type only when
+/// that changes nothing (decision of the owner, 2026-12-22).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoType {
+    /// Not in the list: the carry writes no type, or its initial value gives it none (a hole, `[]`).
+    Absent,
+    /// First in the list.
+    Offered,
+    /// First in the list, greyed, with the reason as its tooltip: the initial value has another type.
+    Refused(String),
+}
+
 /// What a gesture asks for (architecture 12.6): the host makes it a command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
@@ -292,6 +304,10 @@ pub enum Intent {
     /// "Make it a notch" on the terminal of the carry `carry` on the left edge of a loop (notation 2.6, #808):
     /// `structure.inline_carry`, what read the carry reads its initial value.
     InlineCarry { structure: String, carry: String },
+    /// "Type…" on the terminal of the carry `carry` of a loop, on either edge (notation 2.6, #829): the host opens the list
+    /// of types, "No type" first as `no_type` says, on `now`, the type the carry has, chosen, and writes the one chosen
+    /// with `structure.set_carry_type`.
+    PickCarryType { structure: String, carry: String, no_type: NoType, now: Option<String> },
     /// `structure.set_passage` (notation 2.6): a part `carry x`, `collect y` or `last y` of a loop becomes a `to`, `carry`,
     /// `collect` or `last`, from the context menu of its terminal.
     SetPassage { structure: String, part: String, to: &'static str },
@@ -320,8 +336,10 @@ pub enum Intent {
     /// `node.set_types` of `node`: "Remove the types" of the menu of a call that writes some, with none.
     SetTypes { node: String, types: Vec<String> },
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
-    /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, in one `commands.batch`.
-    MakeTerminal { terminal: String, ty: String, from: String, to: String },
+    /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, of the arm `arm` of a `yield`, in one
+    /// `commands.batch`. For an input of a structure that held a constant (notation 2.6, #831), `default` is that constant,
+    /// written as the default of the new input, and the wire replaces it.
+    MakeTerminal { terminal: String, ty: String, from: String, to: String, arm: Option<String>, default: Option<String> },
     /// A constant written on a terminal made a named constant (notation 2.7): `constant.add` of `value` named `name`, at
     /// `at` in units of the frame `within`, then `wire.connect` from it to the input `first` that held it, which it
     /// replaces; for a wire from its dot dropped on a second input, one to `second` too, with `replace` and
@@ -880,6 +898,7 @@ impl Canvas {
                 let old = self.drawing.as_ref()?;
                 again.bends = wiring.bends.iter().filter_map(|bend| bend.again(old, &drawing)).collect();
                 again.open = open;
+                again.branch_again(&wiring, &drawing);
                 // From a notch that is gone, it ends: it would go on from a terminal that took no click.
                 again.start = match wiring.start {
                     Some(start) => Some(wiring::notch_again(old, &drawing, start)?),
@@ -2030,18 +2049,19 @@ impl Canvas {
             if let Some(parts) = parts::PartsMenu::of(&frame.drawing, placed, context_arm, context_port, &shown_arm) {
                 part = parts.ui(ui);
             }
-            // A terminal of the node that holds nothing (notation 2.4).
-            if let Some((made, ty)) = context_port
+            // A terminal of the node that holds nothing (notation 2.4), an input of a structure that takes a constant (2.6).
+            if let Some((port, (made, ty))) = context_port
                 .filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed)))
-                .and_then(|port| signature::makeable(&frame.drawing, port))
+                .and_then(|port| signature::in_the_menu(&frame.drawing, port).map(|made| (port, made)))
             {
                 let text = if made { "Make an input of the function" } else { "Make an output of the function" };
-                let button = ui.add_enabled(ty.is_some(), egui::Button::new(text));
-                let button = if ty.is_none() {
-                    button.on_disabled_hover_text("Its type is not known: add the terminal from the edge of the frame")
+                let why = if signature::cut_constant(&frame.drawing, port) {
+                    Some(fields::CUT_CONSTANT)
                 } else {
-                    button
+                    ty.is_none().then_some("Its type is not known: add the terminal from the edge of the frame")
                 };
+                let button = ui.add_enabled(why.is_none(), egui::Button::new(text));
+                let button = if let Some(why) = why { button.on_disabled_hover_text(why) } else { button };
                 if button.clicked() {
                     make = true;
                     ui.close();
@@ -3444,7 +3464,7 @@ impl Canvas {
                 // A field waits for its answer: it keeps the keys.
                 _ if self.field_open() => {}
                 _ if fields::takes_constant(drawing, port) && matches!(port.holds, labcraft_diagram::Holds::Constant(_)) => {
-                    input.intents.push(Intent::Say("This constant is too long to edit here: edit it in the view Text".to_owned()));
+                    input.intents.push(Intent::Say(fields::CUT_CONSTANT.to_owned()));
                 }
                 _ => input.intents.push(Intent::Say("This terminal takes no constant".to_owned())),
             }

@@ -1295,6 +1295,20 @@ fn selection(harness: &Harness<'_, State>) -> labcraft_engine::view::Selection {
     harness.state().host.session.borrow().view().main.selection.clone()
 }
 
+/// What the window put on the clipboard in the next frames.
+fn copied(harness: &mut Harness<'_, State>) -> Option<String> {
+    let mut found = None;
+    for _ in 0..6 {
+        steps(harness, 1);
+        for command in &harness.output().platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                found = Some(text.clone());
+            }
+        }
+    }
+    found
+}
+
 #[test]
 fn a_click_on_a_node_selects_it_in_the_session_and_the_inspector_and_the_keys_follow() {
     let mut harness = harness(fake());
@@ -1428,7 +1442,11 @@ fn surround_with_from_the_context_menu_makes_each_kind() {
             "ok",
             format!("    a = match ok {{\n        true => {{\n{inner}            yield a2\n        }}\n        false => yield ?\n    }}\n"),
         ),
-        ("handle", "e", format!("    a = handle e {{\n        ok => {{\n{inner}            yield a2\n        }}\n        _ => yield ?\n    }}\n")),
+        (
+            "handle",
+            "e",
+            format!("    a = handle e {{\n        ok => {{\n{inner}            yield a2\n        }}\n        _(other) => yield ?\n    }}\n"),
+        ),
         ("for", "0..3", "    a = for i in 0..3 {\n        a2 = core.mul(x, 2.0)\n        collect a2\n    }\n".to_owned()),
         ("loop", "", "    a = loop {\n        a2 = core.mul(x, 2.0)\n        collect a2\n        until ?\n    }\n".to_owned()),
     ];
@@ -5064,6 +5082,8 @@ mod constants;
 mod fields;
 #[path = "window/in_its_box.rs"]
 mod in_its_box;
+#[path = "window/locked.rs"]
+mod locked;
 #[path = "window/open.rs"]
 mod open;
 #[path = "window/structures.rs"]

@@ -2318,6 +2318,14 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   value, by the same places that `node.delete` takes a value out of, and the routes of the carry move to that value. The
   menu greys it from the drawing alone (`parts::why_not_inline`): the initial value that the terminal holds, whether the carry writes its type
   (`Port::typed`), and the values that each body binds, by the outputs of its nodes and the terminals at its head; the command says the same reason.
+  `structure.set_carry_type` (#829, `edit/parts/carry_type.rs`) changes the type on the line of a carry alone: no name
+  changes, so no wire nor entry moves, and `check` judges the rest. The menu offers "No type" from the same
+  `Port::typed`, and not where `Port::untyped_start` says that the initial value gives no type (`Operand::gives_no_type`,
+  a hole or `[]`), which the command refuses by the same function. "No type" that would change the type is refused by the
+  command from `check` itself, the type of the carry before and after (`Judge::value_type`), asked on a copy where the
+  carry alone bears a name of its own, which no output of the loop or of the function hides, and greyed by the menu from
+  the drawing: the own type of a constant (`labcraft_check::literal_type`, `Port::literal_type`, which the default of a
+  new input shares, #827) or the type of the terminal of the value wired, in the frame of the loop.
 
 ### 12.8 `mcp` (L7)
 
@@ -2727,7 +2735,8 @@ side, the language (1, 2, 3, 5) and the window (4a after 1 and 2, then 4b after 
 [commands.md](commands.md) (9.11), [ide.md](ide.md) (3 and 4) and [cli.md](cli.md) (`LC5025`); the scenarios are
 [acceptance-0.8.0.md](acceptance-0.8.0.md). What follows is the arrangement of the code.*
 
-The release adds no concept to the language: its program runs as in 0.7.0. `ir` and `runtime` do not change.
+The release adds no concept to the language, one primitive apart (`errors.clear`, spec A.2): its program runs as in
+0.7.0. `ir` does not change, and `runtime` only gains the body of that primitive.
 
 ### 15.1 Crates and layers
 
@@ -2814,7 +2823,8 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
 - **The list** is opened by `Intent::ListArms` and drawn by `ide/src/arms.rs`. Its frame, its rows and its keys are those of quick
   insertion, in `ide/src/list.rs`, which both use. "Type it…" goes back to the canvas (`Canvas::type_arm`).
 - **"With its value"** is `Intent::SetPatterns`: `structure.set_patterns` leaves the holes, as it does for any pattern. No
-  command changed.
+  command changed. The arm `_` of a `handle` has it too (#828): `BodyDrawn::handle` says the arm is one, and
+  `sources::toggled_other` binds its error under `other`; the tab, and the menu, name it by `other_tab` of `diagram`.
 
 ### 15.7 As step 4 writes a field of a struct
 

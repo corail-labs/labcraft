@@ -165,6 +165,19 @@ fn a_match_on_an_enumeration_of_a_library_renames_a_value_named_after_it() {
     assert_eq!(renamed(&edited), [("visa".to_owned(), "visa2".to_owned())]);
 }
 
+/// The last arm of a new `handle` binds its error to `other` (commands.md 9.6, #828), numbered when a value of the function
+/// has that name (N-14): here the parameter `other`, so `other2`.
+#[test]
+fn the_last_arm_of_a_handle_binds_its_error_to_other() {
+    let judge = typed(&[("other", TypeKind::Error)]);
+    gives_with(
+        &judge,
+        "fn f(other: error) -> () {\n}\n",
+        with_selector(surround(StructureKind::Handle, &[]), "other"),
+        "fn f(other: error) -> () {\n    #handle_node: _ = handle other {\n        ok => {\n        }\n        _(other2) => {\n        }\n    }\n}\n",
+    );
+}
+
 #[test]
 fn a_selector_of_another_type_is_refused() {
     let judge = typed(&[("x", TypeKind::Other)]);
@@ -316,7 +329,7 @@ fn a_structure_starts_from_a_hole() {
     let empty = |op: Op, body: &str| gives_with(&typed(&[]), before, op, &format!("fn f(item: f64) -> () {{\n{body}}}\n"));
     empty(
         with_selector(surround(StructureKind::Handle, &[]), "?"),
-        "    #handle_node: _ = handle ? {\n        ok => {\n        }\n        _ => {\n        }\n    }\n",
+        "    #handle_node: _ = handle ? {\n        ok => {\n        }\n        _(other) => {\n        }\n    }\n",
     );
     // The clause is named `item`, numbered when taken (N-14).
     empty(with_over(surround(StructureKind::For, &[]), "?"), "    #for_node: _ = for item2 in ? {}\n");

@@ -424,6 +424,14 @@ pub enum Op {
         structure: String,
         carry: String,
     },
+    /// `structure.set_carry_type` (#829): the type on the line of a carry of a loop is written, changed, or removed (`ty`
+    /// none).
+    StructureSetCarryType {
+        file: String,
+        structure: String,
+        carry: String,
+        ty: Option<String>,
+    },
     /// `structure.set_option`.
     StructureSetOption {
         file: String,
@@ -691,6 +699,7 @@ impl Op {
             | Op::StructureRemovePart { file, .. }
             | Op::StructureSetPassage { file, .. }
             | Op::StructureInlineCarry { file, .. }
+            | Op::StructureSetCarryType { file, .. }
             | Op::StructureSetOption { file, .. }
             | Op::FunctionSetDoc { file, .. }
             | Op::TypeAddMember { file, .. }
@@ -1186,6 +1195,9 @@ pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Resu
         Op::StructureRemovePart { structure, part, .. } => parts::remove_part(&mut edit, judge, structure, part)?,
         Op::StructureSetPassage { structure, part, to, .. } => parts::set_passage(&mut edit, judge, structure, part, *to, &mut edited)?,
         Op::StructureInlineCarry { structure, carry, .. } => parts::inline_carry(&mut edit, judge, structure, carry, &mut edited)?,
+        Op::StructureSetCarryType { structure, carry, ty, .. } => {
+            parts::set_carry_type(&mut edit, judge, structure, carry, ty.as_deref(), &mut edited)?
+        }
         Op::StructureSetOption { structure, option, on, .. } => parts::set_option(&mut edit, structure, *option, *on)?,
         Op::FunctionSetDoc { doc, .. } => signature::set_doc(&mut edit, doc)?,
         // Handled above, since they edit a type and not a function.

@@ -555,13 +555,17 @@ fn the_arrow_of_a_unit_says_its_direction() {
 }
 
 /// Notation 2.7 (#378): the glyph of a `core.with_unit` and of a `core.unitless` opens the list of the units, with a unit
-/// or without one (`LC2101`); no other node has it, `core.abs` with its sign neither.
+/// or without one (`LC2101`); no other node has it, `core.abs` with its sign neither. Written by hand from the text.
 #[test]
 fn a_with_unit_and_a_unitless_say_that_their_glyph_takes_a_unit() {
     let source = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[V], u: f64, z: f64, w: f64) {\n    y = core.with_unit(a, [V])\n    u = core.unitless(y, [V])\n    z = core.abs(a)\n    w = core.with_unit(a)\n}\n";
     let drawing = drawing_that_says(&[("main.lcf", source)], &["LC2101", "LC3001"]);
     let glyph = |name: &str| drawing.placed.iter().find(|placed| placed.name == name).map(|placed| placed.unit_glyph);
     assert_eq!([glyph("y"), glyph("u"), glyph("z"), glyph("w")], [Some(true), Some(true), Some(false), Some(true)]);
+    // Whether the call gives its unit: the list does not open on a `core.unitless` inserted from a wire that gave it one
+    // (#833, notation 2.7).
+    let written = |name: &str| drawing.placed.iter().find(|placed| placed.name == name).map(|placed| placed.unit_written);
+    assert_eq!([written("y"), written("u"), written("z"), written("w")], [Some(true), Some(true), Some(false), Some(false)]);
 }
 
 /// Decided at step 2 of M0v: 24 for the header, the first line at 40, lines 24 apart, the last 16 above the bottom, 12
@@ -5684,6 +5688,24 @@ fn the_end_of_an_open_wire_takes_the_corner_of_a_waypoint() {
     assert_eq!(line[at..], [(108, 88), (108, -16), (130, -16)], "{line:?}");
 }
 
+/// #853: an open wire whose first waypoint lies on a wire of its value is a branch of it (notation 2.4). In the loop of
+/// #685, the wire of `w` comes down at 160 from 64 to `done`; `w -> ? via (160, 72) at (200, 120)` starts at (160, 72), its
+/// junction, with a junction point there, and turns from it as from the end of that trunk, which comes down: across then
+/// down would run down at 200 through the block of `done` (192 to 208, 80 to 112), down then across crosses nothing. From
+/// its source it would come up at 160 to (160, 72) and go across at 72, through `done`.
+#[test]
+fn an_open_branch_starts_at_its_junction() {
+    let text = format!("{RISE_685}    wire w -> ? via (160, 72) at (200, 120)\n}}\n");
+    let drawing = drawing_that_says(&[("main.lcf", &text)], &["LC5025"]);
+    let open = |group: &&crate::Group| group.wire.as_ref().is_some_and(|wire| wire.value == "w") && !group.open_line().is_empty();
+    let group = drawing.groups.iter().find(open).unwrap();
+    let origin = drawing.bodies[group.wire.as_ref().unwrap().body].origin;
+    let line: Vec<(i64, i64)> = group.open_line().iter().map(|&(x, y)| ((x - origin.0) / 100, (y - origin.1) / 100)).collect();
+    assert_eq!(line, [(160, 72), (160, 120), (200, 120)]);
+    let junction = (origin.0 + 16_000, origin.1 + 7_200);
+    assert!(group.shapes.iter().any(|shape| matches!(shape, Shape::Circle { x, y, radius: 300, .. } if (*x, *y) == junction)), "{:?}", group.shapes);
+}
+
 /// A node of the chain that the file moves away, up and to the right, in a loop, leaves the free node that stood above it
 /// where it was: nothing is in its way any more (notation 2.1, the others move apart only as far as needed). In the
 /// frame of the function, the axis would follow it (notation 2.1): a loop, whose axis stays.
@@ -6225,4 +6247,12 @@ fn a_call_without_after_has_a_latent_order_terminal_that_takes_any_value() {
     let flag = drawing.ports.iter().position(|port| port.name == "flag" && !port.input).unwrap();
     let verdicts = crate::wiring(&drawing, flag);
     assert!(matches!(verdicts[first_latent], Some(crate::Verdict::Takes { replaces: false, .. })), "{:?}", verdicts[first_latent]);
+}
+
+/// The tab of an arm `_` (notation 5.2, #828): `other`, a name `other` or numbered by N-14 alone, another name after it.
+#[test]
+fn the_tab_of_the_arm_other_says_other_once() {
+    let tabs: Vec<Option<String>> = ["_", "_(other)", "_(other2)", "_(err)", "_(other1)", "_(other02)", "other2", "ok"].map(crate::other_of).into();
+    let expected = [Some("other"), Some("other"), Some("other2"), Some("other (err)"), Some("other (other1)"), Some("other (other02)"), None, None];
+    assert_eq!(tabs, expected.map(|tab| tab.map(str::to_owned)));
 }

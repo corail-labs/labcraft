@@ -71,6 +71,15 @@ pub(crate) fn path(drawing: &Drawing, group: usize) -> &[(i64, i64)] {
     drawing.groups.get(group).map(|group| group.open_line()).unwrap_or_default()
 }
 
+/// The trunk of the open wire that the group `group` draws, when it is a branch (notation 2.4): the wire of its value up
+/// to its junction, where its line starts, in hundredths, as the drawing found it (#853); none for one from its source.
+pub(crate) fn trunk(drawing: &Drawing, group: usize) -> Option<Vec<(i64, i64)>> {
+    let wire = drawing.groups.get(group)?.wire.as_ref()?;
+    let trunk = &wire.open.as_ref()?.trunk;
+    let origin = drawing.bodies.get(wire.body)?.origin;
+    (!trunk.is_empty()).then(|| trunk.iter().map(|&(x, y)| (origin.0 + x, origin.1 + y)).collect())
+}
+
 /// The open wire under the pointer at `at`, among `groups`, shown: its end within `end_reach`, which comes first, or its
 /// line within `reach`; and whether it is its end.
 pub(crate) fn find(

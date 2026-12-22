@@ -168,6 +168,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: field_read.get(&(index, input)).map(|field| field.path.clone()).unwrap_or_default(),
                 pill: context.field_pills.get(&(index, input)).copied(),
                 typed: terminal.seldom().typed,
+                untyped_start: terminal.seldom().untyped_start,
+                literal_type: terminal.seldom().literal_type.clone(),
             };
             ports.push(port);
         }
@@ -218,6 +220,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: String::new(),
                 pill: None,
                 typed: false,
+                untyped_start: false,
+                literal_type: None,
             };
             ports.push(port);
         }
@@ -267,6 +271,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: String::new(),
                 pill: None,
                 typed: false,
+                untyped_start: false,
+                literal_type: None,
             };
             if is_latent {
                 latent.push(port);
@@ -427,6 +433,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     field: String::new(),
                     pill: None,
                     typed: false,
+                    untyped_start: false,
+                    literal_type: None,
                 };
                 if bound_in != body {
                     notches.push((ports.len(), bound_in));
@@ -1169,8 +1177,9 @@ pub(crate) fn owners(graph: &Graph<'_>, placed_of: &[Option<usize>]) -> Vec<Owne
             let parallel = structure.is_some_and(|structure| structure.parallel);
             let continue_on_error = structure.is_some_and(|structure| structure.kind == StructureKind::Loop && structure.badge.is_some());
             let events = structure.is_some_and(|structure| structure.kind == StructureKind::Events);
+            let handle = structure.is_some_and(|structure| structure.kind == StructureKind::Handle);
             let arm = if body.arm.is_some() { body.traced.clone() } else { String::new() };
-            Owner { owner, looping, each, parallel, continue_on_error, events, arm }
+            Owner { owner, looping, each, parallel, continue_on_error, events, handle, arm }
         })
         .collect()
 }
@@ -1183,5 +1192,6 @@ pub(crate) struct Owner {
     pub parallel: bool,
     pub continue_on_error: bool,
     pub events: bool,
+    pub handle: bool,
     pub arm: String,
 }

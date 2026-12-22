@@ -126,6 +126,15 @@ pub(crate) struct Branch {
     pub trunk: (i64, i64),
 }
 
+/// Where the open wire `open` starts when it is a branch (notation 2.4): its junction, as the drawing found it (#853).
+fn open_branch(drawing: &Drawing, open: &crate::open::Open) -> Option<Branch> {
+    let trunk = crate::open::trunk(drawing, open.group)?;
+    let &at = trunk.last()?;
+    let before = trunk.iter().rev().find(|&&point| point != at).copied().unwrap_or(at);
+    let origin = drawing.bodies.get(open.body)?.origin;
+    Some(Branch { at, vertical: before.0 == at.0, body: open.body, origin, trunk: before })
+}
+
 /// Points in hundredths, or in units.
 type Path = Vec<(i64, i64)>;
 
@@ -272,10 +281,29 @@ impl Wiring {
         let from = crate::open::source(drawing, open)?;
         let mut wiring = Wiring::new(drawing, from, at, state)?;
         let origin = drawing.bodies.get(open.body)?.origin;
-        wiring.bends =
-            open.via.iter().map(|&via| Bend { body: open.body, via, at: unit((origin.0 + via.0 * 100, origin.1 + via.1 * 100)) }).collect();
+        // A branch starts at its junction, its first bend, as the drawing draws it (notation 2.4, #853).
+        wiring.branch = open_branch(drawing, open);
+        wiring.bends = open
+            .via
+            .iter()
+            .skip(usize::from(wiring.branch.is_some()))
+            .map(|&via| Bend { body: open.body, via, at: unit((origin.0 + via.0 * 100, origin.1 + via.1 * 100)) })
+            .collect();
         wiring.open = Some(open.clone());
         Some(wiring)
+    }
+
+    /// The same wire over a new drawing, as `again` is rebuilt there: an open branch taken up again keeps its junction,
+    /// found again on the new drawing, or as its first bend when it no longer lies on a wire of its value (#853).
+    pub(crate) fn branch_again(&mut self, before: &Wiring, drawing: &Drawing) {
+        let Some(open) = &self.open else { return };
+        self.branch = open_branch(drawing, open);
+        if self.branch.is_none()
+            && let Some(branch) = before.branch
+            && let Some(via) = before.junction_in(branch.body)
+        {
+            self.bends.insert(0, Bend { body: branch.body, via, at: unit(branch.at) });
+        }
     }
 
     /// The wire left open at `at`, in units of the frame of `body` (notation 2.7, "An open wire"): its bends in the frame
@@ -507,7 +535,9 @@ impl Wiring {
     /// The paths of the wire as it is drawn now, in units: square from its start to the pointer, or to the terminal it
     /// snaps to; a branch snapped to an input of its body, by the route its points will give it.
     pub fn paths(&self, drawing: &Drawing) -> Vec<Vec<Pos2>> {
-        if let Some(input) = self.over.and_then(|over| drawing.ports.get(over))
+        // Bends clicked after the junction give the routes of the drop, as `intent` writes them.
+        if self.bends.is_empty()
+            && let Some(input) = self.over.and_then(|over| drawing.ports.get(over))
             && let Some((path, _)) = self.branch_route(input)
         {
             return vec![path.into_iter().map(unit).collect()];

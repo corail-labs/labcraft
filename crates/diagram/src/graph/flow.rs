@@ -168,6 +168,11 @@ impl<'a> Builder<'a> {
             if carry.ty.is_some() {
                 input.seldom_mut().typed = true;
             }
+            if carry.value.gives_no_type() {
+                input.seldom_mut().untyped_start = true;
+            } else if carry.ty.is_some() {
+                input.seldom_mut().literal_type = labcraft_check::literal_type(&carry.value, self.names, &labcraft_types::Limits::default());
+            }
             input
         };
         let mut inputs = Vec::new();
@@ -332,8 +337,7 @@ impl<'a> Builder<'a> {
                 let titles: Vec<String> = arm_of
                     .patterns()
                     .map(|pattern| match pattern {
-                        Pattern::Wildcard { binding: None, .. } => "other".to_owned(),
-                        Pattern::Wildcard { binding: Some(binding), .. } => format!("other ({})", self.text(binding.name)),
+                        Pattern::Wildcard { binding, .. } => crate::other_tab(binding.as_ref().map(|binding| self.text(binding.name)).as_deref()),
                         // The variant alone, as for a constant (notation 3.1): `RunStep`, `Value(v)`.
                         Pattern::Variant { path, bindings, .. } => {
                             let variant = path.segments().last().map(|name| self.text(name)).unwrap_or_default();

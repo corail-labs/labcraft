@@ -95,3 +95,66 @@ fn a_double_click_on_the_glyph_changes_the_unit() {
     assert_eq!(body(&harness), changed, "no unit: nothing written");
     assert!(says(&harness, "unknown unit `Vx`"), "the message of check");
 }
+
+// The unit of `core.unitless` from the wire on its input (#833)
+
+/// `raw` has a unit, `bare` none; `n`, a `core.unitless` that gives no unit yet (`LC2101`).
+const FROM_WIRE: &str = "labcraft 1\n\nuse core\n\nfn main(raw: f64[V], bare: f64) -> (y: f64) {\n    n = core.unitless()\n    y = bare\n}\n";
+
+/// The centre of the element of the canvas whose label holds `text`.
+fn element_with(harness: &Harness<'_, State>, text: &str) -> egui::Pos2 {
+    use egui_kittest::kittest::NodeT as _;
+    harness
+        .query_all_by_label_contains(text)
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::ListBoxOption)
+        .unwrap_or_else(|| panic!("no element with `{text}` on the canvas"))
+        .rect()
+        .center()
+}
+
+/// Issue #833, notation 2.6: a wire of `f64[V]` dragged onto `x` of a `core.unitless` without a unit writes `[V]` with
+/// it, by position after the value as `node.set_unit` writes it (spec A.1), in one step that undo takes back whole.
+#[test]
+fn a_wire_with_a_unit_gives_its_unit_to_a_unitless() {
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake_with(&[("/p/main.lcf", FROM_WIRE)]), prefs_with("appearance.theme", json!(theme)));
+        steps(&mut harness, 4);
+        shot(&mut harness, &format!("unitless_before_the_wire_{theme}"));
+        let (from, to) = (element_with(&harness, "input raw"), element_with(&harness, "input x of n"));
+        drag_from(&mut harness, from, to);
+        assert_eq!(body(&harness), FROM_WIRE.replace("n = core.unitless()", "n = core.unitless(raw, [V])"));
+        redrawn(&mut harness);
+        // The pointer leaves the block, so that no tooltip hides it in the picture.
+        harness.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(900.0, 500.0)));
+        steps(&mut harness, 4);
+        shot(&mut harness, &format!("unitless_unit_from_the_wire_{theme}"));
+        undo(&mut harness);
+        assert_eq!(body(&harness), FROM_WIRE, "one step");
+    }
+}
+
+/// `core.unitless` inserted by quick insertion from a wire of the input `input` dropped `down` below it: its line.
+fn unitless_from(harness: &mut Harness<'_, State>, input: &str, down: f32) -> String {
+    let from = element_with(harness, &format!("input {input}"));
+    drag_from(harness, from, from + egui::vec2(40.0, down));
+    type_then_enter(harness, "unitless");
+    redrawn(harness);
+    let text = body(harness);
+    text.lines().find(|line| line.contains(&format!("core.unitless({input}"))).unwrap_or_else(|| panic!("{text}")).to_owned()
+}
+
+/// Issue #833, notation 2.7: `core.unitless` inserted from a wire of `f64[V]` comes with `[V]`, and the list of the units
+/// does not open; from a wire without a unit, it opens as for any insertion (#378).
+#[test]
+fn a_unitless_inserted_from_a_wire_with_a_unit_opens_no_list() {
+    let mut harness = harness(fake_with(&[("/p/main.lcf", FROM_WIRE)]));
+    steps(&mut harness, 4);
+    let line = unitless_from(&mut harness, "raw", 200.0);
+    assert!(line.ends_with(" = core.unitless(raw, [V])"), "{line}");
+    assert!(!says(&harness, "The unit of"), "no list opens");
+    undo(&mut harness);
+    assert_eq!(body(&harness), FROM_WIRE, "one step");
+    let line = unitless_from(&mut harness, "bare", 260.0);
+    assert!(line.ends_with(" = core.unitless(bare)"), "{line}");
+    assert!(says(&harness, "The unit of"), "the list is open");
+}

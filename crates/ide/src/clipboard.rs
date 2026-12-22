@@ -84,7 +84,7 @@ impl Ide {
 
     /// The answers of the copies and of the pastes: the text on the clipboard of the system, the nodes of a cut deleted,
     /// a duplicate pasted, and the nodes pasted selected.
-    pub(crate) fn take_clips(&mut self, ctx: &egui::Context, host: &dyn Host) {
+    pub(crate) fn take_clips(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
         for copying in std::mem::take(&mut self.copying) {
             let Some(answer) = copying.reply.take() else {
                 self.copying.push(copying);
@@ -103,6 +103,13 @@ impl Ide {
                     continue;
                 }
             };
+            // The diagram can have locked since the key: only a copy alone, which edits nothing, goes on.
+            if clip != Clip::Copy
+                && let Some(why) = self.diagram_locked(view, &file, true)
+            {
+                self.say(why);
+                continue;
+            }
             match clip {
                 Clip::Copy => ctx.copy_text(text),
                 Clip::Cut => {

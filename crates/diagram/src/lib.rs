@@ -61,7 +61,7 @@ pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, hole_t
 pub use ports::{FieldFit, Refusal, Verdict, constant_wiring, field_wiring, fields_for, occupied, passage_refusal, refusal_of, takes_field, wiring};
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
-pub use route::{Walls, on_segment, prefix_to, simplify, simplify_keeping, through_points};
+pub use route::{Walls, leaving, on_segment, prefix_to, simplify, simplify_keeping, through_points};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing,
@@ -69,7 +69,7 @@ pub use shape::{
     OpenPoints, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
-pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
+pub use surrounding::{FIRST_EVENT, Head, OTHER, Surrounding, other_of, other_tab, previewed, short_of, surrounding};
 pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
 pub use values::{
     Choice, Judged, Overlay, Sample, Selector, Series, Valued, expected, input_boxes, inputs_of, loops_inside, selected_node, selected_wire, series,
@@ -353,6 +353,8 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
     let mut placement = place::place(graph, &mut sized, &titles, (style::margin(), style::margin()));
     // What the free corners of the wires of each body go round, kept for a body of any size.
     let walls: Vec<Vec<Area>> = placement.routings.iter().map(Routing::wall_areas).collect();
+    // And the ways round their blocks that the wires of outputs off their default side take.
+    let leaves: Vec<Vec<Vec<(i64, i64)>>> = placement.routings.iter().map(Routing::heads).collect();
     // What the routes of each body were made from, for the preview of a drag, but in a body too large for the preview to
     // route again (`PREVIEW_WORK`), which keeps nothing.
     drawing.routing = std::mem::take(&mut placement.routings)
@@ -364,13 +366,14 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
     let routes = std::mem::take(&mut placement.routes);
     let (owners, homes) = shapes(graph, &titles, (&placement, routes), sized, types, &mut drawing);
     extent_and_margin(&placement, &mut drawing);
-    for (body, walls) in drawing.bodies.iter_mut().zip(walls) {
+    for ((body, walls), leaves) in drawing.bodies.iter_mut().zip(walls).zip(leaves) {
         body.walls = walls;
+        body.leaves = leaves;
     }
     for (body, owner) in drawing.bodies.iter_mut().zip(owners) {
         body.arm = owner.arm;
         (body.owner, body.looping, body.each, body.parallel) = (owner.owner, owner.looping, owner.each, owner.parallel);
-        (body.continue_on_error, body.events) = (owner.continue_on_error, owner.events);
+        (body.continue_on_error, body.events, body.handle) = (owner.continue_on_error, owner.events, owner.handle);
     }
     // After the owners of the bodies, which say what a body is within.
     ports::homes(&mut drawing, &homes);
@@ -631,6 +634,8 @@ fn shapes(
             Kind::Call { types, .. } | Kind::Ui { types, .. } => Some(types),
             _ => None,
         };
+        let unit_glyph =
+            matches!(&node.kind, Kind::Call { primitive: Some(PrimitiveLibrary::Core), short, .. } if short == "with_unit" || short == "unitless");
         drawing.placed.push(Placed {
             key: node.stable.clone(),
             x: at.x,
@@ -682,7 +687,8 @@ fn shapes(
             array: match (&node.kind, sized.value, command_names.get(index).and_then(Option::as_deref)) {
                 (
                     Kind::Constant {
-                        enlarged: Some(constant::Enlarged { content: constant::Content::Array { first, count, literals, element_ty }, .. }), ..
+                        enlarged: Some(constant::Enlarged { content: constant::Content::Array { first, count, literals, element_ty }, .. }),
+                        ..
                     },
                     Some((x, y, width, height)),
                     Some(name),
@@ -734,7 +740,8 @@ fn shapes(
             below: sized.below,
             generics: type_args.map(|types| types.variables.iter().map(|&name| name.to_owned()).collect()).unwrap_or_default(),
             types: type_args.map(|types| types.written.clone()).unwrap_or_default(),
-            unit_glyph: matches!(&node.kind, Kind::Call { primitive: Some(PrimitiveLibrary::Core), short, .. } if short == "with_unit" || short == "unitless"),
+            unit_glyph,
+            unit_written: unit_glyph && matches!(&node.kind, Kind::Call { glyph: Some(graph::Glyph::Unit(_)), .. }),
             coarse: sized.coarse,
         });
         let placed = Some(drawing.placed.len() - 1);
@@ -880,8 +887,10 @@ fn extent_and_margin(placement: &place::Placement, drawing: &mut Drawing) {
             parallel: false,
             continue_on_error: false,
             events: false,
+            handle: false,
             arm: String::new(),
             walls: Vec::new(),
+            leaves: Vec::new(),
         })
         .collect();
     drawing.width = right + dx + style::margin();
@@ -1886,8 +1895,8 @@ fn wire_groups(
             }
         }
     }
-    for path in placement.opens.get(body).into_iter().flatten() {
-        for pair in path.windows(2) {
+    for open in placement.opens.get(body).into_iter().flatten() {
+        for pair in open.path.windows(2) {
             if let (Some(&a), Some(&b)) = (pair.first(), pair.get(1)) {
                 obstacles.segment(a, b);
             }
@@ -2167,15 +2176,22 @@ fn open_wires(graph: &Graph<'_>, body: usize, placement: &place::Placement) -> V
     opens
         .iter()
         .zip(paths)
-        .filter_map(|(open, path)| {
+        .filter_map(|(open, placed)| {
+            let path = &placed.path;
             let &(x, y) = path.last()?;
-            let from_left = matches!(open.from, graph::End::Left(_));
+            // A branch starts at its junction, its first waypoint, on a wire of its value (notation 2.4, #853): a junction
+            // point there, as where a wire leaves the others.
+            let junction = placed.trunk.last().copied();
+            let origin = frame.map_or((0, 0), |frame| frame.origin);
+            let trunk = placed.trunk.iter().map(|&(x, y)| (x - origin.0, y - origin.1)).collect();
+            let from_left = matches!(open.from, graph::End::Left(_)) && junction.is_none();
             let points = to_frame_terminals(edges, from_left, &[], std::slice::from_ref(path)).pop()?;
-            let shapes = vec![
+            let mut shapes = vec![
                 Shape::Wire { points, style },
                 // Hollow: the fill of the frame hides the end of the dashes in it.
                 Shape::Circle { x, y, radius: half, paint: Paint::both(ground, "mark.invalid", style::width_data()) },
             ];
+            shapes.extend(junction.map(|(x, y)| Shape::Circle { x, y, radius: 300, paint: Paint::fill("mark.invalid") }));
             let wire = WireOf {
                 body,
                 error: false,
@@ -2196,7 +2212,7 @@ fn open_wires(graph: &Graph<'_>, body: usize, placement: &place::Placement) -> V
                 arm_sources: Vec::new(),
                 branches: Vec::new(),
                 left_open: Some(open.line),
-                open: Some(OpenPoints { at: open.at, via: open.via.clone() }),
+                open: Some(OpenPoints { at: open.at, via: open.via.clone(), trunk }),
             };
             let group =
                 Group { node: String::new(), title: String::new(), shapes, arm: None, wire: Some(wire), placed: None, within: None, terminals: None };

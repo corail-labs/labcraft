@@ -196,6 +196,23 @@ fn with_its_value_takes_it_away_and_gives_it_back() {
     assert_eq!(sources::toggled(&drawn, "timeout"), Some((false, "timeout(x2)".to_owned())), "an element named `timeout`");
 }
 
+/// "With its value" of the last arm `_` of a `handle` (notation 2.6, #828): taken away, or given back under `other`,
+/// numbered here since a parameter has that name (N-14). Its arm `ok` has none, nor has the arm `_` of a `match`.
+#[test]
+fn with_its_value_on_the_last_arm_of_a_handle() {
+    let text = "labcraft 1\n\nfn main(e: error, n: i32, other: f64) -> () {\n    #h: _ = handle e {\n        ok => {\n        }\n        _(err) => {\n        }\n    }\n    #m: _ = match n {\n        _ => {\n        }\n    }\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let arms = |name: &str| -> Vec<(bool, String)> {
+        let holds = &drawn.placed[placed_named(&drawn, name)].holds;
+        holds.iter().map(|&body| (drawn.bodies[body].handle, drawn.bodies[body].arm.clone())).collect()
+    };
+    assert_eq!(arms("#h"), [(true, "ok".to_owned()), (true, "_(err)".to_owned())]);
+    assert_eq!(arms("#m"), [(false, "_".to_owned())]);
+    assert_eq!(sources::toggled_other(&drawn, "_(err)"), Some((true, "_".to_owned())));
+    assert_eq!(sources::toggled_other(&drawn, "_"), Some((false, "_(other2)".to_owned())));
+    assert_eq!(sources::toggled_other(&drawn, "ok"), None);
+}
+
 /// A click on the `+` of an `events` asks the host for its list, under the `+`, and opens no field; "Type it…" opens it on
 /// what was searched. The `+` of a `match` opens its field, as before.
 #[test]
