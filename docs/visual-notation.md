@@ -807,7 +807,8 @@ a `for` need a value first: a list opens where the selection is, as quick insert
 sees and that the kind takes (a boolean, an integer, a string or an enumeration for a `match`, an error for a `handle`,
 an array for a `for`, which also takes a range typed as the text writes it, `0..n`), those that the selection reads
 first, then in the order of the text. Enter surrounds, Escape cancels and writes nothing. The arms come complete
-(`true` and `false`, each variant), and the nodes go into the first. A `loop` surrounds at once (decision of the owner,
+(`true` and `false`, each variant; `ok` and `_(other)` for a `handle`, its error bound to `other`, numbered when taken,
+N-14), and the nodes go into the first. A `loop` surrounds at once (decision of the owner,
 2026-11-18). An `events` asks first for the source of its arm, typed as the text writes it (`stop`, `voltage(x)`,
 `timeout 1 s`), in a field that lists the controls of the panel of the function (but that of an input or an output, R-23), its element
 parameters, and the notifiers that the frame sees; the nodes go into that arm (0.7.0). The arrows choose a row, and Enter on it or a click writes its
@@ -834,7 +835,10 @@ structure selected:
   `io.timeout(err)`). Enter writes `structure.add_arm`, Escape writes nothing. A double-click on a tab, or "Edit patterns of …" in
   the context menu of the structure, opens the same
   field on the patterns of that arm (the one right-clicked, else the one shown): `structure.set_patterns`. "Remove arm"
-  in the same menu removes it with its nodes (`structure.remove_part`); the last arm has no such entry.
+  in the same menu removes it with its nodes (`structure.remove_part`); the last arm has no such entry. "With its value",
+  after "Edit patterns of …" in the menu of the arm `_` of a `handle`, is checked when the arm binds the error: it
+  takes the error away, what read it left with a hole, or gives it back under `other`, numbered when taken (N-14), by
+  `structure.set_patterns`, as for an arm of an `events` below (#828).
 - **An arm of an `events`** (0.8.0). "Add arm…" and the `+` open a list under the `+`, or over it near the bottom, that of quick insertion: a search
   field, on the names of the sources, the lines under the titles `Controls`, `Element parameters`, `Notifiers` and `Time`, the arrows, Enter and Escape. A line is the
   arm it writes, with the kind of its control or its type: `gain(x)`, `stop` for a `button` (`stop(x)` when `held`), `quit(x)`, `timeout 1 s`; those
@@ -1043,7 +1047,7 @@ becomes a cross with the mark of the structure, for one structure.
   default size, 160 × 96 or what its tabs need, its corner at the pointer. So does a drag from `Palette`, where it is
   released. It takes the nodes it touches in the same way.
 - **Its entry is a hole** `?`, wired afterwards: no list of values opens first. `match` starts with the arm `other`,
-  `handle` with `ok` and `other`, `loop` with the hole of its `until`, and `events` with `timeout 1 s`. "Surround with
+  `handle` with `ok` and `other` (`_(other)`, 2.6), `loop` with the hole of its `until`, and `events` with `timeout 1 s`. "Surround with
   ▸" (2.6) keeps its list of values, since the selection already says what it reads. A structure chosen from a wire
   takes that wire in place of the hole, an output without a name getting one; a `match` has the arms of its type at once,
   and an `events` the arm of that notifier with its value, `level(x)`, in place of its `timeout`.
@@ -1890,7 +1894,8 @@ chain crosses the frame in a straight line (2.1).
   stood at one point (decision of the owner, 2026-12-20, #741).
 - **One branch at a time**: the frame is as large as its largest branch, so that showing another
   branch moves nothing around it. A tab bar in the header lists the branches (`true`, `false`;
-  `Init`, `WaitDut` …, the variant alone (3.3); `_` is written `other`). A branch with several patterns is one
+  `Init`, `WaitDut` …, the variant alone (3.3); `_` is written `other`, and `_(err)` `other (err)`, but a name `other`,
+  numbered or not, says it once: `_(other)` is `other`, `_(other2)` `other2`, #828). A branch with several patterns is one
   tab, which lists them (`1, other`). The displayed branch is highlighted. *(proposed)* The tabs stand at the bottom
   of a row of 24 under the header, each 20 high and 4 apart, so 4 under the band (none if a tab is set higher than its
   row), from where the header starts (its

@@ -69,7 +69,7 @@ pub use shape::{
     OpenPoints, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
-pub use surrounding::{FIRST_EVENT, Head, Surrounding, previewed, short_of, surrounding};
+pub use surrounding::{FIRST_EVENT, Head, OTHER, Surrounding, other_of, other_tab, previewed, short_of, surrounding};
 pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
 pub use values::{
     Choice, Judged, Overlay, Sample, Selector, Series, Valued, expected, input_boxes, inputs_of, loops_inside, selected_node, selected_wire, series,
@@ -370,7 +370,7 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
     for (body, owner) in drawing.bodies.iter_mut().zip(owners) {
         body.arm = owner.arm;
         (body.owner, body.looping, body.each, body.parallel) = (owner.owner, owner.looping, owner.each, owner.parallel);
-        (body.continue_on_error, body.events) = (owner.continue_on_error, owner.events);
+        (body.continue_on_error, body.events, body.handle) = (owner.continue_on_error, owner.events, owner.handle);
     }
     // After the owners of the bodies, which say what a body is within.
     ports::homes(&mut drawing, &homes);
@@ -880,6 +880,7 @@ fn extent_and_margin(placement: &place::Placement, drawing: &mut Drawing) {
             parallel: false,
             continue_on_error: false,
             events: false,
+            handle: false,
             arm: String::new(),
             walls: Vec::new(),
         })

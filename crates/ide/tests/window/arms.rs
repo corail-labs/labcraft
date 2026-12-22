@@ -209,6 +209,42 @@ fn with_its_value_takes_the_value_away_and_leaves_a_hole() {
     assert!(shows(&harness, "Remove arm `timeout 1 s`") && !shows(&harness, "With its value"));
 }
 
+/// A `handle` whose last arm gives its error out; a notifier `quit`, which [`tabs`] places it from.
+const HANDLE: &str = "labcraft 1\n\nuse notifier\n\nfn bench(e: error) -> (seen: error) {\n    quit = notifier.new<bool>(false)\n    seen = handle e {\n        ok => yield none\n        _(other) => yield other\n    }\n}\n";
+
+/// "With its value" in the context menu of the last tab of a `handle` (notation 2.6, #828), which the menu names `other`
+/// as its tab does: `_(other)` becomes `_`, and what read `other` gets a hole; checked again, `_(other)`. One step each.
+#[test]
+fn with_its_value_on_the_last_arm_of_a_handle() {
+    let mut harness = on(HANDLE, Prefs::default());
+    let menu = |harness: &mut Harness<'_, State>| {
+        let (tab, _) = tabs(harness);
+        click_with(harness, tab, egui::PointerButton::Secondary, Modifiers::NONE);
+        steps(harness, 3);
+    };
+    let checked = |harness: &Harness<'_, State>| harness.get_by_label("With its value").accesskit_node().toggled();
+    menu(&mut harness);
+    assert_eq!(checked(&harness), Some(egui::accesskit::Toggled::True));
+    assert!(shows(&harness, "Edit patterns of `other`…"), "the tab says `other` once");
+    shot(&mut harness, "handle_menu-light");
+    if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() {
+        let mut dark = on(HANDLE, prefs_with("appearance.theme", json!("dark")));
+        menu(&mut dark);
+        shot(&mut dark, "handle_menu-dark");
+    }
+    click_on(&mut harness, "With its value");
+    let without = HANDLE.replace("_(other) => yield other", "_ => yield ?");
+    assert_eq!(body(&harness), without);
+    redrawn(&mut harness);
+    menu(&mut harness);
+    assert_eq!(checked(&harness), Some(egui::accesskit::Toggled::False));
+    click_on(&mut harness, "With its value");
+    assert_eq!(body(&harness), HANDLE.replace("yield other", "yield ?"), "the hole stays");
+    undo(&mut harness);
+    undo(&mut harness);
+    assert_eq!(body(&harness), HANDLE, "one step each");
+}
+
 /// Every source with its arm: the list says so, and "Type it…" is its only line.
 #[test]
 fn with_no_arm_left_the_list_says_so() {

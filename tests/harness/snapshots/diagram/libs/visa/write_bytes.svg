@@ -360,7 +360,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="823" y="671.65" font-size="10" style="fill: var(--ink-muted)">io.closed(c)</text>
 </g>
 <g data-arm="other (other)">
-<text x="823" y="839.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+<text x="823" y="839.65" font-size="10" style="fill: var(--ink-muted)">other</text>
 </g>
 <g data-arm="ok">
 <polygon points="1272,229 1278,232 1272,235 1274,232" style="fill: var(--wire-error)"/>

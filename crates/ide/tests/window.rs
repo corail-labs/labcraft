@@ -1428,7 +1428,11 @@ fn surround_with_from_the_context_menu_makes_each_kind() {
             "ok",
             format!("    a = match ok {{\n        true => {{\n{inner}            yield a2\n        }}\n        false => yield ?\n    }}\n"),
         ),
-        ("handle", "e", format!("    a = handle e {{\n        ok => {{\n{inner}            yield a2\n        }}\n        _ => yield ?\n    }}\n")),
+        (
+            "handle",
+            "e",
+            format!("    a = handle e {{\n        ok => {{\n{inner}            yield a2\n        }}\n        _(other) => yield ?\n    }}\n"),
+        ),
         ("for", "0..3", "    a = for i in 0..3 {\n        a2 = core.mul(x, 2.0)\n        collect a2\n    }\n".to_owned()),
         ("loop", "", "    a = loop {\n        a2 = core.mul(x, 2.0)\n        collect a2\n        until ?\n    }\n".to_owned()),
     ];

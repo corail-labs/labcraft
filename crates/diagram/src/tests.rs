@@ -6226,3 +6226,11 @@ fn a_call_without_after_has_a_latent_order_terminal_that_takes_any_value() {
     let verdicts = crate::wiring(&drawing, flag);
     assert!(matches!(verdicts[first_latent], Some(crate::Verdict::Takes { replaces: false, .. })), "{:?}", verdicts[first_latent]);
 }
+
+/// The tab of an arm `_` (notation 5.2, #828): `other`, a name `other` or numbered by N-14 alone, another name after it.
+#[test]
+fn the_tab_of_the_arm_other_says_other_once() {
+    let tabs: Vec<Option<String>> = ["_", "_(other)", "_(other2)", "_(err)", "_(other1)", "_(other02)", "other2", "ok"].map(crate::other_of).into();
+    let expected = [Some("other"), Some("other"), Some("other2"), Some("other (err)"), Some("other (other1)"), Some("other (other02)"), None, None];
+    assert_eq!(tabs, expected.map(|tab| tab.map(str::to_owned)));
+}

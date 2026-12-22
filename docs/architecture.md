@@ -2815,7 +2815,8 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
 - **The list** is opened by `Intent::ListArms` and drawn by `ide/src/arms.rs`. Its frame, its rows and its keys are those of quick
   insertion, in `ide/src/list.rs`, which both use. "Type it…" goes back to the canvas (`Canvas::type_arm`).
 - **"With its value"** is `Intent::SetPatterns`: `structure.set_patterns` leaves the holes, as it does for any pattern. No
-  command changed.
+  command changed. The arm `_` of a `handle` has it too (#828): `BodyDrawn::handle` says the arm is one, and
+  `sources::toggled_other` binds its error under `other`; the tab, and the menu, name it by `other_tab` of `diagram`.
 
 ### 15.7 As step 4 writes a field of a struct
 

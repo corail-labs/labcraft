@@ -327,7 +327,7 @@ fn a_structure_is_drawn_by_a_drag_and_placed_by_a_double_click_or_enter() {
     redrawn(&mut harness);
     let empty = [
         ("match", "    #match_node: _ = match ? {\n        _ => {\n        }\n    }\n"),
-        ("handle", "    #handle_node: _ = handle ? {\n        ok => {\n        }\n        _ => {\n        }\n    }\n"),
+        ("handle", "    #handle_node: _ = handle ? {\n        ok => {\n        }\n        _(other) => {\n        }\n    }\n"),
         ("for", "    #for_node: _ = for item in ? {}\n"),
         ("loop", "    #loop_node: _ = loop {\n        until ?\n    }\n"),
         ("events", "    #events_node: _ = events {\n        timeout 1 s => {\n        }\n    }\n"),
@@ -392,7 +392,7 @@ fn a_structure_chosen_from_a_wire_reads_it() {
             "output err of #wait, error",
             "handle",
             "err",
-            "    #handle_node: _ = handle err {\n        ok => {\n        }\n        _ => {\n        }\n    }\n",
+            "    #handle_node: _ = handle err {\n        ok => {\n        }\n        _(other) => {\n        }\n    }\n",
         ),
         ("input all, [f64]", "for", "", "    #for_node: _ = for item in all {}\n"),
         (

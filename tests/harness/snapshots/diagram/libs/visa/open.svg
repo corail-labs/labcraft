@@ -636,7 +636,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1247" y="927.65" font-size="10" style="fill: var(--ink-muted)">net.connection_refused(t)</text>
 </g>
 <g data-arm="other (other)">
-<text x="1247" y="1095.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+<text x="1247" y="1095.65" font-size="10" style="fill: var(--ink-muted)">other</text>
 </g>
 <g data-arm="ok">
 <polygon points="1648,525 1654,528 1648,531 1650,528" style="fill: var(--wire-error)"/>
@@ -888,7 +888,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="695" y="1655.65" font-size="10" style="fill: var(--ink-muted)">serial.port_not_found(t)</text>
 </g>
 <g data-arm="other (other)">
-<text x="695" y="1823.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+<text x="695" y="1823.65" font-size="10" style="fill: var(--ink-muted)">other</text>
 </g>
 <g data-arm="ok">
 <polygon points="1096,1421 1102,1424 1096,1427 1098,1424" style="fill: var(--wire-error)"/>

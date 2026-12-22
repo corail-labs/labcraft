@@ -197,7 +197,15 @@ impl PartsMenu {
                 drawing.arms.iter().enumerate().find(|(index, found)| found.structure == node.key && shown(*index)).map(|(_, found)| found.arm)
             });
             let body = rank.and_then(|rank| node.holds.get(rank)).and_then(|&body| drawing.bodies.get(body)).filter(|body| !body.arm.is_empty());
-            let value = body.filter(|body| body.events).and_then(|body| crate::sources::toggled(drawing, &body.arm));
+            let value = body.and_then(|body| {
+                if body.events {
+                    crate::sources::toggled(drawing, &body.arm)
+                } else if body.handle {
+                    crate::sources::toggled_other(drawing, &body.arm)
+                } else {
+                    None
+                }
+            });
             Shape::Arms { arm: body.map(|body| body.arm.clone()), count: node.holds.len(), value }
         };
         // The terminal of a carry on the left edge gives its value to the body; the one on the right edge takes its `next`.
@@ -347,9 +355,10 @@ pub(crate) fn passage_warning(kind: &str, to: &str, stops: bool) -> Option<&'sta
     }
 }
 
-/// An arm as a tab writes it: `_` is `other` (notation 5.2).
+/// An arm as a tab writes it: `_` is `other`, `_(err)` `other (err)` (notation 5.2).
 fn shown_arm(patterns: &str) -> String {
-    patterns.split(", ").map(|pattern| if pattern == "_" { "other" } else { pattern }).collect::<Vec<_>>().join(", ")
+    let shown = |pattern: &str| labcraft_diagram::other_of(pattern).unwrap_or_else(|| pattern.to_owned());
+    patterns.split(", ").map(shown).collect::<Vec<_>>().join(", ")
 }
 
 /// A part as its entry names it: `carry x`, `clause x`, `collect y`.
