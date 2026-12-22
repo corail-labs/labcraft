@@ -495,7 +495,9 @@ is level with it (decision of the owner, 2026-11-24).
   ("replace only with Alt"); let go and pressed again during the drag, it does (decision of the owner, 2026-11-24). A
   segment that leaves a terminal gets a jog 16 from it, so that the wire still leaves the terminal in its direction
   *(proposed)*. The wire dropped goes where it was dragged: where the routing would take the other corner between two
-  `via` points (2.2), the corner of the wire dragged is written too (#834). A segment that several wires of the value
+  `via` points (2.2), the corner of the wire dragged is written too (#834). The way out of an output on the left or the
+  top edge of its block, out of its side, over the block to its right edge (spec 11.2), is not written: the routing
+  takes it by itself (#852). A segment that several wires of the value
   share moves for all of them: the wire dragged gets the route, and each other one that ran along the segment becomes its
   branch, its junction where it left it, in one step (decision of the owner, 2026-11-17). Setting: "Shift+Alt in place of Alt", for a desktop that keeps Alt and a drag to move
   windows: it holds for the drag with the modifier, whichever of the two it is. "Arrange this wire" (its context menu,
