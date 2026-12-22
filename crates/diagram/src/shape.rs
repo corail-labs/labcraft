@@ -1307,6 +1307,11 @@ pub struct BodyDrawn {
     /// another body.
     #[cfg_attr(feature = "serde", serde(default))]
     pub arm: String,
+    /// The blocks and the labels of its nodes (x, y, width, height), from its origin, in hundredths: what the free corner
+    /// of a wire with waypoints goes round (notation 2.2, #685), which [`crate::Walls`] reads. Kept for a body of any size,
+    /// whose routing the drawing may not keep (`PREVIEW_WORK`). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub walls: Vec<Area>,
 }
 
 /// A node placed: the top-left corner of its block, its size, and its place in the columns of its body.

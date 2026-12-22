@@ -156,7 +156,8 @@ impl Rerouting {
             let path = crate::open::path(drawing, self.group);
             let Some(moved) = moved(path, self.segment, self.by, self.vertical).filter(|_| self.by != 0) else { return Vec::new() };
             let origin = origin_of(drawing, self.group);
-            let via: Vec<At> = vias_of(&moved, 0).into_iter().map(|(x, y)| (unit(x - origin.0), unit(y - origin.1))).collect();
+            let via: Vec<At> =
+                vias_of(drawing, wire.body, &moved, Start::Source, true).into_iter().map(|(x, y)| (unit(x - origin.0), unit(y - origin.1))).collect();
             return vec![(end.wire(), moved, via)];
         }
         let Some((_, path)) = wire.readers.get(self.reader) else { return Vec::new() };
@@ -191,10 +192,11 @@ impl Rerouting {
         let own = match junction.filter(|&(_, _, point)| on_units(point)).and_then(|(_, _, point)| Some((point, rest_from(&moved, point)?))) {
             Some((point, rest)) => {
                 let mut points = vec![point];
-                points.extend(vias_of(&rest, 0));
+                let trunk = labcraft_diagram::prefix_to(&moved, point).unwrap_or_default();
+                points.extend(vias_of(drawing, wire.body, &rest, Start::Branch(&trunk), false));
                 points
             }
-            None => vias_of(&moved, 0),
+            None => vias_of(drawing, wire.body, &moved, Start::Source, false),
         };
         if let Some(Some(name)) = wire.entries.get(self.reader) {
             out.push((name.clone(), moved.clone(), units(&own)));
@@ -219,8 +221,9 @@ impl Rerouting {
                 tail.insert(1, corner);
             }
             let tail = labcraft_diagram::simplify(tail);
-            points.extend(vias_of(&tail, 0));
-            let mut drawn = labcraft_diagram::prefix_to(&moved, point).unwrap_or_default();
+            let trunk = labcraft_diagram::prefix_to(&moved, point).unwrap_or_default();
+            points.extend(vias_of(drawing, wire.body, &tail, Start::Branch(&trunk), false));
+            let mut drawn = trunk;
             drawn.extend(tail.iter().skip(1));
             out.push((name.clone(), labcraft_diagram::simplify(drawn), units(&points)));
         }
@@ -335,18 +338,72 @@ fn split(path: &[At], other: &[At]) -> Option<(usize, At)> {
     Some((index, *path.get(index)?))
 }
 
-/// The points of `wire … via` that route `path` from its point `start` as the drawing would (notation 2.2): across,
-/// then down to each; the end of each vertical, the last segment, which the reader's own approach draws, left out.
-pub(crate) fn vias_of(path: &[At], start: usize) -> Vec<At> {
-    let Some(rest) = path.get(start..) else { return Vec::new() };
-    let segments = rest.len().saturating_sub(1);
-    rest.windows(2)
-        .take(segments.saturating_sub(1))
-        .filter_map(|pair| match pair {
-            &[a, b] if a.0 == b.0 => Some(b),
-            _ => None,
-        })
-        .collect()
+/// Where a path given to [`vias_of`] starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Start<'a> {
+    /// At the source of the wire, which it leaves across: across, then down to the first waypoint.
+    Source,
+    /// At the junction of a branch, a waypoint: the wire up to it, its trunk, the junction last. The corner to the next is
+    /// free (notation 2.2, #685), and turns from the junction as from the end of the trunk.
+    Branch(&'a [At]),
+}
+
+/// The points of `wire … via` that route `path`, a wire of the body `body`, as the drawing would (notation 2.2): the end
+/// of each vertical, the last segment, which the reader's own approach draws, left out; for an `open` wire, its last
+/// point is its end, which `at` gives, and reached as a waypoint is. From one point to the next, the drawing takes the
+/// corner that [`labcraft_diagram::Walls`] gives; where that is not the way of `path`, its points between are written
+/// too, a corner or a bend that the route comes back from (#679), so that the wire dropped keeps the path dragged (#685,
+/// #834).
+pub(crate) fn vias_of(drawing: &Drawing, body: usize, path: &[At], start: Start<'_>, open: bool) -> Vec<At> {
+    let Some(&first) = path.first() else { return Vec::new() };
+    let segments = path.len().saturating_sub(1);
+    // By their place in `path`: the ends of the verticals, then the end of an open wire.
+    let mut targets: Vec<usize> = (1..segments).filter(|&at| matches!((path.get(at - 1), path.get(at)), (Some(a), Some(b)) if a.0 == b.0)).collect();
+    if open && segments > 0 {
+        targets.push(segments);
+    }
+    // The route that the drawing makes through the points written so far, from the source or along the trunk.
+    let mut route = match start {
+        Start::Branch(trunk) if trunk.last() == Some(&first) => trunk.to_vec(),
+        _ => vec![first],
+    };
+    let mut walls = labcraft_diagram::Walls::of(drawing, body);
+    // From the source, across then down to the first point; from a waypoint, by the corner of the drawing.
+    let mut step = |route: &mut Vec<At>, to: At, leaves: bool| {
+        if leaves {
+            labcraft_diagram::through_points(route, [&to]);
+        } else {
+            walls.turn(route, to);
+        }
+    };
+    let mut out = Vec::new();
+    let mut last = 0;
+    for (rank, &at) in targets.iter().enumerate() {
+        let Some(&target) = path.get(at) else { continue };
+        let leaves = rank == 0 && start == Start::Source;
+        let before = route.len();
+        step(&mut route, target, leaves);
+        // The points of `path` between the last point written and this one: none in line, one at a corner.
+        let between = path.get(last + 1..at).unwrap_or_default();
+        let agrees = match between {
+            [] => true,
+            [corner] => route.get(before) == Some(corner),
+            _ => false,
+        };
+        if !agrees {
+            route.truncate(before);
+            for (rank, &point) in between.iter().enumerate() {
+                out.push(point);
+                step(&mut route, point, leaves && rank == 0);
+            }
+            step(&mut route, target, false);
+        }
+        if at < segments {
+            out.push(target);
+        }
+        last = at;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -360,7 +417,7 @@ mod tests {
         let found = moved(&path, 0, 2_400, false).unwrap();
         assert_eq!(found, [(0, 0), (1_600, 0), (1_600, 2_400), (8_400, 2_400), (8_400, 0), (10_000, 0)]);
         // Across to 16, down to 24; across to 84, down to 0: the last vertical is the reader's own approach.
-        assert_eq!(vias_of(&found, 0), [(1_600, 2_400), (8_400, 0)]);
+        assert_eq!(vias_of(&Drawing::default(), 0, &found, Start::Source, false), [(1_600, 2_400), (8_400, 0)]);
         // Too short for its two jogs.
         assert_eq!(moved(&[(0, 0), (3_000, 0)], 0, 800, false), None);
     }
@@ -371,7 +428,7 @@ mod tests {
         let path = [(0, 0), (4_000, 0), (4_000, 8_000), (10_000, 8_000)];
         let found = moved(&path, 1, 1_600, true).unwrap();
         assert_eq!(found, [(0, 0), (5_600, 0), (5_600, 8_000), (10_000, 8_000)]);
-        assert_eq!(vias_of(&found, 0), [(5_600, 8_000)]);
+        assert_eq!(vias_of(&Drawing::default(), 0, &found, Start::Source, false), [(5_600, 8_000)]);
     }
 
     /// Two readers of one value: the second leaves the first at (40, 0), going down.
@@ -382,6 +439,28 @@ mod tests {
         assert_eq!(split(&trunk, &branch), Some((0, (4_000, 0))));
         assert_eq!(split(&branch, &trunk).map(|(_, point)| point), Some((4_000, 0)));
         assert_eq!(split(&trunk, &trunk), None);
+    }
+
+    /// #679 and #834: a bend that the route comes back from, first after the source, stays among the points written:
+    /// across to 200, back to 150, then down to 40.
+    #[test]
+    fn a_bend_the_route_comes_back_from_after_the_source_is_written() {
+        let path = [(0, 0), (20_000, 0), (15_000, 0), (15_000, 4_000), (30_000, 4_000)];
+        assert_eq!(vias_of(&Drawing::default(), 0, &path, Start::Source, false), [(20_000, 0), (15_000, 0), (15_000, 4_000)]);
+    }
+
+    /// #834, worked by hand: a branch leaves its trunk, which comes down at 0 to its junction at (0, 50), across at 50
+    /// to 40 then up to 10, a wall on the way across (10 to 30, 46 to 54). Down then across would go back up the trunk,
+    /// which the drawing does not do: it goes across too, and only the end of the vertical is written. Taken from the
+    /// junction alone, the drawing would turn up at 0: the corner (40, 50) is written so that it keeps the path.
+    #[test]
+    fn a_branch_turns_from_its_junction_as_from_the_end_of_its_trunk() {
+        let wall = labcraft_diagram::BodyDrawn { walls: vec![(1_000, 4_600, 2_000, 800)], ..labcraft_diagram::BodyDrawn::default() };
+        let drawing = Drawing { bodies: vec![wall], ..Drawing::default() };
+        let rest = [(0, 5_000), (4_000, 5_000), (4_000, 1_000), (9_000, 1_000)];
+        let trunk = [(0, 0), (0, 5_000)];
+        assert_eq!(vias_of(&drawing, 0, &rest, Start::Branch(&trunk), false), [(4_000, 1_000)]);
+        assert_eq!(vias_of(&drawing, 0, &rest, Start::Branch(&[]), false), [(4_000, 5_000), (4_000, 1_000)]);
     }
 
     #[test]

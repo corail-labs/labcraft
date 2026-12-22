@@ -121,6 +121,9 @@ pub(crate) struct Branch {
     pub vertical: bool,
     pub body: usize,
     pub origin: (i64, i64),
+    /// The point of the wire before the junction, in hundredths: the drawing turns from the junction as from the end of
+    /// the trunk that comes there (notation 2.2, #834).
+    pub trunk: (i64, i64),
 }
 
 /// Points in hundredths, or in units.
@@ -455,7 +458,15 @@ impl Wiring {
                 }
                 let at = if vertical { (line, on) } else { (on, line) };
                 if best.is_none_or(|(nearest, _)| distance < nearest) {
-                    best = Some((distance, Branch { at, vertical, body: wire.body, origin }));
+                    // The point of the wire before the junction, as the drawing takes the wire up to it: along the first of
+                    // its readers that holds the junction (`prefix_to`).
+                    let trunk = wire
+                        .readers
+                        .iter()
+                        .find_map(|(_, path)| labcraft_diagram::prefix_to(path, at))
+                        .and_then(|prefix| prefix.iter().rev().nth(1).copied())
+                        .unwrap_or(at);
+                    best = Some((distance, Branch { at, vertical, body: wire.body, origin, trunk }));
                 }
             }
         }
@@ -502,33 +513,61 @@ impl Wiring {
             return vec![path.into_iter().map(unit).collect()];
         }
         // A wire by clicks, or with bends: as the drawing will route it (notation 2.2), from its value across then down to
-        // each bend, and from the last down to the height of its reader, then across to it. The pointer, on no terminal, is
-        // the next bend it would make, so that a click changes nothing of what shows (decisions of the owner, 2026-12-17).
+        // the first bend, from a bend to the next by the corner that the drawing takes there (#685, #834), and from the last
+        // down to the height of its reader, then across to it. The pointer, on no terminal, is the next bend it would make,
+        // so that a click changes nothing of what shows (decisions of the owner, 2026-12-17).
         let free = self.over.is_none() && self.state == State::Clicks;
         if (free || !self.bends.is_empty())
             && let Some(start) = drawing.ports.get(self.from)
         {
             let first = hundredths(self.branch.map_or_else(|| self.start.unwrap_or(centre(start)), |branch| unit(branch.at)));
             let end = hundredths(self.end(drawing));
-            let mut bends: Vec<(i64, i64)> = self.bends.iter().map(|bend| hundredths(bend.at)).collect();
-            let mut points = Vec::new();
-            if start.input {
-                // In the order of the wire, from the pointer (or the output it snaps to) to the input.
+            // In the order of the wire, from its value to its reader: from the pointer (or the output it snaps to) to the
+            // input, back from an input.
+            let mut bends: Vec<(usize, (i64, i64))> = self.bends.iter().map(|bend| (bend.body, hundredths(bend.at))).collect();
+            let (from, to) = if start.input {
                 bends.reverse();
-                points.push(end);
-                labcraft_diagram::through_points(&mut points, &bends);
-                down_then_across(&mut points, first);
+                (end, first)
             } else {
-                points.push(first);
-                labcraft_diagram::through_points(&mut points, &bends);
-                if free {
-                    labcraft_diagram::through_points(&mut points, &[end]);
+                (first, end)
+            };
+            // A branch turns from its junction as from the end of its trunk, which the preview does not draw again.
+            let trunk = self.branch.filter(|branch| branch.trunk != branch.at).map(|branch| branch.trunk);
+            let mut points: Vec<(i64, i64)> = trunk.into_iter().chain([from]).collect();
+            // The wire leaves its value across; a branch leaves its junction, which is a bend (notation 2.4), and the
+            // pointer back from an input is a bend before the first. The walls of each body, read once.
+            let leaves = self.branch.is_none() && !(start.input && free);
+            let mut walls: Vec<(usize, labcraft_diagram::Walls)> = Vec::new();
+            let mut turn = |body: usize, points: &mut Vec<(i64, i64)>, to: (i64, i64)| {
+                let at = walls.iter().position(|(of, _)| *of == body).unwrap_or_else(|| {
+                    walls.push((body, labcraft_diagram::Walls::of(drawing, body)));
+                    walls.len() - 1
+                });
+                if let Some((_, found)) = walls.get_mut(at) {
+                    found.turn(points, to);
+                }
+            };
+            for (rank, &(body, bend)) in bends.iter().enumerate() {
+                if leaves && rank == 0 {
+                    labcraft_diagram::through_points(&mut points, [&bend]);
                 } else {
-                    down_then_across(&mut points, end);
+                    turn(body, &mut points, bend);
                 }
             }
+            if free && !start.input {
+                let body = bends.last().map(|&(body, _)| body).or(self.branch.map(|branch| branch.body)).unwrap_or(start.body);
+                if leaves && bends.is_empty() {
+                    labcraft_diagram::through_points(&mut points, [&end]);
+                } else {
+                    turn(body, &mut points, end);
+                }
+            } else {
+                down_then_across(&mut points, to);
+            }
+            points.drain(..usize::from(trunk.is_some()).min(points.len()));
             // A bend stays where the wire turns back at it, as the drawing keeps it (notation 2.2, #679).
-            return vec![labcraft_diagram::simplify_keeping(points, &bends).into_iter().map(unit).collect()];
+            let kept: Vec<(i64, i64)> = bends.iter().map(|&(_, bend)| bend).collect();
+            return vec![labcraft_diagram::simplify_keeping(points, &kept).into_iter().map(unit).collect()];
         }
         self.ends(drawing).into_iter().map(|(from, to)| route(from, to)).collect()
     }

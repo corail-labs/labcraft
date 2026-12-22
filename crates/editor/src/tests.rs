@@ -16,6 +16,7 @@ mod access;
 mod click_selects;
 mod clicks;
 mod constants;
+mod corners;
 mod events;
 mod gestures;
 mod hints;

@@ -1272,7 +1272,10 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         height = size::up(size::up_to(height, style::wire_gap()));
     }
     let rise = size::up(header + style::frame_pad() - highest);
-    let opens = opens.iter().map(|open| open_path(&body, frame, &left_at, &placed, open)).collect();
+    // The free corners of the open wires go round what those of the wires with waypoints go round, on a budget of their
+    // own ([`route::CORNERS`]).
+    let (walls, mut left) = (crate::routing::walls(&routing.nodes), route::CORNERS);
+    let opens = opens.iter().map(|open| open_path(&body, frame, &left_at, &placed, open, (&walls, &mut left))).collect();
     BodyPlace {
         width,
         height,
@@ -1611,9 +1614,18 @@ fn wire_start(body: &Body<'_>, frame: &BodyOf, left: &[i64], end: &End) -> Optio
     }
 }
 
-/// The path of an open wire from the corner of the frame: from its value through its waypoints to its free end, across then
-/// down to each, as a wire with waypoints goes (`route::waypoints_from`). Empty when its start is not drawn.
-fn open_path(body: &Body<'_>, frame: &BodyOf, left: &[i64], placed: &[(usize, NodeAt)], open: &crate::graph::OpenWire) -> Vec<(i64, i64)> {
+/// The path of an open wire from the corner of the frame: from its value through its waypoints to its free end, as a wire
+/// with waypoints goes (`route::waypoints_from`): across then down to the first, then by the corner that goes round
+/// `walls`, its end the last waypoint, as the wire by clicks shows it before the double-click (notation 2.2, 2.7, #834).
+/// Empty when its start is not drawn.
+fn open_path(
+    body: &Body<'_>,
+    frame: &BodyOf,
+    left: &[i64],
+    placed: &[(usize, NodeAt)],
+    open: &crate::graph::OpenWire,
+    (walls, budget): (&[crate::detour::Extent], &mut usize),
+) -> Vec<(i64, i64)> {
     let start = wire_start(body, frame, left, &open.from).and_then(|(anchor, at)| match anchor {
         Anchor::Node(local) => placed.get(local).map(|(_, node)| at.moved(node.x, node.y)),
         Anchor::Left => Some(at),
@@ -1621,7 +1633,8 @@ fn open_path(body: &Body<'_>, frame: &BodyOf, left: &[i64], placed: &[(usize, No
     });
     let Some(start) = start else { return Vec::new() };
     let mut points: Vec<(i64, i64)> = start.head.into_iter().flatten().chain([(start.x, start.y)]).collect();
-    crate::route::through_points(&mut points, open.via.iter().chain([&open.at]));
+    let waypoints: Vec<(i64, i64)> = open.via.iter().copied().chain([open.at]).collect();
+    route::from_source(&mut points, &waypoints, walls, budget);
     crate::route::simplify_keeping(points, &open.via)
 }
 

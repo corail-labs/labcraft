@@ -1410,7 +1410,7 @@ const MAX_BRANCHES: usize = 64;
 /// What the free corners of the wires with waypoints of one body may read, in walls (blocks and labels), each corner tried
 /// reading every wall for its two segments *(proposed)*: past it, each turns across then down, so that many waypoints and
 /// many nodes cost no more than this (a budget, as those of architecture 11.3).
-const CORNERS: usize = 1 << 20;
+pub(crate) const CORNERS: usize = 1 << 20;
 
 /// The wires with waypoints of the file (spec 11): across, then down to each, or down then across from one waypoint to the
 /// next when only that crosses none of `walls`; down to the height of the reader from the last. Each joins the other
@@ -1487,12 +1487,12 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
 /// branch included, to the next, the corner is free when the two are not in line (notation 3.2, #685).
 fn waypoints_from(mut points: Vec<(i64, i64)>, waypoints: &[(i64, i64)], found: &Ends, walls: &[Extent], left: &mut usize) -> Vec<(i64, i64)> {
     // The source alone, or a branch up to its junction, which is a waypoint.
-    let from_its_source = points.len() == 1;
-    if from_its_source {
-        through_points(&mut points, waypoints.first());
-    }
-    for &waypoint in waypoints.iter().skip(usize::from(from_its_source)) {
-        turn_clear(&mut points, waypoint, walls, left);
+    if points.len() == 1 {
+        from_source(&mut points, waypoints, walls, left);
+    } else {
+        for &waypoint in waypoints {
+            turn_clear(&mut points, waypoint, walls, left);
+        }
     }
     if let Some(&(x, _)) = points.last() {
         points.push((x, found.to.approach));
@@ -1521,6 +1521,43 @@ fn turn_clear(points: &mut Vec<(i64, i64)>, to: (i64, i64), walls: &[Extent], le
     let turns = !back && crosses(across) == Some(true) && crosses(down) == Some(false);
     points.push(if turns { down } else { across });
     points.push(to);
+}
+
+/// The walls of a body of a drawing ([`crate::BodyDrawn::walls`]), in the coordinates of the drawing, and what is left of
+/// a budget of [`CORNERS`]: what the preview of a wire by clicks and the waypoints that a drag writes turn a wire on, as
+/// the drawing turns it once it is dropped (notation 2.2, 2.7, #834). The budget is that of one wire: past the budget of
+/// a body that the drawing spent on its other wires, it may turn where the drawing goes across then down.
+#[derive(Clone, Debug, Default)]
+pub struct Walls {
+    walls: Vec<Extent>,
+    left: usize,
+}
+
+impl Walls {
+    /// Those of the body `body` of `drawing`; none in a body that it does not have, where a wire goes across then down.
+    pub fn of(drawing: &crate::Drawing, body: usize) -> Walls {
+        let walls = drawing.bodies.get(body).map_or_else(Vec::new, |found| {
+            let (dx, dy) = found.origin;
+            found.walls.iter().map(|&(x, y, width, height)| Extent { x: (dx + x, dx + x + width), y: (dy + y, dy + y + height) }).collect()
+        });
+        Walls { walls, left: CORNERS }
+    }
+
+    /// Goes on from the last of `points` to `to`, a waypoint or where the next would be, by the corner that the drawing
+    /// takes there ([`turn_clear`]); `points` is the route so far, the trunk of a branch up to its junction included.
+    pub fn turn(&mut self, points: &mut Vec<(i64, i64)>, to: (i64, i64)) {
+        turn_clear(points, to, &self.walls, &mut self.left);
+    }
+}
+
+/// Goes on from the last of `points`, a wire leaving its source, through `waypoints`: across then down to the first, as
+/// the wire leaves its terminal across, then to each next by the corner of [`turn_clear`]. The end of an open wire is
+/// its last point (notation 2.2, 2.7).
+pub(crate) fn from_source(points: &mut Vec<(i64, i64)>, waypoints: &[(i64, i64)], walls: &[Extent], left: &mut usize) {
+    through_points(points, waypoints.first());
+    for &waypoint in waypoints.iter().skip(1) {
+        turn_clear(points, waypoint, walls, left);
+    }
 }
 
 /// Goes on from the last of `points` through the waypoints, across then down to each.

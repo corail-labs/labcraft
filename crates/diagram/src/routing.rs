@@ -235,10 +235,15 @@ impl Routing {
     pub fn work(&self) -> usize {
         self.nodes.len() + self.ends.len() + self.vias.iter().flatten().map(Vec::len).sum::<usize>()
     }
+
+    /// The walls of its nodes where they stand (x, y, width, height), for [`crate::BodyDrawn::walls`].
+    pub(crate) fn wall_areas(&self) -> Vec<crate::Area> {
+        walls(&self.nodes).into_iter().map(|wall| (wall.x.0, wall.y.0, wall.x.1 - wall.x.0, wall.y.1 - wall.y.0)).collect()
+    }
 }
 
 /// What the free segments of a wire with waypoints go round where `nodes` stand: their blocks and their labels.
-fn walls(nodes: &[Standing]) -> Vec<Extent> {
+pub(crate) fn walls(nodes: &[Standing]) -> Vec<Extent> {
     nodes.iter().flat_map(|node| node.obstacle().walls()).collect()
 }
 

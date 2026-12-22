@@ -5600,6 +5600,23 @@ fn a_free_segment_goes_round_the_label_of_a_node() {
     assert!(meets(&path, origin), "{path:?}");
 }
 
+/// #834: the end of an open wire is reached as a waypoint is, by the free corner (notation 2.2, 2.7), as the wire by
+/// clicks showed it before the double-click. In the loop of #685, `w -> ?` through (108, 88), at the height of the
+/// output of `w`, which it reaches across, then to its end at (130, -16): across then down would run at 88 from 108 to
+/// 130, over the label of `#wait` (112 to 148.12, 80.36 to 92, above); down then across crosses nothing. The line goes up
+/// at 108 to -16, then across to its end.
+#[test]
+fn the_end_of_an_open_wire_takes_the_corner_of_a_waypoint() {
+    let text = format!("{RISE_685}    wire w -> ? via (108, 88) at (130, -16)\n}}\n");
+    let drawing = drawing_that_says(&[("main.lcf", &text)], &["LC5025"]);
+    let open = |group: &&crate::Group| group.wire.as_ref().is_some_and(|wire| wire.value == "w") && !group.open_line().is_empty();
+    let group = drawing.groups.iter().find(open).unwrap();
+    let origin = drawing.bodies[group.wire.as_ref().unwrap().body].origin;
+    let line: Vec<(i64, i64)> = group.open_line().iter().map(|&(x, y)| ((x - origin.0) / 100, (y - origin.1) / 100)).collect();
+    let at = line.iter().position(|&point| point == (108, 88)).unwrap_or_else(|| panic!("{line:?}"));
+    assert_eq!(line[at..], [(108, 88), (108, -16), (130, -16)], "{line:?}");
+}
+
 /// A node of the chain that the file moves away, up and to the right, in a loop, leaves the free node that stood above it
 /// where it was: nothing is in its way any more (notation 2.1, the others move apart only as far as needed). In the
 /// frame of the function, the axis would follow it (notation 2.1): a loop, whose axis stays.

@@ -302,10 +302,11 @@ are the nodes that a `layout` section does not place (spec 11).
 - Order wires are routed like the others.
 - The waypoints that a `via` gives (spec 11) are kept, and the routing joins them: across, then down to each, and
   from the last down to the height of the reader *(proposed)*. From one waypoint to the next, when the two are not in
-  line, the corner is free: down then across when only that crosses no node and no label of a node (3.2, #685). A
-  waypoint stays in the route even where the route comes back along the same line, as for a bend clicked below both
-  ends of the wire, or above both: the route goes to it and back, as the wire by clicks shows it (2.7; decision of the
-  owner, 2026-12-21, #679). The frame of a body, of the function or of a structure (a loop, an arm), holds the waypoints
+  line, the corner is free: down then across when only that crosses no node and no label of a node (3.2, #685); so is
+  the corner from the last waypoint to the end of an open wire, and from the last bend to the pointer of a wire by
+  clicks, or from the pointer to the first bend of one drawn back from an input (2.7, #834). A waypoint stays in the route even where the route comes back along the same line, as for a bend
+  clicked below both ends of the wire, or above both: the route goes to it and back, as the wire by clicks shows it
+  (2.7; decision of the owner, 2026-12-21, #679). The frame of a body, of the function or of a structure (a loop, an arm), holds the waypoints
   of its wires, as it holds a track *(proposed, #653, #681)*: a waypoint above its corner makes it grow upward, keeping
   its origin, as a node placed there does (2.1), with the room of a wire name above it; one below it makes it grow down,
   8 below it, then its margin; one right of it makes it grow to the right, 8 right of it, then the names of its
@@ -493,9 +494,10 @@ is level with it (decision of the owner, 2026-11-24).
   starts a branch, held to the drop, changes neither the passage out of a loop (2.5) nor the replacement of an input
   ("replace only with Alt"); let go and pressed again during the drag, it does (decision of the owner, 2026-11-24). A
   segment that leaves a terminal gets a jog 16 from it, so that the wire still leaves the terminal in its direction
-  *(proposed)*. A segment that several wires of the value share moves for all of them: the wire dragged gets the route,
-  and each other one that ran along the segment becomes its branch, its junction where it left it, in one step (decision
-  of the owner, 2026-11-17). Setting: "Shift+Alt in place of Alt", for a desktop that keeps Alt and a drag to move
+  *(proposed)*. The wire dropped goes where it was dragged: where the routing would take the other corner between two
+  `via` points (2.2), the corner of the wire dragged is written too (#834). A segment that several wires of the value
+  share moves for all of them: the wire dragged gets the route, and each other one that ran along the segment becomes its
+  branch, its junction where it left it, in one step (decision of the owner, 2026-11-17). Setting: "Shift+Alt in place of Alt", for a desktop that keeps Alt and a drag to move
   windows: it holds for the drag with the modifier, whichever of the two it is. "Arrange this wire" (its context menu,
   the inspector) removes its entry. The `via` points stay where they are when a node moves (to confirm with use); a
   junction follows its trunk (2.5).
