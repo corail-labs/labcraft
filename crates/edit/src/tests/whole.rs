@@ -26,6 +26,7 @@ impl Judge for Project {
         match path {
             "Step" | "lib.Step" => Some("Step.lct".to_owned()),
             "State" | "lib.State" => Some("State.lct".to_owned()),
+            "Verdict" | "lib.Verdict" => Some("Verdict.lct".to_owned()),
             "a.b.Mode" => Some("a/b/Mode.lct".to_owned()),
             _ => None,
         }
@@ -120,6 +121,19 @@ fn a_type_renamed_is_renamed_in_the_signatures_the_other_types_and_the_variants(
     let run = RUN.replace("State", "Phase");
     assert_eq!(edited.texts.get("run.lcf").map(String::as_str), Some(run.as_str()));
     assert_eq!(edited.texts.len(), 2, "{:?}", edited.texts.keys());
+}
+
+const VERDICT: &str = "labcraft 1\n\ntype Verdict = enum { Pass, Fail }\n";
+/// A default of the panel names the type: its variant, of this file and of a library.
+const SHOW: &str = "labcraft 1\n\nuse lib\nuse ui\n\nfn show(v: Verdict, w: lib.Verdict) -> (x: Verdict) {\n    x = v\n}\n\npanel {\n    control other: dropdown(default: lib.Verdict.Fail)\n    control wanted: dropdown(default: Verdict.Pass)\n}\n";
+
+#[test]
+fn a_type_renamed_is_renamed_in_the_defaults_of_the_panel() {
+    let mut files = Files::new();
+    files.insert("Verdict.lct", VERDICT);
+    files.insert("show.lcf", SHOW);
+    let edited = rename_type(&files, "Verdict.lct", "Outcome", &Project, &Limits::default()).unwrap();
+    assert_eq!(edited.texts.get("show.lcf").map(String::as_str), Some(SHOW.replace("Verdict", "Outcome").as_str()));
 }
 
 #[test]

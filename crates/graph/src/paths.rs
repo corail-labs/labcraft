@@ -31,18 +31,23 @@ pub enum PathAt {
 }
 
 impl File {
-    /// Calls `each` on every path of the file but those of its `panel`, `layout` and `icon` sections, which name no
-    /// function and no type.
+    /// Calls `each` on every path of the file but those of its `layout` and `icon` sections, which name no function and
+    /// no type. Those of the arguments of the `panel` section (`default: Mode.Fast`) are included: a type names them.
     pub fn paths_mut(&mut self, each: &mut dyn FnMut(PathAt, &mut Path)) {
-        self.walk(&mut Walk { path: each, field: &mut |_| {} });
+        let mut walk = Walk { path: each, field: &mut |_| {} };
+        self.walk(&mut walk);
+        self.walk_panel(&mut walk);
     }
 
     /// Calls `path` on every path that can name a member of a type (spec 3.2), a field or a variant, those of
-    /// [`File::paths_mut`] and those of the arguments of the `panel` section (`default: Mode.Fast`), and `field` on every
-    /// field that a construction gives (`Step { low: 1 V }`).
+    /// [`File::paths_mut`], and `field` on every field that a construction gives (`Step { low: 1 V }`).
     pub fn members_mut(&mut self, path: &mut dyn FnMut(PathAt, &mut Path), field: &mut dyn FnMut(&mut FieldInit)) {
         let mut walk = Walk { path, field };
         self.walk(&mut walk);
+        self.walk_panel(&mut walk);
+    }
+
+    fn walk_panel(&mut self, walk: &mut Walk<'_>) {
         for item in self.panel.iter_mut().flat_map(|panel| &mut panel.items) {
             walk.args(item.args.as_deref_mut().unwrap_or_default());
         }
