@@ -222,7 +222,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
+    # 45, not 30, as for `test` (#714): a change of a `Cargo.toml` or of `Cargo.lock` gives a new key, and rust-cache
+    # then clears the dependencies it restored, so the step builds everything (19 to 24 minutes) before 8 to 10 of
+    # tests. Cancelled, the job saves no cache on `main`, and every run after it builds everything too (#871).
+    timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: 0
