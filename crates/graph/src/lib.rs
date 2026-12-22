@@ -509,6 +509,21 @@ impl Operand {
             | Operand::Hole(id) => *id,
         }
     }
+
+    /// Whether the operand gives no type to what it starts, a carry: a hole never gives one (spec 5.1), and neither does
+    /// an array of nothing else, `[]` or `[?, [?]]` (spec 6.2: "`[]` needs a written type").
+    pub fn gives_no_type(&self) -> bool {
+        // Walked with a list, not by recursion: an array nests as deep as the grammar lets it.
+        let mut work = vec![self];
+        while let Some(operand) = work.pop() {
+            match operand {
+                Operand::Hole(_) => {}
+                Operand::Array(_, items) => work.extend(items),
+                _ => return false,
+            }
+        }
+        true
+    }
 }
 
 /// A number with its text and no value: `1e999` reads, `check` reports it (`LC1006`), and `fmt` never

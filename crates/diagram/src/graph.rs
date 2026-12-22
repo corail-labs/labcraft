@@ -87,6 +87,12 @@ pub struct Seldom {
     pub traced: Option<String>,
     /// For the input where a carry starts: whether the text writes the type of the carry (`carry n: f64 = 1`).
     pub typed: bool,
+    /// For the input where a carry starts: whether its initial value gives it no type, a hole or `[]`
+    /// ([`Operand::gives_no_type`]), so that the type the text writes is the only one it has.
+    pub untyped_start: bool,
+    /// For the input where a carry that writes its type starts from a constant: the type of that constant where nothing is
+    /// expected (spec 3.4, [`labcraft_check::literal_type`]), the one the carry would have without its written type.
+    pub literal_type: Option<String>,
 }
 
 impl labcraft_check::places::Slot for Terminal {
@@ -234,7 +240,8 @@ pub struct Structure {
 
 impl Terminal {
     pub fn seldom(&self) -> &Seldom {
-        static NONE: Seldom = Seldom { literal: None, pill: None, element: None, default: None, traced: None, typed: false };
+        static NONE: Seldom =
+            Seldom { literal: None, pill: None, element: None, default: None, traced: None, typed: false, untyped_start: false, literal_type: None };
         self.seldom.as_deref().unwrap_or(&NONE)
     }
 

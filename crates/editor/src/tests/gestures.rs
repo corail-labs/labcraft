@@ -764,3 +764,43 @@ fn a_carry_of_a_field_is_judged_by_its_value() {
     assert!(hovered.iter().any(|said| said == hidden), "{hovered:?}");
     assert_eq!(intents, Vec::new());
 }
+
+/// #829: "Type…" in the menu of the terminal of a carry, on either edge, asks for the list of types of that carry; "No
+/// type" is offered when the carry writes a type, and not when it starts from a hole or `[]`, which give it none.
+#[test]
+fn the_type_of_a_carry_is_changed_from_its_terminal() {
+    let text = |clause: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64, n: i32) -> (y: f64) {{\n    acc, y = for x in xs, {clause} {{\n        t = core.add(x, acc)\n        next acc = t\n        last t\n    }}\n}}\n"
+        )
+    };
+    let asked = |no_type: NoType, now: &str| {
+        vec![Intent::PickCarryType { structure: "acc".to_owned(), carry: "acc".to_owned(), no_type, now: Some(now.to_owned()) }]
+    };
+    // Refused where it would change the type (decision of the owner, 2026-12-22): `0` is an `i32` (spec 3.4), `n` too.
+    let refused = |start: &str| {
+        NoType::Refused(format!("Its initial value has the type `{start}`: without its written type the carry `acc` would have it, not `f64`"))
+    };
+    let cases = [
+        ("carry acc = k", NoType::Absent),
+        ("carry acc: f64 = 0.0", NoType::Offered),
+        ("carry acc: f64 = k", NoType::Offered),
+        ("carry acc: f64 = 0", refused("i32")),
+        ("carry acc: f64 = n", refused("i32")),
+        ("carry acc: f64 = ?", NoType::Absent),
+        ("carry acc: [f64] = []", NoType::Absent),
+    ];
+    for (clause, no_type) in cases {
+        let drawn = drawing(&text(clause), &ViewState::default());
+        for caption in ["acc", "next acc"] {
+            let (menu, chosen) = terminal_menu(&drawn, "acc", caption, crate::parts::TYPE_OF_A_CARRY);
+            let (_, intents) = chosen.unwrap_or_else(|| panic!("no entry on {caption}:\n{clause}\n{menu:?}"));
+            let now = if clause.contains("[f64]") { "[f64]" } else { "f64" };
+            assert_eq!(intents, asked(no_type.clone(), now), "{clause}, {caption}");
+        }
+    }
+    // A `collect` has no type of its own to change.
+    let collect = "labcraft 1\n\nfn main(xs: [f64]) -> (y: [f64]) {\n    y = for x in xs {\n        collect x\n    }\n}\n";
+    let (menu, chosen) = terminal_menu(&drawing(collect, &ViewState::default()), "y", "y", crate::parts::TYPE_OF_A_CARRY);
+    assert!(chosen.is_none(), "{menu:?}");
+}

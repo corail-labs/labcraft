@@ -9,11 +9,11 @@ publish.workspace = true
 
 [dependencies]
 egui = { workspace = true }
+labcraft-check = { workspace = true }
 labcraft-diagram = { workspace = true }
 labcraft-types = { workspace = true }
 
 [dev-dependencies]
-labcraft-check = { workspace = true }
 labcraft-format = { workspace = true }
 labcraft-trace = { workspace = true }
 serde_json = { workspace = true }

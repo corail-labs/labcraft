@@ -2318,6 +2318,14 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   value, by the same places that `node.delete` takes a value out of, and the routes of the carry move to that value. The
   menu greys it from the drawing alone (`parts::why_not_inline`): the initial value that the terminal holds, whether the carry writes its type
   (`Port::typed`), and the values that each body binds, by the outputs of its nodes and the terminals at its head; the command says the same reason.
+  `structure.set_carry_type` (#829, `edit/parts/carry_type.rs`) changes the type on the line of a carry alone: no name
+  changes, so no wire nor entry moves, and `check` judges the rest. The menu offers "No type" from the same
+  `Port::typed`, and not where `Port::untyped_start` says that the initial value gives no type (`Operand::gives_no_type`,
+  a hole or `[]`), which the command refuses by the same function. "No type" that would change the type is refused by the
+  command from `check` itself, the type of the carry before and after (`Judge::value_type`), asked on a copy where the
+  carry alone bears a name of its own, which no output of the loop or of the function hides, and greyed by the menu from
+  the drawing: the own type of a constant (`labcraft_check::literal_type`, `Port::literal_type`, which the default of a
+  new input shares, #827) or the type of the terminal of the value wired, in the frame of the loop.
 
 ### 12.8 `mcp` (L7)
 

@@ -2,9 +2,9 @@
 //! `signature.add` and `signature.set_default`, and for the window, what a default typed after the name of a new input
 //! is before the project judges it (notation 2.6, #827).
 
-use labcraft_format::{read, write_unit};
-use labcraft_graph::{Constant, Decl, NumeralKind, Operand};
-use labcraft_types::{Interner, Limits, Name, Unit};
+use labcraft_format::read;
+use labcraft_graph::{Constant, Decl, Operand};
+use labcraft_types::{Interner, Limits, Name};
 
 /// What follows the `=` of `fn f(x: any = text)`, as the grammar reads it; `Err` with the message of the parser when it
 /// does not read, `Ok(None)` when it reads as something else than one default.
@@ -62,7 +62,7 @@ pub fn default_reading(text: &str, limits: &Limits) -> DefaultReading {
     match &constant {
         Constant::Operand(Operand::Path(path)) => DefaultReading::Path(written(path.segments(), &names)),
         Constant::Operand(Operand::Bracket(..) | Operand::Hole(_)) => DefaultReading::Nothing,
-        Constant::Operand(operand) => DefaultReading::Literal(literal_type(operand, &names, limits)),
+        Constant::Operand(operand) => DefaultReading::Literal(labcraft_check::literal_type(operand, &names, limits)),
         // A variant names its type before its own name; a call of a function, a bare name, is no constant (R-21).
         Constant::Call(call) if !call.callee.rest.is_empty() => {
             DefaultReading::Construction(written(call.callee.segments().take(call.callee.rest.len()), &names))
@@ -75,39 +75,6 @@ pub fn default_reading(text: &str, limits: &Limits) -> DefaultReading {
 /// The segments of a path, as a file writes them.
 fn written(segments: impl Iterator<Item = Name>, names: &Interner) -> String {
     segments.map(|name| names.resolve(name)).collect::<Vec<_>>().join(".")
-}
-
-/// The type of a literal where nothing is expected (spec 3.4), with a unit of time a `duration` and an integer that an
-/// `i32` does not hold an `i64` (notation 2.6); none for one whose type it does not tell, kept as typed for `check` to
-/// judge: `[]`, `[1, 2.5]`, a unit that is none, a variant in an array.
-fn literal_type(operand: &Operand, names: &Interner, limits: &Limits) -> Option<String> {
-    match operand {
-        Operand::Number(_, numeral, None) => match numeral.kind {
-            NumeralKind::Int(digits) => match labcraft_types::integer::value(numeral.negative, names.resolve(digits)) {
-                Some(value) if i32::try_from(value).is_ok() => Some("i32".to_owned()),
-                Some(value) if i64::try_from(value).is_ok() => Some("i64".to_owned()),
-                _ => None,
-            },
-            NumeralKind::Float(_) | NumeralKind::Inf | NumeralKind::Nan => Some("f64".to_owned()),
-        },
-        Operand::Number(_, _, Some(unit)) => match labcraft_check::unit_of(unit, names) {
-            Ok(meant) if meant.same_dimension(&Unit::SECOND) => Some("duration".to_owned()),
-            Ok(_) => Some(format!("f64[{}]", write_unit(unit, names, usize::try_from(limits.max_file_size).unwrap_or(usize::MAX)))),
-            Err(_) => None,
-        },
-        Operand::Text(..) => Some("string".to_owned()),
-        Operand::Bool(..) => Some("bool".to_owned()),
-        Operand::None(_) => Some("error".to_owned()),
-        // Elements of one type tell it; of several, which one decides is for `check` (spec 3.4).
-        Operand::Array(_, values) => {
-            let types: Vec<Option<String>> = values.iter().map(|value| literal_type(value, names, limits)).collect();
-            match types.first() {
-                Some(Some(first)) if types.iter().all(|ty| ty.as_ref() == Some(first)) => Some(format!("[{first}]")),
-                _ => None,
-            }
-        }
-        Operand::Path(_) | Operand::Bracket(..) | Operand::Hole(_) => None,
-    }
 }
 
 #[cfg(test)]

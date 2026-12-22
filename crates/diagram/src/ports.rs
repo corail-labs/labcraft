@@ -168,6 +168,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: field_read.get(&(index, input)).map(|field| field.path.clone()).unwrap_or_default(),
                 pill: context.field_pills.get(&(index, input)).copied(),
                 typed: terminal.seldom().typed,
+                untyped_start: terminal.seldom().untyped_start,
+                literal_type: terminal.seldom().literal_type.clone(),
             };
             ports.push(port);
         }
@@ -218,6 +220,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: String::new(),
                 pill: None,
                 typed: false,
+                untyped_start: false,
+                literal_type: None,
             };
             ports.push(port);
         }
@@ -267,6 +271,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 field: String::new(),
                 pill: None,
                 typed: false,
+                untyped_start: false,
+                literal_type: None,
             };
             if is_latent {
                 latent.push(port);
@@ -427,6 +433,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     field: String::new(),
                     pill: None,
                     typed: false,
+                    untyped_start: false,
+                    literal_type: None,
                 };
                 if bound_in != body {
                     notches.push((ports.len(), bound_in));

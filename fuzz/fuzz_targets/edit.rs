@@ -278,10 +278,10 @@ fn new_name(input: &mut Input<'_>, names: &[String]) -> String {
 }
 
 /// A command on a structure and its parts (commands.md 9.6, 9.10): surrounding, an `events` included, its arms by their
-/// patterns or their sources, the `until` of a `for`.
+/// patterns or their sources, the `until` of a `for`, the type of a carry (#829).
 fn structure(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static str, Json) {
     let structure = name(input, names);
-    match input.byte() % 5 {
+    match input.byte() % 6 {
         0 => {
             let nodes: Vec<String> = (0..input.byte() % 3).map(|_| name(input, names)).collect();
             let mut params = json!({ "file": file, "kind": input.pick(STRUCTURES), "nodes": nodes });
@@ -311,6 +311,13 @@ fn structure(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static s
             ("structure.set_patterns", json!({ "file": file, "structure": structure, "arm": arm, "patterns": input.pick(PATTERNS) }))
         }
         3 => ("structure.remove_part", json!({ "file": file, "structure": structure, "part": input.pick(PARTS) })),
+        4 => {
+            let mut params = json!({ "file": file, "structure": structure, "carry": name(input, names) });
+            if input.flag() {
+                params["type"] = json!(input.pick(TYPE_ARGUMENTS));
+            }
+            ("structure.set_carry_type", params)
+        }
         _ => {
             let mut params = json!({ "file": file, "structure": structure });
             if input.flag() {
