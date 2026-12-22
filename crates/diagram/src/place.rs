@@ -142,8 +142,8 @@ pub struct Placement {
     pub frames: Vec<FrameAt>,
     /// The wires of each body, routed, by net; empty once the shapes of the drawing are made from them.
     pub routes: Vec<Vec<Routed>>,
-    /// The open wires of each body, in the order of [`Graph::opens`]: the path of each, empty when its start is not drawn.
-    pub opens: Vec<Vec<Vec<(i64, i64)>>>,
+    /// The open wires of each body, in the order of [`Graph::opens`].
+    pub opens: Vec<Vec<OpenPlaced>>,
     /// What the routes of each body were made from, for the preview of a drag (architecture 12.4).
     pub routings: Vec<Routing>,
 }
@@ -164,7 +164,7 @@ struct BodyPlace {
     /// Its wires, from the corner.
     routes: Vec<Routed>,
     /// Its open wires, from the corner.
-    opens: Vec<Vec<(i64, i64)>>,
+    opens: Vec<OpenPlaced>,
     from_file: bool,
     routing: Routing,
 }
@@ -386,8 +386,8 @@ fn place_with(
             *slot = std::mem::take(&mut placed.routes).into_iter().map(|routed| routed.stretched(width - placed.width).moved(x, y)).collect();
         }
         if let Some(slot) = placement.opens.get_mut(index) {
-            let moved = |path: &Vec<(i64, i64)>| path.iter().map(|point| (point.0 + x, point.1 + y)).collect();
-            *slot = placed.opens.iter().map(moved).collect();
+            let moved = |points: &[(i64, i64)]| points.iter().map(|point| (point.0 + x, point.1 + y)).collect();
+            *slot = placed.opens.iter().map(|open| OpenPlaced { path: moved(&open.path), trunk: moved(&open.trunk) }).collect();
         }
         for &(node, at) in &placed.nodes {
             let absolute = NodeAt { x: x + at.x, y: y + at.y, ..at };
@@ -1309,6 +1309,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     // wire, growing upward from its origin as for a node placed there; below, 8 then its margin; on the right, 8 then the
     // names of its terminals.
     let opens = graph.opens.get(&index).map_or(&[][..], Vec::as_slice);
+    let with_waypoints = vias.iter().flatten().count() + opens.iter().filter(|open| !open.via.is_empty()).count();
     for &(x, y) in vias.iter().flatten().flatten().chain(opens.iter().flat_map(|open| &open.via)) {
         width = width.max(size::up(x + style::wire_gap() + right_zone));
         height = height.max(y + style::wire_gap() + style::frame_pad());
@@ -1396,7 +1397,9 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     // The free corners of the open wires go round what those of the wires with waypoints go round, on a budget of their
     // own ([`route::CORNERS`]).
     let (walls, mut left) = (crate::routing::walls(&routing.nodes), route::CORNERS);
-    let opens = opens.iter().map(|open| open_path(&body, frame, &left_at, &placed, open, (&walls, &mut left))).collect();
+    // Past the budget of the wires with waypoints of a body, the open wires run from their source, as the others do.
+    let hosts = if with_waypoints <= route::MAX_BRANCHES { routes.as_slice() } else { &[] };
+    let opens = opens.iter().map(|open| open_path(&body, frame, (&left_at, &placed, hosts), open, (&walls, &mut left))).collect();
     BodyPlace {
         width,
         height,
@@ -1735,28 +1738,53 @@ fn wire_start(body: &Body<'_>, frame: &BodyOf, left: &[i64], end: &End) -> Optio
     }
 }
 
+/// An open wire placed: its path, empty when its start is not drawn, and for a branch the wire of its value up to its
+/// junction, where its path starts, which the wires of its value draw (notation 2.4, #853); empty for one that runs from its
+/// source.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OpenPlaced {
+    pub path: Vec<(i64, i64)>,
+    pub trunk: Vec<(i64, i64)>,
+}
+
 /// The path of an open wire from the corner of the frame: from its value through its waypoints to its free end, as a wire
 /// with waypoints goes (`route::waypoints_from`): across then down to the first, then by the corner that goes round
 /// `walls`, its end the last waypoint, as the wire by clicks shows it before the double-click (notation 2.2, 2.7, #834).
-/// Empty when its start is not drawn.
+/// One whose first waypoint lies on a wire of its value, among `routes`, is a branch of it (notation 2.4): its path starts
+/// at that point, its junction, and turns from there as from the end of the trunk that comes there, as its preview did
+/// (#853); none is looked for when `routes` is empty, past the budget of the wires with waypoints of a body
+/// ([`route::MAX_BRANCHES`]). Empty when its start is not drawn.
 fn open_path(
     body: &Body<'_>,
     frame: &BodyOf,
-    left: &[i64],
-    placed: &[(usize, NodeAt)],
+    (left, placed, routes): (&[i64], &[(usize, NodeAt)], &[Routed]),
     open: &crate::graph::OpenWire,
     (walls, budget): (&[crate::detour::Extent], &mut usize),
-) -> Vec<(i64, i64)> {
+) -> OpenPlaced {
+    let trunk = open.via.first().and_then(|&junction| {
+        let of_its_value = |routed: &&Routed| routed.wires.iter().any(|&wire| frame.wires.get(wire).is_some_and(|wire| wire.from == open.from));
+        routes.iter().filter(of_its_value).flat_map(|routed| &routed.branches).find_map(|branch| route::prefix_to(branch, junction))
+    });
+    // A junction at the start of the wire of its value is its source: the wire runs from there.
+    let trunk = trunk.filter(|trunk| trunk.first() != open.via.first());
+    if let Some(trunk) = trunk {
+        let mut points = trunk.clone();
+        let waypoints: Vec<(i64, i64)> = open.via.iter().skip(1).copied().chain([open.at]).collect();
+        route::from_junction(&mut points, &waypoints, walls, budget);
+        // The trunk is drawn by the wires of its value; the open wire from its junction on.
+        let path = route::simplify_keeping(points.split_off(trunk.len().saturating_sub(1)), &open.via);
+        return OpenPlaced { path, trunk };
+    }
     let start = wire_start(body, frame, left, &open.from).and_then(|(anchor, at)| match anchor {
         Anchor::Node(local) => placed.get(local).map(|(_, node)| at.moved(node.x, node.y)),
         Anchor::Left => Some(at),
         Anchor::Right => None,
     });
-    let Some(start) = start else { return Vec::new() };
+    let Some(start) = start else { return OpenPlaced::default() };
     let mut points: Vec<(i64, i64)> = start.head.into_iter().flatten().chain([(start.x, start.y)]).collect();
     let waypoints: Vec<(i64, i64)> = open.via.iter().copied().chain([open.at]).collect();
     route::from_source(&mut points, &waypoints, walls, budget);
-    crate::route::simplify_keeping(points, &open.via)
+    OpenPlaced { path: route::simplify_keeping(points, &open.via), trunk: Vec::new() }
 }
 
 /// Where each wire of a body leaves and reaches its terminals: at a node, from the corner of its block; at a terminal of
