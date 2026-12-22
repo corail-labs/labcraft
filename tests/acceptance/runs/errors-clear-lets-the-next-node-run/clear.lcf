@@ -1,0 +1,16 @@
+labcraft 1
+
+use errors
+use string
+
+/// An error that `errors.clear` removes from the error wire, so that the node after it runs; and `none`, which it
+/// clears too.
+fn clear(
+    text: string = "2.5",
+) -> (value: f64, err: error, value_after_none: f64, err_after_none: error) {
+    e1 = errors.raise_if(true, category: io.timeout, message: "late")
+    e2 = errors.clear(e1)
+    e3 = errors.clear(none)
+    value, err = string.to_f64(text, err: e2)
+    value_after_none, err_after_none = string.to_f64(text, err: e3)
+}

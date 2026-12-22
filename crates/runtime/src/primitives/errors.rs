@@ -75,3 +75,9 @@ pub fn merge(call: &mut Call<'_>, host: &mut dyn Host) -> Result<Outcome, Fault>
     Arc::make_mut(&mut Arc::make_mut(&mut main).others).extend(gathered);
     Ok(Outcome::Done(vec![Value::Error(Some(main))]))
 }
+
+/// `none`, whatever it is given: the error leaves the error wire (appendix A.2). Its input is not named `err`, so the node
+/// is never skipped (7.2).
+pub fn clear(_call: &mut Call<'_>, _host: &mut dyn Host) -> Result<Outcome, Fault> {
+    Ok(Outcome::Done(vec![Value::NONE]))
+}

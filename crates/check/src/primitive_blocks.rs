@@ -52,6 +52,7 @@ pub const FILES: &[(PrimitiveLibrary, &str, &str)] = &[
     (PrimitiveLibrary::String, "split", include_str!("../../../libs/string/split.lcf")),
     (PrimitiveLibrary::String, "to_f64", include_str!("../../../libs/string/to_f64.lcf")),
     (PrimitiveLibrary::String, "to_i32", include_str!("../../../libs/string/to_i32.lcf")),
+    (PrimitiveLibrary::Errors, "clear", include_str!("../../../libs/errors/clear.lcf")),
     (PrimitiveLibrary::Errors, "make", include_str!("../../../libs/errors/make.lcf")),
     (PrimitiveLibrary::Errors, "merge", include_str!("../../../libs/errors/merge.lcf")),
     (PrimitiveLibrary::Errors, "raise_if", include_str!("../../../libs/errors/raise_if.lcf")),

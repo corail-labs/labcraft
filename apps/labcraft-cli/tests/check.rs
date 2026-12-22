@@ -673,3 +673,18 @@ fn the_stored_hostile_files_give_what_check_expects() {
         }
     }
 }
+
+/// `errors.clear` on the error wire, between two nodes (appendix A.2): `check` finds nothing, and the file is canonical.
+#[test]
+fn a_cleared_error_chains_on_the_error_wire() {
+    let folder = Folder::new("clear");
+    folder.file(
+        "f.lcf",
+        "labcraft 1\n\nuse errors\nuse string\n\nfn f(text: string, err: error = none) -> (value: f64, err: error) {\n    \
+         e1 = errors.clear(err)\n    value, err = string.to_f64(text, err: e1)\n}\n",
+    );
+    assert_eq!(folder.codes(&["."]), (0, vec![]));
+    let fmt =
+        Command::new(env!("CARGO_BIN_EXE_labcraft-cli")).current_dir(&folder.0).args(["fmt", "--check", "."]).output().expect("the program starts");
+    assert_eq!(fmt.status.code(), Some(0), "{}", String::from_utf8_lossy(&fmt.stdout));
+}

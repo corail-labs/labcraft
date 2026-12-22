@@ -455,6 +455,7 @@ pub const PRIMITIVES: &[Primitive] = &[
         GIVES_ERROR,
     ),
     f(Errors, "merge", NO_VARIABLE, &[variadic("errs", Error)], ERR, GIVES_ERROR),
+    f(Errors, "clear", NO_VARIABLE, &[value("e", Error)], ERR, GIVES_ERROR),
     f(Ui, "get", T, &[element("element")], &["value"], GIVES_V0),
     f(Ui, "set", T, &[element("element"), value("value", V0)], &["value"], GIVES_V0),
     f(Octets, "len", NO_VARIABLE, &[value("data", Bytes)], &["length"], GIVES_I32),

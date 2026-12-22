@@ -1,0 +1,23 @@
+labcraft 1
+
+/// `none`, whatever error it is given: the error leaves the error wire, and is reported only if it reaches an `err`
+/// output by another path, through an `errors.merge` where that path meets the chain (7.2).
+/// The block of a primitive of `errors` (appendix A.2): this file gives its terminals and its icon; its signature
+/// is that of appendix A.2, which this one follows as far as the grammar writes it.
+extern rust(crate: "labcraft-runtime", function: "errors.clear")
+fn clear(e: error) -> (err: error)
+
+terminals {
+    top 4
+    left 4
+    fill "#AD3A0B"
+    stroke "#AD3A0B"
+}
+
+icon 32 {
+    path "M9 7.32v2.24" width 1.556
+    path "M8.083 4.291l-4.539 7.579a1.072 1.072 0 0 0 0.916 1.608h9.08a1.072 1.072 0 0 0 0.916 -1.607l-4.539 -7.58a1.072 1.072 0 0 0 -1.833 0z" width 1.556
+    path "M9 11.24h0.006" width 1.556
+    path "M27.17 27.909h-7.757l-3.11 -3.177a0.739 0.739 0 0 1 0 -1.042l7.388 -7.388a0.739 0.739 0 0 1 1.042 0l3.694 3.694a0.739 0.739 0 0 1 0 1.042l-6.796 6.87" width 1.556
+    path "M26.431 22.959l-4.654 -4.654" width 1.556
+}
