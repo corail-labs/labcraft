@@ -133,27 +133,78 @@ pub(crate) fn makeable(drawing: &Drawing, at: usize) -> Option<(bool, Option<Str
     if !free {
         return None;
     }
-    let ty = port.ty.and_then(|ty| drawing.types.get(ty)).filter(|ty| !ty.is_empty()).cloned();
-    Some((port.input, ty))
+    Some((port.input, known_type(drawing, port).cloned()))
+}
+
+/// The type of `port` as the language writes it, when `check` knows it.
+fn known_type<'a>(drawing: &'a Drawing, port: &Port) -> Option<&'a String> {
+    port.ty.and_then(|ty| drawing.types.get(ty)).filter(|ty| !ty.is_empty())
+}
+
+/// What an input of a structure that takes a constant can become from its menu (notation 2.6, #831): an input of the
+/// function, when it holds nothing, a hole or a constant, which becomes the default of the new input ([`cut_constant`]
+/// greys it when a field does not edit that constant);
+/// its type as for [`makeable`], and for the initial value of a carry that of its carry. None for another terminal.
+fn makeable_of_a_structure(drawing: &Drawing, at: usize) -> Option<(bool, Option<String>)> {
+    let port = drawing.ports.get(at)?;
+    let placed = port.placed?;
+    let structure = drawing.placed.get(placed).is_some_and(|node| !node.holds.is_empty());
+    let free = matches!(port.holds, Holds::Constant(_) | Holds::Missing | Holds::Hole | Holds::Nothing);
+    if !structure || !free || !crate::fields::takes_constant(drawing, port) {
+        return None;
+    }
+    // The initial value of a carry, which the drawing does not type, has the type of its carry.
+    let carry = crate::fields::carry_started(drawing, placed, port);
+    let ty = std::iter::once(port).chain(carry).find_map(|found| known_type(drawing, found));
+    Some((true, ty.cloned()))
+}
+
+/// What the context menu of the terminal `at` makes a terminal of the function: an input of a structure, else
+/// [`makeable`].
+pub(crate) fn in_the_menu(drawing: &Drawing, at: usize) -> Option<(bool, Option<String>)> {
+    makeable_of_a_structure(drawing, at).or_else(|| makeable(drawing, at))
+}
+
+/// Whether the terminal `at` holds a constant too long for a field, whose text the drawing does not give: the default
+/// of an input made from it would be cut, so its entry is greyed (decision of the owner, 2026-12-22, #831).
+pub(crate) fn cut_constant(drawing: &Drawing, at: usize) -> bool {
+    drawing.ports.get(at).is_some_and(crate::fields::is_cut)
+}
+
+/// The name an input of the function made from the terminal `port` takes before its number (N-14): that of the terminal;
+/// for a `next`, the carry it gives, as the drawing names its part; an `until`, a reserved word (spec 14), `stop`.
+fn made_base(port: &Port, input: bool) -> &str {
+    if let Some(carry) = crate::fields::carry_of(port).filter(|_| port.input) {
+        return carry;
+    }
+    match port.caption.as_str() {
+        "" if input => "input",
+        "" => "output",
+        "until" => "stop",
+        caption => caption,
+    }
 }
 
 /// "Make an input of the function", "Make an output of the function": `signature.add` and `wire.connect` in one step,
-/// the terminal named after the terminal of the node. None when it cannot be made, or its type is not known.
+/// the terminal named after the terminal of the node, or of the structure, whose constant becomes its default. None when
+/// it cannot be made, its type is not known, or its constant is cut.
 pub(crate) fn make(drawing: &Drawing, at: usize) -> Option<Intent> {
-    let (input, ty) = makeable(drawing, at)?;
-    let ty = ty?;
+    let (input, ty) = in_the_menu(drawing, at)?;
+    let ty = ty.filter(|_| !cut_constant(drawing, at))?;
     let port = drawing.ports.get(at)?;
-    let base = if port.caption.is_empty() { if input { "input" } else { "output" } } else { port.caption.as_str() };
     let mut taken = names_taken(drawing);
     // The value of an output is the one the output takes: its own name is free for it.
     if !input {
         taken.remove(&port.value);
     }
-    let name = fresh(base_name(base, "value"), &taken);
+    let name = fresh(base_name(made_base(port, input), "value"), &taken);
     Some(if input {
-        Intent::MakeTerminal { terminal: format!("input {name}"), ty, from: name, to: port.name.clone() }
+        let default = matches!(port.holds, Holds::Constant(_)).then(|| port.literal.clone());
+        let arm = crate::fields::arm_of(port);
+        Intent::MakeTerminal { terminal: format!("input {name}"), ty, from: name, to: port.name.clone(), arm, default }
     } else {
-        Intent::MakeTerminal { terminal: format!("output {name}"), ty, from: port.name.clone(), to: format!("output {name}") }
+        let to = format!("output {name}");
+        Intent::MakeTerminal { terminal: format!("output {name}"), ty, from: port.name.clone(), to, arm: None, default: None }
     })
 }
 
