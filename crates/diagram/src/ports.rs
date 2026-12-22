@@ -1169,8 +1169,9 @@ pub(crate) fn owners(graph: &Graph<'_>, placed_of: &[Option<usize>]) -> Vec<Owne
             let parallel = structure.is_some_and(|structure| structure.parallel);
             let continue_on_error = structure.is_some_and(|structure| structure.kind == StructureKind::Loop && structure.badge.is_some());
             let events = structure.is_some_and(|structure| structure.kind == StructureKind::Events);
+            let handle = structure.is_some_and(|structure| structure.kind == StructureKind::Handle);
             let arm = if body.arm.is_some() { body.traced.clone() } else { String::new() };
-            Owner { owner, looping, each, parallel, continue_on_error, events, arm }
+            Owner { owner, looping, each, parallel, continue_on_error, events, handle, arm }
         })
         .collect()
 }
@@ -1183,5 +1184,6 @@ pub(crate) struct Owner {
     pub parallel: bool,
     pub continue_on_error: bool,
     pub events: bool,
+    pub handle: bool,
     pub arm: String,
 }

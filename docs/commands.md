@@ -1053,7 +1053,7 @@ saying so (decision of the owner, 2026-11-15).
   has empty braces, a `for` has an empty body, and a `loop` has `until ?`. With `nodes`, `inside` and `inside_arm` are
   `params.invalid`: the frame is that of the nodes (decision of the owner, 2026-11-18).
 - **A hole** (0.8.0). `?` as `selector` or `over` starts the structure from a hole (9.1), wired afterwards: a `match` has the
-  single arm `_`, a `handle` its `ok` and `_`, and the clause of a `for` is named `item`. It is not a bound of a range.
+  single arm `_`, a `handle` its `ok` and `_(other)`, and the clause of a `for` is named `item`. It is not a bound of a range.
 - **An output without a name** (0.8.0). `selector`, `over` and the notifier of `arm` are named by the name of the value, or
   as `node.output` (9.2; `n.level(x)` in `arm`), which gives that output a name when it has none, as `wire.connect` does; a
   bound of a range is a name.
@@ -1064,7 +1064,8 @@ saying so (decision of the owner, 2026-11-15).
     (`step` for `Step`), `value` for a type of 3.1, numbered when taken.
     A selector of a type that a `match` does not take (spec 6.1: a float, a struct) is `wire.type_mismatch`; a value
     with no type yet gets the single arm `_`.
-  - `handle` needs `selector`, an error value. Its arms are `ok` and `_`.
+  - `handle` needs `selector`, an error value. Its arms are `ok` and `_(other)`: its last arm binds the error to `other`,
+    numbered when taken (N-14, #828).
   - `for` needs `over`, an array value or a range (`0..n`, each bound an integer or a value). Its clause takes a name
     from the value (N-14): `readings` gives `reading`, a value whose name does not end in `s` gives `item`, and a range
     gives `i`, each numbered when taken.

@@ -60,9 +60,10 @@ impl Head {
     }
 
     /// The most values that the pattern of one of its arms binds, each a terminal on the left of that arm: one for
-    /// `level(x)`.
+    /// `level(x)`, and one for a `handle`, whose last arm binds its error to `other`, which its tab does not write (#828).
     fn binds(&self) -> usize {
-        self.tabs.iter().filter_map(|tab| tab.split_once('(')).map(|(_, values)| values.split(',').count()).max().unwrap_or(0)
+        let written = self.tabs.iter().filter_map(|tab| tab.split_once('(')).map(|(_, values)| values.split(',').count()).max().unwrap_or(0);
+        if self.kind == StructureKind::Handle { written.max(1) } else { written }
     }
 
     /// The width that its title and its tabs need.
@@ -73,14 +74,39 @@ impl Head {
 }
 
 /// How a tab shows the pattern of an arm (notation 5.2), as the drawing of the arm written does: the variant without its
-/// type, `other` for `_`.
+/// type, `other` for `_` ([`other_of`]).
 fn caption(pattern: &str) -> String {
-    let (path, values) = pattern.split_at(pattern.find('(').unwrap_or(pattern.len()));
-    match path {
-        "_" => "other".to_owned(),
-        _ => format!("{}{values}", path.rsplit('.').next().unwrap_or(path)),
+    other_of(pattern).unwrap_or_else(|| {
+        let (path, values) = pattern.split_at(pattern.find('(').unwrap_or(pattern.len()));
+        format!("{}{values}", path.rsplit('.').next().unwrap_or(path))
+    })
+}
+
+/// The title of the tab of an arm `_` (notation 5.2): `other`, then the name it binds, `other (err)`; a name `other`,
+/// numbered or not (N-14), says it alone, `other2` (#828).
+pub fn other_tab(bound: Option<&str>) -> String {
+    match bound {
+        None => OTHER.to_owned(),
+        Some(name) if name.strip_prefix(OTHER).is_some_and(numbered) => name.to_owned(),
+        Some(name) => format!("{OTHER} ({name})"),
     }
 }
+
+/// Whether what follows `other` in a name is nothing, or a number that N-14 gives: 2 and up, written as it counts.
+fn numbered(number: &str) -> bool {
+    number.is_empty() || number.parse::<u64>().is_ok_and(|n| n >= 2 && n.to_string() == number)
+}
+
+/// [`other_tab`] of the pattern `pattern` as the text writes it, `_` or `_(err)`; none for another pattern.
+pub fn other_of(pattern: &str) -> Option<String> {
+    match pattern {
+        "_" => Some(other_tab(None)),
+        _ => pattern.strip_prefix("_(").and_then(|bound| bound.strip_suffix(')')).map(|name| other_tab(Some(name))),
+    }
+}
+
+/// How a tab names the arm `_`, and the name that the last arm of a new `handle` binds its error to (#828).
+pub const OTHER: &str = "other";
 
 /// The margin between the edge of a structure and its body, on its left, its right and its bottom: that of its arms.
 fn margin(kind: StructureKind) -> i64 {

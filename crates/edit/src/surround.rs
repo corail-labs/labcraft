@@ -774,6 +774,9 @@ pub fn match_arms(kind: &TypeKind, chosen: &mut BTreeSet<String>) -> Option<Vec<
 /// The pattern of the arm that takes every value left.
 const WILDCARD: &str = "_";
 
+/// The name that the last arm of a new `handle` binds its error to, numbered when taken (N-14).
+const OTHER: &str = "other";
+
 /// The arms of a `match` on an enumeration of these variants: a value that a variant holds is bound under a name of its
 /// own, which joins `chosen`, the names taken.
 fn arms_of(variants: &[VariantShape], chosen: &mut BTreeSet<String>) -> Vec<String> {
@@ -839,7 +842,9 @@ fn head(
                 )
                 .of("selector"));
             }
-            format!("_ = handle {name} {{\n    ok => {{\n    }}\n    _ => {{\n    }}\n}}\n")
+            // Its last arm binds the error, under a name of its own (#828).
+            let other = fresh(OTHER, &chosen);
+            format!("_ = handle {name} {{\n    ok => {{\n    }}\n    _({other}) => {{\n    }}\n}}\n")
         }
         StructureKind::For => {
             let Some((over, found)) = over else { return Err(EditError::internal("a `for` without `over`")) };

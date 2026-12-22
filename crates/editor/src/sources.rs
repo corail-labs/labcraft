@@ -38,17 +38,34 @@ fn is_timeout(arm: &str) -> bool {
 
 /// The arm of `source` with its value, under the name `x`, numbered when `taken` holds it (N-14): `gain(x)`.
 pub fn with_value(source: &str, taken: &BTreeSet<String>) -> String {
-    format!("{source}({})", crate::fresh("x", taken))
+    bound(source, VALUE, taken)
+}
+
+/// The name of the value of an arm of an `events`, before its number (N-14).
+const VALUE: &str = "x";
+
+/// The arm of `source` with its value, under the name `base`, numbered when `taken` holds it (N-14).
+fn bound(source: &str, base: &str, taken: &BTreeSet<String>) -> String {
+    format!("{source}({})", crate::fresh(base, taken))
 }
 
 /// "With its value" of an arm of an `events` (notation 2.7): whether it has it, and the arm once that changes. None for a
 /// `timeout`, which has no value.
 pub(crate) fn toggled(drawing: &Drawing, arm: &str) -> Option<(bool, String)> {
-    if is_timeout(arm) {
-        return None;
-    }
+    (!is_timeout(arm)).then(|| toggle(drawing, arm, VALUE))
+}
+
+/// "With its value" of the arm `_` of a `handle` (notation 2.6, #828): whether it binds the error, and the arm once
+/// that changes, its error under `other`, numbered when taken (N-14). None for another arm.
+pub(crate) fn toggled_other(drawing: &Drawing, arm: &str) -> Option<(bool, String)> {
+    (bare(arm) == "_").then(|| toggle(drawing, arm, labcraft_diagram::OTHER))
+}
+
+/// Whether the arm `arm` binds a value, and the arm once that changes: bare, or with its value under `base`, numbered
+/// when taken (N-14).
+fn toggle(drawing: &Drawing, arm: &str, base: &str) -> (bool, String) {
     let source = bare(arm);
-    Some(if arm.contains('(') { (true, source.to_owned()) } else { (false, with_value(source, &crate::signature::names_taken(drawing))) })
+    if arm.contains('(') { (true, source.to_owned()) } else { (false, bound(source, base, &crate::signature::names_taken(drawing))) }
 }
 
 /// What an arm of an `events` can wait on, in the order of their list (notation 2.7).

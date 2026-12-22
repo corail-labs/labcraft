@@ -332,8 +332,7 @@ impl<'a> Builder<'a> {
                 let titles: Vec<String> = arm_of
                     .patterns()
                     .map(|pattern| match pattern {
-                        Pattern::Wildcard { binding: None, .. } => "other".to_owned(),
-                        Pattern::Wildcard { binding: Some(binding), .. } => format!("other ({})", self.text(binding.name)),
+                        Pattern::Wildcard { binding, .. } => crate::other_tab(binding.as_ref().map(|binding| self.text(binding.name)).as_deref()),
                         // The variant alone, as for a constant (notation 3.1): `RunStep`, `Value(v)`.
                         Pattern::Variant { path, bindings, .. } => {
                             let variant = path.segments().last().map(|name| self.text(name)).unwrap_or_default();

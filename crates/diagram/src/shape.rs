@@ -462,7 +462,8 @@ pub struct Group {
     /// The `<title>`: the full name of what it calls, as its tooltip.
     pub title: String,
     pub shapes: Vec<Shape>,
-    /// `data-arm`: a branch of a `match` or a `handle`, as its tab writes it, instead of a node.
+    /// `data-arm`: a branch of a `match` or a `handle`, its patterns as the text writes them (`other` for `_`, docs/cli.md
+    /// 7.2), instead of a node.
     pub arm: Option<String>,
     /// A wire, instead of a node.
     pub wire: Option<WireOf>,
@@ -1303,6 +1304,9 @@ pub struct BodyDrawn {
     /// Whether it is an arm of an `events` (spec 6.5), which its source names (commands.md 9.2).
     #[cfg_attr(feature = "serde", serde(default))]
     pub events: bool,
+    /// Whether it is an arm of a `handle` (spec 7.3), whose arm `_` binds its error or not (#828).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub handle: bool,
     /// For an arm, its patterns as the text writes them and a command names the arm (`true`, `_`, `1, 3..=5`); empty for
     /// another body.
     #[cfg_attr(feature = "serde", serde(default))]

@@ -1031,7 +1031,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="4071" y="263.65" font-size="10" style="fill: var(--ink-muted)">scpi.unexpected_response(wrong)</text>
 </g>
 <g data-arm="other (other)">
-<text x="4071" y="711.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+<text x="4071" y="711.65" font-size="10" style="fill: var(--ink-muted)">other</text>
 </g>
 <g data-wire="s7" data-to="yield.0">
 <path d="M4059 152 L4531 152" style="fill: none; stroke: var(--wire-resource); stroke-width: 2.5"/>

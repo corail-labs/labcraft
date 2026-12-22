@@ -454,7 +454,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="943" y="671.65" font-size="10" style="fill: var(--ink-muted)">io.closed(c)</text>
 </g>
 <g data-arm="other (other)">
-<text x="943" y="839.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+<text x="943" y="839.65" font-size="10" style="fill: var(--ink-muted)">other</text>
 </g>
 <g data-arm="ok">
 <polygon points="1392,229 1398,232 1392,235 1394,232" style="fill: var(--wire-error)"/>
@@ -932,7 +932,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="2175" y="511.65" font-size="10" style="fill: var(--ink-muted)">bytes.invalid_text(bad)</text>
 </g>
 <g data-arm="other (other)">
-<text x="2175" y="679.65" font-size="10" style="fill: var(--ink-muted)">other (other)</text>
+<text x="2175" y="679.65" font-size="10" style="fill: var(--ink-muted)">other</text>
 </g>
 <g data-arm="ok">
 <polygon points="2600,445 2606,448 2600,451 2602,448" style="fill: var(--wire-error)"/>
