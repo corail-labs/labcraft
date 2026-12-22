@@ -125,7 +125,8 @@ impl Parsed {
         let (names, path) = (&self.names, self.path.as_str());
         let text_of = |segments: &[Name]| segments.iter().map(|segment| names.resolve(*segment)).collect::<Vec<_>>().join(".");
         let mut changed = false;
-        self.file.paths_mut(&mut |at, found: &mut Path| {
+        let default = self.names.find("default");
+        self.file.paths_mut(default, &mut |at, found: &mut Path| {
             let segments: Vec<Name> = found.segments().collect();
             if !segments.contains(&old_name) {
                 return;

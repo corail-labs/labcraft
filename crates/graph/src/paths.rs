@@ -4,6 +4,8 @@
 //!
 //! It recurses on the model, as `Clone` and `Eq` do: the nesting limit bounds it.
 
+use labcraft_types::Name;
+
 use crate::{
     Arg, Arm, Body, Branching, Call, Carry, Clause, ClauseKind, Constant, Decl, FieldInit, File, For, ForIn, Loop, Operand, OrderRef, Path, Pattern,
     Rhs, Signature, Statement, StatementKind, StructLit, TypeExpr, Yield,
@@ -32,11 +34,13 @@ pub enum PathAt {
 
 impl File {
     /// Calls `each` on every path of the file but those of its `layout` and `icon` sections, which name no function and
-    /// no type. Those of the arguments of the `panel` section (`default: Mode.Fast`) are included: a type names them.
-    pub fn paths_mut(&mut self, each: &mut dyn FnMut(PathAt, &mut Path)) {
+    /// no type. Those of the `default:` argument of the `panel` section (`default: Mode.Fast`) are included: a type names
+    /// them. `default` is the name of that argument in the file, if the file has it; the other arguments (`mode: held`)
+    /// name a mode or a bare word, never a function or a type, so they are not walked.
+    pub fn paths_mut(&mut self, default: Option<Name>, each: &mut dyn FnMut(PathAt, &mut Path)) {
         let mut walk = Walk { path: each, field: &mut |_| {} };
         self.walk(&mut walk);
-        self.walk_panel(&mut walk);
+        self.walk_panel(&mut walk, &|name| default.is_some() && name == default);
     }
 
     /// Calls `path` on every path that can name a member of a type (spec 3.2), a field or a variant, those of
@@ -44,12 +48,26 @@ impl File {
     pub fn members_mut(&mut self, path: &mut dyn FnMut(PathAt, &mut Path), field: &mut dyn FnMut(&mut FieldInit)) {
         let mut walk = Walk { path, field };
         self.walk(&mut walk);
-        self.walk_panel(&mut walk);
+        self.walk_panel(&mut walk, &|_| true);
     }
 
-    fn walk_panel(&mut self, walk: &mut Walk<'_>) {
+    /// The arguments of the panel whose name `keep` takes.
+    fn walk_panel(&mut self, walk: &mut Walk<'_>, keep: &dyn Fn(Option<Name>) -> bool) {
         for item in self.panel.iter_mut().flat_map(|panel| &mut panel.items) {
-            walk.args(item.args.as_deref_mut().unwrap_or_default());
+            for arg in item.args.as_deref_mut().unwrap_or_default() {
+                match arg {
+                    Arg::Value { name, value, .. } if keep(*name) => walk.operand(value),
+                    Arg::Value { .. } => {}
+                    Arg::After { refs, .. } if keep(None) => {
+                        for order in refs {
+                            if let OrderRef::Value(operand) = order {
+                                walk.operand(operand);
+                            }
+                        }
+                    }
+                    Arg::After { .. } => {}
+                }
+            }
         }
     }
 

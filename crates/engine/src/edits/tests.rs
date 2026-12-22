@@ -1291,6 +1291,20 @@ fn a_type_made_then_renamed_renames_its_uses() {
 }
 
 #[test]
+fn a_type_renamed_in_a_panel_default_is_undone_back_to_its_bytes() {
+    // commands.md 6.7, `type.rename`: the default of a panel element is a use of the type, and undo gives it back.
+    let (mut session, memory) = called();
+    memory.put("/p/Verdict.lct", "labcraft 1\n\ntype Verdict = enum { Pass, Fail }\n");
+    let panel = "labcraft 1\n\nfn show() -> () {}\n\npanel {\n    control wanted: dropdown(default: Verdict.Pass)\n}\n";
+    memory.put("/p/panel.lcf", panel);
+    ok(&mut session, "type.rename", json!({ "file": "Verdict.lct", "name": "Outcome" }));
+    assert_eq!(text(&memory, "/p/panel.lcf"), panel.replace("Verdict", "Outcome"));
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/panel.lcf"), panel, "undo gives back every byte");
+    assert_eq!(text(&memory, "/p/Verdict.lct"), "labcraft 1\n\ntype Verdict = enum { Pass, Fail }\n");
+}
+
+#[test]
 fn the_tab_of_a_function_renamed_follows_its_name_through_undo_and_redo() {
     // Decision of the owner, 2026-11-19: the tab follows the rename, its undo and its redo.
     let (mut session, _) = called();

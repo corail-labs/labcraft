@@ -125,7 +125,8 @@ fn a_type_renamed_is_renamed_in_the_signatures_the_other_types_and_the_variants(
 
 const VERDICT: &str = "labcraft 1\n\ntype Verdict = enum { Pass, Fail }\n";
 /// A default of the panel names the type: its variant, of this file and of a library.
-const SHOW: &str = "labcraft 1\n\nuse lib\nuse ui\n\nfn show(v: Verdict, w: lib.Verdict) -> (x: Verdict) {\n    x = v\n}\n\npanel {\n    control other: dropdown(default: lib.Verdict.Fail)\n    control wanted: dropdown(default: Verdict.Pass)\n}\n";
+const SHOW: &str = "labcraft 1\n\nuse lib\nuse ui\n\nfn show(v: Verdict, w: lib.Verdict) -> (x: Verdict) {\n    x = v\n}\n\npanel {\n    control kept: dropdown(default: Other.Fail)\n    control other: dropdown(default: lib.Verdict.Fail)\n    control wanted: dropdown(default: Verdict.Pass)\n}\n";
+const SHOWN: &str = "labcraft 1\n\nuse lib\nuse ui\n\nfn show(v: Outcome, w: lib.Outcome) -> (x: Outcome) {\n    x = v\n}\n\npanel {\n    control kept: dropdown(default: Other.Fail)\n    control other: dropdown(default: lib.Outcome.Fail)\n    control wanted: dropdown(default: Outcome.Pass)\n}\n";
 
 #[test]
 fn a_type_renamed_is_renamed_in_the_defaults_of_the_panel() {
@@ -133,7 +134,22 @@ fn a_type_renamed_is_renamed_in_the_defaults_of_the_panel() {
     files.insert("Verdict.lct", VERDICT);
     files.insert("show.lcf", SHOW);
     let edited = rename_type(&files, "Verdict.lct", "Outcome", &Project, &Limits::default()).unwrap();
-    assert_eq!(edited.texts.get("show.lcf").map(String::as_str), Some(SHOW.replace("Verdict", "Outcome").as_str()));
+    // A default that names another type stays as it is.
+    assert_eq!(edited.texts.get("show.lcf").map(String::as_str), Some(SHOWN));
+}
+
+const HELD: &str = "labcraft 1\n\nfn held(x: f64) -> (y: f64) {\n    y = x\n}\n";
+/// A panel element whose `mode:` names the function: a mode is a bare word, not a call.
+const GO: &str = "labcraft 1\n\nfn go() -> () {}\n\npanel {\n    control stop: button(mode: held)\n}\n";
+
+#[test]
+fn a_function_renamed_is_not_renamed_in_a_mode_of_the_panel() {
+    let mut files = Files::new();
+    files.insert("held.lcf", HELD);
+    files.insert("go.lcf", GO);
+    let edited = rename_function(&files, "held.lcf", "hold", &Project, &Limits::default()).unwrap();
+    assert_eq!(edited.texts.get("held.lcf").map(String::as_str), Some(HELD.replace("held", "hold").as_str()));
+    assert!(!edited.texts.contains_key("go.lcf"), "{:?}", edited.texts.keys());
 }
 
 #[test]
