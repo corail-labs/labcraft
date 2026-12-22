@@ -1697,11 +1697,12 @@ impl Ide {
                 {
                     templates.push((function.clone(), node.to_owned()));
                 }
-                // So do `core.with_unit` and `core.unitless`, with the list of the units (notation 2.7).
+                // So do `core.with_unit` and `core.unitless`, with the list of the units (notation 2.7), inserted from a
+                // wire too, in a `commands.batch` whose first node is the one inserted (#833).
                 if matches!(call.as_deref(), Some("core.with_unit" | "core.unitless"))
-                    && let Some(node) = result.get("names").and_then(|names| names.get("node")).and_then(Value::as_str)
+                    && let Some(node) = node_inserted(&result)
                 {
-                    units.push((function.clone(), node.to_owned()));
+                    units.push((function.clone(), node));
                 }
                 // A move that changed nothing brings no new drawing: its nodes go back now.
                 if result.get("step").is_some_and(Value::is_null) {
@@ -1739,9 +1740,10 @@ impl Ide {
         });
         self.units.extend(units);
         // One list at a time: the first node that the drawing holds, while no other list of types is open or waits; the
-        // others wait their turn, and those of a function no longer drawn go.
+        // others wait their turn, and those of a function no longer drawn go, as do those that a wire gave their unit
+        // (#833).
         let drawn = &self.drawn;
-        self.units.retain(|(function, _)| drawn.contains_key(function));
+        self.units.retain(|(function, node)| drawn.get(function).is_some_and(|drawn| !drawn.canvas.unit_written(node)));
         let free = self.types.is_none() && self.untyped.is_none();
         let ready = self.units.iter().enumerate().find_map(|(index, (function, node))| {
             let at = self.drawn.get(function).and_then(|drawn| drawn.canvas.unit_list_at(node))?;
@@ -4735,6 +4737,27 @@ fn added_element(result: &Value) -> Option<String> {
     named(result).or_else(|| result.get("commands").and_then(Value::as_array).and_then(|commands| commands.iter().rev().find_map(named)))
 }
 
+/// The node that an insertion named, `names.node` of its `node.add` (commands.md 6.7): alone, or the first in a
+/// `commands.batch`, under the name that the commands after it gave it (`renamed`, 9.3), as a wire to an output of the
+/// function renames the value it binds (notation 2.4).
+fn node_inserted(result: &Value) -> Option<String> {
+    fn named(result: &Value) -> Option<&str> {
+        result.get("names")?.get("node")?.as_str()
+    }
+    let commands = result.get("commands").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let Some(at) = commands.iter().position(|command| named(command).is_some()) else { return named(result).map(str::to_owned) };
+    let mut node = commands.get(at).and_then(named)?.to_owned();
+    let renames = commands.iter().skip(at + 1).filter_map(|command| command.get("renamed")?.as_array()).flatten();
+    for renamed in renames {
+        if renamed.get("from").and_then(Value::as_str) == Some(node.as_str())
+            && let Some(to) = renamed.get("to").and_then(Value::as_str)
+        {
+            to.clone_into(&mut node);
+        }
+    }
+    Some(node)
+}
+
 /// The elements selected on the panel of `function`, as the session holds them (`view.select`).
 fn panel_selected<'a>(view: &'a Published, function: &str) -> &'a [String] {
     view.window_of(function)
@@ -6279,5 +6302,30 @@ mod prefs_tests {
         assert!(!prefs.take_fields(), "once");
         let written = serde_json::to_value(&prefs).unwrap();
         assert!(written.get("dark").is_none() && written.get("fields_taken") == Some(&json!(true)), "{written}");
+    }
+}
+
+#[cfg(test)]
+mod inserted_tests {
+    use super::node_inserted;
+    use serde_json::json;
+
+    /// The node that an insertion named (commands.md 6.7, 9.3): `names.node` of `node.add` alone; in a `commands.batch`,
+    /// that of its first `node.add`, under the name that a later command gave it, as a wire to an output of the function
+    /// renames the value (notation 2.4). The replies are written by hand from commands.md 9.3.
+    #[test]
+    fn the_node_inserted_follows_the_renames_of_its_batch() {
+        assert_eq!(node_inserted(&json!({ "names": { "node": "unitless" } })).as_deref(), Some("unitless"));
+        let batch = |renamed: serde_json::Value| {
+            json!({ "commands": [
+                { "names": {}, "renamed": [] },
+                { "names": { "node": "unitless" }, "renamed": [] },
+                { "names": {}, "renamed": renamed },
+            ] })
+        };
+        assert_eq!(node_inserted(&batch(json!([]))).as_deref(), Some("unitless"));
+        let to_y = json!([{ "file": "main.lcf", "from": "other", "to": "z" }, { "file": "main.lcf", "from": "unitless", "to": "y" }]);
+        assert_eq!(node_inserted(&batch(to_y)).as_deref(), Some("y"));
+        assert_eq!(node_inserted(&json!({ "names": {} })), None);
     }
 }

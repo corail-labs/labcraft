@@ -649,6 +649,118 @@ fn set_unit_refuses_what_is_no_unit_or_no_such_node() {
     refused(&with_unit("raw"), unit("w", Some("V")), "edit.unknown");
 }
 
+// The unit of `core.unitless` from the wire on its input (#833)
+
+/// The judge of the table, with the types of the values of [`unitless`] as the check writes them, and the one field of
+/// `probe`.
+struct Units;
+
+impl Judge for Units {
+    fn callable(&self, file: &str, call: &str) -> Lookup {
+        Table.callable(file, call)
+    }
+    fn errors(&self, file: &str, text: &str) -> Vec<labcraft_types::Diagnostic> {
+        Table.errors(file, text)
+    }
+    fn value_type(&self, _: &str, _: &str, _: u32, name: &str) -> crate::ValueType {
+        let shown = match name {
+            "raw" => "f64[V]",
+            "bare" => "f64",
+            "trace" => "[f64[V]]",
+            "probe" => "Probe",
+            _ => return crate::ValueType::default(),
+        };
+        crate::ValueType { kind: crate::TypeKind::Other, shown: shown.to_owned() }
+    }
+    fn fields_of(&self, _: &str, _: &str, _: u32, name: &str) -> Option<crate::FieldList> {
+        let volts = crate::FieldShape { path: vec!["volts".to_owned()], ty: "f64[mV]".to_owned(), bounds: Vec::new() };
+        (name == "probe").then(|| crate::FieldList { fields: vec![volts], complete: true })
+    }
+}
+
+/// `n = core.unitless(…)` with what its arguments are, in a function whose inputs have a unit, none, or are an array.
+fn unitless(args: &str) -> String {
+    format!(
+        "use core\n\nfn f(raw: f64[V], bare: f64, trace: [f64[V]], probe: Probe) -> (y: f64) {{\n    n = core.unitless({args})\n    y = bare\n}}\n"
+    )
+}
+
+fn gives_units(before: &str, op: Op, after: &str) {
+    let before = super::text(before);
+    let mut files = Files::new();
+    files.insert(FILE, &before);
+    let edited = apply(&files, &op, &Units, &Limits::default()).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(super::text(after).as_str()));
+}
+
+/// Issue #833, notation 2.6 and commands.md 6.7 (`wire.connect`): a wire of `f64[V]` on `x` of a `core.unitless` that has
+/// no unit writes `[V]`, by position after the value as `node.set_unit` writes it (spec A.1), in the same command, so one
+/// step. A field read on the way gives the unit of the field. Written by hand from those rows.
+#[test]
+fn a_wire_with_a_unit_writes_the_unit_of_a_unitless() {
+    gives_units(&unitless(""), connect("raw", "n.x"), &unitless("raw, [V]"));
+    gives_units(&unitless("?"), connect("raw", "n.x"), &unitless("raw, [V]"));
+    gives_units(&unitless(""), connect("probe.volts", "n.x"), &unitless("probe.volts, [mV]"));
+}
+
+/// Issue #833: a unit already written is never changed, by its position or by its name.
+#[test]
+fn a_unit_already_written_stays() {
+    gives_units(&unitless("?, [mV]"), connect("raw", "n.x"), &unitless("raw, [mV]"));
+    gives_units(&unitless("?, unit: [mV]"), connect("raw", "n.x"), &unitless("raw, unit: [mV]"));
+}
+
+/// Issue #833: a wire whose type has no unit, or a value of a type that the check does not know, writes no unit: `check`
+/// still says that it is missing (`LC2101`). Nor does an array of numbers with a unit, which `unitless` does not take
+/// (spec A.1): written all the same with `accept_mismatch`, it stays without.
+#[test]
+fn a_wire_without_a_unit_writes_none() {
+    gives_units(&unitless(""), connect("bare", "n.x"), &unitless("bare"));
+    gives_units(&unitless(""), connect("probe", "n.x"), &unitless("probe"));
+    let mut accepted = connect("trace", "n.x");
+    if let Op::WireConnect { accept_mismatch, .. } = &mut accepted {
+        *accept_mismatch = true;
+    }
+    gives_units(&unitless(""), accepted, &unitless("trace"));
+    // `core.with_unit` takes a number without a unit: a wire of `f64[V]`, written all the same, gives it none (#833 is
+    // about `core.unitless` alone).
+    let mut accepted = connect("raw", "n.x");
+    if let Op::WireConnect { accept_mismatch, .. } = &mut accepted {
+        *accept_mismatch = true;
+    }
+    let with = |args: &str| unitless(args).replace("core.unitless", "core.with_unit");
+    gives_units(&with(""), accepted, &with("raw"));
+}
+
+/// Issue #833 and commands.md 6.7 (`node.add` with `into`, which writes the wire as `wire.connect` writes it): a
+/// `core.unitless` inserted into a wire of `f64[V]` takes `[V]`. Its value is named after its function (N-14), and its
+/// line comes before the one that reads it (spec 5.2). Written by hand from those rows.
+#[test]
+fn a_unitless_inserted_into_a_wire_with_a_unit_takes_it() {
+    let into = Op::NodeAdd {
+        file: FILE.to_owned(),
+        call: "core.unitless".to_owned(),
+        at: None,
+        name: None,
+        into: Some("raw -> y".to_owned()),
+        within: Default::default(),
+    };
+    let before = "use core
+
+fn f(raw: f64[V]) -> (y: f64) {
+    y = core.abs(raw)
+}
+";
+    let after = "use core
+
+fn f(raw: f64[V]) -> (y: f64) {
+    unitless = core.unitless(raw, [V])
+    y = core.abs(unitless)
+}
+";
+    gives_units(before, into, after);
+}
+
 // constant.set (#380)
 
 fn set_named(constant: &str, value: &str) -> Op {

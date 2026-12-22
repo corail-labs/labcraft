@@ -297,6 +297,7 @@ fn the_glide_eases_from_the_old_place() {
             generics: Vec::new(),
             types: Vec::new(),
             unit_glyph: false,
+            unit_written: false,
             coarse: labcraft_diagram::COARSE_NODE,
         }],
         ..Drawing::default()
@@ -3309,6 +3310,9 @@ fn a_double_click_on_the_glyph_of_a_unit_asks_for_the_list_of_the_units() {
     let bottom = canvas.screen_of(Pos2::new(w.x as f32, (w.y + w.height) as f32) / 100.0);
     assert!(below.y >= bottom.y, "{below:?} below {bottom:?}");
     assert_eq!((canvas.unit_list_at("z"), canvas.unit_list_at("gone")), (None, None));
+    // A node whose call gives its unit gets no list on insertion (#833): one inserted from a wire that wrote it.
+    let written = ["y", "u", "w", "z", "gone"].map(|node| canvas.unit_written(node));
+    assert_eq!(written, [true, true, false, false, false]);
 }
 
 /// Notation 2.6 (decision of the owner, 2026-12-20, #741): the menu of a `core.with_unit` or a `core.unitless` has "Unit…",

@@ -133,6 +133,16 @@ pub fn keep_unit(ty: &str, unit: Option<&str>, limits: &Limits) -> String {
     }
 }
 
+/// The unit of `ty`, a type as the check writes it, when it is a number with a unit (`V` for `f64[V]`), as `node.set_unit`
+/// takes it, without its brackets: what a wire on `x` of a `core.unitless` gives it (#833). None for a number without one,
+/// an array, another type, or a text that is no type.
+pub(crate) fn unit_of_number(ty: &str, limits: &Limits) -> Option<String> {
+    let mut names = Interner::new();
+    let mut ty = alone(ty, &mut names, limits).filter(|ty| matches!(ty, TypeExpr::Named(_)))?;
+    let unit = number_mut(&mut ty, &names)?.take()?;
+    Some(write_unit(&unit, &names, whole(limits)))
+}
+
 /// A bound past which no text of a type is cut: that of a file.
 fn whole(limits: &Limits) -> usize {
     usize::try_from(limits.max_file_size).unwrap_or(usize::MAX)
