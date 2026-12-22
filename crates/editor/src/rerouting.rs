@@ -345,7 +345,8 @@ fn split(path: &[At], other: &[At]) -> Option<(usize, At)> {
 /// Where a path given to [`vias_of`] starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Start<'a> {
-    /// At the source of the wire, which it leaves across: across, then down to the first waypoint.
+    /// At the source of the wire, which it leaves across: across, then down to the first waypoint. An output off its
+    /// default side is left round its block first, as the drawing has it (spec 11.2, #852).
     Source,
     /// At the junction of a branch, a waypoint: the wire up to it, its trunk, the junction last. The corner to the next is
     /// free (notation 2.2, #685), and turns from the junction as from the end of the trunk.
@@ -357,9 +358,16 @@ pub(crate) enum Start<'a> {
 /// point is its end, which `at` gives, and reached as a waypoint is. From one point to the next, the drawing takes the
 /// corner that [`labcraft_diagram::Walls`] gives; where that is not the way of `path`, its points between are written
 /// too, a corner or a bend that the route comes back from (#679), so that the wire dropped keeps the path dragged (#685,
-/// #834).
+/// #834). From an output off its default side, nothing is written on the way round its block, which the drawing takes by
+/// itself (#852).
 pub(crate) fn vias_of(drawing: &Drawing, body: usize, path: &[At], start: Start<'_>, open: bool) -> Vec<At> {
     let Some(&first) = path.first() else { return Vec::new() };
+    // The way round the block of an output off its default side, which the drawing takes by itself (spec 11.2, #852): the points are those of the path from where it ends, which the wire leaves across.
+    let (way, rest) = match start {
+        Start::Source => past_its_block(drawing, body, path).unzip(),
+        Start::Branch(_) => (None, None),
+    };
+    let path = rest.as_deref().unwrap_or(path);
     let segments = path.len().saturating_sub(1);
     // By their place in `path`: the ends of the verticals, then the end of an open wire.
     let mut targets: Vec<usize> = (1..segments).filter(|&at| matches!((path.get(at - 1), path.get(at)), (Some(a), Some(b)) if a.0 == b.0)).collect();
@@ -367,8 +375,9 @@ pub(crate) fn vias_of(drawing: &Drawing, body: usize, path: &[At], start: Start<
         targets.push(segments);
     }
     // The route that the drawing makes through the points written so far, from the source or along the trunk.
-    let mut route = match start {
-        Start::Branch(trunk) if trunk.last() == Some(&first) => trunk.to_vec(),
+    let mut route = match (start, way) {
+        (_, Some(way)) => way,
+        (Start::Branch(trunk), None) if trunk.last() == Some(&first) => trunk.to_vec(),
         _ => vec![first],
     };
     let mut walls = labcraft_diagram::Walls::of(drawing, body);
@@ -408,6 +417,24 @@ pub(crate) fn vias_of(drawing: &Drawing, body: usize, path: &[At], start: Start<
         last = at;
     }
     out
+}
+
+/// The way that `path`, from its source, takes round the block of an output off its default side, as the drawing gives
+/// it ([`labcraft_diagram::leaving`]), and the rest of `path` from where that way ends, on the right edge of the block;
+/// none for an output that the wire leaves across, or a path that leaves it another way (a segment of that way dragged).
+/// The way ends along the lane of the wire, where the route goes on either way: back over the block too, where the drawing
+/// leaves out the end of the way (#852).
+fn past_its_block(drawing: &Drawing, body: usize, path: &[At]) -> Option<(Vec<At>, Vec<At>)> {
+    let way = labcraft_diagram::leaving(drawing, body, *path.first()?);
+    let (&end, before) = way.split_last()?;
+    let (Some(&last), Some(after)) = (before.last(), path.get(before.len()..)) else { return None };
+    let along = |point: &At| point.1 == last.1 && point.1 == end.1;
+    if path.get(..before.len()) != Some(before) || !after.first().is_some_and(along) {
+        return None;
+    }
+    let mut rest = vec![end];
+    rest.extend(after.iter().copied().filter(|&point| point != end));
+    Some((way, rest))
 }
 
 #[cfg(test)]

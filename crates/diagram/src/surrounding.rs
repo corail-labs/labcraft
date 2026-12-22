@@ -316,14 +316,14 @@ fn inner_vias(drawing: &Drawing, body: usize, held: &dyn Fn(usize) -> bool) -> V
     let holds = |anchor: &Anchor| is_at(routing, anchor, held);
     let inside = |ends: &Option<(Anchor, _, Anchor, _)>| ends.as_ref().is_some_and(|(from, _, to, _)| holds(from) && holds(to));
     let wired = routing.ends.iter().zip(&routing.vias).filter(|(ends, _)| inside(ends)).filter_map(|(_, via)| via.as_ref()).flatten();
-    let open = routing.opens.iter().filter(|(from, _)| holds(from)).filter_map(|(_, points)| Some(points.split_last()?.1)).flatten();
+    let open = routing.opens.iter().filter(|(from, ..)| holds(from)).filter_map(|(.., points)| Some(points.split_last()?.1)).flatten();
     wired.chain(open).copied().collect()
 }
 
 /// The free ends of the open wires of `body` that start at a node that `held` holds.
 fn inner_ends(drawing: &Drawing, body: usize, held: &dyn Fn(usize) -> bool) -> Vec<(i64, i64)> {
     let Some(routing) = drawing.routing.get(body) else { return Vec::new() };
-    routing.opens.iter().filter(|(from, _)| is_at(routing, from, held)).filter_map(|(_, points)| points.last().copied()).collect()
+    routing.opens.iter().filter(|(from, ..)| is_at(routing, from, held)).filter_map(|(.., points)| points.last().copied()).collect()
 }
 
 /// How far left of the body of a structure, in hundredths, its nodes must stay from what they reach: its margin in a loop,

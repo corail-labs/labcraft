@@ -22,6 +22,7 @@ mod gestures;
 mod hints;
 mod in_its_box;
 mod open;
+mod output_stub;
 mod reframing;
 mod scrolling;
 mod struct_fields;

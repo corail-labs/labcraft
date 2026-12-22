@@ -1328,6 +1328,11 @@ pub struct BodyDrawn {
     /// whose routing the drawing may not keep (`PREVIEW_WORK`). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub walls: Vec<Area>,
+    /// The ways that its wires take round the block of an output off its default side (spec 11.2), from its origin,
+    /// in hundredths: each from the terminal to where the routing takes the wire on, on the right edge of the block, which
+    /// [`crate::leaving`] reads. Kept for a body of any size, as `walls`. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub leaves: Vec<Vec<(i64, i64)>>,
 }
 
 /// A node placed: the top-left corner of its block, its size, and its place in the columns of its body.

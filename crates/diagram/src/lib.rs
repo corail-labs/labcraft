@@ -61,7 +61,7 @@ pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, hole_t
 pub use ports::{FieldFit, Refusal, Verdict, constant_wiring, field_wiring, fields_for, occupied, passage_refusal, refusal_of, takes_field, wiring};
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
-pub use route::{Walls, on_segment, prefix_to, simplify, simplify_keeping, through_points};
+pub use route::{Walls, leaving, on_segment, prefix_to, simplify, simplify_keeping, through_points};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing,
@@ -353,6 +353,8 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
     let mut placement = place::place(graph, &mut sized, &titles, (style::margin(), style::margin()));
     // What the free corners of the wires of each body go round, kept for a body of any size.
     let walls: Vec<Vec<Area>> = placement.routings.iter().map(Routing::wall_areas).collect();
+    // And the ways round their blocks that the wires of outputs off their default side take.
+    let leaves: Vec<Vec<Vec<(i64, i64)>>> = placement.routings.iter().map(Routing::heads).collect();
     // What the routes of each body were made from, for the preview of a drag, but in a body too large for the preview to
     // route again (`PREVIEW_WORK`), which keeps nothing.
     drawing.routing = std::mem::take(&mut placement.routings)
@@ -364,8 +366,9 @@ fn drawing_in_mode(graph: &Graph<'_>, names: &Interner, view: &ViewState, types:
     let routes = std::mem::take(&mut placement.routes);
     let (owners, homes) = shapes(graph, &titles, (&placement, routes), sized, types, &mut drawing);
     extent_and_margin(&placement, &mut drawing);
-    for (body, walls) in drawing.bodies.iter_mut().zip(walls) {
+    for ((body, walls), leaves) in drawing.bodies.iter_mut().zip(walls).zip(leaves) {
         body.walls = walls;
+        body.leaves = leaves;
     }
     for (body, owner) in drawing.bodies.iter_mut().zip(owners) {
         body.arm = owner.arm;
@@ -887,6 +890,7 @@ fn extent_and_margin(placement: &place::Placement, drawing: &mut Drawing) {
             handle: false,
             arm: String::new(),
             walls: Vec::new(),
+            leaves: Vec::new(),
         })
         .collect();
     drawing.width = right + dx + style::margin();

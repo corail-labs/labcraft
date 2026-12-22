@@ -1361,7 +1361,10 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         vias,
         opens: opens
             .iter()
-            .filter_map(|open| Some((wire_start(&body, frame, &left_at, &open.from)?.0, open.via.iter().copied().chain([open.at]).collect())))
+            .filter_map(|open| {
+                let (anchor, at) = wire_start(&body, frame, &left_at, &open.from)?;
+                Some((anchor, at, open.via.iter().copied().chain([open.at]).collect()))
+            })
             .collect(),
         axis: has_axis.then_some(shift),
         origin: shift,
