@@ -716,19 +716,10 @@ fn tabs_block(
                 .collect()
         })
         .collect();
-    // The verticals of the left margin from the highest entry, nearest the edge: an entry that went down to the notch of
-    // the value below it (notation 5) runs to its vertical before that value's vertical starts.
     let left: Vec<(Vec<Option<u32>>, i64)> = entering
         .iter()
         .map(|lists| {
-            let mut by_height: Vec<usize> = (0..lists.len()).collect();
-            by_height.sort_by_key(|&index| (lists.get(index).map_or(0, |(outer, _)| *outer), index));
-            let mut rank = vec![0; lists.len()];
-            for (place, &index) in by_height.iter().enumerate() {
-                if let Some(slot) = rank.get_mut(index) {
-                    *slot = place;
-                }
-            }
+            let rank = margin_ranks(lists);
             gap_slots(lists, |index| rank.get(index).copied().unwrap_or(index))
         })
         .collect();
@@ -797,7 +788,8 @@ fn frame_inputs(
 /// one before, so that they keep their order and their wires do not cross, and a place from every value that an arm
 /// binds and every terminal that stays: by whole places from its notch, at the first such height from there down, above
 /// the error that enters on the axis; when none is free there, the first one up, as high as `top`, where the arms start, and
-/// no higher than the entry before allows; when none is either, under the axis. An entry that is free where it is stays.
+/// no higher than the entry before allows. An entry that is free where it is stays, unless it leaves no height above the
+/// axis to those after it: it goes up then ([`lowest_heights`]). Those that do not all hold there go under the axis.
 /// Entries at one height go in the order of the height of what feeds them, `feeders`, then of the text (notation 5).
 /// The terminals of the header and the error stay where they are. Returns the height of the lowest entry.
 fn clear_of_bound(
@@ -818,29 +810,59 @@ fn clear_of_bound(
     let free = |y: i64| !fixed.get(fixed.partition_point(|&other| other <= y - slot)).is_some_and(|&other| other < y + slot);
     let mut order: Vec<usize> = (0..inputs.len()).filter(|&input| moves(input)).collect();
     order.sort_by_key(|&input| (inputs.get(input).map_or(0, |at| at.1), feeders.get(input).copied().flatten().unwrap_or(i64::MAX), input));
+    // The lowest height above the axis, when there is one.
+    let floor = axis.map(|axis| axis - slot);
+    let caps = floor.map(|floor| lowest_heights(&order, inputs, floor, top, free)).unwrap_or_default();
     let mut previous: Option<i64> = None;
-    for input in order {
+    for (rank, input) in order.into_iter().enumerate() {
         let Some(at) = inputs.get_mut(input) else { continue };
         let from = at.1;
         // The first height a whole number of places from the notch that is a place below the entry before.
         let start = previous.map_or(from, |previous| from + ((previous + slot - from).max(0) + slot - 1) / slot * slot);
         let down = (0..).map(|step| start + step * slot);
-        let above_axis = |y: &i64| axis.is_none_or(|axis| y <= &(axis - slot));
-        let highest = previous.map_or(top, |previous| top.max(previous + slot));
-        let found = down
-            .clone()
-            .take_while(above_axis)
-            .find(|&y| free(y))
-            // Up only from above the axis: a notch under it keeps its entry under it, down from where it is.
-            .or_else(|| {
-                axis.filter(|_| above_axis(&start))
-                    .and_then(|_| (1..).map(|step| from - step * slot).take_while(|&y| y >= highest).find(|&y| free(y)))
-            });
-        let y = found.or_else(|| down.skip_while(above_axis).find(|&y| free(y))).unwrap_or(start);
+        // No lower than what leaves room above the axis for the entries after it: that height is free, and the first one up
+        // when none is down to it.
+        let capped = caps.get(rank).map(|&cap| down.clone().take_while(|&y| y <= cap).find(|&y| free(y)).unwrap_or(cap));
+        // Under the axis, or with none anywhere below.
+        let under = || down.skip_while(|&y| floor.is_some_and(|floor| y <= floor)).find(|&y| free(y));
+        let y = capped.or_else(under).unwrap_or(start);
         at.1 = y;
         previous = Some(y);
     }
     inputs.iter().map(|&(_, y)| y).max().unwrap_or(0)
+}
+
+/// The lowest height that each entry of `order` can take so that those after it still have one, down to `floor`, a place
+/// above the axis: for the first entries that hold between `top` and `floor`, whose notch is not under it. Each stands a
+/// whole number of places from its notch, at a height that is `free`, a place at least below the one before. An entry
+/// whose notch is above `top`, in an arm that grows upward (`Sized::over`), can stay there.
+pub(crate) fn lowest_heights(order: &[usize], inputs: &[(i64, i64)], floor: i64, top: i64, free: impl Fn(i64) -> bool) -> Vec<i64> {
+    let slot = style::slot();
+    let notches = order.iter().map(|&input| inputs.get(input).map_or(i64::MAX, |at| at.1));
+    let mut highest = i64::MIN;
+    let held: Vec<i64> = notches
+        .take_while(|&notch| notch <= floor)
+        .map_while(|notch| {
+            let from = highest.max(top.min(notch));
+            let first = from + (notch - from).rem_euclid(slot);
+            let y = (0..).map(|step| first + step * slot).take_while(|&y| y <= floor).find(|&y| free(y))?;
+            highest = y + slot;
+            Some(notch)
+        })
+        .collect();
+    let mut lowest = floor;
+    let mut caps: Vec<i64> = held
+        .iter()
+        .rev()
+        .map_while(|&notch| {
+            let last = lowest - (lowest - notch).rem_euclid(slot);
+            let y = (0..).map(|step| last - step * slot).take_while(|&y| y >= top.min(notch)).find(|&y| free(y))?;
+            lowest = y - slot;
+            Some(y)
+        })
+        .collect();
+    caps.reverse();
+    caps
 }
 
 /// Where the arms of an `events` start at the highest, from the top of its frame: a place below the last of its
@@ -925,6 +947,48 @@ fn right_margin_wire(
     let branches: Vec<Vec<(i64, i64)>> =
         arms_at.iter().map(|&arm_y| route::simplify(vec![(body_right, arm_y), (x, arm_y), (x, outer), (frame_width, outer)])).collect();
     gap_shapes(&branches, family, "frame.fill.1", shapes);
+}
+
+/// The order of the verticals in the left margin of an arm in tabs, from the edge, each wire given as the height of its
+/// entry and those of its notches: first the wires that go down, from the lowest entry, then those that go up, from the
+/// highest, so that few cross. A wire that reaches a notch at the height of the entry of another comes after it, whatever
+/// that order says: before it, the end of one would run along the start of the other (notation 2.2). Two wires that each
+/// reach the height of the other cannot both come after: the order above decides.
+fn margin_ranks(lists: &[(i64, Vec<i64>)]) -> Vec<usize> {
+    let mut entries: Vec<(i64, usize)> = lists.iter().enumerate().map(|(index, (outer, _))| (*outer, index)).collect();
+    entries.sort_unstable();
+    let goes_down = |index: usize| lists.get(index).is_some_and(|(outer, ys)| ys.iter().any(|y| y > outer));
+    let down = entries.iter().rev().map(|&(_, index)| index).filter(|&index| goes_down(index));
+    let up = entries.iter().map(|&(_, index)| index).filter(|&index| !goes_down(index));
+    // The wires whose entry is at a notch of `index`, less than a vertical away: they come before it.
+    let before = |index: usize| {
+        let notches = lists.get(index).map_or(&[][..], |(_, ys)| ys.as_slice());
+        let entries = &entries;
+        notches.iter().flat_map(move |&y| {
+            let from = entries.partition_point(|&(outer, _)| outer <= y - style::wire_gap());
+            entries.iter().skip(from).take_while(move |&&(outer, _)| outer < y + style::wire_gap()).map(|&(_, other)| other)
+        })
+    };
+    let mut ranks = vec![0; lists.len()];
+    let mut seen = vec![false; lists.len()];
+    let mut next = 0;
+    // A wire waits on the stack, with what it asks for above it, until all of that has its rank.
+    let mut stack = Vec::new();
+    for first in down.chain(up) {
+        stack.push((first, false));
+        while let Some((index, asked)) = stack.pop() {
+            if asked {
+                if let Some(rank) = ranks.get_mut(index) {
+                    *rank = next;
+                }
+                next += 1;
+            } else if seen.get_mut(index).is_some_and(|seen| !std::mem::replace(seen, true)) {
+                stack.push((index, true));
+                stack.extend(before(index).map(|other| (other, false)));
+            }
+        }
+    }
+    ranks
 }
 
 /// The slots of the verticals in a margin of a `match`, taken in the order that `rank` gives, and how wide the margin

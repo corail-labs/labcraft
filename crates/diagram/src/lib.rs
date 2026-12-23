@@ -620,8 +620,15 @@ fn shapes(
             // The frame, then the wires in the margins of a `match`.
             let margins = std::mem::take(&mut shapes);
             let in_tabs = titles.tabs.contains(&index);
-            (shapes, arms, tabs) =
-                structure_shapes(graph, node, structure, placement, (at, over), (sized.width, &sized.inputs, &sized.outputs), in_tabs);
+            (shapes, arms, tabs) = structure_shapes(
+                graph,
+                node,
+                structure,
+                placement,
+                (at, over),
+                ((sized.width, sized.height), &sized.inputs, &sized.outputs),
+                in_tabs,
+            );
             shapes.extend(margins);
             shapes.extend(sized_label(node, &place::NodeAt { y: at.y - over, ..*at }));
             // In tabs, each arm draws its own margins.
@@ -1525,8 +1532,8 @@ fn edge_terminal(terminal: &graph::FrameTerminal, x: i64, y: i64) -> Vec<Shape> 
     }
 }
 
-/// The width of a block and where its inputs and outputs are.
-type Terminals<'a> = (i64, &'a [(i64, i64)], &'a [(i64, i64)]);
+/// The size of a block and where its inputs and outputs are.
+type Terminals<'a> = ((i64, i64), &'a [(i64, i64)], &'a [(i64, i64)]);
 
 /// A structure: its frame with its header, the terminals of its bodies; the selector, the notches and the outputs of a
 /// `match` on its own edges, and its arms unfolded, each apart, with its title.
@@ -1536,7 +1543,7 @@ fn structure_shapes(
     structure: &graph::Structure,
     placement: &place::Placement,
     (at, over): (&place::NodeAt, i64),
-    (width, inputs, outputs): Terminals<'_>,
+    ((width, height), inputs, outputs): Terminals<'_>,
     in_tabs: bool,
 ) -> (Vec<Shape>, Vec<ArmShapes>, Vec<TabShapes>) {
     let title = Text::new(&structure.header, crate::size::any_text(), crate::size::large());
@@ -1557,14 +1564,6 @@ fn structure_shapes(
         StructureKind::Match | StructureKind::Handle | StructureKind::Events => {
             // Its arms have no box: they are at the level of its frame (notation 5.2).
             let depth = node.bodies.first().and_then(|index| placement.frames.get(*index)).map_or(1, |frame| frame.depth);
-            // Below its lowest arm, which is the last unfolded.
-            let height = node
-                .bodies
-                .iter()
-                .filter_map(|index| placement.frames.get(*index))
-                .map(|frame| frame.y + frame.height - at.y + style::frame_pad())
-                .max()
-                .unwrap_or(style::frame_header() + style::frame_pad());
             // Its header stands as high as an arm that grows upward needs (`Sized::over`).
             let outer = place::FrameAt {
                 x: at.x,

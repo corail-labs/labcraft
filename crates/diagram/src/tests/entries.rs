@@ -4,7 +4,7 @@
 
 use super::{checked, index_of};
 use crate::style::{frame_pad, slot};
-use crate::{DiagramLimits, Drawing, Drawn, ViewState, draw};
+use crate::{DiagramLimits, Drawing, Drawn, Shape, ViewState, draw};
 
 /// The `events` of the essay: `setpoint`, which only `voltage` reads, entered right in front of `x2` in the tab of `quit`.
 const EVENTS: &str = "labcraft 1
@@ -148,6 +148,30 @@ impl Frame {
         self.drawing.ports.iter().find(of).unwrap_or_else(|| panic!("no input {value}")).y
     }
 
+    /// Asserts that no two wires of the margins of `arm` run along one another; how many wires those margins hold.
+    fn wires_apart(&self, arm: &str) -> usize {
+        // Each straight stretch, with its wire: whether it is level, the line it is on, where it starts and ends.
+        let mut stretches = Vec::new();
+        let mut wires = 0;
+        let groups = self.drawing.groups.iter().filter(|group| group.arm.as_deref() == Some(arm));
+        for shape in groups.flat_map(|group| &group.shapes) {
+            let Shape::Wire { points, .. } = shape else { continue };
+            wires += 1;
+            for pair in points.windows(2) {
+                let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+                let (level, line, from, to) = if y0 == y1 { (true, y0, x0, x1) } else { (false, x0, y0, y1) };
+                stretches.push((wires, level, line, from.min(to), from.max(to)));
+            }
+        }
+        for (index, &(wire, level, line, from, to)) in stretches.iter().enumerate() {
+            for &(other, other_level, other_line, other_from, other_to) in &stretches[index + 1..] {
+                let shared = to.min(other_to) - from.max(other_from);
+                assert!(wire == other || level != other_level || line != other_line || shared <= 0, "{arm}: {stretches:?}");
+            }
+        }
+        wires
+    }
+
     fn bottom(&self) -> i64 {
         let frame = &self.drawing.placed[self.structure];
         frame.y + frame.height
@@ -255,30 +279,7 @@ fn in_tabs_an_entry_at_the_notch_of_another_value_does_not_run_along_its_wire() 
     assert_eq!([k - a, tabs.inside("m", true) - k], [slot() / 3, slot()], "the notch of `k` a third of a place below `a`");
     // `k` a place down, at the notch of `m`, which is free of what stays; `m` a place below it.
     assert_eq!([tabs.entry("k"), tabs.entry("m")], [k + slot(), k + 2 * slot()]);
-    // The horizontal stretches of the wires of the arm `Empty`, each with its wire.
-    let mut stretches = Vec::new();
-    for (wire, points) in tabs
-        .drawing
-        .groups
-        .iter()
-        .filter(|group| group.arm.as_deref() == Some("One.Empty"))
-        .flat_map(|group| &group.shapes)
-        .filter_map(|shape| if let crate::Shape::Wire { points, .. } = shape { Some(points) } else { None })
-        .enumerate()
-    {
-        for pair in points.windows(2) {
-            if pair[0].1 == pair[1].1 {
-                stretches.push((wire, pair[0].1, pair[0].0.min(pair[1].0), pair[0].0.max(pair[1].0)));
-            }
-        }
-    }
-    assert!(stretches.len() >= 4, "{stretches:?}");
-    for (index, &(wire, y, left, right)) in stretches.iter().enumerate() {
-        for &(other, other_y, other_left, other_right) in &stretches[index + 1..] {
-            let shared = right.min(other_right) - left.max(other_left);
-            assert!(wire == other || y != other_y || shared <= 0, "{stretches:?}");
-        }
-    }
+    assert!(tabs.wires_apart("One.Empty") >= 2);
 }
 
 /// The entries of `with_unit` and `prev`, read by the two arms of a `handle` at one height, one under the other in the
@@ -329,4 +330,83 @@ fn in_tabs_two_entries_of_different_arms_do_not_share_a_height() {
             assert_eq!([entry("with_unit"), entry("prev")], [at, at + slot()], "{first} first");
         }
     }
+}
+
+/// The first arm reads `k` and `m`, the second `n`, and both carry `e` on the axis; none binds a value. The notches of `k`
+/// and `n` are at one height, that of `m` a place below.
+const ROOM: &str = "labcraft 1
+
+use core
+
+fn main(p: bool, k: f64, n: f64, m: f64, e: error) -> (y: f64, err: error) {
+    y, err = match p {
+        true => {
+            s = core.add(k, m)
+            t = core.add(s, 1.0)
+            yield (t, e)
+        }
+        false => {
+            s = core.add(n, 1.0)
+            t = core.add(s, 1.0)
+            yield (t, e)
+        }
+    }
+}
+";
+
+/// The entries go up when those after them would have no height left: `m` keeps its notch, the last height a place above
+/// the error, `n` stands a place above it, and `k` a place above `n`, though it was free at its notch. None goes under the
+/// axis, where its wire would cross the error, while there is room above it.
+#[test]
+fn in_tabs_the_entries_go_up_to_leave_room_above_the_axis() {
+    let tabs = Frame::of(ROOM, true);
+    let (notch, low, axis) = (tabs.inside("k", true), tabs.inside("m", true), tabs.entry("e"));
+    assert_eq!([tabs.inside("n", true), low], [notch, notch + slot()], "two notches at one height, one a place below");
+    assert!(low <= axis - slot() && low + slot() > axis - slot(), "{low} is the last place above {axis}");
+    let top = tabs.drawing.placed[tabs.structure].y + crate::place::body_top(crate::graph::StructureKind::Match, true);
+    assert!(low - 2 * slot() >= top, "the three hold between where the arms start, {top}, and the axis");
+    assert_eq!(["k", "n", "m"].map(|value| tabs.entry(value)), [low - 2 * slot(), low - slot(), low]);
+    assert_eq!(tabs.entry("e"), tabs.inside("e", true), "the error stays on the axis");
+}
+
+/// Four notches a place apart, the first two above where the arms start (`top`), as in an arm that grows upward, the last a
+/// place above the lowest height: each entry can stay at its notch, so the four hold, and each can go a place down. By
+/// hand: counted from `top`, only three would.
+#[test]
+fn an_entry_above_the_arms_takes_no_room_from_those_below() {
+    let top = 10 * slot();
+    let notches = [-2, -1, 0, 1].map(|places| (0, top + places * slot()));
+    let lowest = crate::place::lowest_heights(&[0, 1, 2, 3], &notches, top + 2 * slot(), top, |_| true);
+    assert_eq!(lowest, [-1, 0, 1, 2].map(|places| top + places * slot()));
+}
+
+/// [`ROOM`], whose first arm reads `k` and `n` and the second `n` and `m`. In the first, the wire of `k`, whose entry went
+/// up, comes to its notch at the height of the entry of `n`, whose own wire goes a place down: it comes there after that
+/// wire has left, so that the two do not read as one.
+#[test]
+fn in_tabs_the_wire_of_an_entry_gone_up_does_not_run_along_the_next() {
+    let text = ROOM.replace("core.add(n, 1.0)", "core.add(n, m)").replace("core.add(k, m)", "core.add(k, n)");
+    let tabs = Frame::of(&text, true);
+    let notch = tabs.inside("k", true);
+    assert_eq!(["k", "n", "m"].map(|value| tabs.entry(value)), [notch - slot(), notch, notch + slot()], "`n` enters at the notch of `k`");
+    assert_eq!(["true", "false"].map(|arm| tabs.wires_apart(arm)), [5, 5], "two values and the error, then the two outputs");
+}
+
+/// The frame is drawn down to the bottom of its box, which holds an entry gone under the axis (#854): its edge was drawn
+/// under its arms, above that entry. [`FULL`], whose second arm reads one more value: two entries go under the axis.
+#[test]
+fn in_tabs_the_frame_is_drawn_around_its_lowest_entry() {
+    let more = FULL.replace("m: f64, e", "m: f64, n: f64, e").replace("yield (s, e)", "t = core.add(s, n)\n            yield (t, e)");
+    let tabs = Frame::of(&more, true);
+    let frame = &tabs.drawing.placed[tabs.structure];
+    assert!(tabs.entry("m") > tabs.entry("e") && tabs.entry("n") >= tabs.entry("m") + slot(), "two entries under the axis");
+    let box_of = (frame.x, frame.y, frame.width, frame.height);
+    let edges = tabs
+        .drawing
+        .groups
+        .iter()
+        .flat_map(|group| &group.shapes)
+        .filter(|shape| matches!(shape, Shape::Rect { x, y, width, height, .. } if (*x, *y, *width, *height) == box_of));
+    assert_eq!(edges.count(), 2, "its fill and its edge");
+    assert!(tabs.bottom() >= tabs.entry("n") + frame_pad());
 }

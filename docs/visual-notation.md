@@ -279,7 +279,10 @@ are the nodes that a `layout` section does not place (spec 11).
 - **The margins of a `match` or a `handle`** *(proposed)*. A value that enters by a notch of the frame goes on to the
   name of the value in each arm that reads it (an arm has no notch of its own, 5.2), and what each arm yields to the
   output of the frame: a vertical each in the margin between the edge and where the arms start, 8 apart, the margin 16
-  wide at least and 8 more for each other vertical. On the right, the later outputs stand further left.
+  wide at least and 8 more for each other vertical. On the right, the later outputs stand further left. On the left,
+  in tabs, from the edge: the wires that go down, from the lowest entry, then those that go up, from the highest; a
+  wire whose notch is at the height of the entry of another stands after it, so that the two do not run along one
+  another. Two wires that swap their heights still share a stretch.
 - The order of preference is the fewest crossings, then the shortest length, then the fewest bends.
   Ties are broken by the order of the signature and by the names, as for placement. These are
   preferences that a fixed procedure follows as well as it can, not an exact optimum, which large
@@ -1840,16 +1843,19 @@ chain crosses the frame in a straight line (2.1).
   the entry of another value, read by the same arm or by another: it would read as what gives that value, or two wires
   would enter as one. The entries keep their order, from the highest, those at one height in the order of the height
   of what feeds them, followed out to the outermost frame as for the notches (one whose feeder is not placed last),
-  then of the text, each at least a place below the one before, so that their wires cross neither outside nor in the
-  margin; when that order differs from the text, the drawing is placed once more, as for the notches. An entry that is
-  free where it is stays. One that is not moves by whole places from its notch, to the first height down that is a
-  place from every such value, from the terminals of the header and from the entry before, above the error on the axis
-  when there is one, which stays the lowest terminal of the edge (2.1); without one, the frame grows to hold an entry
-  that goes below its arms. When none is free going down, to a place above the axis, it takes the first one up, no
-  higher than where the arms start or than the entry before allows. The terminals of the header and the error stay
-  where they are. When no height is free either, the entry goes under the axis, a last resort that crosses the error
-  chain, and the frame grows to hold it: growing the frame frees nothing in tabs, since every arm stands on the axis
-  and would go down with it, its notches and bound values too (decisions of the owner, 2026-12-22, #830) *(proposed)*.
+  then of the text, each at least a place below the one before, so that their wires do not cross outside, and cross
+  little in the margin (2.2); when that order differs from the text, the drawing is placed once more, as for the
+  notches. An entry that is free where it is stays, but to make room (below). One that is not moves by whole places
+  from its notch, to the first height down that is a place from every such value, from the terminals of the header and
+  from the entry before, above the error on the axis when there is one, which stays the lowest terminal of the edge
+  (2.1); without one, the frame grows to hold an entry that goes below its arms. When none is free going down, to a
+  place above the axis, it takes the first one up, no higher than where the arms start or than the entry before
+  allows. An entry also goes up, even from a height where it is free, when it would leave the entries after it no
+  height above the axis (decision of the owner, 2026-12-23). The terminals of the header and the error stay where they
+  are. Only the entries whose notch is not above the axis by a place, and those that do not all hold between where the
+  arms start and the axis, the last ones, go under it, a last resort that crosses the error chain, and the frame grows
+  to hold them: growing the frame frees nothing in tabs, since every arm stands on the axis and would go down with it,
+  its notches and bound values too (decisions of the owner, 2026-12-22, #830) *(proposed)*.
 - **Nesting**: frames contain each other; the background darkens by one step per level (token
   `frame.fill.n`). The frame of the function is drawn, with no fill: its title and its terminals are on it, on the
   canvas (`canvas.fill`), and a structure in its body is the first level, `frame.fill.1`; from the fifth level on, the
