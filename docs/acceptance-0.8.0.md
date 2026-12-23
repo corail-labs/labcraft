@@ -1,6 +1,8 @@
 # 0.8.0 acceptance scenarios: drawing with the mouse
 
-*Last updated: 2026-12-16. Status: written before the code. What each scenario gave is added under it before the tag.*
+*Last updated: 2026-12-23. Status: the scenarios pass for 0.8.0 (tag `v0.8.0`): scenario 1 by hand on Windows, by the
+owner, on 2026-12-22 and 2026-12-23; the look of scenarios 2, 4, 8 and 10 by the owner, on 2026-12-23; the others in CI
+on every pull request. What got in the way is written under scenario 1.*
 
 Release 0.8.0, drawing with the mouse ([roadmap](roadmap.md), "Releases"), is a slice of the theme M1: a user who draws
 builds a real program without opening its text. These scenarios say when that is true. Each gives its setup, what is
@@ -39,6 +41,39 @@ This is the exit criterion of the release.
 3. What got in the way is written here, and each item is an issue.
 
 **Verified** by hand, by the owner, before the tag.
+
+**Result (2026-12-22 and 2026-12-23).** Passed, by the owner, on Windows: `soak_bench` built in an empty project with the
+mouse, without the view `Text`; the fields of "Add carry…" and "Add arm…" took typed syntax, as the common conditions
+allow. The function checks with 0 errors and 0 warnings, and `fmt --check` leaves it unchanged. Its run
+`--sim supply.toml --set stop=true@12.1s` gives the status, the outputs, the resources, the commands the instrument
+received, the queues, the panel and the diagnostics of the run case `soak-bench-stop-ends-the-three-loops` of
+`tests/acceptance/runs`, and a log of 61 lines; its run on `supply_hang.toml`, without Stop, ends by itself at 7 s with
+`io.timeout`, as the example does.
+
+In the way, and corrected before the tag:
+
+- "Remove carry", "Make it a collect" and "Make it a last" were missing from the menu of the terminal of a carry (#802),
+  and a wire did not start from a carry (#804);
+- Enter did not write the empty text in an input that holds nothing (#803);
+- the `?` of a hole and the notch of an outer value did not take a wire (#805);
+- a new wire took the bends of another, written for the wire beside it (#806);
+- the input of a `handle` and an outer error read in an arm entered at the same point (#807);
+- Ctrl+C, Ctrl+X, Ctrl+V and the rows of `Edit` did nothing on the diagram (#814);
+- the first click on a terminal both selected it and started a wire (#815);
+- a constant on an input of a structure, the unit of `core.unitless` from its menu, a rename in the `Inspector` and the
+  name of a pasted constant (#817);
+- "Add input" did not take the type of its default, and a text default needed its quotes (#827);
+- the last arm of a `handle` was not named, and had no "With its value" (#828);
+- the type of a carry could not be changed (#829);
+- in tabs, the entry of an outer value stood in front of a value another arm binds (#830);
+- an input of the function could not be made from the initial value of a carry (#831);
+- the unit of `core.unitless` was not taken from the wire on its input (#833);
+- the preview of a wire turned its corner where the drawn wire did not (#834);
+- a moved node changed the routes of wires far from it (#826).
+
+In the way, and left open: quick insertion offers nothing for a wire of a generic type, such as `queue<f64[A]>` (#879);
+a wire that goes back a little to the left goes round a whole structure (#880); Arrange of one node can put it left of an
+output it reads (#881); a long wire that crosses no node can keep a large detour (#840).
 
 ## Scenario 2: one list adds everything
 
@@ -167,10 +202,18 @@ through `labcraft-cli exec`, with no window.
 
 **Verified** in CI by tests of `engine`; the fuzz of `edit` runs the new commands.
 
+## The long fuzz runs
+
+On 2026-12-23, on `4a4ac37`, the last commit with code before the release, the ten targets of the workflow `fuzz` ran on
+four workers. Nine ran for 150 minutes, about 10 worker-hours each, with no crash: `edit`, `read`, `round_trip`,
+`check`, `simulation`, `run`, `mcp`, `trace` and `channels`. `diagram` stopped after 86 minutes on a rule of routing: in
+a call with an unknown named argument, which `check` refuses, a wire crosses a pill or a band. It is a known problem of
+this release (#883), and the target was not run again.
+
 ## Not covered by these scenarios
 
 A carry and a pattern of a `match` or a `handle` added without typing syntax; the automatic placement beside nodes placed
-by hand; an open wire that leaves its frame; the blocks of `bytes`; user libraries (0.9.0) and generics (M2).
+by hand; an open wire that leaves its frame; the blocks of `bytes`; user libraries (0.10.0) and generics (M2).
 
 ## Summary
 

@@ -1,12 +1,11 @@
 # Commands: the catalog v0
 
-*Last updated: 2026-12-16. Status: implemented for milestone M0b (tag `v0.2.0-m0b`), in `engine`. The commands
+*Last updated: 2026-12-23. Status: implemented for milestone M0b (tag `v0.2.0-m0b`), in `engine`. The commands
 of section 6.5, implemented for M0v (tag `v0.3.0-m0`), are in `engine::view` and `engine::drawings` (`docs/architecture.md`, 10.8 and 11.5).
 The editing commands of section 9 are implemented for 0.4.0 (tag `v0.4.0`), in `edit`; what a run reports of real
 endpoints (section 7, `instruments`) for 0.5.0 (tag `v0.5.0`, [io.md](io.md) 6); the commands of the panel (9.9) for
 0.6.0 (tag `v0.6.0`); those of several loops (9.10) for 0.7.0 (tag `v0.7.0`); those of drawing with the
-mouse (9.11) are written for 0.8.0, before their code, but for the open wire, the size of a constant and the unit of
-`core.with_unit` (6.7).*
+mouse (9.11) for 0.8.0 (tag `v0.8.0`).*
 
 Everything LabCraft does is a command (D-18, [Craft conventions](craft-ecosystem.md)): the MCP server,
 the IDE, scripts and plugins call the same ones, with the same parameters, results and errors. This
@@ -1138,6 +1137,7 @@ saying so (decision of the owner, 2026-11-15).
 | `view.preview_tabs` | boolean | `true` | no | A single click on a file opens it as a preview (ide.md 3) |
 | `view.scroll_bars` | `auto`, `always` | `auto` | no | When the scroll bars of the canvas show: `auto` while the pointer is over it or the view moves, `always` whenever the drawing goes past the view (visual notation 2.6, "Scroll bars") |
 | `view.gesture_hints` | boolean | `true` | no | With the pointer over a node, a wire or a terminal, the status bar names the gestures that act on it, and a modifier held keeps its own and shapes the cursor (visual notation 2.6, ide.md 2) |
+| `view.constant_names` | boolean | `false` | no | The name of every named constant beside it, those that a gesture gave included (visual notation 2.7) |
 | `editor.drag_pans` | boolean | `false` | yes | A drag on the empty canvas pans; off, it selects with a rectangle (visual notation 2.6) |
 | `editor.fix_every_node` | boolean | `false` | yes | A move fixes every free node of the function (visual notation 2.4) |
 | `editor.mark_fixed` | boolean | `true` | no | A pin on each fixed node (visual notation 2.4) |
@@ -1279,8 +1279,8 @@ The fuzz of `edit` (architecture 12.10) runs these commands with the others.
 ### 9.11 Drawing with the mouse (0.8.0)
 
 The commands and the settings that 0.8.0 adds for its gestures ([visual-notation.md](visual-notation.md) 2.7) and for
-the view `Type` ([ide.md](ide.md) 3). Each joins the catalog of section 6, the registry of `engine` and the table of 9.7
-with the step that builds it ([architecture.md](architecture.md) 15.3).
+the view `Type` ([ide.md](ide.md) 3). Each is in the catalog of section 6, the registry of `engine` and the table of 9.7
+since the step that built it ([architecture.md](architecture.md) 15.3).
 
 **What changes in commands that exist.**
 
@@ -1343,11 +1343,7 @@ stay with it.
 
 The fuzz of `edit` (architecture 12.10) runs the commands that edit with the others.
 
-**The settings.** `editor.right_click` and `editor.click_terminal` are built, in 9.7.
-
-| Key | Values | Default | Project | What it does |
-|---|---|---|---|---|
-| `view.constant_names` | boolean | `false` | no | The name of every named constant beside it, those that a gesture gave included (visual notation 2.7) |
+**The settings.** `editor.right_click`, `editor.click_terminal` and `view.constant_names` are built, in 9.7.
 
 ## 10. Left for later
 

@@ -1,6 +1,6 @@
 # Visual notation — v0
 
-*Last updated: 2026-12-16. Status: draft, nothing is frozen; the compact view (3.2), automatic placement (2.1), wire routing (2.2), the font (2.3), the values of a run (6.1) and the theme (8) are implemented for M0v; editing by hand (2.4), the editing states (2.5) and color by type (4.3) for 0.4.0; the wires of a channel (4.1) and the frame of `events` (5.3) for 0.7.0 (tag `v0.7.0`); drawing with the mouse (2.7) is written for 0.8.0, before its code.*
+*Last updated: 2026-12-23. Status: draft, nothing is frozen; the compact view (3.2), automatic placement (2.1), wire routing (2.2), the font (2.3), the values of a run (6.1) and the theme (8) are implemented for M0v; editing by hand (2.4), the editing states (2.5) and color by type (4.3) for 0.4.0; the wires of a channel (4.1) and the frame of `events` (5.3) for 0.7.0 (tag `v0.7.0`); drawing with the mouse (2.7) for 0.8.0 (tag `v0.8.0`).*
 
 How a LabCraft diagram is drawn. The language spec (`language-spec-v0.md`) defines the text; this
 document defines its graphical view. It serves the M0v viewer and the M1 editor and, before them,
@@ -10,7 +10,7 @@ end of the document.
 [![Board of the visual notation v0: wire families and terminals, nodes and primitives, structures, run-time states, zoom levels and theme tokens](images/visual-notation-board.png)](images/visual-notation-board.png)
 
 *The board, drawn by hand on 2026-10-31 (click to enlarge). It does not show the compact view of
-nodes yet (3.2, N-10 to N-12).*
+nodes yet (3.2, N-10 to N-12), nor the shapes of the constants (2.7).*
 
 A function rendered from its file by `labcraft-cli diagram`, not drawn by hand
 ([examples/check_voltage.lcf](../examples/check_voltage.lcf)):
@@ -1011,8 +1011,7 @@ click on a constant and a drag of a constant.
 | Gesture | On | Until 0.7.0 | From 0.8.0 |
 |---|---|---|---|
 | Click | a terminal | Selects it | Selects it; once selected, starts a wire ("A wire by clicks"). Setting: "click on a terminal", `select_then_wire` by default; `wire` does both at the first click, `select` only selects, the end of an open wire too (decision of the owner, 2026-12-20, #741) |
-| Click | a constant | Selects its node | Selects the constant and acts on it: changes a boolean, opens a field or a list ("Constants") |
-| Shift+click | a constant | Adds its node to the selection | Selects the constant without acting on it |
+| Click | a constant | Selects its node | On an input, gives its terminal the focus: Delete removes it, Enter edits it; a double-click edits it ("Constants") |
 | Drag | a constant | Draws a wire to a second input | Moves the constant; a wire starts from its terminal |
 | Drag | the corner of a text or of an array | — | Changes its size |
 | Click, twice | the canvas, a structure chosen in the list | Asks for a value, then places the structure | Draws the structure from corner to corner, around the nodes it touches |
@@ -1156,8 +1155,8 @@ written on a terminal, named (3.1), the default of an input of the function, the
   so. An error category has no terminal: its box, whole, in the color of an error, stands left of the block on the first
   place of its left side that no terminal takes, its line to the edge, and in standard view after the name of the block.
   A double-click on a template edits it in its box, on one line, as it is never enlarged ("Editing in its box"; #793).
-  The default of an input of the function belongs to its signature: a click acts on it, and a drag moves its terminal,
-  as in 2.6.
+  The default of an input of the function belongs to its signature: a double-click acts on it, and a drag moves its
+  terminal, as in 2.6.
 - **The unit of `core.with_unit` and `core.unitless`** (#378) is given where the glyph shows it: a double-click on
   the glyph opens a field with the list of the units (`V`, `mV`, `Ω`…), searched as "Type…" searches them (2.6), and
   the field is open when the node is inserted. Enter writes it (`node.set_unit`); Escape writes nothing, and a node just

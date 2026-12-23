@@ -1839,7 +1839,8 @@ layout {
 - **An input without a name is numbered** (M1), from 0, as the editing commands name it
   ([commands.md](commands.md), 9.2): after the node, by its place among the inputs without a name of that node, for
   an element of an array or a value of a variant (`wire x -> k.1` for `k = [y, x]`); after its parameter, by its
-  place in it, for a value of a variadic parameter (`wire e -> e3.errs.1` for `e3 = errors.merge(e1, e)`). So each
+  place in it, for a value of a variadic parameter (`wire e -> e3.errs.1` for `e3 = errors.merge(e1, e)`). The selector
+  of a `match` or a `handle` is input 0: `wire c -> m.0` designates its wire, even when an arm yields `c` as it is. So each
   of two wires of one value to one node has its own route: `wire x -> k.0` and `wire x -> k.1` for `k = [x, x]`. A
   number past the inputs of the node designates nothing (`LC5004`), one too large to count as well (read, and
   written by `fmt`, as 4294967295), and an entry without the number for a wire that an entry with it also designates
@@ -1863,9 +1864,11 @@ layout {
   `output` place them. An `input` entry names an input of the function, an `output` entry an output.
 - An entry designates the wires that match it. None is a warning: `LC5004` when a name designates
   nothing (no such value, node or input), `LC5006` when both exist and no wire joins them. Several
-  are a warning too (`LC5006`), and naming the input settles it, except in three cases that keep an
-  automatic route in v0: a value that is the selector and is also yielded as it is by an arm, one
-  value yielded by two arms, and `next s = s0` when `s0` also gives `s` its first value. One value
+  are a warning too (`LC5006`), and naming the input settles it, except in four cases that keep an
+  automatic route in v0: the `yield` of a value that is also the selector, one value yielded by two
+  arms, one value given to several of the `until`, `collect` and `last` of one loop, or twice to one
+  `yield` (`check` gives no warning there yet), and `next s = s0` when `s0` also gives `s` its first
+  value. One value
   that reaches a node twice through inputs without a name (`[x, x]`, a variadic parameter) counts as
   one wire for an entry that does not number its place (above). Two entries for one wire, one terminal or the frame are an error (`LC5007`).
 - Wires without a route are routed automatically.

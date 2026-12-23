@@ -1,6 +1,6 @@
 # Outline of the themes after M1 — not a specification
 
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-23*
 
 This page outlines what the themes after M1 hold (M4, M3, M2, M5, in the order of work), so that M1 blocks
 none of them, and what must be decided early for the themes beyond. It is not a specification and decides no rule of
@@ -132,7 +132,7 @@ stop without loss. In deterministic mode, the events of a test are scripted on t
 (decisions of the owner, 2026-12-07; [acceptance-0.7.0.md](acceptance-0.7.0.md)) holds all of it but `ref<T>` and its
 access structure, which come later in M2; a "user event" is a notifier named by an arm of `events` (spec 6.5).
 
-**Types and libraries** (the user libraries in release 0.9.0; the generics later, with the library `stats` that needs
+**Types and libraries** (the user libraries in release 0.10.0; the generics later, with the library `stats` that needs
 them; decision of the owner, 2026-12-16): user generics, with the units in the signatures (Q-12); `map<K, V>` and `set<T>` (Q-28);
 shared constants (Q-29); manifests of the user libraries (D-25: dependencies; their `always` and `resources` are read from 0.5.0), with their page in
 the IDE (at the head of the library in the tree: name, version, dependencies, and the text, to switch like `Diagram` and

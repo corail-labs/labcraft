@@ -25,9 +25,10 @@
   </picture>
 </p>
 
-**Status (2026-12-16): release 0.7.0, several loops, is out (tag `v0.7.0`, with an installer for Windows
-and archives on the [releases page](https://github.com/corail-labs/labcraft/releases)): you draw a program in the IDE
-(`labcraft`) or in the browser (`labcraft-web`), and its front panel beside it, with buttons, values, graphs and Stop;
+**Status (2026-12-23): release 0.8.0, drawing with the mouse, is out (tag `v0.8.0`, with an installer for Windows
+and archives on the [releases page](https://github.com/corail-labs/labcraft/releases)): you draw a whole program with
+the mouse in the IDE (`labcraft`) or in the browser (`labcraft-web`), without opening its text, and its front panel
+beside it, with buttons, values, graphs and Stop;
 an operator runs the test from that panel alone, in the operator window. The acquisition, the panel and the log of a
 test can each run in a loop of their own, joined by queues and notifiers, and a run in real time replays on the
 simulator. An AI agent attached to the window edits the
@@ -37,8 +38,8 @@ hardware only after you have said yes. `labcraft-cli` reads, checks, writes and 
 `exec`), and an agent drives it over MCP (`labcraft-cli mcp`).**
 The language and its text format are described (spec v0), with example programs. M0, the first milestone in Rust,
 was tagged `v0.3.0-m0`, 0.4.0, the editor, `v0.4.0`, 0.5.0, the first real bench, `v0.5.0`, 0.6.0, the bench has
-its panel, `v0.6.0`, and 0.7.0, several loops, `v0.7.0`. The themes and the releases are described in [docs/roadmap.md](docs/roadmap.md): the next release,
-0.8.0, is about drawing: a whole program built with the mouse, without opening its text.
+its panel, `v0.6.0`, 0.7.0, several loops, `v0.7.0`, and 0.8.0, drawing with the mouse, `v0.8.0`. The themes and the releases are described in [docs/roadmap.md](docs/roadmap.md): the next release,
+0.9.0, is about the structure of the IDE.
 
 ## One program, two views
 
@@ -144,9 +145,9 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 |---|---|
 | [docs/language-spec-v0.md](docs/language-spec-v0.md) | Language and file format, v0 (first draft): types and units, dataflow, errors, structures, grammar, open questions |
 | [docs/visual-notation.md](docs/visual-notation.md) | How a diagram is drawn: nodes, terminals, wire families, structures (first draft) |
-| [docs/cli.md](docs/cli.md) | The command line: `fmt` and `check`, their reports and diagnostic codes (implemented for M0a), `run` and `mcp` (implemented for M0b), `diagram` and the viewer (M0v), the IDE, `exec` and `mcp setup` (0.4.0), real endpoints and `--allow-hardware` (0.5.0), the codes of the panel, `LC5020` to `LC5024` (0.6.0), those of several loops and `--replay` (0.7.0) |
-| [docs/commands.md](docs/commands.md) | The commands of LabCraft: how they are named, called and described, the catalog of M0b, the editing commands (0.4.0), values in JSON, the report and the trace of a run (implemented for M0b; real endpoints in the report for 0.5.0), the panel: `run.panel`, `run.set_element` and `panel.*` (0.6.0), several loops: `node.set_types`, `structure.add_until` and `replay` (0.7.0) |
-| [docs/ide.md](docs/ide.md) | The window of the IDE of M1: panels, tabs and views, command palette, planned workspaces, the agent attached, detached windows (implemented for 0.4.0), the view `Panel` and the operator window (0.6.0) |
+| [docs/cli.md](docs/cli.md) | The command line: `fmt` and `check`, their reports and diagnostic codes (implemented for M0a), `run` and `mcp` (implemented for M0b), `diagram` and the viewer (M0v), the IDE, `exec` and `mcp setup` (0.4.0), real endpoints and `--allow-hardware` (0.5.0), the codes of the panel, `LC5020` to `LC5024` (0.6.0), those of several loops and `--replay` (0.7.0), the open wire, `LC5025` (0.8.0) |
+| [docs/commands.md](docs/commands.md) | The commands of LabCraft: how they are named, called and described, the catalog of M0b, the editing commands (0.4.0), values in JSON, the report and the trace of a run (implemented for M0b; real endpoints in the report for 0.5.0), the panel: `run.panel`, `run.set_element` and `panel.*` (0.6.0), several loops: `node.set_types`, `structure.add_until` and `replay` (0.7.0), drawing with the mouse: `wire.leave`, `node.resize`, `node.set_unit`, `structure.inline_carry`, `structure.set_carry_type` and `type.*` (0.8.0) |
+| [docs/ide.md](docs/ide.md) | The window of the IDE of M1: panels, tabs and views, command palette, planned workspaces, the agent attached, detached windows (implemented for 0.4.0), the view `Panel` and the operator window (0.6.0), the view `Type` (0.8.0) |
 | [docs/mcp.md](docs/mcp.md) | The MCP server: tools, results and errors, what the agent is told, bounds, what it may reach (implemented for M0b, attached to the window for 0.4.0, real hardware for 0.5.0, `run_panel` for 0.6.0) |
 | [docs/io.md](docs/io.md) | Real I/O of M4 (release 0.5.0): endpoints, what a run reaches with and without `--sim`, the consent of the human, files, simulated raw devices (implemented for 0.5.0) |
 | [skills/](skills/README.md) | Skills for agents: writing, debugging and testing a program, which the MCP server serves through `guide_read` |
@@ -168,8 +169,8 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 | [docs/acceptance-0.5.0.md](docs/acceptance-0.5.0.md) | The scenarios that release 0.5.0, the first real bench, passes, and what they gave on a real bench |
 | [docs/acceptance-0.6.0.md](docs/acceptance-0.6.0.md) | The scenarios that release 0.6.0, the bench has its panel, passes, and what they gave on a real bench |
 | [docs/acceptance-0.7.0.md](docs/acceptance-0.7.0.md) | The scenarios that release 0.7.0, several loops, passes, and what they gave on a real bench |
-| [docs/acceptance-0.8.0.md](docs/acceptance-0.8.0.md) | The scenarios that release 0.8.0, drawing with the mouse, has to pass |
-| [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b, M0v, M1, the panel of 0.6.0 and the loops of 0.7.0 (implemented), drawing with the mouse of 0.8.0 (written before its code) |
+| [docs/acceptance-0.8.0.md](docs/acceptance-0.8.0.md) | The scenarios that release 0.8.0, drawing with the mouse, passes, and what got in the way |
+| [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, and the order of work: M0a, M0b, M0v, M1, the panel of 0.6.0, the loops of 0.7.0 and drawing with the mouse of 0.8.0 (implemented) |
 | [docs/ir.md](docs/ir.md) | The dataflow IR that a checked program is lowered to and the runtime runs: regions, one node per line, origins, invariants (implemented for M0b) |
 | [docs/decisions.md](docs/decisions.md) | The project decisions: options, recommendation, status |
 | [docs/alternatives.md](docs/alternatives.md) | Existing products and what they teach us |

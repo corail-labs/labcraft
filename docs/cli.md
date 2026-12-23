@@ -1,13 +1,13 @@
 # Command line: `fmt`, `check`, `run`, `diagram` and the IDE
 
-*Last updated: 2026-12-16. Status: `fmt` and `check` implemented for milestone M0a; `run` (section 6) and `mcp`
+*Last updated: 2026-12-23. Status: `fmt` and `check` implemented for milestone M0a; `run` (section 6) and `mcp`
 ([mcp.md](mcp.md)) implemented for M0b (tag `v0.2.0-m0b`); `diagram` (section 7) and the desktop viewer `labcraft`
 (section 8) implemented for M0v (tag `v0.3.0-m0`), the window of the IDE for 0.4.0 (tag `v0.4.0`); `exec` (section 9)
 and `mcp setup` for 0.4.0; real endpoints (`--real-time` with real names, `--allow-hardware`, `--allow-path`) for
 0.5.0 (tag `v0.5.0`, [io.md](io.md)); the panel (`LC5020` to `LC5024`, the element parameters of a function run
 directly, an `indicator` refused by `--set`) for 0.6.0 (tag `v0.6.0`); several loops (`LC4009` to `LC4011`, `LC4107`,
 `LC4108`, `LC8010`) and `--replay` (`LC8114`) for 0.7.0 (tag `v0.7.0`); the open wire (`LC5025`) for
-0.8.0.*
+0.8.0 (tag `v0.8.0`).*
 
 This document is the contract of `labcraft-cli fmt`, `labcraft-cli check`, `labcraft-cli run`,
 `labcraft-cli diagram` and of the command line of the desktop IDE `labcraft` (section 8): their arguments, exit codes, reports and diagnostic codes. An agent reads the reports below to fix a program without help,
