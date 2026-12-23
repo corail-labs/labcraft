@@ -17,6 +17,63 @@ fn replace(from: &str, to: &str) -> Op {
     }
 }
 
+/// Spec 11 and commands.md 6.7: a route without an input names the connection from the value to the node.
+#[test]
+fn replacing_the_last_read_removes_its_wire_route() {
+    let body = "use core\n\nfn f(x: f64, z: f64) -> (y: f64) {\n    p = core.abs(x)\n    y = p\n}\n";
+    let before = format!("{body}\nlayout {{\n    wire x -> p via (10, 10)\n}}\n");
+    gives(&before, replace("z", "p.x"), &body.replace("abs(x)", "abs(z)"));
+    gives(&before, replace_with_constant("p.x"), &body.replace("abs(x)", "abs(1.0)"));
+}
+
+#[test]
+fn replacing_one_of_two_reads_keeps_the_wire_route() {
+    let before =
+        "use core\n\nfn f(x: f64, z: f64) -> (y: f64) {\n    p = core.add(x, x)\n    y = p\n}\n\nlayout {\n    wire x -> p via (10, 10)\n}\n";
+    gives(before, replace("z", "p.a"), &before.replace("add(x, x)", "add(z, x)"));
+    gives(before, replace_with_constant("p.a"), &before.replace("add(x, x)", "add(1.0, x)"));
+}
+
+/// The parameter of kind unit is text, even when the value going into the node has the same name.
+#[test]
+fn replacing_a_value_named_like_the_written_unit_drops_its_route() {
+    let body = "use core\n\nfn f(V: f64[V], other: f64[V]) -> (y: f64) {\n    p = core.unitless(V, [V])\n    y = p\n}\n";
+    let before = format!("{body}\nlayout {{\n    wire V -> p via (10, 10)\n}}\n");
+    gives(&before, replace("other", "p.x"), &body.replace("unitless(V,", "unitless(other,"));
+}
+
+/// A line `b = a` gives the wire another name (spec 5.1, 11), so its route can name either end of the chain.
+#[test]
+fn a_route_follows_the_reads_under_all_names_of_the_value() {
+    let body = "use core\n\nfn f(x: f64, z: f64) -> (y: f64) {\n    a = x\n    b = a\n    p = core.add(x, b)\n    y = p\n}\n";
+    let routed = |body: &str| format!("{body}\nlayout {{\n    wire a -> p via (10, 10)\n}}\n");
+    let one = body.replace("add(x, b)", "add(z, b)");
+    gives(&routed(body), replace("z", "p.a"), &routed(&one));
+    gives(&routed(&one), replace_with_constant("p.b"), &one.replace("add(z, b)", "add(z, 1.0)"));
+}
+
+/// The same name in two arms can name one wire in layout if only one of the nodes reads its source.
+#[test]
+fn a_route_goes_with_the_last_read_among_same_named_nodes() {
+    let body = "use core\n\nfn f(x: f64, z: f64, go: bool) -> (y: f64) {\n    y = match go {\n        true => {\n            p = core.abs(x)\n            yield p\n        }\n        false => {\n            p = core.abs(z)\n            yield p\n        }\n    }\n}\n";
+    let routed = |body: &str| format!("{body}\nlayout {{\n    wire x -> p via (10, 10)\n}}\n");
+    let set_first = || replace_with_constant("@8.x");
+    gives(&routed(body), set_first(), &body.replace("abs(x)", "abs(1.0)"));
+    let shared = body.replace("abs(z)", "abs(x)");
+    gives(&routed(&shared), set_first(), &routed(&shared.replacen("abs(x)", "abs(1.0)", 1)));
+}
+
+#[test]
+fn replacing_an_array_drops_the_routes_of_each_value_it_read() {
+    let body = "fn f(x: f64, z: f64, row: [f64]) -> (y: [[f64]]) {\n    p = [[x, z]]\n    y = p\n}\n";
+    let before = format!("{body}\nlayout {{\n    wire x -> p via (10, 10)\n    wire z -> p via (20, 20)\n}}\n");
+    gives(&before, replace("row", "p.0"), &body.replace("[[x, z]]", "[row]"));
+}
+
+fn replace_with_constant(to: &str) -> Op {
+    Op::InputSetConstant { file: FILE.to_owned(), to: to.to_owned(), value: "1.0".to_owned(), replace: true, accept_mismatch: false, arm: None }
+}
+
 /// Commands.md 6.7: a value inside a loop beside the structure of the reader is inside a loop (`through` takes it out),
 /// not "of another arm"; taken out, it feeds the `match` that the loop reads, a cycle.
 #[test]

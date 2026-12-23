@@ -3,6 +3,8 @@
 //! that value to that node changes what the entry names, though it did not touch it. So after every command, whichever it is,
 //! each entry that was there before names the wire that it named, by its input when it must, or goes with that wire.
 
+mod reads;
+
 use std::collections::{HashMap, HashSet};
 
 use labcraft_graph::{Attached, Function, Id, LayoutItem, LayoutKind, Rhs, Statement, StatementKind, Terminal, TerminalRef};
@@ -82,6 +84,8 @@ struct Ends {
     /// What the value reached before the command.
     reached: Inputs,
     entries: Vec<Entry>,
+    lost_endpoint: bool,
+    lost_read: bool,
 }
 
 struct Entry {
@@ -263,9 +267,14 @@ impl Ends {
     /// The entries that the command would make name another wire, each with the inputs of those that take its place, none when it
     /// goes.
     fn rewritten(&self, now: &Inputs, renamed: &HashMap<&str, &str>) -> Vec<(Id, Vec<Option<String>>)> {
-        // No wire joins them any more: what the command left is its own affair.
         if now.list.is_empty() {
-            return Vec::new();
+            // Replacing the last read drops its route. Other commands decide which disconnected entries to keep.
+            return self
+                .entries
+                .iter()
+                .filter(|entry| self.lost_endpoint && (!entry.named.is_empty() || (self.lost_read && entry.written.is_none())))
+                .map(|entry| (entry.id, Vec::new()))
+                .collect();
         }
         let reached: Vec<Input> = self.reached.list.iter().map(|input| self.renamed(input, now, renamed)).collect();
         let before: HashSet<&Input> = reached.iter().collect();
@@ -315,6 +324,26 @@ impl Ends {
     }
 }
 
+/// A loop's inner endpoints have statements of their own, but their routes end at the loop.
+pub(crate) fn replaced_node(statement: &Statement, loc: &Loc, slot: Slot) -> Option<Loc> {
+    let next =
+        matches!(&statement.kind, StatementKind::Binding { targets, .. } if targets.iter().any(|t| matches!(t, labcraft_graph::Target::Next(..))));
+    if matches!(slot, Slot::Until | Slot::Collect) || (slot == Slot::Value && next) { crate::wire::loop_of(loc).ok() } else { Some(loc.clone()) }
+}
+
+/// An entry without an input can name the wire to one of several same-named nodes by its source. For replacement
+/// the command knows which node it edited, and the reads of all the nodes of that name decide whether the wire went.
+fn destination<'i>(function: &Function, index: &'i Index, to: &TerminalRef, replaced: Option<&Loc>) -> Option<&'i Loc> {
+    named_by(index, &to.node).or_else(|| {
+        let loc = replaced.filter(|_| to.terminal.is_none())?;
+        if scope::statement(function, loc).and_then(crate::wire::statement_node) != Some((to.node.name, to.node.is_label)) {
+            return None;
+        }
+        let nodes = index.get(&(to.node.is_label, to.node.name))?;
+        nodes.get(nodes.binary_search(loc).ok()?)
+    })
+}
+
 /// The entries of `edit` from a value to a node that the command changed, with what it named in the text before, and
 /// the wires of that text, drawn only when a node that an entry names changed.
 fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Ends>, Option<Vec<WireDrawn>>), EditError> {
@@ -328,13 +357,24 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Ends>, Option<Vec<Wire
         return Ok((Vec::new(), None));
     }
     let (old_index, new_index) = (fragment::index(old), fragment::index(new));
+    let replaced = edit.replaced_input_of.as_ref();
+    let old_replaced = replaced.and_then(|loc| {
+        let id = scope::statement(new, loc)?.id;
+        if scope::statement(old, loc).is_some_and(|statement| statement.id == id) {
+            return Some(loc.clone());
+        }
+        scope::all(old).into_iter().find(|at| scope::statement(old, at).is_some_and(|statement| statement.id == id))
+    });
     let was: HashMap<Id, (&TerminalRef, &TerminalRef)> = entries(&before).map(|(id, from, to)| (id, (from, to))).collect();
     // Whether the command changed a node, asked once: a structure is compared whole.
     let mut changed: HashMap<(&Loc, &Loc), bool> = HashMap::new();
     let mut found: Vec<(Id, Texts, Texts, &Loc, &Loc)> = Vec::new();
     for (id, from, to) in entries(edit) {
         let Some(&(old_from, old_to)) = was.get(&id) else { continue };
-        let (Some(old_loc), Some(loc)) = (named_by(&old_index, &old_to.node), named_by(&new_index, &to.node)) else { continue };
+        let (Some(old_loc), Some(loc)) = (destination(old, &old_index, old_to, old_replaced.as_ref()), destination(new, &new_index, to, replaced))
+        else {
+            continue;
+        };
         let (old_texts, texts) = (texts_of(&before, old_from, old_to), texts_of(edit, from, to));
         // An input that the command wrote, the place of an element that moved up, is as the command wrote it.
         if old_texts.2 == texts.2 && *changed.entry((old_loc, loc)).or_insert_with(|| scope::statement(old, old_loc) != scope::statement(new, loc)) {
@@ -346,13 +386,22 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Ends>, Option<Vec<Wire
     }
     let drawn = judge.wires(&edit.path, &edit.original);
     let reached = Reached::new(&before, old, &old_index, &drawn);
+    // Some operands have no drawn wire. Compare the reads of the replaced node once for all its entries.
+    let replaced_reads = found
+        .iter()
+        .find(|(_, _, _, _, loc)| edit.replaced_input_of.as_ref() == Some(*loc))
+        .map(|(_, _, _, was, now)| (reads::of(&before, judge, old, &old_index, was), reads::of(edit, judge, new, &new_index, now)));
     let mut ends: Vec<Ends> = Vec::new();
     let mut of_ends: HashMap<(String, String, &Loc), usize> = HashMap::new();
     for (id, (old_value, ..), (value, _, input), old_loc, loc) in found {
         let at = *of_ends.entry((old_value.clone(), value.clone(), loc)).or_insert_with(|| {
             let structure = scope::statement(new, loc).is_some_and(is_structure);
             let reached = reached.inputs(&old_value, old_loc);
-            ends.push(Ends { value: (old_value, value), node: loc.clone(), structure, reached, entries: Vec::new() });
+            let lost_endpoint = edit.replaced_input_of.as_ref() == Some(loc)
+                && replaced_reads.as_ref().is_some_and(|(_, now)| edit.names.find(&value).is_none_or(|name| !now.contains(&name)));
+            let lost_read = lost_endpoint
+                && replaced_reads.as_ref().is_some_and(|(was, _)| before.names.find(&old_value).is_some_and(|name| was.contains(&name)));
+            ends.push(Ends { value: (old_value, value), node: loc.clone(), structure, reached, entries: Vec::new(), lost_endpoint, lost_read });
             ends.len() - 1
         });
         let Some(of) = ends.get_mut(at) else { continue };
@@ -360,7 +409,7 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Ends>, Option<Vec<Wire
         let named = of.reached.named(written.as_ref());
         of.entries.push(Entry { id, written, named });
     }
-    ends.retain(|of| of.entries.iter().any(|entry| !entry.named.is_empty()));
+    ends.retain(|of| of.lost_read || of.entries.iter().any(|entry| !entry.named.is_empty()));
     Ok((ends, Some(drawn)))
 }
 

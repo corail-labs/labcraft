@@ -412,6 +412,7 @@ pub(crate) fn connect(
                 if !replace {
                     return Err(occupied(edit, to, held));
                 }
+                edit.replaced_input_of = crate::keep::replaced_node(statement, loc, *slot);
                 // A path from the same value is the same wire but for its field: it keeps its entry (commands.md 9.11).
                 if let Operand::Path(path) = held
                     && !(path.first == value.name && (!path.rest.is_empty() || !fields.is_empty()))

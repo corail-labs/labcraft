@@ -21,6 +21,8 @@ pub(crate) struct Edit {
     /// lines are read before it, and kept only when it moved no statement: a place then names the same statement in
     /// both. Empty otherwise, and `@N` names nothing.
     pub lines: HashMap<Loc, u32>,
+    /// The layout node whose occupied input was replaced, for the route comparison after the edit.
+    pub replaced_input_of: Option<Loc>,
     /// The next new id, past those of the file, so that an id names one thing from the start of the operation to its end; the text
     /// is read again at the end.
     next: Id,
@@ -84,7 +86,7 @@ impl Edit {
         let after = shapes(&file, None);
         let same = before.len() == after.len() && before.iter().zip(&after).all(|(a, b)| a.0 == b.0 && a.2 == b.2);
         let lines = if same { before.into_iter().filter_map(|(loc, line, _)| Some((loc, line?))).collect() } else { HashMap::new() };
-        Ok(Edit { path: path.to_owned(), original: text.to_owned(), names, file, lines, next, limits })
+        Ok(Edit { path: path.to_owned(), original: text.to_owned(), names, file, lines, replaced_input_of: None, next, limits })
     }
 
     /// Another file of the same path, made of the names of this one: the text that `fragment.copy` gives. It has no text
@@ -96,6 +98,7 @@ impl Edit {
             names: self.names.clone(),
             file,
             lines: HashMap::new(),
+            replaced_input_of: None,
             next: self.next,
             limits: self.limits.clone(),
         }

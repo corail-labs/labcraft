@@ -79,6 +79,7 @@ pub(crate) fn set(
                 if !replace {
                     return Err(occupied(edit, to, held));
                 }
+                edit.replaced_input_of = crate::keep::replaced_node(statement, loc, *slot);
                 let read = values_read(&function, held);
                 forget_read(edit, judge, statement, *slot, &read);
             }
@@ -222,16 +223,28 @@ pub(crate) fn names_an_element(edit: &Edit, judge: &dyn Judge, function: &labcra
 /// category, in every call where one of `readers` is. The judge is asked once for each callee, and a call is walked once for
 /// each value that it reads, since `readers` holds the places of one statement that read a value side by side.
 pub(crate) fn literal_places(edit: &Edit, judge: &dyn Judge, function: &labcraft_graph::Function, readers: &[Reader]) -> HashSet<(Loc, Slot)> {
-    // The parameters of each callee; `None` when the judge does not know it, or when none of them is a unit or a category.
+    let statements = readers.chunk_by(|a, b| a.loc() == b.loc()).filter_map(|group| group.first().map(Reader::loc));
+    parameter_places(edit, judge, function, statements, |input| input.literal.is_some())
+}
+
+/// The slots supplied to matching parameters. Both route cleanup and removal of a value must distinguish
+/// names read as data from names written for a unit, category or panel element.
+pub(crate) fn parameter_places<'a>(
+    edit: &Edit,
+    judge: &dyn Judge,
+    function: &labcraft_graph::Function,
+    statements: impl Iterator<Item = &'a Loc>,
+    matches: fn(&Input) -> bool,
+) -> HashSet<(Loc, Slot)> {
+    // The parameters of each callee; `None` when the judge does not know it, or when none of its inputs match.
     let mut known: HashMap<String, Option<Vec<Input>>> = HashMap::new();
     let mut found = HashSet::new();
-    for of_statement in readers.chunk_by(|a, b| a.loc() == b.loc()) {
-        let Some(loc) = of_statement.first().map(Reader::loc) else { continue };
+    for loc in statements {
         let Some(statement) = scope::statement(function, loc) else { continue };
         let (StatementKind::Call(call) | StatementKind::Binding { value: Rhs::Call(call), .. }) = &statement.kind else { continue };
         let inputs = known.entry(edit_node_text(edit, call)).or_insert_with(|| {
             let inputs = callee(edit, judge, statement)?.inputs;
-            inputs.iter().any(|input| input.literal.is_some()).then_some(inputs)
+            inputs.iter().any(matches).then_some(inputs)
         });
         let Some(inputs) = inputs else { continue };
         // Positional arguments fill the parameters in order; the variadic one takes the rest.
@@ -242,7 +255,7 @@ pub(crate) fn literal_places(edit: &Edit, judge: &dyn Judge, function: &labcraft
                 Some(name) => inputs.iter().find(|input| input.name == edit.text(*name)),
                 None => in_order.next(),
             };
-            if input.is_some_and(|input| input.literal.is_some()) {
+            if input.is_some_and(matches) {
                 found.insert((loc.clone(), Slot::Arg(index)));
             }
         }
