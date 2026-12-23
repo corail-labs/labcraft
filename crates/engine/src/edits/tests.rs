@@ -397,6 +397,65 @@ fn a_node_renamed_in_a_batch_keeps_its_earlier_name() {
     assert_eq!(text(&memory, "/p/f.lcf"), "labcraft 1\n\nuse core\n\nfn f(x: f64) -> (y: f64) {\n    abs = core.abs()\n    y = core.abs(x)\n}\n");
 }
 
+/// The `wire.route` right after a `wire.connect` that folded its value into an output (notation 2.4) names the wire by
+/// the value it had: the wire with bends of commands.md 9.11 (#884). Past another command, the old name is no longer
+/// read so, and a node that a later command gives that name is that node. Worked out by hand: the fold writes
+/// `y = core.abs()`, the wire into the output is `y -> y` (spec 11), `abs` is the name `node.add` gives `core.abs` again
+/// (N-14), and the lines go by name (spec 5.2).
+#[test]
+fn the_route_after_a_fold_names_the_wire_by_its_old_value() {
+    let (mut session, memory) = session();
+    let batch = json!({ "commands": [
+        { "id": "node.add", "params": { "file": "f.lcf", "call": "core.abs" } },
+        { "id": "wire.connect", "params": { "file": "f.lcf", "from": "abs", "to": "output y", "replace": true } },
+        { "id": "wire.route", "params": { "file": "f.lcf", "wire": "abs -> y", "via": [[40, 16]] } },
+        { "id": "node.add", "params": { "file": "f.lcf", "call": "core.abs" } },
+        { "id": "wire.connect", "params": { "file": "f.lcf", "from": "x", "to": "abs" } },
+    ] });
+    let result = ok(&mut session, "commands.batch", batch);
+    assert_eq!(result["commands"][1]["renamed"], json!([{ "file": "f.lcf", "from": "abs", "to": "y" }]));
+    assert_eq!(
+        text(&memory, "/p/f.lcf"),
+        "labcraft 1\n\nuse core\n\nfn f(x: f64) -> (y: f64) {\n    abs = core.abs(x)\n    y = core.abs()\n}\n\nlayout {\n    wire y -> y via (40, 16)\n}\n"
+    );
+}
+
+/// A `wire.connect` that gives an output a value which is not folded (an input of the function) renames the node that gave
+/// it back (notation 2.4): the route right after it still names its own wire, `x -> y`. Worked out by hand: the old node
+/// takes back `abs`, `y = x` binds the output and comes last (spec 5.2), its wire is `x -> y` (spec 11).
+#[test]
+fn a_route_after_a_connect_that_folds_nothing_keeps_its_wire() {
+    let (mut session, memory) = session();
+    ok(&mut session, "node.add", json!({ "file": "f.lcf", "call": "core.abs" }));
+    ok(&mut session, "wire.connect", json!({ "file": "f.lcf", "from": "x", "to": "abs" }));
+    ok(&mut session, "wire.connect", json!({ "file": "f.lcf", "from": "abs", "to": "output y", "replace": true }));
+    assert_eq!(text(&memory, "/p/f.lcf"), "labcraft 1\n\nuse core\n\nfn f(x: f64) -> (y: f64) {\n    y = core.abs(x)\n}\n");
+    let batch = json!({ "commands": [
+        { "id": "wire.connect", "params": { "file": "f.lcf", "from": "x", "to": "output y", "replace": true } },
+        { "id": "wire.route", "params": { "file": "f.lcf", "wire": "x -> y", "via": [[40, 16]] } },
+    ] });
+    ok(&mut session, "commands.batch", batch);
+    assert_eq!(
+        text(&memory, "/p/f.lcf"),
+        "labcraft 1\n\nuse core\n\nfn f(x: f64) -> (y: f64) {\n    abs = core.abs(x)\n    y = x\n}\n\nlayout {\n    wire x -> y via (40, 16)\n}\n"
+    );
+}
+
+/// Another command between the fold and the route: `neg` is no wire of the function any more, and nothing is written.
+#[test]
+fn a_route_past_another_command_does_not_name_the_folded_value() {
+    let (mut session, memory) = session();
+    let batch = json!({ "commands": [
+        { "id": "node.add", "params": { "file": "f.lcf", "call": "core.neg" } },
+        { "id": "wire.connect", "params": { "file": "f.lcf", "from": "neg", "to": "output y", "replace": true } },
+        { "id": "node.add", "params": { "file": "f.lcf", "call": "core.abs" } },
+        { "id": "wire.route", "params": { "file": "f.lcf", "wire": "neg -> y", "via": [[40, 16]] } },
+    ] });
+    let error = refused(&mut session, &Author::User, "commands.batch", batch);
+    assert_eq!((error.code, error.index), ("edit.unknown", Some(3)));
+    assert_eq!(text(&memory, "/p/f.lcf"), START);
+}
+
 /// `node.add` with `into`, through the session and the shipped `core` (commands.md 6.7).
 #[test]
 fn a_node_goes_into_a_wire() {

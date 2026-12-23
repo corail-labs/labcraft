@@ -101,6 +101,53 @@ fn a_click_on_its_end_then_on_an_input_wires_it_with_its_bends() {
     assert_eq!(text_of(&harness, "/p/main.lcf"), LEFT_OPEN, "one step");
 }
 
+/// The same, to the output `y` of the function, which nothing gives yet: `a` is folded into `y` (notation 2.4), so the
+/// wire is `y -> y` (spec 11), its bend kept, in one step (#884).
+#[test]
+fn an_open_wire_wired_to_an_output_of_the_function_keeps_its_bends() {
+    const TO_OUTPUT: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.mul(x, 2.0)\n}\n\nlayout {\n    wire a -> ? via (16, 160) at (48, 160)\n}\n";
+    let mut harness = harness(fake_with(&[("/p/main.lcf", TO_OUTPUT)]));
+    steps(&mut harness, 4);
+    let to_screen = screen_of(&harness, "a", "a, core.mul");
+    let (output, _) = canvas_element(&harness, "output y, f64");
+    let end = in_frame(&harness, (48, 160));
+    start_wire_at(&mut harness, to_screen(end));
+    harness.input_mut().events.push(egui::Event::PointerMoved(output));
+    steps(&mut harness, 2);
+    click_at(&mut harness, output, Modifiers::NONE);
+    steps(&mut harness, 4);
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(text.contains("    y = core.mul(x, 2.0)\n"), "{text}");
+    assert!(!text.contains("-> ?"), "{text}");
+    let line = text.lines().map(str::trim).find(|line| line.starts_with("wire y -> y")).unwrap_or_else(|| panic!("no route of `y`:\n{text}"));
+    assert_eq!(line, "wire y -> y via (16, 160)");
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), TO_OUTPUT, "one step");
+}
+
+/// A wire drawn from the output of `a`, with a click on the canvas for a bend, to the output `y` of the function, which
+/// nothing gives yet: `a` is folded into `y` and the wire `y -> y` keeps its one bend, in one step (#884).
+#[test]
+fn a_wire_with_a_bend_to_an_output_of_the_function_keeps_it() {
+    const UNBOUND: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.mul(x, 2.0)\n}\n";
+    let mut harness = harness(fake_with(&[("/p/main.lcf", UNBOUND)]));
+    steps(&mut harness, 4);
+    let (from, _) = canvas_element(&harness, "output result of a, f64");
+    let (output, _) = canvas_element(&harness, "output y, f64");
+    start_wire_at(&mut harness, from);
+    click_at(&mut harness, egui::pos2((from.x + output.x) / 2.0, from.y + 80.0), Modifiers::NONE);
+    harness.input_mut().events.push(egui::Event::PointerMoved(output));
+    steps(&mut harness, 2);
+    click_at(&mut harness, output, Modifiers::NONE);
+    steps(&mut harness, 4);
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(text.contains("    y = core.mul(x, 2.0)\n"), "{text}");
+    let line = text.lines().map(str::trim).find(|line| line.starts_with("wire y -> y")).unwrap_or_else(|| panic!("no route of `y`:\n{text}"));
+    assert_eq!(line.matches('(').count(), 1, "one bend: {line}");
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), UNBOUND, "one step");
+}
+
 /// A click on the line of an open wire selects it; Delete removes it.
 #[test]
 fn a_click_on_its_line_then_delete_removes_it() {

@@ -1929,6 +1929,8 @@ pub(crate) fn batch(session: &mut Session, author: &Author, params: &Params) -> 
     let mut members_renamed = Vec::new();
     // The node that each command named (`names.node`), for the `$i` of a later one.
     let mut named: Vec<Option<String>> = Vec::with_capacity(list.len());
+    // The values that the last `wire.connect` folded into an output of the function, for the `wire.route` right after it.
+    let mut folded: Option<Folded> = None;
     for (index, item) in list.iter().enumerate() {
         let at = |error: CommandError| CommandError { index: u32::try_from(index).ok(), ..error };
         let id = item
@@ -1952,6 +1954,11 @@ pub(crate) fn batch(session: &mut Session, author: &Author, params: &Params) -> 
         }
         let mut given = item.get("params").cloned().unwrap_or(Value::Null);
         earlier_names(&mut given, &named, index).map_err(at)?;
+        if id == "wire.route" {
+            route_folded(&mut given, folded.as_ref());
+        } else {
+            folded = None;
+        }
         if given.get("expected_revision").is_some() {
             return Err(at(CommandError::of(
                 "params.unknown",
@@ -1974,6 +1981,9 @@ pub(crate) fn batch(session: &mut Session, author: &Author, params: &Params) -> 
             }
         }
         named.push(edited.names.get("node").cloned());
+        if id == "wire.connect" {
+            folded = folded_of(&given, &edited);
+        }
         if let (Some(given), Value::Array(list)) = (early.remove(&index), &mut renamed) {
             list.splice(0..0, given);
         }
@@ -2022,9 +2032,7 @@ fn replace_earlier(value: &mut Value, key: &str, named: &[Option<String>], index
     match value {
         Value::String(text) => {
             let found = tokens(text, '$');
-            let starts: Vec<usize> = std::iter::once(0)
-                .chain(text.find("->").map(|arrow| arrow + 2 + text.get(arrow + 2..).map_or(0, |rest| rest.len() - rest.trim_start().len())))
-                .collect();
+            let starts = name_starts(text);
             // A whole name: a `$i` ends where the name does (`$0`, `$0.a`, not `$0abc`), and its number has no leading zero.
             let whole = |&(start, end, _): &(usize, usize, u32)| {
                 starts.contains(&start)
@@ -2067,6 +2075,46 @@ fn replace_earlier(value: &mut Value, key: &str, named: &[Option<String>], index
         _ => {}
     }
     Ok(())
+}
+
+/// Where a name starts in a parameter that names: at its start, and at the end of a wire, after its arrow and its spaces.
+fn name_starts(text: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(text.find("->").map(|arrow| arrow + 2 + text.get(arrow + 2..).map_or(0, |rest| rest.len() - rest.trim_start().len())))
+        .collect()
+}
+
+/// The values that a `wire.connect` folded into an output of the function (notation 2.4), each with the name it has now,
+/// and the file as the command named it.
+struct Folded {
+    file: String,
+    renamed: BTreeMap<String, String>,
+}
+
+/// What a `wire.connect` to `output y` folded into `y`: the renames it reports whose new name is that output.
+fn folded_of(given: &Value, edited: &labcraft_edit::Edited) -> Option<Folded> {
+    let output = given.get("to").and_then(Value::as_str)?.strip_prefix("output ")?.trim();
+    let renamed: BTreeMap<String, String> = edited
+        .renamed
+        .iter()
+        .filter(|change| change.to == output && change.from != change.to)
+        .map(|change| (change.from.clone(), change.to.clone()))
+        .collect();
+    let file = given.get("file").and_then(Value::as_str)?.to_owned();
+    (!renamed.is_empty()).then_some(Folded { file, renamed })
+}
+
+/// A `wire.route` right after a `wire.connect` that folded its value into an output names the wire by the value it had,
+/// as the window drew it: read under the name of the output (commands.md 6.7 and 9.11, #884). Only its value, the first
+/// name of `wire`, in the same file.
+fn route_folded(given: &mut Value, folded: Option<&Folded>) {
+    let Some(folded) = folded else { return };
+    if given.get("file").and_then(Value::as_str) != Some(folded.file.as_str()) {
+        return;
+    }
+    let Some(Value::String(wire)) = given.get_mut("wire") else { return };
+    let end = wire.find(|letter: char| !(letter.is_alphanumeric() || letter == '_')).unwrap_or(wire.len());
+    splice(wire, vec![(0, end)], &folded.renamed);
 }
 
 /// The lines that the naming parameters of `params` name as nodes do (`@41`, `x -> @41.b`), each once.
@@ -2116,22 +2164,30 @@ fn tokens(text: &str, sigil: char) -> Vec<(usize, usize, u32)> {
 fn substitute(value: &mut Value, renamed: &BTreeMap<String, String>) {
     match value {
         Value::String(text) => {
-            let mut out = String::with_capacity(text.len());
-            let mut last = 0;
-            for (start, end, _) in line_tokens(text) {
-                let token = text.get(start..end).unwrap_or_default();
-                if let Some(name) = renamed.get(token) {
-                    out.push_str(text.get(last..start).unwrap_or_default());
-                    out.push_str(name);
-                    last = end;
-                }
-            }
-            out.push_str(text.get(last..).unwrap_or_default());
-            *text = out;
+            let found: Vec<(usize, usize)> = line_tokens(text).into_iter().map(|(start, end, _)| (start, end)).collect();
+            splice(text, found, renamed);
         }
         Value::Array(list) => list.iter_mut().for_each(|value| substitute(value, renamed)),
         Value::Object(map) => map.values_mut().for_each(|value| substitute(value, renamed)),
         _ => {}
+    }
+}
+
+/// Each span of `text`, in order, that `renamed` names, replaced by what it gives; the text is written again only when one
+/// is.
+fn splice(text: &mut String, found: Vec<(usize, usize)>, renamed: &BTreeMap<String, String>) {
+    let mut out: Option<String> = None;
+    let mut last = 0;
+    for (start, end) in found {
+        let Some(now) = text.get(start..end).and_then(|token| renamed.get(token)) else { continue };
+        let out = out.get_or_insert_with(|| String::with_capacity(text.len()));
+        out.push_str(text.get(last..start).unwrap_or_default());
+        out.push_str(now);
+        last = end;
+    }
+    if let Some(mut out) = out {
+        out.push_str(text.get(last..).unwrap_or_default());
+        *text = out;
     }
 }
 
