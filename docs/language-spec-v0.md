@@ -2034,9 +2034,10 @@ terminals {
   its own place, skipping the places that lines took, and the terminals placed by default after it move down along.
   `middle` and `last` are counted on the grown side, so they follow it: the single input of a funnel stays in the
   middle. A line that gives a number keeps its place. A side with `middle` keeps an odd number of places. The block has
-  the size of the section at every call, with that exception (N-6) and the width of `core.with_unit` and
-  `core.unitless`, which their unit gives (visual notation 3.2). A variadic parameter on the top or the bottom
-  side is a warning, and goes back to the left.
+  the size of the section at every call, with that exception (N-6), the place more that the category of an
+  `errors.make` or an `errors.raise_if` takes when arguments that `check` refuses leave it none (visual notation 2.7),
+  and the width of `core.with_unit` and `core.unitless`, which their unit gives (visual notation 3.2). A variadic
+  parameter on the top or the bottom side is a warning, and goes back to the left.
 - **`band hidden`, `band inside` or `band above`** sets the band of this function, when it differs from the mask of
   its library (11.3); `inside` is the default (visual notation 3.2). A block with a top side, one whose section puts a
   terminal there (an `after:` does not count), draws a band `above` inside, so that the terminals of that side stay on

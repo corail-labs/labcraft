@@ -435,6 +435,24 @@ fn the_category_of_an_error_is_a_list_beside_its_block() {
     }
 }
 
+/// Four terminals on the four places of an `errors.raise_if` (`left 4`), the fourth of an argument that `check` refuses: a
+/// fifth place for its category, between the unknown argument and `err`, which keeps the last (notation 2.7, #883). By
+/// hand, the places 8 apart: `late`, the message and `errR` at 8, 16 and 24, the category at 32, `err` at 40, the block 48 high;
+/// with two arguments more, two places more, all three.
+#[test]
+fn the_category_of_an_error_has_a_place_when_the_terminals_take_them_all() {
+    for (more, expected) in [("", (3200, 4800)), (", x: 1, z: 2", (4800, 6400))] {
+        let main = format!(
+            "labcraft 1\n\nuse errors\n\nfn main(late: bool, e: error) -> (a: error) {{\n    \
+             a = errors.raise_if(late, io.timeout, \"late\", errR: e{more})\n}}\n"
+        );
+        let drawing = drawing_that_says(&[("main.lcf", &main)], &["LC2009"]);
+        let node = drawing.placed.iter().find(|node| node.name == "a").unwrap();
+        let (_, y, _, height) = node.category.as_ref().unwrap().area;
+        assert_eq!((y + height / 2 - node.y, node.height), expected, "{more}");
+    }
+}
+
 /// Spec 11: `node command at (40, 32) size (200, 88)` is the size of its box, its corner where the entry says, its wire at
 /// the height that it has when it is not enlarged; the size of a number names nothing.
 #[test]

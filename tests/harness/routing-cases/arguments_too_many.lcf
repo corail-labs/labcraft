@@ -1,0 +1,10 @@
+labcraft 1
+
+use core
+use errors
+use scpi
+
+fn arguments_too_many(end: i32, err: error = none) -> (err: error) {
+    no_end = core.ne(end, 10)
+    err = errors.raise_if(no_end, error, letter_err: error, letter_identity: string, scpi.unexpected_response, message: "no end", err: err)
+}

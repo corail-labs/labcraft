@@ -1518,12 +1518,10 @@ impl Sizer {
             }
             outputs.push((x, y));
         }
-        // The category of an error, on the first place of the left side that no terminal takes, else on the first, past
-        // the pill there: within the height of the block, which nothing below it reserves.
-        let taken = |place: u32| places.inputs.iter().chain(&places.outputs).any(|&at| at == (BlockSide::Left, place));
-        let free = (1..=places.left).find(|&place| !taken(place)).unwrap_or(1);
-        let category = places.at((BlockSide::Left, free)).1;
-        let (left, mut reaches, category) = self.outside_pills(node, &pills, Some(category), &mut shapes, &mut constants);
+        // The category of an error, on the first place of the left side that no terminal takes, which `block::places` keeps
+        // for it: within the height of the block, which nothing below it reserves.
+        let category = crate::block::free_on_the_left(&places).map(|place| places.at((BlockSide::Left, place)).1);
+        let (left, mut reaches, category) = self.outside_pills(node, &pills, category, &mut shapes, &mut constants);
         // The pills of the top and the bottom side end on their terminal: they can reach past the left edge too. Where
         // each stands, for the pill of a wire, which its wire draws (#568).
         let left = left.max(left_of_tops).max(left_of_bottoms);

@@ -749,11 +749,13 @@ fn main(x: f64) -> () {{
     /// point; and one that the long fuzzing found before the tag of M0, where a channel held more verticals once the body
     /// was placed lower than when its width was set, and a wire that goes back came down through the node after it; and
     /// one that it found before the tag of 0.7.0, two values bound to one output, each converted, whose pills stand on the
-    /// way they share into it. Each
+    /// way they share into it; and four that it found around the tag of 0.8.0, an `errors.raise_if` given arguments that take
+    /// every place of its left side, an unknown name, too many, one twice, a category cut in two, where the box of the
+    /// category stood on the wire of the condition (#883). Each
     /// is drawn in both views and checked, whatever `check` says of it (a cycle is an error there, and still a drawing).
     #[test]
     fn the_hard_cases_keep_the_rules() {
-        const CASES: [(&str, &str); 24] = [
+        const CASES: [(&str, &str); 28] = [
             ("s.lcf", include_str!("../routing-cases/s.lcf")),
             ("t.lcf", include_str!("../routing-cases/t.lcf")),
             ("swap.lcf", include_str!("../routing-cases/swap.lcf")),
@@ -778,6 +780,10 @@ fn main(x: f64) -> () {{
             ("set_point.lcf", include_str!("../routing-cases/set_point.lcf")),
             ("match_without_arms.lcf", include_str!("../routing-cases/match_without_arms.lcf")),
             ("two_conversions_into_one.lcf", include_str!("../routing-cases/two_conversions_into_one.lcf")),
+            ("unknown_argument.lcf", include_str!("../routing-cases/unknown_argument.lcf")),
+            ("arguments_too_many.lcf", include_str!("../routing-cases/arguments_too_many.lcf")),
+            ("argument_twice.lcf", include_str!("../routing-cases/argument_twice.lcf")),
+            ("category_cut.lcf", include_str!("../routing-cases/category_cut.lcf")),
         ];
         let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
         for (shown, text) in CASES {

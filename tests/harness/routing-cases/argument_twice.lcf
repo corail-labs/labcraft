@@ -1,0 +1,10 @@
+labcraft 1
+
+use core
+use errors
+use scpi
+
+fn argument_twice(low: bool, high: bool, err: error = none) -> (err: error) {
+    no_digit = core.or(low, high)
+    err = errors.raise_if(no_digit, scpi.unexpected_response, message: se, message: "no digit", err: err)
+}

@@ -1,0 +1,9 @@
+labcraft 1
+
+use core
+use errors
+
+fn category_cut(few: bool, many: bool, err: error = none) -> (err: error) {
+    outside = core.or(few, many)
+    err = errors.raise_if(outside, io.inva, id_argument, "from 1 to 125", err: err)
+}
