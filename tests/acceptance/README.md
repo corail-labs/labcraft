@@ -5,8 +5,8 @@ them, in the terms of [docs/cli.md](../../docs/cli.md). `tests/harness` runs the
 natively and in WASM: the families Truncation and Nesting, through `read`, the stored cases, through `format`
 and `check`, and the corpus of scenario 2. `apps/labcraft-cli/tests/fmt.rs` and `check.rs` run what needs
 files through the program: the stored cases, the families Size and Library, and Truncation and Nesting again.
-[`hostile-later.txt`](hostile-later.txt) lists the stored cases whose codes come with a later step of
-[the architecture](../../docs/architecture.md); none is left for M0a. `apps/labcraft-cli/tests/corpora.rs` checks that the corpora themselves are sound: one case for each
+[`hostile-later.txt`](hostile-later.txt) lists the stored cases whose codes no crate gives yet: none today.
+`apps/labcraft-cli/tests/corpora.rs` checks that the corpora themselves are sound: one case for each
 code of `S2`, the spans, the codes defined in `docs/cli.md`, the bytes of the hostile files.
 
 An `expected.json` is worked out from the documents, never taken from the output of the program: the agent

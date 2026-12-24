@@ -1,5 +1,4 @@
-//! The commands of editing (`docs/commands.md`, 6.7), in its order: those built, and those registered as `planned` with
-//! the step of M1 that builds them (architecture 12.11).
+//! The commands of editing (`docs/commands.md`, 6.7), in its order: those built, and those registered as `planned`.
 
 use serde_json::{Value, json};
 

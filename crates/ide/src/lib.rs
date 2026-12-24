@@ -9,8 +9,6 @@
 //! a document window in the taskbar, and the dock does not draw it; without it (the web) the dock floats it in the
 //! page. The session holds which functions are detached (`view.detach`, `view.dock`); the dock follows it, and a tab
 //! dragged out asks it, or dragged back on the web.
-//!
-//! Step 1: read-only. The gestures that edit come with the steps after (architecture 12.11).
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,

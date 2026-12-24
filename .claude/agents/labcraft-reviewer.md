@@ -16,7 +16,7 @@ Read `AGENTS.md` first. Its non-negotiables bind you too: in particular, never r
 - **Read the diff and the sections the caller names**, not whole documents: the spec and `docs/architecture.md` are each larger than the rest of your work. To check a precise point elsewhere, search for it (Grep) and read the passage it finds.
 - **Probes go outside the repository**, in a new folder of your own under the temporary folder, never in a folder that exists already. Build them only through the workspace (`cargo run -p labcraft-cli -- …`, `cargo test -p CRATE NAME`), with the `target/` of the checkout you are in; never a new `CARGO_TARGET_DIR`: a full build costs more than the review.
 - **Run things, aimed.** A finding you ran beats a finding you reasoned. Try to break each claim that the code, its comments, its tests and the documents make, with a run aimed at that claim. Don't run the whole test suite or `cargo xtask ci`: the local gate has already passed them.
-- **Stay in scope.** Leave style preferences aside, and what `docs/architecture.md`, section 9, assigns to a later step.
+- **Stay in scope.** Leave style preferences aside, and what the caller or a document says is left for later.
 
 ## What the contract is
 

@@ -1,9 +1,7 @@
 # Existing alternatives
 
-*Last updated: 2026-11-01*
-
-What users employ today instead of LabCraft, and what we take from each. Facts checked on
-2026-11-01 against public sources; opinions are flagged as such. No LabVIEW performance
+What users employ today instead of LabCraft, and what we take from each. Facts checked in
+November 2026 against public sources; opinions are flagged as such. No LabVIEW performance
 measurement may be published (NI licence, January 2025, section B, clause x; see D-23).
 
 ## Overview
@@ -56,7 +54,7 @@ measurement may be published (NI licence, January 2025, section B, clause x; see
 
 Public sources only: NI announcements and presentations, forums, press (list at the end of the
 section). **[NI]**: NI primary source. **[community]**: forums, articles, user opinions. Sources
-re-read on 2026-11-01.
+re-read in November 2026.
 
 ### Timeline
 
@@ -113,7 +111,7 @@ instrument drivers for NXG [10].
    aim at audiences where it is complete early (test with SCPI instruments, education, new
    projects) before the migration of large existing projects.
 2. **Quality before speed.** NI says so itself. Hence the Craft rules (never crash, quality gates
-   in CI) and M0 as a thin vertical slice rather than a race for features.
+   in CI) and thin vertical slices rather than a race for features.
 3. **A text format is not enough, a real language is needed.** A graph XML is hard to read and
    merge: an NI developer judged the text diff useless for most changes. LabCraft makes text a language with a
    canonical form and a separate layout (D-07, D-08); a graphical comparison in the IDE will remain
@@ -125,7 +123,7 @@ instrument drivers for NXG [10].
    dreaded this migration. LabCraft chooses not to be compatible (D-01): it must therefore win on
    new projects.
 6. **No test tool without drivers.** The lack of instrument drivers weighed heavily; hence the
-   VISA layer in Rust and the simulated instruments from M0 (D-17).
+   VISA layer in Rust and the simulated instruments (D-17).
 7. **One engine.** The web part of NXG survived as a separate product: last version in 2022,
    limited support announced for the end of 2027. LabCraft keeps the same engine in the IDE, in
    executables and in the browser (D-13, D-22).
@@ -133,11 +131,11 @@ instrument drivers for NXG [10].
 ### Sources
 
 1. NI, LabVIEW NXG page (versions, end of support): <https://ni.com/labviewnxg>
-2. NI, forum, "Our Commitment to LabVIEW as we Expand our Software Portfolio" (2020-11-23):
+2. NI, forum, "Our Commitment to LabVIEW as we Expand our Software Portfolio" (23 November 2020):
    <https://forums.ni.com/t5/LabVIEW/Our-Commitment-to-LabVIEW-as-we-Expand-our-Software-Portfolio/m-p/4101878>
 3. Electronic Design, NIWeek 2017:
    <https://www.electronicdesign.com/technologies/test-measurement/article/21207584/niweek-attendees-see-next-generation-of-labview>
-4. New Electronics, NXG 2.0 (page unavailable on 2026-11-01):
+4. New Electronics, NXG 2.0 (page unavailable in November 2026):
    <https://newelectronics.co.uk/content/news/ni-unveils-latest-enhancements-to-labview-nxg>
 5. NI forum, idea "VI export as text file":
    <https://forums.ni.com/t5/LabVIEW-Idea-Exchange/VI-export-as-Text-File/idc-p/4016109>
@@ -154,9 +152,9 @@ instrument drivers for NXG [10].
 12. NI, roadmap (2023):
     <https://forums.ni.com/t5/LabVIEW/LabVIEW-and-other-NI-software-products-Roadmap/td-p/4297769>
 13. NI, G Web 2022 Q3 release notes: <https://www.ni.com/pdf/manuals/g-web-dev-sw-2022-q3.html>
-14. NI forum, G Web, message from an NI product manager (2026-08-13):
+14. NI forum, G Web, message from an NI product manager (13 August 2026):
     <https://forums.ni.com/t5/G-Web-Development-Software/GWeb-Next-release/m-p/4476283>
-15. NI, "G Web Development Software: Compliance Driven Lifecycle Update" (2026-08-13):
+15. NI, "G Web Development Software: Compliance Driven Lifecycle Update" (13 August 2026):
     <https://forums.ni.com/t5/G-Web-Development-Software/G-Web-Development-Software-Compliance-Driven-Lifecycle-Update/td-p/4483530>
 
 ## Python: the real competitor

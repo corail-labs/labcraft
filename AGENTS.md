@@ -7,16 +7,7 @@ does, in pure Rust, open and cross-platform. It follows the conventions of the C
 This file is for any coding agent that works on this repository (Codex, Claude Code, Cursor, Copilot, Gemini or
 another), for a contributor or for a maintainer. The guide for people is [CONTRIBUTING.md](CONTRIBUTING.md).
 
-**Where the project is:** M0 is done (tags `v0.1.0-m0a`, `v0.2.0-m0b` and `v0.3.0-m0`): `labcraft-cli` reads,
-checks, writes and runs programs and serves them over MCP. Release 0.4.0, the editor (tag `v0.4.0`), draws and edits
-them in the IDE and the web page, with an agent attached (`docs/architecture.md`, section 12). Release 0.5.0, the first
-real bench (tag `v0.5.0`), runs them on real devices over TCP and serial ports, with the consent of the human (theme
-M4, `docs/io.md`). Release 0.6.0, the bench has its panel (tag `v0.6.0`), gives them a front panel that the developer
-draws beside the diagram and an operator runs alone (theme M3, `docs/architecture.md`, section 13). Release 0.7.0,
-several loops (tag `v0.7.0`), lets the loops of a program talk to each other by queues, notifiers and events (theme M2,
-`docs/architecture.md`, section 14). Release 0.8.0, drawing with the mouse (tag `v0.8.0`), builds a program on the
-diagram without its text (theme M1, `docs/visual-notation.md`, 2.7, and `docs/architecture.md`, section 15). Next is
-0.9.0, the structure of the IDE (theme M1; `docs/roadmap.md`).
+`docs/roadmap.md` says where the project stands and what comes next.
 
 ## Documents
 
@@ -26,10 +17,26 @@ diagram without its text (theme M1, `docs/visual-notation.md`, 2.7, and `docs/ar
   one, open an issue.
 - `docs/language-spec-v0.md`: language and file format spec, grammar in section 14, open questions in section 15.
 - `docs/architecture.md`: how the code is arranged, and the contract a change of code meets.
-- `docs/roadmap.md`: where the project stands, milestones, future layers and repository layout.
+- `docs/roadmap.md`: where the project stands, themes, releases, layers and repository layout.
 
-Read the sections your task needs, not whole documents: the spec and `docs/architecture.md` are large. Documents
-are in English (D-21).
+Read the sections your task needs, not whole documents: most are large. For a task, start here and skip the rest:
+
+| Task | Read |
+|---|---|
+| The syntax or the canonical form | spec 5.2, 14 and the section of the construct; architecture 3 and 4 |
+| A rule or a diagnostic of `check` | spec: the section of the rule; `docs/cli.md` 4 and 5; architecture 5, and 14.3 for loops and waits |
+| Running a program | spec 7 and 8; `docs/cli.md` 6; architecture 10.3 to 10.7, and 14.2 for queues, notifiers and `events` |
+| A library with native functions, real I/O | `docs/io.md`; the README of the library in `libs/`; architecture 10.6 |
+| An editing command | `docs/commands.md` 6.7, 9.1 to 9.3, and the part of 9 on its subject; architecture 12.3 and 12.5 |
+| The drawing of a diagram | `docs/visual-notation.md` 2.1 to 2.3, 3 to 6 and 8; architecture 11.3 and 12.4 |
+| A gesture or a key on the canvas | `docs/visual-notation.md` 2.4 to 2.7; architecture 11.4, 12.6 and 15 |
+| The window, its panels and its views | `docs/ide.md`: the section of the area; architecture 12.7 |
+| The front panel | spec 10, 10.1 and 11.5; `docs/ide.md` 3 and 9; `docs/commands.md` 9.9; architecture 13 |
+| The MCP server | `docs/mcp.md`; architecture 10.9 and 12.8 |
+| The CI, `xtask`, a release | architecture 7 and 8 |
+
+A page of `docs/` says what is true today, by subject; git and `docs/releases/` keep the history. Documents are in
+English (D-21).
 
 ## Non-negotiables (D-23)
 
@@ -84,6 +91,10 @@ that rule it does not forbid it. Contributions are licensed MIT OR Apache-2.0, i
 
 ## When you change the spec or the examples
 
+- **A page says what is true today.** Change the section of the subject: a release adds no section with its name. No date,
+  no "decision of the owner", no "implemented for 0.x.0"; what is planned is said as planned, and `(proposed)` marks only
+  what is still open. `cargo xtask docs`, in `cargo xtask lint`, refuses a date, "Last updated" and "decision of the
+  owner" in `docs/*.md`, but in `decisions.md` and `acceptance-*.md`; a date that is data goes in a `code` span.
 - `cargo xtask ci` (or `cargo xtask test`) checks them, in Rust: every complete code block of the spec and of
   the `.md` files of `skills/` must read and be in canonical form (spec 5.2: order of lines and layout of the
   text), `crates/format/tests/doc_blocks.rs`; `examples/`, `docs/rfc/` and each library of `libs/` must check
@@ -110,7 +121,8 @@ that rule it does not forbid it. Contributions are licensed MIT OR Apache-2.0, i
 ## Rust code
 
 `cargo xtask ci` must pass: formatting, layers, licences, the `libs/` boundary, the diagnostic codes
-against `docs/cli.md`, the commands against `docs/commands.md`, LabVIEW files, clippy, tests, WASM.
+against `docs/cli.md`, the commands against `docs/commands.md`, marks of history in `docs/`, LabVIEW files, clippy,
+tests, WASM.
 It needs the `wasm32-unknown-unknown` target and `wasm-bindgen-test-runner`: `cargo xtask setup` installs what is
 missing, and says each command before it runs it. On Windows, a folder of the path of the repository whose name
 starts with `x` or `u` breaks the WASM tests; `setup` says so.

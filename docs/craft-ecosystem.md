@@ -1,9 +1,9 @@
 # The Craft ecosystem
 
-*Last updated: 2026-11-14. Sources: public storytold repositories on GitHub (the documents of
-GridCraft, SolidCraft and MaterialCraft were read again on 2026-11-06; the repositories of storytold and
-tangency-labs were surveyed on 2026-11-13 and 14), the public repositories tangency-labs/solidcraft and
-tangency-labs/pcbcraft, ArtCraft launcher catalog (v0.10.0, 2026-10-29).*
+*Sources: public storytold repositories on GitHub (the documents of
+GridCraft, SolidCraft and MaterialCraft were read again in November 2026; the repositories of storytold and
+tangency-labs were surveyed in November 2026), the public repositories tangency-labs/solidcraft and
+tangency-labs/pcbcraft, ArtCraft launcher catalog (v0.10.0, 29 October 2026).*
 
 ## Who does what
 
@@ -46,7 +46,7 @@ Shared repositories:
 
 - **SolidCraft**: 3D parametric CAD in pure Rust, desktop, browser, CLI and MCP server. A project
   independent of storytold but following its conventions (its `AGENTS.md` cites the storytold
-  projects as a reference); entered the launcher catalog as a "community app" on 2026-10-29.
+  projects as a reference); entered the launcher catalog as a "community app" on 29 October 2026.
 - **SolidCore**: geometry kernel. **PCBCraft**: printed circuit board design, "people and agents" on one
   document: the MCP server attached to the open window shares its session and its undo history.
 
@@ -127,10 +127,10 @@ project promises, and how it knows that a result is right.
   `std::format`), never copied from the output of the program under test ([AGENTS.md](../AGENTS.md)).
 - **Every rule is a promise.** An unused command costs an app nothing; a rule of the language is paid by
   every reader and every agent. Changes that look harmless break programs: a new reserved word, a
-  `check` that refuses more, a type rule or a rule of `fmt` that changes. Until the first release such a
-  change is allowed, says so in its pull request and migrates the files of the repository
-  ([CONTRIBUTING.md](../CONTRIBUTING.md)); from that release, new reserved words and names follow the spec
-  (section 14.1, new words).
+  `check` that refuses more, a type rule or a rule of `fmt` that changes. New
+  reserved words and names refused to types follow the spec (section 14.1, new words). Until release 1.0 any
+  other such change is allowed, says so in its pull request and migrates the files of the repository
+  ([CONTRIBUTING.md](../CONTRIBUTING.md)).
 - **The document acts on the world.** A crash is seen; a wrong result can go unseen, and a wrong PASS
   sends a faulty product out of the test bench. How the language keeps a result from being wrong in
   silence is partly open (Q-16); a number that its type cannot hold is a fault (Q-25).

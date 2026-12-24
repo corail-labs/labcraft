@@ -51,23 +51,14 @@ issue can be wrong: when it contradicts the documents, say so on the issue inste
 
 ## Where the project is
 
-LabCraft has **done M0, its first milestone in Rust** (tag `v0.3.0-m0`): `labcraft-cli` reads, checks, writes and
-runs programs against simulated instruments and serves them to an agent over MCP, and a viewer draws them. Release
-0.4.0 (tag `v0.4.0`) makes the viewer an editor, with an agent attached to the window; release 0.5.0 (tag `v0.5.0`),
-the first real bench, runs programs on real devices over TCP and serial ports; release 0.6.0 (tag `v0.6.0`) gives them
-a front panel, drawn beside the diagram and run by an operator; release 0.7.0 (tag `v0.7.0`) lets their loops talk to
-each other, by queues, notifiers and events; release 0.8.0 (tag `v0.8.0`) draws them with the mouse, without opening
-their text; 0.9.0, the structure of the IDE, comes next.
-The repository holds the language and file format specification, the decisions behind
-it, example programs and the Rust workspace. The throwaway Python tools of the specification phase (a proof of
-concept and a viewer) were retired after M0 (2026-11-15).
+[docs/roadmap.md](docs/roadmap.md) says where the project stands and what comes next. The repository holds the language and
+file format specification, the decisions behind it, example programs and the Rust workspace.
 
-Code contributions in Rust open in stages. Since the tag of M0 (`v0.3.0-m0`, after `v0.1.0-m0a` and
-`v0.2.0-m0b`), they have been open on all that exists: bugs and improvements of `fmt`, `check`, `run` and the MCP
-server, the interpreter, `visa` and its simulated instruments, the drawing of `diagram` and the viewers `labcraft`
+Code contributions in Rust are open on all that exists: `fmt`, `check`, `run` and the MCP
+server, the interpreter, the libraries and their simulated instruments, the drawing of `diagram`, the IDE `labcraft`
 and `labcraft-web`, cases for the corpora of `tests/acceptance/`, other platforms, the WASM build.
-[docs/architecture.md](docs/architecture.md) is the contract a contribution meets; [docs/roadmap.md](docs/roadmap.md)
-says what comes next. Feedback on the language and on the viewer remains the most useful help.
+[docs/architecture.md](docs/architecture.md) is the contract a contribution meets. Feedback on the language and on the IDE
+remains the most useful help.
 
 ## How to help now
 
@@ -140,9 +131,9 @@ ci` runs the checks of the Rust code.
    nothing.
 4. A change that makes a valid program invalid, or changes what it means (a reserved word, a rule of
    `check` or `fmt`, a type rule), says so in a line of its description that starts with
-   `Changes the language:`, and migrates the files of the repository in the same pull request. Until
-   the first release this is allowed. Afterwards, a new reserved word or a name refused to types follows
-   spec 14.1 (new words); the policy for the other changes is still to be written.
+   `Changes the language:`, and migrates the files of the repository in the same pull request. A new
+   reserved word or a name refused to types follows spec 14.1 (new words). Any other change of this kind is
+   allowed until release 1.0; the policy after it is still to be written.
 
 ## Licence
 

@@ -5,6 +5,7 @@ mod assets;
 mod clean_room;
 mod codes;
 mod commands;
+mod docs;
 mod hooks;
 mod layers;
 mod libs;
@@ -34,7 +35,7 @@ commands:
             whether the branch changes only prose, and then runs the lint of the documents alone
   setup     installs what ci needs and is missing (the WASM target, wasm-bindgen-test-runner), saying each command;
             checks Python and, on Windows, the path of the repository
-  lint      fmt --check, layers, licences, libs, codes, commands, assets, clean-room, packaging, clippy -D warnings
+  lint      fmt --check, layers, licences, libs, codes, commands, assets, clean-room, docs, packaging, clippy -D warnings
   test      stack, then the tests of the workspace, through cargo-nextest when it is installed (the test-group clock
             last, on its own), then the doctests
   stack     the stack that a file takes at the ceiling of nesting, without optimization: format and check within half of
@@ -48,6 +49,7 @@ commands:
   commands  the registry of engine equals the tables of docs/commands.md, section 6: ids, parameters, which are required, their defaults
   assets    every asset has its line in ATTRIBUTION.md, and every file that it names exists
   clean-room no LabVIEW file in the repository, tracked or about to be added (D-23)
+  docs      no date, `Last updated` nor `decision of the owner` in docs/*.md, but decisions.md and acceptance-*.md
   packaging every .xml and .wxs file of packaging/ is well formed
   bounds    fmt, check, diagram and run of the cases of scenario 4 stay within their bounds, in release; memory on Linux only
   wasm      format, check, trace, ir, runtime, net, serial, visa, results_log, diagram, engine, editor, panel and labcraft-web build for wasm32-unknown-unknown, and the harness and labcraft-web pass there
@@ -110,6 +112,7 @@ fn main() -> ExitCode {
         Some("web-smoke") => web::smoke(&root()),
         Some("hooks") => hooks::run(&root()),
         Some("clean-room") => clean_room::check(&root()),
+        Some("docs") => docs::check(&root()),
         Some("packaging") => packaging::check(&root()),
         Some("pr-body") => match std::env::args().nth(2) {
             Some(file) => pr_body::check(&root(), Path::new(&file)),
@@ -195,6 +198,7 @@ fn lint_documents() -> Result<(), String> {
     check_commands()?;
     check_assets()?;
     clean_room::check(&root())?;
+    docs::check(&root())?;
     packaging::check(&root())
 }
 
@@ -298,6 +302,7 @@ fn lint() -> Result<(), String> {
     check_commands()?;
     check_assets()?;
     clean_room::check(&root())?;
+    docs::check(&root())?;
     packaging::check(&root())?;
     run(&["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"])
 }

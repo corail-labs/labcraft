@@ -1,10 +1,10 @@
 # The dataflow IR
 
-*Last updated: 2026-11-10. Status: implemented for milestone M0b (the crate `ir`, step 2 of architecture 10.11). Version 2 of the IR.*
+*Version 2 of the IR.*
 
 The `ir` crate (L4, [roadmap](roadmap.md)) holds a program as a dataflow graph, after `check` has resolved and
 typed it and before anything runs it: the second of the three levels of D-09. It is the form that the
-interpreter of M0b runs, that the trace and the viewer refer to, that the debugger of M5 puts its probes on, and
+interpreter runs, that the trace and the viewer refer to, that the debugger of M5 puts its probes on, and
 that the linear IR of native compilation (M6) is lowered from, before Cranelift. It will outlive most of the code around it. This
 document defines it, for whoever writes or reads the crate. [architecture.md](architecture.md), section 10, says
 how it fits with the other crates.
@@ -20,7 +20,7 @@ since a user debugs the diagram, not the IR.
 - **Versioned and documented** (D-09): this document is its definition, and `ir::VERSION` its version, which section 9
   says when to raise. Tools and agents will read it through its text form (section 8): a command that prints
   it is left for later (section 10).
-- **Run directly in M0.** D-10 has the interpreter run the linear IR, which comes with Cranelift (M6). Until then
+- **Run directly.** D-10 has the interpreter run the linear IR, which comes with Cranelift (M6). Until then
   the interpreter runs this IR, where the trace and the debugger speak in nodes and wires; the corpus of runs
   checks that a later interpreter gives the same results ([decisions](decisions.md), D-10).
 - **Not a file format.** Nothing writes it to disk to read it back: a program is lowered again from its files.
@@ -36,8 +36,8 @@ function it can reach (what it calls, what those call, the functions named as re
 walks the calls with an explicit work list, never by recursion (architecture, section 1). `ir::lower_for_run` does the
 same within the bounds of a run: before it lowers each function, it counts the terminals of its calls and the values its
 structures pass in on the source, as `LC4008` and `LC4007` do (section 4), and stops with `Refused::TooLarge` once
-either total passes 2,000,000 *(proposed)*, `LC8111` (cli.md 6.6, decision of the owner, 2026-11-10): a hundred
-functions just under the bounds of each took 12.8 s and 12.3 GB to lower. Version 2 (2026-11-10): the defaults of a
+either total passes 2,000,000, `LC8111` (cli.md 6.6): a hundred
+functions just under the bounds of each took 12.8 s and 12.3 GB to lower. Version 2: the defaults of a
 `timestamp` and of a function type (section 3).
 
 ```rust
@@ -47,7 +47,7 @@ pub struct Program {
     pub constants: Vec<Constant>,          // by ConstId, shared by all functions, each one once
     pub types: TypeTable,                  // from `check`: every TyId below is in it
     pub definitions: HashMap<TyId, Option<TyId>>,  // what each type of a `.lct` file stands for; None: opaque
-    pub resources: HashSet<TyId>,          // the opaque types the manifests declare as resources (spec 8.1, 0.5.0)
+    pub resources: HashSet<TyId>,          // the opaque types the manifests declare as resources (spec 8.1)
 }
 pub struct Function {
     pub key: FunctionKey,                  // library (as `check` numbers it) and name
@@ -58,14 +58,14 @@ pub struct Function {
     pub outputs: Vec<Port>,                // an output's default is that of its type (spec 7.2)
     pub elements: Vec<Element>,            // its panel (spec 10), by ElementId
     pub body: Body,                        // its region, or the native function an `extern` declaration names
-    pub atomic: bool,                      // marked `atomic` in its manifest (spec 8.1, 0.5.0): only with a region
+    pub atomic: bool,                      // marked `atomic` in its manifest (spec 8.1): only with a region
 }
 pub enum Body { Region(Region), Native { library: LibraryId, function: Name, runs: bool, skip: Skip } }
 ```
 
 - **An `extern` function** (spec 4.1) has a native body: `function` is what its `function:` argument names, and `runs`
   is true for an `extern rust` function, whose library gives the body, and false for the others, whose call gives
-  `extern.unavailable` on `err` in M0; `skip` is what a call of it does with an error (section 5), in the places of its
+  `extern.unavailable` on `err`; `skip` is what a call of it does with an error (section 5), in the places of its
   own inputs, which a `core.call` of it applies.
 - **An element** has its name, its kind (`switch`, `button`, `numeric`…), for a `button` how it reads a press (its
   `mode:`, `latched` when none is written), for a `chart` how many points its history keeps (its `history:`, 500 when
@@ -73,7 +73,7 @@ pub enum Body { Region(Region), Native { library: LibraryId, function: Name, run
   output it is the element of, if any. An element that no node reads or writes, and
   that nothing else gives a type, has none, and no default. It belongs to its call: each call of the
   function has its own state of it (spec 8.2, 10), which the runtime keeps, not the IR.
-- **An element parameter** (`stop: element bool`, spec 10.1, 0.6.0) is no input, since it carries no value: it is an
+- **An element parameter** (`stop: element bool`, spec 10.1) is no input, since it carries no value: it is an
   element of its function, after the items of its panel, with no kind (the kind is that of the element of the caller),
   the type of the parameter, the default of that type, and `passed`, its place among the element parameters. A call
   gives the element of its caller in the same place of its `statics` (section 4), and the runtime reads and writes
@@ -105,7 +105,7 @@ pub struct Node {
     pub origin: StatementId,               // its line
     pub name: Name,                        // as the trace names it: first output, label, or `@line` (commands.md, 8)
     pub skip: Skip,                        // what an error on its `err` input does (section 5)
-    pub holds: Vec<u32>,                   // the inputs whose type is or holds a resource (spec 8.1, 0.5.0), in order
+    pub holds: Vec<u32>,                   // the inputs whose type is or holds a resource (spec 8.1), in order
 }
 pub struct Value { pub ty: TyId, pub names: Vec<Name> }        // the names it bears: the first, then each new name
 pub struct Use {
@@ -139,11 +139,11 @@ pub enum Order { Value(Use), Node(u32) }   // a value of this region, or a node 
   would convert it; a text, its escapes read; a boolean, `none`, a variant, an array of constants, a struct (a default,
   R-21), a function reference: a `FunctionId`, or a primitive with the `Skip` of a call of it, by its function type
   (section 5). Two more have no value of their own: **the `length` of `array.slice` with no wire is the
-  constant `…`, which reaches the end of the array** (decision of the owner, 2026-11-09: the diagram shows `…` on the
-  terminal, as appendix A writes it). **The default of a `timestamp`** is `Timestamp(0)`, 1970-01-01T00:00:00Z, and
+  constant `…`, which reaches the end of the array** (the diagram shows `…` on the
+  terminal, as appendix A writes it). **The default of a `timestamp`** is `Timestamp(0)`, `1970-01-01T00:00:00Z`, and
   **the default of a function type** is `InvalidFunction`, with the default of each output of its type, which a call of it
-  gives (spec 7.2; Q-21, decision of the owner, 2026-11-10). **A default that Q-21 has not settled** (a
-  `ref<T>`, from M2) is `Unsettled`; that of a `queue<T>` or a `notifier<T>` is `InvalidHandle` from 0.7.0 (spec 7.2). The default of an opaque type is `InvalidHandle` (7.2). **A literal takes the type of each use** (3.4): the line `k = 0.5` is a node whose output holds the
+  gives (spec 7.2; Q-21). **A default that Q-21 has not settled** (a
+  `ref<T>`, from M2) is `Unsettled`; that of a `queue<T>` or a `notifier<T>` is `InvalidHandle` (spec 7.2). The default of an opaque type is `InvalidHandle` (7.2). **A literal takes the type of each use** (3.4): the line `k = 0.5` is a node whose output holds the
   literal, and each use of `k` is the constant evaluated for the type it reaches, so `k` can feed an `f32` and an
   `f64`.
 - **An array written of wires as an argument** (`string.join([a, b])`, and `[x]` for a parameter of kind value,
@@ -213,7 +213,7 @@ function it calls.
   type (spec 7.2), when a `for` runs none.
 - **The region of a `For`** has one argument per `in` clause (its element, or the index of a range), then *c*
   carries, then *k* values passed in; its results are the next carries, then the condition of its `until` when
-  `until` says it has one (0.7.0), then the values of the `collect` and `last` lines. The node ends after the iteration
+  `until` says it has one, then the values of the `collect` and `last` lines. The node ends after the iteration
   where that condition is true, or at the end of its shortest clause. `parallel` means each
   iteration may run at its own pace (spec 6.2, 8); a parallel `for` has no carry and no `until`.
 - **An arm** has its patterns, as data: a literal (a constant in the type of the selector), a range, a variant by
@@ -221,7 +221,7 @@ function it calls.
   `_`; several in a list (`1, 3..=5`), where none binds. The arms are stored in the order they are tried, an arm that has
   `_` last wherever it was written (spec 6.1). The region of an arm has as arguments the *b* values its pattern binds,
   then the *k* values passed in, all *k* of the structure in every arm; its results are the values of its `yield`.
-- **The arm of an `events`** (0.7.0, spec 6.5) has one pattern, `Event`, its source: an element of the panel of the
+- **The arm of an `events`** (spec 6.5) has one pattern, `Event`, its source: an element of the panel of the
   function or an element parameter (`Element`, by its `ElementId`), a notifier (`Notifier`, by the input of the node
   that gives it) or `Timeout` (by the input of its duration); a source with `(name)` binds its value, the first argument
   of its region.
@@ -262,7 +262,7 @@ pub enum Skip {
 `OnError` is for a primitive or an `extern` function with an input named `err` of type `error`; `always` comes from the
 manifest of its library, so a primitive is never `always`. `ByCallee` is for every `core.call`: the function it runs
 decides, by its own input named `err`, whatever names the function type gives (`fn(duration, error)` and
-`fn(duration, err: error)` skip alike: decision of the owner, 2026-11-09).
+`fn(duration, err: error)` skip alike).
 
 A node `OnError` whose `err` input holds an error, and that is not `always`, does not run: its outputs take their
 defaults, those in `through` take the input they pass, and its `err` output takes the error it got. An `always`
@@ -276,7 +276,7 @@ function and whose other inputs and outputs are those of its type; it reads no n
 `core.call` itself, nor see a `core.call` given another skip, since a generic primitive such as `array.repeat` can take a
 function first too. This is all the runtime needs to know of 7.2.
 
-**A call of an `atomic` function** (spec 8.1, 0.5.0) is a node `Runs` whose function has `atomic`; a `core.call`
+**A call of an `atomic` function** (spec 8.1) is a node `Runs` whose function has `atomic`; a `core.call`
 (`ByCallee`) reads it from the function it runs, as it reads its skip. `holds` lists the inputs of a call whose type is
 or holds a resource, by the `resources` of the manifests, for every node that calls a function: a native call, a call
 of a function written in LabCraft, a `core.call` by its function type; it is empty for a primitive that only moves a
@@ -321,10 +321,10 @@ lowering, and so is what `ir::lower` returns as a `LowerError`: what `check` sho
 8. A parallel `for` has no carry and no `until`.
 9. A constant holds only constants stored before it, so the table has no cycle.
 10. `holds` names, in increasing order, exactly the inputs whose type is or holds a resource, of a node that calls a
-    function, and nothing on any other node; only a function with a region is `atomic` (0.5.0).
+    function, and nothing on any other node; only a function with a region is `atomic`.
 11. The element parameters of a function have the places 0 to *n* − 1, each once, and no kind and no port; a `Call`
     has one static per element parameter of its function, in their order, each an element of the caller of exactly
-    the type of the parameter at its place (0.6.0).
+    the type of the parameter at its place.
 
 ## 8. Its text form
 
@@ -332,9 +332,9 @@ lowering, and so is what `ir::lower` returns as a `LowerError`: what `check` sho
 of every function of `examples/`, `libs/` and `docs/rfc/` is printed and compared with its snapshot in
 `tests/harness/snapshots/ir/`, natively and in WASM, so that a change of lowering shows in review. Uses are written by the
 name of what they read, fields by their name, a conversion after `as`, constants as the language writes them (a duration
-in nanoseconds), and a native body with its skip. From 0.5.0 a node writes the inputs it `holds` after its skip
+in nanoseconds), and a native body with its skip. A node writes the inputs it `holds` after its skip
 (`holds dmm`), by the name of the value each reads, or by its place (`holds #0`) for a constant or a default, and an
-atomic function is written `atomic fn`. From 0.6.0 the line of a function leaves its element parameters out, as its
+atomic function is written `atomic fn`. The line of a function leaves its element parameters out, as its
 inputs do; each is written among the elements, with `element` in place of a kind and its place after it
 (`element stop: element bool = false (passed 0)`), and a call writes the elements it passes after its inputs, each as
 `element` and its name (`call wait_for(element stop)`). A constant is written up to 80 bytes, the names of its types and
@@ -368,7 +368,7 @@ that changes them is read with them.
 
 ## 9. Changing it
 
-The IR will grow: generic functions, queues, notifiers and events (0.7.0, [architecture.md](architecture.md) 14), timed loops (horizon 2), `ref<T>`, probes (M5),
+The IR will grow: generic functions, timed loops (horizon 2), `ref<T>`, probes (M5),
 the linear IR beside it (M6). A change to it is one pull request that changes together:
 
 - this document;
@@ -380,16 +380,16 @@ the linear IR beside it (M6). A change to it is one pull request that changes to
 
 `ir::VERSION` stays 1 until the IR is written or sent outside the process that made it (a cache on disk, a WASM
 worker or a remote bench, a compiled program kept, M6); from then on, every change raises it. Until then only `verify`
-compares it, in memory (decision of the owner, 2026-11-10).
+compares it, in memory.
 
 What this document defines (the nodes of the diagram, regions that read only their arguments, origins, positions,
-section 5) does not change without the owner's agreement, since the trace, the viewer and the debugger build on it.
+section 5) does not change without a maintainer's agreement, since the trace, the viewer and the debugger build on it.
 
 ## 10. Left for later
 
 - **Generic functions** (M2): lowered once per instantiation, or with type parameters kept. To decide with them.
 - **The linear IR** (M6): a fixed order of execution, regions flattened into blocks, values in slots, which `codegen`
   turns into Cranelift's own IR and the interpreter may then run (D-10). It is lowered from this one.
-- **Analyses** (D-09: buffers, operations in place, blocks to schedule; dead branches, constant folding): none in
-  M0, where the interpreter runs the program as written.
+- **Analyses** (D-09: buffers, operations in place, blocks to schedule; dead branches, constant folding): none
+  yet: the interpreter runs the program as written.
 - **A command that prints the IR** of a function, for an agent or a tool (D-09).

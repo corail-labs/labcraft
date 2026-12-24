@@ -1,2 +1,2 @@
-# The stored cases of `hostile/` whose codes come with later steps of `docs/architecture.md`, section 9.
-# Until then each one gives only part of what it expects. Remove a line when its step arrives.
+# The stored cases of `hostile/` whose codes `check` does not give yet: each one gives only part of what it expects.
+# Remove a line when its code comes.

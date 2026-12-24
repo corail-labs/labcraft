@@ -1,24 +1,24 @@
 # Language and format specification — v0
 
-*Last updated: 2026-11-19. Status: draft, nothing is frozen.*
+This specification is a draft: nothing is frozen.
 
 This document describes both the language and the file format: the text syntax *is* the format
 (D-08). Keywords are in English, since the public repository will be too (D-21). Open questions are
 gathered at the end and numbered Q-1, Q-2…
 
-Scope of v0: the language of milestone M0 (types, functions, nodes, errors, loops, `match` and
-`handle`; section 9 lists what M0 implements and what comes later) and the place reserved for what
-follows (events, panel widgets, timed loops, PLC mode).
+Scope of v0: the language (types, functions, nodes, errors, loops, `match` and `handle`, queues and
+notifiers, events, the panel; section 9 lists what is implemented and what is still to come) and the place
+reserved for what follows (timed loops, PLC mode).
 
 ## 1. Model
 
 - A **project** contains **libraries**. A library is a folder with a `labcraft.toml` manifest (name,
-  version, dependencies: the basis of the package, D-25). In M0 only the libraries shipped with
+  version, dependencies: the basis of the package, D-25). The libraries shipped with
   LabCraft have one (section 9), with the fields `name`, `version`, `description`, `dependencies`,
   `always` (native functions, 7.2), `resources` (opaque types, 8.1) and `categories` (of errors,
-  7.1), and from 0.5.0 `atomic` (functions written in LabCraft, 8.1); see `libs/visa`. From M1, the table `[mask]`
-  gives the band, the colours and the outline of the blocks of its functions (11.3). From 0.5.0, `check` also reads
-  `name`, `always`, `atomic` and `resources` in the manifest of a user library, and from M1 its `[mask]` (cli.md 3).
+  7.1), and `atomic` (functions written in LabCraft, 8.1); see `libs/visa`. The table `[mask]`
+  gives the band, the colours and the outline of the blocks of its functions (11.3). `check` also reads
+  `name`, `always`, `atomic` and `resources` in the manifest of a user library, and its `[mask]` (cli.md 3).
 - A library contains **functions** and **types**, **one per file** (D-07).
 - A **function** = a signature (inputs, outputs) + a **diagram**. A **panel** can be attached to it
   (D-06).
@@ -31,13 +31,13 @@ follows (events, panel widgets, timed loops, PLC mode).
 
 ## 2. Files
 
-| Element | Proposed choice |
+| Element | Choice |
 |---|---|
 | Extension | `.lcf` for a function, `.lct` for a type (Q-1) |
 | Name | The file bears the name of what it declares, exactly: `fn scale` in `scale.lcf`, `type Verdict` in `Verdict.lct` (R-22) |
 | Encoding | UTF-8, LF line endings; the file ends with a single line feed. On reading, CR LF and a byte order mark at the start are accepted, and `fmt` removes them. A CR not followed by a line feed and the other control characters (Unicode category Cc), tab and line feed apart, are refused. A bidirectional control character in a string or a comment gives a warning: the text does not read as it runs |
 | Header | `labcraft 1`: format version, on the first line (14.2); older versions are migrated, a newer version is refused with a clear message |
-| Section order | header, `use`, documentation comment, `fn` (or `extern` then `fn`, 4.1), `panel` (optional), `layout` (optional), `terminals` (optional, M1), `outline` (optional, M1), `icon` (optional); a `.lct` file has the header, `use`, documentation comment and `type`, nothing else (R-19) |
+| Section order | header, `use`, documentation comment, `fn` (or `extern` then `fn`, 4.1), `panel` (optional), `layout` (optional), `terminals` (optional), `outline` (optional), `icon` (optional); a `.lct` file has the header, `use`, documentation comment and `type`, nothing else (R-19) |
 
 Skeleton of a function file:
 
@@ -87,7 +87,7 @@ struct { voltage: f64[V], ok: bool }           // struct (LabVIEW's cluster)
 enum { Pass, Fail }                            // enumeration
 enum { Value(f64[V]), Overload }               // tagged union
 waveform<f64[V]>      // t0, dt, samples
-queue<T>, notifier<T> // channels between loops (0.7.0, 8.3)
+queue<T>, notifier<T> // channels between loops (8.3)
 ref<T>                // explicit reference (D-04), never implicit, M2 (Q-19)
 map<K, V>, set<T>     // dictionary and set, M2 (Q-28)
 ```
@@ -110,9 +110,9 @@ judged against `[f64[V]]`.
 A named type is defined in its own `.lct` file (`type Verdict = enum { Pass, Fail }`). A type cannot
 contain itself, directly or through other types: any mention counts, in an array or a function type too.
 A type cannot bear a name that the language gives to a type: the base types (3.1), `waveform`, `queue` and
-`notifier` (0.7.0), `ref`, `event`, `map` and `set`, kept for M2 (6.4), and `opaque`.
+`notifier`; `ref`, `event`, `map` and `set`, kept for M2 (6.4); and `opaque`.
 
-**A queue and a notifier** (0.7.0) are handles that the language gives, made by a node (`queue.new`,
+**A queue and a notifier** are handles that the language gives, made by a node (`queue.new`,
 `notifier.new`, appendix A.5) and passed on wires, never found by a name (8.3). `T` is the type of what they carry,
 any type of a value, unit included: a `queue<f64[A]>` takes no `f64[mA]` without its conversion on the wire (3.3), as an
 array does not (3.4). Copies of a handle designate the same queue or notifier, as two copies of a session designate one
@@ -129,9 +129,9 @@ numbers is a `struct` with one field.
 
 **Opaque types**: a library can declare a type whose content is hidden, handled only by its
 functions: `type connection = opaque`. This is the case for the connection `net.connection` and the port
-`serial.port` (0.5.0, [io.md](io.md)): each designates an open connection, not the device. Having
+`serial.port` ([io.md](io.md)): each designates an open connection, not the device. Having
 neither fields nor variants, its name never appears among operands, so a value can bear it (R-1):
-`fn close(connection: connection, …)` in `libs/net`. A type that shows what it holds is not opaque: from 0.5.0 the
+`fn close(connection: connection, …)` in `libs/net`. A type that shows what it holds is not opaque: the
 session `visa.Session` (the equivalent of LabVIEW's *VISA resource name*) is an enumeration of the connections of its
 transports (A.3), so that `visa`, written in LabCraft, chooses the transport of a session with a `match`; its values
 bear another name than its type (`session: Session`).
@@ -224,7 +224,7 @@ an output `power: f64[W]` bound to `core.mul(r, i)` is rejected, because R × I 
 - **`core.div`, `core.sqrt` and `core.pow` on integers give an `f64`**: `core.div(3, 2)` is `1.5`, and x/0
   is `inf` or `nan`. `core.add`, `core.sub` and `core.mul` stay integers. An `i64` or a `u64`, which does
   not widen to `f64`, is rejected there. The integer division is `core.quotient`, with its `core.remainder`, which stay
-  integers (0.5.0, appendix A.1).
+  integers (appendix A.1).
 - **A conversion applies to a number on a wire**, never inside an array or a struct: `[f32]` to `[f64]` is
   rejected. In an array literal, the first element that decides gives the type of the others, as for
   branches (R-7): `[1 V, 200 mV]` is an `[f64[V]]`.
@@ -257,13 +257,11 @@ an output `power: f64[W]` bound to `core.mul(r, i)` is rejected, because R × I 
   as zero (`1e-999`, or `1e-50` for an `f32`). A literal in the unit it goes to is read once in its type; in another
   unit it is read as an `f64`, converted as a wire is (3.3), then rounded to its type once: `1e39 mV` for an `f32[V]`
   is the `f32` nearest to 1e36.
-- **Hexadecimal and binary integers** (0.5.0, 14.1): `0xFF00` and `0b1010_0001` are integer literals like any other,
+- **Hexadecimal and binary integers** (14.1): `0xFF00` and `0b1010_0001` are integer literals like any other,
   as a value or in a pattern (`0x30..=0x39`), typed by the rules above: `0xFF` for an `i8` is rejected, as `255` is,
   since a literal keeps its value, not its bits. Elsewhere (the header, the dimensions of an array, a `code` of
   `handle`, an exponent of a unit, the numbers of the sections of section 11) numbers stay decimal. They keep their
   spelling in the canonical form (5.2), so a mask reads as its datasheet writes it: `low = core.and(word, 0x00FF)`.
-  Before 0.5.0, `0x00FF` read as `0` followed by a unit `x00FF`, which no unit table holds and `check` refused: the
-  change takes away no program that checks.
 ### 3.5 Generics
 
 ```text
@@ -277,7 +275,7 @@ whole type, unit included: for `mean` of a `[f64[V]]`, `T` is `f64[V]`, so the r
 - **The v0 bound is `Number`**: integers, floats and complex numbers, with any unit. A `duration`
   counts as an `f64[s]`: `core.add` of two durations is an `f64[s]`. A variable without a bound stands
   for any type (`core.select`, appendix A).
-- **Two bounds for the bitwise primitives** (0.5.0): `Integer`, the integer types without a unit (`i8` to `u64`), and
+- **Two bounds for the bitwise primitives**: `Integer`, the integer types without a unit (`i8` to `u64`), and
   `Bits`, `bool` or an `Integer`. They serve the primitives of appendix A.1 (`core.and`, `core.shl`, `core.quotient`…):
   a function written by the user takes them with the generics of M2. Two integer types that meet in one of them give the
   smallest type that both widen to, as for `Number` (3.4): `core.and` of a `u8` and an `i32` is an `i32`; a `bool` and an
@@ -357,7 +355,7 @@ fn check_voltage(
 - **A call has a terminal for each parameter and each output** of what it calls, wired or not: an input for each
   parameter, wired or left to its default, one for each value given to a variadic parameter, one for each field of a
   `string.format` template and each argument of `core.call`, and an output for each output, a call written alone
-  included. The calls of a function may have at most 1,000,000 terminals in all *(proposed, scenario 4)*: 10,000 calls
+  included. The calls of a function may have at most 1,000,000 terminals in all: 10,000 calls
   `f()` of a function of 99 parameters with a default and one output are the limit. Beyond it, `LC4008`, on the call
   with the most terminals among those counted when the limit is passed.
 
@@ -380,7 +378,7 @@ fn sweep(
 ### 4.1 External functions
 
 A function can be declared without a body and implemented outside LabCraft (D-14). The syntax is
-fixed from v0 so that libraries can plan for it. The `rust` interface runs from M0: it is how the
+fixed from v0 so that libraries can plan for it. The `rust` interface runs: it is how the
 libraries shipped with LabCraft implement their native functions (`visa`, roadmap, `libs/`). The
 other interfaces run from M8; until then, an external function is read and checked as a
 signature, and calling it returns an `error` of category `extern.unavailable` on its `err`
@@ -399,7 +397,7 @@ fn spectrum(samples: [f64[V]], rate: f64[Hz]) -> (magnitude: [f64[V]], err: erro
 | `c` | `library`, `symbol` | C ABI, dynamic loading; in-process, or isolated in a separate process |
 | `dotnet` | `assembly`, `type`, `method` | Hosted CLR (D-14) |
 | `python` | `module`, `function` | The user's Python interpreter, in a separate process: LabCraft does not embed Python |
-| `rust` | `crate`, `function` | A Rust crate linked into the application, from M0: the native functions of the libraries shipped with LabCraft and of the examples (`results_log`, A.4). How a project adds its own crate is for M8. For example `extern rust(crate: "labcraft-net", function: "close")` before `fn close(…)` in `libs/net` |
+| `rust` | `crate`, `function` | A Rust crate linked into the application: the native functions of the libraries shipped with LabCraft and of the examples (`results_log`, A.4). How a project adds its own crate is for M8. For example `extern rust(crate: "labcraft-net", function: "close")` before `fn close(…)` in `libs/net` |
 
 - **The declaration is the contract.** Types are converted and checked at the boundary, at run
   time. Units cannot be: the declaration asserts them, like `core.with_unit`. `check` reads an
@@ -435,7 +433,7 @@ dmm, e1 = visa.open(resource)
   no node.
 - **Naming a constant**: `limit = 240 V` makes a *named constant*, for a value that feeds several terminals or that
   the user wants to place. In the diagram it is a small node without a body: its name, its value and one output
-  terminal, called `value` (visual notation, 3.1; from 0.8.0, its name only when it says more than the input it feeds,
+  terminal, called `value` (visual notation, 3.1; its name only when it says more than the input it feeds,
   2.7). It stays a constant: each terminal it reaches gives it a type, as
   for a constant written on that terminal (3.4), so `limit` can go to an `f32[V]` and to an `f64[mV]`. A name given to
   a named constant is the same constant. An array that holds only constants is a constant; an array that holds a wire
@@ -462,7 +460,7 @@ dmm, e1 = visa.open(resource)
   It is how a program being drawn keeps a place that nothing feeds yet. The editor leaves out an input of a call
   when that moves no other argument, and writes a hole everywhere else: where the text cannot leave the place out,
   and before a positional argument, which would otherwise move (`g(?, 1, 2)` for `fn g(a: f64, v: f64...)`)
-  (decision of the owner, 2026-11-15, [commands.md](commands.md), 9.1).
+  ([commands.md](commands.md), 9.1).
   - **Type:** a hole has the type that its place asks for, as a constant written there would (3.4). Where nothing
     gives it one (`x = ?`, `x` not being an output of the function), it has none, and what reads it is judged once
     it is filled. A hole never gives a type to anything else: `[?, 1 V]` takes its type from `1 V`, and the arms of
@@ -475,7 +473,7 @@ dmm, e1 = visa.open(resource)
   - **Not in a pattern:** a pattern is the condition of an arm, which the user writes, not a place that a wire
     fills, and no command writes a pattern without its text (`structure.surround` and `structure.add_arm`,
     [commands.md](commands.md), 6.7 and 9.6). So the grammar has no hole there (14.4): `?` in a pattern does not read
-    (`LC1001`) (decision of the owner, 2026-11-15).
+    (`LC1001`).
   - **Canonical form:** `fmt` keeps a hole as it is.
   - **Drawing:** a pill with `?` in it, outlined dashed in the colour of an error, where a constant would sit
     (`visual-notation.md`, 2.5).
@@ -601,16 +599,16 @@ has one text:
   then the `output` items, each in signature order (an entry that names no terminal after those of its kind), then the
   `node` items by name, then the `wire` items by source and destination, the `frame`, `node` and `wire` items in code
   point order on the text of the reference (so `#close` comes before `dmm`; an open wire, whose destination is `?`, by its
-  end after that, the smaller x first, then the smaller y), then the `element` items (11.5, 0.6.0)
+  end after that, the smaller x first, then the smaller y), then the `element` items (11.5)
   by name in code point order, then the items kept for the containers (11.5), as written and in their written order.
   Ties keep the written order, and so do the points after `via`. A coordinate that is an integer literal in
   the range (section 11) is written in plain decimal: `1_000` becomes `1000`, `-0` becomes `0`.
   Any other coordinate (`5.0`, `1e3`) is an error for `check` and keeps its spelling. The place of an input that a
   `wire` entry numbers (section 11) is written in plain decimal too: `k.02` and `k.0_2` become `k.2`.
-- **Items of `terminals`** (M1): `top`, then `left`, then the lines of the terminals in signature order, the inputs
+- **Items of `terminals`**: `top`, then `left`, then the lines of the terminals in signature order, the inputs
   then the outputs (a line that names no terminal after them, in written order), then `band`, `color`, `fill` and
   `stroke`.
-- **Items of `outline`** (M1): `template` or `path`, then the pieces of the `top`, `left`, `right` and `bottom`
+- **Items of `outline`**: `template` or `path`, then the pieces of the `top`, `left`, `right` and `bottom`
   sides, in that order; each item on one line, a piece with one space inside its braces
   (`right terminal { path (0, -2) (8, -2) (8, 2) (0, 2) }`).
 - **The grid of `icon`**: a grid whose two sides are written alike is written with one number, `icon 32 32` becomes
@@ -765,8 +763,8 @@ A value read inside a structure and defined outside it is **passed in**: it ente
 structure between its line and where it is read, and in each, every region (each arm of a `match` or a
 `handle`) receives it, whichever arm reads it. A new name (`e = d`), a field read (`k = step.low`) and
 the binding of an output are the value they name, so `step` is passed in, not `k`; a literal, a named
-constant and an `after:` pass nothing in. A function may have at most 1,000,000 values passed in
-*(proposed, scenario 4)*, each counted once on the frame and once in each region: a value read three
+constant and an `after:` pass nothing in. A function may have at most 1,000,000 values passed in,
+each counted once on the frame and once in each region: a value read three
 `loop` down counts 2 × 3, and one read in a `match` of 10 arms 1 + 10. Beyond it, `LC4007`.
 
 What LabVIEW users will look for and not find:
@@ -783,7 +781,7 @@ The equivalent of LabVIEW's Case structure.
 
 **A `match` or a `handle` that gives nothing**, for nodes run only for their effects, is written with `_` as its
 only target, as a loop that gives nothing (6.2), and none of its arms has a `yield`; an arm with nothing to do has
-empty braces (decision of the owner, 2026-11-15):
+empty braces:
 
 ```text
 _ = match beep_on {
@@ -870,11 +868,11 @@ total, scaled = for x in readings, carry acc = 0 V {
   it goes to (3.4). `last` is a word of this line only, an ordinary name elsewhere (14).
 - **Where they go**: `next`, `collect`, `last` and `until` appear only directly in a loop body, not in a
   function body and not inside an arm of a `match` or `handle` of the body (R-6). Each carry has
-  exactly one `next`. A `loop` has exactly one `until`; a `for` has at most one, from 0.7.0 (below).
-- **A `for` that stops early** (0.7.0, Q-22): `until cond` in the body of a `for` ends it after the iteration where
+  exactly one `next`. A `loop` has exactly one `until`; a `for` has at most one (below).
+- **A `for` that stops early** (Q-22): `until cond` in the body of a `for` ends it after the iteration where
   `cond` is true, or at the end of its array, whichever comes first. It is the `until` of a `loop` (6.3): tested after
-  the whole iteration, so the iteration that stops is done, and `collect`, `last` and the carries keep it. A `for`
-  without `until` does what it did before. A `for parallel` takes none, since its iterations have no order to stop in
+  the whole iteration, so the iteration that stops is done, and `collect`, `last` and the carries keep it.
+  A `for parallel` takes none, since its iterations have no order to stop in
   (`LC4004`). An `error` carry does not stop a `for` (6.3).
 
   ```text
@@ -921,7 +919,7 @@ and the loop would run forever. For a loop that must continue despite an error (
 carry on), `loop continue_on_error` disables the rule. Only `loop` is concerned: a `for` ends by
 itself.
 
-**The carry trap** (0.7.0, #14). In the body, a carry holds the value it had when the iteration started, not the one
+**The carry trap** (#14). In the body, a carry holds the value it had when the iteration started, not the one
 given to its `next` (glossary). So `done = core.ge(c, limit)` with `next c = core.add(c, 1)` and `until done` stops one
 iteration later than its author expects, and the loop gives the `next` of that iteration. The semantics stay those of a
 carry; `check` gives a warning (`LC4107`) when the value given to the `next` of a carry depends on that carry, as
@@ -929,29 +927,27 @@ carry; `check` gives a warning (`LC4107`) when the value given to the `next` of 
 shares no node with the path from that carry to that value, once per carry; its fix names the new value and reads it:
 `c1 = core.add(c, 1)`, `done = core.ge(c1, limit)`, `next c = c1`. A `next` that does not depend on its carry keeps the
 previous value on purpose, as `next prev = x` does to find a rising edge or a difference (`core.sub(v, prev)`), and
-gives none (decision of the owner, 2026-12-08). So `count_to` of #14 gets
+gives none. So `count_to` of #14 gets
 it, and a loop whose `until` and `next` both come out of one node that reads the carry (a query that gives the session
 and the answer that stops the loop) does not: that node already computed the next value. A structure in the body is
 one node of these paths, whatever its arms yield. A carry whose `next` is the carry itself (`next c = c`) gives none,
-since its two values are one. Nor does a path that passes through a value given to a `next` of any carry of the loop
-(decision of the owner, 2026-12-07): the `until` then reads a value of the next iteration, as `landed` reads `ny`, the
+since its two values are one. Nor does a path that passes through a value given to a `next` of any carry of the loop:
+the `until` then reads a value of the next iteration, as `landed` reads `ny`, the
 `next y` of `examples/projectile.lcf`, even though the old `vy` made it.
 
 ### 6.4 Planned, outside v0
 
 | Structure | Role | Milestone |
 |---|---|---|
-| `ref<T>` and its access structure | a value shared by loops, modified under a lock (8.1, Q-19) | M2, after 0.7.0 |
+| `ref<T>` and its access structure | a value shared by loops, modified under a lock (8.1, Q-19) | M2 |
 | `map<K, V>`, `set<T>` | dictionary and set, with their primitives (Q-28) | M2 |
 | `timed loop` | real-time timed loop | Horizon 2 (D-24) |
 | `cyclic task` | PLC-style cyclic execution | Horizon 2 (D-26) |
 
-The `events` structure (6.5), queues and notifiers (8.3) came with 0.7.0.
-
-### 6.5 Waiting for events: `events` (0.7.0)
+### 6.5 Waiting for events: `events`
 
 A loop that must react to the operator, or to another loop, waits in an `events` structure instead of reading its
-elements at each iteration (Q-11, decisions of the owner, 2026-12-07). Each arm names a **source** and runs when an
+elements at each iteration (Q-11). Each arm names a **source** and runs when an
 event of that source comes; the structure runs one arm each time it runs, then gives what that arm yields, as a
 `match` does (6.1).
 
@@ -975,7 +971,7 @@ halt, e1 = events {
     parameter of `ui.get` names it (R-1). Its arm runs when the element changes by a gesture or a command (below);
   - **a notifier** (8.3), a value of type `notifier<T>` that the frame of the structure sees, by its name. Its arm runs
     when `notifier.send` gives it a value that this structure has not seen. This is how a loop wakes another that
-    waits (decision of the owner, 2026-12-07, Q7 of the sheets): the "user event" of other tools, with no concept of
+    waits: the "user event" of other tools, with no concept of
     its own;
   - **`timeout D`**, a `duration` (a constant or a value that the frame sees). Its arm runs when the structure has
     waited `D` and no event came. Without it, the structure waits until an event comes, or the run is aborted
@@ -988,13 +984,13 @@ halt, e1 = events {
   and types (R-7), or none in a structure that gives nothing, written `_ = events { … }` (6.1).
 - **What is an event.** An event is born of a change that comes from outside the program: a gesture of the operator
   on the panel, a command (`--set`, `set` of `run.start`, `run.set_element`; [cli.md](cli.md) 6.4), or a `notifier.send`.
-  **A `ui.set` of the program is never an event** (decision of the owner, 2026-12-07): a loop that writes an element
+  **A `ui.set` of the program is never an event**: a loop that writes an element
   does not wake itself. Each setting is one event, its value equal to the last or not; by the kind of the element:
   - a `switch`, a `numeric`, a `text_box`, a `dropdown`: one event per value set;
   - a `button` (`mode:`, section 10): `latched` and `released`, one event per press, `true`, when the button would
     read true; `held`, two, `true` at the press and `false` at the release.
 
-  An event is not a read (decision of the owner, 2026-12-07): it goes to every `events` that names its source, and an
+  An event is not a read: it goes to every `events` that names its source, and an
   arm leaves the state that `ui.get` reads as it is. A button that a `ui.get` reads and an arm names would see one press
   twice, so `check` warns of it (`LC4105`); two `events` on one button get no warning. The `default:` of an element is
   its state when the call starts, not an event, and a `ui.set` removes no event already kept.
@@ -1003,13 +999,13 @@ halt, e1 = events {
   not lost: the next run of the structure takes the oldest. The events of one source are kept in the order they came;
   two events at one time, in the order of their settings (cli.md 6.4). A notifier holds its last value only (8.3), so
   it has at most one event waiting, that value, dated by its last `notifier.send`; a send that comes before the
-  structure took the one before replaces it. The queue holds 64 events *(proposed)*; past
+  structure took the one before replaces it. The queue holds 64 events; past
   that, the oldest is dropped and counted, and the report of the run says how many each structure dropped
   ([commands.md](commands.md) 7). Two `events` that name one source each receive its events: a press of Stop reaches
   every loop that waits on it. Each event kept counts in the memory of the run (`LC8005`).
 - **Where.** At most one `events` in the body of a loop, its arms and the arms of its `match` and `handle` included
   but not the loops inside it, and at most one in the body of a function outside its loops (`LC4009`), since two would
-  share the events of the loop between them (decision of the owner, 2026-12-07). None in a `for parallel`, whose
+  share the events of the loop between them. None in a `for parallel`, whose
   iterations would share one queue (`LC4009`), and none in a function marked `atomic`, at any depth (8.1, `LC4010`).
 - **In deterministic mode** an event comes only from a setting dated on the simulated clock or from a `notifier.send`
   of the run, so a run replays exactly; a waiting structure wakes at the time of the event, among the nodes ready at
@@ -1053,7 +1049,7 @@ fields as a path in v0: `e.code` is rejected, and `handle` is how an error is to
 - Exception: a native function marked `always` (in the manifest of its library) runs anyway
   (closing a session, switching off a power supply) and passes on the error it received in
   preference to its own. `always` can only mark native functions. One primitive behaves so, with no manifest:
-  `queue.close` (0.7.0, A.5), so that a producer that fails still closes its queue. From 0.5.0 the manifest can mark functions
+  `queue.close` (A.5), so that a producer that fails still closes its queue. The manifest can mark functions
   `atomic` too (8.1), which is the other way round: `atomic` can only mark functions written in LabCraft, since what a
   native call guarantees on its resource is up to its library (8.1).
 - **To run a node after an error, two means side by side**, and the user picks one. `after: e` (5.3) makes the node
@@ -1076,13 +1072,13 @@ fields as a path in v0: `e.code` is rejected, and `handle` is how an error is to
   The default value of an opaque type is an invalid handle, on which the functions of its library
   fail with an error. The default value
   of a panel element is that of its type, unless the panel item gives `default: …` (section 10).
-  The default value of a `timestamp` is 1970-01-01T00:00:00Z, where the clock of a deterministic run starts (8). The
+  The default value of a `timestamp` is `1970-01-01T00:00:00Z`, where the clock of a deterministic run starts (8). The
   default value of a function reference designates no function: a call of it runs nothing and fails, its outputs at
   their default values and each output of type `error` with the error it received on an input of type `error`, or else
   a new one of category `core.invalid_function`; a function type with no output of type `error` cannot say it, and the
   call is a fault (8.2). The default value of a `queue<T>` or a `notifier<T>` is an invalid handle, as for an opaque
   type: the functions of `queue` fail on it with `core.invalid_queue`, and those of `notifier` with
-  `core.invalid_notifier`, but `notifier.latest`, which never fails (Q3 of the sheets of 2026-12-07) and gives the
+  `core.invalid_notifier`, but `notifier.latest`, which never fails and gives the
   default value of `T`, as a skipped node gives its defaults (appendix A.5). What `ref<T>` defaults to is Q-21.
 - **Default values flow like data.** A node without an `err` input (arithmetic, `match`) runs on
   the default values of a skipped node: after a missing resource, `voltage` is `0 V`. Only the
@@ -1155,12 +1151,12 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   - **Noise.** Each simulated quantity draws its noise from its own random sequence: two branches
     that use different instruments get the same values whatever their order. Branches that use the
     same instrument depend on the order of their calls, hence the warning of 8.1.
-  - **`time.now`** gives the simulated clock, from 1970-01-01T00:00:00Z (7.2).
+  - **`time.now`** gives the simulated clock, from `1970-01-01T00:00:00Z` (7.2).
 - **Real time**: the same order of the nodes ready, on the real clock; waits and the latency of
   simulated instruments take that much real time. `time.now` gives the UTC time of the start of the
   run plus the time elapsed since, on a monotonic clock, so that it never goes back when the system
   sets its time.
-- **What is deterministic** (0.7.0; decision of the owner, 2026-12-07). Everything that happens in a run is ordered by
+- **What is deterministic**. Everything that happens in a run is ordered by
   its time on the clock of the run, then by the global order above: a node that a value wakes, a task that a queue, a
   notifier or an event wakes (8.3, 6.5), a setting. In deterministic mode the clock is simulated, so a run, its loops
   and what they say to each other included, gives the same outputs, the same trace and the same files at every run,
@@ -1175,11 +1171,11 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   parallel branches read it together, and a modification works on a copy (D-11).
 - **Races remain possible on resources**, that is, what a value designates without containing it: a
   session (two copies of the handle designate the same connection, and the instrument has a
-  state), a TCP connection or a serial port (0.5.0, [io.md](io.md)), a `ref<T>` reference, a panel element read or
+  state), a TCP connection or a serial port ([io.md](io.md)), a `ref<T>` reference, a panel element read or
   written live (10), a file.
-- **A queue and a notifier are not resources** (0.7.0, 8.3): each of their operations is whole, and two loops that
+- **A queue and a notifier are not resources** (8.3): each of their operations is whole, and two loops that
   share one are what they are made for, so they give no warning of concurrent access (`LC4102`), and an `atomic`
-  function holds no lock for them (decision of the owner, 2026-12-07, Q2 of the sheets).
+  function holds no lock for them.
 - **What a call guarantees on its resource is up to its library**, which says it; the runtime adds no
   lock but that of the functions its library marks `atomic` (below). `net` and `serial` make each of their calls
   atomic on its connection or port, and `visa.sim` on its session, a simulated instrument handling one command at a
@@ -1189,7 +1185,7 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   ([libs/visa/README.md](../libs/visa/README.md)).
   Two calls that the program does not order, on one resource, are still the program's concern, since which runs first
   is not said: the warning below points them out.
-- **A function marked `atomic`** (0.5.0; decision of the owner, 2026-11-26) holds the resources it receives for its
+- **A function marked `atomic`** holds the resources it receives for its
   whole body. Its library marks it in its manifest, `atomic = ["query"]`, as it marks its `always` functions (7.2,
   section 9); only a function written in LabCraft can be marked, and one that receives a resource.
   - **What it holds.** Each resource that an input of the call is or holds, a struct, a variant or an array included: a
@@ -1212,7 +1208,7 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
     only moves the value, and never waits. A wait is a wait on the clock of the run. **At its release the lock passes at
     once** to the call that has waited for it the longest, the first in the global order (8) among those that started to
     wait at the same time, in both modes, so that a loop that calls again at once does not keep the lock from a call
-    that waited before, and a deterministic run replays exactly (decision of the owner, 2026-11-29).
+    that waited before, and a deterministic run replays exactly.
   - **Several resources.** A call takes its locks before its body starts, one after the other in a fixed order (the name
     of the library that made the handle, then its number there), keeping those it has while it waits for the next; its
     body starts when it holds them all. So two calls that receive two sessions in opposite orders take them in the same
@@ -1222,11 +1218,11 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   - **No deadlock.** A body reaches only the handles its call received, which the call holds already, and those it
     opens, which no other branch knows: nothing in the language gives a body a handle another way. So a call waits for a
     lock only to take its own, in the fixed order, before its body starts, or for a handle that a body opened and one of
-    its calls took, and neither closes a cycle of waits (decision of the owner, 2026-11-29). What would give a body such
+    its calls took, and neither closes a cycle of waits. What would give a body such
     a handle (`ref<T>`, the access structure of Q-19) comes with its own rule for a deadlock. The wait has no other
     bound: it lasts as long as the body that holds the lock, and only the `--timeout` of the run or an abort ends it
     sooner.
-  - **It waits for no other loop** (0.7.0; decision of the owner, 2026-12-07). A body that holds a lock could otherwise
+  - **It waits for no other loop**. A body that holds a lock could otherwise
     wait for a loop that waits for that lock, and the promise above would fail: so `queue.enqueue`, `queue.dequeue`,
     `notifier.wait` and an `events` structure (8.3, 6.5) are refused in the body of an `atomic` function and in what it
     calls, at any depth, whatever their timeout (`LC4010`). What does not wait is allowed: `queue.new`, `queue.close`,
@@ -1235,11 +1231,11 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
     deadlock (8.3) as any other.
   - **It does not order.** `atomic` makes each call whole and does not say that an order exists: the warning below
     stays. Holding a resource across several calls the program draws is the access structure of Q-19, in a later
-    release of M2 (decision of the owner, 2026-12-07: out of 0.7.0).
+    release of M2.
 - **Warning at edit time** when two nodes receive the same resource with no dependency path between
   them (data, error wire or `after:`), for example two branches that set the same instrument:
   "concurrent access to `dmm`: order by the error wire or `after:`", once per resource. Two nodes in
-  different arms of a `match`, a `handle` or (0.7.0) an `events` never run together and do not count; `bench.dmm` and
+  different arms of a `match`, a `handle` or an `events` never run together and do not count; `bench.dmm` and
   `bench.source` are different resources, and `bench` overlaps both. A library declares in its
   manifest which of its opaque types are resources, as it marks its `always` functions there, a user library as
   well as one shipped with LabCraft (section 9); a struct, a variant or an array that holds one is a resource too.
@@ -1267,8 +1263,8 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
 - **Deterministic mode does not show races**, since it fixes an order (D-12). Hence a check at edit
   time rather than at run time.
 - **`ref<T>` is not read then written in two nodes**, which would open a race between the two: it
-  is modified in an access structure that locks it during its body (syntax for M2 after 0.7.0, Q-19). Three things of
-  0.7.0 keep it possible: a wait is a task asleep in the scheduler, which a lock of that structure can be too; the
+  is modified in an access structure that locks it during its body (syntax for M2, Q-19). Three things
+  keep it possible: a wait is a task asleep in the scheduler, which a lock of that structure can be too; the
   fault of a deadlock (8.3) names every wait, whatever it waits for; and `atomic` already refuses a wait in its body
   (above), the rule that its access will need ([architecture.md](architecture.md) 14).
 
@@ -1284,14 +1280,14 @@ requested from outside; a fault, found by the runtime.
   sessions, a supply is switched off if the program does it. The run ends normally, with or
   without an error on `err`. A user presses Stop on the panel; an agent, the CLI or a test sets it
   by a command (Q-20). This is the only clean stop: a program that must leave its bench in a safe
-  state does it in its diagram, on Stop. A `for` stops on Stop with an `until` from 0.7.0 (6.2, Q-22). From
-  0.7.0 a loop can also wait for the press in an `events` structure rather than read it (6.5), and tell the other
+  state does it in its diagram, on Stop. A `for` stops on Stop with an `until` (6.2, Q-22).
+  A loop can also wait for the press in an `events` structure rather than read it (6.5), and tell the other
   loops by a notifier (8.3): the shutdown of several loops that talk to each other is written in the diagram as the
   rest is.
 - **Abort, the last resort of the runtime.** Requested from outside: Ctrl-C on the CLI, an MCP
   command, a time limit on the run. No node starts any more, `always` nodes included: an abort has
   no exception and runs nothing of the diagram. Waits (`time.wait`, the wait for the lock of an `atomic` function,
-  8.1, and from 0.7.0 the waits on a queue, a notifier or an `events`, 8.3) end at once, and the locks the run holds
+  8.1, and the waits on a queue, a notifier or an `events`, 8.3) end at once, and the locks the run holds
   are released with it. A native call in
   progress ends or reaches its own timeout; one that has none, or still runs after a grace period
   of the runtime, is abandoned and its resource is reported as leaked. The grace period counts on the
@@ -1305,7 +1301,7 @@ requested from outside; a fault, found by the runtime.
 - **A fault, found by the runtime.** A fault is not an `error` value that a wire carries: it is a
   failure of the run itself, such as a limit reached (below), a value the runtime cannot represent,
   or a bug of the runtime, such as calls that wait for the lock of an `atomic` function (8.1) in deterministic mode
-  with no other task ready or asleep; from 0.7.0, a deadlock of the program in deterministic mode (8.3). It stops the
+  with no other task ready or asleep; a deadlock of the program in deterministic mode (8.3). It stops the
   run like an abort: no node starts any more, the resources are released, no output is reported. The report gives the
   `fault` status, a code and the node where it happened.
 
@@ -1324,8 +1320,8 @@ beyond any run, and a wait that would pass it is a fault. The values of the limi
 an integer that overflows (`core.add` of two `i32` past 2^31, `core.neg` of a `u8`, `array.sum`), `core.to_i32` and
 `core.round_to_i32` of `nan` or of a value beyond the `i32`, a `duration` that is not finite or does not fit
 (3.1), and the empty separator of `string.split`. A silent value there would be a wrong measurement that looks right; a
-program that counts past 2^31 takes an `i64`. `core.div` of integers cannot be one, since it gives an `f64` (3.4); from
-0.5.0, `core.quotient` and `core.remainder` by 0, `core.quotient` of the lowest value of a signed type by −1, and a
+program that counts past 2^31 takes an `i64`. `core.div` of integers cannot be one, since it gives an `f64` (3.4);
+`core.quotient` and `core.remainder` by 0, `core.quotient` of the lowest value of a signed type by −1, and a
 negative count of `core.shl` or `core.shr` are (appendix A.1).
 
 **Status of a run**, in every report (CLI, MCP, IDE): `ok`; `error` when the `err` output of the
@@ -1337,13 +1333,12 @@ deterministic mode, a press of Stop (Q-20) and a time limit are dated on the sim
 test replays them exactly.
 
 **Panel elements belong to their call** (10): a loop in a subfunction does not see the
-`stop_switch` of its caller, and must receive what it needs to stop. From 0.6.0, the caller can pass its element to the
+`stop_switch` of its caller, and must receive what it needs to stop. The caller can pass its element to the
 subfunction, as a parameter of kind element (10.1, Q-24); a condition that the subfunction computes is another way.
 
-### 8.3 Communication between loops (0.7.0)
+### 8.3 Communication between loops
 
-Loops that run side by side, an acquisition, an HMI and a log, talk through two channels (decisions of the owner,
-2026-12-07): a **queue** hands each value to one reader, in order, and a **notifier** gives every reader its last
+Loops that run side by side, an acquisition, an HMI and a log, talk through two channels: a **queue** hands each value to one reader, in order, and a **notifier** gives every reader its last
 value. Both are made by a node and passed on wires to each loop that uses them, never found by a name, and both live
 as long as the run. A loop that must wait for the operator or for another loop does it in an `events` structure (6.5).
 
@@ -1396,29 +1391,28 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
   waits for one, at most its `timeout:`, then fails with `queue.timeout`, its value the default of `T` (7.2). A
   `timeout:` left unwired waits without bound, until the queue is closed or the run is aborted; one of 0 or below does
   not wait. No value of a `duration` says "without bound" (a wait past the end of the clock is `LC8007`), so a function
-  that wraps `queue.dequeue` and must wait without bound leaves the `timeout:` of its call unwired: a known limit of
-  0.7.0, which a default `= …` of the user's own signatures would lift later. A value put at a time is there for a `queue.dequeue` at that time: one that waited takes it at that time.
-- **`queue.close`** says that nothing more comes (decision of the owner, 2026-12-07: a clean stop). It is marked
+  that wraps `queue.dequeue` and must wait without bound leaves the `timeout:` of its call unwired: a known limit,
+  which a default `= …` of the user's own signatures would lift later. A value put at a time is there for a `queue.dequeue` at that time: one that waited takes it at that time.
+- **`queue.close`** says that nothing more comes (a clean stop). It is marked
   `always`, so it runs after an error too, as `visa.close` does (7.2): a producer that fails still closes its queue,
-  and its consumer does not wait for ever (Q8 of the sheets). After it, `queue.enqueue` fails at once with
+  and its consumer does not wait for ever. After it, `queue.enqueue` fails at once with
   `queue.closed`, and so does one that was waiting for room; `queue.dequeue` still takes each value already there, in
   order, then fails with `queue.closed`, and so does each one that was waiting. Closing a closed queue does nothing.
 - **Several readers or writers.** Each value goes to one `queue.dequeue`. Among the calls that wait, the value, or the
   room, goes to the one that has waited the longest, then the first in the global order (8) among those that started to
-  wait at one time: the rule of the locks of 8.1 (decision of the owner, 2026-11-29), so that a replay is exact.
+  wait at one time: the rule of the locks of 8.1, so that a replay is exact.
 - **A value in a queue** is a copy by meaning, as on a wire (D-11): changing what was put changes nothing in the
-  queue. What a queue holds counts in the memory of the run (`LC8005`), and so does each queue, 256 bytes
-  *(proposed)*, as a region does; its capacity reserves nothing. When the run ends, its queues go with it; the report
+  queue. What a queue holds counts in the memory of the run (`LC8005`), and so does each queue, 256 bytes,
+  as a region does; its capacity reserves nothing. When the run ends, its queues go with it; the report
   lists those that were never closed ([commands.md](commands.md) 7).
-- **What 0.7.0 leaves out**: a queue that drops its oldest value rather than wait, a queue found by its name, a reply
+- **What is left out**: a queue that drops its oldest value rather than wait, a queue found by its name, a reply
   to a request (`reply<T>`, which a queue of capacity 1 does today), the library of actors, which needs the generics
   of the user (a later release).
 
 **Notifiers.**
 
 - **`notifier.new(initial: 5 V)`** makes a notifier that holds `5 V`. Its type is that of `initial:`, or a type
-  argument (`notifier.new<f64[V]>(initial: 5 V)`). `initial:` is required: a notifier always holds a value (Q3 of the
-  sheets).
+  argument (`notifier.new<f64[V]>(initial: 5 V)`). `initial:` is required: a notifier always holds a value.
 - **`notifier.send`** replaces the value and wakes each `notifier.wait` and each `events` that waits on it. It never
   waits.
 - **`notifier.latest`** gives the value it holds now, without waiting, and never fails: an acquisition reads its set
@@ -1434,11 +1428,11 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
   they read it with `notifier.latest`, or wait on it in an `events`, and stop when it is `true`.
 - An invalid notifier (7.2) fails each call with `core.invalid_notifier`, but `notifier.latest`, which gives the default
   value of `T`; an arm of an `events` on one never runs.
-- **A notifier in memory** counts 256 bytes *(proposed)*, as a queue does, and the value it holds (`LC8005`).
+- **A notifier in memory** counts 256 bytes, as a queue does, and the value it holds (`LC8005`).
 - **Two queues, or two notifiers, compare** by what they designate, as two values of an opaque type do (`core.eq`): the
   same queue, wherever its handle went, is equal to itself; two invalid handles are equal.
 
-**Waits and deadlocks** (decisions of the owner, 2026-12-07: point out, forbid only what the language promised).
+**Waits and deadlocks** (point out, forbid only what the language promised).
 
 - **A wait** on a queue, a notifier or an `events` is a task asleep in the scheduler, as a wait for a lock is (8.1):
   the other loops go on, and nothing depends on a thread, so the same runs in WASM (D-22). A timeout is a wake-up on the
@@ -1449,74 +1443,72 @@ every value already queued, then `queue.closed`, and ends: nothing is lost, and 
   function, read there by a `queue.dequeue` with no `timeout:`, that no `queue.close` of that function receives and
   that no call of a function written in LabCraft receives (which could close it), and that no `queue.enqueue` nor
   `notifier.send` sends as a value (the queue of a reply, which who receives it can close). Once per queue, on the
-  first such `queue.dequeue` in the order of the text; its fixes add a `queue.close` after the producer, or a `timeout:` (Q9 of the sheets).
+  first such `queue.dequeue` in the order of the text; its fixes add a `queue.close` after the producer, or a `timeout:`.
 - **A deadlock in deterministic mode is a fault** (`LC8010`): when no task is ready, none is asleep (a `time.wait`, a
   timeout, a native call in progress) and no setting of the run is still to come, while tasks wait on a queue, a
   notifier, an `events` or a lock, nothing can wake them. The fault names each loop that waits, its function and its
   node, and what it waits for: the queue and whether it is empty or full, the notifier, the sources of the `events`,
-  the lock (decision of the owner, 2026-12-07). A wait for a lock alone stays `LC8004`, a bug of the runtime (8.1).
+  the lock. A wait for a lock alone stays `LC8004`, a bug of the runtime (8.1).
 - **In real time a deadlock is not a fault**, since a gesture can still come: only the `--timeout` of the run or an
   abort ends it, and the report of the abort names each wait ([commands.md](commands.md) 7).
 - **Nothing else is refused**: a cycle of queues with timeouts, a loop that waits on a notifier that nothing sends, are
   the program's, and the trace says who waited for what.
 
-## 9. What M0 implements
+## 9. What is implemented
 
-This section is the reference for the content of milestone M0; the [roadmap](roadmap.md) points
+This section says what of this document is implemented today and what is still to come; the [roadmap](roadmap.md) points
 to it.
 
-**Language.** Everything this document describes, except:
+**Language.** Everything this document describes is implemented, except:
 
 | Part | Milestone |
 |---|---|
-| Generic functions and types written by the user (3.5); the built-in primitives are generic from M0 | M2 |
-| Running external functions (4.1), except `extern rust`, which runs from M0; they are all read and checked from M0 | M8 |
-| The `panel` section beyond its elements, their kind and their `default:`: the kinds `graph`, `dropdown` and `error`, the other arguments of section 10 (`mode:` of a `button` among them), the `element` entries of `layout` (11.5), the parameters of kind element (10.1) | 0.6.0 (M3) |
-| The containers of the panel (11.5), a property of an element changed by the program, the kinds of a library | M3, after 0.6.0 |
-| Queues and notifiers (8.3, A.5), the `events` structure (6.5), the `until` of a `for` (6.2) and the warning of the carry trap (6.3) | 0.7.0 (M2) |
-| `ref<T>` and its access structure (8.1, Q-19) | M2, after 0.7.0 |
-| Manifests (1, D-25): the libraries shipped with LabCraft declare their categories, `always` functions, resources and dependencies (`scpi` uses `visa`) from M0, and their `atomic` functions from 0.5.0 (8.1); a user library its `always` and `atomic` functions and resources from 0.5.0 (M4, [cli.md](cli.md) 3), and its `[mask]` from M1 (11.3); the rest of the manifests of user libraries, versions and their dependencies | M2 |
+| Generic functions and types written by the user (3.5); the built-in primitives are generic | M2 |
+| Running external functions (4.1), except `extern rust`, which runs; they are all read and checked | M8 |
+| The containers of the panel (11.5), a property of an element changed by the program, the kinds of a library | M3 |
+| `ref<T>` and its access structure (8.1, Q-19) | M2 |
+| The rest of the manifests of user libraries, versions and their dependencies (1, D-25) | M2 |
 | Maps and sets (6.4) | M2 |
 | Timed loops, cyclic tasks (6.4) | Horizon 2 |
-| The `frame size`, `input` and `output` entries of `layout` (11), which the editor writes | M1 |
-| The `size` of a constant and the open wire in `layout` (11) | 0.8.0 (M1) |
+
+**Manifests** (1, D-25): the libraries shipped with LabCraft declare their categories, `always` and `atomic`
+functions (8.1), resources and dependencies (`scpi` uses `visa`); a user library its `always` and `atomic` functions and
+resources ([cli.md](cli.md) 3), and its `[mask]` (11.3).
 
 **Libraries.**
 
-| Library | Content | Milestone |
-|---|---|---|
-| `core` | arithmetic, comparisons, logic, `select`, conversions, units, `call` (function references, section 4) | M0 |
-| `core` | bitwise `and`, `or`, `xor`, `not` on integers, shifts (`shl`, `shr`), integer division (`quotient`, `remainder`) | 0.5.0 (M4) |
-| `bytes` | length, slices, concatenation; from and to `[u8]` and UTF-8 text; integers and `f32` read at a position and written, in big or little endian | 0.5.0 (M4) |
-| `string` | `concat` (variadic), `join`, `format` (5.4), `split`, number parsing (`to_f64`, `to_i32`) | M0 |
-| `array` | size, index (`len`, `get`, `set`), subarray (`slice`), construction (`push`, `concat`, `repeat`), rows (`from_rows`, `to_rows`), `sum` | M0 |
-| `errors` | `merge`, error creation (`make`, `raise_if`) | M0 |
-| `errors` | `clear`, which removes an error from the error wire (7.2) | 0.8.0 (M1) |
-| `visa` | `open`, `close`, `write`, `read`, `query` (text). Native (`extern rust`) until 0.5.0, shipped in `libs/visa`, with its simulator: the `SIM::` resources answer as the instruments described in TOML files (D-17) | M0 |
-| `visa` | Real instruments over TCP (`::SOCKET`) and serial (`ASRL`), a simulated instrument by its real name; `read_bytes`, `write_bytes`, `set_serial`. Written in LabCraft over `net`, `serial` and `visa.sim` (the simulator, its part in Rust), names resolved by `visa.resolve` ([io.md](io.md), [libs/visa/README.md](../libs/visa/README.md)) | 0.5.0 (M4) |
-| `scpi` | `query_f64`, `check_errors` (`SYST:ERR?`). Written in LabCraft over `visa`, shipped in `libs/scpi` | M0 |
-| `scpi` | `query_i32`, `wait_complete` (`*OPC?`), `event_status` (`*ESR?`), `status_byte` (`*STB?`), `query_block` (a binary block `#…`) | 0.5.0 (M4) |
-| `net`, `serial`, `file` | TCP and UDP, serial ports, files and folders: native, shipped in `libs/`, with the consent of [io.md](io.md) 4 | 0.5.0 (M4) |
-| `console` | `write_line`: the text output of a program, shown where each host shows it ([io.md](io.md) 5) | 0.5.0 (M4) |
-| `time` | `now`, `wait`, `elapsed` | M0 |
-| `ui` | `get`, `set`: panel elements read and written live (section 10) | M0 |
-| `queue`, `notifier` | Channels between loops (8.3, A.5): `new`, `enqueue`, `dequeue`, `close`; `new`, `send`, `latest`, `wait` | 0.7.0 (M2) |
-| `config` | reading a configuration file into a declared type (Q-15) | Libraries, with the generics of M2 |
+| Library | Content |
+|---|---|
+| `core` | arithmetic, comparisons, logic, `select`, conversions, units, `call` (function references, section 4); bitwise `and`, `or`, `xor`, `not` on integers, shifts (`shl`, `shr`), integer division (`quotient`, `remainder`) |
+| `bytes` | length, slices, concatenation; from and to `[u8]` and UTF-8 text; integers and `f32` read at a position and written, in big or little endian |
+| `string` | `concat` (variadic), `join`, `format` (5.4), `split`, number parsing (`to_f64`, `to_i32`) |
+| `array` | size, index (`len`, `get`, `set`), subarray (`slice`), construction (`push`, `concat`, `repeat`), rows (`from_rows`, `to_rows`), `sum` |
+| `errors` | `merge`, error creation (`make`, `raise_if`), `clear`, which removes an error from the error wire (7.2) |
+| `visa` | `open`, `close`, `write`, `read`, `query` (text). Shipped in `libs/visa`, with its simulator: the `SIM::` resources answer as the instruments described in TOML files (D-17). Real instruments over TCP (`::SOCKET`) and serial (`ASRL`), a simulated instrument by its real name; `read_bytes`, `write_bytes`, `set_serial`. Written in LabCraft over `net`, `serial` and `visa.sim` (the simulator, its part in Rust), names resolved by `visa.resolve` ([io.md](io.md), [libs/visa/README.md](../libs/visa/README.md)) |
+| `scpi` | `query_f64`, `check_errors` (`SYST:ERR?`). Written in LabCraft over `visa`, shipped in `libs/scpi`. `query_i32`, `wait_complete` (`*OPC?`), `event_status` (`*ESR?`), `status_byte` (`*STB?`), `query_block` (a binary block `#…`) |
+| `net`, `serial`, `file` | TCP and UDP, serial ports, files and folders: native, shipped in `libs/`, with the consent of [io.md](io.md) 4 |
+| `console` | `write_line`: the text output of a program, shown where each host shows it ([io.md](io.md) 5) |
+| `time` | `now`, `wait`, `elapsed` |
+| `ui` | `get`, `set`: panel elements read and written live (section 10) |
+| `queue`, `notifier` | Channels between loops (8.3, A.5): `new`, `enqueue`, `dequeue`, `close`; `new`, `send`, `latest`, `wait` |
+
+Still to come: `config`, reading a configuration file into a declared type (Q-15), in the theme Libraries, with
+the generics of M2.
 
 `visa`, `scpi`, `net`, `serial`, `file` and `console` are not part of the language (section 1): they are libraries shipped with
 LabCraft, outside the crates of the tool ([roadmap](roadmap.md)). `bytes` is a primitive, like `string`, added after
 M0, so it ranks after the folders of a project ([cli.md](cli.md) 3, rule 1); so do `queue` and `notifier`, primitives
-of 0.7.0 (14.1, new words). The signatures of the functions
+too (14.1, new words). The signatures of the functions
 this document uses are in appendix A.
 
 ## 10. Panel (`panel` section)
 
 The model is fixed from v0, because it affects semantics: a loop that reads a Stop button, a graph updated at each
-iteration. The widgets come with 0.6.0 (theme M3, [acceptance-0.6.0.md](acceptance-0.6.0.md)).
+iteration.
 
 The section lists the elements and their kind: `control resource: text_box`,
 `indicator verdict: led`, `indicator voltage: numeric(format: ".3")`. Their place on the panel is in the `layout`
-section (11.5). In M0 the kinds are `button`, `switch`, `numeric`, `text_box`, `led` and `chart`; 0.6.0 adds `graph`,
+section (11.5). The kinds are `button`, `switch`, `numeric`, `text_box`, `led`, `chart`, `graph`,
 `dropdown` and `error`. Another kind gives a warning (`LC5003`): the element works, and the panel draws it as a plain box
 with its name and its value; its arguments other than `default:` are not judged, since a later release or a library may
 give the kind some.
@@ -1549,10 +1541,7 @@ format of a field of `string.format` (5.4), such as `".3"` or `".2 mV"`, with no
 100,000. An argument that the kind does not take, or a value that it cannot show (a unit of another dimension in
 `format:`), gives a warning (`LC5021`), and the element is drawn as if it were not written. The kinds and their arguments
 are one table, which `check`, the runtime and the panel read; a later release adds kinds and arguments without changing
-what an element already written means. 0.6.0 is the one exception, said in its release note (decision of the owner,
-2026-12-03): an element in a direction its kind does not take, and a `mode:` that M0 did not read, which 0.5.0
-accepted, are errors from 0.6.0 (`LC5020`, `LC5022`); so is a `ui.get` on an element of a kind that the table does not
-hold and that says no type, which 0.5.0 let through to a fault of the run (`LC5010`, decision of the owner, 2026-12-06).
+what an element already written means.
 
 **The type of an element.** An element has one type, which the first of these gives:
 
@@ -1560,7 +1549,7 @@ hold and that says no type, which 0.5.0 let through to a fault of the run (`LC50
 2. Its kind, when that kind holds one type: `bool` for a `button` or a `switch`, `string` for a `text_box`, `error` for an
    `error`.
 3. Its `default:`, with its own type (3.4).
-4. From 0.6.0, the element parameter it is passed to (10.1): the `T` of `name: element T`; of several, the first in
+4. The element parameter it is passed to (10.1): the `T` of `name: element T`; of several, the first in
    the order of the text, and the others must be the same type (`LC5024`).
 
 A wire written to such an element converts to that type as on a terminal (3.3, 3.4): `default: 1 V` says volts, and wires of
@@ -1568,7 +1557,7 @@ A wire written to such an element converts to that type as on a terminal (3.3, 3
 is meant; with `default: 0`, so is a wire of `f32` or `f64`, and `0.0` says what is meant. `ui.get` and `ui.set` give the type of the
 element.
 
-**An element that the diagram reads says its type** in one of these four ways: a `ui.get` on any other is an error on the element,
+**An element that the diagram reads says its type** in one of these four ways: a `ui.get` on any other is an error on the element (`LC5010`),
 since a value is read before anything is written. So an accumulator, which reads an element and writes back what it computes, has a
 `default:`.
 
@@ -1613,7 +1602,7 @@ Two kinds of element hold a boolean that the user presses:
 - a **`switch`** keeps its value until it is changed again, by the user, a command or `ui.set`. It
   is the element that stops several loops: each one reads it;
 - a **`button`** says what its press is by its `mode:` (Q-30), one of three words:
-  - `latched`, the default and the behaviour of M0: a press stays true until its first read, then returns to false,
+  - `latched`, the default: a press stays true until its first read, then returns to false,
     so that it is not missed between two iterations;
   - `held`: true while it is held down, false once released; a read sees the button as it is at that moment, and a
     press shorter than the period of the loop can be missed;
@@ -1622,7 +1611,7 @@ Two kinds of element hold a boolean that the user presses:
 
   A press of a `latched` or a `released` button is seen by one read only: two `ui.get` of the same button give a
   warning at edit time ("only one of these reads sees a press: use a switch"), once per button; two reads in different
-  arms of a `match`, a `handle` or an `events` never run together and do not count. From 0.7.0 a `ui.get` of a button
+  arms of a `match`, a `handle` or an `events` never run together and do not count. A `ui.get` of a button
   that an arm of `events` also names gives the same warning, since the press would be seen twice (6.5). A `mode:` that is not one of the three words, or
   `mode:` on another kind of the table, is an error (`LC5022`). A command presses and releases a button as the user
   does: `true` presses it, `false` releases it; a `latched` button has nothing to release, so `false` is refused there
@@ -1687,11 +1676,11 @@ exactly the press of Stop at 5 s (command syntax: Q-20).
 **Concurrency.** Reading an element is always safe; writing it from two unordered nodes gives a
 warning (8.1).
 
-**Events (0.7.0).** The `events` structure reacts to the changes of the same elements, without reading them in a
-loop (6.5): a gesture or a command on a control is an event, a `ui.set` is not. Reading an element in a loop, as in
-M0, stays one way among others.
+**Events.** The `events` structure reacts to the changes of the same elements, without reading them in a
+loop (6.5): a gesture or a command on a control is an event, a `ui.set` is not. Reading an element in a loop
+stays one way among others.
 
-### 10.1 An element passed to a subfunction (0.6.0)
+### 10.1 An element passed to a subfunction
 
 Panel elements belong to their call (8.2): a subfunction does not see the panel of its caller. A function receives an
 element of its caller as a parameter of kind element, `name: element T` (Q-24): the caller names one of its own elements
@@ -1745,7 +1734,7 @@ progress, err: e1)`, where `stop_button` is a `button` of its panel and `progres
 - **Run directly**, by the CLI, MCP or the IDE, a function has no caller: each element parameter is then an element of its
   own that exists only live, with the default value of its type (7.2), set by `--set` and `run.set_element` as the other
   elements are; the panel draws no widget for it.
-- **An element stays static** in 0.6.0: it is not a value on a wire, so it is never put in an array or a struct,
+- **An element stays static**: it is not a value on a wire, so it is never put in an array or a struct,
   returned, or chosen by a `match`. Making it a value later would widen this rule without changing a program written
   under it.
 
@@ -1753,7 +1742,7 @@ On the diagram, the argument is a tag with the name of the element, wired to the
 notation 3.1).
 
 An element passed down is one way among others to stop the loops of a subfunction: a condition that the subfunction
-computes (a count, a time, a measure) is another; from 0.7.0, a `notifier<bool>`, a queue that its caller closes, or
+computes (a count, a time, a measure) is another; a `notifier<bool>`, a queue that its caller closes, or
 an `events` on the element are others (8.3, 6.5). The
 language gives these means side by side and imposes none of them.
 
@@ -1800,11 +1789,11 @@ layout {
   included, so a node moved above it leaves `frame size` as it is. The frame always holds what it holds: a size too
   small for its content is drawn as large as the content needs, and the editor never writes one. Without this
   entry, the size is automatic; surrounding the nodes selected with a structure writes none, and a structure drawn by its
-  two corners (0.8.0, visual notation 2.7) writes the size drawn. A `match` or a `handle` unfolded
+  two corners (visual notation 2.7) writes the size drawn. A `match` or a `handle` unfolded
   gives the width to every arm and the height that its arms lack to its last one; in tabs, every arm takes the whole
   box. A `frame … size` entry on a node that is no structure names nothing (`LC5004`). The editor marks a frame of
   fixed size by its corner, and "Remove the fixed size" deletes the entry (visual notation 2.4).
-- **`node k at (x, y) size (w, h)`** (0.8.0) is also the size of a named constant (5.1) that is a text or an array of
+- **`node k at (x, y) size (w, h)`** is also the size of a named constant (5.1) that is a text or an array of
   constants, enlarged by hand so that it reads whole (visual notation 2.7). `w` and `h` are above zero (`LC5005`), and a
   size needs the position before it. On another node, the size names nothing (`LC5004`). It says nothing of the value.
 - **`input x at y`** and **`output x at y`** set the height of a terminal of the frame of the function, moved
@@ -1836,7 +1825,7 @@ layout {
   selector of a `match` or a `handle`, a value of a variant, an element of an array, and inside,
   `until`, `collect`, `last` and `yield`. With several wires, an entry without a terminal designates the one
   that reaches an input without a name.
-- **An input without a name is numbered** (M1), from 0, as the editing commands name it
+- **An input without a name is numbered**, from 0, as the editing commands name it
   ([commands.md](commands.md), 9.2): after the node, by its place among the inputs without a name of that node, for
   an element of an array or a value of a variant (`wire x -> k.1` for `k = [y, x]`); after its parameter, by its
   place in it, for a value of a variadic parameter (`wire e -> e3.errs.1` for `e3 = errors.merge(e1, e)`). The selector
@@ -1872,7 +1861,7 @@ layout {
   that reaches a node twice through inputs without a name (`[x, x]`, a variadic parameter) counts as
   one wire for an entry that does not number its place (above). Two entries for one wire, one terminal or the frame are an error (`LC5007`).
 - Wires without a route are routed automatically.
-- **An open wire** (0.8.0) is a wire that the user left unfinished, `?` in the place of the node it goes to and its end
+- **An open wire** is a wire that the user left unfinished, `?` in the place of the node it goes to and its end
   after `at`: `wire value -> ? via (110, 56) (110, 96) at (220, 96)`. It starts at a value, named without a terminal,
   never at a label; its points and its end are in the frame of the body that binds the value. It joins nothing, so the
   body does not say it and the program computes the same without it; it is an error all the same (`LC5025`), as a hole
@@ -1899,7 +1888,7 @@ layout {
   new one, in their place in the text, and nothing else of the file changes: the `node` line, the `wire` lines
   that start or end there, and the `wire` lines that name an input of a structure by a carry or an `in` clause
   that was renamed; a label, a carry, an `in` clause and a pattern are recognized the same way. That rewrite is
-  part of the step of the write, undone with it (decisions of the owner, 2026-11-25). These renames are not
+  part of the step of the write, undone with it. These renames are not
   recognized, and their entries follow the rule below: a line that changes besides its names, a name that two
   lines could have taken (nothing is guessed), a rename to a name that already has entries in the text (they
   win), an input or an output of the function (`signature.rename` renames it, with its callers), a rename made
@@ -1914,7 +1903,7 @@ layout {
   terminal, and ends at a node, an input or an output; `check` judges it, whatever its kind or direction. A name defined in
   several bodies (two arms) is ambiguous for a `node` entry, and gives a warning: use a label. For a
   `wire` entry, only the bodies where a wire joins it to `b` count.
-- Coordinates are integers between -1,000,000 and 1,000,000 *(range proposed)*; a value outside
+- Coordinates are integers between -1,000,000 and 1,000,000; a value outside
   is an error at edit time.
 
 ### 11.1 Icon (`icon` section)
@@ -1934,7 +1923,7 @@ icon 32 {
 
 - **Grid**: `icon 32` gives the size of the grid, 32 × 32, origin at the top left, y pointing
   down, like the canvas. `icon 48 32` gives a grid that is not square, its width then its height, so that an icon can
-  take the shape of the room that its block leaves it (#580). Each side is an integer from 8 to 256 *(proposed)*, written in decimal digits, as the
+  take the shape of the room that its block leaves it (#580). Each side is an integer from 8 to 256, written in decimal digits, as the
   header is written `1` (`32`, not `032`; `0x20` and `32.0` do not read). A square grid is written with one number: `icon 32 32` is
   read, and written `icon 32` (5.2). The block draws the whole grid, scaled to fit the room it has and centred (visual
   notation 3.2).
@@ -1942,7 +1931,7 @@ icon 32 {
   path syntax: `M L H V C S Q T A Z`, absolute or relative), `text` (`at`: middle of the baseline), set in the font of the visual notation, Hack, at its `size`
   (notation 2.3), 10 when it is not written.
   The stroke is 1.5 units of the grid wide, with round ends and joins, unless `width` gives the shape its own, from
-  0.25 to 8 units *(proposed; decision of the owner, 2026-11-20: wide bounds)*: a stroke outside them is a warning
+  0.25 to 8 units: a stroke outside them is a warning
   (`LC5019`), drawn at the nearest bound. Like every number of the icon, it scales with the icon (`width 4` is 2 on an
   icon of a grid of 32 drawn 16 units wide); on a `text`, which has no stroke, it changes nothing. `fill` fills the shape. Numbers are decimals without a unit;
   a radius or a size is above zero. The radius of a `rect` larger than half a side is reduced to it,
@@ -1955,7 +1944,7 @@ icon 32 {
   centered on `at`, from 1493/2048 of its `size` above the baseline (the top of the capitals) to
   483/2048 below it.
 - **Size**: at most 256 shapes, and for all the `path` strings together 4 096 segments (`M`, each line, curve or
-  arc, `Z`) and 64 KiB *(proposed)*; past any of them, `LC5008`. A larger grid draws no more, and these bounds keep what drawing it
+  arc, `Z`) and 64 KiB; past any of them, `LC5008`. A larger grid draws no more, and these bounds keep what drawing it
   costs small, whatever its grid, from whatever library it comes.
 - **An icon that is not valid gives way to the label**: one with an `LC5008`, or past the bounds above, is not drawn
   at any call, which shows the short label instead. A library that is not checked (a `use` found in a `--lib-path` or
@@ -1974,7 +1963,7 @@ icon 32 {
   `layout` and `icon` sections, which say nothing about execution; an agent asks for them if it
   needs them. An agent writes an icon only on request.
 
-### 11.2 Terminals of the block (`terminals` section, M1)
+### 11.2 Terminals of the block (`terminals` section)
 
 The author of a function chooses where the terminals of its compact block go (visual notation 3.2, N-15): a
 configuration that enters from the top, an input alone in the middle, a pair kept apart. The choice lives in the file
@@ -1998,7 +1987,7 @@ terminals {
   left side `N` places and the block a height of (N + 1) × 8 (`top 5`, `left 3`: 48 × 32). The right side has as
   many places as the left, and the bottom side as many as the top: there is no `bottom N` line (#254). A place is
   counted from 1, from the top on the left and right sides, from the left on the top and bottom sides. A size is
-  between 1 and 64 on the top side, and between 0 and 64 on the left *(proposed)*: `top 1` leaves the top side only
+  between 1 and 64 on the top side, and between 0 and 64 on the left: `top 1` leaves the top side only
   the place of `after:`, and `left 0` gives the left and right sides no place, for a block whose terminals are all on
   its top and bottom sides (`top 5`, `left 0`: 48 × 8), which grows as any other when a terminal has no place; a block
   is 16 × 8 at the least. The center of a small block, and its band, fit
@@ -2045,7 +2034,7 @@ terminals {
   `inside` above (visual notation 3.2). The functions of `core` and of the other primitive
   libraries have no band, whatever the line says.
 - **`color`, `fill` and `stroke`** colour the block of this function, each on a line of its own, each optional and
-  independent of the others (decision of the owner, 2026-11-20): a string `"#RRGGBB"`, in either case, one value for
+  independent of the others: a string `"#RRGGBB"`, in either case, one value for
   both themes. The author chooses; no rule ties one to another.
   - **`color "#2F6F9F"`** is the colour of its band, in place of the `color` of the mask of its library (11.3). From it
     visual notation 8 derives the fill and the text of the band, and, when no `fill` is written, the tint of the body,
@@ -2057,13 +2046,13 @@ terminals {
     the dark ink, the one with the more contrast on it; on the tint of `color`, in `node.title`, which the tint keeps at
     4.5:1 (visual notation 8). Whether a `fill` or a `stroke`
     stands out from the canvas is the choice of the author: `check` does not judge it.
-  - **The developer decides on their screen**: a setting of the IDE shows every block in the neutral colours (M1).
+  - **The developer decides on their screen**: a setting of the IDE shows every block in the neutral colours.
   - A value that is not `"#RRGGBB"` is a warning (`LC5018`), and the line does not apply.
 - **Lines that cannot apply.** A line that names no terminal of the signature, a place outside its side (past the
   last), a place that another line took, or the place of `after:` (`top 1`) is a warning, and its terminal keeps
   its default place. Lines take their places in the order of the signature, the inputs then the outputs, the order
   that `fmt` writes (5.2): of two lines on one place, the second in that order does not apply, whatever their written
-  order (decision of the owner, 2026-11-19). Two sizes for one side, two `band`, `color`, `fill` or `stroke` lines, two
+  order. Two sizes for one side, two `band`, `color`, `fill` or `stroke` lines, two
   lines for one terminal, or a size outside its range are an error. The codes of these diagnostics come with the program that gives them ([cli.md](cli.md), section 5,
   lists only those).
 - **The standard view does not follow the section** (visual notation 3.1): it lists the terminals by name, in
@@ -2074,11 +2063,11 @@ terminals {
 - `top`, `left`, `right`, `bottom`, `last`, `middle`, `input`, `output`, `band`, `hidden`, `inside`, `above`,
   `color`, `fill` and `stroke` mean something only in the section, and stay names everywhere else (14.1).
 
-### 11.3 Library mask (`[mask]` of the manifest, M1)
+### 11.3 Library mask (`[mask]` of the manifest)
 
 A library says once how the blocks of its functions look, in its manifest (section 1), so that two of its functions
-in a row look alike. The table is read for every library from M1, before the rest of the manifest of a user library
-(its `always` and `atomic` functions and resources from 0.5.0, the rest in M2, section 9):
+in a row look alike. The table is read for every library, as are the `always` and `atomic` functions and resources of
+a user library; the rest of its manifest comes in M2 (section 9):
 
 ```toml
 [mask]
@@ -2094,17 +2083,17 @@ right terminal { path (0, -4) (-4, 0) (0, 4) }
 
 - **`band`**: the text of its band, in place of its name (`DMM` for `dmm_driver`), wherever the band of the library
   is drawn, cut as visual notation 3.2 cuts a name; the full name stays in the tooltip. One line of 64 characters at
-  most *(proposed)*, not empty: a longer one, or one that holds a line break or another control character, is refused
-  (decision of the owner, 2026-11-20); `band_place = "hidden"` hides the band.
+  most, not empty: a longer one, or one that holds a line break or another control character, is refused;
+  `band_place = "hidden"` hides the band.
 - **`band_place`**: `inside` (the default), `above`, or `hidden`; a function sets its own with a `band` line (11.2).
   A helper hides its band; a function that talks to an instrument shows it by its session wire.
 - **`color`**: a colour that the library proposes for its band, `#RRGGBB` in either case, from which the theme
   derives the fill and the text of the band in the light and the dark theme, with a contrast of 4.5:1 at least: a
-  rule of visual notation 8, written with the program of M1, that gives the same colours on every platform. The
+  rule of visual notation 8 that gives the same colours on every platform. The
   developer can change it in the settings of the IDE: the library proposes, the developer decides. Without it, the
   band has the neutral `band.fill`.
 - **`fill`** and **`stroke`**: the fill of the body and the colour of the outline of the blocks of its functions, as
-  the lines `fill` and `stroke` of 11.2 give them (decision of the owner, 2026-11-20), with the same ink.
+  the lines `fill` and `stroke` of 11.2 give them, with the same ink.
 - **`outline`**: the outline of the blocks of its functions, the items of an `outline` section (11.4), one per line,
   in a literal TOML string (`'''`, which reads no escape); here a block with its right corners rounded and a notch at
   each terminal of its right side. A function that has an `outline` section keeps its own; `template block` brings
@@ -2125,7 +2114,7 @@ right terminal { path (0, -4) (-4, 0) (0, 4) }
   the table alone, from `library.set_mask` ([commands.md](commands.md), 9.4); what else the manifest of a user library
   holds, beyond `always`, `atomic` and `resources`, comes with M2. Like a `terminals` section, the mask says nothing about running.
 
-### 11.4 Outline of the block (`outline` section, M1)
+### 11.4 Outline of the block (`outline` section)
 
 The author of a function can give its compact block an outline of its own: the D of the primitives, a comb with a pin
 at each terminal, a funnel whose tip follows its single input. The outline lives in the file of the function, after
@@ -2148,7 +2137,7 @@ outline {
   Each coordinate is an integer, `w` or `h` (the width and the height of the block, 11.2), or the name of a terminal
   (its place: its height on the left or right side, its distance from the left on the top or bottom side), each with an
   optional `+ N` or `- N`. There is no other arithmetic: the outline follows the block as it grows, and a middle is a
-  place (`middle`, 11.2) that a terminal anchors, never `h/2`. Every integer is between 0 and 1,024 *(proposed)*,
+  place (`middle`, 11.2) that a terminal anchors, never `h/2`. Every integer is between 0 and 1,024,
   written in plain decimal, as in `layout` (5.2): `1_6` becomes `16`, `x + 0` becomes `x`. `round N` after a corner
   rounds that corner with an arc of radius `N`, 1 to 16, reduced to half of the shorter of its two edges, as the radius
   of a `rect` (11.1).
@@ -2176,7 +2165,7 @@ outline {
   notation 3.2), the same D below 32 high, and from 32 high, three places, a D whose body leaves 4 of the box above
   and below,
   `path (0, 4) round 2 (w - 8, 4) round 2 (w, 12) round 2 (w, h - 12) round 2 (w - 8, h - 4) round 2 (0, h - 4) round 2`,
-  the cut at most half of `h - 8` (decision of the owner, 2026-11-22: a terminal on the top side or a band inside
+  the cut at most half of `h - 8` (a terminal on the top side or a band inside
   keeps to the box, so a block that has them takes `d`); `block` is
   the ordinary block of visual notation 3.2, which brings it back under the outline of a mask. A template names no
   terminal, and does not place one: `terminals` does.
@@ -2206,7 +2195,7 @@ outline {
   number of calls. Two `path` items, two pieces for
   one side, a piece without a `path` (a template followed by pieces comes later), a `template` with another item, an
   unknown template, or a `round` outside 1 to 16 are an error. At most
-  64 corners in the body and 16 points in a piece *(proposed)*; past them, the outline is not drawn, as an icon past
+  64 corners in the body and 16 points in a piece; past them, the outline is not drawn, as an icon past
   its bounds (11.1). The codes of these diagnostics come with the program that gives them ([cli.md](cli.md), section
   5, lists only those).
 - **Later**: templates exported by a library, a template followed by pieces, curves, a piece for one family of wire
@@ -2217,7 +2206,7 @@ outline {
 - `outline` starts the section, and `path`, `round`, `template` and `terminal` mean something only in it, with the
   `top`, `left`, `right` and `bottom` of 11.2 (14.1).
 
-### 11.5 The places of the panel (0.6.0)
+### 11.5 The places of the panel
 
 The `layout` section also keeps where the elements of the panel are (section 10), as it keeps where the nodes are: what
 the panel shows, the file keeps.
@@ -2245,29 +2234,27 @@ layout {
   of the fixed elements when there are some, and each next one 8 under the one before: a vertical stack.
   A gesture of the editor that places an element, takes one away or changes its size (a drop, a move, a resize, a delete,
   a change of kind, "Remove the fixed position") also fixes, in the same step, every free element at the place it has,
-  so that none jumps but the one the gesture moves ([ide.md](ide.md) 3; decision of the owner, 2026-12-05); the
+  so that none jumps but the one the gesture moves ([ide.md](ide.md) 3); the
   commands write the entries of the elements they name alone, and an element that an agent adds without a place stays free until someone moves it. The editor puts places
   and sizes on a grid of 8; the file holds any integer.
 - **A size smaller than the least size of the kind** is drawn at that least size, and the editor never writes one. A
   size that is not above zero, and a coordinate outside the range of 11, are errors (`LC5005`); the panel is still drawn,
   an entry whose `at` is refused leaving its element placed automatically, and one whose `size` is refused giving its
-  element the default size of its kind (decision of the owner, 2026-12-05). An entry that names no
+  element the default size of its kind. An entry that names no
   element of the panel is a warning (`LC5004`), and two entries for one element an error (`LC5007`), as for nodes. An
   element parameter (10.1) is no element of this panel and has no entry.
 - **The panel has the size of its elements**: the box that holds (0, 0) and all its elements, with a margin of 16
   around it. A window larger than it shows it at its top-left corner, at that size; a smaller one scrolls: nothing is
   scaled ([ide.md](ide.md) 3).
-- **Containers come later.** The places of a panel are a tree of containers: in 0.6.0 the panel itself is the only one,
+- **Containers come later.** The places of a panel are a tree of containers: today the panel itself is the only one,
   where each element has its own place, as on a canvas. `stack`, `grid`, `tabs` and `group` are kept for the containers
-  that come after 0.6.0 (a stack, a grid whose rows and columns follow the size of the window, tabs, a frame around a
+  to come (a stack, a grid whose rows and columns follow the size of the window, tabs, a frame around a
   group of elements), each an item of this section with its elements inside: an item that starts with one of these words
   is read as tokens (14.1) to the end of its line, which a `{` it opens carries to the line of the `}` that closes it,
   and is a feature planned for later (`LC4006`); `fmt` keeps its text as written, but for the line endings and the spaces
   at the end of a line (5.2). What arranges the elements never changes what the program does (10).
 
-**The sizes of the kinds**, label included, on the grid of 8, set with the snapshots of the widgets: those of `numeric`,
-`text_box`, `button`, `switch`, `led` and a kind that the table does not hold at step 4a of 0.6.0, those of `chart` and
-`graph` at step 4b, those of `dropdown` and `error` at step 4c:
+**The sizes of the kinds**, label included, on the grid of 8, set with the snapshots of the widgets:
 
 | Kind | Default size | Least size |
 |---|---|---|
@@ -2527,7 +2514,7 @@ mark       = a Unicode combining mark ;                 (* é as e + U+0301: one
 digit      = "0" | … | "9" ;
 INT        = digit { digit | "_" } ;
 BASED      = "0x" hex { hex | "_" } | "0b" bin { bin | "_" } ;
-                                                        (* 0x00FF, 0b1010_0001 (0.5.0): an integer in
+                                                        (* 0x00FF, 0b1010_0001: an integer in
                                                            a value or a pattern only, never 0 and a unit *)
 hex        = digit | "a" | … | "f" | "A" | … | "F" ;
 bin        = "0" | "1" ;
@@ -2557,7 +2544,7 @@ Unicode keeps the normalization and the category of an assigned character.
 
 Reserved words, everywhere: `labcraft use fn extern type struct enum match for parallel loop
 continue_on_error carry next collect until yield handle events panel layout icon true false none nan inf`.
-`events` starts the event structure (6.5, 0.7.0), reserved since v0.
+`events` starts the event structure (6.5), reserved since v0.
 `panel`, `layout` and `icon` only start a section, but stay reserved.
 
 A reserved word where a name is expected is `LC1005`, including as a target (`next = 1`) or the name of
@@ -2570,23 +2557,23 @@ Contextual words, reserved only where the syntax expects them and ordinary ident
 - `ok`, `code`: a `handle` pattern;
 - `in`: a `for` clause;
 - `last`: the first word of a line of a body, when a value follows it on the line (`last v`, `last 0 V`, 6.2); so
-  `last = core.add(a, b)`, `last, e = …` and `last.x` keep it a name. It came after the first release (M1), so it
+  `last = core.add(a, b)`, `last, e = …` and `last.x` keep it a name. It came after the first release, so it
   is contextual, as `terminals` below;
 - `after`: an argument list (`after:` is the order input, R-15);
-- `timeout`: the first word of an arm of `events` when a value follows it before the `=>` (`timeout 1 s =>`, 6.5,
-  0.7.0); `timeout =>` and `timeout(x) =>` name an element called `timeout`, and `timeout:` stays an argument;
+- `timeout`: the first word of an arm of `events` when a value follows it before the `=>` (`timeout 1 s =>`, 6.5);
+  `timeout =>` and `timeout(x) =>` name an element called `timeout`, and `timeout:` stays an argument;
 - `opaque`: the whole type of a `type` declaration (3.2);
 - `control`, `indicator`: a `panel` item;
 - `node`, `wire`, `at`, `via`, `view`, `standard`, `compact`, `frame`, `size`, `input`, `output`: a `layout` item;
-  from 0.6.0, `element` too (11.5), and `stack`, `grid`, `tabs` and `group`, kept for the containers of the panel;
-- `element`: the type of a parameter, when a type follows it (`stop: element bool`, 10.1, 0.6.0); a type named
+  `element` too (11.5), and `stack`, `grid`, `tabs` and `group`, kept for the containers of the panel;
+- `element`: the type of a parameter, when a type follows it (`stop: element bool`, 10.1); a type named
   `element` stays a type where it stands alone;
 - `rect`, `circle`, `line`, `path`, `text`, `at`, `radius`, `size`, `width`, `fill`, `accent`: an `icon` item;
-- `terminals`: the start of a section, after the declaration (M1, 11.2). It came after the first release, so it is
+- `terminals`: the start of a section, after the declaration (11.2). It came after the first release, so it is
   contextual, unlike `panel`, `layout` and `icon` (above);
 - `top`, `left`, `right`, `bottom`, `last`, `middle`, `input`, `output`, `band`, `hidden`, `inside`, `above`, `color`,
   `fill`, `stroke`: a `terminals` item;
-- `outline`: the start of a section, after the declaration and the sections before it (M1, 11.4), contextual for the
+- `outline`: the start of a section, after the declaration and the sections before it (11.4), contextual for the
   same reason;
 - `path`, `round`, `template`, `terminal`, `top`, `left`, `right`, `bottom`: an `outline` item. `w` and `h` are names,
   which an `outline` coordinate reads as the size of the block (11.4).
@@ -2594,12 +2581,12 @@ Contextual words, reserved only where the syntax expects them and ordinary ident
 **New words.** From the first release of LabCraft, a version published with its program, a structure or
 a declaration that comes later takes a contextual word wherever its place allows one, so that a program
 of `labcraft 1` keeps its names: for example `timed loop` or `cyclic task`
-(6.4), a test function marked `test fn`, the `timeout` of an arm of `events` (0.7.0), the locked access to a
+(6.4), a test function marked `test fn`, the `timeout` of an arm of `events`, the locked access to a
 `ref<T>` (Q-19). A word
 reserved everywhere, or a name refused to types (3.2), comes only with a new version of the format
 (`labcraft 2`) and its automatic migration, which renames what bears it in the files migrated. A
 primitive library added after `core`, `string`, `array`, `errors`, `time` and `ui` (appendix A), such
-as `queue` and `notifier` of 0.7.0, gives way to a folder of the project of that name, as a library shipped with
+as `queue` and `notifier`, gives way to a folder of the project of that name, as a library shipped with
 LabCraft does (`docs/cli.md`, section 3): a project keeps its own `queue` library, and renames it only
 to use the new one. Until that release, no program of `labcraft 1` exists outside this repository: a
 change that breaks one is allowed, says so in its pull request, and migrates the files of the repository
@@ -2641,7 +2628,7 @@ generics      = "<" generic { "," generic } ">" ;
 generic       = IDENT [ ":" path ] ;     (* T: Number; T is a whole type, unit included (3.5).
                                             A variable for a unit alone, f64[U]: Q-12 *)
 param         = IDENT ":" type_expr ( [ "=" constant ] | "..." )   (* "..." : variadic (5.4) *)
-              | IDENT ":" "element" type_expr ;           (* an element of the caller, 10.1 (0.6.0) *)
+              | IDENT ":" "element" type_expr ;           (* an element of the caller, 10.1 *)
 constant      = call | struct_lit | operand ;           (* a default value; which of them are
                                                             constants is for R-21 *)
 output        = IDENT ":" type_expr ;
@@ -2716,7 +2703,7 @@ for_expr      = "for" [ "parallel" ] for_in { "," for_in } { "," carry } for_bod
 for_in        = IDENT "in" ( operand | operand ".." operand ) ;
 loop_expr     = "loop" [ "continue_on_error" ] [ carry { "," carry } ] loop_body ;
 carry         = "carry" IDENT [ ":" type_expr ] "=" operand ;
-for_body      = "{" { loop_stmt } [ until_stmt { loop_stmt } ] "}" ;  (* at most one until (0.7.0) *)
+for_body      = "{" { loop_stmt } [ until_stmt { loop_stmt } ] "}" ;  (* at most one until *)
 loop_body     = "{" { loop_stmt } until_stmt { loop_stmt } "}" ;      (* exactly one until *)
 loop_stmt     = loop_binding | call_stmt | collect_stmt | last_stmt ;
 loop_binding  = [ label ] loop_target { "," loop_target } "=" rhs ;
@@ -2730,7 +2717,7 @@ handle_arm    = handle_pat "=>" arm_body ;
 handle_pat    = "ok" | ( category | "code" [ "-" ] INT | "_" ) [ "(" IDENT ")" ] ;
 category      = IDENT { "." IDENT } [ "." "*" ] ;
 
-events_expr   = "events" "{" { events_arm } "}" ;                       (* 6.5 (0.7.0) *)
+events_expr   = "events" "{" { events_arm } "}" ;                       (* 6.5 *)
 events_arm    = events_src "=>" arm_body ;
 events_src    = "timeout" operand                                       (* contextual word (14.1);
                                                                            a hole "?" for its value *)
@@ -2752,20 +2739,20 @@ layout_section = "layout" "{" { layout_item } "}" ;
 layout_item    = "frame" [ node_ref ] "size" point       (* the frame of the function, or of a structure (11);
                                                              a structure named `size`: frame size size (…) *)
                | ( "input" | "output" ) IDENT "at" number  (* a terminal, its height on its edge *)
-               | "node" node_ref ( "at" point [ "size" point ] [ view ] | view )   (* size: 0.8.0, a constant (11) *)
+               | "node" node_ref ( "at" point [ "size" point ] [ view ] | view )   (* size: a constant (11) *)
                | "wire" terminal_ref "->" terminal_ref [ "via" point { point } ]
-               | "wire" IDENT "->" "?" [ "via" point { point } ] "at" point   (* 0.8.0, an open wire (11) *)
-               | "element" IDENT "at" point [ "size" point ]   (* a panel element, 11.5 (0.6.0) *)
+               | "wire" IDENT "->" "?" [ "via" point { point } ] "at" point   (* an open wire (11) *)
+               | "element" IDENT "at" point [ "size" point ]   (* a panel element, 11.5 *)
                | ( "stack" | "grid" | "tabs" | "group" ) …     (* kept for the containers: read to the end of its
                                                                   line or to its closing "}", LC4006, 11.5 *) ;
 view           = "view" ( "standard" | "compact" ) ;
 terminal_ref   = node_ref [ "." ( IDENT [ "." INT ] | INT ) ] ;
-                                           (* wire x -> sq.b, e -> e3.errs.1, x -> k.1 (M1);
+                                           (* wire x -> sq.b, e -> e3.errs.1, x -> k.1;
                                               a start has no "." (11) *)
 node_ref       = IDENT | "#" IDENT ;
 point          = "(" number "," number ")" ;
 
-terminals_section = "terminals" "{" { terminals_item } "}" ;        (* M1, 11.2 *)
+terminals_section = "terminals" "{" { terminals_item } "}" ;        (* 11.2 *)
 terminals_item = ( "top" | "left" ) INT                  (* the number of places of a side *)
                | ( "top" | "left" | "right" | "bottom" ) place [ "input" | "output" ] IDENT
                                                          (* a terminal on a place *)
@@ -2773,7 +2760,7 @@ terminals_item = ( "top" | "left" ) INT                  (* the number of places
                | ( "color" | "fill" | "stroke" ) STRING ;  (* "#RRGGBB", 11.2 *)
 place          = INT | "last" | "middle" ;
 
-outline_section = "outline" "{" { outline_item } "}" ;           (* M1, 11.4 *)
+outline_section = "outline" "{" { outline_item } "}" ;           (* 11.4 *)
 outline_item   = "path" corner corner corner { corner }  (* the body, closed *)
                | ( "top" | "left" | "right" | "bottom" ) "terminal" "{" "path" offset offset offset { offset } "}"
                                                          (* a piece at each terminal of a side *)
@@ -2802,8 +2789,8 @@ What the grammar alone does not say:
 | R-3 | **A sub-body can hide an outer name**: a carry (`carry err = err`), an `in` clause, a pattern or a line of an arm or a loop body. In that body, the name designates what it binds there, and outside it the outer name. None of these can take a name that R-1 refuses. In the body of the function nothing is hidden: a line with the name of an output binds that output (R-2), and a line with the name of an input alone is a value defined twice. |
 | R-4 | **Binding an output, `next x = …`, `collect` or `last` does not create a node**: they are terminals (function output, carry, output array, last value). |
 | R-5 | **Units**: a name right after a number is always read as a unit (`230 V`, `50 ms`); elsewhere unit names are ordinary identifiers. A unit passed as an argument is written in brackets (`core.with_unit(x, [V])`, `core.unitless(v, [mV])`, `core.with_unit(x, [m/s])`); `[x]` is read as a unit for a parameter of kind *unit*, as an array of one value otherwise; so is `[1]`, since `1` is also a unit term. In that array, `x` can name a function of the library when no value has that name, as in `[f, f]`. Elsewhere than as an argument, `[x]` and `[1]` are arrays. |
-| R-6 | **`next`, `collect`, `last` and `until` appear only directly in a loop body**, never in a function body or in an arm (grammar). Each carry has exactly one `next`; a `loop` has exactly one `until` and a `for` at most one, from 0.7.0, none in a `for parallel` (grammar, 6.2, `LC4004`); `collect` and `last` lines give the outputs after the carries, in their order. An arm ends with exactly one `yield`, or none in a structure that gives nothing (6.1, grammar). The place of `next`, `collect`, `last` and `until` in the body is free; the canonical form puts them last (5.2). |
-| R-7 | **The type of the branches** of a `match`, a `handle` or an `events` (0.7.0): same number of values, and the first branch decides the type of each. The other branches are converted to it as on any wire (3.3, 3.4): to its unit, or widened; what cannot be converted is rejected, so the order of branches can matter. A literal takes the number type of its target, an output or a carry, as on a line of its own (3.4): `gain: f32` with `gain = match c { … yield 0.5 … yield 1.5 }`. After a branch that decides, it takes the type of that branch. A literal that does not decide (an integer without a unit, `[]`, an array of only those) comes after the values that do, so it takes the type of the first branch that gives one; if none does, it takes the type of its target (`x: u8` with `x = match c { … yield 1 … yield 2 }`); without such a target, an integer is an `i32` and `[]` is an error. A wire keeps its type against the target, and so does an array that holds one (3.4), and the wire to the target is then judged as any other. |
+| R-6 | **`next`, `collect`, `last` and `until` appear only directly in a loop body**, never in a function body or in an arm (grammar). Each carry has exactly one `next`; a `loop` has exactly one `until` and a `for` at most one, none in a `for parallel` (grammar, 6.2, `LC4004`); `collect` and `last` lines give the outputs after the carries, in their order. An arm ends with exactly one `yield`, or none in a structure that gives nothing (6.1, grammar). The place of `next`, `collect`, `last` and `until` in the body is free; the canonical form puts them last (5.2). |
+| R-7 | **The type of the branches** of a `match`, a `handle` or an `events`: same number of values, and the first branch decides the type of each. The other branches are converted to it as on any wire (3.3, 3.4): to its unit, or widened; what cannot be converted is rejected, so the order of branches can matter. A literal takes the number type of its target, an output or a carry, as on a line of its own (3.4): `gain: f32` with `gain = match c { … yield 0.5 … yield 1.5 }`. After a branch that decides, it takes the type of that branch. A literal that does not decide (an integer without a unit, `[]`, an array of only those) comes after the values that do, so it takes the type of the first branch that gives one; if none does, it takes the type of its target (`x: u8` with `x = match c { … yield 1 … yield 2 }`); without such a target, an integer is an `i32` and `[]` is an error. A wire keeps its type against the target, and so does an array that holds one (3.4), and the wire to the target is then judged as any other. |
 | R-8 | **A `match` has a branch for every value.** Without `_`, an enumeration names all its variants and a boolean both `true` and `false`. An integer or a string always has `_`, even when ranges cover the whole type. `_` can share a branch with other patterns (6.1). A `_` that can catch nothing, with every variant named or both `true` and `false`, gives a warning. |
 | R-9 | **No nesting of calls** (Q-5): an argument is a name, a path, a literal or a unit in brackets, never a call. A call anywhere a value is expected (an argument, `yield`, `until`, `collect`, `last`, a selector, a `carry`, an array element, a field) is `LC1004`. |
 | R-10 | **A `handle` always has a `_` branch** (7.3). |
@@ -2819,43 +2806,43 @@ What the grammar alone does not say:
 | R-20 | **A name or a unit has one spelling.** Names of every kind and unit names are normalized when read: Unicode NFC, then U+03BC (Greek mu) becomes U+00B5 (micro sign). So `Ω` is one unit whether written U+03A9 or U+2126, `µV` one unit whether written with the micro sign or the mu, `é` one name composed or not, and a value `μ` and a value `µ` are one name. Compatibility forms (NFKC) do not apply. `fmt` writes the normalized form. The text of strings and comments is never changed; the fields and units of a `string.format` template, and the names of files and folders compared with names of the program, are read normalized. |
 | R-21 | **The default value of a parameter is a constant** (section 4): a literal; a variant, with its values if it holds some (`Reading.Value(0 V)`); a struct construction with every field given (`Limits { low: 220 V, high: 240 V }`); or the name of a function, of a library or of the primitives (`core.lt`), which matches the type of the parameter as any reference does (section 4). A value inside a variant, a field or an array is an operand (R-9), so it is a literal, a variant without values or the name of a function: a default that would put a struct or a variant with values inside another cannot be written. A default reads nothing of the diagram: a value, a call of a function, `after:` or a type argument is rejected. It has the type of its parameter, with the conversions of a wire (3.3, 3.4): `v: f64[V] = 200 mV`, `t: duration = 5 s`. No constant is a `timestamp`, so a `waveform` cannot be a default. |
 | R-22 | **A file bears the name of what it declares, and that name can name a file on every system.** `N.lcf` declares `fn N`, `N.lct` declares `type N`: the two names are compared after normalization (R-20), and case counts. A file of another name is an error (`LC2023`), on that file alone: a call still finds the function by the name it declares, and a copy of a function or a type in a file of another name is no second definition (`LC2013`) of the one of the same kind in its own file. Its fixes rename the declaration as the file, or the file as the declaration, each only when that name is free: a fix never leads to another error on the name (`LC2013`, `LC2014`, `LC2022` or the two below). Two functions, or two types, of one library whose names differ only by their case or their spelling cannot be two files side by side on Windows or macOS (`LC2024`); a function and a type can, since their extensions differ (`fn step`, `type Step`). A name that Windows keeps for a device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, whatever their case) is refused (`LC2025`): Git for Windows refuses a file or a folder of that name, extension or not, so a project that has one cannot be cloned there. The folders given to `check` and their sub-folders follow the last two rules. In the editor, renaming a function or a type renames its file: these errors come from a file copied or renamed outside it (Q-26). |
-| R-23 | **The source of an arm of `events`** (6.5, 0.7.0) is resolved as the first parameter of `ui.get` is (R-1): a panel element of the function or an element parameter, even if a value has the same name; otherwise a value that the frame of the structure sees, which must be a `notifier<T>`. An element that is an indicator or has the name of an input or an output of the function (read once, or written by it), a value of another type, a source named by two arms of one `events`, a second `timeout` arm, and an `events` with no arm are `LC4011`; a name that is neither an element nor a value, `LC2010`. The name bound in `(x)` is new in its arm, as the name of a pattern is (R-3); an arm of `timeout` binds none. |
+| R-23 | **The source of an arm of `events`** (6.5) is resolved as the first parameter of `ui.get` is (R-1): a panel element of the function or an element parameter, even if a value has the same name; otherwise a value that the frame of the structure sees, which must be a `notifier<T>`. An element that is an indicator or has the name of an input or an output of the function (read once, or written by it), a value of another type, a source named by two arms of one `events`, a second `timeout` arm, and an `events` with no arm are `LC4011`; a name that is neither an element nor a value, `LC2010`. The name bound in `(x)` is new in its arm, as the name of a pattern is (R-3); an arm of `timeout` binds none. |
 
 ## 15. Open questions
 
 | # | Question | Direction |
 |---|---|---|
-| Q-1 | File extensions | **Settled (2026-11-01): `.lcf` / `.lct`.** `.lct` is free in practice. `.lcf` already exists in niches: ArchiCAD libraries, CodeWarrior linker command files (NXP), Anritsu VectorStar network analyzer calibration kits. Conflict accepted: a LabCraft file is recognized by its first line, `labcraft 1` |
-| Q-2 | `duration` distinct from `f64[s]`? | Yes for readability, implicit conversion between the two. **Settled in part (2026-11-08):** a whole number of nanoseconds, rounded to the nearest from an `f64[s]`, ties to even (3.1) |
+| Q-1 | File extensions | **Settled: `.lcf` / `.lct`.** `.lct` is free in practice. `.lcf` already exists in niches: ArchiCAD libraries, CodeWarrior linker command files (NXP), Anritsu VectorStar network analyzer calibration kits. Conflict accepted: a LabCraft file is recognized by its first line, `labcraft 1` |
+| Q-2 | `duration` distinct from `f64[s]`? | Yes for readability, implicit conversion between the two. **Settled in part:** a whole number of nanoseconds, rounded to the nearest from an `f64[s]`, ties to even (3.1) |
 | Q-3 | Temperatures and offset units | Rule 3.3; check the case of averaging temperatures |
 | Q-4 | `i64` to `f64` | Explicit, since precision can be lost |
-| Q-5 | Allow nesting `core.add(core.mul(a, b), c)`? | **Settled (2026-10-30): no in v0.** One node per line; can be added later without breaking files |
+| Q-5 | Allow nesting `core.add(core.mul(a, b), c)`? | **Settled: no in v0.** One node per line; can be added later without breaking files |
 | Q-6 | Make parallelism visible in the text | Parallelism is visible in the diagram, but D-08 also asks for it in the text. The canonical form (5.2) does not mark independent branches yet, because "independent branch" needs a precise definition. To revisit on real examples |
-| Q-7 | Stopping a loop on error | **Settled (2026-10-31): stop by default** when an `error` carry holds an error, `continue_on_error` to avoid it (6.3) |
+| Q-7 | Stopping a loop on error | **Settled: stop by default** when an `error` carry holds an error, `continue_on_error` to avoid it (6.3) |
 | Q-8 | Retry | Generic `retry` function or documented loop pattern |
-| Q-9 | Error wire on each call: too verbose? | **Settled (2026-10-30): explicit everywhere.** It carries the order of actions; the text matches the diagram exactly |
-| Q-10 | Node identity for git merging | **Settled (2026-11-14): by its name**, the first output or the label, with no hidden identifier (11); the editor names every node it places (visual notation, N-14), and recognizes a rename made in the text (11, decisions of the owner, 2026-11-25). To revisit if M1 shows that a name is not enough |
-| Q-11 | Syntax of queues and events | **Settled (2026-12-07), for 0.7.0:** queues and notifiers are libraries of primitives, made by a node with a type argument and passed on wires (8.3, A.5); `events` is a structure whose arms name an element, a notifier or `timeout` (6.5), drawn as a `match`, rather than a node `ui.wait` that gives a number to a `match`, whose arms would read as numbers and read the value again |
+| Q-9 | Error wire on each call: too verbose? | **Settled: explicit everywhere.** It carries the order of actions; the text matches the diagram exactly |
+| Q-10 | Node identity for git merging | **Settled: by its name**, the first output or the label, with no hidden identifier (11); the editor names every node it places (visual notation, N-14), and recognizes a rename made in the text (11). To revisit if a name proves not enough |
+| Q-11 | Syntax of queues and events | **Settled:** queues and notifiers are libraries of primitives, made by a node with a type argument and passed on wires (8.3, A.5); `events` is a structure whose arms name an element, a notifier or `timeout` (6.5), drawn as a `match`, rather than a node `ui.wait` that gives a number to a `match`, whose arms would read as numbers and read the value again |
 | Q-12 | Unit variables in user functions | A type variable already binds a whole type with its unit (3.5); this question covers a variable for a unit alone. F# model: `fn scale<U>(x: f64[U], k: f64) -> (y: f64[U])`, inference. Also to decide: how `U` is told apart from a type variable (a bound, or its position in `[ ]`) |
 | Q-13 | State machine | Reference example written (section 13): readable without dedicated syntax. To be confirmed on a larger machine |
-| Q-14 | Functions passed as arguments | **Settled (2026-10-30): typed function references in v0**, without anonymous functions or closures (section 4) |
+| Q-14 | Functions passed as arguments | **Settled: typed function references in v0**, without anonymous functions or closures (section 4) |
 | Q-15 | Typed configuration loading | `config.load(path) -> (steps: [Step], err: error)`: file (TOML) to declared type, precise field errors |
-| Q-16 | Default values that flow like data | Writing rule in v0 (7.2: a verdict depends on `err`). Seen with the proof of concept (`docs/rfc/check_power.lcf`, run against `libs/visa/sim/psu-timeout.toml`): when the current readback of a power check times out, the verdict is `Error`, as it should be, but the `power` output is `0 W`, a value that looks measured. Options: (a) keep default values and the writing rule; (b) propagate the absence of a value (a node that consumes the output of a skipped node is skipped in turn, and an output reads "no value"); (c) an optional type (`f64[W]?`) for outputs that may be missing. Topic for an RFC |
+| Q-16 | Default values that flow like data | Writing rule in v0 (7.2: a verdict depends on `err`). Seen with `docs/rfc/check_power.lcf`, run against `libs/visa/sim/psu-timeout.toml`: when the current readback of a power check times out, the verdict is `Error`, as it should be, but the `power` output is `0 W`, a value that looks measured. Options: (a) keep default values and the writing rule; (b) propagate the absence of a value (a node that consumes the output of a skipped node is skipped in turn, and an output reads "no value"); (c) an optional type (`f64[W]?`) for outputs that may be missing. Topic for an RFC |
 | Q-17 | Spread an array into a variadic parameter? | No in v0: call the function that takes an array (`string.join`). Spread syntax possible later |
 | Q-18 | Mini-language of `string.format` fields | Settled: the form of C++20, with a name and a display unit (5.4). Left open: the inverse reading `string.scan` |
-| Q-19 | Locked access to `ref<T>` | Structure that locks the reference during its body (8.1); syntax for M2. **Out of 0.7.0** (decision of the owner, 2026-12-07): acquisition, HMI and log hold with queues and notifiers, and `ref<T>` brings the locks and the deadlocks, the largest risk of design; 0.7.0 keeps it possible (8.1, the last point) |
-| Q-20 | Setting a panel element from the CLI or MCP | **Settled (2026-11-08): `--set ELEMENT=VALUE@TIME`** on the clock of the run, simulated in deterministic mode, for the elements of the function that is run; `set` in `run.start` and, in real time, `run.set_element` in MCP ([cli.md](cli.md), section 6.4; [commands.md](commands.md), section 6.4) |
-| Q-21 | Default values not covered by 7.2 | **Settled for `timestamp` and function references (2026-11-10, 7.2)**: 1970-01-01T00:00:00Z, the origin of the clock of a deterministic run; a reference that designates no function and fails when called (`core.invalid_function`). **Settled for `queue<T>` and `notifier<T>` (2026-12-07, 7.2):** an invalid handle, as for an opaque type; their functions fail with `core.invalid_queue` and `core.invalid_notifier`, and `notifier.latest`, which never fails, gives the default of `T`. Open: `ref<T>`, with its access structure |
-| Q-22 | Leaving a `for` early | **Settled (2026-12-07): `until` in a `for`** (6.2), with the meaning of the `until` of a `loop`: tested after the iteration, which `collect`, `last` and the carries keep; refused in a `for parallel`. A `break` would have been a second way to say it, and a statement in an arm, where R-6 keeps none |
-| Q-23 | Unicode normalization | **Settled (2026-11-04): one spelling (R-20).** NFC alone does not unify `µ` (U+00B5, U+03BC), hence the explicit rule; NFKC would go too far by rewriting compatibility characters |
-| Q-24 | Stopping the loops of a subfunction | Panel elements belong to their call (8.2, 10): a loop in a subfunction (`wait_dut`, `settle`) does not see the caller's Stop. Pass a reference to the element, a stop token, or let a subfunction read its caller's panel? **Settled for 0.6.0 (2026-11-28):** the element is passed, as a parameter of kind element, `stop: element bool`, that the caller wires with its own element, and the subfunction reads it with `ui.get` and writes it with `ui.set` (10.1). It is static in 0.6.0: never a value on a wire. It is one way among others, beside a condition the subfunction computes and, from 0.7.0, a `notifier<bool>` (8.3), a queue or an `events` (6.5). Open: an element as a free value (in an array, a struct, returned), which would widen 10.1 without breaking it |
-| Q-25 | Fault or error at run time | **Settled (2026-11-09): a fault** (8.2, `LC8008`) for an integer that overflows, `core.to_i32` and `core.round_to_i32` of `nan` or out of range, and a `duration` that is not finite or does not fit; and the empty separator of `string.split`. An `error` on `err` would add a terminal to every arithmetic node; a default or a value that wraps would look measured |
-| Q-26 | Name of a function and name of its file | **Settled (2026-11-08): the file bears the name of what it declares (R-22).** Option A of this question: the declaration keeps its name in the file and the format does not change; a renamed copy has one error, `LC2023`, with two fixes, since only the user knows which name was meant. Option B, the name of the file alone, was set aside: an excerpt or a diff would no longer say its name, and a file renamed outside the editor would silently break every call. A type is named exactly as a function is (`Verdict.lct`): no rule turns `StepResult` into `step_result`. Names that file systems would confuse or refuse are errors on every system (`LC2024`, `LC2025`) |
+| Q-19 | Locked access to `ref<T>` | Structure that locks the reference during its body (8.1); syntax for M2. **Not built yet**: acquisition, HMI and log hold with queues and notifiers, and `ref<T>` brings the locks and the deadlocks, the largest risk of design; the language keeps it possible (8.1, the last point) |
+| Q-20 | Setting a panel element from the CLI or MCP | **Settled: `--set ELEMENT=VALUE@TIME`** on the clock of the run, simulated in deterministic mode, for the elements of the function that is run; `set` in `run.start` and, in real time, `run.set_element` in MCP ([cli.md](cli.md), section 6.4; [commands.md](commands.md), section 6.4) |
+| Q-21 | Default values not covered by 7.2 | **Settled for `timestamp` and function references (7.2)**: `1970-01-01T00:00:00Z`, the origin of the clock of a deterministic run; a reference that designates no function and fails when called (`core.invalid_function`). **Settled for `queue<T>` and `notifier<T>` (7.2):** an invalid handle, as for an opaque type; their functions fail with `core.invalid_queue` and `core.invalid_notifier`, and `notifier.latest`, which never fails, gives the default of `T`. Open: `ref<T>`, with its access structure |
+| Q-22 | Leaving a `for` early | **Settled: `until` in a `for`** (6.2), with the meaning of the `until` of a `loop`: tested after the iteration, which `collect`, `last` and the carries keep; refused in a `for parallel`. A `break` would have been a second way to say it, and a statement in an arm, where R-6 keeps none |
+| Q-23 | Unicode normalization | **Settled: one spelling (R-20).** NFC alone does not unify `µ` (U+00B5, U+03BC), hence the explicit rule; NFKC would go too far by rewriting compatibility characters |
+| Q-24 | Stopping the loops of a subfunction | Panel elements belong to their call (8.2, 10): a loop in a subfunction (`wait_dut`, `settle`) does not see the caller's Stop. Pass a reference to the element, a stop token, or let a subfunction read its caller's panel? **Settled:** the element is passed, as a parameter of kind element, `stop: element bool`, that the caller wires with its own element, and the subfunction reads it with `ui.get` and writes it with `ui.set` (10.1). It is static: never a value on a wire. It is one way among others, beside a condition the subfunction computes and a `notifier<bool>` (8.3), a queue or an `events` (6.5). Open: an element as a free value (in an array, a struct, returned), which would widen 10.1 without breaking it |
+| Q-25 | Fault or error at run time | **Settled: a fault** (8.2, `LC8008`) for an integer that overflows, `core.to_i32` and `core.round_to_i32` of `nan` or out of range, and a `duration` that is not finite or does not fit; and the empty separator of `string.split`. An `error` on `err` would add a terminal to every arithmetic node; a default or a value that wraps would look measured |
+| Q-26 | Name of a function and name of its file | **Settled: the file bears the name of what it declares (R-22).** Option A of this question: the declaration keeps its name in the file and the format does not change; a renamed copy has one error, `LC2023`, with two fixes, since only the user knows which name was meant. Option B, the name of the file alone, was set aside: an excerpt or a diff would no longer say its name, and a file renamed outside the editor would silently break every call. A type is named exactly as a function is (`Verdict.lct`): no rule turns `StepResult` into `step_result`. Names that file systems would confuse or refuse are errors on every system (`LC2024`, `LC2025`) |
 | Q-27 | From `[[f64]]` to `[f64; 2]` | Settled: `array.from_rows` and `array.to_rows` (appendix A). A constant takes the type expected if its rows have one length; an array of wires never does, so nothing fails at run time without an `err` (3.1). |
-| Q-28 | Dictionary and set | Names settled (2026-11-08): `map<K, V>` and `set<T>`, refused to types until M2 (3.2), the names of LabVIEW, Rust, Java, Go and C++ rather than `dict`. To write for M2, with the generics: the types a key can have (an `f64`? a unit?); an order of iteration that is deterministic (order of insertion, or sorted keys); `get` of a missing key, with an error category as for `array.get`; the cost of a copy on a wire (D-11); how a map is drawn and how a literal is written |
-| Q-29 | Constants shared outside a function | Nothing declares a constant outside a function today: `limit = 240 V` lives in one body (5.1), so neither `math.pi` nor a limit common to several functions of a project can be written. **Option A (preferred):** a declaration of its own, one per file as for a type (R-22), named by a path (`math.pi`) and drawn as a constant, with no node; its values are those of R-21, with their units; it needs a file kind or a contextual word at the head of its file (14.1, new words). **Option B:** a function with no input (`math.pi()`), with no change to the grammar, but a node on the diagram for a fixed value. To settle with how the viewer of M0v draws a named constant that feeds several nodes |
-| Q-30 | Modes of a `button` | In M0 a `button` is latching: a press stays true until its first read (10). Other modes are likely (true while held, a press seen on release…), and with them what setting a button to `false` from a command does; until then a command can only press it ([cli.md](cli.md), section 6.4). **Settled for 0.6.0 (2026-11-28):** `button(mode: latched \| held \| released)`, `latched` by default, judged by `check`; a command presses with `true` and releases with `false`, which a `latched` button refuses (10, [cli.md](cli.md) 6.4) |
-| Q-31 | A third kind of input: recommended | Two kinds today: an input without a default is required (`LC2101` when it is not wired), one with a default is optional (visual notation 2.5). A recommended input would have a default and give a warning when it is not wired, with a mark of its own on its terminal. **Not in M1 (2026-11-15):** no case needs it yet beyond `err`, and each kind doubles the cases to test. To reopen on a real case |
+| Q-28 | Dictionary and set | Names settled: `map<K, V>` and `set<T>`, refused to types until M2 (3.2), the names of LabVIEW, Rust, Java, Go and C++ rather than `dict`. To write for M2, with the generics: the types a key can have (an `f64`? a unit?); an order of iteration that is deterministic (order of insertion, or sorted keys); `get` of a missing key, with an error category as for `array.get`; the cost of a copy on a wire (D-11); how a map is drawn and how a literal is written |
+| Q-29 | Constants shared outside a function | Nothing declares a constant outside a function today: `limit = 240 V` lives in one body (5.1), so neither `math.pi` nor a limit common to several functions of a project can be written. **Option A (preferred):** a declaration of its own, one per file as for a type (R-22), named by a path (`math.pi`) and drawn as a constant, with no node; its values are those of R-21, with their units; it needs a file kind or a contextual word at the head of its file (14.1, new words). **Option B:** a function with no input (`math.pi()`), with no change to the grammar, but a node on the diagram for a fixed value. To settle with how the viewer draws a named constant that feeds several nodes |
+| Q-30 | Modes of a `button` | **Settled:** `button(mode: latched \| held \| released)`, `latched` by default, judged by `check`; a command presses with `true` and releases with `false`, which a `latched` button refuses (10, [cli.md](cli.md) 6.4) |
+| Q-31 | A third kind of input: recommended | Two kinds today: an input without a default is required (`LC2101` when it is not wired), one with a default is optional (visual notation 2.5). A recommended input would have a default and give a warning when it is not wired, with a mark of its own on its terminal. **Not taken for now:** no case needs it yet beyond `err`, and each kind doubles the cases to test. To reopen on a real case |
 
 ## Appendix A. Library signatures (v0)
 
@@ -2868,8 +2855,6 @@ declarations without a body. Conventions:
 - A parameter of kind *unit*, *category* or *element* (R-1, R-5) shows its kind in place of a type:
   `unit: kind unit`.
 - `after:` (R-15) exists on every call and is not repeated.
-- The Python proof of concept, retired after M0 (2026-11-15), implemented these functions, except those
-  marked "not in the PoC", which records what it left out.
 
 ### A.1 `core`
 
@@ -2881,7 +2866,7 @@ fn core.div<A: Number, B: Number>(a: A, b: B) -> (result: A/B)  // exponents sub
 fn core.abs<N: Number>(x: N) -> (result: N)                     // of a complex number: its magnitude, with no imaginary part
 fn core.neg<N: Number>(x: N) -> (result: N)
 fn core.sqrt<N: Number>(x: N) -> (result: √N)                   // exponents halved; rejected if odd; integers give f64
-fn core.pow<N: Number>(x: N, exponent: i32) -> (result: N^exponent)   // constant exponent; integers give f64; by squaring; not in the PoC
+fn core.pow<N: Number>(x: N, exponent: i32) -> (result: N^exponent)   // constant exponent; integers give f64; by squaring
 fn core.min<N: Number>(a: N, b: N) -> (result: N)               // same dimension; nan gives nan, -0 is below 0
 fn core.max<N: Number>(a: N, b: N) -> (result: N)               // same dimension
 
@@ -2897,9 +2882,9 @@ fn core.select<T>(condition: bool, if_true: T, if_false: T) -> (result: T)
 
 fn core.with_unit(x: f64, unit: kind unit) -> (result: f64[unit])     // `core.with_unit(raw, [V])`
 fn core.unitless<N: Number>(x: N, unit: kind unit) -> (result: f64)   // unit of the dimension of `x`
-fn core.to_i32(x: f64) -> (result: i32)                         // narrowing (3.4), toward zero; not in the PoC
-fn core.round_to_i32(x: f64) -> (result: i32)                   // to the nearest, a half to even; not in the PoC
-fn core.to_f32(x: f64) -> (result: f32)                         // not in the PoC
+fn core.to_i32(x: f64) -> (result: i32)                         // narrowing (3.4), toward zero
+fn core.round_to_i32(x: f64) -> (result: i32)                   // to the nearest, a half to even
+fn core.to_f32(x: f64) -> (result: f32)
 ```
 
 Operations on real numbers are those of IEEE 754, so `nan` compares false with everything. `core.min` and `core.max` are
@@ -2912,7 +2897,7 @@ items, structs and variants field by field, errors by category, code, message an
 they were made), opaque values by what they designate, references by the function. `core.to_i32` and `core.round_to_i32`
 of `nan` or of a value beyond the `i32` are a fault (8.2).
 
-**Bits and integer division** (0.5.0, decision of the owner, 2026-11-19). On a `bool`, `core.and`, `core.or`, `core.xor`
+**Bits and integer division**. On a `bool`, `core.and`, `core.or`, `core.xor`
 and `core.not` are logical; on an `Integer` (3.5), they work bit by bit, on the bits of the value in two's complement for
 a signed type: `core.and(0x1234, 0x00FF)` is `0x34`, `core.not` of a `u8` 0 is 255, of an `i8` 0 is −1. `core.shl`
 moves the bits toward the high end and fills with 0, and the bits that leave the type are lost, which is no overflow;
@@ -2927,17 +2912,17 @@ closed list of glyphs of the visual notation (3.2), and their block ("Blocks of 
 
 `core.call` runs a function reference (section 4); its inputs after the first and its outputs are those
 of the referenced function. A reference that designates no function, the default of its type, fails with
-`core.invalid_function` (7.2). Not in the PoC.
+`core.invalid_function` (7.2).
 
 ```text
 fn core.call(function: fn(…) -> (…), …) -> (…)
 ```
 
-**Blocks of the primitives (M1).** The D of visual notation 3.2 is written in the grammar that every library uses
-(11.2, 11.4), so that a primitive is drawn by the same rules as any block. With the program of M1, each primitive drawn
+**Blocks of the primitives.** The D of visual notation 3.2 is written in the grammar that every library uses
+(11.2, 11.4), so that a primitive is drawn by the same rules as any block. Each primitive drawn
 as a D has its file in `libs/core`, holding these sections; its glyph stays in the closed list of visual notation 3.2
 (N-4), drawn by the `icon` section of the file (11.1) in the manner of Tabler Icons 3.19.0 (MIT), white on the `fill`
-of its family (visual notation 3.2; decisions of the owner, 2026-11-20 and 2026-11-22), except the unit of `with_unit`
+of its family (visual notation 3.2), except the unit of `with_unit`
 and `unitless`, which the call gives and which stays a text; `core.call`, without a glyph, has the ordinary block. The
 file declares the terminals of the primitive,
 `extern rust(crate: "labcraft-runtime", function: "add")` then `fn add<N: Number>(a: N, b: N) -> (result: N)`, with the
@@ -2946,8 +2931,7 @@ no file writes (a type variable stands for them, and `unit`, which is no termina
 library: `use core` names the primitives, and `check` says nothing of them, since a file of `libs/core` as LabCraft
 embeds it, known by its name and its canonical form (5.2, under the limits of the command) in whatever folder `check`
 is given, is the block of a primitive and no program: a change that `fmt` undoes (a byte order mark, CR LF, the layout)
-changes nothing, and changed in any other way, it is judged as any program (decisions of the owner, 2026-11-20 and
-2026-11-23). Two values in, on the first and the last
+changes nothing, and changed in any other way, it is judged as any program. Two values in, on the first and the last
 place, for `add`, `sub`, `mul`, `div`, `pow`, `min`, `max`, the comparisons, `and`, `or`, `xor`, `shl`, `shr`,
 `quotient` and `remainder`, a block of 16 × 32 (the `fill` of the family of each, and a `stroke` of the same colour; `pow`, `shl` and `shr` name their
 inputs `x` and `exponent` or `count`):
@@ -3013,19 +2997,19 @@ word. `with_unit` and `unitless` have that section too, 16 high, and are a D as 
 fn array.len<T>(array: [T]) -> (length: i32)
 fn array.get<T>(array: [T], index: i32, err: error = none) -> (item: T, err: error)
 fn array.set<T>(array: [T], index: i32, item: T,
-                err: error = none) -> (array: [T], err: error)   // not in the PoC
+                err: error = none) -> (array: [T], err: error)
 fn array.push<T>(array: [T], item: T) -> (array: [T])
-fn array.concat<T>(parts: [T]...) -> (array: [T])          // 5.4; not in the PoC
+fn array.concat<T>(parts: [T]...) -> (array: [T])          // 5.4
 fn array.repeat<T>(item: T, count: i32,
-                   err: error = none) -> (array: [T], err: error)   // not in the PoC
+                   err: error = none) -> (array: [T], err: error)
 fn array.slice<T>(array: [T], start: i32 = 0, length: i32 = …,
-                  err: error = none) -> (array: [T], err: error)    // not in the PoC
-fn array.from_rows<T>(rows: [[T]], err: error = none) -> (array: [T; 2], err: error)   // not in the PoC
-fn array.to_rows<T>(array: [T; 2]) -> (rows: [[T]])        // not in the PoC
-fn array.sum<N: Number>(values: [N]) -> (sum: N)           // not in the PoC
+                  err: error = none) -> (array: [T], err: error)
+fn array.from_rows<T>(rows: [[T]], err: error = none) -> (array: [T; 2], err: error)
+fn array.to_rows<T>(array: [T; 2]) -> (rows: [[T]])
+fn array.sum<N: Number>(values: [N]) -> (sum: N)
 
-fn string.concat(parts: string...) -> (text: string)       // 5.4; not in the PoC
-fn string.join(parts: [string]) -> (text: string)          // not in the PoC
+fn string.concat(parts: string...) -> (text: string)       // 5.4
+fn string.join(parts: [string]) -> (text: string)
 fn string.format(template: string, …) -> (text: string)    // an input per field (5.4)
 
 fn time.now() -> (timestamp: timestamp)                    // order it with `after:`
@@ -3040,7 +3024,7 @@ fn errors.make(category: kind category, code: i32 = 0,
                message: string = "") -> (err: error)
 fn errors.raise_if(condition: bool, category: kind category, message: string = "",
                    err: error = none) -> (err: error)
-fn errors.merge(errs: error...) -> (err: error)            // 7.4; the PoC takes up to six
+fn errors.merge(errs: error...) -> (err: error)            // 7.4
 fn errors.clear(e: error) -> (err: error)                  // 7.2; never skipped
 
 fn ui.get<T>(element: kind element) -> (value: T)          // T: type of the element, section 10
@@ -3062,12 +3046,12 @@ adds from the first item to the last. `string.to_f64` and
 `string.to_i32` fail with `string.parse`. Both ignore the white space around the text, any Unicode white space:
 `to_f64` reads an optional sign, digits with decimals, an exponent, or `nan` and `inf` in any case, and gives the
 `f64` nearest to it, ties to even; a finite text whose nearest `f64` would be infinite fails, rather than give an
-infinity that would look measured, and one too small gives zero with its sign (decision of the owner, 2026-11-13); `to_i32` reads an
+infinity that would look measured, and one too small gives zero with its sign; `to_i32` reads an
 optional sign and digits, in the range of `i32`. `errors.make` produces an error of the given category and
 code; `errors.raise_if` produces an error of the given category when `condition` is true, `none`
 otherwise. `errors.clear` gives `none`, whatever it is given (7.2).
 
-**Blocks of `string` and `errors` (0.6.0).** Each primitive above of `string` and of `errors` has its file in
+**Blocks of `string` and `errors`.** Each primitive above of `string` and of `errors` has its file in
 `libs/string` and `libs/errors`, as those of `core` drawn as a D have theirs in `libs/core` (A.1), and known as those
 are: no library, no program, embedded by LabCraft and recognised by their name and their canonical form; the two
 files named `to_i32`, of `core` and of `string`, each by its own text. A file declares the terminals of its primitive,
@@ -3088,7 +3072,7 @@ terminals {
 }
 ```
 
-**Blocks of `array` and `time` (0.8.0).** Each primitive above of `array` and of `time` has its file in `libs/array` and
+**Blocks of `array` and `time`.** Each primitive above of `array` and of `time` has its file in `libs/array` and
 `libs/time`, known as those of `string` and `errors` are. A file declares the signature given here as far as the grammar
 writes it, type variables included: `fn get<T>(array: [T], index: i32, err: error = none) -> (item: T, err: error)`;
 `array.slice` declares its `length` with no default, since no constant says "to the end". Its `terminals` section gives
@@ -3096,8 +3080,8 @@ the ordinary block of 40 × 40, an output that is an array on the first place of
 `array` on the second, the value of `time.now` and `time.elapsed` on the first; `array.concat` starts from one place,
 as `string.concat`. Its `icon` section is the icon of visual notation 3.2.
 
-**`bytes`** (0.5.0, M4): the binary data of frames and of instrument responses ([io.md](io.md)), on the type `bytes`
-(3.1). A protocol is built from these, as the example Modbus TCP of 0.5.0 is: a frame is a `bytes.concat` of
+**`bytes`**: the binary data of frames and of instrument responses ([io.md](io.md)), on the type `bytes`
+(3.1). A protocol is built from these, as the example Modbus TCP is: a frame is a `bytes.concat` of
 fields, and a response is read field by field at its position.
 
 ```text
@@ -3139,8 +3123,7 @@ fn bytes.from_f32(value: f64, little_endian: bool = false) -> (data: bytes)
 `from_…` gives the bytes of its value in its type: it takes an `i64` so that any integer wire up to `u32` goes in, and a
 value out of the range of its type fails with `bytes.out_of_range`, giving empty bytes; `from_f32` rounds to the
 nearest `f32`, ties to even, and gives an infinity for a value beyond it, as a conversion does (3.4); it writes any
-`nan` as `7fc00000`, whatever its sign and bits, since those depend on the platform that made it (decision of the owner,
-2026-11-19). `read_f32` gives the `f32` its four bytes hold, a `nan` included. `bytes.to_string` fails with `bytes.invalid_text` on bytes that are not
+`nan` as `7fc00000`, whatever its sign and bits, since those depend on the platform that made it. `read_f32` gives the `f32` its four bytes hold, a `nan` included. `bytes.to_string` fails with `bytes.invalid_text` on bytes that are not
 UTF-8, giving `""`. The binary blocks of SCPI (`#…`) are read by `scpi.query_block` (A.3).
 
 ### A.3 `visa` and `scpi`
@@ -3162,7 +3145,7 @@ fn scpi.check_errors(session: visa.Session,
                      err: error = none) -> (session: visa.Session, err: error)   // SYST:ERR?
 ```
 
-From 0.5.0 (M4, [io.md](io.md); [libs/visa](../libs/visa/README.md) for the transports):
+Also ([io.md](io.md); [libs/visa](../libs/visa/README.md) for the transports):
 
 ```text
 fn visa.write_bytes(session: visa.Session, data: bytes,
@@ -3190,7 +3173,7 @@ fn scpi.query_block(session: visa.Session, command: string,
                     err: error = none) -> (session: visa.Session, data: bytes, err: error)
 ```
 
-The types of `visa`, in `libs/visa` (0.5.0, decision of the owner, 2026-11-26):
+The types of `visa`, in `libs/visa`:
 
 ```text
 type Session = enum {
@@ -3205,9 +3188,9 @@ type Route = enum { Simulated(string), Tcp(Address), Serial(string) }
 type Address = struct { host: string, port: u16 }
 ```
 
-**`visa` is written in LabCraft** from 0.5.0 (decision of the owner, 2026-11-24), over `net`, `serial` and its
+**`visa` is written in LabCraft**, over `net`, `serial` and its
 sub-library `visa.sim`, the native simulator of the instruments of a simulation file
-([libs/visa](../libs/visa/README.md)); its manifest gains `dependencies = ["net", "serial", "visa.sim"]`. Only `visa.resolve` is
+([libs/visa](../libs/visa/README.md)); its manifest has `dependencies = ["net", "serial", "visa.sim"]`. Only `visa.resolve` is
 native: it says where a name goes in the run (io.md 3), by the code that `--allow-hardware` reduces a name with. A
 session is the enumeration `visa.Session`, not an opaque type, so that each function of `visa` chooses the transport of
 its session with a `match`; `Closed`, its default value, is a session never opened, on which every call but `close` fails with
@@ -3216,32 +3199,27 @@ even after an error, and the close of each transport is `always`. `visa.query` i
 `visa.read`, marked `atomic` in the manifest of `visa`: it holds its session from the write to the read (8.1), as
 each function of `scpi`, all marked `atomic`, holds it for its body. `scpi.wait_complete` waits,
 within the timeout of the session, for the `1` of `*OPC?`, read as `string.to_i32` reads an integer (A.2: `+1` and ` 1`
-are 1), and fails with `scpi.unexpected_response` on any other answer, text that is no integer included (decision of
-the owner, 2026-11-25); `scpi.event_status` and `scpi.status_byte` are `scpi.query_i32` of `*ESR?` and `*STB?`, whose bits the program
+are 1), and fails with `scpi.unexpected_response` on any other answer, text that is no integer included; `scpi.event_status` and `scpi.status_byte` are `scpi.query_i32` of `*ESR?` and `*STB?`, whose bits the program
 reads with `core.and` (A.1). `scpi.query_block` writes the command, then reads a definite-length block of IEEE 488.2
 with `visa.read_bytes`: `#`, one digit n from 1 to 9, n digits of a length, that many bytes, and the `\n` after them,
 or `\r\n` as `visa.read` takes them; it gives the bytes, and fails with `scpi.unexpected_response` on anything else (an
 indefinite block `#0` included); what is left of such an answer is then read up to its `\n`, unless that `\n` was read
 already, so that the next query reads its own answer, and an error of that read goes in the `others` of the
-`scpi.unexpected_response`. A length above 16 MiB *(proposed)*, the bound of `visa.read`, is `io.too_long`, and the
+`scpi.unexpected_response`. A length above 16 MiB, the bound of `visa.read`, is `io.too_long`, and the
 block is not read. Bytes that do not all come within the timeout of the session, a block shorter than its length
 included, are the `io.timeout` of `visa.read_bytes`: a real instrument cannot tell a short block from a slow one, and
-nothing more is read, so what came of the answer may still wait in the session, for the next read to take (decisions of
-the owner, 2026-11-29). All are written in LabCraft over `visa`, `string` and `bytes`, as `query_f64` is. The functions
+nothing more is read, so what came of the answer may still wait in the session, for the next read to take. All are written in LabCraft over `visa`, `string` and `bytes`, as `query_f64` is. The functions
 of `net`, `serial` and `file` are on their pages: [libs/net](../libs/net/README.md), [libs/serial](../libs/serial/README.md),
 [libs/file](../libs/file/README.md).
 
-Before 0.5.0, the `visa` functions were declared with `extern rust` in `libs/visa` (4.1), and its manifest marked
-`visa.close` as `always`. `scpi` is written in LabCraft over `visa`, in `libs/scpi`:
-`query_f64` is a `visa.query` followed by `string.to_f64`. A `scpi` call was therefore atomic only
-per call of `visa` (8.1). The proof of concept, retired after M0, read these files; its native bodies stood in for
-the crate of `visa`.
+`scpi` is written in LabCraft over `visa`, in `libs/scpi`:
+`query_f64` is a `visa.query` followed by `string.to_f64`.
 
-**Their blocks (0.6.0).** The manifests of `visa` and `scpi` hold a `[mask]` (11.3): the band `VISA` or `SCPI`, its
+**Their blocks.** The manifests of `visa` and `scpi` hold a `[mask]` (11.3): the band `VISA` or `SCPI`, its
 `color` and the `stroke` of their blocks. Each function of theirs ends with a `terminals` section, 40 × 32 with no top
 side (`left 3`, the command or the value on the second place of the left or the right side, the options of
 `visa.set_serial` on its bottom side, which `top 8` makes 72 wide), and an `icon 48 32` section (11.1), as visual
-notation 3.2 draws them. From 0.8.0 the functions of `net`, `serial`, `file` and `console` have theirs in the same way,
+notation 3.2 draws them. The functions of `net`, `serial`, `file` and `console` have theirs in the same way,
 with the bands `NET`, `SER`, `FILE` and `CONS`; `top 9` makes `serial.open` 80 wide.
 
 ### A.4 Libraries of the examples
@@ -3250,8 +3228,8 @@ with the bands `NET`, `SER`, `FILE` and `CONS`; `top 9` makes `serial.open` 80 w
 for `modbus_tcp`), not to the libraries shipped with LabCraft. They are sub-folders of `examples/`: `dmm_driver`,
 `relays` and `psu` written in LabCraft over `visa` and `scpi`, like real drivers; `results_log`, which writes a
 file, as an `extern rust` function, whose native body, in its crate
-`labcraft-results-log` (as it did in the proof of concept), keeps the results in memory, and the report of the run shows them (`logs`,
-commands.md 7). `modbus_tcp` (0.5.0, M4) is the model of a protocol written in LabCraft over `net` and `bytes`
+`labcraft-results-log`, keeps the results in memory, and the report of the run shows them (`logs`,
+commands.md 7). `modbus_tcp` is the model of a protocol written in LabCraft over `net` and `bytes`
 ([io.md](io.md) 10): function code 3, read holding registers; a response whose function code has its high bit set gives
 the error `modbus_tcp.exception`, with the exception code as its code, and one that is not function 3 with two bytes
 per register `modbus_tcp.invalid_response`; its simulated servers are
@@ -3275,7 +3253,7 @@ fn results_log.append_csv(results: [results_log.StepResult], err: error = none) 
 The libraries `instrument` (6.3), `sound` and `lamp` (5.3) are illustrative and have no signatures
 here. The signatures of `config` (Q-15) and `sim` (section 9) are not written yet.
 
-### A.5 `queue` and `notifier` (0.7.0)
+### A.5 `queue` and `notifier`
 
 The channels between loops (8.3). `= …` marks a `timeout:` whose absence means no bound, as `length` of
 `array.slice` means the end (A.2): no constant says "for ever".

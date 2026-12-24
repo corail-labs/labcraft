@@ -1,7 +1,5 @@
 # Vision
 
-*Last updated: 2026-11-03*
-
 ## In one sentence
 
 LabCraft is a graphical dataflow language and its development environment, on a par with LabVIEW.

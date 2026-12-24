@@ -1,7 +1,5 @@
 # Inspirations
 
-*Last updated: 2026-10-30*
-
 Ideas to borrow, by domain. Borrowing an idea does not mean copying: see the clean-room rules (D-23
 in [decisions.md](decisions.md)). Check the licence of any project before reusing its code.
 
@@ -85,7 +83,7 @@ Details: [craft-ecosystem.md](craft-ecosystem.md).
   `egui_node_graph`): ways of structuring a node editor in immediate mode, read as references for the hit-testing
   of terminals, dragging a wire, the selection rectangle and context menus. None is a dependency: each has its own
   model of nodes, its own drawing and its own placement, where the canvas of LabCraft paints what `diagram`
-  computes (seen on 2026-11-13, when none followed the version of egui that LabCraft uses).
+  computes (seen in November 2026, when none followed the version of egui that LabCraft uses).
 
 ## UX
 

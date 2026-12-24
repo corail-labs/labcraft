@@ -1,23 +1,38 @@
 # Architecture
 
-*Last updated: 2026-12-23. Status: implemented for M0a (sections 1 to 9), M0b (section 10) and M0v
-(section 11); M0 is tagged `v0.3.0-m0`. Section 12, M1, is implemented for 0.4.0 (tag `v0.4.0`). The real I/O of
-0.5.0 (tag `v0.5.0`) is described in [io.md](io.md) and the pages of its libraries. Section 13, the panel, is
-implemented for 0.6.0 (tag `v0.6.0`), section 14, several loops, for 0.7.0 (tag `v0.7.0`), and section 15, drawing with
-the mouse, for 0.8.0 (tag `v0.8.0`).*
+How the Rust code is arranged, for whoever changes it, person or agent. The contract to meet is elsewhere:
+[spec](language-spec-v0.md), [command line](cli.md), [commands](commands.md), [visual notation](visual-notation.md),
+[window](ide.md), [real I/O](io.md), [corpora](../tests/acceptance/README.md) and the acceptance scenarios
+(`acceptance-*.md`). The layers are in the [roadmap](roadmap.md). The code sketches below show shapes, not final
+signatures. A number missing among the sections is one that was removed: numbers are not used again.
 
-How the Rust code is arranged. Sections 1 to 9: M0a, the crates `types`, `graph`, `format` and `check`, the app
-`labcraft-cli`, and `xtask`. Section 10: M0b, the crates `ir`, `runtime`, `engine` and `mcp`, and the native crate of
-`visa`. Section 11: M0v, the crates `trace`, `diagram` and `editor`, and the viewers. Section 12: M1, an outline. Section 13:
-0.6.0, the panel. Section 14: 0.7.0, several loops. Section 15: 0.8.0, drawing with the mouse. It is written for whoever
-implements them, person or agent. The contract
-to meet is elsewhere: [spec](language-spec-v0.md), [command line](cli.md),
-[acceptance scenarios 2, 4, 5](acceptance-m0.md), [corpora](../tests/acceptance/README.md). The layers
-are in the [roadmap](roadmap.md). The code sketches below show shapes, not final signatures.
+**Where a crate is described.** A crate is told by subject, so in several sections; the tables of 12.1, 13.1, 14.1 and
+15.1 say what each one does for that subject.
+
+| Crate | Sections |
+|---|---|
+| `types` | 2, 11.1 (`text`), 13.2 (the kinds of the panel) |
+| `graph` | 3, 12.2 |
+| `format` | 4, 12.2 |
+| `trace` | 10.7, 11.2 |
+| `check` | 5, 10.1, 12.2, 14.3, 15.5, 15.7 |
+| `ir` | 10.2 |
+| `edit` | 12.3, 12.7 (copy and paste, structures), 15.5, 15.7 |
+| `runtime` | 10.3 to 10.7, 13.3, 14.2 |
+| `diagram` | 11.3, 12.4, 14.4, 15.2, 15.6, 15.7 |
+| `engine` | 10.8, 11.5 (`engine::view`, `engine::drawings`), 12.5, 13.3 |
+| the native crates (`libs/`, `examples/results_log`) | 10.6 |
+| `mcp` | 10.9, 12.8 |
+| `editor` | 11.4, 12.6, 15.2, 15.4, 15.6, 15.7 |
+| `panel` | 13.4 |
+| `ide`, `kit-*` | 12.7, 13.5, 15.4, 15.6, 15.7 |
+| the apps, `libs/embedded` | 6, 10.10, 11.5, 12.9 |
+| `xtask` | 7 |
+| tests | 8, 10.11, 11.6, 12.10, 13.6, 14.5 |
 
 The layout is the one shared by the Craft apps (SolidCraft, GridCraft, VectorCraft, FigCraft, DeckCraft,
 WordCraft): `crates/`, `apps/<app>`, `apps/<app>-cli`, `apps/<app>-web`, `xtask/`, with a crate
-`format`, then `engine`, `mcp` and the window above it (`ide` in M1, section 12). GridCraft's `formula` crate (lexer, parser,
+`format`, then `engine`, `mcp` and the window above it (`ide`, section 12). GridCraft's `formula` crate (lexer, parser,
 printer, by hand) is the nearest thing to our `format`. What the suite already provides is used, not
 rewritten (section 7).
 
@@ -34,14 +49,14 @@ rewritten (section 7).
 - **Recursion only where a limit bounds it.** The parser, and code that walks the syntax tree, may
   recurse: the nesting limit bounds them. Anything whose depth comes from the meaning of a program
   (types built up over lines, chains across files, calls between functions) is iterative or interned.
-- **One model.** `fmt`, `check`, and later the runtime and the viewer all read the same `graph`.
+- **One model.** `fmt`, `check`, the runtime and the drawing all read the same `graph`.
 
 ```text
 apps/labcraft-cli ──> check ──> format ──> graph ──> types
        └──────> libs/embedded (the declarations of libs/)
 ```
 
-M0b adds `ir`, `runtime`, `engine` and `mcp` above `check` (section 10).
+`ir`, `runtime`, `engine` and `mcp` are above `check` (section 10).
 
 ## 2. `types` (L0)
 
@@ -72,9 +87,9 @@ What everything needs, with no knowledge of files.
   errors; which ones it keeps does not depend on when it prunes. Its counts are complete for each file too
   (`counts_of`), since a run is refused for an error in a file it reaches (10.1). The app calls `finish` last, once all
   folders and `LC0009`, `LC0010` are merged.
-- `Limits`: file size, total size of a library (1 GiB *proposed*), nesting, report, with their defaults.
+- `Limits`: file size, total size of a library (1 GiB), nesting, report, with their defaults.
   `max_nesting` has a hard ceiling (cli.md, section 1), lower in WASM: a stack is sized from it (section 4).
-- `text`, from M0v: the font of the notation and the counting of cells (section 11.1).
+- `text`: the font of the notation and the counting of cells (section 11.1).
 
 Run-time values are in `runtime` (section 10.3).
 
@@ -126,14 +141,14 @@ Decisions:
   `canonicalize(read(f))` compared with `canonicalize(read(write(canonicalize(read(f)))))`.
 - **Layout is separate data** (D-07): `Layout` refers to nodes by name or label, as the file does.
 - The graph as edges (which output feeds which input) is not stored here. Names are the wires, and
-  `check` builds what it needs. Bodies stay trees of statements until the `ir` crate of M0b ([ir.md](ir.md)).
+  `check` builds what it needs. Bodies stay trees of statements until the `ir` crate ([ir.md](ir.md)).
 
 ## 4. `format` (L2)
 
 ```rust
 pub fn read(bytes: &[u8], names: &mut Interner, limits: &Limits) -> Read;  // file, source map, diagnostics
 // `Name` is an index with no order, and numbers are names too: sorting and printing need the interner.
-pub fn canonical_order(body: &Body, signature: Option<&Signature>, names: &Interner) -> Result<Vec<usize>, Unorderable>;  // 5.2, public: M0b needs it (8); the signature, for the body of a function
+pub fn canonical_order(body: &Body, signature: Option<&Signature>, names: &Interner) -> Result<Vec<usize>, Unorderable>;  // 5.2, public: a run needs it (8); the signature, for the body of a function
 pub fn canonical_orders(body: &Body, signature: &Signature, names: &Interner) -> BodyOrders;  // every body of a function, in one walk (10.1)
 pub fn canonicalize(file: File, map: &SourceMap, names: &mut Interner, report: &mut Report) -> File;  // all the fixes of `fmt`; ids renumbered, so `map` no longer applies
 pub fn write(file: &File, names: &Interner, limits: &Limits) -> Result<String, TooLarge>;  // prints what is stored
@@ -214,7 +229,7 @@ pub struct DependencyReport { shown: String, report: Report }      // merged onc
 ```
 
 `Checked` is what the layers above read, so that they never resolve again: the viewer draws wires with
-their types, and M0b runs from it. `Resolved` gives, by `Id`:
+their types, and a run starts from it. `Resolved` gives, by `Id`:
 
 - what each path is (value, field, variant, category, panel element, function, unit), in a table that holds one
   small `Meaning` per `Id`, since a file can hold millions of operands;
@@ -270,14 +285,14 @@ wire counts there and not for types. Its warnings wait for the errors of the fun
 **Signatures of the primitives** (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`) live here as data,
 in the form of appendix A, with a rule attached where a signature cannot say it all: the units of `mul`,
 the template of `string.format`, the variadic `errors.merge`. A test compares this table with appendix A, types included.
-`runtime` (M0b) depends on `check` and tests that each signature has a body. The bodies
+`runtime` depends on `check` and tests that each signature has a body. The bodies
 stay in `runtime`, as the roadmap says.
 
 **Last resort.** `check` is one call over a library, so it runs each function under `catch_unwind`: a
 panic is a bug, reported as `LC0099` on that function while the others go on. Pass 2 does the same for each
 declaration, a type included, and pass 3 for each body; what pass 2 walks across declarations has no such net yet. `format` is covered per file
 by the app. The release profile keeps `panic = "unwind"`. WASM traps instead, so the web viewer runs
-this work in a worker that it can restart (scenario 6, point 5, in M0v).
+this work in a worker that it can restart (scenario 6, point 5).
 
 ## 6. `labcraft-cli` and `libs/embedded`
 
@@ -298,7 +313,7 @@ crates, where WASM reaches it.
   walk reads.
 - **The work** runs on a thread of `format::STACK_SIZE`. A panic on one file is a bug, reported as `LC0099` on
   that file while the others go on; a hook keeps it out of stderr, which is for wrong usage alone.
-- **Since M0b (step 6a)**, the walk, the check of folders and the formatting of files live in `engine`, over its
+- **The walk**, the check of folders and the formatting of files live in `engine`, over its
   `Workspace` (section 10.8), and the app gives it the disk (`labcraft_cli::disk::Disk`): `std::fs`, and writes through
   `craft-atomic`. `check` and `fmt` call `engine::folders::check_folders` and `engine::fmt::format_paths`, the code behind
   the commands `library.check` and `file.format`, not the commands themselves: the command line takes folders and files
@@ -342,25 +357,26 @@ character boundary, and these crates hold little numerical code.
 |---|---|
 | `ci` | The whole gate: `lint`, `test`, `bounds` and `wasm`, in that order, stopping at the first failure. Everything below but `setup`, `figures`, `frames`, `unicode`, `fuzz-licences`, `pr-body`, `notices`, `web`, `web-smoke` and `web-serve`. The workflow `checks` runs these parts in jobs of their own, side by side (section 8). Under Windows `test` and `wasm` run without `RUSTC_WRAPPER` (sccache), and say so when it was set: through a wrapper, some command lines go over the limit of Windows |
 | `setup` | Not a check: installs what `ci` needs beyond the toolchain of `rust-toolchain.toml` and is missing, the target `wasm32-unknown-unknown` and `wasm-bindgen-test-runner` at the version of `wasm-bindgen` in `Cargo.lock` (`cargo install --locked`), printing each command before it runs it; then reports Python (for `hooks`) and `cargo-nextest`, which it does not install, and fails on Windows when a folder of the path of the repository starts with `x` or `u`, which the WASM test runner writes raw into JavaScript, where it reads as an escape |
-| `lint` | `cargo fmt --check`, then `layers`, `licences`, `libs`, `codes`, `commands`, `assets`, `clean-room` and `packaging` below, then `clippy -D warnings` |
+| `lint` | `cargo fmt --check`, then `layers`, `licences`, `libs`, `codes`, `commands`, `assets`, `clean-room`, `docs` and `packaging` below, then `clippy -D warnings` |
 | `test` | `stack` below, then the tests of the workspace: through `cargo-nextest` when it is installed, which runs the test binaries side by side (but the tests that `.config/nextest.toml` runs alone), in two runs: every test but the test-group `clock`, then that group, last and alone (section 11.6); then the doctests, which nextest does not run; through `cargo test` otherwise, so that the gate needs no other tool. The runs before the doctests all go to the end, and the command says which failed. Our crates are built with `opt-level = 1` there (`[profile.test]` of `Cargo.toml`) |
 | `stack` | `tests/stack.rs` of `format`, `check` and `ir` at `opt-level = 0`, since an optimized build takes far less stack. At the ceiling of nesting, `format` and `check` each take at most half of `STACK_SIZE` (section 4), and the figures are printed; `ir` lowers within `STACK_SIZE` (section 10.2) |
 | `layers` | A crate depends only on lower layers, and directly on no UI toolkit below L7, from `cargo metadata` and a table, as in GridCraft. A crate missing from the table is an error |
 | `licences` | No GPL, LGPL or AGPL dependency (D-23), on any platform, tests and tools included; a licence that cannot be read is an error. Refusing is ours: SolidCraft's command of that name lists the licences for a release |
-| `libs` | No crate of `crates/` depends on `libs/` (`libs/embedded`, and the native crates of libraries such as `libs/visa`), nor, from M0b, on a native crate of `examples/` (`examples/results_log`); and no source file of `crates/` embeds a file of `libs/` or `examples/` (`include_str!`, `include_bytes!`), but `crates/check/src/primitive_blocks.rs`, the files of `libs/core` (from M1), `libs/string` and `libs/errors` (from 0.6.0), `libs/queue` and `libs/notifier` (from 0.7.0), `libs/array` and `libs/time` (from 0.8.0): the blocks of the primitives (spec A.1, A.2, A.5), which are no library and which every drawing needs, in WASM too |
-| `codes` | `Code` equals the tables of cli.md, section 5; from M0b, the codes of each native library equal the table of its document (section 10.6) |
-| `commands` | From M0b: the registry of `engine` equals the tables of commands.md, section 6, and no two ids give one MCP tool name (section 10.8) |
+| `libs` | No crate of `crates/` depends on `libs/` (`libs/embedded`, and the native crates of libraries such as `libs/visa`), nor on a native crate of `examples/` (`examples/results_log`); and no source file of `crates/` embeds a file of `libs/` or `examples/` (`include_str!`, `include_bytes!`), but `crates/check/src/primitive_blocks.rs`, the files of `libs/core`, `libs/string`, `libs/errors`, `libs/queue`, `libs/notifier`, `libs/array` and `libs/time`: the blocks of the primitives (spec A.1, A.2, A.5), which are no library and which every drawing needs, in WASM too |
+| `codes` | `Code` equals the tables of cli.md, section 5; the codes of each native library equal the table of its document (section 10.6) |
+| `commands` | The registry of `engine` equals the tables of commands.md, section 6, and no two ids give one MCP tool name (section 10.8) |
 | `bounds` | `fmt` of each file of scenario 4, and `check` of a folder that holds only that file, take at most 2 s and 512 MB, the library of 100,000 files at most 60 s: the corpora, and files built to cost the most just under the limit of size (section 8); `run.start` of programs built to cost the most up to a default limit of the run, 2 s and 512 MB, 4 s when the trace reaches its bound, `--max-memory` and 30 % when the run fills its memory (10.11). In release, each case in a process of its own; the memory on Linux only |
-| `wasm` | `format`, `check`, `trace` and `ir` build for `wasm32-unknown-unknown`, and pass the corpora there, at `opt-level = 0`, on the call stack of V8 in a worker (section 4); some test must have run. From M0b, the deterministic part of `runtime`, and `engine` without runs build there too (section 10); from M0v, `diagram`, `editor` and `labcraft-web`, whose library passes its tests there (section 11.5) |
+| `wasm` | `format`, `check`, `trace` and `ir` build for `wasm32-unknown-unknown`, and pass the corpora there, at `opt-level = 0`, on the call stack of V8 in a worker (section 4); some test must have run. The deterministic part of `runtime`, and `engine` without runs build there too (section 10), and so do `diagram`, `editor` and `labcraft-web`, whose library passes its tests there (section 11.5) |
 | `web` | Clippy of `labcraft-web` for WASM, then `trunk build --release` into `target/web` (section 11.5). Not part of `ci`, which needs no Trunk: the job `web` runs it |
-| `web-smoke` | `target/web` in headless Chrome: the page draws a function, traps its worker, and a new one draws again; then scenario 8 of M1: it edits, undoes and redoes, sets a setting of the user and one of the project, posts the zip of `Download`, which is unpacked and checked, and loads again with the setting of the user (section 11.5). Not part of `ci`, which needs no browser: the job `web` runs it |
+| `web-smoke` | `target/web` in headless Chrome: the page draws a function, traps its worker, and a new one draws again; then scenario 8 of [acceptance-m1.md](acceptance-m1.md): it edits, undoes and redoes, sets a setting of the user and one of the project, posts the zip of `Download`, which is unpacked and checked, and loads again with the setting of the user (section 11.5). Not part of `ci`, which needs no browser: the job `web` runs it |
 | `web-serve` | Not a check: serves `target/web` on the loopback, to try the viewer in a browser |
 | `frames` | Not a check: writes the function of 1,000 nodes and 2,000 wires of `bounds` into `target/frames/`, builds `labcraft` in release, and opens it there with `LABCRAFT_FRAMES` (cli.md 8), to see 60 frames/s by hand before a tag (section 11.6) |
 | `assets` | Every file of `assets/`, and every file that `unicode` writes, has its line in `ATTRIBUTION.md`, and every file that it names exists |
 | `clean-room` | No LabVIEW file (D-23): no file that git tracks, or would add (untracked and not ignored), ends with an extension of `.ignore`, in any case. In `lint`, so the job `lint` refuses such a pull request even when it changes only prose; the hook of `.claude/hooks/` protects Claude Code alone. A test keeps its list, `.ignore` and the hook's in step |
+| `docs` | A document says what is true today: no date `YYYY-MM-DD`, `Last updated` nor `decision of the owner`, outside a code block or a code span, in the files of `docs/` itself, but `decisions.md` and `acceptance-*.md`, which are a history. A date that is a name, such as a revision of a protocol, goes in a code span |
 | `packaging` | Every `.xml` and `.wxs` file of `packaging/` that git tracks or would add is well-formed XML, read with `roxmltree` (MIT or Apache-2.0), so that the WiX source of the MSI and the configurations of SignPath are read before a run of `release`; no such file is an error. Its scripts of PowerShell are parsed by the job `lint`, since Rust has no parser of PowerShell (section 8) |
 | `hooks` | The Python tests of the hooks of the agents (`.claude/hooks/`), with the standard library only: the interpreter is `python`, then `python3`, and a missing interpreter is an error that says so. Prints `ok` or `FAIL` and the output of a failure. Not part of `ci`, which needs no Python: the job `lint` of the workflow `checks` runs it. The code blocks of the spec and of `skills/`, and the programs of `examples/`, `libs/` and `docs/rfc/`, are checked by tests of `ci` (`doc_blocks.rs` of `format`, `check.rs`, `fmt.rs` and `corpora.rs` of `labcraft-cli`) |
-| `figures` | Not a check: the size of each function of `examples/`, the zoom at which it fits in the canvas of the window, and the figure of stability (section 11.6), in Markdown on standard output, which the workflow `checks` adds to its summary. Not part of `ci`. With `--against FILE`, it fails when a figure of stability is worse than in `FILE`, which the job `checks` gives as `tests/figures/m1-blocks-740.md`, the figures after the blocks of `array`, `time`, `file` and `console` (#740), which replaced those after the blocks of `visa`, `scpi`, `string` and `errors` (`m1-blocks-535.md`, #535), themselves after those after the wires between neighbours were straightened (`m1-straight.md`, #279), themselves after those after a shift of the whole drawing stopped counting as a move (`m1-shift.md`, #266), themselves after those after the blocks of `core` (`m1-core-blocks.md`), themselves after the primitives of 24 (`m1-primitives.md`) and the tag `v0.3.0-m0` (scenario 5 of M1, point 2) |
+| `figures` | Not a check: the size of each function of `examples/`, the zoom at which it fits in the canvas of the window, and the figure of stability (section 11.6), in Markdown on standard output, which the workflow `checks` adds to its summary. Not part of `ci`. With `--against FILE`, it fails when a figure of stability is worse than in `FILE`, which the job `checks` gives as `tests/figures/m1-blocks-740.md` (scenario 5 of [acceptance-m1.md](acceptance-m1.md), point 2) |
 | `unicode` | Not a check: writes the tables of `types::text` and the test file of UAX #29 from the Unicode Character Database of spec 14.1, downloaded once into `target/` with `curl` and refused when a SHA-256 is not the one it pins (section 11.1). Not part of `ci`, which needs no network |
 | `fuzz-licences` | The same as `licences`, for `fuzz/`, which is outside the workspace, and refuses a stale `fuzz/Cargo.lock`. Not part of `ci`: the job `fuzz` runs it (section 8) |
 | `pr-body` | `pr-body FILE`: the description of a pull request in `FILE` holds every box of the checklist of `.github/pull_request_template.md`, read from the template, and ticks the two of the clean room, those that start `D-23:` and `No GPL` (`[x]` or `[X]`); the others may stay empty. A box of the description stands for one of the template when its text starts with what the box of the template states, its text without its final period nor a parenthesis that ends it (advice, such as the one that names `cargo xtask setup`), or its whole text for the two of the clean room, every run of spaces and line breaks as one space, so that a note may follow it. A box in an HTML comment or a fenced code block, which GitHub does not show, does not count. Not part of `ci`, which has no description: the workflow `pr-body` runs it (section 8) |
@@ -371,17 +387,15 @@ character boundary, and these crates hold little numerical code.
 `thiserror` for the error type of a crate, where a function can fail on something other than the program,
 such as a file that cannot be written (the versions the Craft apps use). `serde` is optional in `diagram`, behind its feature
 `serde`, and `postcard` (MIT or Apache-2.0) carries a drawing from the worker of the web viewer to its page (section 11.5). In tests: `wasm-bindgen-test`,
-`cargo-fuzz`. `assets` joined `xtask ci` with the first asset, the font of the notation (section 11.1).
+`cargo-fuzz`.
 
 **From the suite.** `craft-atomic`, from [`craft-libs`](https://github.com/storytold/craft-libs)
-(MIT or Apache-2.0), pinned to a revision as the apps do, is the only shared crate M0a needs, and only in
-`labcraft-cli`. The others wait for what they serve: `craft-ui`, `craft-window` and `craft-settings`
-for the desktop viewer (section 11), `craft-keymap` for editing, `craft-i18n` for a translated interface. Messages of the tool stay in
+(MIT or Apache-2.0), pinned to a revision as the apps do, is the only shared crate that `labcraft-cli` needs to write files. The window takes the others that
+serve it (section 12.7); `craft-i18n` waits for a translated interface. Messages of the tool stay in
 English (D-21). The reusable workflows of
 [`craft-common-actions`](https://github.com/storytold/craft-common-actions) (`gate`, `supply-chain`,
-`release`) are not used. An installer for Windows, an MSI, comes with release 0.4.0, signed from the first release after its certificate arrives (section 8; the theme Distribution in
-[roadmap.md](roadmap.md)). The first release, `v0.3.0-m0`, goes through a workflow of our own,
-`release` (section 8). `gate` was evaluated when the Rust CI started, and not adopted for now: it
+`release`) are not used. A release goes through a workflow of our own, `release` (section 8), with an installer for Windows, an MSI, signed from the first
+release after its certificate arrives (section 8; the theme Distribution in [roadmap.md](roadmap.md)). `gate` is not adopted for now: it
 follows the `main` branch of another organization, and its job name would replace `checks`, the
 check required on `main`. Our jobs take the same steps, split into parts that run side by side (section 8), with
 their actions pinned by commit.
@@ -402,7 +416,7 @@ stays for an urgent fix only. D-03 is unchanged (egui and `craft-libs`).
 A crate is tested on its own first: the corpora need no CLI to reach `format` and `check`, and the
 harness runs natively and in WASM. It lives in `tests/harness`, outside `crates/`, and embeds the corpora
 and `libs/embedded`. `forbid(unsafe_code)` holds there too: what `wasm_bindgen_test` expands to needs no
-exception (verified at step 1).
+exception.
 
 | What | Where | Scenario |
 |---|---|---|
@@ -418,7 +432,7 @@ exception (verified at step 1).
 `cargo fuzz` needs Rust nightly and works poorly on Windows, so `fuzz/` stays out of the workspace: the
 product builds and ships on stable, and a separate CI job fuzzes on Linux with a pinned nightly. That job is
 the workflow `fuzz`, next to `checks`, which knows nothing of it and stays the only check GitHub requires on
-`main`; a red `fuzz` still stops the merge unless the owner decides otherwise for that pull request. It builds
+`main`; a red `fuzz` still stops the merge unless a maintainer decides otherwise for that pull request. It builds
 the targets once, then runs them side by side, one per CPU of the runner. Like the jobs of `checks`, it keeps a
 cache of its own, which only `main` saves. Its job `long`, started by hand, runs the long fuzzing of one target before a
 tag, spread over the CPUs of the runner (`fuzz/README.md`).
@@ -475,8 +489,8 @@ the crates built in for that target, those that the apps reach through normal de
 each ships, and the faces that `craft-ui` embeds from a build dependency with the licences of those faces. A copy of the archive is tried as the note says: `check` of the examples, the run of `check_voltage`, its
 trace, `labcraft --version`. The web viewer is built and tried as in the job `web`, and zipped with the same
 notices. The last job, for a tag pushed only, makes a draft release with the archives and their `SHA256SUMS`, marked
-pre-release when the version has a suffix (the tags up to `v0.3.0-m0`; from `v0.4.0` on, a release is a full one), and stops when a release of the tag exists already; the owner reads the
-draft and publishes it (decision of the owner, 2026-11-14). A pull request that changes the workflow or a note runs
+pre-release when the version has a suffix, and stops when a release of the tag exists already; a maintainer reads the
+draft and publishes it. A pull request that changes the workflow or a note runs
 it without the release, and so does a run by hand; GitHub does not require it, and a red one stops the merge, as a
 red `windows` does.
 
@@ -488,7 +502,7 @@ installs per machine in `Program Files\LabCraft`, with a Start menu shortcut to 
 `PATH` of the system, for `labcraft-cli`; it registers the types `.lcf` ("LabCraft function") and `.lct` ("LabCraft
 type"), opened by `labcraft.exe -- "%1"` with the icon of the program (cli.md 8, `FILE`), and the App Paths of
 `labcraft.exe`, so that Win+R `labcraft` starts it (#332); its upgrade code never changes, so that a later version replaces an earlier
-one, and the same version replaces itself (decisions of the owner, 2026-11-24); a file in use never restarts the
+one, and the same version replaces itself; a file in use never restarts the
 machine. The icon of the program is the filled icon of the logo, `assets/brand/labcraft.ico`: `apps/labcraft/build.rs`
 puts it in `labcraft.exe` with its version, which the shortcut and the two types show, and the MSI gives it to the
 program in the list of installed apps (`ARPPRODUCTICON`). A build without a resource compiler only warns; the job sets
@@ -507,42 +521,17 @@ the certificate arrives) the steps of signing are skipped. macOS comes later (th
 [roadmap.md](roadmap.md)).
 
 To release: the version in `Cargo.toml` (and both `Cargo.lock`), without its `-dev`, the note `docs/releases/v<version>.md`, merged
-through a pull request; then, on the owner's word, the annotated tag on the merge commit, pushed; then the owner
+through a pull request; then, on a maintainer's word, the annotated tag on the merge commit, pushed; then a maintainer
 publishes the draft. Right after the tag, a pull request sets the version of `main` to the next one with `-dev`
-(`0.4.0-dev` after `v0.3.0-m0`), so that a build of `main` never calls itself the release.
+(`0.9.0-dev` after `v0.8.0`), so that a build of `main` never calls itself the release.
 
-The Python proof of concept was the reference for what the examples do until the Rust `run` passed the corpus of runs
-(section 10.11); it did not judge types, where the corpus decides. It was retired after M0 (2026-11-15).
+## 10. Running and agents
 
-## 9. Order of work
-
-Each step ends with something testable, and can be one or a few pull requests. All ten are merged
-(2026-11-07), and M0a is tagged `v0.1.0-m0a` (2026-11-08).
-
-1. **Workspace:** crates, lints, `xtask` (`ci`, `layers`, `licences`, `libs`, `wasm`), CI.
-2. **`types`:** `Name`, `Unit`, `Ty`, `Code` and `Report`, `xtask codes`.
-3. **Lexer**, tested on the decoding part of the Encoding family, at crate level.
-4. **`graph` and parser:** every file of `examples/`, `libs/` and `docs/rfc/` reads; Encoding, Truncation
-   and Nesting at crate level, with the stack test; fuzzing the parser starts here.
-5. **`write` and `canonicalize`:** scenario 5; fuzzing the round trip.
-6. **`labcraft-cli fmt`:** arguments, walking, reading, JSON and human reports, atomic writes,
-   `LC0001`, `LC0002`, `LC0008`, `LC0009`, `LC0010`, the Size and Library families. `libs/embedded`.
-7. **`check`, passes 1 to 3:** name errors with their codes. `labcraft-cli check` exists from here.
-8. **`check`, pass 4:** the corpus of scenario 2. The main new piece of M0a.
-9. **`check`, passes 5 and 6:** warnings, panel, layout, icon, and the rest of scenario 4; fuzzing `check`.
-10. **The agent half of scenario 2,** by hand before the tag.
-
-Rust contributions have been open since the tag of M0a for its crates, since that of M0b for its own, and for those
-of M0v since their sections were written ([CONTRIBUTING.md](../CONTRIBUTING.md)).
-
-## 10. M0b: running and agents
-
-*Status: implemented; every step of 10.11 is done, and M0b is tagged `v0.2.0-m0b` (2026-11-13).* How the code of M0b is arranged: the crates `ir`, `runtime`, `engine` and
-`mcp`, the native crates of `visa` and of the example `results_log`, and what `check` and `labcraft-cli` gain. The
+How a program runs, and how an agent reaches it: the crates `ir`, `runtime`, `engine` and `mcp`, the native crates of the
+libraries, and what `check` and `labcraft-cli` do for them. The
 contract is elsewhere: [spec](language-spec-v0.md) 8 and 10, [`run`](cli.md) (section 6), the
 [command catalog](commands.md), the [MCP server](mcp.md), [`visa`](../libs/visa/README.md) and its
-[simulation](../libs/visa/simulation.md), [acceptance scenarios 1, 3, 4](acceptance-m0.md). The scheduler was tried
-first in the proof of concept (scenario 3), since retired: what it taught is written here.
+[simulation](../libs/visa/simulation.md), [acceptance scenarios 1, 3, 4](acceptance-m0.md).
 
 ```text
 apps/labcraft-cli ──> mcp ──> engine ──> runtime ──> ir ──> check ──> format ──> graph ──> types
@@ -552,9 +541,9 @@ apps/labcraft-cli ──> mcp ──> engine ──> runtime ──> ir ──> 
        └──> libs/embedded
 ```
 
-| Layer | Crate | In M0b |
+| Layer | Crate | What it holds |
 |---|---|---|
-| L1 | `trace` | The events of `labcraft-trace/1`, the JSON form of values with its bounded writer (commands.md 5), the bounded reader of the trace; shared with M0v (section 11) |
+| L1 | `trace` | The events of `labcraft-trace/1`, the JSON form of values with its bounded writer (commands.md 5), the bounded reader of the trace; shared with the drawing (section 11) |
 | L4 | `ir` | The dataflow IR: [ir.md](ir.md) |
 | L5 | `runtime` | Values, the scheduler, the interpreter, the primitives, the interface of a native library, the report of a run |
 | L6 | `engine` | The session, the registry of commands, runs as tasks |
@@ -569,8 +558,8 @@ its crate (spec 4.1: a Rust crate linked into the application). Each depends on 
 
 ### 10.1 What `check` gives a run
 
-*Status: implemented (step 0).* `check` was built to judge files; a run also needs what it found, in a form that
-lowering can read. So `check` has an interface for runs:
+`check` judges files; a run also needs what it found, in a form that lowering can read. So `check` has an interface
+for runs:
 
 ```rust
 pub fn check_for_run(root: LibrarySource, libraries: &dyn Libraries, names: &mut Interner, limits: &Limits) -> Checked;
@@ -602,8 +591,7 @@ pub struct Reach { functions: Vec<u32>, types: Vec<u32>, unresolved: Vec<Unresol
   whose warnings `Reach::refuses` counts as those of the folder, by the name the file is shown with. When
   `Checked::bodies` lists fewer diagnostics than it counts, those of a reached file may be among the ones it left out:
   the run is refused all the same, by the counts.
-- **What the manifests say**, normalized and in their order, in each `DeclaredLibrary`: `always`, `atomic` (0.5.0,
-  spec 8.1), `resources`, `categories`; and `file`
+- **What the manifests say**, normalized and in their order, in each `DeclaredLibrary`: `always`, `atomic` (spec 8.1), `resources`, `categories`; and `file`
   for each function, `type_files` for each type, by index in `Checked::files`. The **defaults** of inputs are the
   operands of the signatures, typed in `Resolved`; those of outputs are the defaults of their types (spec 7.2).
 - **The table of primitive signatures** is public (`check::primitives`), with the value of each default: `none`, `0`,
@@ -615,7 +603,7 @@ pub struct Reach { functions: Vec<u32>, types: Vec<u32>, unresolved: Vec<Unresol
 
 ### 10.2 `ir` (L4)
 
-*Status: implemented (step 2).* [ir.md](ir.md) defines it: a program as regions of nodes, the nodes of the diagram, each
+[ir.md](ir.md) defines it: a program as regions of nodes, the nodes of the diagram, each
 region reading only its arguments, every node with its origin and its canonical position, every value typed. It is
 written to last: the interpreter, the trace, the debugger (M5) and the linear IR (M6) build on it.
 
@@ -642,7 +630,7 @@ pub fn apply_scale(value: f64, scale: &Scale, single: bool) -> f64;  // the conv
 
 ### 10.3 Values
 
-*Status: implemented (step 3).* A run-time value is one enum, `runtime::Value`: booleans, the integers, floats and complex numbers of 3.1, `string`,
+A run-time value is one enum, `runtime::Value`: booleans, the integers, floats and complex numbers of 3.1, `string`,
 `bytes`, arrays, structs, variants, `error`, a `duration` in whole nanoseconds (spec 3.1, Q-2), a `timestamp`, a
 function reference, and a **handle** for an opaque type (the library that made it and its number there). Arrays,
 strings, structs and variants are behind an `Arc`, and a change works on a copy only when the value is shared
@@ -669,27 +657,26 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   fields, then its conversion, by the steps that `ir` evaluates constants with: `ir::apply_scale`, `ir::nanoseconds`), and
   `runtime::Writer` its text (spec 5.4), with the number writers of `trace`, so that a report and `string.format` agree.
   The default of a `timestamp` is the origin of the clock, and that of a function type a reference that fails when called
-  (spec 7.2, Q-21); from 0.7.0 that of a `queue<T>` or a `notifier<T>` is an invalid `Handle` (spec 7.2), and `ref<T>`,
+  (spec 7.2, Q-21); that of a `queue<T>` or a `notifier<T>` is an invalid `Handle` (spec 7.2), and `ref<T>`,
   which Q-21 has not settled, has no value.
 
 ### 10.4 The scheduler
 
-*Status: implemented, in `runtime::run`: deterministic mode (step 5a) and real time (step 8).* What the prototype showed (scenario 3, the proof of concept): every point of spec 8 falls out of one design.
+In `runtime::run`, for deterministic mode and real time. Every point of spec 8 (scenario 3) falls out of one design.
 
 - **Each node that runs is a task**, and a structure is a task that starts the nodes of its region as their inputs
   arrive and waits for them. A task keeps its own context: the frames of its calls, the iterations of its loops, its
   **position** (spec 8: the positions of what contains it, each loop adding its iteration), kept as a link to the
   position of what contains it plus one index, so that a task costs the same at any depth. **Readiness is counted,
   not searched**: a node knows how many of its inputs are still missing, and the producer of a value decrements the
-  count of each node that reads it. The prototype searched the pending lines of a body each time a node ended,
-  which is quadratic in the size of a body.
+  count of each node that reads it. Searching the pending lines of a body each time a node ends would be quadratic in
+  the size of a body.
 - **Ready tasks** are kept by position in a binary heap: the first runs. With a schedule seed, they are kept in a plain
-  list, one is drawn, then swapped with the last, so a draw costs one step; the first version of the prototype rebuilt a
-  heap on each draw, which was quadratic.
+  list, one is drawn, then swapped with the last, so a draw costs one step; rebuilding a heap on each draw would be quadratic.
 - **Time.** A task that takes time sleeps until a time on the clock of the run, in a heap of wake-ups. When no task is
   ready, the clock jumps to the next wake-up in deterministic mode, or the scheduler waits until then in real time. At
   one time, the settings of `--set` apply first, then the timeout, then the tasks (cli.md 6.2).
-- **Real time** (step 8) is the same scheduler on the real clock, which the `Control` gives (`real_ns`): it is read
+- **Real time** is the same scheduler on the real clock, which the `Control` gives (`real_ns`): it is read
   between two nodes, never back and never past the end of the clock, and what is due by then (the settings, the
   timeout, the sleepers whose time has come, the native calls whose work has ended, the settings of `run.set_element`)
   is taken before the next node, in that order. With no node ready, the scheduler waits on a `runtime::run::Wake` until
@@ -699,21 +686,19 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   waits until 16 ms before its time (`COARSE`), and a sleep of the high-resolution timer does the rest, so that a wake
   comes at most 16 ms late. Measured on Windows, debug build: two loops of 10 × 100 ms end in 1,005 to 1,009 ms.
   `time.now` gives the UTC time of the start, which the app's clock gives (`engine::Clock::utc_ns`), plus the clock of
-  the run, which is monotonic, so that it never goes back when the system sets its time (spec 8; decision of the owner,
-  2026-11-11). A run in real time has no limit of iterations, nodes or real time unless it is given one (cli.md 6.2).
+  the run, which is monotonic, so that it never goes back when the system sets its time (spec 8). A run in real time has no limit of iterations, nodes or real time unless it is given one (cli.md 6.2).
 - **One thread runs the diagram.** The scheduler and the nodes it runs share one thread: the interpreter is cheap, and
   a single thread keeps the order of spec 8 a fact of the code rather than of locks. What can block is a **native
-  call** (a VISA read, later a file): in real time its work (`Step::Blocking`, 10.6) runs on a thread of the pool, and
+  call** (a VISA read, a file): in real time its work (`Step::Blocking`, 10.6) runs on a thread of the pool, and
   its end comes back to the scheduler, which `Wake` wakes, so a call that waits for an instrument does not stop the
-  other loops (D-12). **The pool** (`runtime::run::Pool`; decision of the owner, 2026-11-11) is one per session of
-  `engine`: its threads start when work comes and no thread is idle, at most 64 at once *(proposed)*, and each ends after
+  other loops (D-12). **The pool** (`runtime::run::Pool`) is one per session of
+  `engine`: its threads start when work comes and no thread is idle, at most 64 at once, and each ends after
   10 s without work. Work beyond that waits its turn, never a fault; work that a run abandons keeps its thread until it
-  returns, and counts. A simulated instrument never blocks, so in M0b only the library of the tests of `runtime` gives
-  work to the pool; real instruments come with M4. In deterministic mode a simulated call does not block: it does its work at once and says how long it took,
+  returns, and counts. A simulated instrument never blocks: what blocks is a real device or a file (10.6). In deterministic mode a simulated call does not block: it does its work at once and says how long it took,
   and its task sleeps that long, so the waits of parallel branches overlap and the run replays exactly; work that blocks
   runs at once on the thread of the run, as it does without threads. The two modes share all the code but the clock and
   where that work runs.
-- **The locks of `atomic` functions** (spec 8.1, 0.5.0; *status: implemented, #374*). The scheduler keeps a table of locks by
+- **The locks of `atomic` functions** (spec 8.1, #374). The scheduler keeps a table of locks by
   handle (`Handle`: the library that made it and its number there, taken in the order of the name of the library, then
   of the number), each with the frame of the call that holds it and the queue of the tasks that wait for it, in the
   order they started to wait, and in the global order of spec 8 among those that started at one time: at its release the
@@ -729,8 +714,7 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   find** (spec 8.1): a body reaches only the handles its call holds or those it opens; a deterministic run in which
   tasks wait for a lock while none is ready and none sleeps is therefore a bug of the runtime, caught as the fault
   `LC8004`.
-- **Running compute nodes on several threads**, D-12's blocks on a thread pool, comes when a program needs it (M2 or
-  later). Nothing above stops it: the order of spec 8 binds deterministic mode, and a real-time run may run ready
+- **Running compute nodes on several threads**, D-12's blocks on a thread pool, comes when a program needs it. Nothing above stops it: the order of spec 8 binds deterministic mode, and a real-time run may run ready
   nodes side by side.
 - **Calls are iterative.** A call is a frame on the heap, not a call of the interpreter on the stack: the depth limit
   (`LC8003`) is a count, and a deep recursion of the program cannot overflow the process. Every thread that runs a
@@ -740,8 +724,8 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
   the same way: no task starts; waits end at once; a native call in progress ends within the grace period, on the clock
   of the run, or is abandoned when the period ends and its resource reported as leaked; then each resource the run
   opened is released by its library. In real time the grace period waits on the real clock for the calls that sleep and
-  the work on the pool, and a second Ctrl-C (`Control::grace_over`, which wakes it) ends it at once. The prototype first had faults release resources while a call still used them:
-  both paths now go through one function, and so will these.
+  the work on the pool, and a second Ctrl-C (`Control::grace_over`, which wakes it) ends it at once. An abort and a fault go through one
+  function, so that neither releases a resource that a call still uses.
 - **A panic** of a primitive or of a native body, on the thread of the run or on a thread of the pool, is caught there
   and ends the run with the fault `LC8004`, released as any fault is; the session goes on. The call whose library
   panicked ends there, its keys given back: the resources it was given are released with the others, not leaked.
@@ -755,7 +739,7 @@ strings, structs and variants are behind an `Arc`, and a change works on a copy 
 
 ### 10.5 The interpreter and the primitives
 
-*Status: implemented (steps 3 and 5a).* A frame holds the values of a region instance and the state of the panel of its call (spec 10: a `switch` holds, a
+A frame holds the values of a region instance and the state of the panel of its call (spec 10: a `switch` holds, a
 `button` is seen by one read). A node runs by its kind (ir.md, section 4), skips by its `Skip` (ir.md, section 5), and
 checks the limits of cli.md 6.2 as it goes: iterations of a loop, nodes run, depth, memory, the real time of a
 deterministic run. A limit reached is a fault at that node.
@@ -791,11 +775,10 @@ pub fn outputs_on_error(env: Env, skip: &Skip, inputs: &[Value], failed: Option<
   small walk runs through the bodies with the `Skip` that lowering built; in the harness, every constant of `examples/`,
   `libs/` and `docs/rfc/` is a value of its type that writes as text, and every primitive their nodes call has a body.
 - **Limits:** the logical size is below what the process holds: `string.split` of 4 million commas counts 61 MB and
-  takes 153 MB, `array.repeat(true, 50000000)` counts 810 MB and takes 1.1 GB (measured on Windows, by the review of
-  step 3); a run under the default limit of 1 GiB may hold about 2.5 times that. `cargo xtask codes` checks section 5 of
+  takes 153 MB, `array.repeat(true, 50000000)` counts 810 MB and takes 1.1 GB (measured on Windows); a run under the default limit of 1 GiB may hold about 2.5 times that. `cargo xtask codes` checks section 5 of
   cli.md, not the codes of `run` (6.6) that `FaultCode` gives.
 
-**`runtime::run`** (step 5a) runs `functions[0]` of a `Program` to its end and gives a `RunEnd`: the status of spec 8.2,
+**`runtime::run`** runs `functions[0]` of a `Program` to its end and gives a `RunEnd`: the status of spec 8.2,
 the outputs, the fault or the abort and where it was, the clock, the resources each with what its library says of it, the
 commands of the instruments and the logs of the libraries, the settings of the panel and whether each applied. It is given
 the `Checked` files, which name where an error was made, the native libraries of the run with what they judged of the
@@ -820,8 +803,7 @@ each `set`, which `runtime::trace` writes (10.7).
 
 ### 10.6 Native libraries
 
-*Status: implemented: the interface, `labcraft-visa` and `labcraft-results-log` (step 4), `Blocking` and the pool
-(step 8), the context of a run and `runtime::io`, `runtime::stream`, `labcraft-net`, `labcraft-serial`, `labcraft-console` and `labcraft-file` (M4).* The runtime defines what a library with native functions gives it (`runtime::native`):
+The runtime defines what a library with native functions gives it (`runtime::native`):
 
 ```rust
 pub trait NativeLibrary: Send + Sync {
@@ -882,7 +864,7 @@ pub struct CallContext { pub now: i64, pub room: u64 }                 // the cl
   `cargo xtask codes` checks that each has its row there. A library says its problems in the order of the keys of its
   section, which `toml` sorts: the tool sorts the diagnostics of a run by place (cli.md 4.2).
 
-- **What a library learns of its run** (M4, io.md 7), besides its section: whether a simulation file was given at all
+- **What a library learns of its run** (io.md 7), besides its section: whether a simulation file was given at all
   (`Context::simulation_file`: with `--sim visa-only.toml`, `net` finds no device and never goes to the hardware), the
   mode, the project, and who started the run (`StartedBy`): the human, who has every right (io.md 4), or an agent by the
   name of its client, with its `runtime::io::Rights`. The host makes them for each run: `labcraft-cli run` and `exec`,
@@ -893,13 +875,13 @@ pub struct CallContext { pub now: i64, pub room: u64 }                 // the cl
   for `net`, `serial`, `visa` and `--allow-hardware`. `runtime::io::serial_lines_refused` is the rule of the lines of a
   serial port (libs/serial, `dtr` and `rts`) for `serial` and `visa.sim`, which are of one layer and do not depend on
   each other; it names `serial.Flow` by the places of its values, and a test of `serial` holds them to `Flow.lct`.
-- **The console** (M4, io.md 5, `labcraft-console`) is the first library whose body each host completes: `Console::new()` keeps
+- **The console** (io.md 5, `labcraft-console`) is the first library whose body each host completes: `Console::new()` keeps
   the lines of the program for the report alone (`LibraryRun::console`, which the run asks for at its end, into `console` of
   the report, and as it goes, into `Progress::console`, which `run.status` gives: bounded at 10,000 lines within the budget of
   the run, `ConsoleLines`), and `Console::with_sink` also gives each line, as it is written, to the `Sink` of the host:
   stderr for `labcraft-cli run`. `labcraft-cli mcp` and the IDE give no sink: the first writes only protocol on stdout, the
   second reads the field `console` of the report that it asks `run.status` for, every quarter of a second (ide.md 4).
-- **Files** (M4, io.md 5, `labcraft-file`) are real in every mode and under `--sim`. A call resolves its paths once,
+- **Files** (io.md 5, `labcraft-file`) are real in every mode and under `--sim`. A call resolves its paths once,
   as `Blocking` work: against the project, then in their real form (`io::real_form`, which the window uses too): the
   part that exists made canonical, found by halves, and the rest as given; none when that rest climbs with `..` or its
   first part exists and does not resolve. A run of an agent reaches with no consent what is inside and under no hidden
@@ -924,7 +906,7 @@ pub struct CallContext { pub now: i64, pub room: u64 }                 // the cl
   window shows; `Consent::ask` returns `false` when that run is aborted: the host that aborts the run takes its question
   away. A call that waits for a question holds a thread of the pool (10.4) while it waits.
 - **The endpoints of the whole file**: each library says the endpoints of io.md 2 that its section describes
-  (`NativeLibrary::endpoints`, none by default; `visa.sim` those of its instruments with a real name, from 0.5.0), and
+  (`NativeLibrary::endpoints`, none by default; `visa.sim` those of its instruments with a real name), and
   the engine gives their union, sorted, to every library of the run (`Context::endpoints`), so that `net` and `serial`
   know an endpoint of `visa` (io.md 6). An endpoint that two libraries give refuses the run with `LC8112` (cli.md 6.6), at
   the value of the second in the order of the file, which each library places by the span of the value it read
@@ -934,15 +916,15 @@ pub struct CallContext { pub now: i64, pub room: u64 }                 // the cl
   (`resource_not_found` for a text that is no name), then `io.unsupported`, then `open_real`, then the open itself.
 - **What a run holds is the library's own** (`LibraryRun`): its sessions and simulated instruments live and end with
   the run, and `describe` and `release` read them there.
-- **A native library gives the bodies of its sub-libraries too** (0.5.0): `labcraft-visa` those of `visa` and of
+- **A native library gives the bodies of its sub-libraries too**: `labcraft-visa` those of `visa` and of
   `visa.sim`. The engine gives it every library of the run that is its own or one of its sub-libraries, and one run of it
   serves them all, so that they share its handles and its instruments; the kind of a handle names its type from the
   library (`sim.instrument`, which the report writes `visa.sim.instrument`). A call reaches it by the `function` of its
   `extern rust` alone, so the native functions of its libraries have names apart (`open`, `sim_open`). A sub-library of a shipped library is
   embedded with its manifest, as `visa.sim` from `libs/visa/sim/`, its files shown as `<labcraft>/visa/sim/open.lcf`; the
   simulation files there stay those of `visa`. Its manifest names its folder, `sim` (cli.md 3).
-- **What libraries keep for the report has one budget per run** (`LogBudget`, decision of the owner, 2026-11-10): 16 MiB
-  *(proposed)*, or `--max-memory` when lower (`LogBudget::of_run`), which every library of the run is given and takes
+- **What libraries keep for the report has one budget per run** (`LogBudget`): 16 MiB,
+  or `--max-memory` when lower (`LogBudget::of_run`), which every library of the run is given and takes
   from, so that what a program sends to instruments or logs stays within that bound. A library that finds it spent counts
   what it no longer keeps, from the first entry that does not fit, so that what it keeps is the start of what it was given.
 - **A call is a small state machine.** It returns `Sleep` to wait on the clock of the run (the latency of a simulated
@@ -953,46 +935,43 @@ pub struct CallContext { pub now: i64, pub room: u64 }                 // the cl
   the thread of the run: in real time it runs on the pool (10.4) while the call waits, holding its keys; in deterministic
   mode and without threads it runs at once. What it returns is given to the call by `resume`, then the call steps on. The scheduler calls `step` again after each wait, so a
   call can wait in its middle, as an instrument that is busy makes it (simulation.md 4).
-- **A library owns what it guarantees** (spec 8.1): `visa` (`visa.sim` from 0.5.0) keeps each of its calls atomic on
-  its session, and each instrument handling one command at a time, through keys that the runtime lends (`Exclusive`).
+- **A library owns what it guarantees** (spec 8.1): `visa.sim` keeps each of its calls atomic on
+  its handle, and each instrument handling one command at a time, through keys that the runtime lends (`Exclusive`).
   A key is a queue of the
   scheduler that gives it to the call that waits for it first in the global order of spec 8, so that a replay is exact;
-  in real time too, since one thread steps every call (decision of the owner, 2026-11-11), and work on the pool keeps the
+  in real time too, since one thread steps every call, and work on the pool keeps the
   keys of its call. The runtime locks nothing on its own but the resources of the functions marked `atomic` (spec 8.1,
-  10.4), from 0.5.0. **A lock and a key never deadlock**: a native call waits for the locks of its resources before it
+  10.4). **A lock and a key never deadlock**: a native call waits for the locks of its resources before it
   starts, so before its first `step` and before it holds a key, and gives its keys back by its end, so a call that holds
-  a key never waits for a lock (decision of the owner, 2026-11-29).
+  a key never waits for a lock.
 - **The simulation file** is split by the tool (cli.md 6.2): each library gets its table, with the spans of its keys,
   so that a diagnostic points at its key (simulation.md 7), and judges it with its own codes. `cargo xtask codes` also
   checks that the codes of each library equal the table of its document.
-- **Resources** are what the manifest declares (`resources = ["session"]` for `visa` until 0.5.0, then
-  `resources = ["instrument"]` for `visa.sim`, and none for `visa`, whose `Session` holds the handle of a transport). The
+- **Resources** are what the manifest declares (`resources = ["instrument"]` for `visa.sim`, and none for `visa`, whose `Session` holds the handle of a transport). The
   runtime counts what was opened, what
   stays open and what leaked, for the report (`resources`, commands.md 7), which shows each by what `describe` gives;
   and it calls `release` on what a run leaves open after an abort or a fault.
 
 `labcraft-visa` holds the handles of `visa.sim`, the `SIM::` backend of [simulation.md](../libs/visa/simulation.md) (the
 clock in whole nanoseconds, the noise generator, the error queue and the status registers, the faults), and the native
-bodies of `visa.sim` and `visa.resolve`, over the same instruments (sessions until 0.5.0). The fuzz target `simulation` reads and judges simulation
+bodies of `visa.sim` and `visa.resolve`, over the same instruments. The fuzz target `simulation` reads and judges simulation
 files, and runs every instrument of a file it accepts (`fuzz/README.md`).
 
-**From 0.5.0** (M4; [libs/visa](../libs/visa/README.md), decisions of the owner of 2026-11-24 and
-2026-11-26), `visa` is written in LabCraft, in the `.lcf` and `.lct` files of `libs/visa`, and its crate keeps two
-things. The native `visa.resolve` reduces a name by `runtime::io::endpoint` and gives its route by
+`visa` itself is written in LabCraft ([libs/visa](../libs/visa/README.md)), in the `.lcf` and `.lct` files of `libs/visa`,
+and its crate keeps two things. The native `visa.resolve` reduces a name by `runtime::io::endpoint` and gives its route by
 `Context::simulation_file`, so that the name a human allows and the name `visa` opens are read by the same code. The
 sub-library `visa.sim`, in `libs/visa/sim/` beside the files shipped there, is the `SIM::` backend behind a handle:
-its instrument is opened by its name (a `SIM::` name or a real one), takes each write as one command, as in M0, and
-gives its answers followed by `\n`, with the keys, the clock and the log of today, so that the times of a run and the
-commands and answers of its report do not change, with one exception: a write that ends in a terminator of its own,
-such as `X\r`, is sent as `X\r\n` and the simulator takes the command `X`, where M0 took `X\r`, which matched nothing
-(decision of the owner, 2026-11-28). A real instrument is reached by `labcraft-net` and
-`labcraft-serial`, which know nothing of VISA. What the report counts does change: the resources of the transports
-(`visa.sim.instrument`, `net.connection`, `serial.port`) instead of `visa.session`, since a session is no handle but a
-value that holds one. *Status: implemented: `visa.sim`, `visa.resolve`, `LC8112`, and `visa` written in LabCraft; the
-native functions of `visa` of M0b are gone.*
-`labcraft-results-log` keeps the results it is given, as the proof of concept did, and the report shows them (`logs`,
-commands.md 7, decision of the owner, 2026-11-09): one entry per call, with its time and the input it holds, whose type in the
-signature the host writes it against; the first 1,000 entries *(proposed)*, each costing the logical size of its value from
+its instrument is opened by its name (a `SIM::` name or a real one), takes each write as one command, and
+gives its answers followed by `\n`, with the keys, the clock and the log; a write that ends in a terminator of its own,
+such as `X\r`, is sent as `X\r\n` and the simulator takes the command `X`.
+A real instrument is reached by `labcraft-net` and
+`labcraft-serial`, which know nothing of VISA. The report counts the resources of the transports
+(`visa.sim.instrument`, `net.connection`, `serial.port`), since a session is no handle but a
+value that holds one.
+
+`labcraft-results-log` keeps the results it is given, and the report shows them (`logs`,
+commands.md 7): one entry per call, with its time and the input it holds, whose type in the
+signature the host writes it against; the first 1,000 entries, each costing the logical size of its value from
 the budget of the run, then a count of the others, so that the log is the start of what the run wrote. A call stepped once it has ended, which only a defect of the
 scheduler does, gets the error `results_log.not_in_progress`.
 
@@ -1000,16 +979,16 @@ scheduler does, gets the error `results_log.not_in_progress`.
   command takes the key of its instrument for its latency only, so an instrument handles one command at a time, whichever
   handle sends it, and is free while a handle waits for its answer or its timeout (simulation.md 4). A handle is the
   number `n` of its run, from 1, so the default of a `visa.sim.instrument`, numbered 0, is no handle.
-- **What it keeps for the report:** the first 1,000 commands of each instrument *(proposed)*, then a count of the others;
+- **What it keeps for the report:** the first 1,000 commands of each instrument, then a count of the others;
   of each command and answer, its first 1,000 code points and its length (commands.md 5); each command kept costs its two
   texts as kept and 64 bytes from the budget of the run, past which commands are counted, not kept. A handle holds the
   index of its instrument, not its name.
-- **Tests:** `libs/visa/src/tests.rs`, with a small driver that gives the keys and the clock as the scheduler will; the
+- **Tests:** `libs/visa/src/tests.rs`, with a small driver that gives the keys and the clock as the scheduler does; the
   expected values worked out by hand, or by a Python script written from simulation.md 3 alone, which gives the factor that
   the document states. `cargo xtask codes` compares `labcraft_visa::CODES` with simulation.md 7. `labcraft-visa` builds for
   WASM.
 
-`labcraft-net` (M4, [libs/net](../libs/net/README.md)) holds the connections and sockets of a run, real or simulated. An
+`labcraft-net` ([libs/net](../libs/net/README.md)) holds the connections and sockets of a run, real or simulated. An
 open reduces the host and the port to its endpoint (io.md 2), then follows `io::open_real`; a real open, read or write is
 `Blocking` work over the standard library, and a call holds the key of its handle for all of its length. A real
 connection keeps the bytes received and not taken behind a mutex its work owns, and a clone of its stream outside, so that
@@ -1028,7 +1007,7 @@ or a read on it, and the reader of the keys every device of the file has (`laten
 the bounds), with the codes of the library that reads its section (`stream::Codes`). What is a library's own stays in it:
 the datagrams of UDP, the endpoints, the faults, the settings of a port.
 
-`labcraft-serial` (M4, [libs/serial](../libs/serial/README.md)) holds the ports of a run, real or simulated, as `net` its
+`labcraft-serial` ([libs/serial](../libs/serial/README.md)) holds the ports of a run, real or simulated, as `net` its
 connections: an open reduces the name to its endpoint (io.md 2), gives `io.unsupported` on a host without serial ports
 (WASM), then `io.invalid_argument` for a setting out of range, refuses a port open in this run (`serial.port_busy`, kept as
 a set of the endpoints open or opening), then follows `io::open_real`; a real open, read or write is `Blocking` work over
@@ -1042,9 +1021,9 @@ yet.
 
 ### 10.7 The trace and the report
 
-*Status: implemented (step 5b).* The runtime writes the trace (`labcraft-trace/1`, commands.md 8) as it runs, to a sink the caller gives, and the values
+The runtime writes the trace (`labcraft-trace/1`, commands.md 8) as it runs, to a sink the caller gives, and the values
 of its report (`labcraft-run/1`, commands.md 7), both through the crate `trace` (L1): the events, and the JSON form of
-values with its bounds (commands.md 5), so that the report, the trace and the reader of M0v cut a value the same way.
+values with its bounds (commands.md 5), so that the report, the trace and its reader cut a value the same way.
 The runtime turns its `Value` into that form; `trace` never sees `runtime`. Neither the trace nor the report knows
 where it is written: `engine` and the app decide.
 
@@ -1056,8 +1035,8 @@ where it is written: `engine` and the app decide.
   `RunEnd`. What a frame binds, by name and type, and the text of each arm (its patterns as `format` writes them, as the
   title of an arm in a diagram, never cut) are found once per function, by walks that keep their own stack. `types` holds the values
   that the body binds, not the inputs, which `in` gives; a name bound with two types is left out, and each event that binds
-  it gives its type. `out` names each value by its first name: a second name that a line gives (`err = e3`) makes no event. Each event of a node in loops names them in `loops`, with its `iter`, from the same walk; the
-  reader of the viewer does not use them yet (M0v).
+  it gives its type. `out` names each value by its first name: a second name that a line gives (`err = e3`) makes no event. Each event of a node in loops names them in `loops`, with its `iter`, from the same walk; the reader
+  uses them to tell apart the nodes that share a name (11.2).
 - **`runtime::report`** writes `labcraft-run/1` from the `RunEnd`, with what the run does not know given by the caller: the
   id of the run, the `check` made before it and what became of its trace, each already JSON, and the real time. `refused`
   writes the report of a run that nothing ran.
@@ -1069,36 +1048,30 @@ where it is written: `engine` and the app decide.
   instruments and the logs, which give way first, each list with its brackets counted. The outputs and the settings of
   the panel that do not fit even with their value cut are counted in `outputs_more` and `panel_more`, and the loops of a
   fault or an abort past 1,000 in `loops_more`. The `check` and the trace are given within their own bounds: in the order
-  of commands.md 2, the diagnostics give way before the values of the outputs, which `engine` (step 6) will do when it
-  makes them.
+  of commands.md 2, the diagnostics give way before the values of the outputs, which `engine` does when it
+  makes them (10.8).
 
 ### 10.8 `engine` (L6)
-
-*Status: implemented (steps 6a, 6b, 8 and 9b): the registry, the session, the commands of commands.md 6,
-`guide.read` having come with the skills (step 9b), `diagram.svg` and the `view.*` commands with M0v (11.5),
-`view.open_trace` with its step 8; the kept check, runs as tasks with the converter of arguments, `engine::Workspace`
-with the disk in `labcraft-cli` and `engine::Memory`, and `cargo xtask commands`.*
 
 As in the Craft apps: a **session** and a **registry** of commands (D-18).
 
 - **The registry** holds each command as the data of commands.md 1: id, label, summary, description, schema of its
   parameters, result, errors, effects, `long`, `planned`. `Session::execute(id, params)` is the only way in: the CLI,
-  the MCP server and later the IDE call it. A panic in a command is caught there and returned as `internal`, the last
-  resort that the app holds in M0a (section 6). `cargo xtask commands` checks the registry against the tables of
+  the MCP server and the IDE call it. A panic in a command is caught there and returned as `internal`, the last
+  resort that the app holds for a file (section 6). `cargo xtask commands` checks the registry against the tables of
   commands.md 6.
 - **The session** holds the root of the project, the libraries (those shipped, which the app hands it as files, and
   the folders of `--lib-path`), the native libraries the app gave it, its kept checks, and its runs. The parameters of
   a call are judged against the schema of its command before it runs (`params.unknown` with the nearest name,
   `params.missing`, `params.invalid`), and its paths by the rules of commands.md 2, which `engine::paths` applies on every
   system, the forms that Windows reads otherwise included, so that a project behaves the same wherever it is opened.
-- **The kept check** (commands.md 6.2; decisions of the owner, 2026-11-10): the session keeps the last report of each
+- **The kept check** (commands.md 6.2): the session keeps the last report of each
   folder it checked, at most 8, with what that check saw, noted while it ran: the files that the walk of the folder
   found or refused and what it said, the folders of `--lib-path` that could be listed, for each library looked for the
   folder found under each and its files, and for each file read the SHA-256 of its bytes (or the size that refused it,
   or the error of the system). A command that reports a check looks again the same way, reading every file but parsing
   none, and compares: equal, the report is given at once; different, the whole folder is checked again, so that the
-  answer is always the one a full check gives. Size and time of change were not enough: the review of 6a found a file
-  rewritten with the same size within one tick of NTFS, which keeps both. A command that writes also drops what is
+  answer is always the one a full check gives. Size and time of change are not enough: a file rewritten with the same size within one tick of NTFS keeps both. A command that writes also drops what is
   kept. Measured in release on one machine, files in the cache of the system: a first check, then a kept one, of
   `examples/` 4 ms and 1 ms, of 2,100 files 311 ms and 200 ms, of 21,000 files 3.1 s and 2.1 s: reading the files is
   most of the cost, and keeping saves what parsing and typing take. The command line notes nothing of what it reads. Measured in release on one machine: `examples/` in 45 ms, 2,100 files in 0.4 s, 21,000
@@ -1114,7 +1087,7 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
   request holds it. A waiter blocks on the condition of the runs; `run.abort`, `run.set_element` and Ctrl-C reach the
   scheduler through `runtime::run::Control`, which also asks the run where it is (`wants_progress`, `progress`), and wake
   it when it waits in real time: the scheduler writes the `running` report, with its clock and its loops, only when someone
-  waits for it. **`run.set_element`** (decision of the owner, 2026-11-11) queues the setting with the run and waits: the
+  waits for it. **`run.set_element`** queues the setting with the run and waits: the
   thread of the run judges it against the panel of its program as `prepare` judges `set` (`prepare::judge_setting`), so that
   the program never crosses threads, gives it to the scheduler, which applies it between two nodes, and answers with its
   entry of `panel` (`runtime::report::panel_entry`), or `params.invalid` with the code of the refusal; a setting the run
@@ -1124,30 +1097,30 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
   session aborts it (commands.md 4). The kept reports are held as text. The app gives the real clock
   (`engine::Clock`, with the UTC time for `time.now` in real time; `engine::Still` in tests, whose reports say
   `real_ms: 0`, and on which `run.start` refuses a run in real time, `command.not_enabled`, since its clock would never
-  move: `Clock::moves`; decision of the owner, 2026-11-11) and the id of the process,
+  move: `Clock::moves`) and the id of the process,
   which names the `.partial` of a trace. `engine::run_to_end`, without threads, refuses a run in real time
   (`command.not_enabled`).
 - **What a run is given** is converted by `engine::runs::convert` (cli.md 6.3, 6.4), a value read against its type as a
   literal is: a number reads once in the kind of its type and converts as a wire does, through `ir::literal_number`, so
-  an argument has the bits of the literal it would be. `args` take the JSON form exactly (decision of the owner, 2026-11-10): a number
+  an argument has the bits of the literal it would be. `args` take the JSON form exactly: a number
   without a unit is a JSON number, but for `nan`, `inf`, `-inf` and a wide integer written as digits. The arguments and
   the settings are judged on the lowered program, each problem at its name; when `check` refuses the run, it is not
   lowered, and the arguments are judged against the signature that `check` found, without a position, so that one report
   still gives every problem (cli.md 6.1, step 2), but the settings, which need the panel as lowering settles it, are not
   judged. Every problem is found before the report is written: the codes of
-  cli.md 6.6, said as JSON, out of the enumeration `Code` (decision of the owner, 2026-11-10).
+  cli.md 6.6, said as JSON, out of the enumeration `Code`.
 - **The report** is written by `runtime::report`, which takes the `check` and the trace as parts that give way
   (`runtime::report::Part`), in the order of commands.md 2: the values of the outputs first, then the diagnostics,
   warnings before errors, then the commands of instruments and the logs, then the events of an inline trace.
 - **The trace** of `trace: file` goes to `<file>.<process>-<session>-<run>.partial` as the run goes, `<file>` being
   `.labcraft/runs/<function>.trace.jsonl`, or `.labcraft/runs/<folder>/<function>.trace.jsonl` for a folder that is not
-  the root (decision of the owner, 2026-11-10), through `Workspace::create`, then is renamed over the last trace; the
+  the root, through `Workspace::create`, then is renamed over the last trace; the
   session is numbered in its process, so two sessions never write one `.partial`. `.labcraft/.gitignore` is written when
   `.labcraft` is made, and given the lines it lacks when the settings of the project are written (commands.md 8). A folder of traces that a link leads elsewhere is refused, for writing and for `run.trace`
   (commands.md 2), and the report says so in `trace.error`. A run removes the `.partial` of its function that its own
   session left, and those of a process that no longer runs: a process holds the lock of `.<process>.lock` in each
   folder where it writes a `.partial` (`Workspace::try_lock`), kept in a table of the process until `runs::let_go`, and
-  one whose lock is free or missing has ended (decision of the owner, 2026-11-11). `run.trace`
+  one whose lock is free or missing has ended. `run.trace`
   reads a trace through `Workspace::open`, one pass a page, keeping each `call` by its place in the file. The first line
   names the files of the folder and of the shipped libraries that the run reaches; a file of a `--lib-path` library is
   not named yet.
@@ -1160,7 +1133,7 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
   (`cargo xtask libs`). `Shipped` has them all read once, at its first check, by `check::read_shipped`, which then
   freezes its interner; each check starts from a copy of it (`Shipped::names`) and takes them as they were read
   (`check::Content::Read`), so that the check after each command does not parse them again. Its clones share what it read.
-- **The skills of `skills/`** are built into `engine` by its `build.rs` (step 9b): a folder with a `SKILL.md` is a
+- **The skills of `skills/`** are built into `engine` by its `build.rs`: a folder with a `SKILL.md` is a
   skill, and each Markdown file of it is served by its path in the folder, so a new file needs nothing declared.
   `engine::guide` holds them and `guide.read` serves them, by exact names, never as paths: they are the documentation
   of the tool, of its version, and not programs that a library ships, so they need no app to hand them over.
@@ -1171,16 +1144,15 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
   simulation.md 9 says.
 - **The state of the viewer** (the folder open, the function shown, the view state that the file does not hold, the
   preference of the standard view, the trace shown) is held by the session too, and the `view.*` commands change it;
-  the app reads it each frame, as in the Craft apps. M0v writes that part (`engine::view`, section 11.5).
+  the app reads it each frame, as in the Craft apps (`engine::view`, section 11.5).
 - **`engine` builds for `wasm32-unknown-unknown`**, where the commands of runs are not enabled, having no threads (D-22);
   `engine::run_to_end` runs one there on the caller's thread, the same judging, run and report, which the corpus of runs
-  uses in WASM (decision of the owner, 2026-11-10). The web viewer
+  uses in WASM. The web viewer
   runs a session in a worker and sends it commands as an id and parameters in JSON, so the boundary of the worker is
   that of the commands, and a trap restarts the worker with a new session. On the desktop, the session runs on a
   thread of `format::STACK_SIZE`, and the interface sends it commands through a channel.
-- `fmt` and `check` become the commands `file.format` and `library.check`, and `labcraft-cli` calls them like the
-  others. `diagram.svg` and the `view.*` commands came with M0v (commands.md 6.5); the MCP server exposes each one once
-  it is enabled.
+- `fmt` and `check` are the commands `file.format` and `library.check` for a client of the session. The MCP server
+  exposes a command once it is enabled.
 
 ### 10.9 `mcp` (L7)
 
@@ -1190,9 +1162,9 @@ gives `run_start`), its schema from the registry, a command error returned with 
 requests run in order on another thread, while `ping`, `run_status`, `run_set_element` and `run_abort` answer at once
 from the reading thread, so an agent can always stop what it started; progress and cancellation are notifications
 on the same stdout, written one whole line at a time. `labcraft-cli mcp` starts it on a session of its own (D-18),
-headless in M0b. The instructions it gives point to `guide.read`, the first call of an agent (mcp.md 8).
+headless, or on that of the window (12.8). The instructions it gives point to `guide.read`, the first call of an agent (mcp.md 8).
 
-*Status: implemented (step 9a).* `labcraft_mcp::serve` takes the session and the two ends of stdio. The caller's
+`labcraft_mcp::serve` takes the session and the two ends of stdio. The caller's
 thread reads: a line is read within 16 MiB and dropped as it comes past that, then read as JSON by
 `engine::read_json`, the reader of `--args`, without recursion; it answers `initialize`, `ping`, `tools/list`,
 and `run_status`, `run_set_element` and `run_abort` through `Runs::execute`, which needs no session. A worker
@@ -1200,15 +1172,15 @@ thread of `format::STACK_SIZE` holds the session and runs the other calls of the
 text of its request, at most 16 of them and 16 MiB in all, read again when its turn comes), through
 `Session::execute_waiting`: `run.start` and `run.wait` wait on the run with an `engine::Waiter`, told where the
 run at each second from the start of the wait, and stopped by a cancellation, which `Runs::wake_waiters` makes it see at once. The tools are those the
-registry enables, less `view.*` when no viewer serves the session. When stdin closes, the queue is dropped,
+registry enables, less `view.*` when no window serves the session. When stdin closes, the queue is dropped,
 the call going stops waiting, the worker ends, `run.abort` waits for the final report of a run still going,
 and `labcraft-cli` lets go of the locks of the process (`runs::let_go`), whose one session ends with it.
 
 ### 10.10 `labcraft-cli`
 
-It gains `run` (cli.md 6) and `mcp` (step 9), both through `engine`. `--real-time` gives `mode: "real_time"` (step 8). `run` starts a session on `FOLDER` and calls
+`run` (cli.md 6) and `mcp` go through `engine`. `--real-time` gives `mode: "real_time"`. `run` starts a session on `FOLDER` and calls
 `Session::start_run`: the parameters of `run.start`, judged as `execute` judges them, and `engine::runs::CommandLine`,
-what the command line gives beyond them (decisions of the owner, 2026-11-11): the current folder, which paths are shown
+what the command line gives beyond them: the current folder, which paths are shown
 from as `check` shows them; the values of `--arg` and `--set` as text, which `engine` reads against their types with the
 freedoms of cli.md 6.3 (`Converter::text_value`), before the converter that MCP uses, whose `args` stay in their exact JSON
 form; and its files outside the project, `--args`, `--sim` and `--trace FILE`, whose `.partial` is written beside it.
@@ -1219,14 +1191,13 @@ a value: `runtime::constant_text`, the writer of `string.format` with its cuts, 
 when the command line asks for it (`CommandLine::texts`, `Runs::output_texts`), at most 16 KiB for an output and 1 MiB
 for all; past that, an output shows its JSON form. It implements `Workspace` (its locks through `File::try_lock` of `std`) and the real `Clock`
 (`engine::Clock`), and gives the id of its process, which names the `.partial` of a trace and its lock (10.8). It gives
-the session the native crates it links (`labcraft-visa`, `labcraft-results-log`), and turns Ctrl-C into an abort
+the session the native crates it links (those of `labcraft_libs::natives()`, 10.6, and `labcraft-results-log`), and turns Ctrl-C into an abort
 (`Runs::abort_going`), a second one into the end of the grace period (`Runs::end_grace`, which
 `runtime::run::Control::grace_over` gives the scheduler; cli.md 6.5), through the `ctrlc` crate (MIT OR Apache-2.0).
-Wrong usage that only `run.start` sees is still exit 2. `run` is not in the WASM build of M0
-(D-22); the deterministic part of `runtime` still builds for `wasm32-unknown-unknown`, which `cargo xtask wasm`
+Wrong usage that only `run.start` sees is still exit 2. `run` is not in the WASM build (D-22); the deterministic part of `runtime` still builds for `wasm32-unknown-unknown`, which `cargo xtask wasm`
 checks, for the web simulation of M10.
 
-### 10.11 Tests and the order of work
+### 10.11 Tests
 
 | What | Where | Scenario |
 |---|---|---|
@@ -1241,71 +1212,28 @@ checks, for the web simulation of M10.
 
 **The corpus of runs is the reference of `run`**, as the corpus of `type-errors` is for `check`. A case holds what a run
 needs and the parts of `labcraft-run/1` it asserts: status, outputs, clock, resources, abort, panel, the commands each
-instrument saw. Its expected values are worked out by hand, as the tests of the proof of concept were, and each says how.
-The proof of concept ran the corpus too, through a small runner, until the Rust `run` passed all of it: then
-`tools/lcf-poc` was retired (2026-11-15), and the corpus stayed.
+instrument saw. Its expected values are worked out by hand, and each says how.
 
-The corpus starts with step 5b (decisions of the owner, 2026-11-10): scenario 1 on `check_voltage`, the six points of
+It holds, among others, scenario 1 on `check_voltage`, the six points of
 scenario 3 on `two_benches`, one case for each fault of `LC80` that a deterministic run reaches, and runs refused by
 `check` or by the simulation file. A case is `run.json`, the parameters of `run.start` (commands.md 6.4), so that `engine`
 runs it as it is, and `expected.json`, the parts of the report it asserts. The values of noisy quantities are exact, given
 by `tests/acceptance/runs/noise.py`, written from libs/visa/simulation.md alone. Its paths are those of `run.start`, from the
-root of the project, which is the repository (decision of the owner, 2026-11-10). `tests/harness` gives each `run.json`
+root of the project, which is the repository. `tests/harness` gives each `run.json`
 to `run.start` unchanged, on a session of `engine` on the repository in memory, natively through the command and in WASM
-through `engine::run_to_end`. The proof of concept ran it too until its retirement.
+through `engine::run_to_end`.
 
-**A case in real time** (step 8; decision of the owner, 2026-11-11), `s3-2-real-time`, runs natively on the real clock,
+**A case in real time**, `s3-2-real-time`, runs natively on the real clock,
 and WASM skips it. It asserts what does not depend on the speed of the machine: the status, the outputs, exact since the
 noise of a quantity depends on how many times it is read and not on time, the resources, the commands and answers of
 each instrument in order but not their times, and `clock.real_ms` as a range, `{"at_least": 1000, "below": 1500}`: the
 lower bound is a fact, the upper one, that of scenario 3, point 2, is given three tries, and only it.
 
-Each step of work ends with something testable:
+## 11. The drawing and its canvas
 
-0. **`check` for runs:** the interface of 10.1. *Done.*
-1. **`trace`**, with M0v: the events, the JSON form of values and its bounds, the writer and the reader. *Done*
-   (section 11.2).
-2. **`ir`:** the model, lowering of every construct, the verifier, the printer, the snapshots of `examples/`. *Done*
-   (section 10.2).
-3. **Values and primitives** in `runtime`, with their test of signatures. *Done* (sections 10.3, 10.5).
-4. **The interface of native libraries and `labcraft-visa`**, in deterministic mode: sessions, the `SIM::` backend, its
-   codes, `release`, its keys; the fuzz target of simulation files. `labcraft-results-log`. *Done* (section 10.6).
-5. **The scheduler and the interpreter, in deterministic mode:** limits, faults, Stop, Abort by timeout, the trace, the
-   report. The corpus of runs starts here, with the cases of scenario 3, and the proof of concept's runner (retired after M0). In two halves
-   (decision of the owner, 2026-11-10): **5a**, `runtime::run`, with scenario 3 run on `two_benches` by `tests/harness`,
-   *done* (sections 10.4, 10.5); **5b**, the trace and the report written, the corpus and its runner, *done* (sections
-   10.7, 10.11).
-6. **`engine`:** the session, the registry and the commands of commands.md 6, the kept `check`, runs as tasks; `cargo
-   xtask commands`. `fmt` and `check` move behind it. In two halves (decision of the owner, 2026-11-10): **6a**, the
-   session, the registry, the workspace, the commands without runs, `cargo xtask commands`, the command line on `engine`,
-   *done* (section 10.8); **6b**, runs as tasks, the converter of arguments of cli.md 6.3 (`LC8101` to `LC8108`), the
-   diagnostics of a report cut before its values, and the corpus of runs started through `engine` as it is, *done*
-   (section 10.8).
-7. **`labcraft-cli run`**, through `engine`: options, arguments, settings, exit codes, the human form, Ctrl-C. *Done*
-   (section 10.10): every case of the corpus gives through the command line the report of `run.start`.
-8. **Real time:** native calls on the pool, the real clock, `--real-time`; scenario 3, point 2. *Done* (sections 10.4,
-   10.6, 10.8): `s3-2-real-time` in the corpus of runs, on the real clock, and point 2 in `tests/harness` on a clock that
-   jumps.
-9. **`mcp`:** the server, the guide, the scripted loop of scenario 1. In two halves (decision of the owner,
-   2026-11-11): **9a**, `labcraft-mcp` and `labcraft-cli mcp`, the bounds of mcp.md 5, progress and
-   cancellation, the scripted loop through a real stdio client (`apps/labcraft-cli/tests/mcp.rs`), *done*
-   (section 10.9); **9b**, the skills of `skills/`, `guide.read` and their code blocks checked as the spec's, *done*
-   (section 10.8; decisions of the owner, 2026-11-11: three skills, `labcraft-writing` with its `reference.md`,
-   `labcraft-debugging` and `labcraft-testing`; no example that measures, compares to limits and gives a verdict; the
-   whole files of a skill checked by `check` with no warning, and its code blocks parsed with the spec's; installed by
-   copying, as `skills/README.md` says).
-10. **Bounds of M0b and scenario 1 by hand** (five agent sessions), then the tag. In parts (decisions of the owner,
-   2026-11-11): **10a**, the bounds: the families Instruments and Arguments of scenario 4 in the corpus of runs, runs
-   built to cost the most in `xtask bounds`, the limit of the bytes made (`--max-made`, `LC8009`), a faster writer of the
-   trace, the fuzz targets `run` and `mcp`, point 3 of scenario 5 with M0b (`tests/harness`, runs of programs written in
-   another order), *done*; **10b**, scenario 1 by hand (`tests/acceptance/agent/scenario-1.sh`), *done*; the long fuzzing of the targets of M0b, *done* (acceptance-m0.md, scenario 4); **10c**, the tag, *done*.
-
-Rust contributions to these crates are open (CONTRIBUTING.md).
-
-## 11. M0v: the viewer
-
-*Status: implemented; every step of 11.7 is done, and M0 is tagged `v0.3.0-m0` (2026-11-14).* How the code of M0v is arranged: the crates `trace`, `diagram` and `editor`,
-the module `text` of `types`, the apps `labcraft` and `labcraft-web`, and what `labcraft-cli` gains. The contract
+How a function is drawn, with the values of a run: the crates `trace`, `diagram` and `editor`,
+the module `text` of `types`, the apps `labcraft` and `labcraft-web`, and `labcraft-cli diagram`. Editing on that canvas is
+in section 12. The contract
 is elsewhere: the [visual notation](visual-notation.md), [`diagram`](cli.md) (section 7), the commands of the
 viewer ([commands.md](commands.md), section 6.5), the trace (commands.md, section 8),
 [acceptance scenarios 4 and 6](acceptance-m0.md).
@@ -1318,19 +1246,18 @@ apps/labcraft-web: the same, with the session in a worker
 apps/labcraft-cli ──> engine ──> diagram (diagram --svg), and mcp ──> engine (diagram.svg)
 ```
 
-| Layer | Crate | In M0v |
+| Layer | Crate | What it holds |
 |---|---|---|
 | L0 | `types` | The module `text`: the metrics of the font and the counting of cells (notation 2.3) |
 | L1 | `trace` | The trace of a run (`labcraft-trace/1`): its events, the JSON form of values with its bounded writer, and the bounded reader of cli.md 7.4 |
 | L5 | `diagram` | From what `check` gives to shapes: sizes, placement, routing, values, the SVG. Headless, no egui |
-| L7 | `editor` | The egui canvas that paints the shapes of `diagram`, read-only in M0v |
+| L7 | `editor` | The egui canvas that paints the shapes of `diagram`; its gestures are in 12.6 |
 
-The window around the canvas is the app itself in M0v: a list of functions, the canvas, the diagnostics. It is
-throwaway, and the window of the IDE (`ide`, section 12) takes its place in M1. What lasts is `diagram`, `editor` and the commands.
+The window around the canvas is `ide` (section 12.7).
 
 ### 11.1 `text` in `types` (L0)
 
-*Status: implemented (step 1 of 11.7).* The numbers of notation 2.3, low enough for `check` (L3), which judges the
+The numbers of notation 2.3, low enough for `check` (L3), which judges the
 text of an icon by its box (`LC5009`, spec 11.1), and for `diagram` (L5), which places:
 
 - the metrics of Hack 3.003 Regular in units of 2048: advance 1233, ascent 1901, descent 483, capital height
@@ -1358,8 +1285,7 @@ version of the font is a reviewed change of the drawing.
 
 ### 11.2 `trace` (L1)
 
-*Status: implemented (step 1 of M0b, section 10.11).* The trace belongs to M0b (commands.md, sections 5 and 8), which
-wrote this crate first; it is where the writer and the readers meet, so that what a run writes and what the viewer
+The trace of a run (commands.md, sections 5 and 8). This crate is where the writer and the readers meet, so that what a run writes and what the viewer
 reads cannot drift apart, and a test reads back what the writer writes. It depends on no other crate of LabCraft, and on
 `sha2` (MIT or Apache-2.0).
 
@@ -1403,7 +1329,7 @@ pub fn stale<'a>(header: &TraceHeader, files: &[(&'a str, Option<&[u8]>)]) -> Ve
   levels are not the loops around the node or that reaches 2^63, a value given twice, an event of a frame that no
   `call` opened, a value whose text passes the 64 KiB that the writer never passes (commands.md 5). A name shared
   by several nodes is resolved in a few lookups, however many share it: by the names of the loops around it, which
-  the `loops` of an event gives (two loops that bind the same names, M0v step 8), and a node becomes a candidate once
+  the `loops` of an event gives (two loops that bind the same names), and a node becomes a candidate once
   the `arm` of its innermost structure is taken, that structure having been resolved the same way. A line is decoded only as
   far as its frame, whatever the order of its fields: the events of frame 0 are kept, the other frames are skipped. What it keeps is
   an index sorted by node, wire and iterations, a node and a wire as their numbers in what the caller gave
@@ -1412,7 +1338,7 @@ pub fn stale<'a>(header: &TraceHeader, files: &[(&'a str, Option<&[u8]>)]) -> Ve
   those of the loops around it (`Trace::iterations`, and `Trace::values_within` for the values of one outer
   iteration); and the text of the values, as the file gave them: `diagram`
   decodes only the values it shows, one at a time, so that decoding never holds more than one value of at most
-  64 KiB. **What it keeps, the index included, is bounded**: 384 MiB *(proposed)*, each entry counted as its
+  64 KiB. **What it keeps, the index included, is bounded**: 384 MiB, each entry counted as its
   text, its iterations and 112 bytes, its share of the index and of what an allocator adds, the texts kept in one
   buffer; past it, reading stops as at the other limits (`LC7103`, cli.md 7.4). Measured with a counting allocator,
   the memory really taken at the bound is about 0.65 of what is counted, and 1,000,000 events of three small outputs
@@ -1422,7 +1348,7 @@ pub fn stale<'a>(header: &TraceHeader, files: &[(&'a str, Option<&[u8]>)]) -> Ve
 - **Its findings are plain data**, and `diagram` makes the diagnostics `LC7101` to `LC7104` from them, with the file
   of the trace, when it adds them to cli.md 5: `Trace::header` (or why the first line gives no values),
   `other_function`, `stop` (the line and the limit), `ignored` and the line of the first. The time and memory of
-  cli.md 7.4 are measured by `cargo xtask bounds` once `diagram --trace` reads a trace.
+  cli.md 7.4 are measured by `cargo xtask bounds`.
 - `stale(header, files)` compares the SHA-256 that the first line gives with the bytes of the files that `diagram`
   resolved to draw the function (notation 6.1); a file gone, or that the first line does not list, is stale too.
   The session gives the bytes and the time of the trace file, which it reads through the `Workspace` of the app
@@ -1430,24 +1356,24 @@ pub fn stale<'a>(header: &TraceHeader, files: &[(&'a str, Option<&[u8]>)]) -> Ve
 
 ### 11.3 `diagram` (L5)
 
-*Status: steps 1 to 4 below implemented (step 4 of 11.7): the graph with its wires, the sizes, placement, routing,
-with the SVG of the frames, the nodes and the wires, their names and their pills, checked by
+The graph with its wires, the sizes, placement and routing (the steps below), with the SVG of the frames, the nodes and the
+wires, their names and their pills, are checked by
 `tests/harness/src/routing.rs` on every drawing of the repository, on cases built to break the rules
 (`tests/harness/routing-cases/`) and, by the fuzz target `diagram`, on the drawings it makes; their time and memory
 are bounded by `cargo xtask bounds`. Structures are unfolded, as an export shows them, unless `ViewState::tabs` asks for
-the tabs of the viewer (step 6). With step 5 of 11.7, the marks of diagnostics on a drawing and the SVG of a function that is
-not drawn (`mark`, `undrawn`), which `labcraft-cli diagram` uses. With step 8a, the values of a run (`values`): a
+the tabs of the window. The marks of diagnostics on a drawing and the SVG of a function that is
+not drawn (`mark`, `undrawn`) are what `labcraft-cli diagram` uses. For the values of a run (`values`), a
 `Drawing` holds its `TracePlan`, found when it is drawn, the nodes that `expected` gives the reader and where each wire
 takes its value from, so that `values` reads only the drawing and the trace, and `Judged` says which files have changed
-(the caller reads them) and `Choice` which iteration each loop shows. With step 8b2, the viewer's own parts of the
-overlay: the value of every wire (`Overlay::wires`, those that enter by a notch too), the iteration selectors
+(the caller reads them) and `Choice` which iteration each loop shows. The parts of the overlay that only the window
+shows: the value of every wire (`Overlay::wires`, those that enter by a notch too), the iteration selectors
 (`Overlay::selectors`, with where a click steps back, types a number or steps forward), the arm that the run took
 (`Overlay::taken`), and, worked out on demand, the values of a wire over the iterations of its loop (`series`, its
 `Sample`s: for a curve, every iteration up to `CURVE_READS`, 10,000, else that many spread evenly by `sampled`; for a
 list, `SERIES`, 1,000, in a row around the one shown), the values at the inputs of a node (`inputs_of`) and their boxes,
 with the group of each wire (`input_boxes`: the bubble of that wire that one covers is not drawn), the loops inside a
 loop (`loops_inside`) and the shapes of the selection (`selected_node`, `selected_wire`). A reading indexes the elements
-of an array that a `for x in` walks once, so that a series does not scan the array again for each element.* `draw` takes the index of the file of the function in `Checked::files`, as `ir::lower` does,
+of an array that a `for x in` walks once, so that a series does not scan the array again for each element. `draw` takes the index of the file of the function in `Checked::files`, as `ir::lower` does,
 and the `Interner`.
 
 What the notation says, computed once, for the canvas and the SVG alike: the canvas paints only what this crate
@@ -1483,14 +1409,14 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
   wires, zooms and the colours of each token. `size`, `place`, `route`, the marks, the SVG and the canvas read them
   there, never as constants of their own. The values in force are those of the thread, for the time of
   `style::scope`, and the defaults everywhere else, so that `labcraft-cli`, the snapshots, the fuzz and the bounds
-  draw with the defaults; the desktop viewer draws and paints with the values of `--style` (cli.md 8), in the
+  draw with the defaults; the desktop app draws and paints with the values of `--style` (cli.md 8), in the
   thread of its session and in the canvas. A value is read through a thread-local, which costs a few nanoseconds:
   the snapshots of the repository are unchanged and `cargo xtask bounds` holds. The numbers that are still written in the
   code of a shape or of a size (notation 10 lists some) are not in it yet. A `Drawing` holds the values it was drawn
   with (`Drawing::style`), and the SVG and the canvas paint it with them, so that nothing that paints a drawing can
   take other values. A thread-local does not follow work to another thread: **before drawing on several threads**
   (a pool, tasks that move between threads), or if values of placement ever became those of a document, pass the
-  values as a parameter (`&Style`) instead (decided with the owner, 2026-11-10).
+  values as a parameter (`&Style`) instead.
 - **Every branch is placed.** A structure shown in tabs is as large as its largest branch (2.1, 5.2), so the
   `Drawing` holds the shapes of every branch, and the tab shown is chosen when painting, from `Shown`: picking a
   tab, choosing an iteration (the tab follows the branch the run took, 6.1) or hiding the values places nothing.
@@ -1574,7 +1500,7 @@ looks, at each frame, whether the family is there, and when it is not (a host th
 `install_fonts`, or set its fonts again without it), installs it and paints that frame without text.
 
 ```rust
-pub struct Canvas { /* the drawing shown, the viewport, caches, the glide; the overlay with step 8 */ }
+pub struct Canvas { /* the drawing shown, the viewport, caches, the glide, the overlay */ }
 impl Canvas {
     pub fn set_drawing(&mut self, drawing: Arc<Drawing>, glide: bool);   // glide: the file of the function shown changed
     pub fn show(&mut self, ui: &mut egui::Ui, theme: Theme, shown: &Shown) -> CanvasResponse;  // hover, a tab, an iteration
@@ -1584,24 +1510,24 @@ impl Canvas {
 }
 ```
 
-*Status: implemented (step 6a of 11.7), with the values of a run (step 8b): the overlay that `values` gives, set
+The overlay that `values` gives is set
 apart from the drawing (`Canvas::set_values`), its layers, its banner and its bubbles cached as the groups are, culled
 by their boxes, not painted while nodes glide, the bubbles from `zoom.values` on and their values on hover down to
 `zoom.coarse`, the value of the run under the name of a wire in its tooltip, and `Canvas::set_values_shown` for the
-button that hides them; with step 8b2, the iteration selectors (a click, the wheel, a number typed, each coming back
-as `CanvasResponse::iteration`), the selection of a node or a wire, the values
+button that hides them; with it come the iteration selectors (a click, the wheel, a number typed, each coming back
+as `CanvasResponse::iteration`), the values
 at the inputs of the node hovered or selected, and the values of a wire over the iterations of its loop, from the
-trace that `set_values` gives with the overlay, worked out once per wire, in its tooltip or pinned. The selection was
-the canvas's own, as the hover is, until step 2a of M1 made it the host's (12.6). Without the folds. Drag pans (the
-middle button from step 2a of M1), the wheel scrolls, the wheel with Ctrl or a pinch zooms around the pointer, between 5 % and
+trace that `set_values` gives with the overlay, worked out once per wire, in its tooltip or pinned. The selection is
+the host's (12.6), the hover the canvas's own. No gesture folds a structure: `view.set_state` does. The
+middle button pans, the wheel scrolls, the wheel with Ctrl or a pinch zooms around the pointer, between 5 % and
 400 %; the first drawing is fitted, at 100 % at most (notation 7), and a new one keeps the viewport. Scroll bars show where the
 view is and move it (notation 2.6, `editor::scroll`, #383). Tested without a
 window (`editor` tests, and every function of the repository painted in both themes, unfolded and in tabs, each arm
-shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand before the tag (11.6).*
+shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand before a tag (11.6).
 
 - **It paints, and decides nothing of the notation.** Every position, text and colour comes from the `Drawing`.
-  What a click asks for (a tab, a fold, an iteration) comes back in `CanvasResponse`, and the host makes it a
-  command (`view.set_state`). A fold comes back as a new drawing, like any other; a tab or an iteration only
+  What a click asks for (a tab, an iteration) comes back in `CanvasResponse`, and the host makes it a
+  command (`view.set_state`). A fold, which only the command changes, comes back as a new drawing, like any other; a tab or an iteration only
   changes the `Shown` that the host passes at the next frame, and the overlay that `values` gives for it, so
   nothing is placed again. The tab that a run took is resolved into `Shown` by `values`, from the `arm` events.
 - **egui is the fork of the suite**, `storytold/egui` at the revision of `craft-libs`, by `[patch.crates-io]` in
@@ -1614,14 +1540,14 @@ shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand befo
   changed for 120 ms), and kept; panning and zooming within a step is a transform of the mesh. egui still copies
   and transforms each mesh it paints, every frame, so only what the viewport shows is painted, found through a
   grid of cells of 256 units; if that does not reach 60 frames/s, the meshes go to the GPU once, through a paint
-  callback of wgpu, and only the transform changes. It reaches it, so M0v has no paint callback: measured before the
-  tag of M0 with `cargo xtask frames` (11.6) on a laptop of 2022 (Core i7-12700H, drawn by its integrated Iris Xe
+  callback of wgpu, and only the transform changes. It reaches it, so there is no paint callback: measured with
+  `cargo xtask frames` (11.6) on a laptop of 2022 (Core i7-12700H, drawn by its integrated Iris Xe
   through Vulkan, a display at 60 Hz), the motion holds 60 frames/s in each of four runs, no frame late of 721; the
   CPU time of a frame is under 5 ms at the 95th percentile while the viewport pans, about 11 ms while the zoom moves,
   and 19 ms at the longest. The galleys of the texts are kept with the meshes, laid out
   again at the end of a zoom, so that a text is never shown scaled for long, and dropped when the atlas of the fonts
   is reset. An icon is tessellated with its group, cut to its grid when painted: a text of an icon at twice the larger side of its grid
-  at most, a path at `check::MAX_PATH_SEGMENTS` segments *(proposed)*, a filled path closed for its fill and cut into
+  at most, a path at `check::MAX_PATH_SEGMENTS` segments, a filled path closed for its fill and cut into
   triangles one ear at a time, as the SVG fills it, up to 512 points. The tabs are culled as the groups are.
 - **The glide** (2.1): when a new drawing comes, each node goes from its old place to its new one in about 150 ms,
   eased, found by its key; the new wires and the marks show at the end. The host asks for it when the file of the
@@ -1629,20 +1555,17 @@ shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand befo
   `prefers-reduced-motion` in the browser; on the desktop, where egui does not report it, a preference of the
   viewer, until the platform gives it.
 - **Tooltips** come from the index of the `Drawing`: the full name of what a node calls, the value of a wire,
-  the values over the iterations of a loop (6.1), each cut at 200 code points (notation 2.3). In 6a, the name of
-  what the innermost node under the pointer calls.
+  the values over the iterations of a loop (6.1), each cut at 200 code points (notation 2.3).
 
 ### 11.5 The apps
 
-**`apps/labcraft`**, the desktop viewer. eframe with wgpu (DX12, Vulkan or Metal), `craft-ui` for the window
-around the canvas, `craft-window`, `craft-settings` for the preferences (standard view everywhere, theme).
+**`apps/labcraft`**, the desktop app: eframe with wgpu (DX12, Vulkan or Metal), the window of `ide` (12.7), and what 12.9 says of
+editing. This section says how it reads a folder, follows it and shows a trace.
 
-*Status: implemented (step 6b of 11.7), with the trace (step 8b, below) and without `craft-window`, the window keeping
-the frame of the system. The state of the viewer and the `view.*` commands are in `engine::view`,
+The state of the view and the `view.*` commands are in `engine::view`,
 and the folder is read, checked and drawn by the code that `labcraft-cli diagram` and `diagram.svg` use
 (`engine::drawings`), through `engine::Workspace`. The app makes a session of `engine` for each folder it opens, its
-root that folder and its libraries those of `--lib-path` (decisions of the owner, 2026-11-11), on the disk wrapped in
-`engine::ReadOnly`; it watches the files and calls `Session::files_changed`, and hands the values of `--style` to
+root that folder and its libraries those of `--lib-path`, on the disk; it watches the files and calls `Session::files_changed`, and hands the values of `--style` to
 `Session::set_style`: neither is a command, the first coming from the system, the second being a tool to tune the
 notation. A command of the session that writes a file marks the view stale, and the next `view.*` command reads the
 folder again. The command line is cli.md, section 8.
@@ -1651,7 +1574,7 @@ folder checks nothing again. The changes of the 50 ms after the first are taken 
 move. Each path is watched on its own, before it is read; a path that cannot be watched is the only one looked at
 every second. With `--style FILE`, the session draws with the values of `FILE` (notation 10), watched in its folder
 and read again within the same 50 ms, and publishes them with the drawing, which the canvas paints with.
-The trace (cli.md 8; decisions of the owner, 2026-11-13): after each command the thread of the session publishes the
+The trace (cli.md 8): after each command the thread of the session publishes the
 drawing, then calls `Session::look_at_trace`, which reads the trace of the function shown when the drawing is new or
 the file of the trace changed (its length or its time), and publishes the overlay and the `trace` part, the diagnostics
 of reading it joining the report; and it calls it every second, when no message comes. The trace read is kept with
@@ -1665,26 +1588,21 @@ watched by `notify`: it may be in a folder above the one open, and a second is t
 replaced while it is read is read again, three times at most. `Session::open_trace_at` takes a trace that the window
 chose anywhere on the disk, which a command cannot name (commands.md 2): not a command, as `files_changed`. The watcher
 leaves out every path under a hidden name below what it watches, which a walk never reads: a run renaming its
-`.partial` in `.labcraft/runs/` checked the folder again.*
+`.partial` in `.labcraft/runs/` would check the folder again.
 
 - **The session** of `engine` runs on a thread of `format::STACK_SIZE`. It holds the state of the viewer: the
   folder open, the function shown, the view state that the file does not hold, the preference, the trace. The
   window sends it commands through a channel (`view.open`, `view.show_function`, `view.set_standard_view`,
   `view.set_state`, `view.open_trace`, commands.md 6.5), and reads its state; the drawings come back as
-  `Arc<Drawing>`. M0v writes these commands, in `engine::view`. While a drawing is computed, the one before
+  `Arc<Drawing>`. While a drawing is computed, the one before
   stays on screen; a function that is no longer drawable keeps its last drawing with its diagnostics
   (scenario 6, point 3).
-- **The window.** A tree of the files of the folder, which marks a file whose function has a trace open and
-  gives the number of errors of a `.lcf` file whose function is not drawn; a tab per function opened; a bar with the trace and
-  its status; the canvas; `Problems` with the diagnostics. There is no text panel: the text stays in the
-  developer's editor, and the IDE of M1 adds it.
-- **Read-only.** Its `Workspace` refuses every write (scenario 6, point 6).
 - **Watching.** `notify` (CC0-1.0) watches the folder and the folders of `--lib-path`, without
   following symbolic links (cli.md, section 1); the changes of 50 ms are taken together, then the session checks
   again what they touch and draws the function shown. The trace shown is looked at every second, and read again when
   a run has replaced it. File
   change to new drawing within 200 ms (scenario 6, point 3). When the system refuses to watch more (a limit of
-  watches), the viewer says so and looks at the files every second.
+  watches), the app says so and looks at the files every second.
 - **Fonts.** `craft-ui`'s `UiFonts` installs them: Hack first in the family of the notation, Inter Regular for
   the panels, which the developer can change (notation 2.3), then the faces of `craft-fonts` when the build embeds
   them, the fonts of the system and the emoji. egui and eframe are built without `default_fonts`; behind those faces,
@@ -1696,7 +1614,7 @@ leaves out every path under a hidden name below what it watches, which a walk ne
   a build embeds, those of `craft-fonts`, the emoji face and those of `craft-ui` included, has its line in
   `ATTRIBUTION.md`; `cargo xtask assets` checks in `ci` the lines of the files of this repository.
 
-**`apps/labcraft-web`**, the same viewer in the browser: eframe on WebGPU or WebGL2. The session runs in a Web
+**`apps/labcraft-web`**, the same window in the browser: eframe on WebGPU or WebGL2. The session runs in a Web
 Worker, and the page sends it the same commands as JSON. The page keeps the files it gave the worker, so that a
 trap of WASM (section 5) restarts the worker with a new session and the same files. The page knows the command
 in flight: when a drawing trapped, that function is not drawn again and shows `LC0099` with its last drawing;
@@ -1708,11 +1626,11 @@ index in the table of the theme, which the worker and the page share, being one 
 the warnings of the drawing stay behind, with the report. A test sends the drawings of the viewer through it and back,
 natively and in WASM (section 11.6). It opens the
 bundled examples and libraries (`libs/embedded`) or a folder dropped on the page, walked with the limits of
-section 6 and read once; there is no trace in the browser in M0 (scenario 6, point 7). The fallback faces are the served faces of
+section 6 and read once; there is no trace in the browser (scenario 6, point 7). The fallback faces are the served faces of
 `craft-ui` when the build has them; otherwise a character that Hack lacks shows in its cells as a missing glyph.
 
-*Status: implemented (step 7 of 11.7), without hosting: CI builds the site and keeps it to download, and each release
-has it as a zip, to serve with any static server (decisions of the owner, 2026-11-13 and 2026-11-14).*
+CI builds the site and keeps it to download, and each release has it as a zip, to serve with any static server; it is
+not hosted.
 
 - **Build.** Trunk 0.21.14, as the Craft apps build theirs: `cargo xtask web` runs clippy for WASM, then
   `trunk build --release` into `target/web`, which holds the page (`labcraft-web`) and the worker (`labcraft-worker`),
@@ -1720,7 +1638,7 @@ has it as a zip, to serve with any static server (decisions of the owner, 2026-1
   draws on wgpu: WebGPU, or WebGL2 when the browser has no WebGPU; `?webgl` asks for WebGL2.
 - **What is tested without a browser** is a library: what the page and the worker say to each other, in `postcard`
   both ways, a message refused when bytes are left after it (`protocol`); what the worker does with each message,
-  a session of `engine` on the files in memory (`engine::Memory`, read-only), its root `/folder` (`host`); what the page
+  a session of `engine` on the files in memory (`engine::Memory`), its root `/folder` (`host`); what the page
   knows of its worker and does when it traps (`supervisor`); the walk of a folder (`folder`). Natively, and in WASM by
   `cargo xtask wasm`.
 - **A worker says when it listens** (`Ready`), once its WASM is loaded: a message that comes before is lost, so the
@@ -1739,8 +1657,8 @@ has it as a zip, to serve with any static server (decisions of the owner, 2026-1
   passes every bound. The page only bounds what it lists and what it reads (`folder::plan`): no hidden folder; a
   folder deeper than the walk goes, given empty, so that the walk says it left it out; the first 100,001 program files
   in the order of their paths; at most 400,000 files and folders listed of a drop; each file read one byte past the
-  largest file that `check` reads, so that a larger one is still refused by its size; and 64 MiB of them in all
-  *(proposed)*, the page saying where it stopped. The dialog lists files only: an empty folder too deep for the walk,
+  largest file that `check` reads, so that a larger one is still refused by its size; and 64 MiB of them in all,
+  the page saying where it stopped. The dialog lists files only: an empty folder too deep for the walk,
   which a drop and the desktop report (`LC0010`), goes unseen from it. The page keeps the files for a restart and holds them about three
   times while it sends them; the worker, about twice while it takes them, then once. A drop of files and folders
   together opens them as the files of a folder named `dropped`.
@@ -1769,8 +1687,7 @@ has it as a zip, to serve with any static server (decisions of the owner, 2026-1
 - **The smoke test**, `cargo xtask web-smoke`, serves `target/web` on the loopback and opens `?smoke` in headless
   Chrome, as a browser opens it, then `?smoke&webgl`: a runner has no GPU, so both draw with WebGL2 on SwiftShader,
   the first by falling back to it. The page opens the examples, traps its worker once it drew, and posts to the server
-  whether a new worker drew anew, not the drawing the page kept; CI fails otherwise. Then scenario 8 of M1, through the
-  host the window talks to: it adds `core.not` to `check_voltage` and wires `in_range` to it, undoes until its copy of
+  whether a new worker drew anew, not the drawing the page kept; CI fails otherwise. Then scenario 8 of [acceptance-m1.md](acceptance-m1.md), through the host the window talks to: it adds `core.not` to `check_voltage` and wires `in_range` to it, undoes until its copy of
   the file is the bytes it opened, and redoes; sets `editor.mark_fixed` in the store of the user and `editor.drag_pans`
   in that of the project; and posts the zip of `Download`. The server unpacks it in memory with the `zip` crate,
   refusing an entry whose path would leave its folder, and fails unless `check`, run in the process with the
@@ -1802,70 +1719,49 @@ of the files, from the same code, which a test compares on `examples/`.
 | The contrasts of the tokens (notation 8) | `diagram` tests | |
 | The drawings that the web viewer sends, through `postcard` and back, the same bytes again: every function of `examples/`, `libs/` and `docs/rfc/` as its file gives it, in standard view and in tabs; those of the corpora of scenarios 2 and 4, with their marks; a function not drawn; an icon with every kind of segment. A token that the theme does not name is refused both ways | `tests/harness` | 6.1 |
 | Every function of the repository painted on the canvas without a window: both themes, unfolded and in tabs, each arm shown, at the three zooms of notation 7; no colour of an unknown token. The tabs, the glide, the zoom, the font installed by the canvas, the grid | `tests/harness`, `editor` tests | 6.1 |
-| The seven families of M0a through `diagram`, native and WASM, and Traces through the reader | `tests/harness`, `apps/labcraft-cli/tests` | 4 |
+| The seven families of scenario 4 through `diagram`, native and WASM, and Traces through the reader | `tests/harness`, `apps/labcraft-cli/tests` | 4 |
 | Maximum nesting through `diagram`: 256 levels on the stack of a worker, as for `format` (section 4) | `tests/harness` | 4 |
-| Placing and routing within 2 s and 512 MB, 1,000 nodes within 1 s, the median frame of the preview of a drag just under its budget within 4 ms (12.4), reading a trace within 5 s and 512 MB, and `diagram --trace` as a whole within 7 s and 1 GB *(proposed)*, on the corpora and on cases built to cost the most (wires over many columns, deep chains of structures, values kept just under 384 MiB): `cargo xtask bounds` | `tests/harness/tests/bounds.rs` | 4, 6.4 |
+| Placing and routing within 2 s and 512 MB, 1,000 nodes within 1 s, the median frame of the preview of a drag just under its budget within 4 ms (12.4), reading a trace within 5 s and 512 MB, and `diagram --trace` as a whole within 7 s and 1 GB, on the corpora and on cases built to cost the most (wires over many columns, deep chains of structures, values kept just under 384 MiB): `cargo xtask bounds` | `tests/harness/tests/bounds.rs` | 4, 6.4 |
 | File change to new drawing within 200 ms, through the session and the watcher, without a window; such a test of the clock goes in `timing.rs`, which runs alone (`.config/nextest.toml`) | `apps/labcraft/tests/timing.rs` | 6.3 |
 | The test-group `clock` of `.config/nextest.toml`: `timing.rs` and every test of `apps/` that bounds a duration from above against a budget, one at a time, which `cargo xtask test` runs last, alone, after every other test. `threads-required` keeps the other tests out, not the windows, servers and processes they leave closing, which take the processor while the clock is read (#420). A test that only bounds a duration from below, or a wait far above what it waits for, which only turns a hang into a failure, stays out; no test is retried. Each file of the group checks that its filter still names its tests | `apps/labcraft/tests/timing.rs`, `elsewhere.rs`, `agents.rs`, `session.rs` | — |
-| The web viewer: the messages of the page and the worker, the session of the worker on every bundled function, a drawing that traps (the first function's included) and a folder that traps twice, the walk of a folder at its limits, the zip of `Download` read back by another reader, natively and in WASM; the page in headless Chrome, which draws, traps its worker and draws again, then plays scenario 8 of M1 | `apps/labcraft-web`, `cargo xtask web-smoke` | 6.5 |
+| The web viewer: the messages of the page and the worker, the session of the worker on every bundled function, a drawing that traps (the first function's included) and a folder that traps twice, the walk of a folder at its limits, the zip of `Download` read back by another reader, natively and in WASM; the page in headless Chrome, which draws, traps its worker and draws again, then plays scenario 8 of [acceptance-m1.md](acceptance-m1.md) | `apps/labcraft-web`, `cargo xtask web-smoke` | 6.5 |
 | Every example opened, no file changed | `apps/labcraft/tests` | 6.6 |
 | Fuzzing placement and routing (target `diagram`, which also checks the rules of 2.2), and the reader of a trace | `fuzz/` | 4 |
-| 60 frames/s with 1,000 nodes and 2,000 wires, on a reference machine | by hand, before the tag: `cargo xtask frames`, its motion of 12 s, then the window moved by hand | 6.4 |
+| 60 frames/s with 1,000 nodes and 2,000 wires, on a reference machine | by hand, before a tag: `cargo xtask frames`, its motion of 12 s, then the window moved by hand | 6.4 |
 
-`cargo xtask layers` gets `labcraft-trace` at L1; `wasm` also builds `trace`, `diagram` and `editor`, and passes
-the snapshots there.
+`cargo xtask wasm` also builds `trace`, `diagram` and `editor`, and passes the snapshots there.
 
-### 11.7 Order of work
+## 12. Editing
 
-Each step ends with something testable.
-
-1. **`types::text`**, Hack in `assets/fonts`, `cargo xtask assets` and `unicode`; `LC5009` by the box of the text
-   (spec 11.1) in `check`.
-2. **`diagram`: the graph and the sizes**, compact and standard, with the SVG of the boxes; the snapshots start.
-3. **Placement**, with the `layout` section, the frames of the structures, unfolded; the figures of stability and
-   of size.
-4. **Routing**: the snapshots of scenario 6, point 2, native and WASM; bounds; fuzzing.
-5. **`labcraft-cli diagram --svg`** (cli.md 7), and the diagnostics SVG.
-6. **`editor` and `apps/labcraft`**: the canvas, the fonts, watching, the glide, read-only; the session of `engine`
-   once M0b has merged it (`engine::view`, done after step 6).
-7. **`apps/labcraft-web`**.
-8. **The values of a run** (6.1), once M0b has written `trace` (section 10.11): `diagram::values`, `--trace`, the
-   family Traces, the fuzzing of the reader (8a); the viewer, `view.open_trace`, the selectors of iterations, the
-   curves and the button that hides the values (8b).
-9. **Before the tag**: 60 frames/s by hand, 8 hours of fuzzing for each new target ([acceptance-m0.md](acceptance-m0.md),
-   scenarios 4 and 6), the workflow `release` (section 8).
-
-## 12. M1: editing
-
-*Written with step 8 of the specifications of M1 (2026-11-15), from the outline of step 1. The contract is in the
+The contract is in the
 [spec](language-spec-v0.md) (section 11: what `layout` holds, a node known by its name), [commands.md](commands.md)
 (9.1 the editing model, 9.4 the catalog, 9.5 the agent), [visual-notation.md](visual-notation.md) (2.4 editing by
-hand, 2.6 the keys) and [ide.md](ide.md) (the window); the scenarios are [acceptance-m1.md](acceptance-m1.md). What
-follows is the arrangement of the code; a signature is a sketch until its step is written.*
+hand, 2.6 the keys) and [ide.md](ide.md) (the window); the scenarios are [acceptance-m1.md](acceptance-m1.md).
 
-The rule of M0 holds: the file is the truth, and the editor never writes a file itself. A gesture becomes a command of
+The file is the truth, and the editor never writes a file itself. A gesture becomes a command of
 `engine`, which edits the text, writes it in canonical form and keeps the step; the drawing is made again from the
-file, as when an agent writes it.
+file, as when an agent writes it. An editing command targets a section of a file (`body`, `layout`, `panel`…), not the
+canvas: the panel is edited with the same commands, selection, undo and `batch` as the diagram.
 
 ### 12.1 Crates and layers
 
-| Layer | Crate | In M1 |
+| Layer | Crate | For editing |
 |---|---|---|
 | L1, L2 | `graph`, `format` | The entries of `layout` of spec 11 (`frame size`, `input x at y`, `output x at y`), `terminals` and `outline` (spec 11.2 to 11.4), holes `?` (spec 5.1) |
 | L3 | `check` | Judges them (`LC5004`, `LC5007`, the codes of 11.2 to 11.4). The places of the terminals of a compact block and the geometry of its outline are worked out there once (`places`, `outline`), for `check`, which judges them at every size a block takes, and for the drawing and `edit`, so that the three never disagree; unchanged otherwise |
-| L4 | **`edit`** (new) | The editing operations on the text of a file: text in, text out, and what changed (12.3). No history, no file, no thread; what it needs of the check and of the drawing comes through a trait, but for the reading of an outline, which it takes from `check` (`outline`), as the drawing does |
+| L4 | **`edit`** | The editing operations on the text of a file: text in, text out, and what changed (12.3). No history, no file, no thread; what it needs of the check and of the drawing comes through a trait, but for the reading of an outline, which it takes from `check` (`outline`), as the drawing does |
 | L5 | `diagram` | Stable placement around what is fixed; the preview of a drag (12.4) |
 | L6 | `engine` | The editing commands, the history, the revisions, the journal, the settings, the gesture lock (12.5) |
 | L7 | `editor` | The canvas turns gestures into intents (12.6) |
-| L8 | **`ide`** (new) | The window of LabCraft, once for the desktop and the web (12.7), on the canvas of `editor` (L7), hence a layer of its own (decision of the owner, 2026-11-16). It takes the place of `ui-egui` in the roadmap |
+| L8 | **`ide`** | The window of LabCraft, once for the desktop and the web (12.7), on the canvas of `editor` (L7), hence a layer of its own |
 | L7 | `mcp` | The direct tools, `commands_execute`, attached to the window (12.8) |
-| kit | **`kit-text`**, **`kit-text-egui`**, **`kit-shell`** (new, in `kit/`) | The pieces of the window that are not about LabCraft (ide.md 11; 12.7) |
-| apps | `labcraft`, `labcraft-web` | The window instead of the viewer's panels; the control channel on the desktop (12.9) |
+| kit | **`kit-text`**, **`kit-text-egui`**, **`kit-shell`** (in `kit/`) | The pieces of the window that are not about LabCraft (ide.md 11; 12.7) |
+| apps | `labcraft`, `labcraft-web` | The window; the control channel on the desktop (12.9) |
 
-`cargo xtask layers` gains a rule for `kit/`: a crate of `kit/` depends on no crate of LabCraft (`labcraft-*`), and
+`cargo xtask layers` has a rule for `kit/`: a crate of `kit/` depends on no crate of LabCraft (`labcraft-*`), and
 `kit-text` depends on no UI toolkit. They sit outside the table of layers, as the crates of `craft-libs` do, and are
-offered to `craft-libs` once stable (ide.md 11). `edit`, `ide` and the crates of `kit/` join the list of `cargo xtask
-wasm` (section 7), with `engine`, `editor` and `labcraft-web`.
+offered to `craft-libs` once stable (ide.md 11). `edit`, `ide` and the crates of `kit/` are in the list of `cargo
+xtask wasm` (section 7), with `engine`, `editor` and `labcraft-web`.
 
 ### 12.2 `graph`, `format` and `check`
 
@@ -1873,7 +1769,7 @@ wasm` (section 7), with `engine`, `editor` and `labcraft-web`.
 `format` alone, so every command that succeeds writes the canonical form of each file it touches, comments in place
 (spec 5.2). `format` keeps the spans of what it reads, so that `edit` can name what it changes by line, as
 `node.set_label` does (commands.md 9.4). `check` judges the new entries as it judges the others; a hole is
-`LC2101`. These crates gain no notion of an edit.
+`LC2101`. These crates have no notion of an edit.
 
 ### 12.3 `edit` (L4)
 
@@ -1894,29 +1790,31 @@ pub fn apply(files: &Files, op: &Op, check: &dyn Judge) -> Result<Edited, EditEr
 `Op` is one variant per command of 9.4, read from its parameters by `engine`. `Judge` gives what an operation must know
 of the checked program, from the kept check of the session, so that `edit` reads no library itself: the signature of a
 call (`callable`), and the errors of a file with a text in its place (`errors`), from which `edit` tells a wire of the
-wrong type: one that adds an error of type (`LC30`) to the file is `wire.type_mismatch` (step 0). Scopes and cycles
-are read from the file alone, in `edit`. From step 2, `Judge` also gives what an operation must know of the drawing, which
+wrong type: one that adds an error of type (`LC30`) to the file is `wire.type_mismatch`. Scopes and cycles
+are read from the file alone, in `edit`. `Judge` also gives what an operation must know of the drawing, which
 `diagram` (L5) computes above it: the place and the box of a node placed automatically (a move by `[dx, dy]` of a free
 node, the top-left corner of what `fragment.copy` copies, where `structure.surround` puts the structure), and the
 smallest size of a frame (`frame.resize`, `Judge::frames`, from `BodyDrawn::least` and `Placed::least`, which the
 placement gives whatever the `frame` entries). `engine` implements it from the kept check and the drawing of the function,
-so that `edit` stays below `diagram`. As step 2b writes it, `Judge::places(file, text)` gives each node of the drawing
+so that `edit` stays below `diagram`. `Judge::places(file, text)` gives each node of the drawing
 of `text`, where it is in its frame, in units: `engine` checks the text with the others in memory, unless it is the
 one on the disk, and draws it in the view state of the window and the values of the notation in force, so that a
 move starts from what the window shows. `node.move` and `node.place` make or change the one entry of the node (its
 view kept), and give a label first to a node that the section cannot name, from the name of its line or of what it
-calls (decision of the owner, 2026-11-17). As step 3b writes it, `Judge::wires(file, text)` gives each wire of the
+calls. `Judge::wires(file, text)` gives each wire of the
 drawing of `text` that a `wire` entry can name, one per reader: its name (`reading -> verdict.a`, `WireOf::entries`),
 its value, its body and its path in the frame of its body. `wire.route` finds with it the wire it is given.
 `Judge::open_wires(file, text)` gives each open wire of that drawing (`wire v -> ?`): its value, its body, its free end
 and its waypoints, so that `apply` takes the trunk of an open branch from the body that binds its value alone. After every
 operation, `keep::routes` compares, for each `wire` entry of a node that the operation changed, the inputs that its value
 reached in the drawing before and reaches in the one after, and makes the entry name the wire that it named (commands.md
-9.1): one rule for every operation, which none has to know; a file where no such node changed is not drawn for it. Then
+9.1). An operation that puts another value on an occupied input (`wire.connect`, `input.set_constant`) says so in
+`Edit::replaced_input_of`, the node of that input, so that the entry of the wire it removed goes with it; the others have
+nothing to say. A file where no such node changed is not drawn for it. Then
 `apply` makes each junction follow its trunk (notation 2.5): an entry that the operation left
 as it was, whose first point lay on another wire of its value in the drawing before, gets the point at the same
 distance from the start of the same segment of that wire in the drawing after, cut to its length, or loses it when
-that wire has another number of segments and the point is no longer on it (decision of the owner, 2026-11-17). Only a file that has a `wire … via`
+that wire has another number of segments and the point is no longer on it. Only a file that has a `wire … via`
 entry is drawn again for it. An operation never writes a file that does not
 parse: `apply` reads back each text it gives, and a text that does not read is `internal`, a bug of `edit`, which the
 fuzzing looks for (12.10).
@@ -1925,44 +1823,41 @@ fuzzing looks for (12.10).
 
 - **Placement around what is fixed.** The fixed nodes, the terminals at their height, the size of the frame,
   negative coordinates (spec 11). The placement still depends on the file alone (notation 2.1); that a small change
-  moves few nodes is a figure, measured as the figures of stability of M0v (`cargo xtask figures`), not a memory of
+  moves few nodes is a figure, measured as the figures of stability (`cargo xtask figures`), not a memory of
   the previous drawing.
 - **The preview of a drag.** While nodes are dragged, nothing is written: the canvas moves their shapes and asks
-  `diagram` for the wires that the drag draws otherwise, `diagram::preview(&Drawing, &[Node], by) -> Preview`, which
+  `diagram` for the wires that the drag draws otherwise, `diagram::preview`, which
   routes again with the router the bodies where they stand, around the drawing as it is, as the drawing after the drop
-  routes them, within a budget of 4 ms *(proposed)*: the wires that touch the nodes dragged take their new routes, and
+  routes them, within a budget of 4 ms: the wires that touch the nodes dragged take their new routes, and
   so do the other wires of those bodies whose route the drop changes, though their nodes stay, so that nothing changes
-  shape at the drop (decision of the owner, 2026-12-18, #707, rather than a router that keeps their routes). Over that
+  shape at the drop (#707). Over that
   budget, on a large function, the wires that touch them go on a square route through the middle, and the others stay.
   At the drop the command writes the file, and the new drawing replaces the preview without a glide of the moved nodes:
   the wires keep the route of the preview, unless what is placed automatically moves (a node, a terminal of a frame) or
   a frame grows across; a figure of `cargo xtask figures` counts the other wires that still change at the drop, as the
   figures of stability count the nodes that move (#363). The new drawing of a function of 1,000 nodes comes within 300 ms *(proposed)*, off the
   thread of the window; the canvas keeps the preview until it comes, so no frame waits for it.
-- **What a drag recomputes decides the cuts** of the three long functions of `diagram`: `drawing` becomes "the graph and the
-  sizes", "the placement" and "the routes and the shapes", each a function of its own that `preview` calls in part;
-  `layout_body` and `plan` are cut along the same lines.
-- **One box per shape**, where M0v has two that drifted apart: the box of a shape is that of `diagram::extent`, which the canvas uses to hit,
-  to cull and to fit; `editor::extent` goes. A hit on a node is a hit on its box; a hit on a wire is within 4 units of
-  its route *(proposed)*.
-- **As step 2b writes them.** `diagram::preview(&Drawing, &[usize], by) -> Preview` reads the drawing alone: the nodes
+
+- **One box per shape**: the box of a shape is that of `diagram::extent`, which the canvas uses to hit,
+  to cull and to fit. A hit on a node is a hit on its box; a hit on a wire is within 4 units of
+  its route.
+- **What the preview reads.** `diagram::preview(&Drawing, &[usize], by) -> Preview` reads the drawing alone: the nodes
   that move (those dragged and every node inside a structure dragged, `carried`), the bodies that go with them
   (`bodies`, whose wires move whole), and the shapes of each wire that reaches a node dragged from outside, each of its
   readers from its start to its end, the end that moves moved, on a square route through the middle (`wires`). It
-  computes nothing of the placement, so no part of `drawing` is called again during a drag, and `layout_body` and
-  `plan` are left whole; `drawing` itself is cut into `sizes`, `place::place`, `shapes` and `extent_and_margin`. A drag
+  computes nothing of the placement, so no part of `drawing` is called again during a drag; `drawing` itself is cut into `sizes`, `place::place`, `shapes` and `extent_and_margin`. A drag
   of 100 nodes of the function of 1,000 is timed by `cargo xtask frames` (12.10). For a move by `[dx, dy]` of a node
   placed automatically, `Judge::places` gives where the drawing puts each node in its frame, `Drawing::in_frame`, from
   `BodyDrawn::origin`, the origin of the coordinates of `layout` in each frame (spec 11); `Placed::view` says the view
   that its entry writes, for the inspector. So that a node goes where it is dropped, a frame keeps its origin: in a
   loop or an arm, the axis of the chain stays where the placement puts it, and a node fixed off it bends the chain
-  (notation 2.1; decision of the owner, 2026-11-17); what the frame of a loop or of an arm in tabs grows upward stands
+  (notation 2.1); what the frame of a loop or of an arm in tabs grows upward stands
   above the block of its structure (`Sized::over`, `Placed::over`), which the placement of the body around does not
   count, so that the structure keeps its place and the frame around grows upward instead. What such a frame grows
   downward raises a structure off the chain, which stands on what is below it: the canvas follows its frame (12.6, #724),
   and the frame of the function too, whose axis follows the first node of its chain (#755). The scenario 5 test holds
   both, the scroll of the canvas counted, moving each node down and up.
-- **As #363 writes them.** The routes of a body are made from what its placement leaves (`Routing`, by body in
+- **One router for the preview and the drawing** (#363). The routes of a body are made from what its placement leaves (`Routing`, by body in
   `Drawing::routing`, which the web viewer gets too, empty for a body past the budget below): where each node stands and
   what it reaches across, up and down; where each wire leaves and reaches its terminals, at a node from the corner of
   that node, at a terminal on the right of the frame from its width; the waypoints of the file, the axis and the frame.
@@ -1971,18 +1866,18 @@ fuzzing looks for (12.10).
   places a node, which the body is once one is dropped. The wires of a value are drawn by the same two functions in both
   (`net_shapes`, `to_frame_terminals`), so when the drop moves nothing else, the preview and the new drawing route the
   same input and draw the same routes. The preview keeps the frame as it is drawn. The budget of 4 ms is a number of
-  nodes, wires and waypoints of the bodies that one preview routes again, `PREVIEW_WORK`, 400 *(proposed)*: in release,
+  nodes, wires and waypoints of the bodies that one preview routes again, `PREVIEW_WORK`, 400: in release,
   routing again a chain of 100 nodes where each adds the two before it (300 nodes and wires) took 2 ms, one of 200 about
   4 ms. `cargo xtask bounds` times it just under the budget (#708), on that kind of chain alone: the chain of
   `frames_case` cut to 132 nodes, which counts 395, dragged 60 frames, one node or 20 together; the median of its frames
   stays within 4 ms. On a Windows laptop with a Core i7-8550U, in release, that median is 1.3 to 1.8 ms, and its slowest
   frames 2.4 to 4.6 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere.
-  Past it the preview keeps the square route of step 2b, as the drag of 100 nodes of the function of 1,000 that
+  Past it the preview keeps the square route, as the drag of 100 nodes of the function of 1,000 that
   `cargo xtask frames` times does; a move by nothing routes nothing again. The second
   tries of wires that cross nodes (11.3) have a budget of their own, the same in the preview as in the drawing: on that
   laptop, a body of 130 nodes thrown one over the other, which spends it all, takes 10 ms a frame (#795).
-  Since #707 the preview routes again the body
-  where a node dragged stands even when no wire reaches it, and `Preview::others` holds the other wires of the bodies
+  The preview routes again the body
+  where a node dragged stands (#707) even when no wire reaches it, and `Preview::others` holds the other wires of the bodies
   routed again whose routes as drawn (`stubbed_net_shapes`, the stub of a field included) differ from the drawing, with
   their pills and their names as the drawing draws them, which stand where their ends do; a wire drawn as it is stays
   out, so that the canvas does not paint it again on each frame. The canvas draws them only while the drop stays in the
@@ -1991,7 +1886,7 @@ fuzzing looks for (12.10).
   node of each example 16 units across and 40 down, and counts, among the drags that put the node where it was dropped
   and after which nothing else moved, those that the drop draws as the preview did, and the wires that the preview left
   where they were whose route changed at the drop.
-- **As step 3a writes them.** The drawing lists its terminals as ports (`Drawing::ports`, `Port`), not in the SVG:
+- **The ports.** The drawing lists its terminals as ports (`Drawing::ports`, `Port`), not in the SVG:
   where a wire meets each, the node or the frame it belongs to, its body, whether it takes a wire, its name as
   `wire.connect` names it (commands.md 9.2: `sq.b`, `msg.parts.2`, `n.after`, `output y` for an end, a value or
   `node.output` for a start; empty for what no command wires yet), what it holds (a wire, a constant, a default, a hole,
@@ -2013,34 +1908,32 @@ fuzzing looks for (12.10).
 
 ### 12.5 `engine` (L6)
 
-- **Editing commands.** Each command of 9.4 is a function of `engine::edits` that judges the parameters and the paths (as
-  in M0), judges `expected_revision`, reads the files through the `Workspace`, calls `edit::apply`, writes each text
+- **Editing commands.** Each command of 9.4 is a function of `engine::edits` that judges the parameters and the paths, judges `expected_revision`, reads the files through the `Workspace`, calls `edit::apply`, writes each text
   that changed (atomic writes, 10.8), records a step, checks the root again and returns the result of 9.3. A file is
   checked again by the kept check of the session (10.8), which reads what changed; `drawings::load` goes through the same
-  kept check: the drawings of the viewer no longer check the folder apart from the check that the session keeps.
-- **The registry** holds one table, where M0 had the registry and a dispatch apart, and the MCP server its own lists:
-  for each command its data of commands.md 1 and
-  what the servers needed apart until now, as fields: `undoable` (it makes a step), `at_once` (it answers outside the
+  kept check, so that a drawing never checks the folder apart from the check that the session keeps.
+- **The registry** holds one table: for each command its data of commands.md 1 and
+  what the servers need, as fields: `undoable` (it makes a step), `at_once` (it answers outside the
   queue of the MCP server: `run.status`, `run.set_element`, `run.abort`), `direct` (it is a tool of its own, 12.8),
   `window` (a command of the window, `project.*` and `view.*`), and the function that runs it (commands.md 1). The MCP
   server reads them; it keeps no list of its own.
 - **The history** (commands.md 9.1) is one per project, held by its session, in memory: a list of steps, each with
   its author, its label, its time and, for each file it touched, the bytes before and after (`None` for a file made or
-  removed), shared with `Arc<[u8]>` from one step to the next: bytes, since an external write need not be text. At most 1,000 steps and 64 MiB of texts *(proposed)*: the
+  removed), shared with `Arc<[u8]>` from one step to the next: bytes, since an external write need not be text. At most 1,000 steps and 64 MiB of texts: the
   oldest steps go. It is not kept on disk: closing the project ends it, and git keeps the rest. Undo writes back the
   text before of each file, when the file still has the text after; a file that changed since is `file.stale`, and the
   external write that changed it is a step of its own first (below). A new step drops what redo would replay.
 - **The revision** of a file is the SHA-256 of its bytes, as lowercase hexadecimal, with `sha256:` before it; it is
   opaque to a caller (commands.md 9.3).
 - **External writes.** The app tells the session of the files that changed (`Session::files_changed`, 11.5), and the
-  session looks again before each command (decisions of the owner, 2026-11-15), so that `labcraft-cli mcp`, which
-  watches no file, needs no watcher. It follows every `.lcf`, `.lct` and `.toml` file of the project, at most 10,000
-  *(proposed)*, a link and a folder whose name starts with `.` left out, from its first command: it keeps the bytes it
-  last saw of each, 64 MiB *(proposed)* in all (decision of the owner, 2026-11-15; past them a file is followed by its
+  session looks again before each command, so that `labcraft-cli mcp`, which
+  watches no file, needs no watcher. It follows every `.lcf`, `.lct` and `.toml` file of the project, at most 10,000,
+  a link and a folder whose name starts with `.` left out, from its first command: it keeps the bytes it
+  last saw of each, 64 MiB in all (past them a file is followed by its
   size and time only, and a change of it from outside is no step), and reads a file again unless its size and time of change are those it saw, the file then being
   older than 2 s (a file system whose clock ticks slowly gives two writes of one tick the same time). A file whose
   bytes are not those it saw becomes a step signed `external`, and so does a file that appears or goes; writes whose
-  files were modified less than 1 s *(proposed)* apart, by the time the system gives them (the clock of the session for
+  files were modified less than 1 s apart, by the time the system gives them (the clock of the session for
   a file removed), merge into one step, of one file or of several, which has the time of the session, and a file written back to its bytes before the step
   leaves it. The step is a line of the journal, `"author": "external"` and `"id": null`. The commands of files
   (`file.write`, `file.rename`, `file.delete`, `file.format`) are steps of their caller, as the editing commands are,
@@ -2053,7 +1946,7 @@ fuzzing looks for (12.10).
   before and after a write, pairs each name that a line lost with the one another line gained when the two lines are
   the same once those renames are applied (their tokens, comments left out, in the same body), pass by pass, each pass
   telling apart the lines that the renames found before it do (at most 64 passes, and 4,096 pairs of lines of one shape
-  compared, *proposed*: past them, nothing is guessed), and rewrites in place
+  compared: past them, nothing is guessed), and rewrites in place
   the names of the `layout` entries that the pairs move. The session calls it on each `.lcf` of an external write,
   then writes the file again, unless it changed since, and records those bytes as the step's, and in `file.write` and
   `text.save` before it writes: the session is the reference. The `Text` panel calls it too, on its field, before it
@@ -2064,25 +1957,25 @@ fuzzing looks for (12.10).
 - **The gesture lock.** The window says when a gesture starts and ends (`Session::set_gesture`). Meanwhile an
   editing command of an agent waits, with the progress `waiting for the user` that its MCP call sees, and runs when
   the gesture ends; its `expected_revision` is judged then. Its client can cancel it while it waits. It waits at most
-  30 s *(proposed)*, then is `gesture.busy` and changes nothing (commands.md 3), so that a field left in the middle of
+  30 s, then is `gesture.busy` and changes nothing (commands.md 3), so that a field left in the middle of
   a word never holds the queue of the server (mcp.md 5) for long; after that, until the gesture ends, the next ones
   are `gesture.busy` at once. A command that changes no file does not wait: a read, `run.start`.
 - **The journal.** Every command that a session runs that can change something, from any author, is a line of JSON in
   `.labcraft/journal/<process>-<session>.jsonl`, or, for `labcraft-cli`, whose processes run one command each, in
   `.labcraft/journal/cli.jsonl`, the process holding the lock of that folder (10.8), and `cli.lock` while it appends to
-  `cli.jsonl` or cuts it: the time, the author, the id, the parameters (cut beyond 64 KiB
-  *(proposed)*, the cut said), the result as a code (`ok` or the error) and the revisions of the files written. It is
+  `cli.jsonl` or cuts it: the time, the author, the id, the parameters (cut beyond 64 KiB,
+  the cut said), the result as a code (`ok` or the error) and the revisions of the files written. It is
   appended through `Workspace::append`, which the apps implement, at most 16 MiB per file, and the 20 newest files are
-  kept *(proposed)*, `cli.jsonl` apart, cut to its newest half when it passes 16 MiB. It is for replaying a bug: the crash reports of mcp.md 10 will be built on it. Git does not see it
+  kept, `cli.jsonl` apart, cut to its newest half when it passes 16 MiB. It is for replaying a bug: the crash reports of mcp.md 10 will be built on it. Git does not see it
   (commands.md 9.1). In WASM the journal is kept in memory, the last 1,000 lines. It never fails a command: a journal
-  that cannot be written (a read-only folder, the viewer) is given up, and so is one whose file is a link: a line never
-  goes out of the project. A line names at most 1,000 files *(proposed)*, and `files_cut` counts them all. `labcraft-cli exec` writes `cli.jsonl`;
+  that cannot be written (a read-only folder) is given up, and so is one whose file is a link: a line never
+  goes out of the project. A line names at most 1,000 files, and `files_cut` counts them all. `labcraft-cli exec` writes `cli.jsonl`;
   `labcraft-cli run` writes no line, since a run whose trace goes to `--trace FILE` writes nothing under the root
   (commands.md 8), and nor do the commands that the MCP server answers outside its queue (`run.status`,
   `run.set_element`, `run.abort`), which never reach the session. A command that can change something is one that
   makes a step or has an effect (commands.md 1: files, hardware, a run), and `commands.execute` is judged by the
   command it runs; a read (`file.read`, `functions.list`, `history.list`, `view.*`) is no line, so that what a window reads
-  to draw itself never fills the journal (decision of the owner, 2026-11-16).
+  to draw itself never fills the journal.
 - **The recovery folder** of the `Text` panel is `.labcraft/recovery/`: a text that does not parse is kept there under
   the path of its file, and removed when the text parses again. When the project opens and a recovery file is newer
   than its file, the window says so and offers to take it back. The session writes and reads it through its
@@ -2099,10 +1992,9 @@ fuzzing looks for (12.10).
   (`Session::draw_without_user_settings`), and a window reads them in what the session publishes
   (`Published::settings`), keeps them with its own settings, and its app writes them. A session whose keys the host
   has not given (`Stores::given`, a worker started again) gets them from the window.
-- **The state of the view**, which M0v holds twice (the state, and what is published of it). `engine::view::View`
-  is the only state; what the window
+- **The state of the view** is `engine::view::View`, the only one; what the window
   reads is a snapshot, `Arc<Published>`, made from it after each command that changed it, and kept nowhere else. It
-  gains the selection of each window and the gesture in progress, which `view.get_state` returns (ide.md 8). The
+  holds the selection of each window and the gesture in progress, which `view.get_state` returns (ide.md 8). The
   selection is set by the window (`view.select`, refused to an agent), so that an agent reads it.
 - **Authors and policies.** A call carries its author (the window, or an MCP client by its name); `engine` judges the
   policy of an agent (ide.md 8) before the command runs (`agent.not_allowed`), and `history.undo` by an agent under the
@@ -2111,13 +2003,13 @@ fuzzing looks for (12.10).
 ### 12.6 `editor` (L7)
 
 The canvas stays the canvas of D-27: it depends on egui, `diagram`, `check`, `format` and `types` (11.4), never on `engine`. It turns gestures into
-**intents**, which the host makes commands, as it did with the tabs of M0v:
+**intents**, which the host makes commands:
 
 ```rust
 pub enum Intent { Select(Selection), Move { nodes: Vec<Key>, by: Vec2 }, Wire { from: Port, to: Port, replace: bool },
                   Route { wire: Key, via: Vec<Pos2> }, Resize(Vec2), MoveTerminal { name: String, y: f32 }, Insert { at: Pos2 },
                   Delete(Selection), Arrange(Selection), /* … one per gesture of notation 2.4 */ }
-pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gesture>, /* hover, tabs, iterations as in M0v */ }
+pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gesture>, /* hover, tabs, iterations */ }
 ```
 
 - **A gesture in progress is the canvas's own state**: a wire being drawn, a drag, a rectangle of selection. The
@@ -2125,14 +2017,13 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   and reports that one is going (`gesture`), so that the host holds the lock of 12.5. A refusal at the drop (a wire
   of the wrong type, notation 2.4) is judged by the canvas from what the `Drawing` says of the ports; the command judges
   it again.
-- **`show_in_style`, 455 lines in M0v, is cut in two**: the input (pointer and keys to intents and the state of the
+- **`show_in_style` is cut in two**: the input (pointer and keys to intents and the state of the
   gesture), then the painting, which reads the drawing, the state of the gesture and the selection, and decides nothing.
 - **The selection** comes from the host, as the session holds it (12.5); a click gives `Intent::Select`.
 - **The keys** of notation 2.6 come through `craft-keymap`, from the keys the host gives, so that the user changes
   them.
-- **As step 2a writes them.** One intent, `Intent::Select(Selection)`: a click, Shift or Ctrl with a click, a rectangle
-  on the empty canvas (or Shift and a drag, with the setting "drag on the empty canvas pans", a preference of the user
-  until the card `Settings` of step 6), and on the canvas that has the focus Tab, the arrows, Enter and Escape, which it
+- **Selecting.** One intent, `Intent::Select(Selection)`: a click, Shift or Ctrl with a click, a rectangle
+  on the empty canvas (or Shift and a drag, with the setting "drag on the empty canvas pans"), and on the canvas that has the focus Tab, the arrows, Enter and Escape, which it
   reads itself; Ctrl+A and Alt+Left or Alt+Right are keys of `ide` in the scope `Diagram` of its keymap, which asks the
   canvas for the selection (`Canvas::step_selection`). A rectangle adds to the selection with Ctrl, or with Shift when
   the setting is off; Tab and the arrows pass a node that no command names (its line unknown), and the canvas scrolls
@@ -2141,7 +2032,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   selected: `Placed::name`, `WireOf::named` (each wire of the value that a command names: a click selects the whole
   value) and `Hint::selects` (`input x`, `output x`); a node with no name, or with a name of two arms, is named by its
   line, `@N` (commands.md 9.2), which `edit` reads by the lines of the text kept before canonical form; a name that no
-  command reads yet is left out (the inputs of a structure until step 5), and the wire keeps its halo and its values
+  command reads is left out, and the wire keeps its halo and its values
   pinned.
   A test holds every name of the drawings of `examples/` to `view.select` (`apps/labcraft-cli/tests/engine.rs`).
   `show_in_style` is `begin` (the viewport, the glide, what the viewport shows and the pointer is over), `input` and
@@ -2150,7 +2041,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   pan or a zoom changes that container alone (#651). The box of a shape is `diagram::extent`; a node is hit on its box,
   a structure on its header and its edges, 6 units wide inside its box (`select::EDGE_GRAB`; the rest of its frames is
   canvas, `BodyDrawn::header` saying how high its header is), a wire within 4 units of its route.
-- **As step 2b writes them.** `Intent::Move { nodes, by }` and `Intent::Arrange(Selection)`, and `Gesture::Move`. A move
+- **Moving.** `Intent::Move { nodes, by }` and `Intent::Arrange(Selection)`, and `Gesture::Move`. A move
   under way is the canvas's own state (`moving.rs`): the nodes dragged, by whole steps of the grid of 8, the first of the move landing on the grid of its
   frame and the others going as far (`Moving::set_by`, notation 2.4): the node held in a drag, the first of the
   selection for the keys; or moved by a
@@ -2171,7 +2062,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   menu, "Remove the fixed position"; the pin is drawn by `pins.rs` under the setting "mark the fixed nodes"
   (`Shown::mark_fixed`). `Canvas::hold_move` and `Canvas::drop_held` let a host drive a move: the scripted drag of
   `LABCRAFT_FRAMES`.
-- **As step 3a writes them.** `Intent::Wire { from, to, replace, accept_mismatch }`, `Intent::Rewire` (the wires that
+- **Wiring.** `Intent::Wire { from, to, replace, accept_mismatch }`, `Intent::Rewire` (the wires that
   Ctrl and a drag take to another terminal: `wire.disconnect`, then `wire.connect`, in one batch),
   `Intent::QuickInsert` (a wire dropped on the empty canvas) and `Intent::Say` (why a drop wrote
   nothing), and `Gesture::Wire`. A wire under way is the canvas's own state (`wiring.rs`): from a port, by a drag, or by
@@ -2179,13 +2070,13 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   (`diagram::wiring`), rings those that take it, snaps within 12 units, and paints it on a square route (`diagram::square`), or
   dashed in `mark.invalid` with the reason over one that refuses it. The settings "replace only with Alt" and "accept
   it" come from the host (`Shown`), and Alt is read at the drop: held when the drag starts, it moves a terminal of a
-  block (step 6), and the Alt that starts a branch counts at its drop only once let go and pressed again
+  block, and the Alt that starts a branch counts at its drop only once let go and pressed again
   (`Canvas::alt_held`). After the drop, the wire shows until the new drawing, or until the host says the command failed
   (`Canvas::cancel_wire`), and the old wire that it replaced retracts. Enter on a node gives the focus to its terminals
   (`Canvas::port_focus`): the arrows go along a side and across, Enter on a wired one selects its wire, Escape goes
   back; Tab then goes through the terminals that take the wire, and Enter wires it. Each terminal of a node is an
   element of the tree of AccessKit.
-- **As step 4a writes them.** `Intent::QuickInsert(Quick)`: where the node falls, in units of the frame of the function
+- **Inserting.** `Intent::QuickInsert(Quick)`: where the node falls, in units of the frame of the function
   (none for a node that quick insertion puts into a wire, placed automatically), where the list opens, and its `Source`: nothing, a
   terminal (a wire dropped on the empty canvas, or Space on the terminal in focus or while a wire is drawn from the
   keyboard), the one node selected (autopatch, its first output) or the wire selected (`into`). `Canvas::quick_insert`
@@ -2220,12 +2111,11 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   panels (`Project`, `Palette`, `Inspector`, `Problems`, `Run`), the language service of `kit-text` made of the lexer
   of `format` and the check of the session, the canvas of `editor`, and what turns intents and keys into commands of
   `engine`. It talks to a session through a trait, `Host`, that sends a command and gives the last `Published`: a
-  thread and a channel on the desktop, a worker on the web (10.8). So the window is written once, and the two panels
-  of the viewer, written twice in M0v, go.
-- **As step 1a writes them.** `Host` has three methods: `send(id, params) -> Reply`, a reply that the window takes
+  thread and a channel on the desktop, a worker on the web (10.8). So the window is written once.
+- **The host and the layout.** `Host` has three methods: `send(id, params) -> Reply`, a reply that the window takes
   when it comes, never waiting for it; `snapshot() -> Snapshot`, the `Arc<Published>` of the session with the folder
   of the project and the notices of the app; `set_zoom(function, zoom)`, the zoom of the canvas of a function with a
-  tab, which is no command (step 1b: each window has its canvas). What only
+  tab, which is no command (each window has its canvas). What only
   an app does, the window asks for as `Outward`: a new project, a folder to open, a recent project, an example, a
   link, a trace anywhere on the disk, a check for a newer version (ide.md 2), which the desktop app makes on a thread
   of its own and gives back with `Ide::update_found`. The layout is a `Workspace<Pane>` of `craft-behavior`, kept in the settings of the
@@ -2235,29 +2125,28 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   fit, the theme, reduced motion, the values on the wires, a trace to open, the cards of what is planned): the menus,
   the keys and the palette run them as they run commands, and the session never sees them. The icons of `kit-shell`
   are drawn as lines: a glyph that no installed face has stops egui, and the web has no fonts of the system.
-- **As step 2b writes them.** `Intent::Move` is `node.move`; with the setting "fix every node at the first move", a
+- **The commands of a move.** `Intent::Move` is `node.move`; with the setting "fix every node at the first move", a
   `commands.batch` of a `node.place` of every other free node where the drawing puts it, then the `node.move`, one
-  step (decision of the owner, 2026-11-17). `Intent::Arrange` and `ide.arrange` (Shift+Alt+F, on the canvas that has
+  step. `Intent::Arrange` and `ide.arrange` (Shift+Alt+F, on the canvas that has
   the focus, menu `Edit`) are `layout.arrange` on the selection, or on the whole function when nothing is selected. The
   window follows the result of each of these commands (`Ide::edits`): a failure puts the nodes of a move back, and a
   node named by its line that got a label stays selected by its label (`renamed`). The settings "fix every node at the
-  first move" (off) and "mark the fixed nodes" (on) are preferences of the user, in the menu `View` and the palette,
-  until the card `Settings` of step 6. The inspector of `kit-shell` gains fields that edit (`Control`: an integer, a
+  first move" (off) and "mark the fixed nodes" (on) are preferences of the user, in the menu `View` and the palette.
+  The inspector of `kit-shell` has fields that edit (`Control`: an integer, a
   choice, a button), which give back what the user did (`Answer`): for a node, X and Y (`node.place`), its view
   (`node.set_view`) and "Remove the fixed position" (`layout.arrange`); for several, the view and the button.
-- **As step 3a writes them.** `Intent::Wire` is `wire.connect`, `Intent::Rewire` a `commands.batch` ("Move Wire"),
+- **The commands of a wire.** `Intent::Wire` is `wire.connect`, `Intent::Rewire` a `commands.batch` ("Move Wire"),
   followed as a move is (`Ide::edits`): a failure says why and takes the wire back. `ide.wire` (W, scope `Diagram`, menu
   `Edit`) starts a wire from the terminal in focus. The settings "replace only with Alt" and "accept it" (both off) are
-  preferences of the user, in the menu `View` and the palette, as those of step 2.
-- **As step 4a writes them.** `ide.quick_insert` (Space) and `ide.delete` (Delete, Backspace), scope `Diagram`, menu
+  preferences of the user, in the menu `View` and the palette, as those of a move.
+- **Quick insertion and Delete.** `ide.quick_insert` (Space) and `ide.delete` (Delete, Backspace), scope `Diagram`, menu
   `Edit`. The list of quick insertion (`insert.rs`) opens where the canvas says, takes the keyboard, and gives it back
   to the canvas when it closes; a choice is one `node.add` or `constant.add`, or a `commands.batch` ("Insert Node") of
-  it and its `wire.connect`, which names the new node `$0` (commands.md 6.7; decision of the owner, 2026-11-17). From
-  0.8.0, a structure chosen there becomes the tool of two points of the canvas (15.4). Delete
+  it and its `wire.connect`, which names the new node `$0` (commands.md 6.7). A structure chosen there becomes the tool of two points of the canvas (15.4). Delete
   is a `commands.batch` ("Delete") of the `wire.disconnect` of the wires selected and of those of the terminals, then
   `node.delete`. The catalog is read again after each check (`Callables::catalog`); the recent insertions, at most 32,
   and the settings "autopatch from the keyboard" and "inserting into a wire" (both on) are preferences of the user.
-- **As step 4b writes them.** The fields in place are the canvas's own (`fields.rs`): a double-click, `ide.rename` (F2,
+- **The fields in place.** They are the canvas's own (`fields.rs`): a double-click, `ide.rename` (F2,
   scope `Diagram`, menu `Edit`) or "Label…" of the context menu of a node opens one, and Enter or the loss of the focus
   gives `Intent::Field`, which the window sends as one command (`value.rename`, `node.set_label`, `input.set_constant`
   with `replace`, `input.clear_constant` for an empty field on a constant, `node.set_template`) and follows apart
@@ -2265,19 +2154,16 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   insertion adds opens its template field once the drawing holds it. Delete on a terminal in focus clears its constant
   too. `edit` reads a template through `Judge::template`, which the session gives from `check` (`template_read`), so
   that a template refused has the message of `check`; a field of the template is an input by its name (`text.u`). A
-  field opens on `Port::literal`, the constant as the file writes it, escapes kept, which `diagram` gives up to 4 KiB
-  *(proposed)*: a longer one is edited in the view `Text`. When a field closes, the canvas takes the keyboard back.
-- **As step 4c writes them.** `ide.copy`, `ide.cut`, `ide.paste` and `ide.duplicate` (Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D,
+  field opens on `Port::literal`, the constant as the file writes it, escapes kept, which `diagram` gives up to 4 KiB: a longer one is edited in the view `Text`. When a field closes, the canvas takes the keyboard back.
+- **Copy, cut, paste, duplicate.** `ide.copy`, `ide.cut`, `ide.paste` and `ide.duplicate` (Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D,
   scope `Diagram`, menu `Edit`); the dispatcher of `craft-keymap` takes the clipboard events of egui
   (`with_clipboard_events`), and a text field keeps them. Copy is `fragment.copy`, whose text the window puts on the
   clipboard of the system (`copy_text`); cut is that, then a `commands.batch` ("Cut") of `node.delete`; duplicate is
   `fragment.copy`, then a `commands.batch` ("Duplicate") of `fragment.paste` at the corner of the selection
-  (`Canvas::selection_corner`) plus 16 and 16, the clipboard untouched; of nodes inside a structure, it waits for step
-  5, since a paste goes into the body of the function. Ctrl+V brings its text (`Hit::pasted`); the menu asks egui for it
+  (`Canvas::selection_corner`) plus 16 and 16, the clipboard untouched. Ctrl+V brings its text (`Hit::pasted`); the menu asks egui for it
   (`ViewportCommand::RequestPaste`) and takes the Paste event that comes back, or gives up after a second, egui sending
   none for a clipboard without text. A paste falls under the
-  pointer on the canvas, else in the middle of what the view shows of the frame, on the grid of 8 (`Canvas::paste_at`;
-  decision of the owner, 2026-11-17), and what it names becomes the selection. In `edit`, `fragment.rs`: the copy is
+  pointer on the canvas, else in the middle of what the view shows of the frame, on the grid of 8 (`Canvas::paste_at`), and what it names becomes the selection. In `edit`, `fragment.rs`: the copy is
   the function `clipboard` made of the statements selected, the values and labels read from outside taken out as
   `node.delete` takes them (9.1), a `node … at` entry for each node that has a name (its entry, or where the drawing
   places it), the `wire` entries between them (an order wire from a label too), and the `use` lines whose library the
@@ -2287,12 +2173,13 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   every name of the fragment (N-14), in one pass, moves its `node` and `wire` entries so that the top-left corner of its
   nodes is at `at`, and adds the `use` lines whose library the text names. Both find the nodes through one index of how
   `layout` names them, so that each stays near linear in the size of the function.
-- **As step 5a writes them.** In `edit`, `frame.rs` turns `inside` and `arm` into the body that they name (an arm by its
+- **Structures.** In `edit`, `frame.rs` turns `inside` and `arm` into the body that they name (an arm by its
   patterns, spaces aside), for `node.add`, `constant.add`, `fragment.paste` and `layout.arrange`; `surround.rs` makes
   `structure.surround`: its head is read from its text (`_ = match ok { … }`), so that what the grammar reads is what it
   writes, the nodes move into it, the values read outside become outputs that keep their names, the nodes are fixed in
   the new frame, and the structure is placed from a drawing of the text, asked again until the first node is where it
-  was (`Place::absolute`). The type of a selector, of what a `for` goes over and of the values that cross comes from
+  was (`Place::absolute`). The crossing of the frame is written once there: each structure adds only its head
+  (`check_params`, `head`, `fill`), and a new one, such as the access to a `ref<T>`, adds a variant and its head. The type of a selector, of what a `for` goes over and of the values that cross comes from
   `Judge::value_type`, which the session reads from the kept check (`edits/value_type.rs`). In `wire.rs`, a `yield` is an
   end with `arm`, a `collect` by its output, an `until` by its loop (`n` or `n.until`), a `next` by `n.next.x`, written as
   a line `next x = v`; a wire out of arms gives each structure between a new output (`lift`). The window: each port has
@@ -2304,9 +2191,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   insertion lists the five structures after the other rows; a `match`, a `handle` and a `for` first open the list of
   values (`ide/values.rs`), from `Canvas::values_seen`, filtered by the type that the kind takes, and an `events` the
   list of its sources (`editor/sources.rs`, from `Canvas::sources_offered`), which the fields of its arms open too.
-  Step 5b: the parts of a structure are `edit/parts.rs`, and a wire out of loops goes through `lift` in `wire.rs`, which
-  gives each structure on the way an output: an arm a `yield`, a loop a carry or a `collect` (`through`; a `last` too
-  since #211). On the canvas,
+  The parts of a structure are `edit/parts.rs`, and a wire out of loops goes through `lift` in `wire.rs`, which
+  gives each structure on the way an output: an arm a `yield`, a loop a carry or a `collect` (`through`; a `last` too, #211). On the canvas,
   the verdict of a wire lists the loops it leaves (`Verdict::Takes::exits`), each body says whether it is a `for`, a
   `for parallel` or a `loop continue_on_error`, and a terminal of a frame names the part it stands for (`Port::part`);
   `editor/wiring.rs` chooses the passages from the types (`passages`), and `editor/parts.rs` gives the parts in the
@@ -2336,18 +2222,16 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 ### 12.8 `mcp` (L7)
 
 - **Tools.** A command with `direct` is a tool of its own; the others are reached through `commands_list`,
-  `commands_describe` and `commands_execute` (mcp.md 2). The direct tools are the 19 of M0b, which the skills use, and
-  `commands_execute`, `commands_batch`, `node_add`, `node_delete`, `constant_add`, `wire_connect`, `wire_disconnect`,
-  `input_set_constant`, `value_rename`, `history_undo`, and, attached, `view_get_state` *(proposed)*.
+  `commands_describe` and `commands_execute` (mcp.md 2). The direct tools are the 19 of reading, checking and running that the skills use, and `commands_execute`, `commands_batch`, `node_add`, `node_delete`, `constant_add`, `wire_connect`, `wire_disconnect`,
+  `input_set_constant`, `value_rename`, `history_undo`, and, attached, `view_get_state`.
 - **`destructiveHint`** is given only to a command whose effect the history cannot undo. Every command that makes a
   step of history is undoable, `file.delete` and `node.delete` included, and so is not destructive; a command that
-  writes outside the history (none in M1, `settings.set` apart, which is not destructive) would be.
-- **The session is not the server's**, as it is in M0b. `serve` takes a `dyn Executor` that runs a command for an
-  author: headless (`labcraft-cli mcp --project DIR` with no window), it is a session of its own on a worker thread,
-  as in M0b; attached, it is the session of the window, reached through the control channel. `labcraft-cli mcp`
+  writes outside the history (none today, `settings.set` apart, which is not destructive) would be.
+- **The session is not the server's.** `serve` takes a `dyn Executor` that runs a command for an
+  author: headless (`labcraft-cli mcp --project DIR` with no window), it is a session of its own on a worker thread; attached, it is the session of the window, reached through the control channel. `labcraft-cli mcp`
   looks for the file of the port of the window whose project is its own, `--project DIR` or the current folder (ide.md
   8); when there is one, it connects to `127.0.0.1`, gives the token, and relays stdio both ways; otherwise it starts
-  headless, as in M0b (mcp.md 1). A test sets the folder of that file (`LABCRAFT_ATTACH_DIR`), so that it never finds
+  headless (mcp.md 1). A test sets the folder of that file (`LABCRAFT_ATTACH_DIR`), so that it never finds
   a window of the user. The server takes an `Executor`, which runs a call (the session of its own, or the session of
   the window, reached through a channel of its thread), and a `Gate`, which says whether the policy of the client lets
   it run (ide.md 8). Attached, `run.start` goes to the session with `wait` `0 s`, and the wait, as every call on a
@@ -2360,13 +2244,12 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   `format::STACK_SIZE` per project for its session, the window of `ide`, a window of the system for each detached tab
   (`craft-window`), and the control channel of mcp.md 1: a listener on `127.0.0.1`, the token and the port in a file of
   the folder of the user that only the user can read, one channel per project, which also takes the file that
-  `labcraft FILE` asks it to show (cli.md 8). The files are no longer read-only.
-  In step 1a, one project per window is one process per project: a project opened from a window that shows one starts
+  `labcraft FILE` asks it to show (cli.md 8). One project per window is one process per project: a project opened from a window that shows one starts
   the program again on that folder, with the same `--lib-path` and `--style`. `New project` makes the folder, refuses
   one that is not empty (`path.exists`) and writes `main.lcf` (`labcraft 1`, then `fn main() -> () {}`) by
   `file.write`; the examples of the start page are the program files of `examples/` and `docs/rfc/`, built into the
   app as the web viewer builds them in, and copied into a folder the user chooses. The settings of the user hold the
-  projects opened last (12 *(proposed)*), looked at off the thread of the window.
+  projects opened last (12), looked at off the thread of the window.
 - **`labcraft-web`**: the same window, its session in a worker (10.8). The project is in memory (`engine::Memory`): an
   example, or a folder dropped on the page; `Download` gives it as a zip, written in the worker from the files of its
   session: every file under the root but the journal (the program files, `.labcraft/config.toml` and its `.gitignore`,
@@ -2378,8 +2261,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   page, which a worker cannot reach: the page sends them to the worker when it starts it, and the worker sends back each
   `settings.set` of the user's store, which the page writes. Those of the project are its `.labcraft/config.toml`, in
   memory and in the zip. Opening a folder of the computer to write it in place (the File
-  System Access API, in Chromium only) is not in M1. No agent is attached on the web in M1 (ide.md 12).
-- **As step 1b writes them.** The page is the window of `ide`, with no frame of its own; its `Host` is the supervisor of
+  System Access API, in Chromium only) is not done. No agent is attached on the web (ide.md 12).
+- **The page and its worker.** The page is the window of `ide`, with no frame of its own; its `Host` is the supervisor of
   the worker (`supervisor::Shared`): a command waits there, one in flight at a time, and its answer comes back to its
   reply. The worker says what the session published (`protocol::Seen`), the listing and the diagnostics when a check
   gives new ones, the drawing when it is a new one, and the files that the command wrote, renamed or removed, the
@@ -2396,9 +2279,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   as a first. A folder read keeps its program files and its `.labcraft/config.toml`, 1 MiB at most (a larger or
   unreadable one is left out, and said); one of more entries than a zip holds, `archive::MAX_ENTRIES`, is refused
   when it opens (`folder::too_many`).
-  The address names the folder always, `?folder=examples&fn=check_voltage`. The settings of the window are kept as JSON in `localStorage`, those of
-  the viewer of M0v read into them once.
-- **`labcraft-cli`** gains the editing commands through `engine`, one per process, with no history (commands.md 9.5).
+  The address names the folder always, `?folder=examples&fn=check_voltage`. The settings of the window are kept as JSON in `localStorage`.
+- **`labcraft-cli`** has the editing commands through `engine`, one per process, with no history (commands.md 9.5).
 
 ### 12.10 Tests
 
@@ -2407,61 +2289,25 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 | The operations of `edit` | Unit tests per command of 9.4, the expected texts written by hand |
 | Undo byte for byte (scenario 3) | A test runs every command of 9.4 on every function of `examples/`, `docs/rfc/` and `libs/`, then undo, and compares the bytes; then redo |
 | One entry of `layout` per move (scenario 5) | A test moves each node of each example and counts the entries that change; `cargo xtask figures --against` compares the figure of stability with a file of figures |
-| Commands at random (scenario 4) | A target of `fuzz/`: a sequence of editing commands, undo and redo, on `engine::Memory`; never a panic, every text written reads again, n undo give the start back. 8 hours before the tag |
-| The window | Tests without a window, as in M0v: intents from scripted pointer events on the canvas; the `ide` driven through its `Host` by a session of `engine` on `Memory`, its frames run by `egui_kittest`, what it shows read from its AccessKit tree (`crates/ide/tests/window.rs`; with `LABCRAFT_IDE_SHOT`, each test renders its last frame, for a person to look at) |
+| Commands at random (scenario 4) | A target of `fuzz/`: a sequence of editing commands, undo and redo, on `engine::Memory`; never a panic, every text written reads again, n undo give the start back. 8 hours before a tag |
+| The window | Tests without a window: intents from scripted pointer events on the canvas; the `ide` driven through its `Host` by a session of `engine` on `Memory`, its frames run by `egui_kittest`, what it shows read from its AccessKit tree (`crates/ide/tests/window.rs`; with `LABCRAFT_IDE_SHOT`, each test renders its last frame, for a person to look at) |
 | The agent attached (scenario 2) | A test of `mcp` over the control channel, on the loopback, against a session of `engine`; the rest by hand |
-| 60 frames/s while editing (scenario 6) | `cargo xtask frames` gains a scripted drag of 100 nodes of the function of 1,000, and reports the time of the preview and of the new drawing; by hand before the tag |
+| 60 frames/s while editing (scenario 6) | `cargo xtask frames` has a scripted drag of 100 nodes of the function of 1,000, and reports the time of the preview and of the new drawing; by hand before a tag |
 
-### 12.11 Order of work
+## 13. The panel
 
-Each step ends with something the owner tries; the window comes early, so that each gesture is tried where it will
-stay.
-
-0. **The editing core, headless.** `edit` with `node.add`, `node.delete`, `wire.connect`, `wire.disconnect`,
-   `constant.add`; in `engine`: the registry in one table, the history, the revisions, `expected_revision`, the
-   external writes, `commands.batch`, the journal, `history.*`; the direct tools and `commands_execute` in `mcp`;
-   `labcraft-cli`. An agent edits through MCP before any gesture exists.
-1. **The window, read-only.** `kit-shell`, `ide` with the panels and the views `Diagram` and `Text` (read-only), the
-   command palette, detached windows; the two apps on it; the viewer's panels go. The state of the view in one place
-   (12.5). In two parts: 1a, the desktop (`kit-shell`, `ide`, the app `labcraft` on it, the start page); 1b, the web
-   on `ide` (its `Host` in the worker) and the detached windows (a floating panel on the web).
-2. **Selection and move.** The intents of the canvas, the cut of `show_in_style`, one box per shape, the preview of a
-   drag and the cuts of `diagram`, `node.move`, `node.place`, `layout.arrange`, the pin of a fixed node, the
-   inspector. In two parts (decision of the owner, 2026-11-17): 2a, the selection (the intents, the cut, one box, the
-   keys of the selection, the inspector read only); 2b, the move (the commands, the preview, the pin, what the inspector
-   changes).
-3. **Wiring.** Drawing a wire, a refusal at the drop, replacing, `wire.route` and branches (notation 2.4), the names of
-   outputs.
-4. **Insertion and the rest of the nodes.** Quick insertion, delete, copy and paste (`fragment.*`), constants, rename,
-   labels, templates of `string.format`.
-5. **Structures.** Surrounding with a structure (commands.md 9.6), the arms of `match` and `handle`, their parts; their
-   size, and so `frame.resize`, of the frame of the function too (decision of the owner, 2026-11-18).
-6. **The function.** Signature, a new function, `terminal.move`, the view `Block` and its commands,
-   the mask of a library, `settings.*`.
-7. **The `Text` panel.** `kit-text` and `kit-text-egui`, the language service, writing when the text parses, the
-   recovery folder.
-8. **The agent attached.** The control channel, the policies of ide.md 8, the gesture lock, what the window shows of
-   the agent, `Connect an AI agent`.
-9. **Before the tag.** The scenarios of [acceptance-m1.md](acceptance-m1.md) by hand, 60 frames/s while editing, 8
-   hours of fuzzing of the editing commands, the web page (`Download`), the release; before them, the rename made in
-   the text that keeps its node (spec 11, #212).
-
-## 13. 0.6.0: the panel
-
-*Written with step 0 of 0.6.0 (2026-12-03), from the decisions of the owner of 2026-11-28, 2026-11-30 and 2026-12-03.
 The contract is in the [spec](language-spec-v0.md) (10 the kinds and the modes of a `button`, 10.1 an element passed
 to a subfunction, 11.5 the places of the panel, 14.6), [commands.md](commands.md) (9.9), [ide.md](ide.md) (3 the view
 `Panel`, 9 the operator window) and [visual-notation.md](visual-notation.md) (3.1); the scenarios are
-[acceptance-0.6.0.md](acceptance-0.6.0.md). What follows is the arrangement of the code; a signature is a sketch until its
-step is written.*
+[acceptance-0.6.0.md](acceptance-0.6.0.md).
 
-The rules of M0 and M1 hold: the file is the truth, an edit is a command of `engine`, and the run never waits for who
-watches it. The panel adds one thing that M1 did not have: values that leave a run while it goes, at the rate of the
+The file is the truth, an edit is a command of `engine`, and the run never waits for who
+watches it. The panel adds one thing to editing a diagram: values that leave a run while it goes, at the rate of the
 window and not of the program.
 
 ### 13.1 Crates and layers
 
-| Layer | Crate | In 0.6.0 |
+| Layer | Crate | For the panel |
 |---|---|---|
 | L0 | `types` | A module `panel`: the table of the kinds as data (13.2), and the automatic place of an element (spec 11.5), which `engine` needs to fix an element that was free |
 | L1, L2 | `graph`, `format` | The `element` entries of `layout`, the parameter `name: element T`, the words kept for the containers |
@@ -2470,17 +2316,17 @@ window and not of the program.
 | L4 | `edit` | The operations of the `panel.*` commands on the text |
 | L5 | `runtime` | The modes of a `button` read from the table, not from the name of the kind; the history of a `chart` kept by the run; an element parameter that reads and writes the element of the frame of the caller; the panel of the top-level call kept for the window (13.3) |
 | L6 | `engine` | `run.panel`, the `panel.*` commands, `view.operator_window`, the view `Panel` and its workspace, the setting `panel.operator_window`, the real time of a run whose panel is operated (ide.md 3) |
-| L7 | **`panel`** (new) | Draws and edits a panel, as `editor` draws and edits a diagram: from the panel that `engine` gives, to the display list of each element, its egui painting, its AccessKit node, and the intents of the gestures. No dependency on `engine`, so that the executable of M6 draws a panel with it (D-13, D-15) |
+| L7 | **`panel`** | Draws and edits a panel, as `editor` draws and edits a diagram: from the panel that `engine` gives, to the display list of each element, its egui painting, its AccessKit node, and the intents of the gestures. No dependency on `engine`, so that the executable of M6 draws a panel with it (D-13, D-15) |
 | L8 | `ide` | The view `Panel` in a tab and in a split, the `Palette` of the kinds, the inspector of an element, the operator window; `Running` reads `run.panel` |
 | apps | `labcraft`, `labcraft-web` | The operator window on the desktop; the view `Panel` on the web, with no value of a run |
 
-`panel` joins the list of `cargo xtask wasm`, and `cargo xtask layers` places it at L7, beside `editor`, which it does
+`panel` is in the list of `cargo xtask wasm`, and `cargo xtask layers` places it at L7, beside `editor`, which it does
 not depend on.
 
 ### 13.2 The kinds, as data
 
 One table says what each kind of spec 10 is, read by `check`, the runtime, the panel and the window, so that they
-never disagree (before 0.6.0, `check` had its own `enum Kind`, and the runtime knew a `button` by its name). It is data,
+never disagree. It is data,
 static in the crate `types`, not a `match` per kind: a kind that a library or a plugin brings later (`lib.kind`,
 M9) is declared in the same form, and `check`, the CLI and MCP read it without running its widget.
 
@@ -2495,7 +2341,7 @@ missing never stops a run, nor the drawing of the rest of the panel.
 ### 13.3 The values of the panel, from the run to the window
 
 The runtime keeps the state of the panel of each call (10.5), and the trace writes each `set` when `Record values` is
-on. 0.6.0 adds, for the top-level call only (ide.md 3), a **store of the panel** that the window reads while the run
+on. For the top-level call only (ide.md 3), there is a **store of the panel** that the window reads while the run
 goes, without the trace:
 
 - **Kept by the run.** For each element: its last value, as a read of the program sees it, the time it was set on the
@@ -2513,11 +2359,11 @@ goes, without the trace:
 - **Serializable and independent of the host.** What `run.panel` returns is JSON (commands.md 5), whose message names
   an element by a path (`stop_button`, and later `reading.ok` for a part of a composed element), the frame of its call
   and the time of the run: the same for the window of the IDE, an agent, and later another process or a page that
-  shows a panel from afar (outline.md, Beyond M5). In 0.6.0 only the window of the IDE shows it, in the process of the
+  shows a panel from afar (outline.md, Beyond M5). Today only the window of the IDE shows it, in the process of the
   session: no network.
 - **Back to the run**, a control operated is `run.set_element` (6.4), the way the commands already take, with its
-  refusals and its event of the trace. The events of M2 will take the same identity (element, frame, time) for a
-  "value changed".
+  refusals and its event of the trace. An `events` takes the same identity (element, frame, time) for a
+  "value changed" (14.2).
 
 `Running` of `ide` follows a run by `run.status` every 0.25 s; beside it, `ide::panel_values` calls `run.panel` once per
 frame while a view `Panel` or the operator window shows the function run, one call at a time from the `seq` of the last
@@ -2540,7 +2386,7 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
   found by `check` (`Resolved::reads_panel_live`).
 - **The display list.** Each widget turns an element and its value into a list of what to draw, in data: rectangles,
   lines, polylines, circles, texts, each with a token of the theme, never an egui call. One painter turns the lists into
-  egui shapes. Every widget, the nine of 0.6.0 included, draws that way, which is the interface a widget of a plugin will
+  egui shapes. Every widget draws that way, which is the interface a widget of a plugin will
   have (M9, outline.md), and which an SVG of the panel can use later. A chart of 100,000 points draws at most four points
   per pixel of its width (the first, the least, the most and the last of the points behind each column, so that the line
   ends on the last value), so its list has the size of the widget, not of the history.
@@ -2558,8 +2404,8 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
 
 ### 13.5 The window
 
-`ViewKind::Panel` joins `Diagram`, `Text` and `Block` in `engine::view::window`, and the workspace `panel` its list as
-available. The `Palette` of the view lists the table of the kinds; the inspector of an element builds its fields from
+`ViewKind::Panel` is beside `Diagram`, `Text` and `Block` in `engine::view::window`, and the workspace `panel` is available in its
+list. The `Palette` of the view lists the table of the kinds; the inspector of an element builds its fields from
 the arguments of its kind, so that a kind added to the table needs no code in `ide`. The operator window is a window of
 the system as a detached one is (12.7, #463), with a layout of its own: the bar, `Run`, `Abort`, the panel; it shows
 the run of the session, whatever the tab shown in the window of the project.
@@ -2571,51 +2417,26 @@ the run of the session, whatever the tab shown in the window of the project.
 | The kinds, the arguments, the modes (scenario 4) | Unit tests of the table; cases of `tests/acceptance/type-errors/` for `LC5020` to `LC5024`; run cases of `tests/acceptance/runs/` per mode, driven by `--set`, their `expected.json` worked out by the oracle agent from the documents alone |
 | An element passed to a subfunction (scenario 5) | Run cases and type-error cases, by the oracle agent; `examples/soak/` checks and runs on its simulation file |
 | The store of the panel (scenario 6) | A run whose loop does `ui.set` with no wait, read by `run.panel` every 16 ms on the clock of the test: one entry per element per read, the last value, the memory of the run flat, every `set` in the trace with `Record values`; each answer read back after a round trip through its JSON |
-| The `panel.*` commands | Unit tests per command, the expected texts written by hand; undo byte for byte, as 12.10; the fuzz of `edit` runs them with the others, 8 hours before the tag |
-| The widgets (scenario 8) | Snapshots with `egui_kittest`, under Linux only (the fonts of the other systems differ): each kind, as control and indicator where it is both, in the light and the dark theme, at rest and with a value, against a reference image of the repository. A reference is made once and looked at by the owner before it is kept; a test never writes one, and a change of one is a change of the pull request that the owner looks at, as any expected value (`AGENTS.md`). The AccessKit tree of each is read in the same tests |
+| The `panel.*` commands | Unit tests per command, the expected texts written by hand; undo byte for byte, as 12.10; the fuzz of `edit` runs them with the others, 8 hours before a tag |
+| The widgets (scenario 8) | Snapshots with `egui_kittest`, under Linux only (the fonts of the other systems differ): each kind, as control and indicator where it is both, in the light and the dark theme, at rest and with a value, against a reference image of the repository. A reference is made once and looked at by a maintainer before it is kept; a test never writes one, and a change of one is a change of the pull request that a maintainer looks at, as any expected value (`AGENTS.md`). The AccessKit tree of each is read in the same tests |
 | The window | As 12.10: the view `Panel` and the operator window driven through the `Host` of a session on `Memory`, what they show read from the AccessKit tree; `web-smoke` opens the view on the page |
-| 60 frames/s (scenario 6) | By hand, on the reference machine, before the tag |
+| 60 frames/s (scenario 6) | By hand, on the reference machine, before a tag |
 
-### 13.7 Order of work
+## 14. Several loops
 
-Each step ends with something the owner tries; one worktree per issue, one pull request at a time before the owner.
-Two lanes go side by side, the language (1, 2, 3, then 6a) and the window (4, then 5, 6b, 7), and meet at 5.
-
-0. **The documents.** The spec, [cli.md](cli.md), [commands.md](commands.md) 9.9, [ide.md](ide.md), the visual
-   notation, this section, [acceptance-0.6.0.md](acceptance-0.6.0.md), the roadmap.
-1. **One table of kinds.** `types::panel` and its data; `check` and the runtime read it; `graph`, `dropdown` and `error`;
-   `button(mode:)`, `--set` of a `held` or a `released` button. Needs 0.
-2. **An element passed to a subfunction.** The parameter in `graph`, `format`, `check`, `ir` and the runtime; the tag on
-   the diagram. Needs 0.
-3. **The store of the panel.** `run.panel`, `Running` that reads it. Needs 1.
-4. **The crate `panel`.** The display list and its painter, AccessKit, the snapshots: 4a `numeric`, `text_box`, `led`,
-   `switch`, `button`; 4b `chart`, `graph`; 4c `dropdown`, `error`. Needs 1, whose table of the kinds it draws.
-5. **The view `Panel`.** `ViewKind::Panel`, the workspace, the split, the places read or automatic, the values of a run,
-   the controls operated, the real time of ide.md 3; the web without values. Needs 3 and 4.
-6. **Editing the panel.** 6a, headless: the `panel.*` commands in `edit` and `engine`, in the fuzz (needs 0 and 1); 6b,
-   the gestures, the `Palette` of the kinds and the inspector (needs 5).
-7. **The operator window.** `view.operator_window`, the setting of the project, the arguments from the controls, the
-   run started by the user. Needs 5.
-8. **Before the tag.** `examples/soak/` and its simulation file, the scenarios of [acceptance-0.6.0.md](acceptance-0.6.0.md)
-   by hand, a review of the style of the panel, 8 hours of fuzzing of `edit`, the release, whose note says what 0.5.0
-   accepted and 0.6.0 refuses (`LC5020`, `LC5022`, spec 10). Needs 1 to 7.
-
-## 14. 0.7.0: several loops
-
-*Written with step 0 of 0.7.0 (2026-12-07), from the decisions of the owner of 2026-12-07. The contract is in the
+The contract is in the
 [spec](language-spec-v0.md) (6.2 the `until` of a `for`, 6.3 the carry trap, 6.5 `events`, 8 the statement of
 determinism, 8.1 `atomic` and the waits, 8.3 queues, notifiers and deadlocks, 14.5 and A.5), [cli.md](cli.md) (5 and
 6.4, `--replay`), [commands.md](commands.md) (7, 8 and 9.10) and [visual-notation.md](visual-notation.md) (4.1 and 5.3);
-the scenarios are [acceptance-0.7.0.md](acceptance-0.7.0.md). What follows is the arrangement of the code; a signature
-is a sketch until its step is written.*
+the scenarios are [acceptance-0.7.0.md](acceptance-0.7.0.md).
 
-The rules of 0.6.0 hold, and one more: a wait for another loop is a task asleep in the scheduler, never a thread that
+A wait for another loop is a task asleep in the scheduler, never a thread that
 blocks. The order of spec 8 then stays a fact of the code, as it is for the locks of `atomic` (10.4), and the runtime
 still builds for WASM.
 
 ### 14.1 Crates and layers
 
-| Layer | Crate | In 0.7.0 |
+| Layer | Crate | For several loops |
 |---|---|---|
 | L0 | `types` | `Ty::Notifier` beside `Ty::Queue`; the family of a channel for `check::places` and `diagram`; the primitives `queue.*` and `notifier.*` and their signatures, generic in `T` |
 | L1, L2 | `graph`, `format` | `Rhs::Events`, its arms (a source, a name bound, a body) and its canonical form; the `until` of a `For`; the contextual word `timeout` |
@@ -2628,7 +2449,7 @@ still builds for WASM.
 | L7 | `diagram`, `editor` | The wires of a channel; the `events` frame with its tabs and its mark; the `until` of a `for`; the routing of a wire that leaves one loop for another (#461) |
 | L8 | `ide` | The type of `queue.new` and `notifier.new` asked at the drop; "Surround with ▸ `events`"; the `until` gesture |
 
-No new crate. `libs/queue` and `libs/notifier` hold the files of the blocks of the primitives (spec A.5), as
+`libs/queue` and `libs/notifier` hold the files of the blocks of the primitives (spec A.5), as
 `libs/string` does; `cargo xtask libs` keeps its boundary.
 
 ### 14.2 Waits in the scheduler
@@ -2667,7 +2488,7 @@ not asleep, but waiting in a table, and what frees it makes it ready at the time
 - **An abort or a fault** empties the tables with the run, after the waits have ended (spec 8.2), as for the locks.
 - **Memory.** A value in a queue, the value of a notifier and an event kept count in the memory of the run (`LC8005`),
   as the panel does, so that a producer that never waits on a large queue still reaches the limit as a fault.
-- **Three notes for `ref<T>`** (spec 8.1, after 0.7.0): the tables share one shape, a resource that tasks wait for in
+- **Three notes for `ref<T>`** (spec 8.1, to come): the tables share one shape, a resource that tasks wait for in
   order, which the access structure of Q-19 will reuse as a lock of its own; the list of `waits` covers every kind of
   wait, so a deadlock of `ref<T>` is reported by the same code; and the property "can wait" that `check` computes for
   `LC4010` (14.3) is the one its rule of nested access will need.
@@ -2677,7 +2498,7 @@ not asleep, but waiting in a table, and what frees it makes it ready at the time
 - **The signatures** of `queue.*` and `notifier.*` are those of primitives, generic in `T` (spec 3.5): a type argument
   fixes `T`, and `queue.new` without one takes it from what its line binds, or gives `LC3019`.
 - **`LC4010`** needs to know whether a function can wait: a property of each function written in LabCraft, true when
-  its body holds a waiting primitive or an `events` (from step 3, which brings the structure), or calls a function that
+  its body holds a waiting primitive or an `events`, or calls a function that
   can wait, computed to a fixed point over the calls of every function whose body is resolved, across libraries (those
   of the folder for `check`, every library a run loads), so that a cycle of calls ends; a call through a reference adds
   nothing (spec 8.1). The walk goes back over the calls breadth first from the functions that wait, so each function
@@ -2709,44 +2530,19 @@ way of the other wires.
 | `for … until` (scenario 6) | Run cases and type-error cases; the round trip of `format` |
 | The three loops (scenarios 1 and 3) | The run cases of `examples/soak_bench/`, on its simulation file and on one whose supply stops answering |
 | Replay (scenario 8) | The run of scenario 1 with its trace, and a run in real time on the real clock, driven by `run.set_element` as the window drives it; each trace replayed with `--replay` and `replay` of `run.start` in deterministic mode: the same outputs, the same arms, the same commands to the supply, the same file |
-| Drawing and editing (scenario 9) | The snapshots of `diagram` for the wires of a channel, an `events` and the `until` of a `for`, looked at by the owner before they are kept; unit tests of `structure.surround` with `events`, `structure.add_arm` on an `events`, `structure.add_until` and `node.set_types`, undo byte for byte |
-| Fuzz | A target that drives `queue.*` and `notifier.*` with random operations, times and closes, against a model written in the test: no panic, no value lost or given twice, no wait left when the model has none; the fuzz of `edit` runs the new commands, 8 hours before the tag |
+| Drawing and editing (scenario 9) | The snapshots of `diagram` for the wires of a channel, an `events` and the `until` of a `for`, looked at by a maintainer before they are kept; unit tests of `structure.surround` with `events`, `structure.add_arm` on an `events`, `structure.add_until` and `node.set_types`, undo byte for byte |
+| Fuzz | A target that drives `queue.*` and `notifier.*` with random operations, times and closes, against a model written in the test: no panic, no value lost or given twice, no wait left when the model has none; the fuzz of `edit` runs the commands of 9.10, 8 hours before a tag |
 
-### 14.6 Order of work
+## 15. Drawing with the mouse
 
-Each step ends with something the owner tries; one worktree per issue, at most two builds at once. Two lanes go side by
-side, the language (1, 2, 3, 5) and the window (4a after 1 and 2, then 4b after 3). The code waits for the tag
-`v0.6.0`, so that it does not cross the last changes of 0.6.0 in `machine.rs`.
-
-0. **The documents.** The spec, [cli.md](cli.md), [commands.md](commands.md), the visual notation, [io.md](io.md),
-   this section, [acceptance-0.7.0.md](acceptance-0.7.0.md), the roadmap.
-1. **A `for` that stops early.** The parser, the canonical form, `check` (`LC4004`, `LC4107` for a `loop` and a `for`),
-   `ir`, the runtime, the `until` drawn on a `for`, `structure.add_until`. Needs 0.
-2. **Queues and notifiers.** `Ty::Notifier`, the primitives and their type argument, `node.set_types`, the tables of
-   14.2, `LC4010`, `LC4108`, `LC8010`, the report, the fuzz target. Needs 0.
-3. **The `events` structure.** The parser, `graph`, `ir`, `check` (`LC4009`, `LC4011`), the queue of a structure and
-   its sources, a notifier as a source, the trace. Needs 2.
-4. **Draw and edit them.** 4a the wires of a channel, the `events` frame, the routing between loops (needs 1 and 2;
-   the tabs of `events` with 3); 4b the gestures: the type at the drop, "Surround with ▸ `events`", the arms, the
-   `until` (needs 3 and 4a). The token `wire.channel` joins the table of visual notation 8 with 4a.
-5. **Replay a run.** The reader of the `set` events (#520), `--replay` and `replay`, `LC8114`. Needs 3.
-6. **Before the tag.** `examples/soak_bench/` and its simulation files, the scenarios of
-   [acceptance-0.7.0.md](acceptance-0.7.0.md) by hand, a review of the style of the channels and of `events`, 8 hours of
-   fuzzing, the release. Needs 1 to 5.
-
-## 15. 0.8.0: drawing with the mouse
-
-*Written with step 0 of 0.8.0 (2026-12-16), from the decisions of the owner of 2026-12-16. The contract is in
+The contract is in
 [visual-notation.md](visual-notation.md) (2.7), the [spec](language-spec-v0.md) (11 and 14.6),
 [commands.md](commands.md) (9.11), [ide.md](ide.md) (3 and 4) and [cli.md](cli.md) (`LC5025`); the scenarios are
-[acceptance-0.8.0.md](acceptance-0.8.0.md). What follows is the arrangement of the code.*
-
-The release adds no concept to the language, one primitive apart (`errors.clear`, spec A.2): its program runs as in
-0.7.0. `ir` does not change, and `runtime` only gains the body of that primitive.
+[acceptance-0.8.0.md](acceptance-0.8.0.md).
 
 ### 15.1 Crates and layers
 
-| Layer | Crate | In 0.8.0 |
+| Layer | Crate | For drawing with the mouse |
 |---|---|---|
 | L0 | `types` | `LC5025` |
 | L1, L2 | `graph`, `format` | The `size` of a `node` entry and the open wire of `layout`, read, kept and written in canonical form |
@@ -2769,27 +2565,11 @@ The release adds no concept to the language, one primitive apart (`errors.clear`
   the pointer, and acts on the answer. So do the branches of a wire: which readers run along the point right-clicked,
   each branch as `wire.disconnect` names it and its reader as the menu names it come from `diagram` (#758); `editor`
   builds the menu of the answer.
-- **The hints.** A step that changes a row of the table of gestures (notation 2.6) changes `hints.rs` with it: a test
+- **The hints.** A change of a row of the table of gestures (notation 2.6) changes `hints.rs` with it: a test
   ties them.
 - **The uses of a type** come from the resolution of `check`, never from a search in the text.
 
-### 15.3 Order of work
-
-Each step ends with something the owner tries. The blocks go apart, beside the other steps.
-
-0. **The documents.** Notation 2.7, the spec, [commands.md](commands.md), [ide.md](ide.md), this section,
-   [acceptance-0.8.0.md](acceptance-0.8.0.md), the roadmap.
-1. **Adding a node.** The list, the right-click, the structures in `Palette`, the tool of two points, the hole and its
-   dashed box, the arms that come with the first wire, a structure that gives nothing (scenarios 2, 3 and 6).
-2. **Constants.** The shapes, the click, moving, folding back, the size, the unit of `with_unit` (#378) (scenario 4).
-   Needs 1 for the hole.
-3. **Wires.** The wire by clicks, the open wire, the first `after:` of a node (#349) (scenario 5).
-4. **Types.** A field of a struct (#276), the view `Type` (#277), the arms of an `events` (scenarios 7, 8 and 9).
-5. **The blocks** of `array`, `time`, `file`, `console` and the two of units, then those of `net` and `serial`
-   (scenario 10). Needs 0 only.
-6. **The release.** `soak_bench` built with the mouse (scenario 1), the long fuzz, the notes.
-
-### 15.4 As step 1 writes it
+### 15.4 Adding a node and a structure
 
 - **The tool of two points** is `Canvas::draw_structure` (`editor/src/framing.rs`): it takes a `NewStructure`, the head of
   the structure for its preview and what it reads in place of its hole, and keeps the pointer, Enter and Escape until its
@@ -2806,7 +2586,7 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
 - **The right edge of an arm** is that of its structure: `parts::out_edge` lights it while a wire is drawn from a value of
   the arm, asking `parts::edge_drop` what a drop there makes, so that the two never differ.
 
-### 15.5 As step 4 writes it
+### 15.5 The uses of a type, and its commands
 
 - **The uses of a type and of its members** are `check/src/uses.rs`: one walk of each file that the check read, which
   asks `Resolved` what each path means. `Checked::places_of_member` gives every place that names a member, by the ids of
@@ -2819,7 +2599,7 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
   file that has some, and renames there: the same text gives the same ids, and a place that is not there is `file.stale`.
   `File::members_mut` (`graph/src/paths.rs`) goes through the paths and the fields, those of the panel included.
 
-### 15.6 As step 4 writes the arms of an `events`
+### 15.6 The arms of an `events`
 
 - **What an arm can wait on** is in `editor/src/sources.rs`, from the drawing: `Nameable` of `diagram` says which elements an
   `events` can wait on (R-23) and which are a press, `seen_but` which notifiers its frame sees, without those that
@@ -2832,7 +2612,7 @@ Each step ends with something the owner tries. The blocks go apart, beside the o
   command changed. The arm `_` of a `handle` has it too (#828): `BodyDrawn::handle` says the arm is one, and
   `sources::toggled_other` binds its error under `other`; the tab, and the menu, name it by `other_tab` of `diagram`.
 
-### 15.7 As step 4 writes a field of a struct
+### 15.7 A field of a struct
 
 - **The fields of a struct** are `Checked::fields_of` (`check/src/fields.rs`), three levels down, cut at a bound, and say
   whether they are all there: `edit` asks them of its judge (`Judge::fields_of`) only for a path, and reads a path that a

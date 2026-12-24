@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-const START: &str = "## 6. The catalog of M0b";
+const START: &str = "## 6. The catalog";
 
 /// A parameter: its name, whether it is required, and its default when the document writes one as a value.
 #[derive(Debug, Clone, PartialEq)]
@@ -310,7 +310,7 @@ mod tests {
     use super::*;
 
     const DOCUMENT: &str = "\
-## 6. The catalog of M0b
+## 6. The catalog
 
 | Command | Parameters | Returns |
 |---|---|---|
@@ -431,13 +431,13 @@ mod tests {
 
     #[test]
     fn a_row_that_does_not_read_is_an_error() {
-        assert!(from_document("## 6. The catalog of M0b\n| file.read | `path` | x |\n").is_err());
-        assert!(from_document("## 6. The catalog of M0b\n| `a.b` | x | y |\n| `a.b` | x | y |\n").is_err());
+        assert!(from_document("## 6. The catalog\n| file.read | `path` | x |\n").is_err());
+        assert!(from_document("## 6. The catalog\n| `a.b` | x | y |\n| `a.b` | x | y |\n").is_err());
         // Prose with no list after a colon is no longer left unchecked.
-        let prose = from_document("## 6. The catalog of M0b\n| `a.b` | The options of `c` | y |\n").unwrap_err();
+        let prose = from_document("## 6. The catalog\n| `a.b` | The options of `c` | y |\n").unwrap_err();
         assert!(prose.contains("no list after a colon"), "{prose}");
         // Nor is a parameter written after the end of the list.
-        let after = from_document("## 6. The catalog of M0b\n| `a.b` | `x`, the rest, *`y`* (`1`) | z |\n").unwrap_err();
+        let after = from_document("## 6. The catalog\n| `a.b` | `x`, the rest, *`y`* (`1`) | z |\n").unwrap_err();
         assert!(after.contains("comes after the end of the list"), "{after}");
     }
 }
