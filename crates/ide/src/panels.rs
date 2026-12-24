@@ -73,6 +73,8 @@ pub struct NewFunction {
     pub error: Option<String>,
     /// Sent, and the answer not back yet.
     pub pending: bool,
+    /// `Save` enters it at the next frame that shows it.
+    entered: bool,
     focused: bool,
 }
 
@@ -81,6 +83,17 @@ impl NewFunction {
     pub fn typing(&self) -> bool {
         self.folder.is_some()
             && (self.pending || !self.name.trim().is_empty() || self.definition.as_ref().is_some_and(|text| !text.trim().is_empty()))
+    }
+
+    /// `Save` (ide.md 2): enters the field at the next frame that shows it, with what is typed by then, as Enter does, or
+    /// Ctrl+Enter the definition of a type; `false` takes that back, when no frame showed it.
+    pub fn enter(&mut self, enter: bool) {
+        self.entered = enter && self.folder.is_some() && !self.pending;
+    }
+
+    /// Entered, now or at the next frame, and the answer not back yet.
+    pub fn waiting(&self) -> bool {
+        self.pending || self.entered
     }
 
     /// Opens the field in `folder` (`""` for the root).
@@ -134,6 +147,7 @@ impl NewFunction {
             self.focused = true;
         }
         let written = definition.trim().to_owned();
+        let entered = std::mem::take(&mut self.entered);
         let (escape, create) =
             ui.input(|input| (input.key_pressed(egui::Key::Escape), input.key_pressed(egui::Key::Enter) && input.modifiers.command));
         if escape && (response.has_focus() || response.lost_focus()) {
@@ -142,7 +156,7 @@ impl NewFunction {
         }
         ui.horizontal(|ui| {
             let ready = !self.pending && !written.is_empty();
-            if ui.add_enabled(ready, egui::Button::new("Create")).clicked() || (create && response.has_focus() && ready) {
+            if ui.add_enabled(ready, egui::Button::new("Create")).clicked() || (ready && (entered || (create && response.has_focus()))) {
                 asked = Some(Asked::NewType { path: path.clone(), definition: written.clone() });
             }
             if ui.add_enabled(!self.pending, egui::Button::new("Pick a type…")).clicked() {
@@ -176,7 +190,11 @@ impl NewFunction {
                 response.request_focus();
                 self.focused = true;
             }
-            if response.lost_focus() && !self.pending {
+            let entered = std::mem::take(&mut self.entered);
+            if entered {
+                response.surrender_focus();
+            }
+            if (entered || response.lost_focus()) && !self.pending {
                 let name = self.name.trim();
                 if ui.input(|input| input.key_pressed(egui::Key::Escape)) || name.is_empty() {
                     self.close();
@@ -209,6 +227,8 @@ pub struct Renaming {
     pub error: Option<String>,
     /// Sent, and the answer not back yet.
     pub pending: bool,
+    /// `Save` enters it at the next frame that shows it.
+    entered: bool,
     focused: bool,
     /// The name it opened with.
     old: String,
@@ -223,6 +243,17 @@ impl Renaming {
     /// It holds a name typed and not written yet (the gesture lock, architecture 12.5).
     pub fn typing(&self) -> bool {
         self.file.is_some() && (self.pending || self.name.trim() != self.old)
+    }
+
+    /// `Save` (ide.md 2): enters the field at the next frame that shows it, with what is typed by then, as Enter does.
+    /// `false` takes that back, when no frame showed it.
+    pub fn enter(&mut self, enter: bool) {
+        self.entered = enter && self.file.is_some() && !self.pending;
+    }
+
+    /// Entered, now or at the next frame, and the answer not back yet.
+    pub fn waiting(&self) -> bool {
+        self.pending || self.entered
     }
 
     pub fn close(&mut self) {
@@ -251,7 +282,11 @@ impl Renaming {
                 response.request_focus();
                 self.focused = true;
             }
-            if response.lost_focus() && !self.pending {
+            let entered = std::mem::take(&mut self.entered);
+            if entered {
+                response.surrender_focus();
+            }
+            if (entered || response.lost_focus()) && !self.pending {
                 let name = self.name.trim().to_owned();
                 if ui.input(|input| input.key_pressed(egui::Key::Escape)) || name.is_empty() || name == old {
                     self.close();

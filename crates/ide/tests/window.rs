@@ -2181,7 +2181,12 @@ fn history_labels(harness: &Harness<'_, State>) -> Vec<String> {
 
 /// How many times a text was sent to be written.
 fn texts_sent(harness: &Harness<'_, State>) -> usize {
-    harness.state().host.sent.borrow().iter().filter(|(id, _)| id == "text.save").count()
+    sent(harness, "text.save")
+}
+
+/// How many times the window sent the command `id`.
+fn sent(harness: &Harness<'_, State>, id: &str) -> usize {
+    harness.state().host.sent.borrow().iter().filter(|(sent, _)| sent == id).count()
 }
 
 /// Ctrl+S on the canvas writes nothing, since every change is written as it is made: the status bar says so, then the answer
@@ -3989,6 +3994,21 @@ fn panel_of(name: &str, text: &str) -> Harness<'static, State> {
     harness
 }
 
+/// The view `Panel`, the field of the name of `x` open.
+fn naming_x() -> Harness<'static, State> {
+    let mut harness = panel_shown();
+    let x = element_rect(&harness, "x");
+    click(&mut harness, x.center());
+    harness.key_press(Key::F2);
+    steps(&mut harness, 3);
+    harness
+}
+
+/// A text input holds `text`.
+fn field_holds(harness: &Harness<'_, State>, text: &str) -> bool {
+    harness.query_all(By::new().role(egui::accesskit::Role::TextInput)).any(|node| node.value().as_deref() == Some(text))
+}
+
 /// Where the element of this label is on the screen.
 fn element_rect(harness: &Harness<'_, State>, label: &'static str) -> egui::Rect {
     harness.query_all(By::new().predicate(move |node| node.label().as_deref() == Some(label))).last().expect(label).rect()
@@ -4114,18 +4134,13 @@ fn the_kind_field_keeps_a_wrong_kind_and_follows_the_direction() {
 /// with the text typed, and changes nothing.
 #[test]
 fn a_name_refused_keeps_its_field_open() {
-    let mut harness = panel_shown();
-    let x = element_rect(&harness, "x");
-    click(&mut harness, x.center());
-    harness.key_press(Key::F2);
-    steps(&mut harness, 3);
+    let mut harness = naming_x();
     harness.event(egui::Event::Text("y".to_owned()));
     steps(&mut harness, 1);
     harness.key_press(Key::Enter);
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/panelled.lcf"), PANELLED);
-    let typed = harness.query_all(By::new().role(egui::accesskit::Role::TextInput)).any(|node| node.value().as_deref() == Some("y"));
-    assert!(typed, "the field is open again with the text typed");
+    assert!(field_holds(&harness, "y"), "the field is open again with the text typed");
 }
 
 /// ide.md 3 and 4 (decisions 74 and 75 of the owner): with the view `Panel` used last, the `Palette` lists the kinds;
@@ -5263,6 +5278,8 @@ mod in_its_box;
 mod locked;
 #[path = "window/open.rs"]
 mod open;
+#[path = "window/save.rs"]
+mod save;
 #[path = "window/structures.rs"]
 mod structures;
 #[path = "window/types.rs"]

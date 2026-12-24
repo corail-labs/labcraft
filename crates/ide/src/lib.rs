@@ -233,6 +233,10 @@ const REVEAL_RUN: &str = "status.reveal_run";
 /// How long the status bar says that nothing was left for `Save` to write, in seconds *(proposed)* (ide.md 2).
 const SAVED_SECONDS: f64 = 4.0;
 
+/// How many frames a field in place has to show itself once `Save` enters it: a detached window takes its keys after it is
+/// drawn, and a field takes the keyboard in its first frame.
+const FRAMES_TO_ENTER: u8 = 3;
+
 /// Where a detached window opens when no window was detached before.
 const FIRST_PLACE: [f32; 4] = [120.0, 90.0, 960.0, 640.0];
 
@@ -509,6 +513,11 @@ pub struct Ide {
     text_focus: Option<String>,
     /// When `Save` found nothing to write: the status bar says so for [`SAVED_SECONDS`].
     saved_at: Option<f64>,
+    /// `Save` entered a field in place, this many frames ago: it answers once the field is written, and says nothing if it is
+    /// refused.
+    saving: Option<u8>,
+    /// A field of the `Inspector` held a text typed and not written yet, in the last frame.
+    inspector_typing: bool,
     /// Where the pointer was last, on the screen: quick insertion opens under it (notation 2.6).
     pointer: Option<egui::Pos2>,
     /// The list of quick insertion, while it is open (notation 2.6).
@@ -672,6 +681,8 @@ impl Ide {
             waiting: None,
             text_focus: None,
             saved_at: None,
+            saving: None,
+            inspector_typing: false,
             pointer: None,
             quick: None,
             arms: None,
@@ -1199,8 +1210,9 @@ impl Ide {
         self.follow_focus(ui.ctx());
         if let Some(host) = host {
             self.take_replies(host, &view);
-            self.follow_texts(host, &view, ui.ctx());
             self.follow_type_views(&view, ui.ctx());
+            self.follow_save(&view);
+            self.follow_texts(host, &view, ui.ctx());
             self.take_clips(ui.ctx(), host, &view);
             self.follow_run(host, ui.ctx());
             self.follow_panel_values(host, view.checks, ui.ctx());
@@ -1472,6 +1484,10 @@ impl Ide {
             self.show_agents(ui.ctx(), host, &snapshot, notice_corner, &mut outward);
         }
         self.say_gesture(ui.ctx(), host, &view);
+        if self.saving.is_some() {
+            // The field entered may have nothing to write, and no answer to come.
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
         outward
     }
 
@@ -1517,6 +1533,7 @@ impl Ide {
         };
         // Taken in every frame, so that what a field said in one frame never counts in the next.
         let inspector = kit_shell::inspector::take_typing(ctx);
+        self.inspector_typing = inspector;
         let typing = self.drawn.values().any(|drawn| drawn.canvas.typing())
             || self.texts.iter().any(|(file, editing)| editing.typing() && open(file))
             || self.blocks.values().any(block::BlockPane::typing)
@@ -1572,6 +1589,7 @@ impl Ide {
         }
         // A new session knows of no gesture.
         self.gesture_said = None;
+        self.drop_save();
         self.project.clone_from(&snapshot.project);
         self.session = snapshot.session;
         self.drawn.clear();
@@ -1617,12 +1635,14 @@ impl Ide {
             }
         }
         let mut waiting = false;
+        let mut written = false;
         for editing in self.texts.values_mut() {
-            if std::mem::take(&mut editing.save_asked) && !editing.hurry() {
-                self.saved_at = Some(self.now);
-            }
+            written |= std::mem::take(&mut editing.save_asked) && !editing.hurry();
             let focused = editing.field_id.is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)));
             waiting |= editing.update(host, view.checks, view.report.as_ref(), self.now, focused);
+        }
+        if written {
+            self.answer_save();
         }
         if waiting {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -1631,12 +1651,23 @@ impl Ide {
 
     /// The views `Type`: the answers that came, what they say in the status bar; those of a tab closed go.
     fn follow_type_views(&mut self, view: &Published, ctx: &egui::Context) {
-        self.type_views.retain(|file, _| view.has_type_tab(file));
-        let mut said = Vec::new();
         let mut waiting = false;
+        let mut refused = false;
+        self.type_views.retain(|file, form| {
+            let kept = view.has_type_tab(file);
+            // The answer of a tab closed is not read: it may be a refusal.
+            refused |= !kept && form.writing();
+            kept
+        });
+        let mut said = Vec::new();
         for form in self.type_views.values_mut() {
-            said.extend(form.follow());
+            let (messages, refusal) = form.follow();
+            said.extend(messages);
+            refused |= refusal;
             waiting |= form.waiting();
+        }
+        if refused {
+            self.drop_save();
         }
         for message in said {
             self.say(message);
@@ -1695,6 +1726,8 @@ impl Ide {
             }
         };
         self.pending.retain(|(id, reply)| take(id, reply));
+        // The failures after these are those of edits.
+        let said = failures.len();
         let mut moved_back = Vec::new();
         let mut relabelled = Vec::new();
         let mut inserted = Vec::new();
@@ -1771,14 +1804,17 @@ impl Ide {
         }
         // A field in place: closed when its command is done, open with the message when it refuses (notation 2.6).
         let drawn = &mut self.drawn;
+        let mut refused = false;
         self.field_edits.retain(|(function, reply)| match reply.take() {
             None => true,
             Some(answer) => {
-                if let Some(drawn) = drawn.get_mut(function) {
-                    match answer {
-                        Ok(_) => drawn.canvas.close_field(),
-                        Err(error) => drawn.canvas.field_refused(&error.message),
-                    }
+                refused |= answer.is_err();
+                match (drawn.get_mut(function), answer) {
+                    (Some(drawn), Ok(_)) => drawn.canvas.close_field(),
+                    (Some(drawn), Err(error)) => drawn.canvas.field_refused(&error.message),
+                    (None, Ok(_)) => {}
+                    // Its tab is closed, and the field with it.
+                    (None, Err(error)) => failures.push(format!("{function}: {}", error.message)),
                 }
                 false
             }
@@ -1811,8 +1847,14 @@ impl Ide {
                 false
             }
         });
+        if refused || failures.len() > said {
+            self.drop_save();
+        }
         for (function, element, text) in renamed_back {
-            self.panels.entry(function).or_default().name(&element, &text);
+            // None once its tab is closed.
+            if let Some(panel) = self.panels.get_mut(&function) {
+                panel.name(&element, &text);
+            }
         }
         for function in placed_back {
             if let Some(panel) = self.panels.get_mut(&function) {
@@ -3857,6 +3899,8 @@ impl Ide {
         // The panel is the file now, even while its drawing is kept (ide.md 3, #611).
         if let Some(why) = self.diagram_locked(view, &file, false) {
             self.say(why);
+            // A name entered here is lost: nothing says that it is written.
+            self.drop_save();
             if let Some(panel) = self.panels.get_mut(function) {
                 panel.cancel();
             }
@@ -3910,6 +3954,91 @@ impl Ide {
         let tab = tab_of(view, function);
         let texts = tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text);
         texts.then(|| file_of(view, function)).flatten().filter(|file| self.texts.contains_key(file))
+    }
+
+    /// Enters, as Enter does, the fields in place open in the tab shown and in `Project` (notation 2.6; ide.md 2).
+    fn enter_fields(&mut self, view: &Published, shown: Option<&str>) {
+        if let Some(drawn) = shown.and_then(|function| self.drawn.get_mut(function)) {
+            drawn.canvas.enter_field(true);
+        }
+        if let Some(panel) = shown.and_then(|function| self.panels.get_mut(function)) {
+            panel.enter_name(true);
+        }
+        if let Some(form) = self.target(view).type_file.as_ref().and_then(|file| self.type_views.get_mut(file)) {
+            form.enter_name(true);
+        }
+        self.renaming.enter(true);
+        self.new_function.enter(true);
+    }
+
+    /// The fields that `Save` entered and that no frame showed (a view or a folder closed over them) stay open as they were.
+    fn leave_fields(&mut self) {
+        self.drawn.values_mut().for_each(|drawn| drawn.canvas.enter_field(false));
+        self.panels.values_mut().for_each(|panel| panel.enter_name(false));
+        self.type_views.values_mut().for_each(|form| form.enter_name(false));
+        self.renaming.enter(false);
+        self.new_function.enter(false);
+    }
+
+    /// A field in place is about to be entered, or an edit has no answer yet: it may be refused.
+    fn fields_waiting(&self) -> bool {
+        !self.field_edits.is_empty()
+            || self.drawn.values().any(|drawn| drawn.canvas.entering())
+            || self.panels.values().any(labcraft_panel::Panel::entering)
+            || !self.panel_edits.is_empty()
+            || !self.edits.is_empty()
+            || !self.value_renames.is_empty()
+            || self.type_views.values().any(type_view::TypeView::writing)
+            || self.renaming.waiting()
+            || self.new_function.waiting()
+    }
+
+    /// A field of the window, shown or not, holds what is not in the files: a text typed in one in place, refused for
+    /// instance; what waits for a type of the list; a text or a size typed elsewhere, which its field writes when it loses
+    /// the keyboard. The views `Text` say theirs themselves (#882).
+    fn holds_unwritten(&self) -> bool {
+        self.drawn.values().any(|drawn| drawn.canvas.typing())
+            || self.panels.values().any(labcraft_panel::Panel::typing)
+            || self.type_views.values().any(type_view::TypeView::typing)
+            || self.renaming.typing()
+            || self.new_function.typing()
+            || self.types.as_ref().is_some_and(types::TypeList::holds)
+            || self.blocks.values().any(block::BlockPane::typing)
+            || self.inspector_typing
+    }
+
+    /// `Save` once the fields that it entered are written, or refused: the view `Text` shown writes what waits for its pause;
+    /// with no such view, the answer.
+    fn follow_save(&mut self, view: &Published) {
+        let Some(frames) = self.saving else { return };
+        self.saving = Some(frames.saturating_add(1));
+        if frames == FRAMES_TO_ENTER {
+            self.leave_fields();
+        }
+        if self.fields_waiting() {
+            return;
+        }
+        self.saving = None;
+        match self.text_file(view, self.target(view).function.as_deref()).and_then(|file| self.texts.get_mut(&file)) {
+            Some(editing) => editing.save_asked = true,
+            None => self.answer_save(),
+        }
+    }
+
+    /// A command of a field was refused: `Save` does not answer.
+    fn drop_save(&mut self) {
+        self.saving = None;
+        self.leave_fields();
+    }
+
+    /// The status bar says that every change is written, unless a field holds one that is not; once the edits on their way
+    /// have their answer.
+    fn answer_save(&mut self) {
+        if self.fields_waiting() {
+            self.saving = Some(0);
+        } else if !self.holds_unwritten() {
+            self.saved_at = Some(self.now);
+        }
     }
 
     /// Runs a command of a menu, a key, the palette, a button: an action of the window here, a command of the session
@@ -4225,13 +4354,19 @@ impl Ide {
                     self.say(why);
                 }
             }
-            // Every change is written already, but a text typed in the view `Text` that waits for its pause: its view takes
-            // `Save` at the next frame, once its field holds what was typed in this one.
+            // Every change is written already, but what a field in place holds, entered first, and a text typed in the view
+            // `Text`.
             keys::SAVE => {
                 self.saved_at = None;
-                match self.text_file(view, shown.as_deref()).and_then(|file| self.texts.get_mut(&file)) {
+                match self.text_focus.as_ref().and_then(|file| self.texts.get_mut(file)) {
+                    // At the next frame, once its field holds what was typed in this one.
                     Some(editing) => editing.save_asked = true,
-                    None => self.saved_at = Some(self.now),
+                    // The start page, with no project.
+                    None if host.is_none() => self.answer_save(),
+                    None => {
+                        self.enter_fields(view, shown.as_deref());
+                        self.saving = Some(0);
+                    }
                 }
             }
             // F2 (notation 2.6): the name of the node selected, or its label, in a field in place.

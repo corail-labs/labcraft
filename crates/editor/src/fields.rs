@@ -71,6 +71,8 @@ pub(crate) struct Field {
     error: Option<String>,
     /// Written, and the answer not back yet.
     pending: bool,
+    /// `Save` enters it at the next frame that shows it.
+    entered: bool,
     focused: bool,
     /// For the source of an arm of an `events`, the list of sources under it (notation 2.6).
     pub(crate) offers: Option<Offers>,
@@ -92,6 +94,7 @@ impl Field {
             placed,
             error: None,
             pending: false,
+            entered: false,
             focused: false,
             offers: None,
             refocus: false,
@@ -506,6 +509,14 @@ impl Canvas {
         self.field = None;
     }
 
+    /// `Save` (ide.md 2): the field open is entered at the next frame that shows it, with what is typed by then, as Enter
+    /// enters it, or Ctrl+Enter one of several lines; `false` takes that back, when no frame showed it.
+    pub fn enter_field(&mut self, enter: bool) {
+        if let Some(field) = &mut self.field {
+            field.entered = enter && !field.pending;
+        }
+    }
+
     /// The field is done, and what it opens takes the keyboard: the list of types of a new terminal (#827).
     pub fn hand_field_over(&mut self) {
         self.field = None;
@@ -518,6 +529,11 @@ impl Canvas {
             // A text is written with its spaces (#778).
             field.pending || if field.quotes { field.text != field.original } else { field.text.trim() != field.original.trim() }
         })
+    }
+
+    /// The field open is about to be entered ([`Canvas::enter_field`]).
+    pub fn entering(&self) -> bool {
+        self.field.as_ref().is_some_and(|field| field.entered)
     }
 
     /// A field written whose answer has not come: no other opens before it, so that the answer is its own.
@@ -996,7 +1012,7 @@ pub(crate) const LEAST_POINTS: f32 = 10.0;
 /// What a text edit did on a frame.
 enum Did {
     Nothing,
-    /// It lost the keyboard: its text, to write, and whether Enter took it, not a click elsewhere or Tab.
+    /// It lost the keyboard: its text, to write, and whether Enter or `Save` took it, not a click elsewhere or Tab.
     Wrote {
         text: String,
         enter: bool,
@@ -1033,13 +1049,17 @@ fn text_edit(
         field.focused = true;
         field.refocus = false;
     }
-    if response.lost_focus() && !field.pending {
+    let entered = std::mem::take(&mut field.entered);
+    if entered {
+        response.surrender_focus();
+    }
+    if (entered || response.lost_focus()) && !field.pending {
         if ui.input(|keys| keys.key_pressed(egui::Key::Escape)) {
             return Did::Cancelled;
         }
         // Not the repeat of the Enter that opened the field, held down.
         let enter = |event: &egui::Event| matches!(event, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, .. });
-        return Did::Wrote { text: field.text.clone(), enter: ui.input(|keys| keys.events.iter().any(enter)) };
+        return Did::Wrote { text: field.text.clone(), enter: entered || ui.input(|keys| keys.events.iter().any(enter)) };
     }
     Did::Nothing
 }

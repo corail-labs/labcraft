@@ -84,13 +84,15 @@ struct Typed {
     member: Option<String>,
     text: String,
     focused: bool,
+    /// `Save` enters it at the next frame that shows it.
+    entered: bool,
 }
 
 impl Typed {
     /// `member` renamed, its name in the field; none for the name of a new member.
     fn of(member: Option<String>) -> Option<Typed> {
         let text = member.clone().unwrap_or_default();
-        Some(Typed { member, text, focused: false })
+        Some(Typed { member, text, focused: false, entered: false })
     }
 }
 
@@ -190,9 +192,9 @@ impl TypeView {
         }
     }
 
-    /// Once a frame, shown or not: the answers that came. What the status bar is to say.
-    pub fn follow(&mut self) -> Vec<String> {
-        let mut said = Vec::new();
+    /// Once a frame, shown or not: the answers that came. What the status bar is to say, and whether a command was refused.
+    pub fn follow(&mut self) -> (Vec<String>, bool) {
+        let (mut said, mut refused) = (Vec::new(), false);
         let uses = &mut self.uses;
         self.asking.retain(|(member, reply)| match reply.take() {
             None => true,
@@ -218,15 +220,36 @@ impl TypeView {
             }
             Some(Err(error)) => {
                 said.push(error.message);
+                refused = true;
                 false
             }
         });
-        said
+        (said, refused)
     }
 
     /// Whether it waits for an answer.
     pub fn waiting(&self) -> bool {
         !self.asking.is_empty() || !self.sent.is_empty()
+    }
+
+    /// `Save` (ide.md 2): enters the field of a name at the next frame that shows it, with what is typed by then, as Enter
+    /// does; `false` takes that back, when no frame showed it.
+    pub fn enter_name(&mut self, enter: bool) {
+        if let Some(typed) = &mut self.typed {
+            typed.entered = enter;
+        }
+    }
+
+    /// The field of a name, or that of the documentation, holds a text not written yet.
+    pub fn typing(&self) -> bool {
+        let written = |doc: &str| self.form.as_ref().is_some_and(|form| form.as_ref().is_ok_and(|form| form.doc == doc.trim_end()));
+        self.typed.as_ref().is_some_and(|typed| typed.text.trim() != typed.member.as_deref().unwrap_or_default())
+            || self.doc.as_deref().is_some_and(|doc| !written(doc))
+    }
+
+    /// The field of a name is about to be entered, or a command sent has no answer yet.
+    pub fn writing(&self) -> bool {
+        !self.sent.is_empty() || self.typed.as_ref().is_some_and(|typed| typed.entered)
     }
 
     fn send(&mut self, host: &dyn Host, id: &str, mut params: Value, sent: Sent) {
@@ -588,14 +611,19 @@ impl TypeView {
             typed.focused = true;
             return Some((field, None));
         }
+        let entered = std::mem::take(&mut typed.entered);
+        if entered {
+            field.surrender_focus();
+        }
+        let left = entered || field.lost_focus();
         // The Enter that gives the name is the field's: the list of types that it opens does not take it too.
-        if field.lost_focus() {
+        if left {
             ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
         }
-        let escape = (field.has_focus() || field.lost_focus()) && ui.input(|input| input.key_pressed(Key::Escape));
-        let done = if field.lost_focus() && !escape && !typed.text.trim().is_empty() {
+        let escape = (field.has_focus() || left) && ui.input(|input| input.key_pressed(Key::Escape));
+        let done = if left && !escape && !typed.text.trim().is_empty() {
             Some(Line::Named(typed.member.clone(), typed.text.trim().to_owned()))
-        } else if field.lost_focus() || escape {
+        } else if left || escape {
             Some(Line::Unnamed)
         } else {
             None

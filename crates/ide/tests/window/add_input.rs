@@ -18,6 +18,13 @@ fn bench(theme: &str) -> Harness<'static, State> {
 
 /// "Add input" of the menu of the terminal of `v`, `typed` in its field, then Enter: the list of types opens.
 fn add_input(harness: &mut Harness<'_, State>, typed: &str) {
+    type_input(harness, typed);
+    harness.key_press(Key::Enter);
+    steps(harness, 3);
+}
+
+/// "Add input" of the menu of the terminal of `v`, and `typed` in its field.
+fn type_input(harness: &mut Harness<'_, State>, typed: &str) {
     use egui_kittest::kittest::NodeT as _;
     let at = harness
         .query_all_by_label_contains("input v")
@@ -33,8 +40,24 @@ fn add_input(harness: &mut Harness<'_, State>, typed: &str) {
     steps(harness, 3);
     harness.input_mut().events.push(egui::Event::Text(typed.to_owned()));
     steps(harness, 2);
-    harness.key_press(Key::Enter);
-    steps(harness, 3);
+}
+
+/// Ctrl+S on the name of a new input opens the list of types, as Enter does: the input is not written yet, so the status bar
+/// does not answer (ide.md 2, #888).
+#[test]
+fn ctrl_s_on_a_new_input_opens_its_types_and_does_not_answer() {
+    let mut harness = bench("light");
+    type_input(&mut harness, "gain = 2.0");
+    ctrl_s_after(&mut harness, []);
+    steps(&mut harness, 4);
+    assert!(!already_written(&harness), "its type is still to choose");
+    ctrl_s_after(&mut harness, []);
+    steps(&mut harness, 4);
+    assert!(!already_written(&harness), "still, pressed again");
+    assert_eq!(text_of(&harness, "/p/main.lcf"), BENCH);
+    take(&mut harness);
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(text.contains("fn main(v: f64, gain: f64 = 2.0) -> ()"), "{text}");
 }
 
 /// Enter in the list of types: the row chosen, then the frames of the command and of its check.

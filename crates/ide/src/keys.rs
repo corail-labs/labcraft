@@ -93,8 +93,8 @@ pub const DEFINITION: &str = "ide.go_to_definition";
 /// Shift+Alt+F in the view `Text`: "Format file", `file.format` of its file (decision of the owner, 2026-11-21).
 /// Cmd+Shift+F on macOS.
 pub const FORMAT: &str = "ide.format_file";
-/// Ctrl+S (ide.md 2): every change is written as it is made, so the status bar says that nothing is left to write; in the
-/// view `Text`, a text that waits for its pause is written at once.
+/// Ctrl+S (ide.md 2): every change is written as it is made, so the status bar says that nothing is left to write, once the
+/// field in place that is open is entered; in the view `Text`, a text that waits for its pause is written at once.
 pub const SAVE: &str = "ide.save";
 /// Copy, cut, paste and duplicate (notation 2.6): the selection as the text of a function `clipboard` on the clipboard of
 /// the system (`fragment.copy`), then `node.delete` for cut; the text of the clipboard into the frame (`fragment.paste`);

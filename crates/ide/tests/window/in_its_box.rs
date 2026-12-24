@@ -388,6 +388,26 @@ fn the_lines_of_an_enlarged_text_stay_put_while_it_is_typed() {
     }
 }
 
+/// Ctrl+S writes a text of several lines as Ctrl+Enter does (ide.md 2, #888), and makes no line of it.
+#[test]
+fn ctrl_s_writes_a_text_of_several_lines() {
+    let mut harness = shown(LINES, "light", "100 %");
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let (x, y, width, height) = drawing.placed.iter().find(|node| node.name == "greeting").and_then(|node| node.constant).unwrap();
+    let to_screen = screen_of(&harness, "p", "p, string.split");
+    double_click(&mut harness, to_screen(egui::pos2((x + width / 2) as f32, (y + height / 2) as f32) / 100.0));
+    for key in [Key::ArrowLeft, Key::ArrowDown, Key::End] {
+        harness.key_press(key);
+        steps(&mut harness, 1);
+    }
+    ctrl_s_after(&mut harness, [egui::Event::Text("!".to_owned())]);
+    steps(&mut harness, 3);
+    assert_eq!(text_of(&harness, path()), LINES.replace("line\\ncd", "line!\\ncd"));
+    assert!(already_written(&harness), "the status bar answers");
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, path()), LINES, "one step");
+}
+
 /// Two inputs of the function with a default, a text and a number, and one without (#792).
 const DEFAULTS: &str = "labcraft 1\n\nfn main(v: f64, n: f64 = 2.5, x: string = \"abc\") -> (y: string) {\n    y = x\n}\n";
 /// [`DEFAULTS`], `x` required.

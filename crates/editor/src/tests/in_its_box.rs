@@ -219,3 +219,30 @@ fn the_enter_that_opens_a_field_held_down_writes_nothing() {
     let kind = FieldKind::Constant { to: "p.separator".to_owned(), arm: None, held: false };
     assert_eq!(after_opening([vec![enter(false)], vec![enter(true)]]), vec![Intent::Field { kind, text: "\"\"".to_owned() }]);
 }
+
+/// `Save` enters the field open as Enter does (ide.md 2, #888): a text that holds nothing gets the text `""`, which a click
+/// elsewhere does not write, and a field whose answer has not come is not sent again.
+#[test]
+fn save_enters_a_field_as_enter_does_and_once() {
+    let text = "labcraft 1\n\nuse string\n\nfn main(x: string) -> (p: [string]) {\n    p = string.split(x)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let none = Shown::default();
+    let (ctx, mut canvas) = canvas_of(&drawn);
+    canvas.enter_field(true);
+    assert!(!canvas.entering(), "no field open");
+    click(&ctx, &mut canvas, centre_of(&drawn, "p"), 0.1);
+    canvas.port_focus = drawn.ports.iter().position(|port| port.name == "p.separator" && port.input);
+    frame_shown(&ctx, &mut canvas, 0.5, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &none);
+    frame_shown(&ctx, &mut canvas, 0.6, Vec::new(), &none);
+    canvas.enter_field(true);
+    canvas.enter_field(false);
+    assert!(!canvas.entering(), "taken back");
+    let written = |canvas: &mut Canvas, at: f64| {
+        canvas.enter_field(true);
+        let (_, _, intents) = frame_shown(&ctx, canvas, at, Vec::new(), &none);
+        intents.into_iter().filter(|intent| matches!(intent, Intent::Field { .. })).collect::<Vec<_>>()
+    };
+    let kind = FieldKind::Constant { to: "p.separator".to_owned(), arm: None, held: false };
+    assert_eq!(written(&mut canvas, 0.7), vec![Intent::Field { kind, text: "\"\"".to_owned() }]);
+    assert_eq!(written(&mut canvas, 0.8), Vec::new(), "its answer has not come");
+}

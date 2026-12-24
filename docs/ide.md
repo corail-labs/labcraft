@@ -73,12 +73,15 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   (notation 4.3); the zoom, which a click opens on its menu: `Fit` (Ctrl+0), then `100 %` (Ctrl+1), 50 % and 200 %,
   each around the centre of the view (notation 7), on the canvas of the window that has focus. Like Ctrl+wheel, they
   move the view only: no command of the program, no step of undo.
-  `Save` (Ctrl+S, Cmd+S on macOS, and the command palette) writes no file and makes no step of undo: right after the file
-  shown, the status bar answers `Already written: every change is, as you make it` *(proposed)*, for 4 seconds
-  *(proposed)*. In the view `Text`, a text typed that still waits for its pause ([commands.md](commands.md) 9.1) is
-  written at once instead, as when the view loses the focus, and the status bar does not answer; a text that does not
-  read keeps its banner. The web page has no `Save`: the browser takes Ctrl+S, and `Download` saves the project
-  (section 12).
+  `Save` (Ctrl+S, Cmd+S on macOS, and the command palette) writes no file and makes no step of undo: right after the
+  file shown, the status bar answers `Already written: every change is, as you make it` *(proposed)*, for 4 seconds
+  *(proposed)*. A field in place that is open (notation 2.6), on the diagram, on the panel, for a name in `Project` or
+  in the view `Type`, is entered first, as Enter enters it, or Ctrl+Enter one of several lines, and the status bar
+  answers once it is written. It does not answer while a field holds what is not in the files (a name refused, a text of
+  the `Inspector` that its field has not written yet), nor while a new terminal waits for its type.
+  In the view `Text`, a text typed that still waits for its pause ([commands.md](commands.md) 9.1) is written at once
+  instead, as when the view loses the focus, and the status bar does not answer; a text that does not read keeps its
+  banner. The web page has no `Save`: the browser takes Ctrl+S, and `Download` saves the project (section 12).
   With the pointer over a node, a wire or a terminal of the canvas, the status bar also names the gestures that act on
   it, as `drag: move a segment · Alt+drag: branch · click: select · Shift+click: add · Ctrl+click: add` over a wire. With a modifier held, it keeps the gestures of that
   modifier, and the cursor takes the shape of what a drag would do: a cross for a branch, a hand for the end of a wire.

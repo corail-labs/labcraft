@@ -109,6 +109,14 @@ pub(crate) enum Purpose {
     CarryType { structure: String, carry: String, no_type: NoType },
 }
 
+impl TypeList {
+    /// Something asked waits for the type to choose: a new terminal, a node to insert, a new field, the types of a node.
+    /// The others change the type of what is written already.
+    pub fn holds(&self) -> bool {
+        matches!(self.purpose, Purpose::Add { .. } | Purpose::Insert { .. } | Purpose::AddField { .. } | Purpose::Types { .. })
+    }
+}
+
 /// The list open, over the window.
 pub(crate) struct TypeList {
     pub function: String,

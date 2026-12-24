@@ -154,6 +154,8 @@ pub(crate) struct Naming {
     element: String,
     text: String,
     focused: bool,
+    /// The host enters it at the next frame that shows it.
+    entered: bool,
 }
 
 impl Panel {
@@ -369,12 +371,30 @@ impl Panel {
     /// Opens the field of the name of `element`, in place over its label, holding `text` selected: its name after a drop
     /// (ide.md 3) or on F2, the text typed when the host refused it.
     pub fn name(&mut self, element: &str, text: &str) {
-        self.naming = Some(Naming { element: element.to_owned(), text: text.to_owned(), focused: false });
+        self.naming = Some(Naming { element: element.to_owned(), text: text.to_owned(), focused: false, entered: false });
     }
 
     /// Whether the field of a name is open: the keys of the window then type into it.
     pub fn is_naming(&self) -> bool {
         self.naming.is_some()
+    }
+
+    /// The field of a name holds a text typed and not written yet.
+    pub fn typing(&self) -> bool {
+        self.naming.as_ref().is_some_and(|naming| naming.text.trim() != naming.element)
+    }
+
+    /// Enters the field of a name at the next frame that shows it, with what is typed by then, as Enter does; `false` takes
+    /// that back, when no frame showed it.
+    pub fn enter_name(&mut self, enter: bool) {
+        if let Some(naming) = &mut self.naming {
+            naming.entered = enter;
+        }
+    }
+
+    /// The field of a name is about to be entered ([`Panel::enter_name`]).
+    pub fn entering(&self) -> bool {
+        self.naming.as_ref().is_some_and(|naming| naming.entered)
     }
 
     /// A move or a resize asked was refused: the elements go back to the places the host gives.
@@ -455,8 +475,8 @@ impl Panel {
         }
     }
 
-    /// The field of a name, over the label of its element: Enter, or the focus that leaves it, renames the element when the
-    /// name changed; Escape closes it and keeps the name.
+    /// The field of a name, over the label of its element: Enter, [`Panel::enter_name`], or the focus that leaves it, renames
+    /// the element when the name changed; Escape closes it and keeps the name.
     fn name_field(&mut self, ui: &mut Ui, origin: Pos2, shown: &[&Element], mut naming: Naming, intents: &mut Vec<Intent>) -> Option<Naming> {
         let element = shown.iter().find(|element| element.name == naming.element)?;
         let width = (element.place.size.width as f32).max(96.0);
@@ -474,7 +494,10 @@ impl Panel {
         if escape {
             return None;
         }
-        if response.lost_focus() {
+        if naming.entered {
+            response.surrender_focus();
+        }
+        if naming.entered || response.lost_focus() {
             let name = naming.text.trim();
             if !name.is_empty() && name != naming.element {
                 intents.push(Intent::Rename { element: naming.element.clone(), name: name.to_owned() });
