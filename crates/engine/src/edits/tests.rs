@@ -640,6 +640,35 @@ fn a_junction_follows_its_trunk_after_the_move_of_an_agent() {
     assert!(!on_path(&trunk.path, junction), "{trunk:?}");
 }
 
+/// An open branch's junction follows its trunk through the session (notation 2.4, 2.5): the drawing of the session gives
+/// the open wire of the body that binds its value, so after `node.move` of its trunk the first point of the open wire
+/// is on the moved trunk, and no longer where it was.
+#[test]
+fn an_open_branch_junction_follows_its_trunk_through_the_session() {
+    let (mut session, memory) = session();
+    let plain = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64, z: f64) {\n    a = core.neg(x)\n    b = core.abs(a)\n    y = core.neg(b)\n    z = core.abs(a)\n}\n";
+    memory.put("/p/h.lcf", plain);
+    let wires = wires_of(&mut session, "h.lcf", plain);
+    let trunk = wires.iter().find(|wire| wire.name == "a -> b.x").unwrap().clone();
+    let (start, end) = trunk.path.windows(2).map(|pair| (pair[0], pair[1])).find(|(p, q)| p.1 == q.1 && (q.0 - p.0).abs() >= 300).unwrap();
+    let junction = ((start.0.min(end.0) / 100 + 1) * 100, start.1);
+    assert!(junction.1 % 100 == 0, "{trunk:?}");
+    let before = format!("{plain}\nlayout {{\n    wire a -> ? via ({}, {}) at ({}, {})\n}}\n", junction.0 / 100, junction.1 / 100, junction.0 / 100, junction.1 / 100 + 4);
+    memory.put("/p/h.lcf", before.clone());
+    let agent = Author::Agent("test".to_owned());
+    session.execute_as(&agent, "node.move", &json!({ "file": "h.lcf", "nodes": ["a", "b"], "by": [0, 40] })).unwrap();
+    let after = text(&memory, "/p/h.lcf");
+    let first = after
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("wire a -> ? via (")?.split(')').next().map(str::to_owned))
+        .unwrap_or_else(|| panic!("the open branch keeps its junction: {after}"));
+    let (x, y) = first.split_once(", ").map(|(x, y)| (x.parse::<i64>().unwrap() * 100, y.parse::<i64>().unwrap() * 100)).unwrap();
+    let moved = wires_of(&mut session, "h.lcf", &after);
+    let trunk = moved.iter().find(|wire| wire.name == "a -> b.x").unwrap();
+    assert!(on_path(&trunk.path, (x, y)), "{first} off {trunk:?}\n{after}");
+    assert_ne!((x, y), junction, "{after}");
+}
+
 /// The fields in place of M1 step 4b through the session: each a step that undo reverses, the template read by the
 /// check of the session (commands.md 6.7, 9.1).
 #[test]

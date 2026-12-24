@@ -457,12 +457,17 @@ pub(crate) fn follow(
     // An open branch takes the body that binds its value, as the drawing of the text before the command has it: its
     // trunk is a wire of its value in that body alone, through its junction (`None`).
     let open_before = if kept_open.is_empty() { Vec::new() } else { judge.open_wires(path, before) };
+    // The first open wire of each value, end and waypoints, by the key of the lookup below (one map, not a scan per wire).
+    let mut open_bodies: std::collections::HashMap<(String, (i64, i64), Vec<(i64, i64)>), usize> = std::collections::HashMap::new();
+    for open in open_before {
+        open_bodies.entry((open.value, open.at, open.via)).or_insert(open.body);
+    }
     let hundredths = |&(x, y): &(i64, i64)| (x.saturating_mul(100), y.saturating_mul(100));
     branches.extend(kept_open.iter().filter_map(|(entry, value, end, points)| {
         let &first = points.first()?;
         let through = points.iter().map(hundredths).collect::<Vec<_>>();
-        let open = open_before.iter().find(|open| open.value == *value && open.at == hundredths(end) && open.via == through)?;
-        Some((*entry, None, value.clone(), open.body, hundredths(&first)))
+        let &body = open_bodies.get(&(value.clone(), hundredths(end), through))?;
+        Some((*entry, None, value.clone(), body, hundredths(&first)))
     }));
     // A branch runs along its trunk up to its junction: the trunk of another branch is a wire without a junction of its
     // own, when one goes through that point, since the path of a branch follows its junction only after this pass.
