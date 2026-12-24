@@ -541,8 +541,8 @@ section 3), not a diagnostic.
 
 ## 6. `run`
 
-Runs one function of a library, against simulated instruments, and reports what it did. It is the
-command line of `run.start` ([commands.md](commands.md), section 6.4): the same parameters, the same
+Runs one function of a library, against the simulated instruments of `--sim`, or without it against real ones, in real
+time only ([io.md](io.md) 3), and reports what it did. It is the command line of `run.start` ([commands.md](commands.md), section 6.4): the same parameters, the same
 report (`labcraft-run/1`, commands.md, section 7) and the same trace (`labcraft-trace/1`, section 8).
 
 ```text

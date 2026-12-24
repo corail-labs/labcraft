@@ -438,8 +438,8 @@ arrange is planned (today Shift+Alt+F and the menu `Edit`), and so are the tools
 window, section 2, proposed): in a tab it
 shows or hides the `Inspector` panel of the window of the project (`view.toggle_panel`), in a detached window its own
 inspector (section 9). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
-the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where runs cannot go (D-22), `Run` is
-greyed and says why.
+the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where running a program is
+planned (#599), `Run` is greyed and says why.
 
 **The view `Type`** (#277) edits a `.lct` as a form, in the tab of the type,
 beside `Text`. A type opens on it; the toggle `Type | Text` keeps its last choice for each file open. A `.lct` that does
