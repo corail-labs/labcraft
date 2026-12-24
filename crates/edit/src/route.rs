@@ -377,8 +377,8 @@ type Opened = (usize, String, (i64, i64), Vec<(i64, i64)>);
 type OpenedAt = (String, (i64, i64), Vec<(i64, i64)>);
 
 /// A junction to follow: its entry, the wire drawn that it branches from (none for an open wire, drawn of no wire of its
-/// own), its value, and its point in hundredths.
-type Branch<'a> = (usize, Option<&'a WireDrawn>, String, (i64, i64));
+/// own), its value, the body whose wires its trunk is, and its point in hundredths.
+type Branch<'a> = (usize, Option<&'a WireDrawn>, String, usize, (i64, i64));
 
 /// The open wires of a file with waypoints. Their first point is the junction of a branch (notation 2.4).
 fn opened(edit: &Edit) -> Vec<Opened> {
@@ -439,38 +439,39 @@ pub(crate) fn follow(
         .collect();
     // The open wires that the command left as they were: a branch from a wire starts at its first point.
     let was_open: std::collections::HashSet<OpenedAt> = opened(&old).into_iter().map(|(_, value, end, points)| (value, end, points)).collect();
-    let kept_open: Vec<(usize, String, (i64, i64))> = now_open
-        .into_iter()
-        .filter(|(_, value, end, points)| was_open.contains(&(value.clone(), *end, points.clone())))
-        .filter_map(|(entry, value, _, points)| {
-            let &first = points.first()?;
-            Some((entry, value, first))
-        })
-        .collect();
+    let kept_open: Vec<Opened> =
+        now_open.into_iter().filter(|(_, value, end, points)| was_open.contains(&(value.clone(), *end, points.clone()))).collect();
     if kept.is_empty() && kept_open.is_empty() {
         return Ok(after);
     }
     let drawn_before = drawn.unwrap_or_else(|| judge.wires(path, before));
     let of_value = by_value(&drawn_before);
-    // A closed branch is a wire drawn of its own; an open one is not, so its trunk is any wire of its value through its
-    // junction (`None`).
     let mut branches: Vec<Branch<'_>> = kept
         .iter()
         .filter_map(|(entry, texts, points)| {
             let &(x, y) = points.first()?;
             let branch = designated(&old, &of_value, texts)?;
-            Some((*entry, Some(branch), branch.value.clone(), (x.saturating_mul(100), y.saturating_mul(100))))
+            Some((*entry, Some(branch), branch.value.clone(), branch.body, (x.saturating_mul(100), y.saturating_mul(100))))
         })
         .collect();
-    branches.extend(kept_open.into_iter().map(|(entry, value, (x, y))| (entry, None, value, (x.saturating_mul(100), y.saturating_mul(100)))));
+    // An open branch takes the body that binds its value, as the drawing of the text before the command has it: its
+    // trunk is a wire of its value in that body alone, through its junction (`None`).
+    let open_before = if kept_open.is_empty() { Vec::new() } else { judge.open_wires(path, before) };
+    let hundredths = |&(x, y): &(i64, i64)| (x.saturating_mul(100), y.saturating_mul(100));
+    branches.extend(kept_open.iter().filter_map(|(entry, value, end, points)| {
+        let &first = points.first()?;
+        let through = points.iter().map(hundredths).collect::<Vec<_>>();
+        let open = open_before.iter().find(|open| open.value == *value && open.at == hundredths(end) && open.via == through)?;
+        Some((*entry, None, value.clone(), open.body, hundredths(&first)))
+    }));
     // A branch runs along its trunk up to its junction: the trunk of another branch is a wire without a junction of its
     // own, when one goes through that point, since the path of a branch follows its junction only after this pass.
-    let with_junction: std::collections::HashSet<&str> = branches.iter().filter_map(|(_, branch, _, _)| branch.map(|b| b.name.as_str())).collect();
+    let with_junction: std::collections::HashSet<&str> = branches.iter().filter_map(|(_, branch, _, _, _)| branch.map(|b| b.name.as_str())).collect();
     let mut junctions: Vec<(OnTrunk, bool, (i64, i64))> = Vec::new();
-    for (entry, branch, value, at) in branches {
+    for (entry, branch, value, body, at) in branches {
         let wires = of_value.get(value.as_str()).map_or(&[][..], Vec::as_slice);
-        let (name, body) = branch.map_or(("", None), |branch| (branch.name.as_str(), Some(branch.body)));
-        let on = |other: &&WireDrawn| other.name != name && body.is_none_or(|body| other.body == body);
+        let name = branch.map_or("", |branch| branch.name.as_str());
+        let on = |other: &&WireDrawn| other.name != name && other.body == body;
         let trunk = wires
             .iter()
             .copied()

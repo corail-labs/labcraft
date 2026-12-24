@@ -1168,6 +1168,19 @@ impl Judge for SessionJudge<'_> {
         }
         found
     }
+
+    fn open_wires(&self, file: &str, text: &str) -> Vec<labcraft_edit::OpenDrawn> {
+        let Some(drawing) = self.drawing(file, text) else { return Vec::new() };
+        drawing
+            .groups
+            .iter()
+            .filter_map(|group| group.wire.as_ref())
+            .filter_map(|wire| {
+                let open = wire.open.as_ref()?;
+                Some(labcraft_edit::OpenDrawn { value: wire.value.clone(), body: wire.body, at: open.at, via: open.via.clone() })
+            })
+            .collect()
+    }
 }
 
 /// What `call` names in the check, seen from `file`.

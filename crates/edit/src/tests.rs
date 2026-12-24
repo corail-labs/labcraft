@@ -1529,6 +1529,34 @@ fn drawn(name: &str, path: &[(i64, i64)]) -> crate::WireDrawn {
     crate::WireDrawn { name: name.to_owned(), value, body: 0, path: path.iter().map(|&(x, y)| (x * 100, y * 100)).collect() }
 }
 
+/// `Drawn`, with the open wires of the texts too.
+struct Branches {
+    drawn: Drawn,
+    open: Vec<crate::OpenDrawn>,
+}
+
+impl Judge for Branches {
+    fn callable(&self, file: &str, call: &str) -> Lookup {
+        self.drawn.callable(file, call)
+    }
+
+    fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
+        self.drawn.errors(file, text)
+    }
+
+    fn template(&self, literal: &str) -> Result<Vec<String>, String> {
+        self.drawn.template(literal)
+    }
+
+    fn wires(&self, file: &str, text: &str) -> Vec<crate::WireDrawn> {
+        self.drawn.wires(file, text)
+    }
+
+    fn open_wires(&self, _: &str, _: &str) -> Vec<crate::OpenDrawn> {
+        self.open.clone()
+    }
+}
+
 fn route(wire: &str, via: &[(i64, i64)]) -> Op {
     Op::WireRoute { file: FILE.to_owned(), wire: wire.to_owned(), arm: None, at: None, via: via.iter().map(|&(x, y)| Point { x, y }).collect() }
 }
@@ -1677,10 +1705,32 @@ fn an_open_branch_junction_follows_its_trunk() {
     let trunk_before = drawn("a -> y.x", &[(100, 40), (200, 40)]);
     // `a` moved down by 16: the trunk now runs at height 56.
     let trunk_moved = drawn("a -> y.x", &[(100, 56), (200, 56)]);
-    let judge = Drawn { by_text: vec![("node a at (100, 56)", vec![trunk_moved]), ("fn f", vec![trunk_before])] };
+    let wires = Drawn { by_text: vec![("node a at (100, 56)", vec![trunk_moved]), ("fn f", vec![trunk_before])] };
+    let open = crate::OpenDrawn { value: "a".to_owned(), body: 0, at: (14000, 12000), via: vec![(14000, 4000)] };
+    let judge = Branches { drawn: wires, open: vec![open] };
     let move_a = Op::NodePlace { file: FILE.to_owned(), node: "a".to_owned(), at: Point { x: 100, y: 56 } };
     let edited = run_judged(&judge, &before, move_a).unwrap();
     let after = text(&format!("{BRANCHED}\nlayout {{\n    node a at (100, 56)\n    wire a -> ? via (140, 56) at (140, 120)\n}}\n"));
+    assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(after.as_str()));
+}
+
+/// An open branch follows the trunk of the body that binds its value, not a wire of another body through its point: a
+/// value read inside a loop keeps its name there, and its wires are in the frame of the loop (spec 11). Here the loop's
+/// wire of `a` runs through the junction, and the trunk in the body of `a` does not: the junction stays where it is.
+#[test]
+fn an_open_branch_ignores_the_wires_of_another_body() {
+    let before = format!("{BRANCHED}\nlayout {{\n    wire a -> ? via (140, 40) at (140, 120)\n}}\n");
+    let trunk_before = crate::WireDrawn { body: 0, ..drawn("a -> y.x", &[(100, 24), (200, 24)]) };
+    let inner_before = crate::WireDrawn { body: 1, ..drawn("a -> inner.x", &[(100, 40), (200, 40)]) };
+    // `a` moved down by 16: its trunk runs at height 40, and the loop's wire at 56.
+    let trunk_moved = crate::WireDrawn { body: 0, ..drawn("a -> y.x", &[(100, 40), (200, 40)]) };
+    let inner_moved = crate::WireDrawn { body: 1, ..drawn("a -> inner.x", &[(100, 56), (200, 56)]) };
+    let wires = Drawn { by_text: vec![("node a at (100, 56)", vec![inner_moved, trunk_moved]), ("fn f", vec![inner_before, trunk_before])] };
+    let open = crate::OpenDrawn { value: "a".to_owned(), body: 0, at: (14000, 12000), via: vec![(14000, 4000)] };
+    let judge = Branches { drawn: wires, open: vec![open] };
+    let move_a = Op::NodePlace { file: FILE.to_owned(), node: "a".to_owned(), at: Point { x: 100, y: 56 } };
+    let edited = run_judged(&judge, &before, move_a).unwrap();
+    let after = text(&format!("{BRANCHED}\nlayout {{\n    node a at (100, 56)\n    wire a -> ? via (140, 40) at (140, 120)\n}}\n"));
     assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(after.as_str()));
 }
 

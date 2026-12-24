@@ -866,6 +866,13 @@ pub trait Judge {
         Vec::new()
     }
 
+    /// The open wires of the function of `file` as the drawing of `text` draws them, each with the body that binds its
+    /// value (notation 2.7). Empty when it is not drawn.
+    fn open_wires(&self, file: &str, text: &str) -> Vec<OpenDrawn> {
+        let _ = (file, text);
+        Vec::new()
+    }
+
     /// The least size of each frame of the function of `file` as the drawing of `text` draws it, from its origin: what
     /// its content needs, whatever its `frame … size` entry (spec 11). Empty when it is not drawn.
     fn frames(&self, file: &str, text: &str) -> Vec<FrameDrawn> {
@@ -1010,6 +1017,16 @@ pub struct WireDrawn {
     pub value: String,
     pub body: usize,
     pub path: Vec<(i64, i64)>,
+}
+
+/// An open wire drawn (notation 2.7): its value, the body that binds the value (its points are in that body's frame),
+/// its free end and its waypoints, in hundredths in that frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenDrawn {
+    pub value: String,
+    pub body: usize,
+    pub at: (i64, i64),
+    pub via: Vec<(i64, i64)>,
 }
 
 /// A frame of a drawing and its size (spec 11).
