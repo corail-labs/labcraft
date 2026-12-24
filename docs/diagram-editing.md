@@ -370,7 +370,7 @@ Shift+[ and Shift+] were set aside for upstream and downstream: on an AZERTY key
 In a browser, some of these keys (Ctrl+Shift+P in Firefox, Alt+Left and
 Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of the browser, Ctrl+D for a bookmark,
 Ctrl+1 for the first tab, Ctrl+S to save the page, Alt and a letter) belong to the browser, and F1 is there for the
-palette, the arrows of the top bar for Back and Forward, the menu of the zoom for 100 %, `Download` for a copy of the
+palette, the arrows of the top bar for Back and Forward (planned, [ide.md](ide.md) 3), the menu of the zoom for 100 %, `Download` for a copy of the
 project.
 
 **A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing. A command that refuses leaves the field open with its text, a border in `mark.invalid` and the message under it. Enter on a text unchanged writes nothing, but in a text that holds nothing yet (2.7). The field of a template shows it
@@ -709,9 +709,10 @@ written on a terminal, named ([3.1](visual-notation.md)), the default of an inpu
   of one letter (`a` and `b` of `core`) or a value of a variadic parameter, numbered
   when taken (N-14); in a frame that sees its input, its own
   or one around it, and in no other. A named constant goes into another frame as a node does (2.4). Brought within 8 of
-  the place it would have on its terminal, a named constant with one reader, no size and a name that nobody chose
+  the place it would have on its terminal, a named constant that the text names once, on that input, with no size and a name that nobody chose
   (below, "Its name") goes there while it is dragged, and the drop writes it on the terminal again: the text comes back
-  as it was. Dragged there, a constant with a name chosen, as `limit`, stays a named constant. The context menu does both without a drag (2.6): "Detach the constant", and "Attach to its input", which
+  as it was. When anything else names it, the drag only moves it: a second input, a line that gives it a second name, even
+  one that nothing reads, an `after:`, by its name or its label, or an array written in a call. Dragged there, a constant with a name chosen, as `limit`, stays a named constant. The context menu does both without a drag (2.6): "Detach the constant", and "Attach to its input", which
   also takes a constant with a name chosen or a size.
 - **Its name.** A name that nobody chose is not drawn beside it: that of an input it feeds, or `constant`, numbered or
   not, as this gesture gives it. It shows on hover, and on its wire as any name does ([4](visual-notation.md)). Any other name is drawn, as

@@ -2225,7 +2225,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 
 - **Tools.** A command with `direct` is a tool of its own; the others are reached through `commands_list`,
   `commands_describe` and `commands_execute` (mcp.md 2). The direct tools are the 19 of reading, checking and running that the skills use, and `commands_execute`, `commands_batch`, `node_add`, `node_delete`, `constant_add`, `wire_connect`, `wire_disconnect`,
-  `input_set_constant`, `value_rename`, `history_undo`, and, attached, `view_get_state`.
+  `input_set_constant`, `value_rename`, `history_undo`, `run_panel`, and, attached, `view_get_state`.
 - **`destructiveHint`** is given only to a command whose effect the history cannot undo. Every command that makes a
   step of history is undoable, `file.delete` and `node.delete` included, and so is not destructive; a command that
   writes outside the history (none today, `settings.set` apart, which is not destructive) would be.

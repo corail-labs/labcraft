@@ -36,7 +36,7 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
   result, so that a tool that checks answers in the time of the libraries it touched
   ([commands.md](commands.md), section 6.2). When a window of the IDE shows the
   project, the same server attaches to it through a local control channel protected by a token, so that the human
-  watches the agent work (D-18; [ide.md](ide.md) 8); otherwise it stays headless. The tools stay the same. Headless
+  watches the agent work (D-18; [ide.md](ide.md) 8); otherwise it stays headless. The tools stay the same, with `view_get_state` added when attached. Headless
   while windows show other projects, it says so after its instructions (`initialize`) and on stderr: which projects
   they show, at most 4 *(proposed)*, and that the user starts the client in that folder or gives `--project`, so that
   the agent asks for it rather than drive the window of LabCraft through its interface. It never attaches to another project by itself.

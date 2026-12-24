@@ -186,8 +186,9 @@ are the nodes that a `layout` section does not place (spec 11).
   chain before it stops the narrowest channel before it, on the grid, so that the chain never runs backward, and when
   a placed node still covers it there, `diagram` warns (`LC7006`) so that the author moves one.
 - **When the file changes**, in the live viewer, the nodes glide from their old place to the new one in
-  about 150 ms, so that one sees what moved. There is no glide when the system asks for
-  reduced motion. The drawing at the end is always the one computed from the file. The update time of
+  about 150 ms, so that one sees what moved. There is no glide when the setting
+  `appearance.reduced_motion` is on, nor on the web page when the system asks for reduced motion, as long as the page keeps
+  no preference; the desktop does not read what the system asks yet (#917). The drawing at the end is always the one computed from the file. The update time of
   scenario 6 runs to the new drawing; the glide comes after it. A node is followed across the change by
   the body that holds it (the function, an arm, a loop body) and the name that designates it in the
   `layout` section (spec 11: its label or the name of its line); a node with no name, by its rank among
@@ -886,7 +887,7 @@ trunk, whichever reader comes first (#284).
 
 Without it, data is drawn in one neutral ink, `wire.data` (4.1), as every export draws it. **"Color wires by type"** is
 a mode of the editor that the developer turns on or off, a setting of the user, for every diagram (N-1). The file never changes: the mode is not written in a `.lcf`. It is **on by default** (in time it may be the
-only way the editor draws); its palette is decided at the style review at the end of M1, on renders. It is the key
+only way the editor draws); its palette is the table below. It is the key
 `appearance.color_by_type` ([commands.md](commands.md) 9.7), switched from `View > Color wires by type`, the status bar
 (`Types in colour`, `Types in one ink`) and the `Settings` dialog ([ide.md](ide.md) 2).
 
@@ -913,8 +914,8 @@ only way the editor draws); its palette is decided at the style review at the en
 - **Exports and snapshots** keep the neutral ink of section 8: `diagram` draws the code, whatever the settings
   ([commands.md](commands.md) 9.7). An option of `diagram --svg` that asks for the mode comes later.
 
-The proposed palette, held to 4.5:1 and at least 18 apart in CIEDE2000 among the solid wires (`wire.resource`
-included); the defaults are fixed at the style review, after other palettes have been tried in the editor. Its tokens
+The palette, held to 4.5:1 and at least 18 apart in CIEDE2000 among the solid wires (`wire.resource`
+included). Its tokens
 are at the end of the table of section 8.
 
 | Family | Token | Light | Dark |
@@ -926,7 +927,7 @@ are at the end of the table of section 8.
 | Struct | `type.struct` | `#815A0E` | `#CF9117` |
 | Function | `type.function` | `#94476E` | `#C78CAA` |
 
-To watch at the style review, in CIEDE2000 in the light theme: number and enumeration are both green (20.8, the
+Its closest pairs, in CIEDE2000 in the light theme: number and enumeration are both green (20.8, the
 number darker and calmer); the struct ochre is close to `mark.warning`
 (5.1, where the triangle of a warning and the sheath of a struct still differ in shape), and the text brown too (10.7);
 enumeration is close to `node.active` (9.1).
@@ -1447,9 +1448,9 @@ IDE, the diagram takes its colors from this table.
 
 | # | Question | Lead |
 |---|---|---|
-| N-1 | A "color by type" mode for data wires? | **Settled:** a mode of the editor, a setting of the user (4.3): one colour per family, doubling the shape, shared with the semantic tokens of the code; its palette is decided at the review of style at the end of M1, on renders. **Default:** on |
+| N-1 | A "color by type" mode for data wires? | **Settled:** a mode of the editor, a setting of the user (4.3): one colour per family, doubling the shape, shared with the semantic tokens of the code; its palette is the table of 4.3. **Default:** on |
 | N-2 | Branch displayed by default for a `match` | **Settled:** the one that the last run took, at the chosen iterations, when a trace is shown (6.1); otherwise the first; a tab that the developer picks wins until an iteration selector moves or another trace arrives. The editor remembers the last one viewed (editor state, not saved in the file) |
-| N-3 | Repeated wire names: from what length? | 400 units; to tune on `station` |
+| N-3 | Repeated wire names: from what length? | **Settled:** no fixed length: a long wire repeats its name halfway when its longest horizontal past the first name is three times what the name needs (4) |
 | N-4 | Primitives: closed list of glyphs or extensible by a library? | **Settled:** closed, the table of 3.2; `neg` and `sqrt` added |
 | N-5 | Units and origin of the canvas in the `layout` section | **Settled:** those of section 2, written in spec 11 |
 | N-6 | Layout stability when a signature changes (terminals added) | The top-left corner is fixed, the node grows downward. **Retained:** in compact view the size of a node comes from the definition of what it calls, never from what a call wires: every terminal of the signature is drawn, an optional input unwired too, the lines take their places (3.2) whatever they carry, and the label, the band and the pills never make a block larger (3.2). A block grows only when the signature changes, or with what a call gives beyond its parameters (the values of a variadic parameter, the fields of `string.format`, what `core.call` passes): down by two places (16) when its lines no longer hold (3.2), by one (8) for the values of a variadic parameter and the fields of a template on a side without `middle` (#535), and by one for the category of an error that refused arguments leave without a place ([2.7](diagram-editing.md), #883), never across, so that its top-left corner and its width stay; the lines are counted from the top, so they keep their height, and the `err` pair, on the last place, moves down with the block. This holds for a node that the `layout` section places; a node placed automatically follows 2.1. **Retained (#419):** a variadic call or an array, without a `terminals` section, has one place per line, none empty, one at least, and grows and shrinks by one place (3.2) |

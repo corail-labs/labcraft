@@ -158,7 +158,7 @@ consent covers it:
 not a file system.
 
 - **`file` acts on the disk, under the root of the project**, never on a workspace that a host holds in memory; a host
-  without a file system (the browser) gives `io.unsupported`, code 0, to every call.
+  without a file system (the browser, planned: #413) gives `io.unsupported`, code 0, to every call.
 - **A relative path** is resolved against the project: the folder given to `run`, the root of the MCP server, the
   project of the window. `/` separates folders on every system, and `\` too on Windows.
 - **Inside the project, a run of an agent needs no consent**, except under a hidden name; outside, and under a hidden name, it needs the consent of section 4 (`--allow-path`, the question of the
@@ -208,7 +208,7 @@ fn console.write_line(text: string) -> ()
   | `labcraft-cli run` | stderr, as they come, since stdout carries only the report (cli.md 6.1), with `--json` too |
   | `labcraft-cli mcp` | Only the report, since stdout carries the protocol; `run.status` gives the lines so far |
   | A standalone executable (M6) | The stdout of its process |
-  | The browser | The console of the developer tools of the page, and the tab `Console` once the IDE runs there |
+  | The browser (planned, #413) | The console of the developer tools of the page, and the tab `Console` once programs run there (#599) |
 
   Wherever they go, the report of the run keeps them too (`console`, commands.md 7), so that an agent reads them and a
   run is compared with another.

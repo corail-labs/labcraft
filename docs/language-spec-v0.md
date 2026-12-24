@@ -2053,8 +2053,8 @@ terminals {
   its default place. Lines take their places in the order of the signature, the inputs then the outputs, the order
   that `fmt` writes (5.2): of two lines on one place, the second in that order does not apply, whatever their written
   order. Two sizes for one side, two `band`, `color`, `fill` or `stroke` lines, two
-  lines for one terminal, or a size outside its range are an error. The codes of these diagnostics come with the program that gives them ([cli.md](cli.md), section 5,
-  lists only those).
+  lines for one terminal, or a size outside its range are an error. A line that does not apply is `LC5014`, and an error of the section `LC5015`
+  ([cli.md](cli.md), section 5).
 - **The standard view does not follow the section** (visual notation 3.1): it lists the terminals by name, in
   signature order.
 - **Reading by an agent**: like `layout` and `icon`, the section says nothing about running; the CLI and the MCP
@@ -2196,8 +2196,8 @@ outline {
   one side, a piece without a `path` (a template followed by pieces comes later), a `template` with another item, an
   unknown template, or a `round` outside 1 to 16 are an error. At most
   64 corners in the body and 16 points in a piece; past them, the outline is not drawn, as an icon past
-  its bounds (11.1). The codes of these diagnostics come with the program that gives them ([cli.md](cli.md), section
-  5, lists only those).
+  its bounds (11.1). An outline that cannot be read is `LC5016`, and one that breaks the guard `LC5017` ([cli.md](cli.md), section
+  5).
 - **Later**: templates exported by a library, a template followed by pieces, curves, a piece for one family of wire
   or for a place without a terminal.
 - **The standard view does not follow the section** (visual notation 3.1). **Reading by an agent**: as for
@@ -3251,7 +3251,7 @@ fn results_log.append_csv(results: [results_log.StepResult], err: error = none) 
 ```
 
 The libraries `instrument` (6.3), `sound` and `lamp` (5.3) are illustrative and have no signatures
-here. The signatures of `config` (Q-15) and `sim` (section 9) are not written yet.
+here. The signatures of `config` (Q-15) are not written yet.
 
 ### A.5 `queue` and `notifier`
 

@@ -433,8 +433,8 @@ included, and nothing of it is written in the file; it is the command `ide.real_
 menu. The window's own: `run.start` keeps `deterministic` as its default, for agents, the command line and the corpora,
 which stay reproducible; the operator window runs in real time whatever it says (section 9). `Pause`, `Breakpoint`
 and `Watch` follow, planned (M5, section 6).
-Then the actions on the function shown: `Fit`, then arranging, detaching (section 9) and the tools of
-editing as their steps bring them. Then the `Inspector` toggle, the same in a tab and in a detached window (with the bars of icons, only in a detached
+Then the actions on the function shown: `Fit`, then detaching (section 9); a button to
+arrange is planned (today Shift+Alt+F and the menu `Edit`), and so are the tools of editing. Then the `Inspector` toggle, the same in a tab and in a detached window (with the bars of icons, only in a detached
 window, section 2, proposed): in a tab it
 shows or hides the `Inspector` panel of the window of the project (`view.toggle_panel`), in a detached window its own
 inspector (section 9). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
@@ -476,8 +476,8 @@ not read opens on `Text`.
   3); the right click has only Open and Open in a window, each a command, and nothing that writes. A function of a
   primitive library (`core`, `string`…) has no file to open: its line gives its help on hover, and no click opens it. A file
   opened in a detached window says so. The types of a folder follow its functions, a line each
-  (`type Step`), its file on hover. Right click: new function, new type, rename, delete, open in a window, each a
-  command. "New function" opens a field in place in the tree, in the folder clicked, at the root of the project from
+  (`type Step`), its file on hover. Right click: new function, new type, rename, each a
+  command; delete and open in a window are planned. "New function" opens a field in place in the tree, in the folder clicked, at the root of the project from
   the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. "New
   type" opens a field for its name, then one of several lines for its definition (`struct { … }`, `enum { … }`, or a type
   of the language); Ctrl+Enter or "Create" writes it (`type.create`), and "Pick a type…" makes it an alias of a type of

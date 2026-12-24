@@ -326,7 +326,7 @@ pub(crate) fn connect(
     if !rest.is_empty() && !takes_a_field(&end) {
         return Err(EditError::invalid(
             "from",
-            format!("a field goes to an input of a node or of a structure: `{to}` takes a value itself (commands.md 9.11)"),
+            format!("a field goes to an input of a node or of a structure: `{to}` takes a value itself (commands.md 6.7)"),
         ));
     }
     // The template of a `string.format` is text written in the call: it has no terminal, so no wire reaches it (spec 5.4).

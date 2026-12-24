@@ -1392,7 +1392,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "Add Carry",
             "Add `carry name = initial` to a loop",
             imports_its_library!(
-                "Adds `carry name = initial` to a loop (spec 6.2), and its output, numbered when the function has `name` already (`k2`). With `initial` the outer value `name` itself, what read it in the body reads the carry. Without `initial`, the carry starts from a hole, and then needs `type`. Its `next` has no line until it is wired: `check` says so.",
+                "Adds `carry name = initial` to a loop (spec 6.2), and its output, numbered when the function has `name` already (`k2`). With `initial` the outer value `name` itself, what read it in the body reads the carry; without that, a `name` that the body reads from outside is `name.taken`. A `name` that the body, a clause or another carry binds always is. Without `initial`, the carry starts from a hole, and then needs `type`. Its `next` has no line until it is wired: `check` says so.",
                 "constant"
             ),
             object(
@@ -1909,7 +1909,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "fragment.paste",
             "Paste Fragment",
             "Put the body of a function text into the frame",
-            "Puts the body of the function that `text` holds into the frame, its top-left corner at `at`, each node that has a `node … at` entry fixed. Of its `layout` section, only the `node` and `wire` entries are taken. It adds the `use` that the file then needs. A name already taken in the function gets a suffix, and `renamed` lists them. A `text` that does not parse, or holds no function, is `params.invalid`; above 4 MiB, `file.too_large`. `names.nodes` gives the names of the nodes pasted.",
+            "Puts the body of the function that `text` holds into the frame, its top-left corner at `at`, each node that has a `node … at` entry fixed. Of its `layout` section, only the `node` and `wire` entries are taken. It adds the `use` that the file then needs. A name already taken in the function, or that a value cannot have (that of a library that the file or `text` imports, of a type of the library of the file, of an element), gets a suffix, and `renamed` lists them. A `text` that does not parse, or holds no function, is `params.invalid`; above 4 MiB, `file.too_large`. `names.nodes` gives the names of the nodes pasted.",
             object(
                 &[
                     ("file", string(FILE)),

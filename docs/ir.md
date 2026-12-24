@@ -1,7 +1,5 @@
 # The dataflow IR
 
-*Version 2 of the IR.*
-
 The `ir` crate (L4, [roadmap](roadmap.md)) holds a program as a dataflow graph, after `check` has resolved and
 typed it and before anything runs it: the second of the three levels of D-09. It is the form that the
 interpreter runs, that the trace and the viewer refer to, that the debugger of M5 puts its probes on, and
@@ -37,8 +35,7 @@ walks the calls with an explicit work list, never by recursion (architecture, se
 same within the bounds of a run: before it lowers each function, it counts the terminals of its calls and the values its
 structures pass in on the source, as `LC4008` and `LC4007` do (section 4), and stops with `Refused::TooLarge` once
 either total passes 2,000,000, `LC8111` (cli.md 6.6): a hundred
-functions just under the bounds of each took 12.8 s and 12.3 GB to lower. Version 2: the defaults of a
-`timestamp` and of a function type (section 3).
+functions just under the bounds of each took 12.8 s and 12.3 GB to lower.
 
 ```rust
 pub struct Program {

@@ -209,7 +209,7 @@ fn catalog() -> Vec<Command> {
             id: "functions.list",
             label: "List Functions",
             summary: "List every function and type the project can call, as signatures of the language",
-            description: "Every function and type the project can call: the primitives (`core`, `string`, `array`, `errors`, `time`, `ui`), the shipped libraries (`visa`, `scpi`) and the project's own, each as a signature written in the language, with `always`, its error categories and the first line of its documentation (all of it with `docs`). The project's own entries come from the last check of the root. At most 1,000 entries, primitives and shipped libraries first; `library` or `filter` narrow it. Call it once before writing a first program.",
+            description: "Every function and type the project can call: the primitives (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`, `queue`, `notifier`), the shipped libraries (`visa`, `scpi`, `net`, `serial`, `file`, `console`) and the project's own, each as a signature written in the language, with `always`, its error categories and the first line of its documentation (all of it with `docs`). The project's own entries come from the last check of the root. At most 1,000 entries, primitives and shipped libraries first; `library` or `filter` narrow it. Call it once before writing a first program.",
             params: object(
                 &[
                     ("library", string("Only this library: `core`, `visa`, `dmm_driver`.")),
