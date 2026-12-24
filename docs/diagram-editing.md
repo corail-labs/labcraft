@@ -149,8 +149,13 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
 - **A wire selected**: a click on any of its segments selects the whole value, every branch of it, the line that gives
   it and the lines that read it. The tooltip gives its exact type ([4.1](visual-notation.md)) and who reads it. One branch alone goes by its
   context menu, "Remove this branch" (2.6).
-- **A terminal hovered**: a ring in `select.stroke` around it, and a tooltip with its name, its exact type and what it
+- **A terminal hovered**: a tooltip with its name, its exact type and what it
   holds (its wire, its constant, its default value).
+- **What a click would take lights up** *(planned)*: with no button pressed, a terminal, a node, a whole wire with all its
+  branches or a constant is drawn in `select.stroke` while the pointer is over it, thinner than a selection. One thing at
+  a time, the one that a press there would take. A terminal has a ring around it, which keeps a least size on the screen, so that it
+  shows at a small zoom. The tooltip of a terminal comes at once, the others after the usual delay. While a context menu
+  is open, what it acts on stays lit.
 
 **Drawing a wire.** Nothing is written during the gesture (2.4).
 
@@ -262,8 +267,8 @@ in progress writes nothing (2.4).
   another, or with a key that the system keeps, is named in the settings and in the command palette, never dropped in
   silence.
 - **Nothing is hidden.** Every gesture has an entry in a menu (the context menu, or the menu of the window), and the
-  entry shows its key. The **command palette** (Ctrl+Shift+P, or F1) lists every command of the IDE, with its key,
-  searched as quick insertion searches.
+  entry shows its key. The **command palette** (Ctrl+Shift+P, or F1; *(planned)* F1 shows the help instead,
+  [ide.md](ide.md) 4) lists every command of the IDE, with its key, searched as quick insertion searches.
 - **A gesture that does more than asked can be turned off**, each one apart: autopatch, inserting into a wire,
   replacing on a drop (2.4). A gesture keeps its meaning from one version to the next; a change of meaning is a new
   binding, never the old one reused.
@@ -345,12 +350,45 @@ only: no command, no step of undo. Their colours come from the theme (`ink.muted
 "scroll bars", `auto` by default: the bars show while the pointer is over the canvas or the view moves, and fade out a
 second after; `always` keeps them whenever the drawing goes past the view.
 
+**The context menus** *(planned)*. A right click selects what it is on, unless that is selected already: what the menu
+will act on is what the user sees selected. It opens on everything the canvas draws, a wire of one reader included. Every
+menu has the same order, a line between the groups:
+
+1. **what is proper to the thing**, below;
+2. **the common group**, always at the same places: `Cut`, `Copy`, `Paste`, `Duplicate`, `Delete`, those that do not apply
+   greyed. `Paste` puts the clipboard at the pointer;
+3. **what leads elsewhere**: `Go to definition` (F12), which on a call takes the place of "Open `name`" and is the action
+   of the same name in the view `Text`; `Help` (F1).
+
+An entry that belongs to another kind of thing is not there; one of this kind that cannot act now is greyed, its reason
+on hover. Each entry shows its key when it has one. Outside the canvas, a menu has of the common group only what exists
+there ([ide.md](ide.md) 3 and 4).
+
+| On | Its own group, in this order |
+|---|---|
+| a terminal of a node, its constant | `Add a node ▸`; `Constant…` (Enter), or `Element…`; `Start a wire` (W); `Remove the constant`, `Remove value` or `Remove the element` (Delete); `Detach the constant`; `Take a field ▸`; `Make an input of the function` or `Make an output of the function` |
+| a wire | `Insert a node ▸`; `Branch to a new node ▸`; `Arrange this wire`; `Take a field ▸`; `Remove this branch`, or `Remove the branch to` each reader |
+| a node | `Rename…` (F2), when it has a name; `Label…`, which shows F2 when it has none; `Unit…`, `Type…`, `Remove the types`; `Attach to its input`; `Arrange` (Shift+Alt+F), `Remove the fixed position`, `Remove the fixed size`; `Reset the terminals of this block`; `Surround with ▸`; `Make a function…` |
+| a structure, or a part of one | What its part has first (`Add arm…`, `Edit patterns of …`, `With its value`, `Remove arm …`; `Add carry…`, `Add clause…`, `Add until`, "Make it a …", `Type…`, `Remove …`); `Continue on error`, `Parallel`; then as a node |
+| several nodes | `Arrange`, `Surround with ▸`, `Make a function…`, and nothing that acts on one node alone |
+| a terminal of the frame | `Rename…` (F2), `Type…`, `Default…`, `Make required`; `Add to the front panel`, greyed when its element is there already; `Take a field ▸`; `Remove the fixed position`; `Add input`, `Add output`. In the common group, `Delete` removes it from the signature, and shows no key, since the key Delete does not |
+| the edge of the frame | `Add input`, `Add output`; `Remove the fixed size` |
+| the empty canvas, on `menu` | `Add a node…` (Space), `Select all` (Ctrl+A), `Arrange`, `Fit` (Ctrl+0); only `Paste` of the common group |
+
+- **On a terminal**, the common group would act on the node while the key Delete acts on the terminal: the menu has in its
+  place one submenu, `Node`, with the name of the node (`Node scpi.query_f64 ▸`), which holds the whole menu of the node.
+- **`Add a node ▸`, `Insert a node ▸` and `Branch to a new node ▸`** open quick insertion (below) beside the menu, already
+  filtered. On a terminal, the nodes that take the value of an output, or give that of an input. On a wire, `Insert a
+  node ▸` has those that take its value and give one back of the same type, which go into the wire, and `Branch to a new
+  node ▸` every node that takes it, on a branch that starts where the click was. The one chosen is placed and wired in one
+  step, as by a drop.
+
 **With the keyboard**, on the canvas.
 
 | Key | Does |
 |---|---|
 | Space | Quick insertion (below) |
-| Ctrl+Shift+P, F1 | The command palette |
+| Ctrl+Shift+P, F1 | The command palette; *(planned)* F1 shows the help of what has the focus instead ([ide.md](ide.md) 4) |
 | Delete, Backspace | Deletes the selection: `node.delete` for nodes, `wire.disconnect` for wires, `input.clear_constant` for a constant on its terminal, one step. On a terminal, it removes what the terminal holds (its wires, its constant; the element that the argument of an element parameter names, which leaves the hole `?`, `input.set_element`, #525); on a value of a variadic parameter or an element of an array (but the only one) in focus, the value itself, with its wire or its constant (`input.remove_value`, #419); an input or an output of the function itself is removed only from its context menu (`signature.remove`) |
 | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D | Copy, cut, paste, duplicate (below) |
 | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo; redo ([commands.md](commands.md), 9.1) |
@@ -358,9 +396,9 @@ second after; `always` keeps them whenever the drawing goes past the view.
 | Ctrl+A | Selects every node of the frame that holds the focus |
 | Ctrl+0; Ctrl+1 | `Fit`: the whole function in the view, at 100 % at most; `Actual size`: 100 %, around the centre of the view; in the window that has focus, as the menu of the zoom of the status bar ([ide.md](ide.md) 2) |
 | Shift+Alt+F | Arrange (2.4): the selection, or the whole function when nothing is selected, as Format Document in VS Code |
-| Shift+Alt+Left, Shift+Alt+Right | *(proposed)* Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; Ctrl+Shift+Alt with them, every level. Built on Alt+Left and Alt+Right, Shift with them for every level, until Back and Forward take Alt+Left and Alt+Right ([ide.md](ide.md) 3). Shift+Alt changes meaning, from every level to one: an exception to the rule above, so that Alt+arrows mean Back and Forward as in the IDEs its users know (#445) |
-| Ctrl+P | The palette of the project: functions, types and files; `>` commands, `@` nodes, `:` a line ([ide.md](ide.md) 5) *(proposed)* |
-| Ctrl+Tab, Ctrl+Shift+Tab | The tabs in the order of their use, Control on macOS too ([ide.md](ide.md) 3) *(proposed)* |
+| Shift+Alt+Left, Shift+Alt+Right | *(planned)* Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; Ctrl+Shift+Alt with them, every level. Built on Alt+Left and Alt+Right, Shift with them for every level, until Back and Forward take Alt+Left and Alt+Right ([ide.md](ide.md) 3). Shift+Alt changes meaning, from every level to one: an exception to the rule above, so that Alt+arrows mean Back and Forward as in the IDEs its users know (#445) |
+| Ctrl+P | The palette of the project: functions, types and files; `>` commands, `@` nodes, `:` a line ([ide.md](ide.md) 5) *(planned)* |
+| Ctrl+Tab, Ctrl+Shift+Tab | The tabs in the order of their use, Control on macOS too ([ide.md](ide.md) 3) *(planned)* |
 | F8, Shift+F8 | Moves the focus to the next or the previous diagnostic, on what it names (2.5) |
 | Backspace, a wire started by a click or by W | Takes its last bend away, and nothing else (2.7) |
 | Escape | Cancels the gesture in progress; otherwise goes up one level (a terminal to its node, a node inside a structure to that structure); otherwise clears the selection |
@@ -370,7 +408,7 @@ Shift+[ and Shift+] were set aside for upstream and downstream: on an AZERTY key
 In a browser, some of these keys (Ctrl+Shift+P in Firefox, Alt+Left and
 Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of the browser, Ctrl+D for a bookmark,
 Ctrl+1 for the first tab, Ctrl+S to save the page, Alt and a letter) belong to the browser, and F1 is there for the
-palette, the arrows of the top bar for Back and Forward (planned, [ide.md](ide.md) 3), the menu of the zoom for 100 %, `Download` for a copy of the
+palette (*(planned)*, the field of the top bar), the arrows of the top bar for Back and Forward (planned, [ide.md](ide.md) 3), the menu of the zoom for 100 %, `Download` for a copy of the
 project.
 
 **A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing. A command that refuses leaves the field open with its text, a border in `mark.invalid` and the message under it. Enter on a text unchanged writes nothing, but in a text that holds nothing yet (2.7). The field of a template shows it

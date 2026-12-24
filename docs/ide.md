@@ -4,7 +4,8 @@
 agent attached to it sees and does. The canvas is in [visual-notation.md](visual-notation.md),
 its gestures in [diagram-editing.md](diagram-editing.md) (sections 2.4 to 2.6), the editing commands in [commands.md](commands.md) (section 9), the server in
 [mcp.md](mcp.md). A value marked (proposed) is settled after it has been tried in
-the window.*
+the window. What is marked (planned) is decided and not built yet: the page says how it will be, beside what the window
+does today, and the change that builds it takes the mark away. [roadmap.md](roadmap.md) says which release brings it.*
 
 The window follows the public conventions of desktop IDEs and of the Craft apps; it borrows no look, icon or text from
 NI (D-23). Its pieces that another IDE can use are written for that from the start (section 11).
@@ -20,8 +21,12 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 - **One project, one session, one history**, however many windows show it (section 9).
 - **Nothing hidden.** Every gesture has its entry in a menu with its key (notation 2.6), every panel its entry in
   `View`, every command its line in the command palette.
+- **One name for one thing** *(planned)*. A command has one name, in the menus, the context menus, the command palette
+  and the hover of its icon, with a capital on its first word alone (`Close others`); a longer sentence goes in its
+  hover. `Delete` takes the thing itself away; `Remove …` takes something off it, and says what (`Remove the constant`).
 - **What is planned is visible.** The themes to come appear where they will be, greyed, marked Planned, each
-  leading to its theme in the roadmap or its issue on GitHub, with no date promised (section 6).
+  leading to its theme in the roadmap or its issue on GitHub, with no date promised. *(planned)* A big one has a real
+  panel at its place instead, which says what it will do and what can be done today (section 6).
 - **Readable at a glance.** The diagram keeps its colours (notation 8): whatever draws the panels, the canvas takes
   its colours from the table of tokens of the notation.
 
@@ -29,7 +34,7 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│ logo  File Edit View Run Help  ↶ ↷ │ Edit Panel Debug Build │ project — search      │ agent ⚙ ? │
+│ logo  File Edit View Run Help  ↶ ↷ │ Edit Panel Debug Build │ project — search      │ agent ⚙   │
 ├───────────┬───────────────────────────────────────────────────────────────┬─────────────┤
 │ Project   │ check_voltage × │ read_voltage ×        Diagram Text Block Panel │ Inspector   │
 │ Palette   │                                                                 │             │
@@ -44,7 +49,7 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 - **The top bar is the title bar**: the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Run`, `Help`; undo and redo; the
   workspaces (section 6); in the middle, the name of the project and the field that opens the command palette
   (section 5); on the right, the state of the agent (section 8), the version (with the mark of a newer version,
-  below), the settings, the help, the buttons of the
+  below), the settings, the buttons of the
   interface (a sun or a moon that switches to the light or the dark theme, as in the other Craft apps, then the mode
   “Every function in its window” of section 9) and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window, a double click
   maximizes it. On macOS the menus are those of the system bar, and the bar leaves room for the buttons of the
@@ -56,12 +61,12 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   bar, its edges resize the window); on macOS the system, its title bar see-through over the top bar; elsewhere
   `craft-window` decides. `LABCRAFT_TITLEBAR=system` keeps the frame of the system, `=app` asks for the IDE's.
 - **Left: what the user takes.** `Project` (the tree of the folder) and `Palette` (the functions to place), two tabs
-  of one dock (until the activity bar, below).
+  of one dock (until the bars of icons, below).
 - **Centre: the tabs of the functions**, each with its views (section 3).
 - **Right: what is selected.** `Inspector` (section 4).
 - **Bottom: what happens.** `Problems` and `Run`.
 - **The status bar**: the file shown and whether it is written; the last step of the history and its author
-  ([commands.md](commands.md) 9.1); in the `Text` view, the line and the column; on the right, before color by type, where a
+  ([commands.md](commands.md) 9.1); on the right, in the `Text` view, the line and the column *(planned)*; then, before color by type, where a
   run of the function shown would go, as the `Run` panel chooses it (section 4): `Simulation`, `No simulation` or
   `Real hardware` ([io.md](io.md) 9), the last only when the run would reach it, in real time, and only it tinted (the
   warning color of the theme); while an operator window is open (section 9), which runs in real time whatever the toggle
@@ -91,60 +96,127 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   setting "hints in the status bar" (`view.gesture_hints`, on by default) hides it, for the user who knows the
   gestures. Keyboard shortcuts are not named there: the command palette and the shortcuts window list them.
 
-**The bars of icons** *(proposed)* (#445). The layout above gains what the IDEs its
-users know have, without moving its areas:
-
-```text
-┌─────────────────────────────────────────────────────────────────────────────────────┐
-│ top bar: … │ project — search │ ◧ ⬓ ◨ │ agent ⚙ ?                                   │
-├───┬───────────┬───────────────────────────────────────────────────┬─────────────┬───┤
-│ ▤ │ Project   │ check_voltage × │ read_voltage ×                  │ Inspector   │ ⓘ │
-│ ▦ │           │ toolbar of the tab                                │             │ ◌ │
-│ ⑂ │           │                                                   │             │ … │
-│ ◌ │           │                    canvas                         │             │   │
-│ … │           ├───────────────────────────────────────────────────┤             │   │
-│ ▷ │           │ Problems │ Run                                    │             │   │
-│ ! │           │                                                   │             │   │
-├───┴───────────┴───────────────────────────────────────────────────┴─────────────┴───┤
-│ file · saved │ last step and its author         │ Simulation │ color by type │ zoom │
-└─────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-In the drawing, on the left `▤` is `Project`, `▦` `Palette`, `⑂` `Git`, `▷` `Run` and `!` `Problems`; on the right `ⓘ`
-is `Inspector`; `◌` marks a Planned entry, greyed (`Targets` on the left, `Agent` on the right).
-
-- **An activity bar on the left**, a column of icons, in place of the tabs `Project` · `Palette` of the dock: `Project`,
-  `Palette`, `Git`, then `Targets`, greyed and Planned (M6). `Targets` says where the program runs (D-24); it is a view
-  of its own, not part of `Project`, since the same program runs on the simulator, on the hardware and on a target. The
-  workspace `Build` (section 6) makes what the program becomes; both lead to M6. A click on an icon shows its view in
-  the side bar, and the icon of the view shown is highlighted; a click on that icon folds the side bar. At the bottom of
-  the bar, the panels of the bottom area: `Run`, and `Problems` with the number of errors on its icon; a click shows
-  the panel, a click on the panel shown folds the bottom area. After the views, "…" and a right click on the bar open
-  the list of the views, checked, to choose those the bar shows, and "Reset the bar"; a view hidden from the bar stays
-  in `View`, with its key, and in the command palette. Each view can still be moved and docked elsewhere (`craft-ui`).
-  Its header has a menu ⋮ of its own actions.
-- **A bar of icons on the right**: `Inspector`, then `Agent`, greyed and Planned: a chat with the agent inside the
-  window, over the Agent Client Protocol (ACP, section 13), its card linking to #445; today an agent attaches over MCP,
-  "Connect an AI agent" (section 8). A click on the icon shown folds the right area, as on the left; "…" as on the
-  left. The `Inspector` toggle of the toolbar of a tab (section 3) stays only in a detached window (section 9).
-- **The top bar** gains two arrows, Back and Forward, before the field of the command palette (section 3), and three
-  toggles after it: the left area, the bottom area and the right area, each folded or shown. Its colour is the
-  background of the window, as the two bars of icons, with no line under it, at the edge of the bars or between their
-  groups: only the panels stand out of the background. It is a token of the look, in each look and theme.
-- **The status bar** gains on its right, before color by type, what a run of the function would use (as the `Run` panel
-  chooses, section 4, on the clock of the toolbar, section 3): `Simulation`, `No simulation`, or `Real hardware`
-  ([io.md](io.md) 9), the last only when the run would reach it, in real time, and only it tinted; a click shows the
-  `Run` panel. Its middle shows the last step and its author, and gives way to the help on the
-  modifiers (#357) while the pointer is over the canvas.
-- **Dialogs**: their content scrolls, their buttons stay at the bottom, always in view (the piece is in `kit-shell`).
-
-Each of these is a command, added to [commands.md](commands.md) 6.7 when it is built: the three toggles of the areas,
-the views of the bars (`view.toggle_panel` gains `git`, then `targets` and `agent`), the choice of the views of a bar
-and "Reset the bar"; the view of `Palette` is a setting of the user (9.7). `View > Reset layout` also brings back the
-bars, their views and the areas shown.
-
 Every panel can be moved, docked elsewhere, folded or closed (`craft-ui`, docking); `View > Reset layout` brings back
 the layout above.
+
+**The areas and the bars of icons** *(planned)* (#445). The window keeps its places and gains what the IDEs its users
+know have: a view is always at the place where the user left it, one click shows it and another folds it.
+
+```text
+┌─────────────────────────────────────────────────────────────────────────────────────────┐
+│ logo ⌂ File Edit View Go Run Help  ↶ ↷ │ ← → project — search │ agent │ ◧ ⬓ ◨ │ ⧉ ☼ ⚙   │
+├───┬───────────┬───────────────────────────────────────────────────────┬─────────────┬───┤
+│ ▤ │ Project   │ check_voltage × │ read_voltage ×                      │ Inspector   │ ⓘ │
+│ ▦ │           │ toolbar of the tab                                    │             │ ◌ │
+│ ⬡ │           │                                                       │             │ … │
+│ … │           │                       canvas                          │             │   │
+│   │           │                                                       ├─────────────┤   │
+│   │           ├───────────────────────────────────────────────────────┤ Help        │   │
+│ ▷ │           │ Problems │ Run │ Debug                                │             │   │
+│ ! │           │                                                       │             │   │
+├───┴───────────┴───────────────────────────────────────────────────────┴─────────────┴───┤
+│ file · saved │   a refusal, the gestures or the last step  │ Simulation │ colors │ zoom │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+In the drawing, on the left `▤` is `Project`, `▦` `Palette`, `⬡` `Build`, `▷` `Run` and `!` `Problems`; on the right `ⓘ`
+is `Inspector` and `◌` `Agent`; `◧ ⬓ ◨` fold the three areas, and `⧉` is “Every function in its window” (section 9).
+
+- **Three areas and the centre.** The left, the bottom and the right area hold the views; the centre holds the tabs of
+  the functions and of the types, and nothing else. A view can be dragged from one area to another, and stays there; it
+  never floats and never goes to the centre. Only a function or a type has a window of its own (section 9). An area
+  folded keeps its views, its width and the view it showed. A view may also be dropped on a bar, its area folded or
+  empty. The help goes where the `Inspector` goes.
+- **The centre** may be split in two groups of tabs, side by side (section 3). It stays when its last tab closes, empty,
+  and says how to open a function. A tab of a function dropped on an area goes back to its place: to give it a window,
+  the user drags it out of the window.
+- **The bar on the left**, a column of icons, takes the place of the tabs `Project` · `Palette`: at its top `Project`,
+  `Palette` and `Build` (section 6); at its bottom, the views of the bottom area, `Run` and `Problems`. **The bar on the
+  right** has `Inspector` and `Agent` (section 6). A click on an icon shows its view, and the icon of a view shown is
+  highlighted; a click on that icon folds the area. A view moved to another area takes its icon to the place that serves
+  it: the bar on the right for the right area, the top of the bar on the left for the left one, its bottom for the bottom
+  one.
+- **The badge of `Problems`** counts the errors of the project and the problems of LabCraft itself (section 4): red as
+  soon as the program has an error, orange when LabCraft alone has a problem, none when there is nothing.
+- **Choosing the icons.** After the views of a bar, “…”, and a right click on the bar, open the list of its views,
+  checked, to choose those it shows, and `Reset the bar`. A view taken off the bar stays in `View`, with its key, and in
+  the command palette. A view that is not built has no icon, but the three of section 6: the icon of `Git` (section 4)
+  comes with it.
+- **The header of a view** has its name and a menu ⋮ of its own actions.
+- **The top bar** loses the workspaces (section 6) and gains the menu `Go`; two arrows, Back and Forward (section 3),
+  before the field of the command palette; and, on the right, beside “Every function in its window”, three toggles that
+  fold or show the left, the bottom and the right area: what arranges the window is in one place. Its colour is the
+  background of the window, as that of the two bars of icons, with no line under it, at the edge of the bars or between
+  their groups: only the panels stand out of the background. It is a token of the look, in each look and theme.
+- **A narrow window.** Under 1,000 pixels of width, the areas fold and the field of the command palette becomes an icon.
+  An area called back opens beside the canvas, never over it, one at a time: showing another folds the first. Wider
+  again, the window shows the areas that were shown before.
+- **Dialogs**: their content scrolls, their buttons stay at the bottom, always in view (the piece is in `kit-shell`).
+
+`View > Appearance > Reset layout` brings back this layout: the bars, their views, the areas and their sizes. A layout
+kept by an earlier version is converted when the window opens: each view goes to its area, a floating one included.
+
+**The menus** *(planned)*. `View` keeps what the user turns on and off while working; what is set once is in `Settings`
+(below), and every command stays in the command palette.
+
+```text
+View
+  Command palette…
+  ─────────
+  Appearance ▸   Left area, Bottom area, Right area │ Dark theme │ Every function in its window │ Reset layout
+  Editor ▸       Diagram, Text, Block, Panel │ Text beside the diagram, Panel beside the diagram
+  Canvas ▸       Values on the wires, Color wires by type, Standard view everywhere │ Fit, Actual size
+  ─────────
+  Project, Palette, Inspector, Help
+  ─────────
+  Run, Problems
+  ─────────
+  Build, Debug, Agent
+  ─────────
+  Operator window
+```
+
+- `Editor ▸` lists the views of the tab shown: `Type` and `Text` for a type.
+- **`Go`**, between `View` and `Run`: Back, Forward, `Go to definition`.
+- **`Edit`** names `Add a node…` what was `Quick insertion…`, gives `Go to definition` to `Go` and the command palette to
+  `View`, and groups what is not for everything: `Select ▸` (`Select all`, and upstream and downstream), `Surround with ▸`
+  (the five structures) and `Structure ▸` (`Add arm…`, `Add carry…`, `Add clause…`, `Continue on error`, `Parallel`).
+- **`Run`** loses `Pause`, `Toggle a breakpoint` and `Watch a value`, which the panel `Debug` announces (section 6);
+  `Build` there shows the panel `Build`.
+- **`Help`** gains `Help for this panel` (F1, section 4) and the three help pages of the start page (section 10).
+
+**The keys of the window** *(planned)*, those of VS Code, defaults that the user changes as any other
+([diagram-editing.md](diagram-editing.md) 2.6):
+
+| Key | Does |
+|---|---|
+| Ctrl+B | Shows or folds the left area |
+| Ctrl+J | Shows or folds the bottom area |
+| Ctrl+Alt+B | Shows or folds the right area |
+| Ctrl+Shift+E | Shows `Project` |
+| Ctrl+Shift+M | Shows `Problems` |
+| F1 | Shows the help of what has the focus (section 4) |
+
+On the web, a key that the browser keeps for itself leaves the icon, the toggle and the menu.
+
+Where the window shows a key, each of its keys has its own cap (`Ctrl` + `Shift` + `P`): in the field of the command
+palette, the status bar, the hovers and the panels. The menus and the context menus keep it as a text.
+
+**The messages** *(planned)*. A message never moves the canvas and never pops up over it. Today a refusal, a failed run
+and a problem of LabCraft show in a band under the top bar, which goes.
+
+- **The middle of the status bar** says one thing at a time, the first of: why a command or a gesture has just been
+  refused, or a tip on the gesture just made, for a few seconds; the gestures that act on what is under the pointer (the
+  hints, above); the last step of the history and its author.
+- **A run that fails** says so there too, and in the panel `Run`; a click on the message shows the panel.
+- **A problem of LabCraft that lasts**, such as settings that cannot be read, is a line at the top of `Problems`, under
+  the name LabCraft, with what it can offer (`Open the file`), until it is solved.
+- What speaks of one view stays on that view: the band of a function that no longer draws (section 3), the line of a
+  function that is read only. So do the questions of an agent and the notice of its edits (section 8).
+
+Each of these is a command, added to [commands.md](commands.md) 6.7 when it is built: the three toggles of the areas,
+the views of the bars (`view.toggle_panel` gains `build`, `debug` and `agent`), the help, the choice of the views of a
+bar and `Reset the bar`.
 
 **The look of the window** (its bars, panels, tabs and widgets; not the canvas, whose colours are the notation's, 8):
 colour tokens, radii, spacing and type that every widget reads, in a light and a dark theme. Two looks: **Studio**,
@@ -170,9 +242,10 @@ libraries that the project can call (those of `Palette`), each with the colour t
 the code” until they pick one. A change applies at once, by `settings.set`;
 `Close` or Escape closes the dialog. The menu items that toggle a setting (`View > Dark theme`, `View > Drag on the empty
 canvas pans`, `Run > Record values` and the others) write the same keys, in the store of the user; one whose key the project
-holds shows the project's value, greyed, and the dialog changes it. The window opens at 1,400 × 860 and is never
-smaller than 640 × 400. That the side panels fold first under
-1,000 pixels of width is planned.
+holds shows the project's value, greyed, and the dialog changes it. *(planned)* `View` keeps four of them, `Values on the
+wires`, `Color wires by type`, `Standard view everywhere` and `Dark theme`; the others are in this dialog and in the
+command palette. The window opens at 1,400 × 860 and is never
+smaller than 640 × 400; *(planned)* while every function has its own window (section 9), it may be 280 wide.
 
 **A newer version** (#331). The desktop window says when a newer
 release of LabCraft is out; it never updates by itself. `labcraft-cli` (scripts, the CI), the web page (it always serves
@@ -194,7 +267,7 @@ the latest) and the operator window (section 9: an operator sees their panel and
   `Remind me later`; Escape closes it and leaves the mark. The main action of a dialog is the button filled with the
   accent, on the right of its row: here `Open the release page`, or `Install now` where it shows. `Skip this version` keeps that version in `updates.skipped` (commands.md 9.7): its
   mark does not come back, and that of a newer one does. `Remind me later` hides the mark until the next start or
-  the next day's check.
+  the next day's check. *(planned)* With no newer version, a click on the version opens `About LabCraft`.
 - **`Help > Check for Updates`** (`ide.check_updates`) asks at once, even with `updates.check` off, and always
   answers in the same dialog: `Checking…`, then the newer release, shown even when it was skipped or put off (and no
   longer skipped), or `LabCraft 0.7.0 is up to date`, or why the check failed.
@@ -229,7 +302,9 @@ user edits it or double-clicks its title. Preview tabs are a setting of the user
 **Closing tabs and moving between them** (#445):
 
 - **The menu of a tab**, a right click on its title: Close (Ctrl+W), Close Others, Close to the Right, Close All. Each
-  closes the tabs as Ctrl+W closes one; the tabs of the detached windows are not among them.
+  closes the tabs as Ctrl+W closes one; the tabs of the detached windows are not among them. *(planned)* The menu is
+  `Close`, `Close others`, `Close to the right`, `Close all`, then, apart, `Open in a window`, the one name of what
+  `Detach` does.
 - **Ctrl+Tab** (planned) goes through the tabs in the order of their use, the last used first, the functions of the detached
   windows among them (section 9); it is Control on macOS too, where Cmd+Tab belongs to the system. While Ctrl is held,
   a list of them shows, each with its icon and its library; each Tab moves down it, Shift+Tab up, and releasing Ctrl
@@ -248,8 +323,8 @@ user edits it or double-clicks its title. Preview tabs are a setting of the user
   function chosen from the list of a breadcrumb. A click on the title of a tab, Ctrl+Tab, or a node chosen in the same
   function, is not a jump. A jump back to a tab that was closed opens its function again; the history follows a
   rename, as the tabs do, and skips a function that no longer exists. It is kept for the session, never written. On
-  the web, where the browser keeps these keys, the arrows of the top bar remain. On the canvas, these keys extended
-  the selection upstream and downstream: that moves to Shift+Alt+Left and Shift+Alt+Right (notation 2.6).
+  the web, where the browser keeps these keys, the arrows of the top bar and the menu `Go` remain. On the canvas, these keys extend
+  the selection upstream and downstream today: Shift+Alt+Left and Shift+Alt+Right will (notation 2.6).
 - **Keys are shown for the platform**: ⇧⌘P on macOS, Ctrl+Shift+P elsewhere, in the menus, the command palette and
   the tooltips, from the one description of the keys (`craft-keymap`; notation 2.6, Cmd for Ctrl and Option for Alt).
 
@@ -351,6 +426,7 @@ function has no panel to show now: see Problems", as the view `Block` does: neve
   a `default:` or the element parameter it is passed to gives it its type, which a `ui.get` never does (spec 10). A click selects an element, a drag
   moves it and fixes it on the grid of 8 (`panel.move`), its handles resize it (`panel.resize`), Delete removes the
   selection (`panel.delete`), and the keys of the selection and of the move are those of the canvas (notation 2.6). A
+  right click on an element has *(planned)* `Rename…` (F2) and `Remove the fixed position`, then `Delete`. A
   drop, a move, a resize, a delete, a change of kind or "Remove the fixed position" also fixes the free elements exactly
   where they are, in the same step: nothing jumps but what the gesture moves (spec 11.5). The `Inspector` shows the element selected: its name (`panel.rename`),
   its kind among those that show its type and its direction (`panel.set_kind`): every kind of its direction when its
@@ -432,10 +508,12 @@ as long as it says; off, the simulated clock, on which a wait costs nothing. It 
 included, and nothing of it is written in the file; it is the command `ide.real_time`, and `Run > Real time` in the
 menu. The window's own: `run.start` keeps `deterministic` as its default, for agents, the command line and the corpora,
 which stay reproducible; the operator window runs in real time whatever it says (section 9). `Pause`, `Breakpoint`
-and `Watch` follow, planned (M5, section 6).
-Then the actions on the function shown: `Fit`, then detaching (section 9); a button to
-arrange is planned (today Shift+Alt+F and the menu `Edit`), and so are the tools of editing. Then the `Inspector` toggle, the same in a tab and in a detached window (with the bars of icons, only in a detached
-window, section 2, proposed): in a tab it
+and `Watch` follow, greyed and marked Planned; *(planned)* they leave the toolbar, and the panel `Debug` announces them
+(section 6).
+Then the actions on the function shown: `Fit`, then detaching (section 9); *(planned)* in the view `Panel`, an icon opens
+the operator window (section 9). To arrange has no button: Shift+Alt+F, the menu `Edit` and, *(planned)*, the context menu
+of the canvas do it. Then the `Inspector` toggle, the same in a tab and in a detached window (*(planned)* only in a
+detached window, since the bar of icons on the right has it, section 2): in a tab it
 shows or hides the `Inspector` panel of the window of the project (`view.toggle_panel`), in a detached window its own
 inspector (section 9). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
 the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where running a program is
@@ -453,7 +531,8 @@ not read opens on `Text`.
   variant".
 - **An alias** is one picker of type (`type.set_alias`).
 - **Order.** The grip at the head of a line drags it (`type.move_member`); Delete removes the line selected
-  (`type.remove_member`). The context menu of a line has both, "Move up", "Move down" and "Remove", with their keys.
+  (`type.remove_member`). The context menu of a line has both, "Move up", "Move down" and "Remove", with their keys;
+  *(planned)* "Remove" becomes `Delete`, since it takes the line itself away.
 - **`Used`** counts the uses in the project (`type.uses`), and says `new` for a member that nothing uses yet. A click on
   it lists the nodes; a click on one opens its function and selects it.
 - **A change that breaks uses** is done at once, without a dialog: the column said how many there are, the status bar says
@@ -474,20 +553,28 @@ not read opens on `Text`.
   open (#697). They are read only: a click opens the function or the type in its tab,
   as one of the project opens (`view.show_function`, `view.show_file`), read only with the line that says why (section
   3); the right click has only Open and Open in a window, each a command, and nothing that writes. A function of a
-  primitive library (`core`, `string`…) has no file to open: its line gives its help on hover, and no click opens it. A file
-  opened in a detached window says so. The types of a folder follow its functions, a line each
+  primitive library (`core`, `string`…) has no file to open: its line gives its help on hover, and no click opens it. The types of a folder follow its functions, a line each
   (`type Step`), its file on hover. Right click: new function, new type, rename, each a
-  command; delete and open in a window are planned. "New function" opens a field in place in the tree, in the folder clicked, at the root of the project from
+  command (more below). "New function" opens a field in place in the tree, in the folder clicked, at the root of the project from
   the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. "New
   type" opens a field for its name, then one of several lines for its definition (`struct { … }`, `enum { … }`, or a type
   of the language); Ctrl+Enter or "Create" writes it (`type.create`), and "Pick a type…" makes it an alias of a type of
   the list of notation 2.4. "Rename", or F2 on a line, opens a field in place on it: Enter renames the function or the
   type and its file (`function.rename`, `type.rename`), and a tab or a window that shows the function follows it.
   A click on a type opens it in its tab (section 3), as a function opens.
-  *(proposed)* (#445): a filter field on top, as `Palette` has, keeps the lines
-  whose name holds what is typed and the folders that hold one; the right click of a function gains "Run", which
-  opens it and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no default, the
-  web); a type has none.
+
+  *(planned)* The panel does with the mouse all that a file needs:
+  - the right click of a function has `Run` (F5), `Open in a window`, `Rename…` (F2) and `Delete`, then `New function…` and
+    `New type…`; that of a type has no `Run`; that of a line of a shipped library gains `Help` (F1);
+  - `Run` opens the function and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no
+    default, the web). On a line that has the focus, F5, F2 and the key Delete act on that line;
+  - `Delete` deletes the file (`file.delete`) without asking, since it is one step of undo: the status bar says what went,
+    and “Ctrl+Z puts it back”;
+  - a `+` in the header of the panel has `New function…` and `New type…`;
+  - a function or a type open in a window of its own has a mark at the end of its line, and a double click brings that
+    window to the front (section 9);
+  - a filter field on top, as `Palette` has, keeps the lines whose name holds what is typed and the folders that hold one
+    (#445).
 - **`Palette`**: the functions the project can call, grouped by library, with a search field on top that searches as
   quick insertion does (notation 2.6), which filters both its views alike. A function dragged onto the canvas, from
   either view, is a node added there (`node.add`). Two views of the same functions, chosen in a menu … after the search
@@ -503,9 +590,11 @@ not read opens on `Text`.
   names, chosen in the menu … after its title and kept for the user (#513).
   The structures are the first group of the functions, `Structures`, open: five tiles, `match`, `handle`, `for`, `loop` and
   `events`, each with its mark. A click on one takes it as a tool, whose two points draw it on the canvas; a drag places
-  it at its default size (notation 2.7).
-- **`Git`** *(proposed)* (#445): the branch, the files changed and the commit, from
-  the activity bar (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
+  it at its default size (notation 2.7). *(planned)* The group `Constants` follows it: four tiles, `number`, `text`,
+  `true / false` and `array`; one dragged onto the canvas is a named constant there, its field open
+  (`constant.add`).
+- **`Git`** *(proposed)* (#445): the branch, the files changed and the commit, its icon in
+  the bar on the left (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
   text of a `.lcf` makes possible; its own issue when it comes. A folder that is not in a repository shows a line that
   says so; on the web, which holds the project in memory (section 12), the view is not there.
 - **`Inspector`**: what the selection is:
@@ -529,8 +618,28 @@ not read opens on `Text`.
   - several: how many, and the actions they share.
 
   A field changed in the inspector calls the command of the same gesture, and is one step of the history.
+
+  *(planned)* The `Inspector` shows and changes what is selected, and the help (next) explains it, so that nothing is
+  there twice: the documentation of the function that a node calls and the help of its parameters leave the `Inspector`.
+  A terminal of the frame gains a field `Description`: what the help of every call to the function says of that input or
+  output. The file writes it with `///` before the parameter or the output, which the language does not read yet.
+- **The help** *(planned)*: a panel under the `Inspector`, in the same area, folded or shown, whose height does not change
+  with what it holds: a longer help scrolls. It explains, and changes nothing. F1, `Help > Help for this panel` and
+  `View > Help` show it, F1 on what has the focus: the selection of the canvas, a line of `Project`, `Palette` or
+  `Problems`, else the panel in use; F1 again gives the focus back to where it was. It says:
+  - of a node: the node drawn as on the canvas, a wire and a name at each of its terminals; the documentation of the
+    function it calls; then its inputs and its outputs, each with its name, its type, its default and its description;
+  - of a structure, a wire or a constant: what it is and what can be done with it;
+  - of a canvas with nothing selected: the first gestures (Space adds a node, a drag from a terminal draws a wire);
+  - of a diagnostic: what its code means and what to do;
+  - of a panel: what it is for.
+
+  A link at its end opens the page of the site on the same subject. The text comes with LabCraft: without a network, the
+  link alone is missing.
 - **`Problems`**: the diagnostics of the project, by file, error first; a click opens the function and selects the
-  node, or the line in the `Text` view. A filter by severity, and one for the function shown.
+  node, or the line in the `Text` view. A filter by severity, and one for the function shown. *(planned)* The problems of
+  LabCraft itself come first (section 2, "The messages"); a right click on a line has `Copy`, which copies its code, its
+  place and its message.
 - **`Run`**: the run of the function shown, its status, its report and its trace, and the choice of the bench alone (#578; the clock is the toggle of the toolbar, section 3):
   a simulation file of the project or of `<labcraft>/`, or **Real hardware**, which runs without a simulation file.
   Until the user chooses, the first simulation file of the project, or Real hardware when it has none, so that a
@@ -539,18 +648,21 @@ not read opens on `Text`.
   Real hardware is the pure computation of a run with no simulation file, a real name giving `io.needs_real_time`,
   and the panel says No simulation. Where the host has no native library (the web), the bench with no file is said No
   simulation. It has a tab `Console`, with the lines the run writes with
-  `console.write_line`, as they come, each with its time; a new run of the function starts it again ([io.md](io.md) 5).
+  `console.write_line`, as they come, each with its time; a new run of the function starts it again ([io.md](io.md) 5);
+  *(planned)* a right click on a line has `Copy`. *(planned)* `Values of the last run` is there too, beside
+  `Open a trace…`.
 
 ## 5. The command palette
 
-Ctrl+Shift+P, or F1, or a click on the field of the top bar (notation 2.6). It lists every command of the IDE, by its
+Ctrl+Shift+P, or F1, or a click on the field of the top bar (notation 2.6). *(planned)* F1 shows the help instead
+(section 4); in Firefox, which keeps Ctrl+Shift+P for itself, the field of the top bar opens it. It lists every command of the IDE, by its
 label, with its key, searched as quick insertion searches; Enter runs it, and a command that needs parameters opens
 them in a small form. Typed as an id followed by a JSON object, `node.add {"call": "core.ge"}`, it runs that command
 with those parameters, and a badge says whether the object is valid before Enter. The commands that the user cannot
-run now are listed, greyed, with the reason; the planned entries (section 6) are listed too.
+run now are listed, greyed, with the reason; the planned entries (section 6) are listed too, until their panels come.
 
-**Ctrl+P** *(proposed)* (#445) opens the same field, as one
-palette whose first character chooses what it lists, as in VS Code. Ctrl+Shift+P, F1 and a click on the field of the
+**Ctrl+P** *(planned)* (#445) opens the same field, as one
+palette whose first character chooses what it lists, as in VS Code. Ctrl+Shift+P and a click on the field of the
 top bar open it with `>` typed, so that they still list the commands:
 
 | Typed first | Lists | Enter |
@@ -565,11 +677,28 @@ searches (notation 2.6).
 
 ## 6. Workspaces and what is planned
 
-The **workspaces** of the top bar are the ways of working on the same project, history and selection; changing the
-workspace changes the panels and the views offered, nothing else. They show as a group of buttons, as the views of a
+**What is planned has a panel** *(planned)*. Three features to come have their place in the window from now on, a real
+panel that opens, moves and folds as the others do:
+
+| Panel | Where | What it will do | What can be done today |
+|---|---|---|---|
+| `Build` (M6) | The left area, its icon in the bar on the left | Make a program that starts without LabCraft; keep a list of targets, each saying where the program runs (D-24) | Open the operator window (section 9) |
+| `Debug` (M5) | The bottom area, a tab beside `Run`, since one debugs with the diagram in view; no icon | Stop a run at a node, then go on step by step; watch a value while the program runs | Show the values on the wires; show the values of the last run |
+| `Agent` | The right area, its icon in the bar on the right | Talk with an AI agent in the window; see what it changes on the diagram, and undo it (#788) | Connect an AI agent over MCP (section 8) |
+
+Each has the same parts: its name and the word Planned; "What it will do", two sentences; "Today", the commands that do a
+part of it already, as buttons; "Follow it on GitHub", its issue in the browser; and a sketch, said to be a sketch and not
+the real panel. It gives no date, no milestone and no code name. `View`, and `Run > Build`, open them as any panel.
+Nothing else is announced in the window: no entry of a menu, a toolbar or the command palette is greyed because it is
+planned. The panels are **data**, a list shipped with the IDE (id, name, sentences, commands of today, link), not code
+per panel; when the feature ships, its real panel takes the same place.
+
+**The workspaces leave** *(planned)*. The window has no modes: the front panel is a view of the tab (section 3), and
+`Debug` and `Build` are the panels above. Until then, the top bar shows them as a group of buttons, as the views of a
 tab: the current one on, the planned ones greyed, the hover of each says what it is; in a bar too narrow for them, a
-selector with the list on a click. Each entry has a name, a state, one line on what
-it does and, when it is planned, a link:
+selector with the list on a click. Changing the workspace changes the panels and the views offered, nothing else. The
+command `view.set_workspace` and the field `workspace` of `view.get_state` go with them, and their names are not used
+again.
 
 | Workspace | State | What it is |
 |---|---|---|
@@ -578,12 +707,10 @@ it does and, when it is planned, a link:
 | `Debug` | Planned (M5) | Probes, breakpoints, step by step on the diagram |
 | `Build` | Planned (M6) | A standalone executable, a library with a C ABI, a .NET facade |
 
-Planned entries are also where they will be: `Run > Build` (M6), `Pause`,
-`Breakpoint` and `Watch` in the toolbar of a tab and the `Run` menu (M5), the icon drawn
-by hand in `Block`, and, with the bars of icons *(proposed)*, `Targets` (M6) and `Agent` (#445, section 2). A planned entry can never be chosen: a click opens a short card that says what it will
-be and links to its theme in the roadmap or its issue, in the browser. The entries are **data**, a list shipped with
-the IDE (id, label, line, state, milestone: its theme, link), not code per entry; an entry becomes Available in the release that
-ships it. `Run > Real hardware` ([io.md](io.md) 9) chooses, as the `Run` panel does (section 4),
+Until then too, `Run > Build`, `Pause`, `Breakpoint` and `Watch` are planned entries, greyed: a click opens a short card
+that says what the entry will be and links to its theme in the roadmap or its issue, in the browser.
+
+`Run > Real hardware` ([io.md](io.md) 9) chooses, as the `Run` panel does (section 4),
 to run on real instruments and devices instead of the simulator, and a second time gives back the simulation file chosen
 last (with none, Real hardware stays); they are resources that a program touches, not a
 target: "target" is kept for `Build` and deployment.
@@ -600,7 +727,8 @@ value or to the tab of a function or of a type of the project; "Format file" (Sh
 Cmd+Shift+F on a Mac, `file.format`) once the text typed is written; one
 cursor; the keys of a text field (notation 2.6). Between two checks, the diagnostics underlined follow what is typed,
 and the error of a text that does not parse is underlined and in `Problems` too.
-Multiple cursors, folding and search come later.
+Multiple cursors, folding and search come later. *(planned)* A right click has `Cut`, `Copy`, `Paste` and `Select all`,
+then `Go to definition`, then `Format file`.
 
 It is a component of its own (section 11): a core with no egui (the text, the selection, the undo of the field,
 and two traits, one that colours a line and one, the language service, that gives diagnostics, completions, hover and
@@ -665,18 +793,20 @@ on, unless the user says so in a window, as follows.
   it did, for 8 s, with Show, which shows the function and highlights again what it touched there if a
   window showed it, and Undo, which undoes that step while it is the last one.
 - **One switch for AI**, in the settings (`ai.enabled`, commands.md 9.7), on by default: off, the agents attached are
-  disconnected, and the window takes every trace of AI out of it, the pill and the notices included. The window still
+  disconnected, and the window takes every trace of AI out of it, the pill and the notices included, and *(planned)*
+  the panel `Agent`, its icon and its entry in `View`. The window still
   answers on its channel, to refuse: a `labcraft-cli mcp` started on its project then stops and says why, rather than
   edit the project from a session of its own. The policies kept, and the projects
   kept for a client started elsewhere, are listed under it, each with what removes it.
-- **Connect an AI agent**, in `Help` and on the start page, writes the entry of the server in the configuration of
+- **Connect an AI agent**, in `Help`, on the start page and, *(planned)*, in the panel `Agent`, writes the entry of the server in the configuration of
   the MCP clients found on the computer, changing nothing else in those files, as `labcraft-cli mcp setup` does with
   the `labcraft-cli` installed beside the IDE ([mcp.md](mcp.md) 9). A dialog then says, a line for each client, what
   it did, and that the clients written must be restarted. It writes only when the user asks, never at a launch.
   With the switch of AI off, it is not there.
 - **Its files.** An agent reads and writes only the project of its window, as `labcraft-cli mcp --project DIR`.
 
-A chat panel inside the window, and a visible pointer of the agent, are left for later (section 13).
+A chat with the agent inside the window, in the panel `Agent`, and a visible pointer of the agent, are left for later
+(section 13).
 
 ## 9. Windows
 
@@ -685,8 +815,7 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
 - **Detached windows**. A tab of a function, or of a type (section 3), can be
   detached into a window of the system, and docked back; the window of a type has its text, and `Dock`. That window has the views of its function, its own canvas and its own inspector, for its
   own selection; the menus stay in the window of the project, which keeps `Project`, `Palette`, `Problems` and `Run`.
-  Ctrl+Z, in any window of the project, undoes the last step of the project. A layout where the window of the
-  project holds only the panels and every function has its own window is a layout like the others, kept by the user.
+  Ctrl+Z, in any window of the project, undoes the last step of the project.
 - **A real window of the system** (#185 and #463). A detached window
   has its place in the taskbar, minimizes and maximizes as the other windows of the desktop do, and has a bar of its
   own: the mark of LabCraft, the name of its function or of its type in the middle, and, where the desktop draws none,
@@ -701,11 +830,32 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   has focus is the one the keys, the command palette and the commands that take the function shown act on (`Fit`, `Actual size`, a
   view, Ctrl+W, a trace opened by hand); Ctrl+Z still undoes the last step of the project. `Problems` and `Run` follow
   that window; the inspector of the window of the project stays on its function. Each window shows the values of the last run of its function.
-- **Every function in its window**, a mode that detaches every tab, the new ones too, is planned (#472): shown in the
-  top bar, beside the button of the theme, since it changes the interface and not one function, and in `View`, with its
-  card. *(proposed)* (#445): a setting of the user, off by default, a key of
-  [commands.md](commands.md) 9.7 added when it is built.
-- **With several windows** *(proposed)* (#445): the agent stays with
+- **Around a detached window** *(planned)*. It has no bar of icons: its two toggles, `Palette` and `Inspector`, are enough,
+  and its help is under its inspector, which F1 shows. A thin status bar at its bottom has the middle of that of the
+  window of the project (section 2, "The messages"), so that a refusal is said where the user works, and the zoom. At the
+  left of its own bar, `← bench`, the name of the project, brings the window of the project to the front; `Project` marks the functions
+  that have a window (section 4). There is no menu `Window`.
+- **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
+  than that screen, each a little lower and to the right of the one before, so that the bar of each can be taken.
+- **Every function in its window** *(planned)* (#472): a mode for those who work on several screens, or like a window for
+  each thing. Today its button and its entry of `View` are there, greyed, with a card.
+  - It is a setting of the user, off by default, a key of [commands.md](commands.md) 9.7 added when it is built; its button
+    is in the top bar, since it changes the interface and not one function, and its entry in `View > Appearance`.
+  - **On**, every tab becomes a window, and so does each function or type opened after. The previews (section 3) share one
+    window, which the next preview takes. With no tab left, the window of
+    the project has no centre and no `Inspector`: it becomes a narrow column, the bar of icons on its left, `Agent` among
+    them, with `Project` or the view chosen; `Run` and `Problems` are at its bottom, folded until they are asked for.
+  - The column may be 280 wide, and the rule of a narrow window (section 2) does not hold for it. Its top has three rows:
+    the name of the project, the buttons of the interface and those of the window; the menus, with undo and redo; Back,
+    Forward and the field of the command palette. The three toggles of the areas are not there. Its status bar says how
+    many windows are open.
+  - **`Dock`**, in one of these windows, brings its tab back: the window of the project takes back its width and its
+    centre, and is narrow again when its last tab closes. The tab stays a tab until it is closed; opened again, the
+    function has its window.
+  - **Off again**, the windows stay as they are, and the next functions open in tabs; `Dock` and `Reset layout` bring the
+    windows back. While the mode is on, `Reset layout` resets the bars and the areas, and leaves the windows.
+  - On the web, which has one window of the browser, the entry is greyed and says so.
+- **With several windows** *(planned)* (#445): the agent stays with
   the window of the project (sections 2 and 8); each window, the window of the project included, has its own inspector,
   for its own selection. The history of Back and Forward (section 3) is the project's, one for all its windows: a jump
   made in a detached window opens the function as a double click does, and Back brings the window it came from to the
@@ -715,7 +865,7 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   a detached window. Two windows to edit one function come only if users ask for them again.
 - **The operator window**: the panel of a function for
   the one who runs a test, a window of the run and not of a tab, so the rule above, which is about editing, does not
-  forbid it. `View ▸ Operator window` (`view.operator_window`) opens it for the function of the tab shown, and the
+  forbid it. `View > Operator window` (`view.operator_window`) opens it for the function of the tab shown, and the
   setting of the project `panel.operator_window` opens it with the project ([commands.md](commands.md) 9.9). It is a
   real window of the system, as a detached one; its bar has the mark of LabCraft and the name of the function, then
   `Run` and `Abort`, and under it the panel alone, as the view `Panel` draws it, at its size or scrolled, with no
@@ -744,6 +894,17 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
 - **The start page** opens when the IDE starts with no folder, and from the house of the top bar: the recent projects
   (12 at most, a project that is no longer there marked "not found", the check made off the window
   thread), `New project`, `Open folder`, the examples, and the settings, the keys and `Connect an AI agent`.
+- **The first minute** *(planned)*. The start page is for someone who has never seen LabCraft:
+  - on its left, `New project…` and `Open folder…`, then, small, `Connect an AI agent…` and `Settings…`;
+  - the recent projects first, when there are any;
+  - `Learn`: three help pages, each one screen long, which open in the browser: *Install and run an example*, *Draw your
+    first program*, *Give it a panel and run it*;
+  - `Examples`, by level, each with one sentence, and each opened on the function to run: **First steps**, with no
+    instrument (`projectile`); **One instrument**, simulated (`read_voltage`, `check_voltage`); **A whole bench**,
+    simulated (`two_benches`, `soak_bench`, `station`); **Real devices** (`first_bench`), which runs on its simulated
+    ones too. The programs of the RFCs come last, a link.
+
+  Each of these seven examples runs with F5 as it opens: nothing to type, nothing to choose first.
 - **`New project`** asks for a folder, makes it with a function `main` (`main.lcf`, `fn main() -> () {}`), and opens
   it with `main` shown. The root of a project needs no manifest (spec 1).
 - **`Open folder`** opens any folder of `.lcf` files: the project is the folder (mcp.md 1).
@@ -752,7 +913,9 @@ A chat panel inside the window, and a visible pointer of the agent, are left for
   folder, and shows it in a tab that stays; a window that shows that project already shows it, and comes to the front
   ([cli.md](cli.md) 8).
 - **An example** opens as a copy, in a folder the user chooses, never the files shipped with LabCraft; on the web, in
-  memory (section 12).
+  memory (section 12). *(planned)* No folder is asked: the copy goes into `LabCraft` in the documents of the user, in a
+  folder that names the version (`examples 0.9.0`), and the status bar says where. Opened again, the same copy opens, with
+  what the user changed in it: it is never written over. Another version makes a folder of its own.
 
 ## 11. Pieces for other IDEs
 
@@ -762,7 +925,8 @@ them), with their own
 documentation, MIT OR Apache-2.0; when they are stable, they are offered to `craft-libs`:
 
 - the text component (section 7): `kit-text`, with no UI toolkit, and `kit-text-egui`, which paints it;
-- the shell of the window, `kit-shell`: the top bar, the workspaces with their planned entries, the start page,
+- the shell of the window, `kit-shell`: the top bar, the workspaces with their planned entries (*(planned)* the bars of
+  icons and the planned panels in their place, sections 2 and 6), the start page,
   the command palette and its JSON form, the inspector as a list of fields, the settings view (the tabs of the
   stores, the rail, the row and the marker, section 2), and the kinds of file that open in a tab
   with their views ("kind of file → its views", `kit_shell::kinds`), which the IDE fills (#364);
@@ -801,11 +965,11 @@ shown.
   spec 11.5), a property of an element changed by the program, the kinds of a library, a value typed into a control
   kept as its default, an element dragged from the panel to the diagram as its `ui.get` or `ui.set`: theme M3.
 - Drawing the icon by hand in `Block`, with a throwaway HTML prototype first.
-- A chat with the agent inside the window, over ACP, in the view `Agent` of the bar of icons on the right (section 2),
+- A chat with the agent inside the window, over the Agent Client Protocol (ACP), in the panel `Agent` (section 6, #788),
   and a visible pointer of the agent that acts out its commands.
 - Trusting a project before a run that touches the world (#444).
 - A view `Hardware`, the instruments and the ports of the project (resources, not targets).
 - Keymap profiles (VS Code, JetBrains), a local history of the saves, a list of the features with their state.
 - Multiple cursors, folding and search in the text; a language server for the editors of others, built on the same
   language service.
-- Named layouts, and a layout per workspace.
+- Named layouts.

@@ -134,6 +134,17 @@ the MCP clients it finds.
 The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent can install with it in
 [skills/README.md](skills/README.md).
 
+## What comes next
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/roadmap-dark.svg">
+    <img width="900" alt="The releases of LabCraft. Released: 0.6, the bench has its panel; 0.7, several loops at once; 0.8, drawing with the mouse. In progress: 0.9, a clear IDE from the first minute. Next: 0.10, your own libraries; 0.11, an .exe for the operator. Later: the debugger" src="docs/images/roadmap-light.svg">
+  </picture>
+</p>
+
+The order can change; [docs/roadmap.md](docs/roadmap.md) says what each release brings.
+
 ## Documents
 
 **The language**
@@ -145,7 +156,7 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 | [docs/diagram-editing.md](docs/diagram-editing.md) | How a diagram is edited: what the editor does and draws, the gestures and the keys, drawing with the mouse (sections 2.4 to 2.7 of the visual notation) |
 | [docs/cli.md](docs/cli.md) | The command line: `fmt` and `check`, their reports and diagnostic codes, `run` and its options, `diagram`, `exec`, `mcp` and `mcp setup`, and how the IDE is started |
 | [docs/commands.md](docs/commands.md) | The commands of LabCraft: how they are named, called and described, the catalog, the rules of editing, values in JSON, the report and the trace of a run |
-| [docs/ide.md](docs/ide.md) | The window of the IDE: panels, tabs and views (diagram, text, block, panel, type), command palette, planned workspaces, the agent attached, detached windows, the operator window |
+| [docs/ide.md](docs/ide.md) | The window of the IDE: panels, tabs and views (diagram, text, block, panel, type), command palette, what is planned, the agent attached, detached windows, the operator window |
 | [docs/mcp.md](docs/mcp.md) | The MCP server: tools, results and errors, what the agent is told, bounds, what it may reach |
 | [docs/io.md](docs/io.md) | Real I/O: endpoints, what a run reaches with and without `--sim`, the consent of the human, files, simulated raw devices |
 | [skills/](skills/README.md) | Skills for agents: writing, debugging and testing a program, which the MCP server serves through `guide_read` |
@@ -168,6 +179,7 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 | [docs/acceptance-0.6.0.md](docs/acceptance-0.6.0.md) | The scenarios that release 0.6.0, the bench has its panel, passes, and what they gave on a real bench |
 | [docs/acceptance-0.7.0.md](docs/acceptance-0.7.0.md) | The scenarios that release 0.7.0, several loops, passes, and what they gave on a real bench |
 | [docs/acceptance-0.8.0.md](docs/acceptance-0.8.0.md) | The scenarios that release 0.8.0, drawing with the mouse, passes, and what got in the way |
+| [docs/acceptance-0.9.0.md](docs/acceptance-0.9.0.md) | The scenarios that release 0.9.0, the structure of the IDE, is to pass |
 | [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, by subject, with a table of the crates |
 | [docs/ir.md](docs/ir.md) | The dataflow IR that a checked program is lowered to and the runtime runs: regions, one node per line, origins, invariants |
 | [docs/decisions.md](docs/decisions.md) | The project decisions: options, recommendation, status |
@@ -181,6 +193,7 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 |---|---|
 | [tools/visa-expected](tools/visa-expected/) | The expected values of the tests of `labcraft-visa`, worked out from `libs/visa/simulation.md` alone; run by hand (Python, standard library only) |
 | [design/](design/) | The board of the visual notation, drawn by hand, the component library of the notation and the sheets of the editing states ([FigCraft](https://github.com/storytold/figcraft) files) |
+| [design/roadmap-image.py](design/roadmap-image.py) | The image of the releases in this page, drawn again at each release (Python, standard library only) |
 | [docs/rfc/](docs/rfc/) | Small programs discussed in the RFCs |
 
 ## Contributing

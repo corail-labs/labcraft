@@ -81,16 +81,17 @@ editor cannot place it step by step. Its grammar (spec 14) says so from its spec
 - Everything goes through commands (`debug.*`): the agent debugs by MCP like the human (D-18): the agent sets a probe or a
   breakpoint on what it names, the human on what they select, by the same commands (commands.md 9.2). **Their `effects`** (commands.md 1), which the policies of the attached agent read (ide.md 8):
   setting or removing a breakpoint or a probe has none (it is view state); pause, step and resume are `run`.
-- Their place in the window is decided: `Pause`, `Breakpoint` and `Watch` in the tab bar and the `Run` menu, the `Debug`
-  workspace (ide.md 3 and 6).
+- Their place in the window is decided: the panel `Debug`, in the bottom area beside `Run` (ide.md 6). Until it is built,
+  a planned panel stands there. Where `Pause`, `Breakpoint` and `Watch` go in the toolbar of a tab and the menu `Run` is
+  decided with it.
 - **Semantics**:
   - in deterministic mode, a pause stops the simulated clock: nothing changes, everything can be replayed;
   - in real time, a pause stops the diagram, not the world: the instruments stay in their state, a power supply stays
     on, and a banner says so; a wait resumes with the time it has left;
   - an Abort is allowed during a pause.
 - The breakpoints and the probes live in the view state of the user, like the view of a tab (spec 11, ide.md 3): never in
-  the `.lcf` nor in the settings (commands.md 9.1), as in VS Code. "Workspace" means something else in ide.md 6 (`Edit`,
-  `Panel`, `Debug`, `Build`): do not use it for this state.
+  the `.lcf` nor in the settings (commands.md 9.1), as in VS Code. Do not call this state "workspace": the window
+  has workspaces of another kind until they leave it (ide.md 6).
 - They follow a node that is renamed, by a command or in the text, as its `layout` line does (spec 11).
 
 **Out.** Editing during a pause (no hot reload), remote debug (horizon 2).
@@ -119,5 +120,5 @@ No design of M6 and later, nor of the plugins: only what must be decided before 
 
 For all of them: the runtime depends neither on the IDE nor on egui (layers of `xtask layers`), which is true today.
 
-The targets and themes to come are visible in the IDE, greyed and marked Planned, each linking to its
+The big features to come are visible in the IDE, at the place where they will be and marked Planned, each linking to its
 theme in the roadmap or its issue (ide.md 6).

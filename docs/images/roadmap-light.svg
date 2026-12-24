@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="176" viewBox="0 0 900 176" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<path d="M78 70H450" stroke="#1a7f37" stroke-width="4"/>
+<path d="M450 70H822" stroke="#d0d7de" stroke-width="4" stroke-dasharray="2 9" stroke-linecap="round"/>
+<circle cx="78" cy="70" r="24" fill="#ffffff" stroke="#1a7f37" stroke-width="2.5"/>
+<g transform="translate(66 58)" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15a9 9 0 1 1 18 0M12 15l4-5"/></g>
+<text x="78" y="124" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2328">0.6</text>
+<text x="78" y="144" text-anchor="middle" font-size="13" font-weight="400" fill="#1f2328">The bench has</text>
+<text x="78" y="161" text-anchor="middle" font-size="13" font-weight="400" fill="#1f2328">its panel</text>
+<circle cx="202" cy="70" r="24" fill="#ffffff" stroke="#1a7f37" stroke-width="2.5"/>
+<g transform="translate(190 58)" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/></g>
+<text x="202" y="124" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2328">0.7</text>
+<text x="202" y="144" text-anchor="middle" font-size="13" font-weight="400" fill="#1f2328">Several loops</text>
+<text x="202" y="161" text-anchor="middle" font-size="13" font-weight="400" fill="#1f2328">at once</text>
+<circle cx="326" cy="70" r="24" fill="#ffffff" stroke="#1a7f37" stroke-width="2.5"/>
+<g transform="translate(314 58)" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 8-6 2-3 6z"/></g>
+<text x="326" y="124" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2328">0.8</text>
+<text x="326" y="144" text-anchor="middle" font-size="13" font-weight="400" fill="#1f2328">Drawing with</text>
+<text x="326" y="161" text-anchor="middle" font-size="13" font-weight="400" fill="#1f2328">the mouse</text>
+<circle cx="450" cy="70" r="30" fill="#4f56d3" stroke="#4f56d3" stroke-width="2.5"/>
+<g transform="translate(438 58)" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></g>
+<text x="450" y="124" text-anchor="middle" font-size="16" font-weight="700" fill="#4f56d3">0.9</text>
+<text x="450" y="144" text-anchor="middle" font-size="13" font-weight="400" fill="#1f2328">A clear IDE from</text>
+<text x="450" y="161" text-anchor="middle" font-size="13" font-weight="400" fill="#1f2328">the first minute</text>
+<circle cx="574" cy="70" r="24" fill="#ffffff" stroke="#d0d7de" stroke-width="2.5"/>
+<g transform="translate(562 58)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4-1 1 15-4 1z"/></g>
+<text x="574" y="124" text-anchor="middle" font-size="16" font-weight="700" fill="#656d76">0.10</text>
+<text x="574" y="144" text-anchor="middle" font-size="13" font-weight="400" fill="#656d76">Your own</text>
+<text x="574" y="161" text-anchor="middle" font-size="13" font-weight="400" fill="#656d76">libraries</text>
+<circle cx="698" cy="70" r="24" fill="#ffffff" stroke="#d0d7de" stroke-width="2.5"/>
+<g transform="translate(686 58)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></g>
+<text x="698" y="124" text-anchor="middle" font-size="16" font-weight="700" fill="#656d76">0.11</text>
+<text x="698" y="144" text-anchor="middle" font-size="13" font-weight="400" fill="#656d76">An .exe for</text>
+<text x="698" y="161" text-anchor="middle" font-size="13" font-weight="400" fill="#656d76">the operator</text>
+<circle cx="822" cy="70" r="24" fill="#ffffff" stroke="#d0d7de" stroke-width="2.5"/>
+<g transform="translate(810 58)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="8" height="11" rx="4"/><path d="M9 5l2 3M15 5l-2 3M8 12H4M20 12h-4M8 16l-3 2M16 16l3 2"/></g>
+<text x="822" y="124" text-anchor="middle" font-size="16" font-weight="700" fill="#656d76">Later</text>
+<text x="822" y="144" text-anchor="middle" font-size="13" font-weight="400" fill="#656d76">The debugger</text>
+<text x="822" y="161" text-anchor="middle" font-size="13" font-weight="400" fill="#656d76"></text>
+<text x="202.0" y="24" text-anchor="middle" font-size="13" font-weight="400" fill="#1a7f37">Released</text>
+<text x="450" y="24" text-anchor="middle" font-size="13" font-weight="600" fill="#4f56d3">In progress</text>
+<text x="636.0" y="24" text-anchor="middle" font-size="13" font-weight="400" fill="#656d76">Next</text>
+</svg>
