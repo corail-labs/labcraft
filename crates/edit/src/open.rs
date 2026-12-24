@@ -9,7 +9,7 @@ use labcraft_types::Name;
 use crate::add::in_range;
 use crate::layout::{point_of, written};
 use crate::model::Edit;
-use crate::names::{fresh, rename_in_bodies, taken_for_a_value};
+use crate::names::{Renames, fresh, rename_in_bodies, taken_for_a_value};
 use crate::refs::{self, NodeName};
 use crate::route::check_via;
 use crate::scope::{self, BodyPath, Bound, Value};
@@ -324,6 +324,21 @@ fn fresh_names(
     edited: &mut Edited,
     file: &str,
 ) -> Result<HashMap<BodyPath, Name>, EditError> {
+    let given = give_names(edit, name, bodies, all, edited, file);
+    rename_in_bodies(edit, judge, &HashMap::from([(name, given.clone())]))?;
+    Ok(given)
+}
+
+/// The names that `name` takes in each of `bodies`, each free among `all`, which takes it; the renames go to `edited`. Nothing
+/// is renamed yet: [`fresh_names`] renames, and [`heads_alone`] renames many names in one walk.
+fn give_names(
+    edit: &mut Edit,
+    name: Name,
+    bodies: impl IntoIterator<Item = BodyPath>,
+    all: &mut BTreeSet<String>,
+    edited: &mut Edited,
+    file: &str,
+) -> HashMap<BodyPath, Name> {
     let from = edit.text(name).to_owned();
     let mut given = HashMap::new();
     for body in bodies {
@@ -332,8 +347,7 @@ fn fresh_names(
         given.insert(body, edit.intern(&to));
         edited.renamed.push(Renamed { file: file.to_owned(), from: from.clone(), to });
     }
-    rename_in_bodies(edit, judge, name, &given)?;
-    Ok(given)
+    given
 }
 
 /// In a fragment, the names that its structures bind at their heads (an `in`, a carry, a pattern) may be those of the function
@@ -369,15 +383,25 @@ pub(crate) fn heads_alone(
     }
     let mut all: BTreeSet<String> = taken.union(refused).cloned().collect();
     all.extend(crate::names::taken(edit));
+    // Every name takes its new names first, then all are renamed in one walk of the function, as one name at a time would
+    // give them the same names in the same order.
+    let mut renames: Renames = HashMap::new();
+    let mut opened_to: HashMap<Name, Name> = HashMap::new();
     for (name, bodies) in heads {
-        let given = fresh_names(edit, judge, name, bodies, &mut all, edited, file)?;
-        let Some(to) = owned.get(&name).and_then(|value| given.get(&value.seen_in)).copied() else { continue };
-        for item in edit.file.layout.iter_mut().flat_map(|layout| &mut layout.items) {
-            if let LayoutKind::OpenWire { from, .. } = &mut item.kind
-                && *from == name
-            {
-                *from = to;
-            }
+        let given = give_names(edit, name, bodies, &mut all, edited, file);
+        if let Some(to) = owned.get(&name).and_then(|value| given.get(&value.seen_in)).copied() {
+            opened_to.insert(name, to);
+        }
+        renames.insert(name, given);
+    }
+    if !renames.is_empty() {
+        rename_in_bodies(edit, judge, &renames)?;
+    }
+    for item in edit.file.layout.iter_mut().flat_map(|layout| &mut layout.items) {
+        if let LayoutKind::OpenWire { from, .. } = &mut item.kind
+            && let Some(to) = opened_to.get(from).copied()
+        {
+            *from = to;
         }
     }
     Ok(())

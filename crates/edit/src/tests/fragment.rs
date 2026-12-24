@@ -304,3 +304,34 @@ fn the_number_of_a_copy_stops_at_the_last_one() {
     assert_eq!(crate::names::fresh_copy(&last, "constant", &taken), None);
     assert_eq!(crate::names::fresh_copy("constant9", "constant", &taken).as_deref(), Some("constant10"));
 }
+
+/// #907: a paste whose loops name many values that the panel refuses (`e0`, `e1`…) renames them all in one walk of the
+/// fragment, not one walk per name. Each loop is renamed to a name that its header and its `collect` both carry. The time
+/// bound is loose on purpose (a CI machine is slow): one walk per name took about 18 s at this size here, the paste now
+/// about 3 s.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn a_paste_with_many_refused_names_renames_them_in_one_walk() {
+    const N: usize = 2000;
+    let controls: String = (0..N).map(|i| format!("    control e{i}: button\n")).collect();
+    let before = format!("use core\n\nfn f(x: f64) -> (y: f64) {{\n    y = x\n}}\n\npanel {{\n{controls}}}\n");
+    let loops: String = (0..N).map(|i| format!("    ys{i} = for e{i} in ? {{\n        collect e{i}\n    }}\n")).collect();
+    let fragment = format!("labcraft 1\n\nfn clipboard() -> () {{\n{loops}}}\n");
+    let started = std::time::Instant::now();
+    let edited = super::run(&text(&before), paste(&fragment, 0, 0));
+    let elapsed = started.elapsed();
+    let edited = edited.unwrap_or_else(|error| panic!("{error:?}"));
+    // Each of the N loops takes a new name of its own, and the text binds and reads that name (in any order).
+    assert_eq!(edited.renamed.len(), N);
+    let text = edited.texts.get(FILE).map(String::as_str).unwrap_or_default();
+    let given: std::collections::HashMap<&str, &str> = edited.renamed.iter().map(|renamed| (renamed.from.as_str(), renamed.to.as_str())).collect();
+    assert_eq!(given.len(), N);
+    let mut news = std::collections::HashSet::new();
+    for i in 0..N {
+        let to = given.get(format!("e{i}").as_str()).copied().unwrap_or_default();
+        assert!(to.starts_with('e') && to != format!("e{i}"), "e{i} became {to:?}");
+        assert!(news.insert(to), "{to:?} is given twice");
+        assert!(text.contains(&format!("ys{i} = for {to} in ? {{\n        collect {to}\n")), "loop {i} in {text}");
+    }
+    assert!(elapsed < std::time::Duration::from_secs(8), "the paste with {N} refused names took {elapsed:?}");
+}

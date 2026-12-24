@@ -10,7 +10,7 @@ use labcraft_types::Name;
 
 use crate::delete::{Reader, readers};
 use crate::model::Edit;
-use crate::places::{args_mut, operand_mut, rename_read, value_places};
+use crate::places::{Slot, args, args_mut, operand, operand_mut, read_names, reads, rename_read, value_places};
 use crate::scope::{self, Bound, Value};
 use crate::{Callable, EditError, Judge, Kind};
 
@@ -174,17 +174,33 @@ pub(crate) fn rename_reads(edit: &mut Edit, judge: &dyn Judge, value: &Value, to
     Ok(())
 }
 
-/// Renames the values named `from` that the bodies of `to` bind, by a line or at their head (a pattern, an `in` clause, a
-/// carry), each to its own name, in one walk of the function: what binds them, their readers, the routes of the wires to
-/// those, and the input of a loop that a clause names. The values of that name in the other bodies keep it.
-pub(crate) fn rename_in_bodies(edit: &mut Edit, judge: &dyn Judge, from: Name, to: &HashMap<scope::BodyPath, Name>) -> Result<(), EditError> {
+/// The renames of several names: for each name, the value it takes in each body that binds it (see [`rename_in_bodies`]).
+pub(crate) type Renames = HashMap<Name, HashMap<scope::BodyPath, Name>>;
+
+/// The slots of a statement that read a value, each with the body it is read in.
+type Slots = Vec<(Slot, scope::BodyPath)>;
+
+/// The names that the readers of each node (a name and whether it is a label) now read, by the name of the value they read.
+type Reached = HashMap<(Name, (Name, bool)), HashSet<Option<Name>>>;
+
+/// Renames the values named by the keys of `renames` that the bodies given for each name bind, by a line or at their head (a
+/// pattern, an `in` clause, a carry), each to its own name, in one walk of the function for all the names: what binds them,
+/// their readers, the routes of the wires to those, and the input of a loop that a clause names. The values of a name in the
+/// other bodies keep it.
+pub(crate) fn rename_in_bodies(edit: &mut Edit, judge: &dyn Judge, renames: &Renames) -> Result<(), EditError> {
     let function = edit.body_function()?.clone();
-    let binders: HashSet<scope::BodyPath> =
-        scope::values(&function).into_iter().filter(|value| value.name == from).map(|value| value.seen_in).collect();
-    // The value that a reader in the body `reader` sees, the nearest (R-3): its new name, none when it keeps it.
-    let seen = |reader: &[scope::Step]| -> Option<Option<Name>> {
-        let path = (0..=reader.len()).rev().filter_map(|depth| reader.get(..depth)).find(|path| binders.contains(*path))?;
-        Some(to.get(path).copied())
+    // The bodies that bind each name: a reader sees the value of the nearest of them (R-3).
+    let mut binders: HashMap<Name, HashSet<scope::BodyPath>> = HashMap::new();
+    for value in scope::values(&function) {
+        if renames.contains_key(&value.name) {
+            binders.entry(value.name).or_default().insert(value.seen_in);
+        }
+    }
+    // The value of `name` that a reader in the body `reader` sees, the nearest (R-3): its new name, none when it keeps it.
+    let seen = |name: Name, reader: &[scope::Step]| -> Option<Option<Name>> {
+        let found = binders.get(&name)?;
+        let path = (0..=reader.len()).rev().filter_map(|depth| reader.get(..depth)).find(|path| found.contains(*path))?;
+        Some(renames.get(&name)?.get(path).copied())
     };
     // A `next`, a `collect` and an `until` have no node: their wires end at their loop (spec 11).
     let node_of = |loc: &scope::Loc, statement: &Statement| {
@@ -193,61 +209,112 @@ pub(crate) fn rename_in_bodies(edit: &mut Edit, judge: &dyn Judge, from: Name, t
             crate::wire::statement_node(scope::statement(&function, &scope::Loc { body: body.to_vec(), index: last.stmt })?)
         })
     };
-    // By node, the names that its readers now read: an entry that can name two of these wires stays as it is.
-    let mut reached: HashMap<(Name, bool), HashSet<Option<Name>>> = HashMap::new();
-    let mut holders: HashMap<(Name, bool), Name> = HashMap::new();
-    let places = value_places(edit, judge, &function, |name, _| name == from);
-    let target = edit.body_function_mut()?;
-    for (loc, read) in places {
+    // The bodies of the heads and of the `next` lines that each body path renames, by the names.
+    let mut heads_at: HashMap<scope::BodyPath, Vec<Name>> = HashMap::new();
+    for (name, bodies) in renames {
+        for path in bodies.keys() {
+            heads_at.entry(path.clone()).or_default().push(*name);
+        }
+    }
+    // Each statement with the names it touches, and the slots that read each of them.
+    let mut plan: Vec<(scope::Loc, Vec<(Name, Slots)>)> = Vec::new();
+    for (loc, found) in value_places(edit, judge, &function, |name, _| renames.contains_key(&name)) {
         let Some(before) = scope::statement(&function, &loc) else { continue };
-        let Some(statement) = scope::statement_mut(target, &loc) else { continue };
+        let mut touched: Vec<Name> = Vec::new();
+        for (slot, _) in &found {
+            if let Some(operand) = operand(before, *slot) {
+                read_names(operand, &mut touched);
+            }
+        }
+        for arg in args(before).unwrap_or_default() {
+            if let Arg::After { refs, .. } = arg {
+                for reference in refs {
+                    if let OrderRef::Value(operand) = reference {
+                        read_names(operand, &mut touched);
+                    }
+                }
+            }
+        }
+        touched.extend(crate::delete::sources(before).into_iter().map(|(_, source)| source));
+        if let StatementKind::Binding { value, .. } = &before.kind {
+            let bodies = match value {
+                Rhs::For(_) | Rhs::Loop(_) => 1,
+                _ => value.arms().len(),
+            };
+            for sub in 0..bodies {
+                touched.extend(heads_at.get(&loc.sub(sub)).into_iter().flatten());
+            }
+        }
+        touched.extend(heads_at.get(&loc.body).into_iter().flatten());
+        let names: HashSet<Name> = touched.into_iter().filter(|name| renames.contains_key(name)).collect();
+        let by_name = names
+            .into_iter()
+            .map(|name| {
+                let read: Vec<(Slot, scope::BodyPath)> =
+                    found.iter().filter(|(slot, _)| operand(before, *slot).is_some_and(|operand| reads(operand, name))).cloned().collect();
+                (name, read)
+            })
+            .collect();
+        plan.push((loc, by_name));
+    }
+    // By node, the names that its readers now read: an entry that can name two of these wires stays as it is.
+    let mut reached: Reached = HashMap::new();
+    let mut holders: HashMap<(Name, (Name, bool)), Name> = HashMap::new();
+    let function_mut = edit.body_function_mut()?;
+    for (loc, by_name) in plan {
+        let Some(before) = scope::statement(&function, &loc) else { continue };
+        let Some(statement) = scope::statement_mut(function_mut, &loc) else { continue };
         let node = node_of(&loc, before);
-        let mut reads = |now: Option<Name>| {
-            if let Some(node) = node {
-                reached.entry(node).or_default().insert(now);
-            }
-        };
-        for (slot, seen_in) in read {
-            let Some(now) = seen(&seen_in) else { continue };
-            reads(now);
-            if let Some(to) = now
-                && let Some(operand) = operand_mut(statement, slot)
-            {
-                rename_read(operand, from, to);
-            }
-        }
-        // The `after:` of a call and the source of an arm are read in the body of the statement (spec 6.5).
-        if crate::delete::after_reads(before, from, false) || crate::delete::sources(before).iter().any(|(_, source)| *source == from) {
-            let now = seen(&loc.body).flatten();
-            reads(now);
-            if let Some(to) = now {
-                if let Some(args) = args_mut(statement) {
-                    rename_after(args, from, to);
+        for (name, read) in by_name {
+            let Some(bodies) = renames.get(&name) else { continue };
+            let mut reads_now = |now: Option<Name>| {
+                if let Some(node) = node {
+                    reached.entry((name, node)).or_default().insert(now);
                 }
-                rename_sources(statement, from, to);
-            }
-        }
-        let StatementKind::Binding { value, .. } = &before.kind else { continue };
-        let bodies = match value {
-            Rhs::For(_) | Rhs::Loop(_) => 1,
-            _ => value.arms().len(),
-        };
-        for sub in 0..bodies {
-            if let Some(to) = to.get(&loc.sub(sub)) {
-                rename_head(statement, sub, from, *to);
-                if let Some(node) = node.filter(|_| matches!(value, Rhs::For(_) | Rhs::Loop(_))) {
-                    holders.insert(node, *to);
-                }
-            }
-        }
-        if let Some(to) = to.get(&loc.body)
-            && let StatementKind::Binding { targets, .. } = &mut statement.kind
-        {
-            for target in targets.iter_mut() {
-                if let Target::Name(_, name) = target
-                    && *name == from
+            };
+            for (slot, seen_in) in read {
+                let Some(now) = seen(name, &seen_in) else { continue };
+                reads_now(now);
+                if let Some(to) = now
+                    && let Some(operand) = operand_mut(statement, slot)
                 {
-                    *name = *to;
+                    rename_read(operand, name, to);
+                }
+            }
+            // The `after:` of a call and the source of an arm are read in the body of the statement (spec 6.5).
+            if crate::delete::after_reads(before, name, false) || crate::delete::sources(before).iter().any(|(_, source)| *source == name) {
+                let now = seen(name, &loc.body).flatten();
+                reads_now(now);
+                if let Some(to) = now {
+                    if let Some(args) = args_mut(statement) {
+                        rename_after(args, name, to);
+                    }
+                    rename_sources(statement, name, to);
+                }
+            }
+            if let StatementKind::Binding { value, .. } = &before.kind {
+                let count = match value {
+                    Rhs::For(_) | Rhs::Loop(_) => 1,
+                    _ => value.arms().len(),
+                };
+                for sub in 0..count {
+                    if let Some(to) = bodies.get(&loc.sub(sub)) {
+                        rename_head(statement, sub, name, *to);
+                        if let Some(node) = node.filter(|_| matches!(value, Rhs::For(_) | Rhs::Loop(_))) {
+                            holders.insert((name, node), *to);
+                        }
+                    }
+                }
+            }
+            if let Some(to) = bodies.get(&loc.body)
+                && let StatementKind::Binding { targets, .. } = &mut statement.kind
+            {
+                for target in targets.iter_mut() {
+                    if let Target::Name(_, target_name) = target
+                        && *target_name == name
+                    {
+                        *target_name = *to;
+                    }
                 }
             }
         }
@@ -256,14 +323,17 @@ pub(crate) fn rename_in_bodies(edit: &mut Edit, judge: &dyn Judge, from: Name, t
         let LayoutKind::Wire { from: start, to: end, .. } = &mut item.kind else { continue };
         let node = (end.node.name, end.node.is_label);
         if !start.node.is_label
-            && start.node.name == from
-            && let Some(names) = reached.get(&node).filter(|names| names.len() == 1)
+            && let Some(names) = reached.get(&(start.node.name, node)).filter(|names| names.len() == 1)
             && let Some(Some(to)) = names.iter().next()
         {
             start.node.name = *to;
         }
-        if let Some(to) = holders.get(&node)
-            && end.terminal == Some(Terminal::Name(from))
+        let terminal = match end.terminal {
+            Some(Terminal::Name(name)) => Some(name),
+            _ => None,
+        };
+        if let Some(name) = terminal
+            && let Some(to) = holders.get(&(name, node))
         {
             end.terminal = Some(Terminal::Name(*to));
         }

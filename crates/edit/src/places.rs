@@ -236,6 +236,16 @@ pub(crate) fn reads(operand: &Operand, name: Name) -> bool {
     reads_one(operand, &|read| read == name)
 }
 
+/// Pushes each name that an operand reads, as [`reads`] finds them.
+pub(crate) fn read_names(operand: &Operand, found: &mut Vec<Name>) {
+    match operand {
+        Operand::Path(path) => found.push(path.first),
+        Operand::Bracket(_, unit) => found.extend(bracket_name(unit)),
+        Operand::Array(_, values) => values.iter().for_each(|value| read_names(value, found)),
+        Operand::Number(..) | Operand::Text(..) | Operand::Bool(..) | Operand::None(_) | Operand::Hole(_) => {}
+    }
+}
+
 /// Whether an operand reads a name that `wanted` takes.
 fn reads_one(operand: &Operand, wanted: &dyn Fn(Name) -> bool) -> bool {
     match operand {
