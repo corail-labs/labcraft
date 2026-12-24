@@ -7,8 +7,9 @@
 # so any depth counts), or a file of docs/images/ or design/ (FigCraft files, which no code reads), or a template of
 # GitHub, .github/ISSUE_TEMPLATE/ and .github/pull_request_template.md (GitHub reads them, and the workflow pr-body
 # the checklist of the second, on every pull request), and, for
-# `checks`, no Rust string names it: the tests read docs/language-spec-v0.md, docs/cli.md and
-# docs/visual-notation.md, so those count as code. An instruction file of .claude/ is named by its whole path, or
+# `checks`, no Rust string names it: the tests read docs/language-spec-v0.md, docs/cli.md,
+# docs/visual-notation.md and docs/diagram-editing.md, so those count as code. An instruction file of
+# .claude/ is named by its whole path, or
 # by a string literal that starts with `.claude` (a path built piece by piece), not by its bare name: `skills/`
 # gives its own SKILL.md, which the engine names. `.claude/README.md` and `.claude/skills/README.md` stay code,
 # since neither sits in a subfolder. `fuzz` skips that test, since the fuzz targets read no document of docs/

@@ -2,7 +2,7 @@
 //! it, as the table of gestures says them, with the modifier that the settings give.
 //!
 //! [`ROWS`] is the one place of the texts. Each row names its line of the table of gestures of
-//! `docs/visual-notation.md` (2.6) by its two first cells, and a row shows only where its target in that line holds:
+//! `docs/diagram-editing.md` (2.6) by its two first cells, and a row shows only where its target in that line holds:
 //! a wired terminal, a terminal of a block. The test `the_hints_and_the_table_of_gestures_name_each_other` ties both
 //! ways: each row of the hints is a line of the table, and each line of the table is a row of the hints or is listed in
 //! [`NOT_HINTED`], so that a gesture added to the table fails it until it has its hint or is set aside.
@@ -386,7 +386,7 @@ mod tests {
 
     /// The lines of the pointer table of notation 2.6: the cell of the gesture and the cell of the target.
     fn table() -> Vec<(String, String)> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/visual-notation.md");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/diagram-editing.md");
         let notation = std::fs::read_to_string(path).unwrap_or_default();
         let start = notation.find("**With the pointer.**").unwrap_or(0);
         let end = notation.find("**Scroll bars.**").unwrap_or(0);

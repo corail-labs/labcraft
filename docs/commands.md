@@ -802,7 +802,7 @@ The commands that edit a function as a graph add a node, wire, move, rename, arr
 ### 9.1 The editing model
 
 What all editing commands share (spec, section 11;
-[visual-notation.md](visual-notation.md), section 2.4).
+[diagram-editing.md](diagram-editing.md), section 2.4).
 
 - **The file is the truth.** A command that succeeds writes the canonical form of each file it touches (spec 5.2)
   at once: there is no unsaved state of a function and no "save". The IDE, the agent and the command line edit
@@ -1236,8 +1236,8 @@ runs them with the others.
 
 ### 9.10 Several loops
 
-The commands and the setting for several loops (spec 6.2, 6.5, 8.3; [visual-notation.md](visual-notation.md)
-2.4, 4.1 and 5.3). Each is in the catalog of section 6 and the registry of `engine`,
+The commands and the setting for several loops (spec 6.2, 6.5, 8.3; [diagram-editing.md](diagram-editing.md) 2.4,
+[visual-notation.md](visual-notation.md) 4.1 and 5.3). Each is in the catalog of section 6 and the registry of `engine`,
 and the key below is in the table of 9.7.
 
 **Runs.** `run.start` takes *`replay`*, a trace of the project (`labcraft-trace/1`, section 8) whose settings the run
@@ -1267,7 +1267,7 @@ The fuzz of `edit` (architecture 12.10) runs these commands with the others.
 
 ### 9.11 Drawing with the mouse
 
-The commands and the settings for the gestures of the mouse ([visual-notation.md](visual-notation.md) 2.7) and for
+The commands and the settings for the gestures of the mouse ([diagram-editing.md](diagram-editing.md) 2.7) and for
 the view `Type` ([ide.md](ide.md) 3). Each is in the catalog of section 6, the registry of `engine` and the table of 9.7.
 
 **Commands described elsewhere.**

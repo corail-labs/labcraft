@@ -476,7 +476,7 @@ dmm, e1 = visa.open(resource)
     (`LC1001`).
   - **Canonical form:** `fmt` keeps a hole as it is.
   - **Drawing:** a pill with `?` in it, outlined dashed in the colour of an error, where a constant would sit
-    (`visual-notation.md`, 2.5).
+    (`diagram-editing.md`, 2.5).
 
 ### 5.2 The order of lines has no meaning
 

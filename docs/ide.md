@@ -1,8 +1,8 @@
 # The window of the IDE
 
 *What the window shows, where, and what the
-agent attached to it sees and does. The canvas and its gestures are in [visual-notation.md](visual-notation.md)
-(sections 2.4 to 2.6), the editing commands in [commands.md](commands.md) (section 9), the server in
+agent attached to it sees and does. The canvas is in [visual-notation.md](visual-notation.md),
+its gestures in [diagram-editing.md](diagram-editing.md) (sections 2.4 to 2.6), the editing commands in [commands.md](commands.md) (section 9), the server in
 [mcp.md](mcp.md). A value marked (proposed) is settled after it has been tried in
 the window.*
 

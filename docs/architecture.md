@@ -2,6 +2,7 @@
 
 How the Rust code is arranged, for whoever changes it, person or agent. The contract to meet is elsewhere:
 [spec](language-spec-v0.md), [command line](cli.md), [commands](commands.md), [visual notation](visual-notation.md),
+[diagram editing](diagram-editing.md),
 [window](ide.md), [real I/O](io.md), [corpora](../tests/acceptance/README.md) and the acceptance scenarios
 (`acceptance-*.md`). The layers are in the [roadmap](roadmap.md). The code sketches below show shapes, not final
 signatures. A number missing among the sections is one that was removed: numbers are not used again.
@@ -463,7 +464,8 @@ workflows, decides with `.github/scripts/code-changed.sh`, from the files of the
 changed file is prose when it is a Markdown file at the root, directly in `docs/`, in `.claude/agents/` or
 anywhere under `.claude/skills/` (the `*` of the pattern crosses `/`), or a file of `docs/images/` or `design/`,
 and no string of the Rust code of `crates/`, `apps/`, `fuzz/` or `tests/` names it (the tests read the spec,
-`docs/cli.md` and `docs/visual-notation.md`): a file of the root or of `docs/` is named when a string ends with
+`docs/cli.md`, `docs/visual-notation.md` and
+`docs/diagram-editing.md`): a file of the root or of `docs/` is named when a string ends with
 its name, a file of `.claude/` when a string holds its whole path or starts with `.claude`; a mention in a comment
 does not count, and `.claude/README.md` and `.claude/skills/README.md` stay code, since neither sits in a
 subfolder. A template of GitHub (`.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`) is prose with no
@@ -1735,7 +1737,7 @@ of the files, from the same code, which a test compares on `examples/`.
 
 The contract is in the
 [spec](language-spec-v0.md) (section 11: what `layout` holds, a node known by its name), [commands.md](commands.md)
-(9.1 the editing model, 9.4 the catalog, 9.5 the agent), [visual-notation.md](visual-notation.md) (2.4 editing by
+(9.1 the editing model, 9.4 the catalog, 9.5 the agent), [diagram-editing.md](diagram-editing.md) (2.4 editing by
 hand, 2.6 the keys) and [ide.md](ide.md) (the window); the scenarios are [acceptance-m1.md](acceptance-m1.md).
 
 The file is the truth, and the editor never writes a file itself. A gesture becomes a command of
@@ -2536,7 +2538,7 @@ way of the other wires.
 ## 15. Drawing with the mouse
 
 The contract is in
-[visual-notation.md](visual-notation.md) (2.7), the [spec](language-spec-v0.md) (11 and 14.6),
+[diagram-editing.md](diagram-editing.md) (2.7), the [spec](language-spec-v0.md) (11 and 14.6),
 [commands.md](commands.md) (9.11), [ide.md](ide.md) (3 and 4) and [cli.md](cli.md) (`LC5025`); the scenarios are
 [acceptance-0.8.0.md](acceptance-0.8.0.md).
 

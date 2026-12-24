@@ -142,6 +142,7 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 |---|---|
 | [docs/language-spec-v0.md](docs/language-spec-v0.md) | Language and file format, v0 (first draft): types and units, dataflow, errors, structures, grammar, open questions |
 | [docs/visual-notation.md](docs/visual-notation.md) | How a diagram is drawn: nodes, terminals, wire families, structures (first draft) |
+| [docs/diagram-editing.md](docs/diagram-editing.md) | How a diagram is edited: what the editor does and draws, the gestures and the keys, drawing with the mouse (sections 2.4 to 2.7 of the visual notation) |
 | [docs/cli.md](docs/cli.md) | The command line: `fmt` and `check`, their reports and diagnostic codes, `run` and its options, `diagram`, `exec`, `mcp` and `mcp setup`, and how the IDE is started |
 | [docs/commands.md](docs/commands.md) | The commands of LabCraft: how they are named, called and described, the catalog, the rules of editing, values in JSON, the report and the trace of a run |
 | [docs/ide.md](docs/ide.md) | The window of the IDE: panels, tabs and views (diagram, text, block, panel, type), command palette, planned workspaces, the agent attached, detached windows, the operator window |

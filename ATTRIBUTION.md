@@ -172,7 +172,7 @@ too.
 | `docs/images/visual-notation-board.png` | A picture of the board of the visual notation (`design/visual-notation-v0.figcraft`) | The LabCraft authors | Drawn for LabCraft | MIT OR Apache-2.0, as the repository |
 | `design/visual-notation-v0.figcraft` | The board of the visual notation, version 0 (`docs/visual-notation.md`) | The LabCraft authors | Drawn for LabCraft in FigCraft | MIT OR Apache-2.0, as the repository |
 | `design/notation.figcraft` | The component library of the notation: terminals, primitives, pills, nodes, structures, wire families, theme tokens (`docs/visual-notation.md`) | The LabCraft authors | Drawn for LabCraft in FigCraft | MIT OR Apache-2.0, as the repository |
-| `design/editing-states.figcraft` | The six sheets of the editing states and of color by type (`docs/visual-notation.md`, 2.5 and 4.3) | The LabCraft authors | Drawn for LabCraft in FigCraft | MIT OR Apache-2.0, as the repository |
+| `design/editing-states.figcraft` | The six sheets of the editing states and of color by type (`docs/diagram-editing.md`, 2.5; `docs/visual-notation.md`, 4.3) | The LabCraft authors | Drawn for LabCraft in FigCraft | MIT OR Apache-2.0, as the repository |
 
 ## Faces that a dependency embeds
 

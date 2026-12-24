@@ -29,7 +29,7 @@ Read the sections your task needs, not whole documents: most are large. For a ta
 | A library with native functions, real I/O | `docs/io.md`; the README of the library in `libs/`; architecture 10.6 |
 | An editing command | `docs/commands.md` 6.7, 9.1 to 9.3, and the part of 9 on its subject; architecture 12.3 and 12.5 |
 | The drawing of a diagram | `docs/visual-notation.md` 2.1 to 2.3, 3 to 6 and 8; architecture 11.3 and 12.4 |
-| A gesture or a key on the canvas | `docs/visual-notation.md` 2.4 to 2.7; architecture 11.4, 12.6 and 15 |
+| A gesture or a key on the canvas | `docs/diagram-editing.md` (2.4 to 2.7); architecture 11.4, 12.6 and 15 |
 | The window, its panels and its views | `docs/ide.md`: the section of the area; architecture 12.7 |
 | The front panel | spec 10, 10.1 and 11.5; `docs/ide.md` 3 and 9; `docs/commands.md` 9.9; architecture 13 |
 | The MCP server | `docs/mcp.md`; architecture 10.9 and 12.8 |
