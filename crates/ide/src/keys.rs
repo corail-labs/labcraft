@@ -599,7 +599,11 @@ mod tests {
             assert!(["Left", "Right", "Up", "Down"].iter().all(|arrow| claimed(&format!("{held}{arrow}"))), "{held}");
         }
         for def in keymap(Platform::Windows).catalog() {
-            assert!(!def.defaults.iter().any(|binding| CANVAS_CLAIMS.contains(&binding.trigger.chord)), "{}", def.command.id);
+            assert!(
+                !def.defaults.iter().any(|binding| binding.trigger.chord().is_some_and(|chord| CANVAS_CLAIMS.contains(&chord))),
+                "{}",
+                def.command.id
+            );
         }
     }
 
@@ -630,13 +634,13 @@ mod tests {
     fn format_file_is_cmd_shift_f_on_macos_and_shift_alt_f_elsewhere() {
         let chord = |text: &str| craft_keymap::Chord::parse(text).unwrap();
         let format = CommandRef::new(FORMAT);
-        let chords = |keymap: &Keymap| -> Vec<_> { keymap.bindings(&format).iter().map(|binding| binding.trigger.chord).collect() };
+        let chords = |keymap: &Keymap| -> Vec<_> { keymap.bindings(&format).iter().filter_map(|binding| binding.trigger.chord()).collect() };
         let mac = keymap(Platform::Mac);
         assert_eq!(chords(&mac), [chord("Cmd+Shift+F")]);
         // The glyphs in the order of Apple, Shift then Command, as ⇧⌘P in ide.md 3.
         assert_eq!(key_of(&mac, &format).as_deref(), Some("⇧⌘F"));
         let in_text = mac.catalog().iter().filter(|def| def.scope.is_app() || def.scope.as_str() == TEXT_SCOPE);
-        let holders = in_text.filter(|def| def.defaults.iter().any(|binding| binding.trigger.chord == chord("Cmd+Shift+F")));
+        let holders = in_text.filter(|def| def.defaults.iter().any(|binding| binding.trigger.chord() == Some(chord("Cmd+Shift+F"))));
         assert_eq!(holders.map(|def| def.command.id.as_str()).collect::<Vec<_>>(), [FORMAT], "no other command takes it in the view `Text`");
         for platform in [Platform::Windows, Platform::Linux] {
             assert_eq!(chords(&keymap(platform)), [chord("Shift+Alt+F")], "{platform:?}");

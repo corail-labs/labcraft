@@ -1041,6 +1041,41 @@ fn the_tabs_keep_the_order_of_the_strip_and_close_to_the_right_follows_it() {
     assert_eq!(strip(&harness, &names), ["other"]);
 }
 
+/// The place kept for the detached windows is where the last one is drawn in the window of the project, under the bar
+/// (`Place`): detached again, a tab opens there, no lower.
+#[test]
+fn a_detached_window_opens_where_the_last_one_was() {
+    let mut harness = harness(fake());
+    for _ in 0..2 {
+        run_in_palette(&mut harness, "view.detach {\"function\": \"main\"}");
+        steps(&mut harness, 4);
+        let [x, y, ..] = harness.state().ide.prefs().detached.unwrap().rect;
+        assert_eq!([x, y], [120.0, 90.0], "the first place, inside the window of 1280 by 800");
+        let layer = |x: f32, y: f32| harness.ctx.memory(|memory| memory.layer_id_at(egui::pos2(x, y)));
+        let window = layer(x + 40.0, y + 6.0).expect("the detached window is over its place");
+        for outside in [layer(x + 40.0, y - 6.0), layer(x - 12.0, y + 40.0)] {
+            assert_ne!(outside, Some(window), "and not outside it");
+        }
+        run_in_palette(&mut harness, "view.dock {\"function\": \"main\"}");
+        steps(&mut harness, 4);
+    }
+}
+
+/// The whole of a detached window that floats in the page takes focus by a press, up to its edges, and nothing around it.
+#[test]
+fn a_press_near_the_edge_of_a_detached_window_gives_it_focus() {
+    let mut harness = harness(fake());
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
+    run_in_palette(&mut harness, "view.detach {\"function\": \"helper\"}");
+    steps(&mut harness, 4);
+    let [x, y, width, height] = harness.state().ide.prefs().detached.unwrap().rect;
+    let (inside, above) = (egui::pos2(x + width / 2.0, y + height - 6.0), egui::pos2(x + width / 2.0, y - 6.0));
+    for (at, focused) in [(inside, Some("helper")), (above, None), (inside, Some("helper"))] {
+        click_at(&mut harness, at, Modifiers::NONE);
+        assert_eq!(harness.state().ide.focused(&harness.state().host.snapshot().view).as_deref(), focused, "{at:?}");
+    }
+}
+
 /// `view.reset_layout` docks every detached tab again (commands.md 6.7), and no floating window is left.
 #[test]
 fn reset_layout_docks_the_detached_tabs() {

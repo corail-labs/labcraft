@@ -2,7 +2,7 @@
 //! (#638), listed through winit and again once `craft_window::system::RELIST_AFTER` has passed, so that a display added,
 //! removed, moved or rescaled reaches placement; on Windows each monitor carries the work area the taskbar leaves free.
 //!
-//! A copy of `craft_ui_shell::shell::embed::listed_monitors` and `window_monitors` (craft-libs `02830115`, MIT OR
+//! A copy of `craft_ui_shell::shell::embed::listed_monitors` and `window_monitors` (craft-libs `ff8a123a`, MIT OR
 //! Apache-2.0), on the public functions of `craft-window`: the feature `app` of `craft-ui-shell`, which gives them, also
 //! builds eframe with `default_fonts`, which architecture 11.5 forbids (`cargo xtask layers`). Remove this module and
 //! take `listed_monitors` once craft-libs gives it without `default_fonts`. [`listing`] is not in the copy: the panic hook

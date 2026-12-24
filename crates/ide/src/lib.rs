@@ -461,6 +461,9 @@ pub struct Ide {
     /// The place of each detached window at the frame before, by the id of its floating window: the one that moves is
     /// the place kept for the next one.
     places_seen: HashMap<u64, Place>,
+    /// Where the dock was in the window of the project at the last frame: its layout keeps the place of a floating window
+    /// from there.
+    dock_at: egui::Vec2,
     history: History,
     /// Commands whose failure the window says.
     pending: Vec<(String, Reply)>,
@@ -656,6 +659,7 @@ impl Ide {
             raise: None,
             native: HashSet::new(),
             places_seen: HashMap::new(),
+            dock_at: egui::Vec2::ZERO,
             history: History::default(),
             pending: Vec::new(),
             edits: Vec::new(),
@@ -1047,7 +1051,7 @@ impl Ide {
     /// and the appearance, for this frame.
     pub fn before_input(&mut self, ctx: &egui::Context) {
         use craft_ui_contract::runtime::commands::{CommandInput, FirePhase};
-        use craft_ui_contract::runtime::env::RootEnv;
+        use craft_ui_contract::runtime::env::{RootEnv, Scale};
         use craft_ui_contract::runtime::frame::FrameInput;
         if self.foreign.is_none()
             && let (Some(runtime), Some(own)) = (craft_ui_contract::runtime::commands::keymap(ctx), &self.catalog)
@@ -1070,7 +1074,8 @@ impl Ide {
             if let Some(catalog) = &self.catalog {
                 commands = commands.catalog(catalog.clone());
             }
-            FrameInput::new(RootEnv::new().mode(mode).motion(motion)).commands(commands)
+            // The interface grows with the text size of the desktop, which X11 puts in the scale of the window.
+            FrameInput::new(RootEnv::new().mode(mode).motion(motion).scale_over_window(Scale::default())).commands(commands)
         });
     }
 
@@ -1557,7 +1562,7 @@ impl Ide {
             // floats in this window (the web); a window of the system takes its own focus (`Content::window_drawn`).
             self.focus = self.workspace.layout().floating.iter().rev().filter(|window| !pane::is_minimized(window)).find_map(|window| {
                 let tab = window.panels().find_map(Pane::tab).filter(|tab| !self.native.contains(tab))?;
-                window.rect.contains(at).then_some(tab)
+                window.rect.translate(self.dock_at).contains(at).then_some(tab)
             });
         } else if focused && !self.root_focused {
             self.focus = None;
@@ -2427,8 +2432,9 @@ impl Ide {
         let width = width.clamp(240.0, screen.width().max(240.0));
         let height = height.clamp(160.0, screen.height().max(160.0));
         let rect = craft_ui_contract::contract::keep_inside(egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, height)), screen);
+        let kept = rect.translate(-self.dock_at);
         self.keep_centre(&pane);
-        if self.dock_apply(Action::float(pane.clone(), rect)).is_err() {
+        if self.dock_apply(Action::float(pane.clone(), kept)).is_err() {
             return;
         }
         // A window of the system opens where the last one was on the desktop, a second screen included.
@@ -2451,6 +2457,7 @@ impl Ide {
 
     /// The place of the detached windows, kept for the next one: that of the last one the user moved.
     fn keep_place(&mut self) {
+        // As the layout has it, from the dock: when the dock moves in the window, no window is one the user moved.
         let place_of = |window: &Floating<Pane>| Place {
             rect: [window.rect.left(), window.rect.top(), window.rect.width(), window.rect.height()],
             placement: window.native.clone(),
@@ -2463,6 +2470,11 @@ impl Ide {
             return;
         }
         self.places_seen = detached().map(|window| (window.id, place_of(window))).collect();
+        let moved = moved.map(|mut place| {
+            place.rect[0] += self.dock_at.x;
+            place.rect[1] += self.dock_at.y;
+            place
+        });
         if let Some(moved) = moved
             && self.prefs.detached.as_ref() != Some(&moved)
         {
@@ -2842,7 +2854,10 @@ impl Ide {
         let config = DockConfig::default().native_windows(false).close_menu_items(false).tab_close_buttons(true);
         let hide = if own.is_empty() { HidePanels::None } else { HidePanels::Except(&dock_shown) };
         let output = egui::CentralPanel::default()
-            .show(ui, |ui| DockArea::new("Dock", Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui))
+            .show(ui, |ui| {
+                content.ide.dock_at = ui.max_rect().min.to_vec2();
+                DockArea::new("Dock", Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui)
+            })
             .inner;
         let mut windows = output.windows;
         let mut own_actions = Vec::new();
@@ -5193,7 +5208,13 @@ impl Content<'_> {
         // A window that opens takes the place the layout keeps, on the screens connected now; from then on its place
         // and its size are the user's (`kit_shell::document`).
         let open = self.ide.windows.iter().any(|(shown, _)| shown == pane);
-        let place = if open { None } else { Some(native::restore(&ctx, pane::floating_window(self.ide.workspace.layout(), pane)?)) };
+        let place = if open {
+            None
+        } else {
+            let mut window = pane::floating_window(self.ide.workspace.layout(), pane)?.clone();
+            window.rect = window.rect.translate(self.ide.dock_at);
+            Some(native::restore(&ctx, &window))
+        };
         let dot = pane.function().is_some_and(|function| self.ide.agent_view.dots.contains(function));
         let title = titled(pane, dot);
         let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, place };
