@@ -2,6 +2,7 @@
 //! `.github/pull_request_template.md`, and ticks the two of the clean room. These two boxes are the only place where a
 //! change states that nobody used LabVIEW for it (D-23) and that no GPL, LGPL or AGPL code was read or copied for it:
 //! `clean-room` and `licences` see files and dependencies, not what a contributor read (`AGENTS.md`, Non-negotiables).
+//! The description also says what a user sees, under the heading `USER_SEES`, for `cargo xtask release-notes`.
 //! The workflow `pr-body` runs it on every pull request, also when its description is edited; it is not part of `ci`,
 //! which has no description to read.
 //!
@@ -18,6 +19,9 @@ const TEMPLATE: &str = ".github/pull_request_template.md";
 
 /// How the two boxes of the clean room start in the template: D-23, then the licences.
 const CLEAN_ROOM: &[&str] = &["D-23:", "No GPL"];
+
+/// The heading of the sentence for the release note.
+const USER_SEES: &str = "What a user sees";
 
 pub fn check(root: &Path, file: &Path) -> Result<(), String> {
     let template = std::fs::read_to_string(root.join(TEMPLATE)).map_err(|error| format!("pr-body: {TEMPLATE} cannot be read: {error}"))?;
@@ -38,8 +42,18 @@ fn problems(template: &str, body: &str) -> Result<Vec<String>, String> {
             return Err(format!("pr-body: {TEMPLATE} has no box that starts `{start}`"));
         }
     }
+    // A text that GitHub shows there would stand for the sentence in every description that leaves it.
+    match section(template, USER_SEES) {
+        None => return Err(format!("pr-body: {TEMPLATE} has no heading `## {USER_SEES}`")),
+        Some(text) if !text.is_empty() => return Err(format!("pr-body: {TEMPLATE} has a text under `## {USER_SEES}`: keep it in a comment")),
+        Some(_) => {}
+    }
     let given = boxes(body);
     let mut problems = Vec::new();
+    if user_sees(body).is_none() {
+        problems
+            .push(format!("`## {USER_SEES}` is missing or empty: one sentence for the release note, or `Nothing.` when nothing changes for a user"));
+    }
     for item in &wanted {
         // A box of the clean room is kept whole, its period and any parenthesis included: what it states is the point.
         let clean_room = CLEAN_ROOM.iter().any(|start| item.text.starts_with(start));
@@ -52,6 +66,56 @@ fn problems(template: &str, body: &str) -> Result<Vec<String>, String> {
         }
     }
     Ok(problems)
+}
+
+/// What the description says that a user sees, on one line, without the marker of a list; `None` when it does not say it.
+pub fn user_sees(body: &str) -> Option<String> {
+    let text = section(body, USER_SEES)?;
+    let text = list_item(&text).unwrap_or(&text).trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// Whether a text of [`user_sees`] says that nothing changes for a user: `Nothing`, alone or before a sign that ends it or
+/// brings a reason (`Nothing: a test changes.`), but not a sentence that starts with the word (`Nothing is lost…`), nor one
+/// that goes on after a comma (`Nothing, except…`): in doubt, a person reads it.
+pub fn is_nothing(text: &str) -> bool {
+    let text = text.replace(['`', '*', '_', '"'], "");
+    let end = text.find(|character: char| !character.is_alphanumeric()).unwrap_or(text.len());
+    let (word, rest) = text.split_at(end);
+    let rest = rest.trim_start();
+    word.eq_ignore_ascii_case("nothing") && (rest.is_empty() || rest.starts_with(['.', ':', ';', '(', '-', '–', '—']))
+}
+
+/// The text that GitHub shows under the heading `title` of a Markdown text, up to the next heading of its level or above,
+/// without the headings below it, every run of spaces and line breaks as one space; `None` without this heading. A `#` in
+/// a fenced code block is no heading.
+fn section(text: &str, title: &str) -> Option<String> {
+    let mut found: Option<(usize, String)> = None;
+    let mut fence: Option<char> = None;
+    for line in without_comments(text).lines() {
+        let trimmed = line.trim();
+        let mark = fence_mark(trimmed);
+        if fence.is_none() && heading(trimmed) {
+            let level = trimmed.chars().take_while(|character| *character == '#').count();
+            match &found {
+                Some((own, _)) if level <= *own => break,
+                Some(_) => {}
+                None if trimmed.trim_matches('#').trim().eq_ignore_ascii_case(title) => found = Some((level, String::new())),
+                None => {}
+            }
+            continue;
+        }
+        match fence {
+            None => fence = mark,
+            Some(open) if mark == Some(open) => fence = None,
+            Some(_) => {}
+        }
+        if let Some((_, text)) = &mut found {
+            text.push(' ');
+            text.push_str(trimmed);
+        }
+    }
+    found.map(|(_, text)| words(&text))
 }
 
 /// What a box of the template states: its text without its final period, nor a parenthesis that ends it, where the
@@ -90,15 +154,15 @@ fn boxes(text: &str) -> Vec<Item> {
     let mut fence: Option<char> = None;
     for line in without_comments(text).lines() {
         let trimmed = line.trim_start();
-        let fence_mark = ['`', '~'].into_iter().find(|mark| trimmed.starts_with(&mark.to_string().repeat(3)));
+        let found = fence_mark(trimmed);
         if let Some(mark) = fence {
-            if fence_mark == Some(mark) {
+            if found == Some(mark) {
                 fence = None;
             }
             continue;
         }
-        if fence_mark.is_some() {
-            fence = fence_mark;
+        if found.is_some() {
+            fence = found;
             open = false;
         } else if let Some(item) = start_of_box(trimmed) {
             items.push(item);
@@ -113,6 +177,11 @@ fn boxes(text: &str) -> Vec<Item> {
         }
     }
     items
+}
+
+/// The character of the fence that `line` opens or closes, three of it or more.
+fn fence_mark(line: &str) -> Option<char> {
+    ['`', '~'].into_iter().find(|mark| line.starts_with(&mark.to_string().repeat(3)))
 }
 
 fn heading(line: &str) -> bool {
@@ -162,11 +231,15 @@ fn words(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{TEMPLATE, problems};
+    use super::{TEMPLATE, is_nothing, problems, user_sees};
 
-    // A copy of the checklist of `.github/pull_request_template.md` on 2026-12-03, so that a change of its wording, which
+    // A copy of the heading and the checklist of `.github/pull_request_template.md` on 2026-12-24, so that a change of its wording, which
     // a pull request of prose may make without running the tests (architecture.md, section 8), breaks none of them.
     const CHECKLIST: &str = "\
+## What a user sees
+
+<!-- One sentence for the release note. -->
+
 ## Checklist
 
 - [ ] It does what the issue asks and nothing it puts out of scope.
@@ -186,6 +259,10 @@ Closes #1
 ## What it changes
 
 A thing.
+
+## What a user sees
+
+A thing works.
 
 ## Checklist
 
@@ -244,9 +321,9 @@ A thing.
     }
 
     #[test]
-    fn no_checklist_at_all_fails_on_every_box() {
+    fn no_template_at_all_fails_on_the_sentence_and_on_every_box() {
         let problems = check("Closes #1\n\nIt fixes the thing; `cargo xtask ci` passes.\n");
-        assert_eq!(problems.len(), 6, "{problems:?}");
+        assert_eq!(problems.len(), 7, "{problems:?}");
         assert!(problems.iter().all(|problem| problem.contains("missing")), "{problems:?}");
     }
 
@@ -281,17 +358,58 @@ A thing.
         assert_eq!(check(&FILLED.replace('\n', "\r\n")), Vec::<String>::new());
     }
 
-    // The template itself, as it is in the repository, read as a description: it has every box, and only the two of
-    // the clean room must be ticked.
+    // What GitHub shows under the heading must not be empty: the comment of the template does not count.
     #[test]
-    fn the_template_of_the_repository_has_its_two_boxes_of_the_clean_room() {
+    fn a_description_that_does_not_say_what_a_user_sees_fails() {
+        let left = FILLED.replace("A thing works.", "<!-- One sentence for the release note. -->");
+        one_problem(&left, "`## What a user sees`", "empty");
+        one_problem(&FILLED.replace("## What a user sees\n\nA thing works.\n\n", ""), "`## What a user sees`", "missing");
+        assert_eq!(check(&FILLED.replace("A thing works.", "Nothing.")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn what_a_user_sees_is_one_line_up_to_the_next_heading() {
+        assert_eq!(user_sees(FILLED).as_deref(), Some("A thing works."));
+        let body = "### what a user sees ##\r\n\r\nA wire\r\n  can <!-- now -->be left\r\nopen.\r\n\r\n# Next\r\n\r\nNo.\r\n";
+        assert_eq!(user_sees(body).as_deref(), Some("A wire can be left open."));
+        // A `#` in a fence is a comment of a script, neither the heading nor the end of the text.
+        let fenced = "```sh\n# What a user sees\nno\n```\n## What a user sees\n\nRun\n~~~\n# this\n~~~\n";
+        assert_eq!(user_sees(fenced).as_deref(), Some("Run ~~~ # this ~~~"));
+        assert_eq!(user_sees("What a user sees\n\nA thing.\n"), None);
+        // A heading below it is part of it, and an answer given as an item of a list is the answer.
+        assert_eq!(user_sees("## What a user sees\n\n### Editor\n\nA thing.\n\n## Next\n").as_deref(), Some("A thing."));
+        assert_eq!(user_sees("## What a user sees\n\n- Nothing.\n").as_deref(), Some("Nothing."));
+    }
+
+    #[test]
+    fn nothing_is_the_word_alone_or_with_a_reason() {
+        for text in ["Nothing", "Nothing.", "nothing", "`Nothing.`", "**Nothing**: a test changes.", "Nothing (a test changes).", "Nothing — a test."]
+        {
+            assert!(is_nothing(text), "{text}");
+        }
+        for text in [
+            "Nothing is lost when a wire is left open.",
+            "Nothing, except that the menu says Undo.",
+            "**Nothing** is lost.",
+            "Nothingness",
+            "A wire can be left open.",
+        ] {
+            assert!(!is_nothing(text), "{text}");
+        }
+    }
+
+    // The template itself, as it is in the repository, read as a description: it has every box, only the two of the
+    // clean room must be ticked, and what a user sees is still to write.
+    #[test]
+    fn the_template_of_the_repository_has_its_heading_and_its_two_boxes_of_the_clean_room() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(TEMPLATE);
         let unticked = match std::fs::read_to_string(&path) {
             Ok(template) => problems(&template, &template).unwrap_or_else(|error| vec![error]),
             Err(error) => vec![format!("{} cannot be read: {error}", path.display())],
         };
         // In any order: a pull request of prose may reorder the boxes without running this test.
-        assert_eq!(unticked.len(), 2, "{unticked:?}");
+        assert_eq!(unticked.len(), 3, "{unticked:?}");
+        assert!(unticked.iter().any(|problem| problem.starts_with("`## What a user sees`")), "{unticked:?}");
         for start in ["the box `D-23:", "the box `No GPL"] {
             let found = unticked.iter().any(|problem| problem.starts_with(start) && problem.contains("not ticked"));
             assert!(found, "{start}: {unticked:?}");
@@ -337,7 +455,17 @@ A thing.
         assert_eq!(super::claim("It (often) passes"), "It (often) passes");
     }
 
-    // A template that lost a box of the clean room is an error of the template, not of the description.
+    // A template that lost the heading, that shows a text under it, or that lost a box of the clean room, is an error of the
+    // template, not of the description.
+    #[test]
+    fn a_template_without_an_empty_place_for_what_a_user_sees_is_an_error() {
+        let result = problems(&CHECKLIST.replace("## What a user sees", "## For a user"), FILLED);
+        assert!(matches!(&result, Err(error) if error.contains("has no heading `## What a user sees`")), "{result:?}");
+        let shown = CHECKLIST.replace("<!-- One sentence for the release note. -->", "One sentence for the release note.");
+        let result = problems(&shown, FILLED);
+        assert!(matches!(&result, Err(error) if error.contains("keep it in a comment")), "{result:?}");
+    }
+
     #[test]
     fn a_template_without_the_box_of_d23_is_an_error() {
         let template = CHECKLIST.replace("- [ ] D-23:", "- [ ] D23:");

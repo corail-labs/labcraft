@@ -356,7 +356,7 @@ character boundary, and these crates hold little numerical code.
 
 | `cargo xtask` | Checks |
 |---|---|
-| `ci` | The whole gate: `lint`, `test`, `bounds` and `wasm`, in that order, stopping at the first failure. Everything below but `setup`, `figures`, `frames`, `unicode`, `fuzz-licences`, `pr-body`, `notices`, `web`, `web-smoke` and `web-serve`. The workflow `checks` runs these parts in jobs of their own, side by side (section 8). Under Windows `test` and `wasm` run without `RUSTC_WRAPPER` (sccache), and say so when it was set: through a wrapper, some command lines go over the limit of Windows |
+| `ci` | The whole gate: `lint`, `test`, `bounds` and `wasm`, in that order, stopping at the first failure. Everything below but `setup`, `figures`, `frames`, `unicode`, `fuzz-licences`, `pr-body`, `release-notes`, `notices`, `web`, `web-smoke` and `web-serve`. The workflow `checks` runs these parts in jobs of their own, side by side (section 8). Under Windows `test` and `wasm` run without `RUSTC_WRAPPER` (sccache), and say so when it was set: through a wrapper, some command lines go over the limit of Windows |
 | `setup` | Not a check: installs what `ci` needs beyond the toolchain of `rust-toolchain.toml` and is missing, the target `wasm32-unknown-unknown` and `wasm-bindgen-test-runner` at the version of `wasm-bindgen` in `Cargo.lock` (`cargo install --locked`), printing each command before it runs it; then reports Python (for `hooks`) and `cargo-nextest`, which it does not install, and fails on Windows when a folder of the path of the repository starts with `x` or `u`, which the WASM test runner writes raw into JavaScript, where it reads as an escape |
 | `lint` | `cargo fmt --check`, then `layers`, `licences`, `libs`, `codes`, `commands`, `assets`, `clean-room`, `docs` and `packaging` below, then `clippy -D warnings` |
 | `test` | `stack` below, then the tests of the workspace: through `cargo-nextest` when it is installed, which runs the test binaries side by side (but the tests that `.config/nextest.toml` runs alone), in two runs: every test but the test-group `clock`, then that group, last and alone (section 11.6); then the doctests, which nextest does not run; through `cargo test` otherwise, so that the gate needs no other tool. The runs before the doctests all go to the end, and the command says which failed. Our crates are built with `opt-level = 1` there (`[profile.test]` of `Cargo.toml`) |
@@ -380,7 +380,8 @@ character boundary, and these crates hold little numerical code.
 | `figures` | Not a check: the size of each function of `examples/`, the zoom at which it fits in the canvas of the window, and the figure of stability (section 11.6), in Markdown on standard output, which the workflow `checks` adds to its summary. Not part of `ci`. With `--against FILE`, it fails when a figure of stability is worse than in `FILE`, which the job `checks` gives as `tests/figures/m1-blocks-740.md` (scenario 5 of [acceptance-m1.md](acceptance-m1.md), point 2) |
 | `unicode` | Not a check: writes the tables of `types::text` and the test file of UAX #29 from the Unicode Character Database of spec 14.1, downloaded once into `target/` with `curl` and refused when a SHA-256 is not the one it pins (section 11.1). Not part of `ci`, which needs no network |
 | `fuzz-licences` | The same as `licences`, for `fuzz/`, which is outside the workspace, and refuses a stale `fuzz/Cargo.lock`. Not part of `ci`: the job `fuzz` runs it (section 8) |
-| `pr-body` | `pr-body FILE`: the description of a pull request in `FILE` holds every box of the checklist of `.github/pull_request_template.md`, read from the template, and ticks the two of the clean room, those that start `D-23:` and `No GPL` (`[x]` or `[X]`); the others may stay empty. A box of the description stands for one of the template when its text starts with what the box of the template states, its text without its final period nor a parenthesis that ends it (advice, such as the one that names `cargo xtask setup`), or its whole text for the two of the clean room, every run of spaces and line breaks as one space, so that a note may follow it. A box in an HTML comment or a fenced code block, which GitHub does not show, does not count. Not part of `ci`, which has no description: the workflow `pr-body` runs it (section 8) |
+| `pr-body` | `pr-body FILE`: the description of a pull request in `FILE` holds every box of the checklist of `.github/pull_request_template.md`, read from the template, and ticks the two of the clean room, those that start `D-23:` and `No GPL` (`[x]` or `[X]`); the others may stay empty. A box of the description stands for one of the template when its text starts with what the box of the template states, its text without its final period nor a parenthesis that ends it (advice, such as the one that names `cargo xtask setup`), or its whole text for the two of the clean room, every run of spaces and line breaks as one space, so that a note may follow it. A box in an HTML comment or a fenced code block, which GitHub does not show, does not count. Under the heading `What a user sees`, the description has one sentence for the release note, or `Nothing.` when nothing changes for a user, with a reason or not (`Nothing: a test changes.`); empty, or the comment of the template left alone, fails. Not part of `ci`, which has no description: the workflow `pr-body` runs it (section 8) |
+| `release-notes` | `release-notes [TAG]`: what the pull requests merged since `TAG`, by default the last tag `v*` before the commit checked out, say under `What a user sees`, in Markdown on the standard output. Those that say nothing of it come apart, to look at one by one, then those that say `Nothing`. The commits give the numbers, and `gh` the descriptions as they are now, so a sentence corrected on GitHub after the merge counts. Not part of `ci`: it needs the network and `gh` signed in |
 | `notices` | Not a check: `notices TARGET OUT` writes into `OUT` the licences of the crates built into the binaries of a release for `TARGET`, from `cargo metadata` filtered for it, ours left out, each text once. Not part of `ci`: the workflow `release` runs it (section 8) |
 
 **Dependencies** of the crates, kept few and permissive: `unicode-normalization` (R-20),
@@ -469,7 +470,7 @@ and no string of the Rust code of `crates/`, `apps/`, `fuzz/` or `tests/` names 
 its name, a file of `.claude/` when a string holds its whole path or starts with `.claude`; a mention in a comment
 does not count, and `.claude/README.md` and `.claude/skills/README.md` stay code, since neither sits in a
 subfolder. A template of GitHub (`.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`) is prose with no
-test of the strings: GitHub reads it, and `cargo xtask pr-body` the checklist of the second, in a workflow that runs on
+test of the strings: GitHub reads it, and `cargo xtask pr-body` the checklist and the headings of the second, in a workflow that runs on
 every pull request (below). Every other file is code. For `fuzz` the test of the strings is left out, since the fuzz targets read no
 document of `docs/` apart from `docs/rfc/`: a document that a test reads is prose for it (the script takes the name of
 its workflow, `checks` or `fuzz`). The job `checks` then accepts a skipped part only when `changes` passed and said prose.
@@ -479,7 +480,7 @@ reopened, pushed to or its description edited, with the right to read the conten
 anyone writes: it comes through an environment variable into a file, never into the script. The job restores the
 cache of `lint`, the dependencies of xtask built, and saves none. Like `checks`, it runs the code and reads the template
 of the pull request itself: a reminder, not a barrier, so a pull request that changes `xtask/src/pr_body.rs` or the
-checklist of the template is read for that too. GitHub does not require it, and a red one stops the merge as a red
+template is read for that too. GitHub does not require it, and a red one stops the merge as a red
 `windows` does.
 
 The workflow `release` runs on a tag `v<version>`, which must name the version of `Cargo.toml` and have its note in
@@ -522,8 +523,8 @@ SignPath; each request waits up to an hour for a maintainer to approve it there.
 the certificate arrives) the steps of signing are skipped. macOS comes later (the theme Distribution in
 [roadmap.md](roadmap.md)).
 
-To release: the version in `Cargo.toml` (and both `Cargo.lock`), without its `-dev`, the note `docs/releases/v<version>.md`, merged
-through a pull request; then, on a maintainer's word, the annotated tag on the merge commit, pushed; then a maintainer
+To release: the version in `Cargo.toml` (and both `Cargo.lock`), without its `-dev`, the note `docs/releases/v<version>.md`, written
+from what `cargo xtask release-notes` lists (section 7), merged through a pull request; then, on a maintainer's word, the annotated tag on the merge commit, pushed; then a maintainer
 publishes the draft. Right after the tag, a pull request sets the version of `main` to the next one with `-dev`
 (`0.9.0-dev` after `v0.8.0`), so that a build of `main` never calls itself the release.
 

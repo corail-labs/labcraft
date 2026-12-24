@@ -13,6 +13,7 @@ mod licences;
 mod notices;
 mod packaging;
 mod pr_body;
+mod release_notes;
 mod setup;
 mod unicode;
 mod web;
@@ -63,7 +64,10 @@ commands:
             with --against, fails when a figure of stability is worse than in FILE (scenario 5 of M1); not part of ci
   unicode   writes the tables of types::text from the Unicode Character Database, downloaded once into target/; not part of ci
   pr-body FILE  the description of a pull request in FILE keeps every box of the checklist of
-            .github/pull_request_template.md and ticks the two of the clean room; not part of ci: the workflow pr-body runs it
+            .github/pull_request_template.md, ticks the two of the clean room and says what a user sees; not part of ci:
+            the workflow pr-body runs it
+  release-notes [TAG]  what the pull requests merged since TAG (the last tag of a release) say that a user sees, in
+            Markdown, to write the note of a release from; needs gh; not part of ci
   fuzz-licences  the same as licences, for fuzz/, outside the workspace; not part of ci: the job fuzz runs it
   notices TARGET OUT  writes into OUT the licences of the crates built into the binaries of a release for TARGET;
             not part of ci: the workflow release runs it
@@ -118,6 +122,7 @@ fn main() -> ExitCode {
             Some(file) => pr_body::check(&root(), Path::new(&file)),
             None => Err(format!("pr-body needs the file of a description\n\n{USAGE}")),
         },
+        Some("release-notes") => release_notes::write(&root(), std::env::args().nth(2).as_deref()),
         Some("setup") => setup::run(&root()),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");

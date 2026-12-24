@@ -8,6 +8,12 @@ Closes #
 
 In a few lines, for someone who has not read the issue. Say what is not settled, if anything.
 
+## What a user sees
+
+<!-- One sentence for the release note, in the words of someone who uses LabCraft: "Right-click a constant to detach it
+from its input, or to put it back." Write "Nothing." when nothing changes for them (a test, a document, a refactor). A
+maintainer may reword it. -->
+
 ## How it was checked
 
 The commands you ran and their output, the end of `cargo xtask ci` included; a picture or an SVG for a change that

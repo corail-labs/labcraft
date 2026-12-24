@@ -34,8 +34,8 @@ I want to contribute to LabCraft (https://github.com/corail-labs/labcraft) with 
 7. When I agree, push a branch to my fork and open a pull request with
    gh pr create --body-file, the body a copy of .github/pull_request_template.md
    filled in, its headings kept and every box answered (one you cannot tick
-   stays empty, with the reason): "Closes #N", what changed, the commands you
-   ran and their output.
+   stays empty, with the reason): "Closes #N", what changed, what a user sees
+   in one sentence (or "Nothing."), the commands you ran and their output.
 ```
 
 **Claiming an issue.** Comment "I'm working on this" on the issue before you start. The claim holds 7 days, and each
@@ -123,8 +123,9 @@ ci` runs the checks of the Rust code.
    broken nightly or runner can never block `main`, but a red job `windows`, a red `fuzz` workflow, a red
    `release` workflow or a red `pr-body` workflow also stops the merge unless a maintainer decides otherwise for that
    pull request ([fuzz/README.md](fuzz/README.md)). `pr-body` reads the description: every box of the checklist of
-   the template must be there, its text kept (a note may follow it), and the boxes of D-23 and of the licences
-   ticked; it runs again when you edit the description.
+   the template must be there, its text kept (a note may follow it), the boxes of D-23 and of the licences ticked,
+   and `What a user sees` filled in: one sentence for the release note, or `Nothing.`; it runs again when you
+   edit the description.
 2. Pull requests are squash-merged: the title becomes the commit on `main`, so give it a short
    English subject line.
 3. Saying that an AI agent helped is accepted, not required: a `Co-Authored-By:` trailer is fine, and so is

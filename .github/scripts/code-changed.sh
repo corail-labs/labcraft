@@ -6,7 +6,7 @@
 # anywhere under .claude/skills/ (instructions for agents, which no code reads; the `*` of the pattern crosses `/`,
 # so any depth counts), or a file of docs/images/ or design/ (FigCraft files, which no code reads), or a template of
 # GitHub, .github/ISSUE_TEMPLATE/ and .github/pull_request_template.md (GitHub reads them, and the workflow pr-body
-# the checklist of the second, on every pull request), and, for
+# the checklist and a heading of the second, on every pull request), and, for
 # `checks`, no Rust string names it: the tests read docs/language-spec-v0.md, docs/cli.md,
 # docs/visual-notation.md and docs/diagram-editing.md, so those count as code. An instruction file of
 # .claude/ is named by its whole path, or
@@ -52,8 +52,8 @@ code=false
 while IFS= read -r file; do
   case "$file" in
     design/*) echo "prose: $file"; continue ;;
-    # GitHub shows them when an issue or a pull request is opened. The workflow pr-body reads the checklist of the
-    # second on every pull request, its own included, so the jobs of checks need not run for it.
+    # GitHub shows them when an issue or a pull request is opened. The workflow pr-body reads the checklist and a
+    # heading of the second on every pull request, its own included, so the jobs of checks need not run for it.
     .github/ISSUE_TEMPLATE/* | .github/pull_request_template.md) echo "prose: $file"; continue ;;
     # Instructions for agents: prose, unless a Rust string names the file by its path, or starts a path under
     # `.claude/` (a bare `SKILL.md` belongs to `skills/`, which is code).

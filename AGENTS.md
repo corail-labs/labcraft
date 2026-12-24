@@ -74,15 +74,15 @@ English (D-21).
    and says what it skipped.
 5. **Commit or push only when the person you work for asks.** Never push to `main`, which is protected: one branch
    per topic, then a pull request that fills the template (`.github/pull_request_template.md`): with `gh pr create`,
-   give `--body-file` a copy of it, its headings kept and every box answered: a box you cannot tick stays empty, with
-   the reason beside it. A body written without the template misses the lines on D-23 and the licences, and the pull
+   give `--body-file` a copy of it, its headings kept, `What a user sees` filled in (one sentence, or `Nothing.`) and
+   every box answered: a box you cannot tick stays empty, with the reason beside it. A body written without the template misses the lines on D-23 and the licences, and the pull
    request waits for them. The `checks` workflow must be green.
 6. **A maintainer merges**, by squash, with `gh pr merge --squash --match-head-commit HEAD_SHA` on the head whose
    checks are green; never with `--admin`, never through `gh api`. GitHub requires only the job `checks`, but a red
    `fuzz`, a red job `windows`, a red `release` (which runs on a pull request that changes it or a note of
-   `docs/releases/`) or a red `pr-body` (the description lacks a box of the checklist of the template, or leaves the
-   box of D-23 or of the licences unticked; it runs again when the description is edited) stops the merge unless a
-   maintainer decides otherwise for that pull request.
+   `docs/releases/`) or a red `pr-body` (the description lacks a box of the checklist of the template, leaves the
+   box of D-23 or of the licences unticked, or leaves `What a user sees` empty; it runs again when the description is
+   edited) stops the merge unless a maintainer decides otherwise for that pull request.
 
 The subject line is short, in English: it becomes the commit on `main`. A `Co-Authored-By:` trailer for an agent is
 accepted, not required: no rule of this repository requires it, as house rule 15 of the Craft repos asks, but unlike

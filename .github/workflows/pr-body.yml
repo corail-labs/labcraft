@@ -1,8 +1,8 @@
 name: pr-body
 
-# The description of a pull request keeps every box of the checklist of the template, and ticks the two of the clean
-# room (`cargo xtask pr-body`, xtask/src/pr_body.rs). Its own workflow, so that an edit of the description runs this
-# check alone, not the whole of `checks`.
+# The description of a pull request keeps every box of the checklist of the template, ticks the two of the clean room,
+# and says what a user sees (`cargo xtask pr-body`, xtask/src/pr_body.rs). Its own workflow, so that an edit of the
+# description runs this check alone, not the whole of `checks`.
 #
 # `synchronize`, since a push may change the template; `edited` also fires for an edit of the title, and the job still
 # runs then: a skipped run would stand on the commit in place of a red one.
