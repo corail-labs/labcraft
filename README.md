@@ -21,7 +21,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ide-dark.png">
-    <img width="900" alt="The IDE of LabCraft 0.7.0 with soak_bench, the soak test of examples/soak_bench as three loops, after a run on the simulated supply. In front, the operator window: the supply, the voltage, the current limit, the period, a Stop button, the log file, a chart of the current rising from 0.40 to 0.56 A, the current and a lit Over limit LED. Behind, the diagram: the loop of the acquisition reads its set point from a notifier, drawn as a dashed wire, and the queue of the measures crosses it as a double wire; the values of the run are on the wires" src="docs/images/ide-light.png">
+    <img width="900" alt="The IDE of LabCraft with soak_bench, the soak test of examples/soak_bench as three loops, after a run on the simulated supply. In front, the operator window: the supply, the voltage, the current limit, the period, a Stop button, the log file, a chart of the current rising from 0.40 to 0.56 A, the current and a lit Over limit LED. Behind, the diagram: the loop of the acquisition reads its set point from a notifier, drawn as a dashed wire, and the queue of the measures crosses it as a double wire; the values of the run are on the wires" src="docs/images/ide-light.png">
   </picture>
 </p>
 
@@ -33,6 +33,9 @@ the same program and its panel in one history, and reads and sets the panel duri
 simulated instruments or real devices over TCP and serial ports, the same program either way; an agent reaches real
 hardware only after you have said yes. `labcraft-cli` reads, checks, writes and runs programs (`fmt`, `check`, `run`,
 `exec`), and an agent drives it over MCP (`labcraft-cli mcp`).
+
+In the browser, a program is drawn and checked, but does not run yet
+([#599](https://github.com/corail-labs/labcraft/issues/599)).
 
 An installer for Windows and archives are on the [releases page](https://github.com/corail-labs/labcraft/releases). The
 language and its file format are not frozen yet; [docs/roadmap.md](docs/roadmap.md) says where the project stands and
@@ -92,7 +95,9 @@ the same program as you, in one history, under the policy you choose: Ctrl+Z und
 **From a release.** Each [release](https://github.com/corail-labs/labcraft/releases) has an archive for Windows,
 Linux and macOS with `labcraft-cli`, the IDE `labcraft`, the examples and the simulated instruments of `visa` in
 `sim/`. On Windows, the MSI installs them, and a double click on a `.lcf` file opens it in LabCraft. In a terminal,
-in the folder of the archive (on Windows, in PowerShell; after the MSI, in any folder, without `./`):
+in the folder of the archive (on Windows, in PowerShell). After the MSI, copy the folders `examples` and `sim` from
+`C:\Program Files\LabCraft` into a folder of yours, since a run writes its trace beside the program, and run the same
+commands there without `./`:
 
 ```sh
 ./labcraft-cli check examples
@@ -101,14 +106,18 @@ in the folder of the archive (on Windows, in PowerShell; after the MSI, in any f
 ```
 
 The run writes its trace in `examples/.labcraft/runs/`, and the window shows its values on the wires of
-`check_voltage`: open it, change it in the diagram and run it again. The binaries are not signed yet: the note of
-each release says how to open them on Windows and macOS. The release also has the web page, the same window in the
-browser, `labcraft-web-<version>.zip`, a folder to serve with any static server.
+`check_voltage`: open it and change it in the diagram. To run a program from the window, open `first_bench` and press
+`Run`. The binaries are not signed yet: the note of each release says how to open them on Windows and macOS. The
+release also has the web page, the same window in the browser, `labcraft-web-<version>.zip`, a folder to serve with any
+static server.
 
 **From the sources.** The Rust command line checks the examples, that they are in canonical form, and runs one
-against a simulated multimeter (Rust 1.95 or later):
+against a simulated multimeter (git, and Rust 1.95 or later). The branch `main` is the next release, in progress; each
+release has its tag:
 
 ```sh
+git clone https://github.com/corail-labs/labcraft
+cd labcraft
 cargo run -p labcraft-cli -- check examples
 cargo run -p labcraft-cli -- fmt --check examples
 cargo run -p labcraft-cli -- run --sim libs/visa/sim/dmm-230V.toml --arg resource=SIM::DMM0 examples check_voltage

@@ -943,7 +943,7 @@ pub struct CallContext { pub now: i64, pub room: u64 }                 // the cl
   A key is a queue of the
   scheduler that gives it to the call that waits for it first in the global order of spec 8, so that a replay is exact;
   in real time too, since one thread steps every call, and work on the pool keeps the
-  keys of its call. The runtime locks nothing on its own but the resources of the functions marked `atomic` (spec 8.1,
+  keys of its call. The runtime locks nothing on its own but the resources of the functions marked `atomic` (spec 8.1;
   10.4). **A lock and a key never deadlock**: a native call waits for the locks of its resources before it
   starts, so before its first `step` and before it holds a key, and gives its keys back by its end, so a call that holds
   a key never waits for a lock.

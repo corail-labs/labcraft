@@ -225,7 +225,7 @@ the kinds of a library (`lib.kind`) stay in the theme M3, after 0.6.0. The panel
 debugger (M5). `function.extract` of a selection that holds `ui` nodes has its own issue. The `panel.*` commands join the
 fuzz of `edit` (M1, scenario 4), and a `panel` and a `layout` with elements round-trip byte for byte (M1, scenario 3).
 Before the tag, the job `long` of the workflow `fuzz` ran the target `edit`, with the `panel.*` commands, for 150 minutes
-on 4 workers on `main` at `0f03d95`, 10.1 worker-hours (step 8 of architecture.md 13.7 asks for 8 hours): no crash, no timeout, no
+on 4 workers on `main` at `0f03d95`, 10.1 worker-hours ([fuzz/README.md](../fuzz/README.md) asks for 8 hours): no crash, no timeout, no
 out-of-memory.
 
 ## Summary

@@ -406,7 +406,7 @@ pub(super) struct Machine<'p, 'o> {
     pub(super) native_of: HashMap<labcraft_types::LibraryId, usize>,
     holders: HashMap<Key, TaskId>,
     waiting: HashMap<Key, BinaryHeap<Waiter>>,
-    /// The locks of `atomic` functions, by handle (spec 8.1, 10.4): empty in a run without an atomic call.
+    /// The locks of `atomic` functions, by handle (spec 8.1, architecture 10.4): empty in a run without an atomic call.
     locks: HashMap<Handle, Lock>,
     /// The queues and the notifiers of the run, by their number less one (spec 8.3).
     queues: Vec<channels::QueueEntry>,

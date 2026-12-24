@@ -65,8 +65,8 @@ English (D-21).
    document, say so in a comment on the issue and wait: don't follow it to the letter.
 3. **Do what the issue asks, and no more.** Ask the person you work for before you change a behaviour that the issue
    does not name, or a rule of the language, the file format or a command.
-4. **Prove it.** Run `cargo xtask ci` (`cargo xtask setup` installs what it needs), and give in the pull request the
-   commands you ran and their output, or a picture for a change that shows: the template asks for each. When `ci`
+4. **Prove it.** Run `cargo xtask ci` (`cargo xtask setup` installs what it needs, except Node.js), and give in the pull
+   request the commands you ran and their output, or a picture for a change that shows: the template asks for each. When `ci`
    does not fit your machine (too little memory or time), run at least `cargo xtask lint`, which builds the whole
    workspace with clippy, and `cargo test -p CRATE` for each crate you changed; say in the pull request what you did
    not run. A branch that changes only prose may run `cargo xtask ci --changed`: it asks
@@ -124,8 +124,8 @@ that rule it does not forbid it. Contributions are licensed MIT OR Apache-2.0, i
 against `docs/cli.md`, the commands against `docs/commands.md`, marks of history in `docs/`, LabVIEW files, clippy,
 tests, WASM.
 It needs the `wasm32-unknown-unknown` target and `wasm-bindgen-test-runner`: `cargo xtask setup` installs what is
-missing, and says each command before it runs it. On Windows, a folder of the path of the repository whose name
-starts with `x` or `u` breaks the WASM tests; `setup` says so.
+missing, except Node.js, and says each command before it runs it. On Windows, a folder of the path of the repository
+whose name starts with `x` or `u` breaks the WASM tests; `setup` says so.
 The web viewer is built by `cargo xtask web` (Trunk 0.21.14) and tried by `cargo xtask web-smoke` (Chrome or Chromium),
 which the job `web` of `checks` runs; neither is part of `ci`.
 

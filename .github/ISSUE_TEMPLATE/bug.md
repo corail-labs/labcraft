@@ -5,7 +5,7 @@ title: ""
 labels: bug
 ---
 
-**Version:** the output of `labcraft-cli --version`, or the commit you built from, and your operating system.
+**Version:** the output of `labcraft-cli version`, or the commit you built from, and your operating system.
 
 ## What you did
 
