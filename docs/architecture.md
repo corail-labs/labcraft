@@ -483,8 +483,8 @@ of the pull request itself: a reminder, not a barrier, so a pull request that ch
 template is read for that too. GitHub does not require it, and a red one stops the merge as a red
 `windows` does.
 
-The workflow `release` runs on a tag `v<version>`, which must name the version of `Cargo.toml` and have its note in
-`docs/releases/`. It builds `labcraft-cli` and `labcraft` in release for Linux x64 (on Ubuntu 22.04, for an older
+The workflow `release` runs on a tag `v<version>`, which must name the version of `Cargo.toml`, have its note in
+`docs/releases/` and be on a commit of `main` (this catches a mistake: a tag runs the workflow of its own commit). It builds `labcraft-cli` and `labcraft` in release for Linux x64 (on Ubuntu 22.04, for an older
 glibc), Windows x64 (the C runtime linked in) and macOS, Apple Silicon and Intel (both on an Apple Silicon runner).
 Each archive holds the binaries, our licences and `ATTRIBUTION.md` with the licences it names, the examples, the
 simulated instruments of `visa`, and `THIRD-PARTY-LICENSES.txt`: `cargo xtask notices` writes there the licences of
@@ -493,7 +493,7 @@ each ships, and the faces that `craft-ui` embeds from a build dependency with th
 trace, `labcraft --version`. The web viewer is built and tried as in the job `web`, and zipped with the same
 notices. The last job, for a tag pushed only, makes a draft release with the archives and their `SHA256SUMS`, marked
 pre-release when the version has a suffix, and stops when a release of the tag exists already; a maintainer reads the
-draft and publishes it. A pull request that changes the workflow or a note runs
+draft and publishes it. A pull request that changes the workflow, a note or `packaging/` runs
 it without the release, and so does a run by hand; GitHub does not require it, and a red one stops the merge, as a
 red `windows` does.
 

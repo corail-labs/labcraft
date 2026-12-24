@@ -79,7 +79,7 @@ English (D-21).
    request waits for them. The `checks` workflow must be green.
 6. **A maintainer merges**, by squash, with `gh pr merge --squash --match-head-commit HEAD_SHA` on the head whose
    checks are green; never with `--admin`, never through `gh api`. GitHub requires only the job `checks`, but a red
-   `fuzz`, a red job `windows`, a red `release` (which runs on a pull request that changes it or a note of
+   `fuzz`, a red job `windows`, a red `release` (which runs on a pull request that changes it, `packaging/` or a note of
    `docs/releases/`) or a red `pr-body` (the description lacks a box of the checklist of the template, leaves the
    box of D-23 or of the licences unticked, or leaves `What a user sees` empty; it runs again when the description is
    edited) stops the merge unless a maintainer decides otherwise for that pull request.

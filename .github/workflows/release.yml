@@ -2,12 +2,13 @@ name: release
 
 # A tag `v<version>` builds `labcraft-cli` and `labcraft` on each platform, and the web viewer, and makes a draft release
 # with them and the note `docs/releases/<tag>.md`: the owner reads the draft, then publishes it (2026-11-14). A pull
-# request that changes this file, or a run by hand, builds and packages the same way, without a release.
+# request that changes this file, a note or `packaging/`, or a run by hand, builds and packages the same way, without a
+# release.
 on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['.github/workflows/release.yml', 'docs/releases/**']
+    paths: ['.github/workflows/release.yml', 'docs/releases/**', 'packaging/**']
   workflow_dispatch:
 
 permissions:
@@ -29,8 +30,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The version of `[workspace.package]`, the first `version =` of Cargo.toml; a tag must name it, and its note must exist. Between two
-      # tags it ends in `-dev` and has no note (architecture.md 8).
+          # Every branch, `origin/main` among them, and its history: a tag must be on it (below).
+          fetch-depth: 0
+      # The version of `[workspace.package]`, the first `version =` of Cargo.toml; a tag must name it, its note must exist, and its commit
+      # must be on `main`, where only a reviewed pull request goes. Between two tags the version ends in `-dev` and has no note
+      # (architecture.md 8).
       - name: The version, the tag and the note
         id: read
         env:
@@ -46,6 +50,7 @@ jobs:
               exit 1
             fi
             [ -f "docs/releases/v$version.md" ] || { echo "::error::docs/releases/v$version.md is missing"; exit 1; }
+            git merge-base --is-ancestor HEAD origin/main || { echo "::error::the commit of the tag $REF_NAME is not on main"; exit 1; }
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
