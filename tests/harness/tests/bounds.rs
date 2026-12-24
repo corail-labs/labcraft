@@ -22,9 +22,9 @@
 //! The preview of a drag (`docs/architecture.md`, 12.4): on a body just under its budget, `PREVIEW_WORK`, which `diagram`
 //! counts, the median of the frames of a drag of one node, and of 20 together, takes at most 4 ms.
 //!
-//! In release only, since the crates of the workspace are not optimized in tests: `cargo xtask bounds`. Each case runs in a
-//! process of its own, this one started again, which times its own work and, on Linux, reads the peak of its resident memory
-//! (`VmHWM`). Elsewhere only the time is measured.
+//! In release only, since the crates of the workspace are only lightly optimized in tests: `cargo xtask bounds`. Each case
+//! runs in a process of its own, this one started again, which times its own work and, on Linux, reads the peak of its
+//! resident memory (`VmHWM`). Elsewhere only the time is measured.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;

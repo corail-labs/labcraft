@@ -607,7 +607,7 @@ fn the_icon_of_an_extern_is_judged_too() {
 
 // The limits: past them, nothing more is said of the wires.
 
-/// Deep in nested loops, on the stack of a host: the test thread is too small for 200 levels in debug.
+/// Deep in nested loops, on the stack of a host: a test thread is too small for 200 levels when nothing is optimized.
 fn on_a_large_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     std::thread::Builder::new().stack_size(labcraft_format::STACK_SIZE).spawn(work).unwrap().join().unwrap()
 }

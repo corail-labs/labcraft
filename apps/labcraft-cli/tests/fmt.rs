@@ -656,7 +656,8 @@ fn nesting_beyond_the_limit_is_lc0007_at_any_depth() {
     assert_eq!(document["summary"]["errors"], deep::DEEP.len());
 }
 
-/// The real program, on the stack it gives itself: in a debug build, the deepest `match` takes over 12 MiB.
+/// The real program, on the stack it gives itself. It is optimized as the tests are, and takes less of it than a debug
+/// build, where the deepest `match` takes about 14 MiB: `cargo xtask stack` measures that.
 #[test]
 fn the_ceiling_of_nesting_holds_on_the_stack_of_the_program() {
     let folder = Folder::new("ceiling");

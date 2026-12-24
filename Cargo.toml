@@ -126,13 +126,19 @@ unsafe_code = "forbid"
 dbg_macro = "warn"
 todo = "warn"
 
-# Dependencies are optimized and our crates are not: tests stay quick to build and quick to run.
+# Dependencies are optimized and our crates are not: a build stays quick. The tests inherit this, but for our crates
+# (`[profile.test]` below).
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
 
 [profile.dev]
 debug = "line-tables-only"
+
+# Our crates lightly optimized in tests. Debug assertions and overflow checks stay on: `test` inherits `dev`.
+# `cargo xtask stack` and the WASM tests of `cargo xtask wasm` watch the stack, and set this back to 0.
+[profile.test]
+opt-level = 1
 
 [profile.release]
 # `check` reports a bug on one function as LC0099 and goes on, under catch_unwind (architecture, 5).

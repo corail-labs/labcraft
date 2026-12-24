@@ -31,8 +31,8 @@ filter = 'package(labcraft) & binary(timing)'
 threads-required = 'num-test-threads'
 success-output = 'immediate'
 
-# The tests that took more than two minutes in a debug build on Windows (`cargo xtask ci`, 2026-11-29, other builds
-# running): 368 s and 161 s. Stopped after fifteen.
+# The tests that took more than two minutes on Windows (`cargo xtask ci`, 2026-11-29, other builds running): 368 s and
+# 161 s, when our crates were not optimized in tests. Stopped after fifteen.
 [[profile.default.overrides]]
 filter = '(package(labcraft-harness) & test(=runs::the_family_traces_reads_without_a_fault)) | (package(labcraft-cli) & binary(engine) & test(=the_canvas_judges_a_wire_as_wire_connect_does))'
 slow-timeout = { period = "60s", terminate-after = 15 }

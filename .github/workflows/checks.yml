@@ -216,8 +216,8 @@ jobs:
           passed() { [ "$1" = success ] || { [ "$CODE" = false ] && [ "$1" = skipped ]; }; }
           [ "$CHANGES" = success ] && [ "$LINT" = success ] && passed "$TEST" && passed "$RELEASE" && passed "$WEB"
 
-  # Paths, walking folders and atomic writes differ on Windows. The crates are the same everywhere, and
-  # the jobs above cover them, so this runs only what touches the file system.
+  # Paths, walking folders and atomic writes differ on Windows, and so does the stack that a file takes. The crates are
+  # the same everywhere, and the jobs above cover them, so this runs only what touches the file system, and the stack.
   windows:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -240,3 +240,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Command line and viewer tests
         run: cargo test --locked -p labcraft-cli -p labcraft-libs -p labcraft -- --include-ignored
+      # The job `test` runs it on Linux, in `cargo xtask test`.
+      - name: The stack at the ceiling of nesting, without optimization
+        run: cargo xtask stack

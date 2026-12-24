@@ -12,7 +12,7 @@ use labcraft_types::{Code, Interner, Limits, Position, Span};
 
 const BIDI: &str = "\u{202E}";
 
-/// Deep nesting needs more stack than a test thread has in a debug build, so these tests take what a host
+/// Deep nesting needs more stack than a test thread has when nothing is optimized, so these tests take what a host
 /// gives. `tests/stack.rs` measures it.
 fn on_a_large_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     std::thread::Builder::new().stack_size(STACK_SIZE).spawn(work).unwrap().join().unwrap()

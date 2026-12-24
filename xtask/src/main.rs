@@ -35,8 +35,10 @@ commands:
   setup     installs what ci needs and is missing (the WASM target, wasm-bindgen-test-runner), saying each command;
             checks Python and, on Windows, the path of the repository
   lint      fmt --check, layers, licences, libs, codes, commands, assets, clean-room, packaging, clippy -D warnings
-  test      the tests of the workspace, through cargo-nextest when it is installed (the test-group clock last, on its
-            own), then the doctests
+  test      stack, then the tests of the workspace, through cargo-nextest when it is installed (the test-group clock
+            last, on its own), then the doctests
+  stack     the stack that a file takes at the ceiling of nesting, without optimization: format and check within half of
+            what a host gives, with the figures, and ir within all of it
   layers    a crate depends only on lower layers
   licences  no GPL, LGPL or AGPL dependency (D-23)
   libs      no crate of crates/ depends on libs/ or on a native crate of examples/, and none embeds their files but
@@ -65,6 +67,10 @@ commands:
             not part of ci: the workflow release runs it
 ";
 
+/// Set on a `cargo test` that watches the stack: `[profile.test]` of `Cargo.toml` optimizes our crates, which then take
+/// far less of it than a debug build does.
+const NOT_OPTIMIZED: (&str, &str) = ("CARGO_PROFILE_TEST_OPT_LEVEL", "0");
+
 const WASM_TARGET: &str = "wasm32-unknown-unknown";
 const WASM_RUNNER: &str = "wasm-bindgen-test-runner";
 /// About the call stack of V8 in a worker, half of the 984 KiB of a page: the web viewer works in a worker
@@ -78,6 +84,7 @@ fn main() -> ExitCode {
         Some("ci") => ci(&flags),
         Some("lint") => lint(),
         Some("test") => test(),
+        Some("stack") => stack(cargo()),
         Some("layers") => check_layers(),
         Some("licences") => check_licences(),
         Some("fuzz-licences") => check_fuzz_licences(),
@@ -298,29 +305,54 @@ fn lint() -> Result<(), String> {
 /// cargo-nextest runs the test binaries side by side, where `cargo test` runs them one after the other; without it the
 /// gate still runs every test. The test-group `clock` of `.config/nextest.toml`, the tests that bound a duration from
 /// above, runs last and on its own, so that nothing an earlier test left closing takes the processor while they read the
-/// clock (#420); both runs go to the end, and the command says which failed. nextest does not run doctests.
+/// clock (#420). nextest does not run doctests. `stack` runs first, with or without nextest. All these runs but the
+/// doctests go to the end, and the command says which failed.
 fn test() -> Result<(), String> {
     let nextest = cargo().args(["nextest", "--version"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     let cargo = cargo_of("test");
-    if !nextest.is_ok_and(|status| status.success()) {
-        return run_on(cargo(), &["test", "--locked", "--workspace"]);
+    let nextest = nextest.is_ok_and(|status| status.success());
+    let mut runs = vec![("the stack, without optimization", stack(cargo()))];
+    if nextest {
+        for (what, filter) in [("every test but the group `clock`", "not group(clock)"), ("the group `clock`, last and alone", "group(clock)")] {
+            runs.push((what, run_on(cargo(), &["nextest", "run", "--locked", "--workspace", "--no-fail-fast", "-E", filter])));
+        }
+    } else {
+        runs.push(("the tests of the workspace", run_on(cargo(), &["test", "--locked", "--workspace", "--no-fail-fast"])));
     }
-    let runs = [("every test but the group `clock`", "not group(clock)"), ("the group `clock`, last and alone", "group(clock)")];
-    let failed: Vec<String> = runs
-        .into_iter()
-        .filter_map(|(what, filter)| {
-            run_on(cargo(), &["nextest", "run", "--locked", "--workspace", "--no-fail-fast", "-E", filter])
-                .err()
-                .map(|error| format!("{what}: {error}"))
-        })
-        .collect();
+    let failed: Vec<String> = runs.into_iter().filter_map(|(what, result)| result.err().map(|error| format!("{what}: {error}"))).collect();
     if !failed.is_empty() {
         return Err(failed.join("\n"));
     }
-    run_on(cargo(), &["test", "--locked", "--workspace", "--doc"])
+    if nextest { run_on(cargo(), &["test", "--locked", "--workspace", "--doc"]) } else { Ok(()) }
 }
 
-/// Scenario 4, point 3, in release: the crates of the workspace are not optimized in tests (`tests/harness/tests/bounds.rs`).
+/// The `tests/stack.rs` of `format`, `check` and `ir` without optimization, the build that takes the most stack;
+/// `--nocapture` puts the figures of the first two in the log.
+fn stack(mut cargo: Command) -> Result<(), String> {
+    let args = [
+        "test",
+        "--locked",
+        "--no-fail-fast",
+        "--package",
+        "labcraft-format",
+        "--package",
+        "labcraft-check",
+        "--package",
+        "labcraft-ir",
+        "--test",
+        "stack",
+        "--",
+        "--nocapture",
+    ];
+    let (variable, value) = NOT_OPTIMIZED;
+    let what = format!("{variable}={value} cargo {}", args.join(" "));
+    eprintln!("$ {what}");
+    let status = cargo.args(args).env(variable, value).status().map_err(|error| format!("{what}: {error}"))?;
+    if status.success() { Ok(()) } else { Err(format!("{what}: {status}")) }
+}
+
+/// Scenario 4, point 3, in release: the crates of the workspace are only lightly optimized in tests
+/// (`tests/harness/tests/bounds.rs`).
 fn bounds() -> Result<(), String> {
     run(&[
         "test",
@@ -587,12 +619,19 @@ fn wasm_tests(cargo: impl Fn() -> Command) -> Result<(), String> {
     wasm_tests_of(&cargo, "labcraft-web")
 }
 
+/// Without optimization, which takes the most stack: these tests watch that a file nested to the ceiling fits in a worker.
 fn wasm_tests_of(cargo: impl Fn() -> Command, package: &str) -> Result<(), String> {
     let args = ["test", "--locked", "--target", WASM_TARGET, "--package", package, "--lib"];
-    let what = format!("cargo {}", args.join(" "));
+    let (variable, value) = NOT_OPTIMIZED;
+    let what = format!("{variable}={value} cargo {}", args.join(" "));
     eprintln!("$ {what}");
-    let output =
-        cargo().args(args).env("NODE_ARGS", WASM_ENGINE_STACK).stderr(Stdio::inherit()).output().map_err(|error| format!("{what}: {error}"))?;
+    let output = cargo()
+        .args(args)
+        .env(variable, value)
+        .env("NODE_ARGS", WASM_ENGINE_STACK)
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|error| format!("{what}: {error}"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     print!("{stdout}");
     if !output.status.success() {

@@ -159,8 +159,9 @@ pub fn format(bytes: &[u8], names: &mut Interner, limits: &Limits) -> Formatted;
 - **The stack.** Depth is bounded by the ceiling of `max_nesting`, and `format::STACK_SIZE` is what each
   host gives. `crates/format/tests/stack.rs` measures the bytes per level at the ceiling, for each kind of
   nesting, covering parsing, `Clone`, `Eq`, `Drop`, `canonicalize` and `write`, and requires at most half of
-  `STACK_SIZE`, so that it is raised before a host runs out. `labcraft-cli` and the desktop viewer run the
-  work on a thread of that size.
+  `STACK_SIZE`, so that it is raised before a host runs out. `crates/check/tests/stack.rs` does the same for
+  `check`. `cargo xtask stack` runs both without optimization, which takes the most stack. `labcraft-cli` and
+  the desktop viewer run the work on a thread of that size.
 - **The stack in WASM** is two stacks. The linked stack is ours: `.cargo/config.toml` links `STACK_SIZE`, which
   a harness test checks (a debug build traps with the default of 1 MiB, a release build passes). The call
   stack of the engine is not: a browser does not let a page enlarge it, and the web viewer works in a worker
@@ -342,14 +343,15 @@ character boundary, and these crates hold little numerical code.
 | `ci` | The whole gate: `lint`, `test`, `bounds` and `wasm`, in that order, stopping at the first failure. Everything below but `setup`, `figures`, `frames`, `unicode`, `fuzz-licences`, `pr-body`, `notices`, `web`, `web-smoke` and `web-serve`. The workflow `checks` runs these parts in jobs of their own, side by side (section 8). Under Windows `test` and `wasm` run without `RUSTC_WRAPPER` (sccache), and say so when it was set: through a wrapper, some command lines go over the limit of Windows |
 | `setup` | Not a check: installs what `ci` needs beyond the toolchain of `rust-toolchain.toml` and is missing, the target `wasm32-unknown-unknown` and `wasm-bindgen-test-runner` at the version of `wasm-bindgen` in `Cargo.lock` (`cargo install --locked`), printing each command before it runs it; then reports Python (for `hooks`) and `cargo-nextest`, which it does not install, and fails on Windows when a folder of the path of the repository starts with `x` or `u`, which the WASM test runner writes raw into JavaScript, where it reads as an escape |
 | `lint` | `cargo fmt --check`, then `layers`, `licences`, `libs`, `codes`, `commands`, `assets`, `clean-room` and `packaging` below, then `clippy -D warnings` |
-| `test` | The tests of the workspace: through `cargo-nextest` when it is installed, which runs the test binaries side by side (but the tests that `.config/nextest.toml` runs alone), in two runs that both go to the end: every test but the test-group `clock`, then that group, last and alone (section 11.6), the command saying which run failed; then the doctests, which nextest does not run; through `cargo test` otherwise, so that the gate needs no other tool |
+| `test` | `stack` below, then the tests of the workspace: through `cargo-nextest` when it is installed, which runs the test binaries side by side (but the tests that `.config/nextest.toml` runs alone), in two runs: every test but the test-group `clock`, then that group, last and alone (section 11.6); then the doctests, which nextest does not run; through `cargo test` otherwise, so that the gate needs no other tool. The runs before the doctests all go to the end, and the command says which failed. Our crates are built with `opt-level = 1` there (`[profile.test]` of `Cargo.toml`) |
+| `stack` | `tests/stack.rs` of `format`, `check` and `ir` at `opt-level = 0`, since an optimized build takes far less stack. At the ceiling of nesting, `format` and `check` each take at most half of `STACK_SIZE` (section 4), and the figures are printed; `ir` lowers within `STACK_SIZE` (section 10.2) |
 | `layers` | A crate depends only on lower layers, and directly on no UI toolkit below L7, from `cargo metadata` and a table, as in GridCraft. A crate missing from the table is an error |
 | `licences` | No GPL, LGPL or AGPL dependency (D-23), on any platform, tests and tools included; a licence that cannot be read is an error. Refusing is ours: SolidCraft's command of that name lists the licences for a release |
 | `libs` | No crate of `crates/` depends on `libs/` (`libs/embedded`, and the native crates of libraries such as `libs/visa`), nor, from M0b, on a native crate of `examples/` (`examples/results_log`); and no source file of `crates/` embeds a file of `libs/` or `examples/` (`include_str!`, `include_bytes!`), but `crates/check/src/primitive_blocks.rs`, the files of `libs/core` (from M1), `libs/string` and `libs/errors` (from 0.6.0), `libs/queue` and `libs/notifier` (from 0.7.0), `libs/array` and `libs/time` (from 0.8.0): the blocks of the primitives (spec A.1, A.2, A.5), which are no library and which every drawing needs, in WASM too |
 | `codes` | `Code` equals the tables of cli.md, section 5; from M0b, the codes of each native library equal the table of its document (section 10.6) |
 | `commands` | From M0b: the registry of `engine` equals the tables of commands.md, section 6, and no two ids give one MCP tool name (section 10.8) |
 | `bounds` | `fmt` of each file of scenario 4, and `check` of a folder that holds only that file, take at most 2 s and 512 MB, the library of 100,000 files at most 60 s: the corpora, and files built to cost the most just under the limit of size (section 8); `run.start` of programs built to cost the most up to a default limit of the run, 2 s and 512 MB, 4 s when the trace reaches its bound, `--max-memory` and 30 % when the run fills its memory (10.11). In release, each case in a process of its own; the memory on Linux only |
-| `wasm` | `format`, `check`, `trace` and `ir` build for `wasm32-unknown-unknown`, and pass the corpora there, on the call stack of V8 in a worker (section 4); some test must have run. From M0b, the deterministic part of `runtime`, and `engine` without runs build there too (section 10); from M0v, `diagram`, `editor` and `labcraft-web`, whose library passes its tests there (section 11.5) |
+| `wasm` | `format`, `check`, `trace` and `ir` build for `wasm32-unknown-unknown`, and pass the corpora there, at `opt-level = 0`, on the call stack of V8 in a worker (section 4); some test must have run. From M0b, the deterministic part of `runtime`, and `engine` without runs build there too (section 10); from M0v, `diagram`, `editor` and `labcraft-web`, whose library passes its tests there (section 11.5) |
 | `web` | Clippy of `labcraft-web` for WASM, then `trunk build --release` into `target/web` (section 11.5). Not part of `ci`, which needs no Trunk: the job `web` runs it |
 | `web-smoke` | `target/web` in headless Chrome: the page draws a function, traps its worker, and a new one draws again; then scenario 8 of M1: it edits, undoes and redoes, sets a setting of the user and one of the project, posts the zip of `Download`, which is unpacked and checked, and loads again with the setting of the user (section 11.5). Not part of `ci`, which needs no browser: the job `web` runs it |
 | `web-serve` | Not a check: serves `target/web` on the loopback, to try the viewer in a browser |
@@ -436,8 +438,9 @@ which are the older ones. `rust-toolchain.toml` pins the version of Rust,
 for CI and for every machine: a new stable must not empty the caches or bring new lints of clippy by itself, so
 it changes in a pull request of its own.
 
-The workflow `checks` also has a job `windows`, which runs the tests of `labcraft-cli` and `labcraft-libs`: paths,
-walking folders and atomic writes differ there, and the crates are the same. GitHub does not require it either, and
+The workflow `checks` also has a job `windows`, which runs the tests of `labcraft-cli`, `labcraft-libs` and `labcraft`, then
+`cargo xtask stack`: paths, walking folders, atomic writes and the stack taken differ there, and the crates are the
+same. GitHub does not require it either, and
 a red one stops the merge in the same way.
 
 A pull request that changes only prose skips `test`, `release`, `web`, `windows` and `fuzz`; `lint` always runs,
