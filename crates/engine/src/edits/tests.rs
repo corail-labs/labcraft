@@ -653,7 +653,13 @@ fn an_open_branch_junction_follows_its_trunk_through_the_session() {
     let (start, end) = trunk.path.windows(2).map(|pair| (pair[0], pair[1])).find(|(p, q)| p.1 == q.1 && (q.0 - p.0).abs() >= 300).unwrap();
     let junction = ((start.0.min(end.0) / 100 + 1) * 100, start.1);
     assert!(junction.1 % 100 == 0, "{trunk:?}");
-    let before = format!("{plain}\nlayout {{\n    wire a -> ? via ({}, {}) at ({}, {})\n}}\n", junction.0 / 100, junction.1 / 100, junction.0 / 100, junction.1 / 100 + 4);
+    let before = format!(
+        "{plain}\nlayout {{\n    wire a -> ? via ({}, {}) at ({}, {})\n}}\n",
+        junction.0 / 100,
+        junction.1 / 100,
+        junction.0 / 100,
+        junction.1 / 100 + 4
+    );
     memory.put("/p/h.lcf", before.clone());
     let agent = Author::Agent("test".to_owned());
     session.execute_as(&agent, "node.move", &json!({ "file": "h.lcf", "nodes": ["a", "b"], "by": [0, 40] })).unwrap();

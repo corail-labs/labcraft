@@ -458,7 +458,7 @@ pub(crate) fn follow(
     // trunk is a wire of its value in that body alone, through its junction (`None`).
     let open_before = if kept_open.is_empty() { Vec::new() } else { judge.open_wires(path, before) };
     // The first open wire of each value, end and waypoints, by the key of the lookup below (one map, not a scan per wire).
-    let mut open_bodies: std::collections::HashMap<(String, (i64, i64), Vec<(i64, i64)>), usize> = std::collections::HashMap::new();
+    let mut open_bodies: std::collections::HashMap<OpenedAt, usize> = std::collections::HashMap::new();
     for open in open_before {
         open_bodies.entry((open.value, open.at, open.via)).or_insert(open.body);
     }
