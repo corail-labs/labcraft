@@ -1,6 +1,6 @@
 # Decisions
 
-*Last updated: 2026-11-18*
+*Last updated: 2026-12-25*
 
 Each decision has a status. D-01 to D-28 are all accepted; the other two statuses are for future
 entries:
@@ -211,9 +211,9 @@ Consequences:
   format (the graphical layout stays in a section at the end of the file, D-07).
 - Test requirement: text → graph → text gives back the same text, byte for byte; graph → text →
   graph gives back the same graph.
-- Parallelism must stay visible in the text: two independent branches must not look like a
-  sequence of statements (see the LabVIEW / Blueprints difference in
-  [inspirations.md](inspirations.md)).
+- Parallelism is visible in the diagram, not in the layout of the text: each body is a flat list of
+  lines in canonical order, and `labcraft-cli diagram` draws a file for a reader without the window
+  (amended on 2026-12-25; the text had to show it too until then).
 
 ## D-09 — Intermediate representation (IR)
 

@@ -1085,8 +1085,9 @@ fields as a path in v0: `e.code` is rejected, and `handle` is how an error is to
 - **Default values flow like data.** A node without an `err` input (arithmetic, `match`) runs on
   the default values of a skipped node: after a missing resource, `voltage` is `0 V`. Only the
   `err` output says whether a value was measured. **Writing rule: a verdict always depends on
-  `err`**, through a `handle` (section 12, `Verdict.Error`). Propagating the absence of a value in
-  the language remains an open question (Q-16).
+  `err`**, through a `handle` (section 12, `Verdict.Error`). A number that goes where its `err` does not
+  follow, into a file for example, can go through a `handle` too: an arm `_` that yields `nan W` gives `nan W` after
+  an error, not `0 W`. The language has no absent value (Q-16).
 
 ### 7.3 Handling by category: `handle`
 
@@ -2819,7 +2820,7 @@ What the grammar alone does not say:
 | Q-3 | Temperatures and offset units | Rule 3.3; check the case of averaging temperatures |
 | Q-4 | `i64` to `f64` | Explicit, since precision can be lost |
 | Q-5 | Allow nesting `core.add(core.mul(a, b), c)`? | **Settled: no in v0.** One node per line; can be added later without breaking files |
-| Q-6 | Make parallelism visible in the text | Parallelism is visible in the diagram, but D-08 also asks for it in the text. The canonical form (5.2) does not mark independent branches yet, because "independent branch" needs a precise definition. To revisit on real examples |
+| Q-6 | Make parallelism visible in the text | **Settled: no, the diagram shows it.** Each body is a flat list of lines in canonical order (5.2): no blank line between independent branches, no `parallel` block, no comment written by the formatter |
 | Q-7 | Stopping a loop on error | **Settled: stop by default** when an `error` carry holds an error, `continue_on_error` to avoid it (6.3) |
 | Q-8 | Retry | Generic `retry` function or documented loop pattern |
 | Q-9 | Error wire on each call: too verbose? | **Settled: explicit everywhere.** It carries the order of actions; the text matches the diagram exactly |
@@ -2829,7 +2830,7 @@ What the grammar alone does not say:
 | Q-13 | State machine | Reference example written (section 13): readable without dedicated syntax. To be confirmed on a larger machine |
 | Q-14 | Functions passed as arguments | **Settled: typed function references in v0**, without anonymous functions or closures (section 4) |
 | Q-15 | Typed configuration loading | `config.load(path) -> (steps: [Step], err: error)`: file (TOML) to declared type, precise field errors |
-| Q-16 | Default values that flow like data | Writing rule in v0 (7.2: a verdict depends on `err`). Seen with `docs/rfc/check_power.lcf`, run against `libs/visa/sim/psu-timeout.toml`: when the current readback of a power check times out, the verdict is `Error`, as it should be, but the `power` output is `0 W`, a value that looks measured. Options: (a) keep default values and the writing rule; (b) propagate the absence of a value (a node that consumes the output of a skipped node is skipped in turn, and an output reads "no value"); (c) an optional type (`f64[W]?`) for outputs that may be missing. Topic for an RFC |
+| Q-16 | Default values that flow like data | **Settled for v0: they flow, and `err` alone says whether a value was measured** (7.2). In `docs/rfc/check_power.lcf`, run against `libs/visa/sim/psu-timeout.toml`, the current readback times out: the verdict is `Error` and `power` is `0 W`, with `io.timeout` on `err`. Not taken: the absence of a value that skips what reads it, and an optional type (`f64[W]?`), which would say on the value what the error wire says already |
 | Q-17 | Spread an array into a variadic parameter? | No in v0: call the function that takes an array (`string.join`). Spread syntax possible later |
 | Q-18 | Mini-language of `string.format` fields | Settled: the form of C++20, with a name and a display unit (5.4). Left open: the inverse reading `string.scan` |
 | Q-19 | Locked access to `ref<T>` | Structure that locks the reference during its body (8.1); syntax for M2. **Not built yet**: acquisition, HMI and log hold with queues and notifiers, and `ref<T>` brings the locks and the deadlocks, the largest risk of design; the language keeps it possible (8.1, the last point) |
