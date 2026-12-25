@@ -29,6 +29,6 @@ mod write;
 pub use canonicalize::{Formatted, canonicalize, coordinate_value, format, signed_coordinate};
 pub use decode::decode;
 pub use lexer::{Keyword, Lexer, NAMELESS, Token, TokenKind, fresh, is_fill, is_invisible, is_name, is_name_char, numbering_after};
-pub use order::{BodyOrders, Unorderable, canonical_order, canonical_orders};
+pub use order::{BodyOrders, Unorderable, canonical_order, canonical_orders, waits_in_cycles};
 pub use read::{OUTLINE_FIRST_LINE, Read, STACK_SIZE, read, read_outline, read_outline_mapped};
 pub use write::{TooLarge, write, write_constant, write_declaration, write_line, write_operand, write_pattern, write_type, write_unit};

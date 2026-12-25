@@ -94,6 +94,78 @@ fn a_line_can_wait_for_itself() {
     );
 }
 
+/// 5.2: "The inputs of a line are the names it reads", `[x]` reading `x` "whether it turns out to be a unit or an array", so that a unit
+/// or a category can close a cycle that no value does, and so can an element of the panel, which `ui.get` names (R-1). Each result is read off the names of the lines, by hand.
+const BY_NAME: &str = "a line waits for each name it reads, that of a unit, a category or an element too (5.2)";
+
+#[test]
+fn a_unit_closes_a_cycle() {
+    let body = "V = core.abs(v)\nv = core.with_unit(raw, [V])\ny = v";
+    assert_eq!(messages("raw: f64", "y: f64[V]", body), [format!("cycle: `V`, `v` wait for each other: {BY_NAME}")]);
+    // Each line waits only for the one before it, and a line that reads its own name waits for no other.
+    assert_eq!(judged("raw: f64", "y: f64[V]", "v = core.with_unit(raw, [V])\ny = core.abs(v)"), NOTHING);
+    assert_eq!(judged("raw: f64", "y: f64[V]", "V = core.with_unit(raw, [V])\ny = V"), NOTHING);
+    // `V` of an arm is not the one outside it (R-3): the arm reads `V` of its own line.
+    let hidden = "V = core.abs(v)\nv = match s {\n    true => {\n        V = core.with_unit(raw, [V])\n        yield V\n    }\n    false => yield 0.0 V\n}\ny = V";
+    assert_eq!(judged("raw: f64, s: bool", "y: f64[V]", hidden), NOTHING);
+}
+
+#[test]
+fn a_category_closes_a_cycle() {
+    let body = "e = errors.raise_if(late, io.timeout)\nio = e\ny = io";
+    assert_eq!(messages("late: bool", "y: error", body), [format!("cycle: `e`, `io` wait for each other: {BY_NAME}")]);
+}
+
+#[test]
+fn a_unit_closes_a_cycle_inside_a_structure_or_through_it() {
+    let inner = "y = match s {\n    true => {\n        V = core.abs(v)\n        v = core.with_unit(raw, [V])\n        yield v\n    }\n    false => yield 0.0 V\n}";
+    assert_eq!(messages("raw: f64, s: bool", "y: f64[V]", inner), [format!("cycle: `V`, `v` wait for each other: {BY_NAME}")]);
+    let of_a_loop = "y = for i in 0..3 {\n    V = core.abs(v)\n    v = core.with_unit(raw, [V])\n    last v\n}";
+    assert_eq!(judged("raw: f64", "y: f64[V]", of_a_loop), ["LC4001"]);
+    // The arm reads the unit, so the line of the `match` waits for `V`.
+    let through = "V = core.abs(v)\nv = match s {\n    true => {\n        w = core.with_unit(raw, [V])\n        yield w\n    }\n    false => yield 0.0 V\n}\ny = v";
+    assert_eq!(messages("raw: f64, s: bool", "y: f64[V]", through), [format!("cycle: `V`, `v` wait for each other: {BY_NAME}")]);
+}
+
+#[test]
+fn each_cycle_is_said_once_whatever_closes_it() {
+    let two = "A = core.abs(a)\nV = core.abs(v)\na = core.with_unit(raw, [A])\nv = core.with_unit(raw, [V])\ny = v";
+    assert_eq!(judged("raw: f64", "y: f64[V]", two), ["LC4001", "LC4001"]);
+    // A cycle of values is said first, and what the names close once it is gone.
+    let apart = "V = core.abs(v)\na = core.add(b, 1.0)\nb = core.mul(a, 2.0)\nv = core.with_unit(raw, [V])\ny = v";
+    let of_values = "cycle: `a`, `b` wait for each other: a value can be fed back only through a carry (5.2)";
+    assert_eq!(messages("raw: f64", "y: f64[V]", apart), [of_values]);
+    let joined = "V = core.abs(v)\na = core.unitless(v, [V])\nv = core.with_unit(a, [V])\ny = v";
+    assert_eq!(
+        messages("raw: f64", "y: f64[V]", joined),
+        ["cycle: `a`, `v` wait for each other: a value can be fed back only through a carry (5.2)"]
+    );
+}
+
+#[test]
+fn an_element_closes_a_cycle() {
+    let get = "old = ui.get(level)\nlevel = core.add(old, a)";
+    assert_eq!(judged_panel("level: f64", get, "indicator level: numeric"), ["LC4001"]);
+    let set = "#s: ui.set(level, a)\nlevel = core.add(a, 1.0, after: #s)";
+    assert_eq!(judged_panel("level: f64", set, "indicator level: numeric"), ["LC4001"]);
+}
+
+/// "One error, one diagnostic" (cli.md 3): the line that hides a carry or an input has its own error, and giving it its right name
+/// takes the cycle of names away.
+#[test]
+fn a_cycle_that_another_error_closes_is_not_said() {
+    let forgotten = "y = loop carry n = 0.0 {\n    m = core.add(n, x)\n    n = m\n    done = core.ge(m, 9.0)\n    until done\n}";
+    let input = "z = core.mul(x, 2.0)\nx = core.add(z, 1.0)\ny = z";
+    let unit = "foo = core.abs(v)\nv = core.with_unit(x, [foo])\ny = core.unitless(foo, [V])";
+    // An error that has nothing to do with the cycle: the cycle is said once it is fixed.
+    let other = "V = core.abs(v)\nbad = core.add(x, true)\nv = core.with_unit(x, [V])\ny = core.unitless(v, [V])";
+    assert_eq!(judged("x: f64", "y: f64", &other.replace("true", "1.0")), ["LC4001"]);
+    for body in [forgotten, input, unit, other] {
+        let codes = judged("x: f64", "y: f64", body);
+        assert!(!codes.is_empty() && !codes.contains(&"LC4001"), "{codes:?}\n{body}");
+    }
+}
+
 #[test]
 fn an_order_wire_counts_in_a_cycle() {
     let body = "#a: u = core.add(x, 1.0, after: #b)\n#b: v = core.add(x, 2.0, after: #a)\ny = core.add(u, v)";

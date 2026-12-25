@@ -466,7 +466,7 @@ section 3), not a diagnostic.
 
 | Code | Severity | Problem | Spec |
 |---|---|---|---|
-| `LC4001` | error | Cycle: a value can be fed back only through a carry. An order wire counts. Once per cycle, on its first written line, naming at most five values; what only waits for a cycle has nothing more to say | 5.2 |
+| `LC4001` | error | Cycle: a value can be fed back only through a carry. An order wire counts, and so does each name that a line reads, that of a unit, a category or a panel element too, when another line of its body defines it; a cycle that only such names close is said once the function has no other error. Once per cycle, on its first written line, naming at most five values; what only waits for a cycle has nothing more to say | 5.2 |
 | `LC4002` | error | Function output not bound (on its declaration), or bound twice (on the second written line, once per output) | R-2 |
 | `LC4003` | error | Carry with no `next` (on its declaration), or with two (on the second one). Not on a loop where a `next` names no carry, which has its `LC2018`, nor on a `for parallel`, which has its `LC4004` | R-6 |
 | `LC4004` | error | `for parallel` with a carry, or with an `until`, once per loop: on its first carry, or else on the whole `until` line, whose node is that line | 6.2 |

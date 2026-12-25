@@ -114,6 +114,12 @@ pub fn canonical_orders(body: &Body, signature: &Signature, names: &Interner) ->
     found
 }
 
+/// What the lines wait for in each body of a function whose lines are in a cycle: (the statement that reads, the statement that
+/// defines what it reads). Empty when no body has a cycle.
+pub fn waits_in_cycles(body: &Body, signature: &Signature, names: &Interner) -> Vec<(Id, Id)> {
+    walk(body, Some(signature), names).waits
+}
+
 /// A body that waits for the bodies inside it: what holds it (`None` for the function), the body, those still to do.
 type Pending<'a> = (Option<Id>, &'a Body, Vec<(Id, &'a Body)>);
 
@@ -139,12 +145,16 @@ pub(crate) type BodyOrder = Result<Option<Vec<usize>>, Unorderable>;
 
 /// The order of `body` and of every body inside it, innermost first: [`sub_bodies`] walks them the same way.
 pub(crate) fn analyse(body: &Body, signature: Option<&Signature>, names: &Interner) -> Vec<BodyOrder> {
-    let mut analysis = Analysis { names, tops: HashMap::new(), scopes: Vec::new(), frames: Vec::new(), orders: Vec::new() };
+    walk(body, signature, names).orders
+}
+
+fn walk<'a>(body: &Body, signature: Option<&Signature>, names: &'a Interner) -> Analysis<'a> {
+    let mut analysis = Analysis { names, tops: HashMap::new(), scopes: Vec::new(), frames: Vec::new(), orders: Vec::new(), waits: Vec::new() };
     let terminals = signature.map(Terminals::of);
     let mark = analysis.scopes.len();
     analysis.open(body, terminals.as_ref());
     analysis.close(body, mark, terminals.as_ref());
-    analysis.orders
+    analysis
 }
 
 /// The bodies directly inside a statement, in the order of the walk of [`analyse`].
@@ -209,6 +219,8 @@ struct Analysis<'a> {
     scopes: Vec<Scoped>,
     frames: Vec<Frame>,
     orders: Vec<BodyOrder>,
+    /// [`waits_in_cycles`].
+    waits: Vec<(Id, Id)>,
 }
 
 impl Analysis<'_> {
@@ -263,7 +275,7 @@ impl Analysis<'_> {
         let frame = self.frames.pop();
         self.unbind_to(mark);
         if let Some(frame) = frame {
-            self.orders.push(order(body, frame, terminals, self.names));
+            self.orders.push(order(body, frame, terminals, self.names, &mut self.waits));
         }
     }
 
@@ -506,7 +518,8 @@ fn line_in_a_cycle(waiting: &[u32], edges: &[(usize, usize)]) -> usize {
     first
 }
 
-fn order(body: &Body, frame: Frame, terminals: Option<&Terminals>, names: &Interner) -> BodyOrder {
+/// The order of one body; when a cycle leaves it none, `waits` gets what its lines wait for.
+fn order(body: &Body, frame: Frame, terminals: Option<&Terminals>, names: &Interner, waits: &mut Vec<(Id, Id)>) -> BodyOrder {
     if let Some(line) = frame.twice {
         return Err(Unorderable::DefinedTwice(line));
     }
@@ -550,6 +563,8 @@ fn order(body: &Body, frame: Frame, terminals: Option<&Terminals>, names: &Inter
         }
     }
     if result.len() < count {
+        let id = |line: usize| body.statements.get(line).map(|statement| statement.id);
+        waits.extend(frame.edges.iter().filter_map(|(reader, definer)| Some((id(*reader)?, id(*definer)?))));
         return Err(Unorderable::Cycle(line_in_a_cycle(&waiting, &frame.edges)));
     }
     if result.iter().enumerate().all(|(index, line)| index == *line) { Ok(None) } else { Ok(Some(result)) }

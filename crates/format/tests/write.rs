@@ -1,6 +1,6 @@
 //! Canonical form, rule by rule (spec 5.2): what `fmt` makes of a file, line order and layout of the text.
 
-use labcraft_format::{Unorderable, canonical_order, canonical_orders, format, read, write_line};
+use labcraft_format::{Unorderable, canonical_order, canonical_orders, format, read, waits_in_cycles, write_line};
 use labcraft_graph::{Body, Decl, Function, Id, Rhs, StatementKind};
 use labcraft_types::{Code, Interner, Limits};
 
@@ -1121,9 +1121,11 @@ fn canonical_orders_gives_each_body_what_canonical_order_gives_it() {
     let inner = every_body(&model.body);
     assert_eq!(inner.len(), 4);
     // `u = f(t)`, the first line of the one cycle, in the last arm.
-    let first = inner.iter().find(|(owner, _)| orders.of(*owner) == Some(Err(Unorderable::Cycle(0)))).and_then(|(_, body)| body.statements.first());
-    assert!(first.is_some());
-    assert_eq!(orders.cycle(&model.body), first);
+    let cycle = inner.iter().find(|(owner, _)| orders.of(*owner) == Some(Err(Unorderable::Cycle(0)))).map(|(_, body)| &body.statements).unwrap();
+    assert_eq!(orders.cycle(&model.body), cycle.first());
+    // `u` reads `t` and `t` reads `u`; the other bodies have an order.
+    let [u, t] = [0, 1].map(|line| cycle[line].id);
+    assert_eq!(waits_in_cycles(&model.body, &model.signature, &names), [(u, t), (t, u)]);
     for (owner, body) in inner {
         let alone = canonical_order(body, None, &names);
         assert_eq!(orders.of(owner), Some(alone.as_deref().map_err(|fault| *fault)), "{owner:?}");

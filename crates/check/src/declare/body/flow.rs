@@ -8,13 +8,14 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use labcraft_format::waits_in_cycles;
 use labcraft_graph::{
     Arg, Arm, Body, Call, Clause, ClauseKind, Function, Id, Operand, OrderRef, PanelItem, Pattern, Rhs, Signature, Statement, StatementKind,
     Target as Line,
 };
 use labcraft_types::panel::Press;
 use labcraft_types::text::grouped;
-use labcraft_types::{Code, Diagnostic, Name, Related, Ty, TyId, cut_text};
+use labcraft_types::{Code, Diagnostic, Fix, Name, Related, Ty, TyId, cut_text};
 
 use super::super::{Pass, Scope, path_text};
 use super::types::panel::ui_node;
@@ -707,6 +708,12 @@ pub(super) fn judge_function<'a>(
     if errors != flow.pass.function_errors || faulty || generic {
         return;
     }
+    // A cycle that only the names close waits for the other errors: a line that hides a carry or an input has its own, and may close one.
+    let waits = waits_in_cycles(&function.body, signature, flow.names());
+    if !waits.is_empty() {
+        flow.judge_cycles_of_names(&waits);
+        return;
+    }
     flow.judge_err_outputs();
     let resources = flow.follow_resources(signature, &order);
     flow.judge_buttons(&resources);
@@ -729,10 +736,15 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
     }
 
     fn say(&mut self, code: Code, message: String, id: Id, statement: Option<&Statement>, related: Vec<Related>) {
+        self.say_with_fixes(code, message, id, statement, related, Vec::new());
+    }
+
+    fn say_with_fixes(&mut self, code: Code, message: String, id: Id, statement: Option<&Statement>, related: Vec<Related>, fixes: Vec<Fix>) {
         let mut diagnostic: Diagnostic = at(code, message, &self.scope.file.shown, &self.scope.model.source_map, id);
         diagnostic.function = self.scope.function.map(|name| cut_text(name).into_owned());
         diagnostic.node = statement.map(|statement| node_of(statement, self.pass.names));
         diagnostic.related = related;
+        diagnostic.fixes = fixes;
         self.pass.push(self.scope.library, diagnostic);
     }
 
@@ -887,39 +899,69 @@ impl<'a> Flow<'_, '_, '_, 'a, '_> {
                 list.push(*to as usize);
             }
         }
-        let names = self.names();
-        for component in cycles(&edges) {
-            // Steps come in written order. The ids of a structure come after those of its body.
-            let mut sorted = component;
-            sorted.sort_unstable();
-            let mut seen = HashSet::new();
-            let lines: Vec<&'a Statement> =
-                sorted.iter().filter_map(|step| self.graph.steps.get(*step)).map(|step| step.statement).filter(|line| seen.insert(line.id)).collect();
-            let Some(first) = lines.first().copied() else { continue };
-            let mut texts: Vec<String> = lines
-                .iter()
-                .filter_map(|line| {
-                    let target = targets_of(line).iter().find_map(|target| match target {
-                        Line::Name(_, name) => Some(*name),
-                        Line::Skip(_) | Line::Next(..) => None,
-                    });
-                    match (target, line.label) {
-                        (Some(name), _) => Some(format!("`{}`", cut_text(names.resolve(name)))),
-                        (None, Some(label)) => Some(format!("`#{}`", cut_text(names.resolve(label.name)))),
-                        (None, None) => None,
-                    }
-                })
-                .collect();
-            texts.sort_unstable();
-            texts.dedup();
-            let more = texts.len().saturating_sub(NAMES_SHOWN);
-            texts.truncate(NAMES_SHOWN);
-            let list = if more > 0 { format!("{} and {more} more", texts.join(", ")) } else { texts.join(", ") };
-            let waits = if lines.len() == 1 { "waits for itself" } else { "wait for each other" };
-            let why = "a value can be fed back only through a carry";
-            let related = lines.iter().skip(1).take(NAMES_SHOWN).map(|line| self.here("part of this cycle".to_owned(), line.id)).collect();
-            self.say(Code::Lc4001, format!("cycle: {list} {waits}: {why} (5.2)"), first.id, Some(first), related);
+        self.say_cycles(&edges, "a value can be fed back only through a carry", None);
+    }
+
+    /// 5.2: `LC4001` too, for the lines of a body that wait for each other by the names they read (`waits_in_cycles`), when no value
+    /// closes the cycle: neither `fmt` nor a run could order them.
+    fn judge_cycles_of_names(&mut self, waits: &[(Id, Id)]) {
+        let opening = self.graph.steps.iter().enumerate().filter(|(_, step)| !step.closing);
+        let places: HashMap<Id, usize> = opening.map(|(index, step)| (step.statement.id, index)).collect();
+        let mut edges: Vec<Vec<usize>> = vec![Vec::new(); self.graph.steps.len()];
+        for (reader, definer) in waits {
+            if let (Some(reader), Some(definer)) = (places.get(reader), places.get(definer))
+                && let Some(list) = edges.get_mut(*definer)
+            {
+                list.push(*reader);
+            }
         }
+        let title = "give the value another name than that of the unit, the category or the element";
+        self.say_cycles(&edges, "a line waits for each name it reads, that of a unit, a category or an element too", Some(title));
+    }
+
+    /// `LC4001` for each cycle among the steps, with the title of what repairs it.
+    fn say_cycles(&mut self, edges: &[Vec<usize>], why: &str, fix: Option<&str>) {
+        for mut component in cycles(edges) {
+            // Steps come in written order. The ids of a structure come after those of its body.
+            component.sort_unstable();
+            let mut seen = HashSet::new();
+            let lines: Vec<&'a Statement> = component
+                .iter()
+                .filter_map(|step| self.graph.steps.get(*step))
+                .map(|step| step.statement)
+                .filter(|line| seen.insert(line.id))
+                .collect();
+            let fixes = fix.iter().map(|title| Fix { title: (*title).to_owned(), edits: Vec::new() }).collect();
+            self.say_cycle(&lines, why, fixes);
+        }
+    }
+
+    /// `LC4001` on the first of these lines, which are in written order.
+    fn say_cycle(&mut self, lines: &[&'a Statement], why: &str, fixes: Vec<Fix>) {
+        let names = self.names();
+        let Some(first) = lines.first().copied() else { return };
+        let mut texts: Vec<String> = lines
+            .iter()
+            .filter_map(|line| {
+                let target = targets_of(line).iter().find_map(|target| match target {
+                    Line::Name(_, name) => Some(*name),
+                    Line::Skip(_) | Line::Next(..) => None,
+                });
+                match (target, line.label) {
+                    (Some(name), _) => Some(format!("`{}`", cut_text(names.resolve(name)))),
+                    (None, Some(label)) => Some(format!("`#{}`", cut_text(names.resolve(label.name)))),
+                    (None, None) => None,
+                }
+            })
+            .collect();
+        texts.sort_unstable();
+        texts.dedup();
+        let more = texts.len().saturating_sub(NAMES_SHOWN);
+        texts.truncate(NAMES_SHOWN);
+        let list = if more > 0 { format!("{} and {more} more", texts.join(", ")) } else { texts.join(", ") };
+        let waits = if lines.len() == 1 { "waits for itself" } else { "wait for each other" };
+        let related = lines.iter().skip(1).take(NAMES_SHOWN).map(|line| self.here("part of this cycle".to_owned(), line.id)).collect();
+        self.say_with_fixes(Code::Lc4001, format!("cycle: {list} {waits}: {why} (5.2)"), first.id, Some(first), related, fixes);
     }
 
     /// Where the `err` output of a function or a primitive is, with how many outputs it has. `core.call` runs what only a wire says.

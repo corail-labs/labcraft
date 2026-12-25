@@ -54,7 +54,7 @@ never on the text of a message.
 | `LC20…` | Names | Spelling, the `use` line, the file name (`LC2023`), a value defined twice (`LC2012`) |
 | `LC21…` | Calls | Targets (`LC2103`), a required input missing (`LC2101`), arguments in the wrong order (`LC2104`) |
 | `LC30…` | Types and units | `expected` and `found`; a bare number beside a unit; a narrowing that needs a node |
-| `LC40…`, `LC41…` | Dataflow and structures | A cycle (`LC4001`, feed back through a carry), an output never bound (`LC4002`), a carry with no `next` (`LC4003`) |
+| `LC40…`, `LC41…` | Dataflow and structures | A cycle (`LC4001`: feed back through a carry, or rename the value that has the name of a unit, a category or an element), an output never bound (`LC4002`), a carry with no `next` (`LC4003`) |
 | `LC50…` | Panel, layout, icon | The kind of an element, its direction and its type (`LC5010`, `LC5011`, `LC5013`, `LC5020`); an element parameter (`LC5023`, `LC5024`): section 1a |
 
 ## 1a. The panel codes of 0.6.0

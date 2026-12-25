@@ -1,0 +1,9 @@
+labcraft 1
+
+use core
+
+fn f(raw: f64) -> (y: f64[V]) {
+    V = core.abs(v)
+    v = core.with_unit(raw, [V])
+    y = v
+}

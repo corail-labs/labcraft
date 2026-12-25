@@ -484,7 +484,9 @@ This is the central rule of dataflow. A node runs when its inputs are available,
 written. Two lines with no dependency between them can run in parallel.
 
 - A reference to a value that does not exist, or a cycle (a value can only be fed back through a
-  carry, 6.2), is an error at edit time.
+  carry, 6.2), is an error at edit time. Lines that wait for one another by the names they read, as the
+  canonical form counts them (below), are a cycle too, even when one of these names is that of a unit,
+  a category or a panel element: such a body has no order.
 
 **Canonical form.** It is how the IDE and `labcraft-cli fmt` write a file: the order of the lines,
 then the layout of the text. It guarantees the text → graph → text round trip, byte for byte (D-08).

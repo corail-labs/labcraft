@@ -1,7 +1,7 @@
 //! No command writes a body whose lines wait for one another when every body of the text before had a canonical order (spec
-//! 5.2). A body in a cycle has none, so `run` cannot order it either, and `check` says nothing when only a unit or a category
-//! closes the cycle. A command that refuses a wire looks for a cycle through that wire; here the text that the command would
-//! write is asked, whatever closed the cycle.
+//! 5.2). A body in a cycle has none, and `check` refuses it (`LC4001`), even when only a unit, a category or an element closes it. A
+//! command that refuses a wire looks for a cycle through that wire; here the text that the command would write is asked,
+//! whatever closed the cycle.
 
 use labcraft_format::{BodyOrders, canonical_orders, read};
 use labcraft_graph::{Decl, Function};
