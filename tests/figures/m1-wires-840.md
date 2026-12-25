@@ -1,0 +1,33 @@
+# Figures after the tracks that change their height
+
+Written once by the code of #840 (a wire that would climb over a column of stacked structures changes its height in the
+channels between the columns; notation 2.2): `cargo xtask figures`, on 2026-12-25, on the decision of the owner. A change
+of height adds a vertical in a channel, which may widen it by 8: when a wire gains or loses one, the columns after it move
+by 8, so some figures of stability rise by design. Moved (mean): `run_step` from 2.5 to 2.7, `soak.soak` from 5.4 to 6.4,
+`soak_bench.soak_bench` from 21.4 to 22.8; moved (most): `modbus_tcp.read_holding_registers` from 39 to 40; the others equal
+or lower. They replace `m1-blocks-740.md` as the threshold of scenario 5 of `docs/acceptance-m1.md`, point 2: `cargo xtask
+figures --against tests/figures/m1-wires-840.md` fails when a figure of stability of an example is worse now. Never
+written again from the code under test.
+
+| Function | Nodes | Size | Zoom to fit | Wires probed | Moved | Column changed |
+|---|---|---|---|---|---|---|
+| `bench_selftest` | 2 | 422 × 164 | 100 % | 0 | – / 0 | – / 0 |
+| `channel_voltage` | 1 | 398 × 440 | 100 % | 0 | – / 0 | – / 0 |
+| `check_voltage` | 9 | 1078 × 408 | 100 % | 6 | 4.5 / 7 | 1.3 / 2 |
+| `first_bench` | 16 | 1720 × 388 | 77 % | 5 | 6.6 / 14 | 2.8 / 6 |
+| `projectile` | 24 | 1294 × 668 | 83 % | 17 | 11.0 / 22 | 5.6 / 11 |
+| `read_voltage` | 4 | 550 × 188 | 100 % | 1 | 2.0 / 2 | 2.0 / 2 |
+| `run_step` | 7 | 1102 × 228 | 100 % | 6 | 2.7 / 4 | 1.0 / 2 |
+| `settle` | 11 | 1166 × 376 | 100 % | 7 | 4.0 / 7 | 1.4 / 5 |
+| `station` | 17 | 1432 × 1360 | 41 % | 9 | 5.4 / 12 | 1.4 / 4 |
+| `two_benches` | 23 | 1206 × 624 | 89 % | 12 | 8.4 / 14 | 3.2 / 5 |
+| `wait_dut` | 12 | 1326 × 376 | 100 % | 10 | 6.5 / 9 | 3.2 / 8 |
+| `dmm_driver.read_dc_volts` | 2 | 422 × 164 | 100 % | 1 | 1.0 / 1 | 0.0 / 0 |
+| `modbus_tcp.read_from` | 3 | 464 × 240 | 100 % | 0 | – / 0 | – / 0 |
+| `modbus_tcp.read_holding_registers` | 40 | 3456 × 624 | 38 % | 35 | 20.0 / 40 | 0.7 / 3 |
+| `psu.set_voltage` | 3 | 486 × 164 | 100 % | 2 | 1.5 / 2 | 0.0 / 0 |
+| `relays.apply` | 2 | 414 × 164 | 100 % | 1 | 1.0 / 1 | 0.0 / 0 |
+| `soak.set_voltage` | 3 | 486 × 164 | 100 % | 2 | 1.5 / 2 | 0.0 / 0 |
+| `soak.soak` | 14 | 1166 × 480 | 100 % | 8 | 6.4 / 13 | 4.8 / 9 |
+| `soak.soak_test` | 10 | 1366 × 328 | 98 % | 1 | 10.0 / 10 | 2.0 / 2 |
+| `soak_bench.soak_bench` | 46 | 3518 × 1456 | 38 % | 18 | 22.8 / 43 | 5.6 / 16 |

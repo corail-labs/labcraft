@@ -35,6 +35,9 @@ mod deep;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod drags;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod long_wires;
+
 #[cfg(test)]
 mod editing;
 

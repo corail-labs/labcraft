@@ -147,15 +147,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1039" y="541" font-size="10" style="fill: var(--ink-muted)">e5</text>
 </g>
 <g data-wire="asked" data-from="asked.result" data-to="how_many.value e13.asked n.asked" data-conversion="u16→i64">
-<path d="M555 448 L584 448 Q590 448 590 442 L590 86 Q590 80 596 80 L1144 80 Q1150 80 1150 86 L1150 514 Q1150 520 1156 520 L1187 520" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<path d="M1150 80 L1920 80 Q1926 80 1926 86 L1926 234 Q1926 240 1932 240 L1939 240" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M555 448 L584 448 Q590 448 590 454 L590 490 Q590 496 596 496 L1144 496 Q1150 496 1150 502 L1150 514 Q1150 520 1156 520 L1187 520" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M1150 496 L1150 86 Q1150 80 1156 80 L1920 80 Q1926 80 1926 86 L1926 234 Q1926 240 1932 240 L1939 240" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <path d="M1926 80 L2773 80 Q2779 80 2779 86 L2779 348 Q2779 352 2783 352 L2787 352" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<circle cx="1150" cy="80" r="3" style="fill: var(--wire-data)"/>
+<circle cx="1150" cy="496" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1926" cy="80" r="3" style="fill: var(--wire-data)"/>
 <rect x="1161.98" y="513" width="14.02" height="14" rx="2" style="fill: var(--pill-fill)"/>
 <text x="1165.98" y="523.65" font-size="10" style="fill: var(--mark-coercion)">→</text>
-<text x="594" y="77" font-size="10" style="fill: var(--ink-muted)">asked</text>
-<text x="1669.45" y="77" font-size="10" style="fill: var(--ink-muted)">asked</text>
+<text x="1949.45" y="77" font-size="10" style="fill: var(--ink-muted)">asked</text>
 </g>
 <g data-wire="e6" data-from="start.err" data-to="how_many.err">
 <path d="M1131 544 L1187 544" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>
@@ -240,10 +239,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-wire="pdu" data-from="pdu.data" data-to="code.data e13.pdu err_out.pdu">
 <path d="M1715 536 L1728 536 Q1734 536 1734 530 L1734 526 Q1734 520 1740 520 L1771 520" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<path d="M1734 520 L1734 102 Q1734 96 1740 96 L1912 96 Q1918 96 1918 102 L1918 514 Q1918 520 1924 520 L1939 520" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
-<path d="M1918 96 L2933 96 Q2939 96 2939 102 L2939 514 Q2939 520 2945 520 L2979 520" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M1734 520 L1734 462 Q1734 456 1740 456 L1912 456 Q1918 456 1918 462 L1918 514 Q1918 520 1924 520 L1939 520" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
+<path d="M1918 456 L1918 102 Q1918 96 1924 96 L2933 96 Q2939 96 2939 102 L2939 514 Q2939 520 2945 520 L2979 520" style="fill: none; stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="1734" cy="520" r="3" style="fill: var(--wire-data)"/>
-<circle cx="1918" cy="96" r="3" style="fill: var(--wire-data)"/>
+<circle cx="1918" cy="456" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-wire="e11" data-from="pdu.err" data-to="code.err">
 <path d="M1715 544 L1771 544" style="fill: none; stroke: var(--wire-error); stroke-width: 4"/>

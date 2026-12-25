@@ -164,20 +164,20 @@ impl Routing {
     pub(crate) fn routes_in(&self, columns: &[usize], count: usize, channel_at: &[i64], room: &[Option<Room>]) -> (Plan, Vec<Routed>) {
         let columns: Vec<(usize, usize)> = columns.iter().map(|&column| (column, column)).collect();
         let ends = self.wire_ends(&self.nodes, &columns, count, self.width);
-        let plan = self.plan((&self.nodes, &self.vias), &ends, &columns, count, false);
+        let plan = self.plan((&self.nodes, &self.vias), &ends, &columns, count, None);
         let routes = route::geometry(&plan, &ends, channel_at, room, &walls(&self.nodes));
         (plan, routes)
     }
 
-    /// The plan of its wires, its nodes and the waypoints of the file where `nodes` and `vias` say; `placed` when the file
-    /// places a node of the body.
+    /// The plan of its wires, its nodes and the waypoints of the file where `nodes` and `vias` say; `tight` when the file
+    /// places a node of the body: by channel, whether it has no room for a vertical (`BodyIn::tight`).
     fn plan(
         &self,
         (nodes, vias): (&[Standing], &[Waypoints]),
         ends: &[Option<Ends>],
         columns: &[(usize, usize)],
         count: usize,
-        placed: bool,
+        tight: Option<&[bool]>,
     ) -> Plan {
         let (blocks, over) = Routing::blocks(nodes, columns, count);
         route::plan(&route::BodyIn {
@@ -186,8 +186,9 @@ impl Routing {
             columns: count,
             blocks: &blocks,
             over: &over,
+            tight: tight.unwrap_or_default(),
             axis: self.axis,
-            placed,
+            placed: tight.is_some(),
             vias,
             origin: self.origin,
         })
@@ -233,9 +234,10 @@ impl Routing {
     /// How wide the channel before its first column is, its nodes in the columns that they make where they stand: the plan
     /// reads only the heights of the ends, so it is as wide wherever the left edge of the frame stands.
     pub(crate) fn first_channel(&self) -> i64 {
-        let Stood { columns, count, .. } = stood(&self.nodes, &self.ends, self.left_zone);
-        let ends = self.wire_ends(&self.nodes, &columns, count, self.width);
-        self.plan((&self.nodes, &self.vias), &ends, &columns, count, true).channel(1)
+        let stood = stood(&self.nodes, &self.ends, self.left_zone);
+        let Stood { columns, count, .. } = &stood;
+        let ends = self.wire_ends(&self.nodes, columns, *count, self.width);
+        self.plan((&self.nodes, &self.vias), &ends, columns, *count, Some(&stood.tight())).channel(1)
     }
 
     /// [`Routing::routes_where_they_stand`], the nodes, the waypoints `vias` and the width `width` counted from the left edge
@@ -245,7 +247,7 @@ impl Routing {
         let Stood { columns, count, channel_at, .. } = &stood;
         let (columns, count) = (columns.as_slice(), *count);
         let mut ends = self.wire_ends(nodes, columns, count, width);
-        let mut plan = self.plan((nodes, vias), &ends, columns, count, true);
+        let mut plan = self.plan((nodes, vias), &ends, columns, count, Some(&stood.tight()));
         // The last channel of the routes, before the terminals on the right, as wide as its slots: the plan reads only the
         // heights of the ends, so the terminals on the right move out with the frame and the plan stays.
         if let (Some(right_zone), Some(&last)) = (right_zone, channel_at.get(count + 1)) {
@@ -425,6 +427,14 @@ struct Stood {
     beside: Vec<(Vec<Beside>, Vec<Beside>)>,
     /// Where the wires of the terminals on the left of the frame start (`room_between`).
     frame_wires: i64,
+}
+
+impl Stood {
+    /// By channel, whether its blocks leave less than 16 from side to side: no vertical stands 8 from both.
+    fn tight(&self) -> Vec<bool> {
+        let least = 2 * style::wire_gap();
+        self.room.iter().map(|room| room.is_some_and(|room| room.blocks < least)).collect()
+    }
 }
 
 impl Channels for Stood {

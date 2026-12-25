@@ -18,19 +18,19 @@ use crate::{Embedded, PROGRAMS};
 const FAR: i64 = 4_000;
 
 /// The files of the repository under a root, with its last `/`, checked together.
-struct Set {
+pub(crate) struct Set {
     root: &'static str,
     files: Vec<&'static Embedded>,
 }
 
 impl Set {
-    fn under(root: &'static str) -> Set {
+    pub(crate) fn under(root: &'static str) -> Set {
         Set { root, files: PROGRAMS.iter().filter(|file| file.path.starts_with(root)).collect() }
     }
 
     /// The drawing of each function of the set in `view`, by the path of its file under the root, with the texts of
     /// `replaced`; those of the file `only` alone when it is given.
-    fn drawn(&self, replaced: &HashMap<String, String>, view: &ViewState, only: Option<&str>) -> BTreeMap<String, Drawing> {
+    pub(crate) fn drawn(&self, replaced: &HashMap<String, String>, view: &ViewState, only: Option<&str>) -> BTreeMap<String, Drawing> {
         let mut names = Interner::new();
         let checked = check(project_replacing(self.root, self.files.iter().copied(), replaced), &Shipped, &mut names, &Limits::default());
         let mut found = BTreeMap::new();

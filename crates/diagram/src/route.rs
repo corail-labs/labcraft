@@ -3,8 +3,8 @@
 //! - **The plan**, which needs the heights only, so that placement can make each channel as wide as it needs before
 //!   anything is placed across: the wires are grouped by the value they carry, one net per source. A reader in the
 //!   column after the source is reached by a vertical of the net in the channel between them; a reader further on by a
-//!   horizontal track above the nodes of the columns that the net passes over, and a vertical in the channel before its
-//!   column. An error that leaves the main chain runs below it instead. The verticals of a channel each get a slot, 8
+//!   horizontal track between or above the nodes of the columns that the net passes over, which may change its height from
+//!   one to the next, and a vertical in the channel before its column. An error that leaves the main chain runs below it instead. The verticals of a channel each get a slot, 8
 //!   apart, so that no two share a segment; the tracks stack 8 apart, above what they pass over.
 //! - **The geometry**, once the columns are placed: each wire as a polyline from its source to its reader, the trunk
 //!   of a net shared by its branches, and a junction point where a branch leaves it.
@@ -90,6 +90,9 @@ pub struct BodyIn<'a> {
     /// The nodes that stand over several columns of `blocks` (#781), each once and not in `blocks`: the first column, the
     /// last, its top and its bottom; by first column.
     pub over: &'a [(usize, usize, (i64, i64))],
+    /// By channel, whether the nodes on its two sides leave no room for a vertical 8 from each, where the file places them: no
+    /// track changes its height there. None is when it is empty.
+    pub tight: &'a [bool],
     /// The height of the main error chain.
     pub axis: Option<i64>,
     /// Whether the file places a node of the body: the axis then bounds the wires only over the columns where a node
@@ -101,6 +104,14 @@ pub struct BodyIn<'a> {
     /// plan of a body moved by `d`, with its origin, is the same plan moved by `d`, so that each channel needs as many
     /// slots once the nodes are placed as when its width was set.
     pub origin: i64,
+}
+
+impl BodyIn<'_> {
+    /// The top and the bottom of each node that stands in one of the columns `first..=last`.
+    fn nodes_over(&self, (first, last): (usize, usize)) -> impl Iterator<Item = (i64, i64)> + '_ {
+        let over = self.over.iter().take_while(move |&&(from, _, _)| from <= last).filter(move |&&(_, to, _)| to >= first);
+        self.blocks.get(first..=last).unwrap_or_default().iter().flatten().chain(over.map(|(_, _, band)| band)).copied()
+    }
 }
 
 /// A vertical of a net in a channel: from `y0` to `y1`, entered from the left at `entry`, left to the right at `outs`.
@@ -126,10 +137,28 @@ struct NetPlan {
     source_column: usize,
     /// The vertical in the channel after the source.
     first: Option<usize>,
-    /// The height of the track, above the nodes, or below the chain.
+    /// The height of the track, above the nodes, or below the chain: the first one when it changes.
     track: Option<i64>,
-    /// By column reached beyond the next one: its vertical, if the readers there are not at the height of the track.
+    /// Where the track changes its height ([`stepped`]): each channel, in order, with the height from there on.
+    steps: Vec<(usize, i64)>,
+    /// By column reached beyond the next one, or before which the track changes its height: its vertical, if the readers
+    /// there are not at the height of the track.
     drops: BTreeMap<usize, Option<usize>>,
+}
+
+impl NetPlan {
+    /// The height at which its track enters channel `channel`.
+    fn enters(&self, channel: usize) -> Option<i64> {
+        let before = self.steps.get(..self.steps.partition_point(|&(at, _)| at < channel))?;
+        before.last().map(|&(_, height)| height).or(self.track)
+    }
+
+    /// Its track, from its first channel to the one where each height ends, with the heights.
+    fn runs(&self, last: usize) -> impl Iterator<Item = (usize, usize, i64)> + '_ {
+        let from = self.track.map(|track| (self.source_column + 1, track));
+        let ends = self.steps.iter().map(|&(at, _)| at).chain([last]);
+        from.into_iter().chain(self.steps.iter().copied()).zip(ends).map(|((start, height), end)| (start, end, height))
+    }
 }
 
 /// A wire that goes back: the wire, its track, its vertical up and down, the net it joins.
@@ -362,7 +391,15 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
         if farthest > first.from_column + 1 {
             spans.push((farthest - first.from_column, std::cmp::Reverse(first.from_column), index));
         }
-        nets.push(NetPlan { wires, source: first.from, source_column: first.from_column, first: None, track: None, drops: BTreeMap::new() });
+        nets.push(NetPlan {
+            wires,
+            source: first.from,
+            source_column: first.from_column,
+            first: None,
+            track: None,
+            steps: Vec::new(),
+            drops: BTreeMap::new(),
+        });
     }
     spans.sort_unstable();
     // The heights where a wire leaves or reaches each channel, with its net: a track that starts at the height of its
@@ -383,6 +420,7 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
     for list in &mut ends_in {
         list.sort_unstable();
     }
+    let ends_at = |channels: [usize; 2]| channels.map(|channel| ends_in.get(channel).map_or(&[][..], Vec::as_slice));
     let alone = |channel: usize, y: i64, net: usize| {
         let Some(list) = ends_in.get(channel) else { return true };
         let low = list.partition_point(|&(other, _)| other <= y - style::wire_gap());
@@ -404,8 +442,17 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
         let over = body.over.partition_point(|&(first, _, _)| first <= to);
         held_before.get(to + 1).copied().unwrap_or(0).saturating_sub(held_before.get(from).copied().unwrap_or(0)) + over
     };
-    let mut laid: Vec<(usize, usize, i64)> = Vec::new();
-    let mut work = 0usize;
+    // Those that lead by waypoints or back into a top or a bottom edge, which are in no net, count there as a track.
+    let into_an_edge = plan.through.iter().map(|(wire, _)| wire).chain(&plan.back_wires).filter_map(|&wire| {
+        let ends = body.ends.get(wire).copied().flatten()?;
+        let at = 2 * ends.to_column + 1;
+        matches!(ends.to.side, Side::Top | Side::Bottom).then_some((at, at, ends.to.approach))
+    });
+    let mut laid: Vec<(usize, usize, i64)> = into_an_edge.collect();
+    // Whether the axis bounds a track over these columns: in every body that the file does not place; in one that it does,
+    // when a node stands on the axis in one of them, where a value that starts below the axis may not run.
+    let walled = |first: usize, last: usize| !body.placed || on_chain.get(last + 1) != on_chain.get(first);
+    let (mut work, mut stepping) = (0usize, 0usize);
     let budget = LANE_WORK.0.saturating_add(LANE_WORK.1.saturating_mul(held(0, channels.saturating_sub(1)).saturating_add(body.ends.len())));
     for &(_, std::cmp::Reverse(from_column), index) in &spans {
         let Some(net) = nets.get_mut(index) else { continue };
@@ -419,9 +466,6 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
         let free = near_axis.get(farthest) == near_axis.get(from_column + 1)
             && alone(from_column + 1, net.source.y, index)
             && alone(farthest, net.source.y, index);
-        // Whether the axis bounds the track: in every body that the file does not place; in one that it does, when a node
-        // stands on the axis in a column that the track passes over, where a value that starts below the axis may not run.
-        let walled = !body.placed || on_chain.get(farthest) != on_chain.get(from_column + 1);
         let track = if leaves_chain && free {
             net.source.y
         } else if leaves_chain && stands_on_axis {
@@ -438,23 +482,24 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
             let limit =
                 tops.query(columns.0, columns.1).saturating_sub(style::clear()).min(above.query(start, end).saturating_sub(style::wire_gap()));
             let source = net.source.y;
-            let ends = [from_column + 1, farthest].map(|channel| ends_in.get(channel).map_or(&[][..], Vec::as_slice));
+            let ends = ends_at([from_column + 1, farthest]);
             let cost = held(columns.0, columns.1) + laid.len() + ends.iter().map(|list| list.len()).sum::<usize>();
-            // The heights where the readers past the next column are reached.
-            let further = || {
-                net.wires
-                    .iter()
-                    .filter(|&&wire| reach(wire).is_some_and(|column| column > from_column + 1))
-                    .filter_map(|&wire| body.ends.get(wire).copied().flatten())
-                    .map(|ends| ends.to.approach)
-            };
+            // The readers past the next column: the column of each, and the height where it is reached.
+            let readers: Vec<(usize, i64)> = net
+                .wires
+                .iter()
+                .filter(|&&wire| reach(wire).is_some_and(|column| column > from_column + 1))
+                .filter_map(|&wire| body.ends.get(wire).copied().flatten())
+                .map(|ends| (ends.to_column, ends.to.approach))
+                .collect();
+            let further = || readers.iter().map(|&(_, height)| height);
             // Above the axis by 8, unless the axis does not bound the track and the wire starts below it or reaches all
             // those readers below it: then 8 from it, where the chain may run.
-            let floored =
-                walled || body.axis.is_none_or(|axis| source <= axis && (further().next().is_none() || further().any(|height| height <= axis)));
+            let above_it = body.axis.is_none_or(|axis| source <= axis && (further().next().is_none() || further().any(|height| height <= axis)));
+            let floored = walled(columns.0, columns.1) || above_it;
             let clear_of_axis =
                 body.axis.is_none_or(|axis| if floored { source <= axis - style::wire_gap() } else { (source - axis).abs() >= style::wire_gap() });
-            let track = if source <= limit && alone(from_column + 1, source, index) && alone(farthest, source, index) && clear_of_axis {
+            let mut track = if source <= limit && alone(from_column + 1, source, index) && alone(farthest, source, index) && clear_of_axis {
                 source
             } else if work.saturating_add(cost) <= budget {
                 work += cost;
@@ -467,17 +512,35 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
             } else {
                 limit
             };
-            // A track below the axis is one that the errors which leave the chain there pass under.
-            if body.placed && body.axis.is_some_and(|axis| track > axis) {
-                below.update(start, end, track);
+            // One that goes far out of the way changes its height on the way instead, when that is much shorter.
+            let length = (source - track).abs() + further().map(|height| (height - track).abs()).sum::<i64>();
+            let far = Far { net: index, source, columns, readers: &readers, length, above_it };
+            let (heights, read) = far.stepped(body, &laid, ends_at, walled, budget.saturating_sub(stepping));
+            stepping += read;
+            if let Some(&first) = heights.first() {
+                track = first;
+                let changes = (columns.0 + 1..).zip(heights.windows(2)).filter_map(|(channel, pair)| match pair {
+                    &[before, after] if before != after => Some((channel, after)),
+                    _ => None,
+                });
+                net.steps = changes.collect();
             }
-            above.update(start, end, track);
-            plan.highest = Some(plan.highest.map_or(track, |highest| highest.min(track)));
+            net.track = Some(track);
+            for (from, to, track) in net.runs(farthest) {
+                // A track below the axis is one that the errors which leave the chain there pass under.
+                if body.placed && body.axis.is_some_and(|axis| track > axis) {
+                    below.update(2 * from, 2 * to, track);
+                }
+                above.update(2 * from, 2 * to, track);
+                plan.highest = Some(plan.highest.map_or(track, |highest| highest.min(track)));
+            }
             track
         };
-        laid.push((start, end, track));
         net.track = Some(track);
-        plan.lowest = Some(plan.lowest.map_or(track, |lowest| lowest.max(track)));
+        for (from, to, track) in net.runs(farthest) {
+            laid.push((2 * from, 2 * to, track));
+            plan.lowest = Some(plan.lowest.map_or(track, |lowest| lowest.max(track)));
+        }
     }
     // A wire that goes back: a track over every column from its reader to its source, as the others stack, and 8 above
     // where another wire ends in the two channels at its ends (the others are those of the nodes it passes over). It
@@ -488,7 +551,7 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
         let (start, end) = (2 * low, 2 * (high + 1));
         let limit = tops.query(low, high).saturating_sub(style::clear()).min(above.query(start, end).saturating_sub(style::wire_gap()));
         let mut track = limit.min(ends.from.y - style::clear()).min(ends.to.approach - style::clear());
-        let lists = [low, high + 1].map(|channel| ends_in.get(channel).map_or(&[][..], Vec::as_slice));
+        let lists = ends_at([low, high + 1]);
         let gap = style::wire_gap();
         while let Some(near) = lists
             .iter()
@@ -519,16 +582,19 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
             }
             if ends.to_column == net.source_column + 1 {
                 first.push(ends.to.approach);
-            } else if let Some(track) = net.track {
-                drops.entry(ends.to_column).or_insert_with(|| vec![track]).push(ends.to.approach);
+            } else if net.track.is_some() {
+                drops.entry(ends.to_column).or_default().push(ends.to.approach);
             }
+        }
+        for &(channel, height) in &net.steps {
+            drops.entry(channel).or_default().push(height);
         }
         if let Some(track) = net.track {
             first.push(track);
         }
         net.first = vertical(&mut plan.verticals, index, net.source_column + 1, net.source.y, first.get(1..).unwrap_or_default());
         for (column, heights) in drops {
-            let made = vertical(&mut plan.verticals, index, column, net.track.unwrap_or(0), heights.get(1..).unwrap_or_default());
+            let made = vertical(&mut plan.verticals, index, column, net.enters(column).unwrap_or(0), &heights);
             net.drops.insert(column, made);
         }
     }
@@ -556,7 +622,8 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
 }
 
 /// What the searches for lanes may read in one body, in nodes, tracks and ends: so much for each node and wire of the
-/// body, and a little more, so that routing stays linear; past it, a track goes over the nodes.
+/// body, and a little more, so that routing stays linear; past it, a track goes over the nodes. The searches for the tracks
+/// that change their height have as much again; past it, a track keeps one.
 const LANE_WORK: (usize, usize) = (4096, 64);
 
 /// The height of the track of net `net` over columns `columns.0..=columns.1`: the height of its source, `source`, when it
@@ -576,28 +643,11 @@ fn lane(
     reader: Option<i64>,
 ) -> i64 {
     let clear = style::clear();
-    // The positions of the skylines that the track runs over: from the channel after the source to the last one.
-    let (start, end) = (2 * columns.0, 2 * (columns.1 + 1));
     let mut blocked: BTreeMap<i64, i64> = BTreeMap::new();
-    let over = body.over.iter().take_while(|&&(first, _, _)| first <= columns.1).filter(|&&(_, last, _)| last >= columns.0);
-    for &(top, bottom) in body.blocks.get(columns.0..=columns.1).unwrap_or_default().iter().flatten().chain(over.map(|(_, _, band)| band)) {
+    for (top, bottom) in body.nodes_over(columns) {
         block(&mut blocked, top - clear + 1, bottom + clear - 1);
     }
-    for &(from, to, height) in laid {
-        if from <= end && start <= to {
-            block_near(&mut blocked, height);
-        }
-    }
-    for &(height, other) in ends.into_iter().flatten() {
-        if other != net {
-            block_near(&mut blocked, height);
-        }
-    }
-    match body.axis {
-        Some(axis) if floored => block(&mut blocked, axis - style::wire_gap() + 1, i64::MAX / 4),
-        Some(axis) => block_near(&mut blocked, axis),
-        None => {}
-    }
+    bounds(body, columns, laid, ends, (net, floored), |start, end| block(&mut blocked, start, end));
     let held = |y: i64| blocked.range(..=y).next_back().is_some_and(|(_, &end)| end >= y);
     // The readers' height is as long as the nearest free one, with one bend fewer: the track reaches them straight.
     let from = match body.axis {
@@ -605,6 +655,286 @@ fn lane(
         _ => source,
     };
     [Some(source), reader].into_iter().flatten().find(|&y| !held(y)).unwrap_or_else(|| nearest_free(&blocked, from, body.origin))
+}
+
+/// The heights where a track may not run, each from its start to its end, in order, those that meet in one.
+type Bounds = Vec<(i64, i64)>;
+
+/// The heights that the nodes of column `column` keep from a track that changes its height: 16 around each, as in [`lane`],
+/// or 8 where another one leaves less than twice that, so that two nodes stacked 24 apart leave two lanes between them.
+fn around_each(body: &BodyIn<'_>, column: usize) -> Bounds {
+    let bands = merge(body.nodes_over((column, column)).collect());
+    let (gap, clear) = (style::wire_gap(), style::clear());
+    let far = |between: Option<i64>| if between.is_some_and(|between| between < 2 * clear) { gap } else { clear };
+    let mut blocked = Bounds::with_capacity(bands.len());
+    for (at, &(top, bottom)) in bands.iter().enumerate() {
+        let above = at.checked_sub(1).and_then(|at| bands.get(at)).map(|&(_, bottom)| top - bottom);
+        let below = bands.get(at + 1).map(|&(top, _)| top - bottom);
+        blocked.push((top - far(above) + 1, bottom + far(below) - 1));
+    }
+    blocked
+}
+
+/// What bounds a track of net `net` over columns `columns.0..=columns.1` but for their nodes, as [`lane`] says: `block` takes
+/// each stretch of heights, from its start to its end.
+fn bounds(
+    body: &BodyIn<'_>,
+    columns: (usize, usize),
+    laid: &[(usize, usize, i64)],
+    ends: [&[(i64, usize)]; 2],
+    (net, floored): (usize, bool),
+    mut block: impl FnMut(i64, i64),
+) {
+    // Read once: this runs for each track and each end.
+    let gap = style::wire_gap();
+    let mut block_near = |height: i64| block(height - gap + 1, height + gap - 1);
+    // The positions of the skylines that the track runs over: from the channel after the source to the last one.
+    let (start, end) = (2 * columns.0, 2 * (columns.1 + 1));
+    for &(from, to, height) in laid {
+        if from <= end && start <= to {
+            block_near(height);
+        }
+    }
+    for &(height, other) in ends.into_iter().flatten() {
+        if other != net {
+            block_near(height);
+        }
+    }
+    match body.axis {
+        Some(axis) if floored => block(axis - gap + 1, i64::MAX / 4),
+        Some(axis) => block_near(axis),
+        None => {}
+    }
+}
+
+/// A track that keeps one height, for [`Far::stepped`] to do better.
+struct Far<'a> {
+    net: usize,
+    /// The height of its source, and the columns that it runs over.
+    source: i64,
+    columns: (usize, usize),
+    /// The readers past the next column: the column of each, and the height where it is reached.
+    readers: &'a [(usize, i64)],
+    /// Its length down, from its source and to each of those readers.
+    length: i64,
+    /// Whether it starts above the axis and reaches one of them above it: the axis bounds it over every column.
+    above_it: bool,
+}
+
+impl Far<'_> {
+    /// The height in each of its columns of a track that changes it on the way, when one is shorter by more than
+    /// [`SHORTER_BY`], none otherwise; and what was read, never more than `left`: nothing is searched when that could take
+    /// more. `ends_at` gives the ends of two channels, and `walled` whether the axis bounds a track over these columns.
+    fn stepped<'e>(
+        &self,
+        body: &BodyIn<'_>,
+        laid: &[(usize, usize, i64)],
+        ends_at: impl Fn([usize; 2]) -> [&'e [(i64, usize)]; 2],
+        walled: impl Fn(usize, usize) -> bool,
+        left: usize,
+    ) -> (Vec<i64>, usize) {
+        let Far { net, source, columns, readers, length, above_it } = *self;
+        let further = || readers.iter().map(|&(_, height)| height);
+        // The least that any way there has.
+        let least = further().map(|height| (height - source).abs()).max().unwrap_or(0);
+        let count = columns.1.saturating_sub(columns.0) + 1;
+        if length - least <= SHORTER_BY || count.saturating_mul(laid.len() + body.over.len() + 1) > left {
+            return (Vec::new(), 0);
+        }
+        let each = || columns.0..=columns.1;
+        let nodes = |column: usize| body.blocks.get(column).map_or(0, Vec::len) + body.over.partition_point(|&(first, _, _)| first <= column);
+        let ends = |column: usize| ends_at([column, column + 1]);
+        let cost: usize = each().map(|column| nodes(column) + laid.len() + ends(column).iter().map(|list| list.len()).sum::<usize>()).sum();
+        let last = readers.iter().filter(|&&(column, _)| column == columns.1 + 1).map(|&(_, height)| height);
+        let last = last.max_by_key(|height| (height - source).abs()).unwrap_or(source);
+        // In a body that the file places, a wire whose ends are all below the axis may pass under a node of the chain, rather
+        // than go so far.
+        let under = body.placed && body.axis.is_some_and(|axis| source > axis && further().all(|height| height > axis));
+        // What no change of height passes, by channel: the nodes that stand over it, from the column before it to the one after.
+        let walls = |channel: usize| {
+            let over = body.over.iter().take_while(|&&(first, _, _)| first < channel).filter(|&&(_, last, _)| channel <= last);
+            Barred { tight: body.tight.get(channel).copied().unwrap_or(false), over: merge(over.map(|&(_, _, band)| band).collect()) }
+        };
+        // The best of the ways that are no longer than `most`, and what was read. Such a way goes from the source to the last
+        // reader, so it passes no height too far from the two: no track nor end beyond is read, and none goes past a column
+        // held over all those heights.
+        let search = |most: i64, left: usize| -> (Option<Way>, usize) {
+            if cost > left {
+                return (None, 0);
+            }
+            let beyond = (most - (last - source).abs()) / 2;
+            let window = (source.min(last) - beyond, source.max(last) + beyond);
+            let margin = 2 * style::wire_gap();
+            let near = (window.0 - margin, window.1 + margin);
+            let laid: Vec<(usize, usize, i64)> = laid.iter().filter(|&&(_, _, height)| near.0 <= height && height <= near.1).copied().collect();
+            let bound = |column: usize| {
+                let ends = ends(column).map(|list| {
+                    let from = list.partition_point(|&(height, _)| height < near.0);
+                    list.get(from..list.partition_point(|&(height, _)| height <= near.1)).unwrap_or_default()
+                });
+                let mut blocked = around_each(body, column);
+                let floored = above_it || (walled(column, column) && !under);
+                bounds(body, (column, column), &laid, ends, (net, floored), |start, end| blocked.push((start, end)));
+                let blocked = merge(blocked);
+                let shut = blocked.iter().any(|&(start, end)| start <= window.0 && window.1 <= end);
+                (!shut).then_some(blocked)
+            };
+            let Some(passed) = each().map(bound).collect::<Option<Vec<Bounds>>>() else { return (None, cost) };
+            let walls: Vec<Barred> = (columns.0..=columns.1 + 1).map(walls).collect();
+            let (found, read) = stepped((&passed, &walls), (columns.0, source), readers, window, body.origin, left - cost);
+            (found, cost + read)
+        };
+        let enough = |way: Option<Way>| way.filter(|way| length - way.length > SHORTER_BY);
+        let (found, read) = search(length - SHORTER_BY, left);
+        let Some(way) = enough(found) else { return (Vec::new(), read) };
+        let counted = way.length + way.changes * STEP;
+        if counted <= length - SHORTER_BY {
+            return (way.heights, read);
+        }
+        // With its changes it counts for more than the heights read allow for: a longer way beyond them, with fewer changes, may
+        // count for less. It is then the best one, and the track keeps its height unless that one is short enough too.
+        let (found, again) = search(counted, left - read);
+        (enough(found).map(|way| way.heights).unwrap_or_default(), read + again)
+    }
+}
+
+/// How much shorter a track that changes its height on the way is than one that keeps it, at the least, to be laid instead,
+/// in hundredths (notation 2.2).
+const SHORTER_BY: i64 = 25_000;
+
+/// What a change of height counts for beside its length.
+const STEP: i64 = 16_000;
+
+/// A track found by [`stepped`]: its length down, without what its changes count for, how many there are, and its height
+/// in each column.
+#[derive(Debug, PartialEq, Eq)]
+struct Way {
+    length: i64,
+    changes: i64,
+    heights: Vec<i64>,
+}
+
+/// What a vertical may not pass in a channel: the nodes that stand over it, and whether a track may change its height there.
+#[derive(Default)]
+struct Barred {
+    tight: bool,
+    /// Merged.
+    over: Bounds,
+}
+
+impl Barred {
+    fn between(&self, a: i64, b: i64) -> bool {
+        // The first that ends past the upper height: the others end above it.
+        let first = self.over.partition_point(|&(_, bottom)| bottom <= a.min(b));
+        self.over.get(first).is_some_and(|&(top, _)| top < a.max(b))
+    }
+}
+
+/// The heights of a track over the columns that `columns` bound, one each: those of the least length down, from `source` to
+/// the first and from one to the next, and from there to each of `readers` (its column and its height), with [`STEP`] for each
+/// change on the way; and what the search read: none when it would read more than `most`. `first` is the channel before the
+/// first column, that of the first of `walls`; no vertical passes a wall. The heights looked at are those of the ends and
+/// the nearest to each bound on the grid of 8, within `window`: the shortest way bends at one of those.
+fn stepped(
+    (columns, walls): (&[Bounds], &[Barred]),
+    (first, source): (usize, i64),
+    readers: &[(usize, i64)],
+    window: (i64, i64),
+    origin: i64,
+    most: usize,
+) -> (Option<Way>, usize) {
+    let grid = (origin, style::wire_gap());
+    let mut heights: Vec<i64> = readers.iter().map(|&(_, height)| height).chain([source]).collect();
+    for blocked in columns {
+        for &(start, end) in blocked {
+            // Off the grid where a gap holds no height of it.
+            for (on_grid, bound) in [
+                (grid_above(start.saturating_sub(1), grid), start.saturating_sub(1)),
+                (grid_below(end.saturating_add(1), grid), end.saturating_add(1)),
+            ] {
+                heights.push(if holding(blocked, on_grid).is_some() { bound } else { on_grid });
+            }
+        }
+    }
+    heights.retain(|height| (window.0..=window.1).contains(height));
+    heights.sort_unstable();
+    heights.dedup();
+    let read = heights.len().saturating_mul(columns.len() + readers.len());
+    if read > most {
+        return (None, 0);
+    }
+    const NONE: i64 = i64::MAX / 4;
+    let mut by_channel: BTreeMap<usize, Vec<i64>> = BTreeMap::new();
+    for &(column, reader) in readers {
+        by_channel.entry(column).or_default().push(reader);
+    }
+    // The length of a vertical there, when no wall stands in its way.
+    let down = |walls: &Barred, from: i64, to: i64| if walls.between(from, to) { NONE } else { (from - to).abs() };
+    let to_readers = |channel: usize, walls: &Barred, height: i64| {
+        by_channel.get(&channel).into_iter().flatten().fold(0i64, |sum, &reader| sum.saturating_add(down(walls, reader, height)))
+    };
+    // By column, then by height: the least cost of a way to there, and the height before it.
+    let open = Barred::default();
+    let mut costs: Vec<i64> = heights.iter().map(|&height| down(walls.first().unwrap_or(&open), source, height)).collect();
+    let mut came: Vec<Vec<usize>> = Vec::with_capacity(columns.len());
+    for ((channel, blocked), walls) in (first..).zip(columns).zip(walls) {
+        let mut from: Vec<usize> = (0..heights.len()).collect();
+        if channel > first {
+            for (cost, &height) in costs.iter_mut().zip(&heights) {
+                *cost = cost.saturating_add(to_readers(channel, walls, height)).min(NONE);
+            }
+            // The best height before each, on either side: a sweep down, then one up.
+            let before = costs.clone();
+            let mut sweep = |order: &mut dyn Iterator<Item = usize>| {
+                let mut best: Option<(i64, usize, i64)> = None;
+                for at in order {
+                    let (Some(&own), Some(&height)) = (before.get(at), heights.get(at)) else { continue };
+                    best = best.filter(|&(_, _, other)| !walls.between(other, height));
+                    if let Some((cost, index, other)) = best {
+                        let over = cost.saturating_add((height - other).abs()).min(NONE);
+                        if let (Some(slot), Some(from)) = (costs.get_mut(at), from.get_mut(at))
+                            && over.saturating_add(STEP) < *slot
+                        {
+                            (*slot, *from) = (over + STEP, index);
+                        }
+                        if own < over {
+                            best = Some((own, at, height));
+                        }
+                    } else if own < NONE {
+                        best = Some((own, at, height));
+                    }
+                }
+            };
+            if !walls.tight {
+                sweep(&mut (0..heights.len()));
+                sweep(&mut (0..heights.len()).rev());
+            }
+        }
+        for (cost, &height) in costs.iter_mut().zip(&heights) {
+            if holding(blocked, height).is_some() {
+                *cost = NONE;
+            }
+        }
+        came.push(from);
+    }
+    let last = first + columns.len();
+    let ends = walls.last().unwrap_or(&open);
+    // Of two ways as long, one that does not end by a bend less than 8 high beside its reader; then the upper one.
+    let found = costs.iter().zip(&heights).map(|(&cost, &height)| (cost, to_readers(last, ends, height)));
+    let found = found.enumerate().map(|(at, (cost, after))| (cost.saturating_add(after), 0 < after && after < grid.1, at));
+    let Some((cost, _, mut at)) = found.filter(|&(cost, ..)| cost < NONE).min() else {
+        return (None, read);
+    };
+    let mut way: Vec<i64> = Vec::with_capacity(columns.len());
+    let mut changes = 0;
+    for from in came.iter().rev() {
+        way.extend(heights.get(at));
+        let before = from.get(at).copied().unwrap_or(at);
+        changes += i64::from(before != at);
+        at = before;
+    }
+    way.reverse();
+    (Some(Way { length: cost - changes * STEP, changes, heights: way }), read)
 }
 
 /// Wires that cross in a channel so that each must stand left of the next, round a cycle (an entry of each within 8 of
@@ -631,10 +961,7 @@ fn jogs(plan: &mut Plan, channels: usize, axis: Option<i64>, placed: bool, origi
     // one where it ends, with its height.
     let mut tracks: Vec<(usize, usize, i64)> = Vec::new();
     for net in &plan.nets {
-        if let Some(track) = net.track {
-            let last = net.drops.keys().copied().max().unwrap_or(net.source_column + 1);
-            tracks.push((net.source_column + 1, last, track));
-        }
+        tracks.extend(net.runs(net.drops.keys().copied().max().unwrap_or(net.source_column + 1)));
     }
     for &(wire, track, ..) in &plan.back {
         if let Some(found) = plan.back_ends.get(&wire) {
@@ -759,27 +1086,33 @@ fn block(list: &mut BTreeMap<i64, i64>, start: i64, end: i64) {
     list.insert(start, end);
 }
 
+/// The height of the grid at `y` or the next one above it; the grid is the heights `gap` apart from `origin`.
+fn grid_above(y: i64, (origin, gap): (i64, i64)) -> i64 {
+    y - y.wrapping_sub(origin).rem_euclid(gap)
+}
+
+/// The height of the grid at `y` or the next one below it, as [`grid_above`].
+fn grid_below(y: i64, (origin, gap): (i64, i64)) -> i64 {
+    y + origin.wrapping_sub(y).rem_euclid(gap)
+}
+
 /// The height of the grid nearest `middle` outside every blocked interval: on the grid at `middle`, or past either end
 /// of what holds it, each way as far as the next height of the grid that nothing blocks, the upper one on a tie. The grid
 /// is 8 apart from `origin`.
 fn nearest_free(blocked: &BTreeMap<i64, i64>, middle: i64, origin: i64) -> i64 {
     let holding = |y: i64| blocked.range(..=y).next_back().filter(|&(_, &end)| end >= y).map(|(&start, &end)| (start, end));
-    let off_grid = |y: i64| y.wrapping_sub(origin).rem_euclid(style::wire_gap());
-    let on_grid = middle - off_grid(middle);
+    let grid = (origin, style::wire_gap());
+    let on_grid = grid_above(middle, grid);
     let Some((start, end)) = holding(on_grid) else { return on_grid };
     // Up: below the start of each interval in the way, down to the grid.
-    let mut up = start.saturating_sub(1);
-    up -= off_grid(up);
+    let mut up = grid_above(start.saturating_sub(1), grid);
     while let Some((start, _)) = holding(up) {
-        up = start.saturating_sub(1);
-        up -= off_grid(up);
+        up = grid_above(start.saturating_sub(1), grid);
     }
     // Down: past the end of each interval in the way, up to the grid.
-    let mut down = end.saturating_add(1);
-    down += (style::wire_gap() - off_grid(down)) % style::wire_gap();
+    let mut down = grid_below(end.saturating_add(1), grid);
     while let Some((_, end)) = holding(down) {
-        down = end.saturating_add(1);
-        down += (style::wire_gap() - off_grid(down)) % style::wire_gap();
+        down = grid_below(end.saturating_add(1), grid);
     }
     if middle - up <= down - middle { up } else { down }
 }
@@ -1297,9 +1630,14 @@ pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &dyn Channels) ->
                     enter(index, source.y, &mut points);
                     points.push((x, track));
                 }
-                if let Some((index, x)) = net.drops.get(&found.to_column).copied().flatten().and_then(|index| Some((index, slot_x(index)?))) {
-                    enter(index, track, &mut points);
-                    points.push((x, found.to.approach));
+                let turns = net.steps.iter().copied().take_while(|&(channel, _)| channel < found.to_column);
+                for (channel, height) in turns.chain([(found.to_column, found.to.approach)]) {
+                    if let (Some(from), Some((index, x))) =
+                        (net.enters(channel), net.drops.get(&channel).copied().flatten().and_then(|index| Some((index, slot_x(index)?))))
+                    {
+                        enter(index, from, &mut points);
+                        points.push((x, height));
+                    }
                 }
             }
             tail(&found.to, &mut points);
@@ -1399,8 +1737,9 @@ pub fn round_its_block(ends: &Ends, branch: Vec<(i64, i64)>) -> Vec<(i64, i64)> 
     simplify_keeping(points, &kept)
 }
 
-/// A wire with waypoints not routed yet: the wire, its ends, its points.
-type Pending<'a> = (usize, Ends, &'a [(i64, i64)]);
+/// A wire with waypoints not routed yet: the wire, its ends, its points, and how many wires of its value it was held against,
+/// on none of which it starts.
+type Pending<'a> = (usize, Ends, &'a [(i64, i64)], usize);
 
 /// At most this many wires with waypoints in a body look for the wire of their value that their first point lies on
 /// *(proposed)*: past it, each runs from its source, so that the routing of many entries costs their number, not its
@@ -1427,7 +1766,7 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
         }
     }
     let mut pending: std::collections::VecDeque<Pending<'_>> =
-        plan.through.iter().filter_map(|(wire, points)| Some((*wire, ends.get(*wire).copied().flatten()?, points.as_slice()))).collect();
+        plan.through.iter().filter_map(|(wire, points)| Some((*wire, ends.get(*wire).copied().flatten()?, points.as_slice(), 0))).collect();
     let look = pending.len() <= MAX_BRANCHES;
     let mut corners = CORNERS;
     let mut touched = std::collections::BTreeSet::new();
@@ -1454,11 +1793,14 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
         while attached {
             attached = false;
             let mut left = std::collections::VecDeque::with_capacity(pending.len());
-            while let Some((wire, found, waypoints)) = pending.pop_front() {
+            while let Some((wire, found, waypoints, mut held)) = pending.pop_front() {
                 let source = (found.from.x, found.from.y);
                 let prefix = waypoints.first().and_then(|&first| {
                     let host = routed.get(*hosts.get(&source)?)?;
-                    host.branches.iter().find_map(|branch| prefix_to(branch, first))
+                    // The wires of a value are only added to: those held already are not read again.
+                    let since = host.branches.get(held..).unwrap_or_default();
+                    held = host.branches.len();
+                    since.iter().find_map(|branch| prefix_to(branch, first))
                 });
                 match prefix {
                     Some(prefix) => {
@@ -1466,12 +1808,12 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
                         join(routed, &mut hosts, wire, &found, points);
                         attached = true;
                     }
-                    None => left.push_back((wire, found, waypoints)),
+                    None => left.push_back((wire, found, waypoints, held)),
                 }
             }
             pending = left;
         }
-        let Some((wire, found, waypoints)) = pending.pop_front() else { break };
+        let Some((wire, found, waypoints, _)) = pending.pop_front() else { break };
         let points = waypoints_from(vec![(found.from.x, found.from.y)], waypoints, &found, walls, &mut corners);
         join(routed, &mut hosts, wire, &found, points);
     }
@@ -1687,12 +2029,7 @@ pub fn junctions(branches: &[Vec<(i64, i64)>]) -> Vec<(i64, i64)> {
     }
     // Whether a merged interval of the line runs on each side of `at`.
     let sides = |list: Option<&Vec<(i64, i64)>>, at: i64| -> (bool, bool) {
-        let Some(list) = list else { return (false, false) };
-        let index = list.partition_point(|&(start, _)| start <= at);
-        match index.checked_sub(1).and_then(|index| list.get(index)) {
-            Some(&(start, end)) if end >= at => (start < at, end > at),
-            _ => (false, false),
-        }
+        list.and_then(|list| holding(list, at)).map_or((false, false), |(start, end)| (start < at, end > at))
     };
     let mut found = std::collections::BTreeSet::new();
     for branch in branches {
@@ -1764,14 +2101,20 @@ pub fn parts(branches: &[Vec<(i64, i64)>]) -> Vec<Vec<(i64, i64)>> {
 /// Intervals merged where they touch or overlap, sorted.
 fn merge(mut list: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
     list.sort_unstable();
-    let mut out: Vec<(i64, i64)> = Vec::with_capacity(list.len());
-    for (start, end) in list {
-        match out.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => out.push((start, end)),
+    list.dedup_by(|next, last| {
+        let meets = next.0 <= last.1;
+        if meets {
+            last.1 = last.1.max(next.1);
         }
-    }
-    out
+        meets
+    });
+    list
+}
+
+/// The interval of a merged list that holds `at`.
+fn holding(list: &[(i64, i64)], at: i64) -> Option<(i64, i64)> {
+    let before = list.partition_point(|&(start, _)| start <= at).checked_sub(1)?;
+    list.get(before).copied().filter(|&(_, end)| end >= at)
 }
 
 /// A segment tree that keeps, for a range, the best of its values under `pick` (min or max), and raises a whole range
@@ -1907,6 +2250,7 @@ mod tests {
                 columns: 2,
                 blocks: &blocks,
                 over: &[],
+                tight: &[],
                 axis: axis.map(|axis| axis * U),
                 placed: false,
                 vias: &[],
@@ -1933,6 +2277,85 @@ mod tests {
         assert_eq!(at(&gap_32, None, &[], &[(-44, 0)], -40), -48);
     }
 
+    /// #840 (notation 2.2): what the nodes of a column keep from a track that changes its height. The nodes run from 0 to
+    /// 100, from 124 to 200 and from 260 to 300: the first two leave 24, less than 32, so 8 around each there; the last
+    /// two leave 60, so 16 around each. Free: 108 to 116, and 216 to 244.
+    #[test]
+    fn a_track_that_changes_its_height_has_two_lanes_between_nodes_24_apart() {
+        const U: i64 = 100;
+        let blocks = [vec![], vec![(260 * U, 300 * U), (0, 100 * U), (124 * U, 200 * U)], vec![]];
+        let body =
+            BodyIn { ends: &[], sources: &[], columns: 1, blocks: &blocks, over: &[], tight: &[], axis: None, placed: false, vias: &[], origin: 0 };
+        assert_eq!(around_each(&body, 1), [(-16 * U + 1, 108 * U - 1), (116 * U + 1, 216 * U - 1), (244 * U + 1, 316 * U - 1)]);
+    }
+
+    /// #840 (notation 2.2): a track from 0 to a reader at 0, over two columns: the first is held from -299 to 19, the
+    /// second from -19 to 299, so that one height passes both only at -300 or 300, 600 long. It goes down to 24, the first
+    /// height of the grid below 19, up to -24, and down to its reader: 24, 48 and 24, so 96 long. With another reader at
+    /// 24 between the two columns, which the first height reaches, no more. Held in part, a gap that no height of the
+    /// grid is in gives its edges.
+    #[test]
+    fn a_track_changes_its_height_between_two_columns() {
+        const U: i64 = 100;
+        let held = |bounds: &[(i64, i64)]| -> Bounds { bounds.iter().map(|&(start, end)| (start * U, end * U)).collect() };
+        let columns = [held(&[(-299, 19)]), held(&[(-19, 299)])];
+        let open = |columns: usize| -> Vec<Barred> { std::iter::repeat_with(Barred::default).take(columns + 1).collect() };
+        let at = |columns: &[Bounds], readers: &[(usize, i64)]| {
+            let readers: Vec<(usize, i64)> = readers.iter().map(|&(column, height)| (column, height * U)).collect();
+            let way = stepped((columns, &open(columns.len())), (3, 0), &readers, (-1_000 * U, 1_000 * U), 0, 1_000).0?;
+            Some((way.length / U, way.heights.into_iter().map(|height| height / U).collect::<Vec<_>>()))
+        };
+        assert_eq!(at(&columns, &[(5, 0)]), Some((96, vec![24, -24])));
+        assert_eq!(at(&columns, &[(4, 24), (5, 0)]), Some((96, vec![24, -24])));
+        // One column, free from 18 to 22 alone between -300 and 300: neither 16 nor 24 is, so 18, there and back.
+        let narrow = [Bounds::from(vec![(-300 * U, 18 * U - 1), (22 * U + 1, 300 * U)])];
+        assert_eq!(at(&narrow, &[(4, 0)]), Some((36, vec![18])));
+        // A column that nothing passes, or a search past its budget: none.
+        assert_eq!(at(&[held(&[(i64::MIN / 200, i64::MAX / 200)])], &[(4, 0)]), None);
+        assert_eq!(stepped((&columns, &open(2)), (3, 0), &[(5, 0)], (-1_000 * U, 1_000 * U), 0, 5), (None, 0));
+    }
+
+    /// #840 (notation 2.2): where a track may change its height. In column 2, nodes from -400 to -40, from 0 to 1000 and from
+    /// 1010 to 1400; in column 3, from -400 to -10, from 0 to 1000 and from 1040 to 1400. A track from -20 in column 1 to
+    /// 1020 in column 4 has one height over them all at -416 (16 above -400, on the grid of 8: 396 up, then 1436 down) or at
+    /// 1416 (1436 and 396): 1832 long, the upper one on the tie. By a change between the two columns it is 1040 long: the
+    /// gap from -40 to 0 leaves -24 to -16, and the one from 1000 to 1040 leaves 1016 to 1024. One node over
+    /// both columns, from 0 to 1000, stands in the way of that vertical, and a tight channel has no room for it. With -128 for
+    /// -400, the height over them all is -144, 124 up and down again: 248 longer than the change, so it stays; with -136 it
+    /// is -152, 264 longer, past 250.
+    #[test]
+    fn a_track_changes_its_height_only_where_a_vertical_may_stand() {
+        const U: i64 = 100;
+        let ends = [Some(Ends { from_column: 1, from: At::side(0, -20 * U, Side::Right), to_column: 4, to: At::side(0, 1020 * U, Side::Left) })];
+        let sources = [(End::Node { node: 0, terminal: 0 }, false)];
+        let node = (0, 1000 * U);
+        let from = |top: i64| [vec![(top * U, -40 * U), (1010 * U, 1400 * U)], vec![(top * U, -10 * U), (1040 * U, 1400 * U)]];
+        let with = |top: i64| from(top).map(|list| [&list[..], &[node]].concat());
+        let track = |blocks: [Vec<(i64, i64)>; 2], over: &[(usize, usize, (i64, i64))], tight: &[bool]| {
+            let [left, right] = blocks;
+            let blocks = [vec![], vec![], left, right, vec![], vec![]];
+            let body = BodyIn {
+                ends: &ends,
+                sources: &sources,
+                columns: 4,
+                blocks: &blocks,
+                over,
+                tight,
+                axis: None,
+                placed: true,
+                vias: &[None],
+                origin: 0,
+            };
+            let net = plan(&body).nets.remove(0);
+            (net.track.map(|height| height / U), net.steps.into_iter().map(|(channel, height)| (channel, height / U)).collect::<Vec<_>>())
+        };
+        assert_eq!(track(with(-400), &[], &[]), (Some(-20), vec![(3, 1020)]));
+        assert_eq!(track(with(-128), &[], &[]), (Some(-144), vec![]));
+        assert_eq!(track(with(-136), &[], &[]), (Some(-20), vec![(3, 1020)]));
+        assert_eq!(track(from(-400), &[(2, 3, node)], &[]), (Some(-416), vec![]));
+        assert_eq!(track(with(-400), &[], &[false, false, false, true, false, false]), (Some(-416), vec![]));
+    }
+
     /// #279 (notation 2.2): a source whose height is held, and readers further on all at one free height: the track runs
     /// at theirs, as long as at the free height nearest the source and with one bend fewer. Held readers, or a source that
     /// is free, change nothing. Blocked as in `a_track_takes_the_free_lane_nearest_its_source`, gap of 32: -47.99 to
@@ -1944,7 +2367,8 @@ mod tests {
             .iter()
             .map(|list| list.iter().map(|&(top, bottom)| (top * U, bottom * U)).collect())
             .collect();
-        let body = BodyIn { ends: &[], sources: &[], columns: 2, blocks: &blocks, over: &[], axis: None, placed: false, vias: &[], origin: 0 };
+        let body =
+            BodyIn { ends: &[], sources: &[], columns: 2, blocks: &blocks, over: &[], tight: &[], axis: None, placed: false, vias: &[], origin: 0 };
         let at = |source: i64, reader: Option<i64>| lane(&body, (1, 2), &[], [&[], &[]], (0, true), source * U, reader.map(|reader| reader * U)) / U;
         // Held source, free readers below or above: theirs, not the nearest free height (-48).
         assert_eq!(at(-40, Some(24)), 24);
@@ -1965,7 +2389,18 @@ mod tests {
             .iter()
             .map(|list| list.iter().map(|&(top, bottom)| (top * U, bottom * U)).collect())
             .collect();
-        let body = BodyIn { ends: &[], sources: &[], columns: 2, blocks: &blocks, over: &[], axis: Some(56 * U), placed: true, vias: &[], origin: 0 };
+        let body = BodyIn {
+            ends: &[],
+            sources: &[],
+            columns: 2,
+            blocks: &blocks,
+            over: &[],
+            tight: &[],
+            axis: Some(56 * U),
+            placed: true,
+            vias: &[],
+            origin: 0,
+        };
         let at = |floored: bool| lane(&body, (1, 2), &[], [&[], &[]], (0, floored), 56 * U, Some(-8 * U)) / U;
         assert_eq!(at(false), 64);
         // Floored, above the chain.
@@ -1989,6 +2424,7 @@ mod tests {
             columns: 1,
             blocks: &blocks,
             over: &[],
+            tight: &[],
             axis: None,
             placed: false,
             vias: &[None, None, None],
@@ -2046,6 +2482,7 @@ mod tests {
                 columns: 3,
                 blocks: &blocks,
                 over: &[],
+                tight: &[],
                 axis: None,
                 placed: false,
                 vias: &[None, None, None],
@@ -2082,8 +2519,18 @@ mod tests {
             let sources = [0, 1, 2].map(|node| (End::Node { node, terminal: 0 }, false));
             let column = vec![(-2000, 3000), (7000, 12000)];
             let blocks = [vec![], column.clone(), column.clone(), column, vec![]];
-            let body =
-                BodyIn { ends: &ends, sources: &sources, columns: 3, blocks: &blocks, over: &[], axis, placed, vias: &[None, None, None], origin: 0 };
+            let body = BodyIn {
+                ends: &ends,
+                sources: &sources,
+                columns: 3,
+                blocks: &blocks,
+                over: &[],
+                tight: &[],
+                axis,
+                placed,
+                vias: &[None, None, None],
+                origin: 0,
+            };
             geometry(&plan(&body), &ends, &[0, 0, 6000, 16000, 26000], &[], &[])
         };
         let highest = |routes: &[Routed]| -> Vec<i64> {
@@ -2114,7 +2561,7 @@ mod tests {
                 low + self.below(high.abs_diff(low) + 1) as i64
             }
         }
-        type Out = (Vec<u32>, Option<i64>, Option<i64>, Vec<Routed>);
+        type Out = (Vec<u32>, Option<i64>, Option<i64>, Vec<Routed>, usize);
         fn routed(seed: u64, dy: i64, origin: i64) -> Out {
             let mut draw = Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
             let columns = 1 + draw.below(5) as usize;
@@ -2168,6 +2615,7 @@ mod tests {
                 columns,
                 blocks: &blocks,
                 over: &[],
+                tight: &[],
                 axis: axis.map(|axis| axis + dy),
                 placed: draw.below(2) == 0,
                 vias: &vias,
@@ -2176,11 +2624,13 @@ mod tests {
             let plan = plan(&body);
             let channels: Vec<i64> = (0..columns as i64 + 2).map(|channel| 100_000 * channel).collect();
             let routes = geometry(&plan, &ends, &channels, &[], &[]).into_iter().map(|routed| routed.moved(0, -dy)).collect();
-            (plan.slots, plan.highest.map(|track| track - dy), plan.lowest.map(|track| track - dy), routes)
+            let changes = plan.nets.iter().map(|net| net.steps.len()).sum();
+            (plan.slots, plan.highest.map(|track| track - dy), plan.lowest.map(|track| track - dy), routes, changes)
         }
-        let mut without_origin = 0;
+        let (mut without_origin, mut changes) = (0, 0);
         for seed in (1..1500).chain([15256]) {
             let at_rest = routed(seed, 0, 0);
+            changes += at_rest.4;
             for dy in [1, 7, 401, -1, -333, 12345, -98765] {
                 assert_eq!(routed(seed, dy, dy), at_rest, "seed {seed} moved by {dy}");
                 without_origin += usize::from(routed(seed, dy, 0).0 != at_rest.0);
@@ -2188,6 +2638,8 @@ mod tests {
         }
         // Without its origin, some channels need other slots once moved: what the fuzzing found.
         assert!(without_origin > 0);
+        // And some tracks change their height (#840).
+        assert!(changes > 0);
     }
 
     #[test]

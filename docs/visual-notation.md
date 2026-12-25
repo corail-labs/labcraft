@@ -209,7 +209,8 @@ are the nodes that a `layout` section does not place (spec 11).
   has a single vertical segment, in the channel between them. A wire that skips columns, other than an
   error wire, runs on a horizontal track, with one vertical segment at each end: through a lane free across all
   the nodes it passes over, between them or under them and above the main chain (`voltage` in `check_voltage`,
-  under the `match`), or above them (`low` and `high`), whichever is nearest its source;
+  under the `match`), or above them (`low` and `high`), whichever is nearest its source. A track that would go far out
+  of the way changes its height between two columns instead (#840, "The numbers of routing" below);
   a secondary error wire runs below the chain, when a node of the chain is on its way (in a body where the file
   places a node, see "The main chain in a placed body" below).
 - Two wires never share a segment: parallel wires are 8 units apart. Two values that reach one terminal share the
@@ -258,7 +259,7 @@ are the nodes that a `layout` section does not place (spec 11).
   where it would run), so that they keep their place against its nodes wherever the body lies; the placement puts that
   chain on the grid of 8 of its frame, counted from its origin (spec 11), and each column across on it too, the channel
   before a column growing by less than 8, so that the nodes it places, the nodes moved by hand and the segments dragged
-  share one grid ([2.4](diagram-editing.md)). Two nodes stacked 24 apart leave no lane between them; above them all is always free.
+  share one grid ([2.4](diagram-editing.md)). Two nodes stacked 24 apart leave no such lane between them; above them all is always free.
   The shortest tracks are laid first; of two of one length, the one that starts further right. In a body so large that the searches for lanes would read more than its budget
   (architecture 11.3), the tracks laid past it go over the nodes. A wire that goes back to the left runs over the
   nodes and the other tracks, 8 above where another wire ends in the channels at its ends. A secondary error wire
@@ -274,6 +275,17 @@ are the nodes that a `layout` section does not place (spec 11).
   bottom side is reached from below, on a lane of its own under the block and its pills, 8 apart from the others,
   above the label that goes under them (#254). A junction point is a
   disc of radius 3. A trunk is drawn once: each branch from where it leaves the others.
+- **A track that changes its height** (#840). A track on one height can climb over a whole column because two structures
+  stacked there leave it no lane. It may change its height in the channels between the columns that it passes: over each
+  column it runs at a height free there, between two nodes or outside them. The ways are compared by their length counted
+  down alone, from the source to the track and from there to each reader, with 160 more for each change, the track on one
+  height among them; the best is laid when it is more than 250 shorter than the track on one height, its changes not
+  counted. Free is as above, but for two nodes that leave less than 32 between them: 8 from each is enough there, so that
+  two nodes stacked 24 apart leave two lanes, and a gap that holds no height of the grid is passed off it. The other tracks
+  count over each column that they pass, and the ends of the other wires in the channels on its two sides. No change passes
+  through a node that stands over several columns, nor stands between two columns of nodes that the file places less than
+  16 apart. Tracks are laid in the order above, so a gap goes to the shortest wires first, and one that finds none free
+  keeps its single height. A secondary error wire that runs below the chain never changes its height so.
 - **The margins of a `match` or a `handle`**. A value that enters by a notch of the frame goes on to the
   name of the value in each arm that reads it (an arm has no notch of its own, 5.2), and what each arm yields to the
   output of the frame: a vertical each in the margin between the edge and where the arms start, 8 apart, the margin 16
@@ -296,7 +308,8 @@ are the nodes that a `layout` section does not place (spec 11).
   it, as a node of the chain does. A wire that starts below the axis, where the file put its node, or whose readers
   past the next column are all below it, runs below it, 8 from it, when no node stands on the axis in the columns that
   its track passes over, instead of rising over the chain and crossing it twice; over a column where one stands, it goes
-  above the axis as elsewhere. An error that leaves the main chain while no node of the body stands on its axis (the
+  above the axis as elsewhere, but for a wire that starts below the axis and whose readers past the next column are all below
+  it: when that way is more than 250 longer, it passes under the nodes of the chain, by a track that may change its height (#840). An error that leaves the main chain while no node of the body stands on its axis (the
   file has moved them all off it) goes to its reader as a value does, straight across when it can: above the axis, or
   below it when that reader is; while one stands there, it runs below the chain as above. A body that the file does not place keeps the rules above, so that its drawing does not move. A way round
   the nodes (#795) still costs more below the main chain.

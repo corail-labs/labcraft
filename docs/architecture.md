@@ -378,7 +378,7 @@ character boundary, and these crates hold little numerical code.
 | `docs` | A document says what is true today: no date `YYYY-MM-DD`, `Last updated` nor `decision of the owner`, outside a code block or a code span, in the files of `docs/` itself, but `decisions.md` and `acceptance-*.md`, which are a history. A date that is a name, such as a revision of a protocol, goes in a code span |
 | `packaging` | Every `.xml` and `.wxs` file of `packaging/` that git tracks or would add is well-formed XML, read with `roxmltree` (MIT or Apache-2.0), so that the WiX source of the MSI and the configurations of SignPath are read before a run of `release`; no such file is an error. Its scripts of PowerShell are parsed by the job `lint`, since Rust has no parser of PowerShell (section 8) |
 | `hooks` | The Python tests of the hooks of the agents (`.claude/hooks/`), with the standard library only: the interpreter is `python`, then `python3`, and a missing interpreter is an error that says so. Prints `ok` or `FAIL` and the output of a failure. Not part of `ci`, which needs no Python: the job `lint` of the workflow `checks` runs it. The code blocks of the spec and of `skills/`, and the programs of `examples/`, `libs/` and `docs/rfc/`, are checked by tests of `ci` (`doc_blocks.rs` of `format`, `check.rs`, `fmt.rs` and `corpora.rs` of `labcraft-cli`) |
-| `figures` | Not a check: the size of each function of `examples/`, the zoom at which it fits in the canvas of the window, and the figure of stability (section 11.6), in Markdown on standard output, which the workflow `checks` adds to its summary. Not part of `ci`. With `--against FILE`, it fails when a figure of stability is worse than in `FILE`, which the job `checks` gives as `tests/figures/m1-blocks-740.md` (scenario 5 of [acceptance-m1.md](acceptance-m1.md), point 2) |
+| `figures` | Not a check: the size of each function of `examples/`, the zoom at which it fits in the canvas of the window, and the figure of stability (section 11.6), in Markdown on standard output, which the workflow `checks` adds to its summary. Not part of `ci`. With `--against FILE`, it fails when a figure of stability is worse than in `FILE`, which the job `checks` gives as `tests/figures/m1-wires-840.md` (scenario 5 of [acceptance-m1.md](acceptance-m1.md), point 2) |
 | `unicode` | Not a check: writes the tables of `types::text` and the test file of UAX #29 from the Unicode Character Database of spec 14.1, downloaded once into `target/` with `curl` and refused when a SHA-256 is not the one it pins (section 11.1). Not part of `ci`, which needs no network |
 | `fuzz-licences` | The same as `licences`, for `fuzz/`, which is outside the workspace, and refuses a stale `fuzz/Cargo.lock`. Not part of `ci`: the job `fuzz` runs it (section 8) |
 | `pr-body` | `pr-body FILE`: the description of a pull request in `FILE` holds every box of the checklist of `.github/pull_request_template.md`, read from the template, and ticks the two of the clean room, those that start `D-23:` and `No GPL` (`[x]` or `[X]`); the others may stay empty. A box of the description stands for one of the template when its text starts with what the box of the template states, its text without its final period nor a parenthesis that ends it (advice, such as the one that names `cargo xtask setup`), or its whole text for the two of the clean room, every run of spaces and line breaks as one space, so that a note may follow it. A box in an HTML comment or a fenced code block, which GitHub does not show, does not count. Under the heading `What a user sees`, the description has one sentence for the release note, or `Nothing.` when nothing changes for a user, with a reason or not (`Nothing: a test changes.`); empty, or the comment of the template left alone, fails. Not part of `ci`, which has no description: the workflow `pr-body` runs it (section 8) |
@@ -1459,7 +1459,11 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
   4. **Routing** (2.2), `route.rs`, in two passes: a plan on the heights alone, before anything is placed across,
      so that each channel is as wide as its verticals need (their slots, from a tree over their intervals, after
      the constraints of the wires that enter and leave at one height); then, once the columns are placed, a
-     polyline per wire and the junction points of each value. Tracks stack on a skyline over channels and columns.
+     polyline per wire and the junction points of each value. Tracks stack on a skyline over channels and columns; one
+     that goes far out of the way changes its height from a column to the next (`stepped`): the shortest way over the
+     free heights of each column, found column after column, whose changes are verticals of the plan as the others: the
+     placement makes the channels as wide as they need, and where the file places the nodes, a channel with no room for a
+     vertical takes no change (`BodyIn::tight`).
      The plan is made again on the placed heights, and is the first one moved: its lanes and jogs are on a grid that
      starts on the main chain of the body, or where it would run (`BodyIn::origin`), itself on the grid of 8 of the
      frame, as each column is across (notation 2.2), so each channel needs the slots
@@ -1485,9 +1489,10 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
 - **Bounded on purpose.** Every step is near linear: a fixed number of sweeps to lower crossings, intervals
   sorted once for channels and tracks, no search whose cost grows with the square of the nodes: the search for a
   lane between the nodes (notation 2.2) reads at most 4,096 items and 64 more for each node and wire of its body, past
-  which a track goes over the nodes; the second tries of a body that the file places share 262,144 steps, or its share of
+  which a track goes over the nodes; the search for the heights of the tracks that change theirs, as much again, past which a track
+  keeps one height; the second tries of a body that the file places share 262,144 steps, or its share of
   4,194,304 in a function of more than 16 bodies, and 512 more for each of its nodes and wires, past which a wire keeps
-  its first route, or the way it has when a better one is looked for. Both count steps, not time, so that a file has
+  its first route, or the way it has when a better one is looked for. All count steps, not time, so that a file has
   the same routes on every machine. A function of
   20,000 nodes is placed and routed within 2 s and 512 MB, one of 1,000 nodes and 2,000 wires within 1 s
   (scenarios 4 and 6). Above `--max-diagram-nodes`, `LC7002` (cli.md 7.6).
@@ -1880,9 +1885,10 @@ fuzzing looks for (12.10).
   4 ms. `cargo xtask bounds` times it just under the budget, 60 frames of a drag, whose median stays within 4 ms on the
   machines of CI, on two shapes: the chain of `frames_case` cut to 132 nodes, which counts 395, one node or 20 together
   (#708); and 15 calls whose wires cross over up to 5 columns, with a value read in all 15 columns, 64 of its wires by a
-  waypoint, 381, one node or 10 together (#713). For about the same count the second costs about twice the first: on a
-  Windows laptop with a Core i7-8550U, about three times slower than CI, the medians are 2.5 to 3.3 ms and 5.2 to
-  6.0 ms, past the 4 ms there. The drawing reads no clock, which WASM lacks, and a count gives the same preview
+  waypoint, 381, one node or 10 together (#713). For about the same count the second costs up to twice the
+  first: on the Linux machine of CI the medians are about 0.8 ms and 1.5 ms; on a Windows laptop with a Core i7-8550U, two to
+  three times slower, 2.6 ms and 3.5 ms. A wire by a waypoint is held against each wire of its value once, however many rounds it takes to find
+  the one that it starts on. The drawing reads no clock, which WASM lacks, and a count gives the same preview
   everywhere.
   Past it the preview keeps the square route, as the drag of 100 nodes of the function of 1,000 that
   `cargo xtask frames` times does; a move by nothing routes nothing again. The second

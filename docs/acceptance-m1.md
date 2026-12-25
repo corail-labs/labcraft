@@ -156,8 +156,9 @@ short fuzzing of its pull request.
    the figures by design (decisions of the owner, 2026-11-20 and 2026-11-22); since #266, where a shift of the whole
    drawing, which the editor follows, stopped counting as a move, no worse than there (decision of the owner,
    2026-11-23); since #279, where the wires between neighbours are straightened, no worse than there (decision of the
-   owner, 2026-11-23: a better drawing for figures somewhat worse). That is the threshold the roadmap left to M1. It is a guard against a regression, not an expected
-   value: the figures are written once, by the code of the tag, then by that of #264, of #305, of #266 and of #279, into a file
+   owner, 2026-11-23: a better drawing for figures somewhat worse); since #840, where a long wire changes its height rather than
+   climb over stacked structures, no worse than there (decision of the owner, 2026-12-25, for the same reason). That is the threshold the roadmap left to M1. It is a guard against a regression, not an expected
+   value: the figures are written once, by the code of the tag, then by that of #264, of #305, of #266, of #279 and of #840, into a file
    of `tests/figures/`, never again from the code under test.
 3. Resizing the frame, moving a terminal and routing a wire by hand each change one entry of `layout` (spec 11), as
    in point 1.
