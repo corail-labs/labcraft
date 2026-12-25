@@ -245,7 +245,8 @@ pub(crate) fn rename_in_bodies(edit: &mut Edit, judge: &dyn Judge, renames: &Ren
                 touched.extend(heads_at.get(&loc.sub(sub)).into_iter().flatten());
             }
         }
-        touched.extend(heads_at.get(&loc.body).into_iter().flatten());
+        // The names that this line binds: the other renamed names of its body are not read or bound here.
+        touched.extend(crate::scope::targets(before).into_iter().filter(|name| renames.contains_key(name)));
         let names: HashSet<Name> = touched.into_iter().filter(|name| renames.contains_key(name)).collect();
         let by_name = names
             .into_iter()
