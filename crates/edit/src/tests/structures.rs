@@ -1454,7 +1454,7 @@ impl Judge for ByLine {
             return ValueType { kind: TypeKind::Array, shown: "[f64]".to_owned() };
         }
         if line == 0 {
-            return ValueType::default();
+            return if name == "e" { ValueType { kind: TypeKind::Error, shown: "error".to_owned() } } else { ValueType::default() };
         }
         let waits = text.lines().nth(line as usize - 1).is_some_and(|text| text.contains("time.wait"));
         let kind = if waits { TypeKind::Error } else { TypeKind::Other };
@@ -1471,7 +1471,7 @@ fn a_name_bound_twice_is_typed_by_its_own_line() {
     let canonical = canonical.trim_start_matches("labcraft 1\n\n");
     let op = || with_over(surround(StructureKind::For, &["#r2", "w"]), "errs");
     let unordered = run_with(&ByLine, before, op()).unwrap_or_else(|error| panic!("{error:?}"));
-    let ordered = run_with(&ByLine, &canonical, op()).unwrap_or_else(|error| panic!("{error:?}"));
+    let ordered = run_with(&ByLine, canonical, op()).unwrap_or_else(|error| panic!("{error:?}"));
     assert_eq!(unordered.texts.get(FILE), ordered.texts.get(FILE));
     assert!(ordered.texts.get(FILE).is_some_and(|text| text.contains("collect")), "{:?}", ordered.texts.get(FILE));
 }
