@@ -1683,8 +1683,9 @@ not hosted.
 - **The preferences** (theme, standard view everywhere) are kept in the storage of the browser; the theme follows the
   system until it is chosen, and the glide follows `prefers-reduced-motion`.
 - **The address** (`link`, tested without a browser): `?folder=` names a bundled folder and `?fn=` its function;
-  without them, the page opens the examples, which open on `check_voltage` however they are opened, through
-  `Session::open_on`, so that no other function is drawn or opened. A folder that the viewer does not bundle opens
+  a function without a folder is one of the examples, and the examples without a function open on `check_voltage`, through
+  `Session::open_on`, so that no other function is drawn or opened; the link of the start page opens them on
+  `projectile` (12.9). A folder that the viewer does not bundle opens
   the examples, and a function that the folder lacks its first function; the page says so, the second until another
   function is shown (`supervisor`). An address is anyone's to write: the page does not repeat a folder that it does
   not bundle, and takes as a function only a name of letters, digits, `_` and `.`, of 128 bytes at most. As the
@@ -2284,12 +2285,15 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   `labcraft FILE` asks it to show (cli.md 8). One project per window is one process per project: a project opened from a window that shows one starts
   the program again on that folder, with the same `--lib-path` and `--style`. `New project` makes the folder, refuses
   one that is not empty (`path.exists`) and writes `main.lcf` (`labcraft 1`, then `fn main() -> () {}`) by
-  `file.write`; the examples of the start page are the program files of `examples/` and `docs/rfc/`, built into the
-  app as the web viewer builds them in, and copied into a folder the user chooses. The settings of the user hold the
+  `file.write`; the examples of the start page are the program files and the simulation files of `examples/` and
+  `docs/rfc/`, built into the app and copied into a folder the user chooses. One table, `catalog::EXAMPLES` of `ide`, says
+  the file and the simulation file of each example; the page, the web, the bench of the window (`running::default_bench`)
+  and the test that runs them read it. The app writes `.labcraft/examples` in a copy of the examples, as the page holds it in its own, and tells the
+  window that a project which has it is one (`Ide::set_examples`). The settings of the user hold the
   projects opened last (12), looked at off the thread of the window.
 - **`labcraft-web`**: the same window, its session in a worker (10.8). The project is in memory (`engine::Memory`): an
   example, or a folder dropped on the page; `Download` gives it as a zip, written in the worker from the files of its
-  session: every file under the root but the journal (the program files, `.labcraft/config.toml` and its `.gitignore`,
+  session: every file under the root but the journal (the program files, the simulation files of an example, `.labcraft/config.toml` and its `.gitignore`,
   `.labcraft/recovery/` when there) and each empty folder; deflated, or stored when deflate does not make a file
   smaller; names in UTF-8 with `/`; no zip64, so that a project past 65,534 entries or 4 GiB is refused,
   `file.too_large` (`archive`). The page saves it as `NAME.zip`, `NAME` the name of the folder, a name that Windows

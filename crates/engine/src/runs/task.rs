@@ -439,7 +439,7 @@ fn gitignore(ws: &dyn Workspace, labcraft: &Path) -> io::Result<()> {
 
 /// Makes `.labcraft` under the root, never through a link that leads out of the project, and its `.gitignore`: for
 /// the settings of the project (commands.md 9.7).
-pub(crate) fn labcraft_folder(ws: &dyn Workspace, root: &Path) -> Result<(), String> {
+pub fn labcraft_folder(ws: &dyn Workspace, root: &Path) -> Result<(), String> {
     let labcraft = root.join(".labcraft");
     if ws.link_metadata(&labcraft).is_ok() {
         if !in_place(ws, root, ".labcraft") {

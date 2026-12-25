@@ -9,13 +9,18 @@ or lower. They replace `m1-blocks-740.md` as the threshold of scenario 5 of `doc
 figures --against tests/figures/m1-wires-840.md` fails when a figure of stability of an example is worse now. Never
 written again from the code under test.
 
+The row of `projectile` alone was written again on 2026-12-26, on the decision of the owner (#939): the example itself
+changed, not the drawing. It gathers the points of its trajectory for a graph on its panel, so its loop has two more
+outputs and one more node reads them. Moved (mean): from 11.0 to 14.2; column changed: from 5.6 to 9.1 (mean) and from 11
+to 18 (most).
+
 | Function | Nodes | Size | Zoom to fit | Wires probed | Moved | Column changed |
 |---|---|---|---|---|---|---|
 | `bench_selftest` | 2 | 422 × 164 | 100 % | 0 | – / 0 | – / 0 |
 | `channel_voltage` | 1 | 398 × 440 | 100 % | 0 | – / 0 | – / 0 |
 | `check_voltage` | 9 | 1078 × 408 | 100 % | 6 | 4.5 / 7 | 1.3 / 2 |
 | `first_bench` | 16 | 1720 × 388 | 77 % | 5 | 6.6 / 14 | 2.8 / 6 |
-| `projectile` | 24 | 1294 × 668 | 83 % | 17 | 11.0 / 22 | 5.6 / 11 |
+| `projectile` | 25 | 1414 × 684 | 81 % | 19 | 14.2 / 22 | 9.1 / 18 |
 | `read_voltage` | 4 | 550 × 188 | 100 % | 1 | 2.0 / 2 | 2.0 / 2 |
 | `run_step` | 7 | 1102 × 228 | 100 % | 6 | 2.7 / 4 | 1.0 / 2 |
 | `settle` | 11 | 1166 × 376 | 100 % | 7 | 4.0 / 7 | 1.4 / 5 |

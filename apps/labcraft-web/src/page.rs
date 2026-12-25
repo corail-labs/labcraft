@@ -33,7 +33,7 @@ use web_sys::{
 use crate::BUNDLED;
 use crate::archive;
 use crate::folder::{self, Budget};
-use crate::link::{self, Link};
+use crate::link::Link;
 use crate::protocol::{File, Folder};
 use crate::supervisor::{Action, Shared, Supervisor};
 use smoke::Smoke;
@@ -201,7 +201,6 @@ impl Page {
         let inbox = Inbox { queue: Rc::default(), ctx: ctx.clone() };
         listen_to_drops(&inbox);
         guard_leaving();
-        let examples = BUNDLED.iter().map(|bundled| labcraft_ide::catalog::example(bundled.name)).collect();
         let mut page = Page {
             // The browser draws the frame of its window.
             ide: Ide::new(&ctx, prefs),
@@ -209,7 +208,7 @@ impl Page {
             inbox,
             running: None,
             started: 0,
-            start: StartList { recent: Vec::new(), examples, problem: None, in_memory: true },
+            start: StartList { recent: Vec::new(), examples: labcraft_ide::catalog::folders(true), problem: None, in_memory: true },
             bundled: None,
             written: None,
             backend,
@@ -341,10 +340,12 @@ impl Page {
             // Asked once the folder is read, as for a folder dropped.
             Outward::OpenFolder(_) => pick_folder(&self.inbox),
             Outward::OpenExample(at) => {
-                if let Some(bundled) = BUNDLED.get(at)
+                if let Some(example) = labcraft_ide::catalog::FOLDERS.get(at)
+                    && let Some(bundled) = BUNDLED.iter().find(|bundled| bundled.name == example.folder)
                     && self.may_replace()
                 {
-                    self.open(bundled.folder(), Some(bundled.name), None, link::default_function(bundled.name));
+                    let function = example.holds.first().and_then(|first| first.function());
+                    self.open(bundled.folder(), Some(bundled.name), None, function);
                 }
             }
             // The page keeps no project of its own: what was opened is gone with it.

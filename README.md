@@ -65,7 +65,10 @@ use scpi
 use visa
 
 /// Reads the DC voltage of a multimeter.
-fn read_voltage(resource: string, err: error = none) -> (voltage: f64[V], err: error) {
+fn read_voltage(
+    resource: string = "SIM::DMM0",
+    err: error = none,
+) -> (voltage: f64[V], err: error) {
     dmm, e1 = visa.open(resource, timeout: 2 s, err: err)
     dmm2, raw, e2 = scpi.query_f64(dmm, "MEAS:VOLT:DC?", err: e1)
     #close: e3 = visa.close(dmm2, err: e2)

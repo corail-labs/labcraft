@@ -166,8 +166,9 @@ by hand, on Windows.
 
 **Expected.**
 
-1. From the start page, each of the seven examples opens on its function, and F5 runs it to its end, or until its Stop for
-   `soak_bench`, with nothing typed or chosen before.
+1. The start page has one link for the examples, with the seven named under it, and opens them on `projectile`. In that
+   copy, F5 runs each of the seven, once shown, to its end, or until its Stop for `soak_bench`, with nothing typed or
+   chosen before; so it does when the copy is opened again.
 2. The copy is in `LabCraft`, in the documents of the user, in the folder of the version. Changed, closed and opened
    again from the start page, it has its changes.
 3. With a recent project, the recent projects come first.

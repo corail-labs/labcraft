@@ -54,6 +54,15 @@ impl RunOn {
     }
 }
 
+/// The bench of a run until the user chooses (ide.md 4): the simulation file of `example`, the function run in a copy of
+/// the examples, even gone, so that the window says it; else the first one of the project among `files`, those that
+/// `project.describe` lists, or Real hardware when it has none.
+pub fn default_bench(files: &[String], example: Option<&str>) -> RunOn {
+    let own = example.and_then(crate::catalog::simulation_of).map(str::to_owned);
+    let first = || files.iter().find(|file| !file.starts_with("<labcraft>/")).cloned();
+    own.or_else(first).map_or(RunOn::RealHardware, RunOn::File)
+}
+
 /// The simulation files the `Run` panel offers, as `project.describe` lists them, asked again after each check.
 #[derive(Default)]
 pub struct Simulations {

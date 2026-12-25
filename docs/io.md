@@ -347,7 +347,7 @@ appendix A.2).
 
 - **The `Run` panel** chooses the bench of the function shown (ide.md 4): a simulation file of the project or of
   `<labcraft>/`, or **Real hardware**, which runs without `--sim`; until the user chooses, the first simulation file
-  of the project, or Real hardware when it has none. The clock is apart, a toggle of the toolbar (ide.md 3), real
+  of the project (that of the example, in a copy of the examples: ide.md 10), or Real hardware when it has none. The clock is apart, a toggle of the toolbar (ide.md 3), real
   time by default (#578): Real hardware reaches the hardware only in real time; on the simulated clock it is the run
   without `--sim` in deterministic mode of the table of section 3, and the window says No simulation. The entry
   `Run > Real hardware` of the menu (ide.md 6) chooses it.

@@ -342,7 +342,7 @@ constant could be written larger than the file; with it, the text form stays wit
 `examples/check_voltage.lcf`:
 
 ```text
-fn check_voltage(resource: string, low: f64[V] = 220.0 V, high: f64[V] = 240.0 V, err: error = none) -> (verdict: Verdict, voltage: f64[V], err: error)
+fn check_voltage(resource: string = "SIM::DMM0", low: f64[V] = 220.0 V, high: f64[V] = 240.0 V, err: error = none) -> (verdict: Verdict, voltage: f64[V], err: error)
   region (resource, low, high, err) -> (verdict, voltage, e3)
     0 dmm, e1 = call visa.open(resource, 2000000000 ns, err)  runs
     1 dmm2, raw, e2 = call scpi.query_f64(dmm, "MEAS:VOLT:DC?", e1)  runs  holds dmm

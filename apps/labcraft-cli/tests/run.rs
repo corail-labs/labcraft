@@ -332,14 +332,26 @@ fn always_holds_for_a_library_found_by_a_lib_path() {
     }
 }
 
+/// `run_station`, which the start page opens (ide.md 10): both steps pass on the bench shipped with LabCraft. By hand: its
+/// multimeter reads the voltage of the source, within a noise of 0.05 V (`bench.toml`), so 5 V is within 4.75 V and
+/// 5.25 V, and 12 V within 11.4 V and 12.6 V. A step that fails is no error of the run: only the log of results says it.
+#[test]
+fn both_steps_of_the_station_pass_and_the_bench_is_closed() {
+    let report = report_of(&cli(&["run", "--json", "--no-trace", "--sim", "libs/visa/sim/bench.toml", "examples", "run_station"]));
+    assert_eq!((report["status"].as_str(), report["resources"]["open"].as_array().map(Vec::len)), (Some("ok"), Some(0)), "{report}");
+    let results = report["logs"]["entries"][0]["value"].as_array().unwrap();
+    let results: Vec<_> = results.iter().map(|result| (result["name"].as_str().unwrap(), result["passed"].as_bool().unwrap())).collect();
+    assert_eq!(results, [("5 V rail", true), ("12 V rail", true)]);
+}
+
 #[test]
 fn a_refused_run_gives_its_diagnostics_then_refused_and_exit_1() {
-    let output = cli(&["run", "--no-trace", "--arg", "resourc=SIM::DMM0", "examples", "check_voltage"]);
+    let output = cli(&["run", "--no-trace", "--arg", "chanel=2", "examples", "channel_voltage"]);
     assert_eq!(output.status.code(), Some(1));
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.starts_with("examples/check_voltage.lcf:"), "files shown from the current folder, as `check` shows them: {text}");
+    assert!(text.starts_with("examples/channel_voltage.lcf:"), "files shown from the current folder, as `check` shows them: {text}");
     assert!(text.contains("error[LC8102]") && text.contains("error[LC8103]"), "{text}");
-    assert!(text.ends_with("check_voltage: refused\n"), "{text}");
+    assert!(text.ends_with("channel_voltage: refused\n"), "{text}");
     // A folder that does not exist is data: refused, with `LC0001`, not wrong usage.
     let output = cli(&["run", "--json", "no-such-folder", "f"]);
     assert_eq!(output.status.code(), Some(1));

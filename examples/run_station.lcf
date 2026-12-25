@@ -1,0 +1,23 @@
+labcraft 1
+
+use visa
+
+/// Runs `station` on a bench of its own: opens the multimeter, the relays and the source, tests one product in two
+/// steps, a 5 V rail then a 12 V rail, and closes the three, even after an error.
+fn run_station(
+    dmm: string = "SIM::DMM0",
+    relays: string = "SIM::RELAY0",
+    source: string = "SIM::PSU0",
+) -> (err: error) {
+    meter, e1 = visa.open(dmm, timeout: 2 s)
+    matrix, e2 = visa.open(relays, timeout: 2 s, err: e1)
+    rail_12v = Step { name: "12 V rail", route: "RAIL_12V", voltage: 12 V, low: 11.4 V, high: 12.6 V }
+    rail_5v = Step { name: "5 V rail", route: "RAIL_5V", voltage: 5 V, low: 4.75 V, high: 5.25 V }
+    steps = [rail_5v, rail_12v]
+    supply, e3 = visa.open(source, timeout: 2 s, err: e2)
+    bench = Bench { dmm: meter, relays: matrix, source: supply }
+    e4 = station(bench, steps, err: e3)
+    e5 = visa.close(supply, err: e4)
+    e6 = visa.close(matrix, err: e5)
+    err = visa.close(meter, err: e6)
+}

@@ -94,7 +94,7 @@ mod values;
 pub use console::{Console, RunTab};
 pub use host::{Host, LastStep, Reply, Snapshot, Texts};
 pub use pane::Pane;
-pub use running::{Heard, Outcome, RunOn, Running};
+pub use running::{Heard, Outcome, RunOn, Running, default_bench};
 
 /// What the window keeps for the user (ide.md 1: the layout is the user's), which the app stores: the keys of the store
 /// of the user (commands.md 9.7), and the state of the window.
@@ -363,8 +363,12 @@ pub struct Ide {
     /// The bench the runs of the window run on, as chosen in `Run` (ide.md 4); until the user chooses, its default
     /// ([`Ide::bench`]).
     run_on: Option<running::RunOn>,
+    /// The project is a copy of the examples ([`Ide::set_examples`]).
+    examples: bool,
     /// The simulation file chosen last, which `Run > Real hardware` gives back a second time.
     last_file: Option<String>,
+    /// `last_file` was the bench by default, never chosen: given back, it is the default again, each example on its own.
+    last_by_default: bool,
     /// The simulation files that `Run` offers.
     simulations: running::Simulations,
     /// A run asked on a simulation file, or on the default bench, which starts once `project.describe` gives the files: F5
@@ -623,7 +627,9 @@ impl Ide {
             consent_questions: agents::Consents::default(),
             projects_to_keep: Vec::new(),
             run_on: None,
+            examples: false,
             last_file: None,
+            last_by_default: false,
             simulations: running::Simulations::default(),
             starting: None,
             agent_view: agent_view::AgentView::default(),
@@ -804,30 +810,35 @@ impl Ide {
         self.consent_questions.any()
     }
 
-    /// The bench the runs of the window run on (ide.md 4): the one chosen in `Run`; until the user chooses, the first
-    /// simulation file of the project, or Real hardware when it has none (#578: real time is the default, and a project
-    /// that has a simulated bench does not reach the hardware by surprise). Real hardware where the host has no native
-    /// library, said No simulation.
-    pub fn bench(&self) -> running::RunOn {
+    /// The project is a copy of the examples of the start page: until the user chooses a bench, each example runs on its
+    /// own (ide.md 10).
+    pub fn set_examples(&mut self, examples: bool) {
+        self.examples = examples;
+    }
+
+    /// The bench the runs of `function` run on (ide.md 4): the one chosen in `Run`; until the user chooses, the simulation
+    /// file of the example that `function` is, in a copy of the examples, else [`default_bench`] (#578: real time is the
+    /// default, and a project that has a simulated bench does not reach the hardware by surprise). Real hardware where the
+    /// host has no native library, said No simulation.
+    pub fn bench(&self, function: Option<&str>) -> running::RunOn {
         if !self.reaches_hardware {
             return running::RunOn::RealHardware;
         }
-        let first = || self.simulations.files.iter().find(|file| !file.starts_with("<labcraft>/")).cloned().map(running::RunOn::File);
-        self.run_on.clone().or_else(first).unwrap_or(running::RunOn::RealHardware)
+        self.run_on.clone().unwrap_or_else(|| default_bench(&self.simulations.files, function.filter(|_| self.examples)))
     }
 
     /// Where a run of the function shown would go (ide.md 2): none until the simulation files are known, where the bench
     /// could be the hardware for want of knowing them. Only Real hardware, reached, is tinted. A simulation file chosen
     /// and gone is said so, as a run would say it. While the operator window is open, which always runs in real time, Real
     /// hardware chosen and reached is said so, tinted, whatever the clock of the toolbar (#605).
-    fn bench_segment(&self, operator: bool) -> Option<Segment> {
+    fn bench_segment(&self, function: Option<&str>, operator: bool) -> Option<Segment> {
         if self.reaches_hardware && !self.simulations.known {
             return None;
         }
         let real_time = self.settings.real_time;
         // The clock a run that would reach the bench runs on: the operator window always runs in real time.
         let clock = real_time || operator;
-        let bench = self.bench();
+        let bench = self.bench(function);
         let segment = Segment::new(bench.short(clock, self.reaches_hardware)).command(REVEAL_RUN);
         Some(match &bench {
             running::RunOn::File(file) if !self.simulations.files.contains(file) => Segment::new("Simulation file gone")
@@ -845,15 +856,17 @@ impl Ide {
         })
     }
 
-    /// What the window says of its bench, on the clock of the toolbar: Real hardware only where a run reaches it.
-    fn bench_label(&self, real_time: bool) -> String {
-        self.bench().label(real_time, self.reaches_hardware)
+    /// What the window says of the bench of `function`, on the clock of the toolbar: Real hardware only where a run reaches it.
+    fn bench_label(&self, function: &str, real_time: bool) -> String {
+        self.bench(Some(function)).label(real_time, self.reaches_hardware)
     }
 
-    /// The bench the user chose, in `Run` or in the menu; the simulation file it leaves is kept as the one chosen last.
-    fn choose_bench(&mut self, on: running::RunOn) {
-        if let running::RunOn::File(file) = self.bench() {
+    /// The bench the user chose, in `Run` or in the menu, `function` shown; the simulation file it leaves is kept as the one
+    /// chosen last.
+    fn choose_bench(&mut self, function: Option<&str>, on: running::RunOn) {
+        if let running::RunOn::File(file) = self.bench(function) {
             self.last_file = Some(file);
+            self.last_by_default = self.run_on.is_none();
         }
         self.run_on = Some(on);
     }
@@ -1289,7 +1302,7 @@ impl Ide {
                         self.say(format!("Run {function}: the simulation files of the project are not known; choose what it runs on in Run"));
                     }
                     _ => {
-                        let on = self.bench();
+                        let on = self.bench(Some(&function));
                         self.running = Some(running::Running::start_given(host, &function, self.now, self.settings.record_values, &on, given));
                     }
                 }
@@ -2148,13 +2161,13 @@ impl Ide {
         self.outcomes.remove(&function);
         if self.reaches_hardware && self.run_on != Some(running::RunOn::RealHardware) {
             self.simulations.ask(host);
-            let shown = match self.bench() {
+            let shown = match self.bench(Some(&function)) {
                 running::RunOn::File(file) => Some(running::RunOn::File(file)),
                 running::RunOn::RealHardware => self.run_on.clone(),
             };
             self.starting = Some((function, shown, given));
         } else {
-            let on = self.bench();
+            let on = self.bench(Some(&function));
             self.running = Some(running::Running::start_given(host, &function, self.now, self.settings.record_values, &on, given));
         }
     }
@@ -2271,7 +2284,7 @@ impl Ide {
                 }
                 ui.separator();
                 // It runs in real time, whatever the toolbar says (ide.md 9).
-                ui.label(RichText::new(format!("On: {}", self.bench_label(true))).weak());
+                ui.label(RichText::new(format!("On: {}", self.bench_label(function, true))).weak());
                 ui.separator();
                 // How the run goes, or what keeps `Run` greyed.
                 match (self.run_said(Some(function), self.now), &refused) {
@@ -2629,7 +2642,7 @@ impl Ide {
                 }
                 keys::CONNECT_AGENT => item_state(!self.connect.is_open(), None),
                 keys::CHECK_UPDATES => item_state(!self.updates.is_checking(), None),
-                keys::REAL_HARDWARE => item_state(true, Some(self.bench() == running::RunOn::RealHardware)),
+                keys::REAL_HARDWARE => item_state(true, Some(self.bench(shown) == running::RunOn::RealHardware)),
                 keys::PLANNED_PAUSE | keys::PLANNED_BREAKPOINT | keys::PLANNED_WATCH | keys::PLANNED_BUILD | keys::PLANNED_DETACHED_MODE => {
                     item_state(true, None)
                 }
@@ -2772,7 +2785,7 @@ impl Ide {
         let mut right = Vec::new();
         if shown.is_some() {
             let operator = view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation));
-            right.extend(self.bench_segment(operator));
+            right.extend(self.bench_segment(shown, operator));
             let (text, hover) = if self.settings.by_type {
                 ("Types in colour", "Wires in the colour of their type: click for one ink (View › Color wires by type)")
             } else {
@@ -2812,7 +2825,6 @@ impl Ide {
                 actions: &actions,
                 recent: (!start.in_memory).then_some(start.recent.as_slice()),
                 examples: &start.examples,
-                examples_note: if start.in_memory { "Each opens in this page, in memory" } else { "Each opens as a copy, in a folder you choose" },
                 problem: start.problem.as_deref(),
             },
         )
@@ -3182,7 +3194,7 @@ impl Ide {
                 self.focus = Some(tab);
             }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
-            panels::Asked::RunOn(on) => self.choose_bench(on),
+            panels::Asked::RunOn(on) => self.choose_bench(self.target(view).function.as_deref(), on),
             panels::Asked::Reveal(pane) => self.show_view(&pane),
             panels::Asked::PickType { file, terminal, default, add } => {
                 let purpose = if add { types::Purpose::Add { default } } else { types::Purpose::Set };
@@ -4236,13 +4248,19 @@ impl Ide {
             keys::REAL_TIME => self.set_setting(keyed::REAL_TIME, json!(!self.settings.real_time), host, view, outward),
             // The menu chooses Real hardware, as the `Run` panel does (io.md 9); a second time, the simulation file chosen last.
             keys::REAL_HARDWARE if !self.reaches_hardware => self.say("Real hardware: this window runs no native library"),
-            keys::REAL_HARDWARE => match (self.bench(), self.last_file.clone()) {
-                (running::RunOn::RealHardware, Some(file)) if self.simulations.files.contains(&file) => {
-                    self.choose_bench(running::RunOn::File(file));
+            keys::REAL_HARDWARE => {
+                let shown = self.target(view).function.clone();
+                match (self.bench(shown.as_deref()), self.last_file.clone()) {
+                    (running::RunOn::RealHardware, Some(file)) if self.simulations.files.contains(&file) && self.last_by_default => {
+                        self.run_on = None;
+                    }
+                    (running::RunOn::RealHardware, Some(file)) if self.simulations.files.contains(&file) => {
+                        self.choose_bench(shown.as_deref(), running::RunOn::File(file));
+                    }
+                    // No simulation file chosen before, or it is gone: Real hardware stays, chosen now.
+                    _ => self.choose_bench(shown.as_deref(), running::RunOn::RealHardware),
                 }
-                // No simulation file chosen before, or it is gone: Real hardware stays, chosen now.
-                _ => self.choose_bench(running::RunOn::RealHardware),
-            },
+            }
             keys::SETTINGS => self.settings_dialog.open(),
             keys::CONNECT_AGENT => {
                 if !self.offers_agents() {
@@ -5494,7 +5512,7 @@ impl Content<'_> {
                 let said = self.ide.run_said(focused.function.as_deref(), ui.input(|input| input.time));
                 self.ide.run_panel_shown = true;
                 // Without the native libraries (the web), no simulation file.
-                let on = self.ide.bench();
+                let on = self.ide.bench(focused.function.as_deref());
                 let files = if self.ide.reaches_hardware { self.ide.simulations.files.as_slice() } else { [].as_slice() };
                 let console = self.ide.console_of(focused.function.as_deref());
                 let run = panels::RunPanel {

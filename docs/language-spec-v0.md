@@ -303,8 +303,8 @@ whole type, unit included: for `mean` of a `[f64[V]]`, `T` is `f64[V]`, so the r
 ```text
 /// Reads a voltage and tells whether it is within the limits.
 fn check_voltage(
-    resource: string,
-    low: f64[V] = 220 V, // optional input: default value
+    resource: string = "SIM::DMM0", // optional input: default value
+    low: f64[V] = 220 V,
     high: f64[V] = 240 V,
     err: error = none,
 ) -> (verdict: Verdict, voltage: f64[V], err: error) {
@@ -312,7 +312,8 @@ fn check_voltage(
 }
 ```
 
-- An input without a default value is **required**: a call that does not wire it is rejected.
+- An input without a default value is **required** (`bench` of `station`, section 13): a call that does not wire it is
+  rejected.
 - **The default value of a parameter is a constant**, written without reading the diagram or calling
   anything (R-21): a literal, a variant with its values, a struct construction, the name of a function.
 - Outputs are named. An output left unwired by the caller is allowed; an unwired `err` output
@@ -2330,7 +2331,7 @@ use visa
 
 /// Reads the DC voltage of a multimeter and tells whether it is within the limits.
 fn check_voltage(
-    resource: string,
+    resource: string = "SIM::DMM0",
     low: f64[V] = 220 V,
     high: f64[V] = 240 V,
     err: error = none,
@@ -2393,7 +2394,8 @@ type StepResult = struct { name: string, value: f64[V], passed: bool }
 type Bench = struct { dmm: visa.Session, relays: relays.Bank, source: psu.Session }
 ```
 
-The state machine, `station.lcf` (`bench_selftest` and `wait_dut` are in `examples/`):
+The state machine, `station.lcf` (`bench_selftest` and `wait_dut` are in `examples/`, and so is `run_station`, which opens
+the bench, runs `station` on two steps and closes the bench):
 
 ```text
 labcraft 1

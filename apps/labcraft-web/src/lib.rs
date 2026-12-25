@@ -48,9 +48,14 @@ pub struct BundledFile {
 include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
 
 impl Bundled {
-    /// As the page would read it.
+    /// As the page would read it. The examples hold their mark, so that a copy that `Download` gives runs each on its bench
+    /// in the desktop app (ide.md 10).
     pub fn folder(&self) -> Folder {
-        let files = self.files.iter().map(|file| File { path: file.path.to_owned(), bytes: file.bytes.to_vec() }).collect();
+        let mut files: Vec<File> = self.files.iter().map(|file| File { path: file.path.to_owned(), bytes: file.bytes.to_vec() }).collect();
+        if self.name == labcraft_ide::catalog::EXAMPLES_FOLDER {
+            let (path, text) = labcraft_ide::catalog::EXAMPLES_MARK;
+            files.push(File { path: path.to_owned(), bytes: text.as_bytes().to_vec() });
+        }
         Folder { name: self.name.to_owned(), files, folders: Vec::new() }
     }
 }

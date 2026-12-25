@@ -4,7 +4,7 @@
 use craft_keymap::{CommandRef, Keymap};
 use kit_shell::Planned;
 use kit_shell::palette::{Entry, Param, State};
-use kit_shell::start::Example;
+use kit_shell::start;
 use kit_shell::workspaces::{Availability, Workspace};
 use labcraft_engine::registry;
 use serde_json::Value;
@@ -17,14 +17,113 @@ pub const REPOSITORY: &str = "https://github.com/corail-labs/labcraft";
 /// The roadmap, where the milestones to come are said, with no date.
 pub const ROADMAP: &str = "https://github.com/corail-labs/labcraft/blob/main/docs/roadmap.md";
 
-/// An example of the start page (ide.md 10), by the name of its folder: `examples` or `docs/rfc`.
-pub fn example(name: &str) -> Example {
-    let (title, line) = match name {
-        "examples" => ("The examples", "A bench: a power supply, a multimeter, relays, and the functions that test with them"),
-        "docs/rfc" => ("The programs of the RFCs", "The programs that the RFCs of the language give"),
-        _ => ("An example", ""),
+/// The folder of the examples, built into the app.
+pub const EXAMPLES_FOLDER: &str = "examples";
+
+/// The file, from the root of a project, that says it is a copy of the examples, whose runs go each on the bench of its
+/// example until the user chooses one, and what it holds. `.labcraft/` is no part of what the user shares: git ignores it.
+pub const EXAMPLES_MARK: (&str, &str) =
+    (".labcraft/examples", "A copy of the examples of LabCraft: each runs on its own simulated bench until you choose one in Run.\n");
+
+/// A link of the examples of the start page (ide.md 10): a folder built into the app, which it opens whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Folder {
+    pub name: &'static str,
+    /// What it is, in one sentence.
+    pub line: &'static str,
+    /// [`EXAMPLES_FOLDER`] or `docs/rfc`.
+    pub folder: &'static str,
+    /// The examples to run in it, the first of which it opens on; none, it opens on its first function.
+    pub holds: &'static [Example],
+}
+
+/// An example to run with F5 (ide.md 10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Example {
+    pub name: &'static str,
+    /// What it does, in one sentence.
+    pub line: &'static str,
+    /// The file of the function to run, from the folder of the examples, with `/`.
+    pub file: &'static str,
+    /// The simulation file its runs go on, as `project.describe` names it; none for a program with no instrument.
+    pub simulation: Option<&'static str>,
+}
+
+impl Example {
+    /// The function to run, as the project names it.
+    pub fn function(&self) -> Option<String> {
+        crate::function_of_file(self.file)
+    }
+}
+
+/// The links of the start page, in its order.
+pub const FOLDERS: &[Folder] = &[
+    Folder {
+        name: "The examples",
+        line: "Seven examples, from a computation to a whole bench, and the functions that they use",
+        folder: EXAMPLES_FOLDER,
+        holds: EXAMPLES,
+    },
+    Folder { name: "The programs of the RFCs", line: "The programs that the RFCs of the language give", folder: "docs/rfc", holds: &[] },
+];
+
+/// The examples, from the simplest: the start page lists them, the window runs each on the bench this table says
+/// ([`simulation_of`]), and the test that runs them reads the same one.
+pub const EXAMPLES: &[Example] = &[
+    Example { name: "projectile", line: "Computes the flight of a ball, with no instrument", file: "projectile.lcf", simulation: None },
+    Example {
+        name: "read_voltage",
+        line: "Reads the voltage of a simulated multimeter",
+        file: "read_voltage.lcf",
+        simulation: Some("<labcraft>/visa/sim/dmm-230V.toml"),
+    },
+    Example {
+        name: "check_voltage",
+        line: "Reads the voltage of a simulated multimeter and checks it against its limits",
+        file: "check_voltage.lcf",
+        simulation: Some("<labcraft>/visa/sim/dmm-230V.toml"),
+    },
+    Example {
+        name: "two_benches",
+        line: "Measures with two simulated multimeters at the same time",
+        file: "two_benches.lcf",
+        simulation: Some("<labcraft>/visa/sim/two-dmm.toml"),
+    },
+    Example {
+        name: "soak_bench",
+        line: "Watches the current of a simulated power supply on a front panel, until its Stop",
+        file: "soak_bench/soak_bench.lcf",
+        simulation: Some("soak_bench/supply.toml"),
+    },
+    Example {
+        name: "run_station",
+        line: "Tests a product step by step on a simulated bench: a multimeter, a power supply and relays",
+        file: "run_station.lcf",
+        simulation: Some("<labcraft>/visa/sim/bench.toml"),
+    },
+    Example {
+        name: "first_bench",
+        line: "Reads a Modbus server and a power supply on a serial port, simulated here, and written for real ones",
+        file: "first_bench.lcf",
+        simulation: Some("first_bench.toml"),
+    },
+];
+
+/// The simulation file that the runs of `function` go on in a copy of the examples.
+pub fn simulation_of(function: &str) -> Option<&'static str> {
+    EXAMPLES.iter().find(|example| example.function().as_deref() == Some(function))?.simulation
+}
+
+/// [`FOLDERS`], as the start page shows them; `in_memory`, on the web, where nothing is copied.
+pub fn folders(in_memory: bool) -> Vec<start::Example> {
+    let opened = if in_memory { "opened in this page, in memory" } else { "copied into a folder you choose" };
+    let shown = |folder: &Folder| start::Example {
+        name: folder.name.to_owned(),
+        line: format!("{}, {opened}", folder.line),
+        note: format!("One project, {opened}. It holds:"),
+        holds: folder.holds.iter().map(|held| start::Held { name: held.name.to_owned(), line: held.line.to_owned() }).collect(),
     };
-    Example { name: title.to_owned(), line: line.to_owned() }
+    FOLDERS.iter().map(shown).collect()
 }
 
 /// The workspaces of ide.md 6.

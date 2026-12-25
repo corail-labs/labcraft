@@ -1,4 +1,4 @@
-fn read_voltage(resource: string, err: error = none) -> (voltage: f64[V], err: error)
+fn read_voltage(resource: string = "SIM::DMM0", err: error = none) -> (voltage: f64[V], err: error)
   region (resource, err) -> (voltage, e3)
     0 dmm, e1 = call visa.open(resource, 2000000000 ns, err)  runs
     1 dmm2, raw, e2 = call scpi.query_f64(dmm, "MEAS:VOLT:DC?", e1)  runs  holds dmm

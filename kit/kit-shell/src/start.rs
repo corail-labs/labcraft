@@ -18,9 +18,20 @@ pub struct Recent {
     pub found: Option<bool>,
 }
 
-/// An example shipped with the IDE.
+/// An example shipped with the IDE: a link, which opens it whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Example {
+    pub name: String,
+    pub line: String,
+    /// What it holds, named under its link, each with one sentence: text, not links, since one link opens them all.
+    pub holds: Vec<Held>,
+    /// How it opens, said before what it holds.
+    pub note: String,
+}
+
+/// A thing that an example holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Held {
     pub name: String,
     pub line: String,
 }
@@ -33,8 +44,6 @@ pub struct Page<'a> {
     /// The recent projects; none where projects are not kept, as on the web.
     pub recent: Option<&'a [Recent]>,
     pub examples: &'a [Example],
-    /// How an example opens, said under them.
-    pub examples_note: &'a str,
     /// A problem to say, such as a project that did not open.
     pub problem: Option<&'a str>,
 }
@@ -90,11 +99,20 @@ pub fn show(ui: &mut egui::Ui, page: &Page) -> Option<Chosen> {
                     }
                     left.add_space(16.0);
                     left.label(RichText::new("Examples").strong());
-                    left.label(RichText::new(page.examples_note).small().weak());
                     for (index, example) in page.examples.iter().enumerate() {
                         if left.link(&example.name).on_hover_text(&example.line).clicked() {
                             chosen = Some(Chosen::Example(index));
                         }
+                        if example.holds.is_empty() {
+                            continue;
+                        }
+                        left.label(RichText::new(&example.note).small().weak());
+                        left.indent(&example.name, |ui| {
+                            for held in &example.holds {
+                                ui.label(&held.name).on_hover_text(&held.line);
+                            }
+                        });
+                        left.add_space(8.0);
                     }
                     let Some(recent) = page.recent else { return };
                     right.label(RichText::new("Recent").strong());

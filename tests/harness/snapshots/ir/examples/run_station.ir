@@ -1,0 +1,13 @@
+fn run_station(dmm: string = "SIM::DMM0", relays: string = "SIM::RELAY0", source: string = "SIM::PSU0") -> (err: error)
+  region (dmm, relays, source) -> (err)
+    0 meter, e1 = call visa.open(dmm, 2000000000 ns, none)  runs
+    1 matrix, e2 = call visa.open(relays, 2000000000 ns, e1)  runs
+    2 rail_12v = construct Step {"12 V rail", "RAIL_12V", 12.0 V, 11.4 V, 12.6 V}
+    3 rail_5v = construct Step {"5 V rail", "RAIL_5V", 5.0 V, 4.75 V, 5.25 V}
+    4 steps = array [rail_5v, rail_12v]
+    5 supply, e3 = call visa.open(source, 2000000000 ns, e2)  runs
+    6 bench = construct Bench {meter, matrix, supply}
+    7 e4 = call station(bench, steps, 1, e3)  runs  holds bench
+    8 e5 = call visa.close(supply, e4)  runs  holds supply
+    9 e6 = call visa.close(matrix, e5)  runs  holds matrix
+    10 err = call visa.close(meter, e6)  runs  holds meter

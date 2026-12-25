@@ -334,6 +334,8 @@ enum Ask {
 /// A project being opened: its session started, `view.open` not answered yet.
 struct Pending {
     folder: PathBuf,
+    /// The file to show in a tab that stays, from the root of the project, its folders joined by `/`.
+    file: Option<String>,
     handle: Handle,
     reply: Reply,
 }
@@ -392,7 +394,6 @@ impl App {
         }
         let wake = ctx.clone();
         let dialogs = Dialogs::new(craft_dialogs::Wake::new(move || wake.request_repaint()));
-        let examples = examples::BUNDLED.iter().map(|bundled| labcraft_ide::catalog::example(bundled.name)).collect();
         let mut app = App {
             ide: Ide::new(ctx, window),
             options,
@@ -404,7 +405,7 @@ impl App {
             prefs,
             kept,
             dialogs,
-            start: StartList { recent: Vec::new(), examples, problem: None, in_memory: false },
+            start: StartList { recent: Vec::new(), examples: labcraft_ide::catalog::folders(false), problem: None, in_memory: false },
             found: None,
             connecting: None,
             timing: std::env::var_os(frames::VARIABLE).is_some().then(Timing::new),
@@ -424,19 +425,21 @@ impl App {
         }
         app.recent_changed(ctx);
         if let Some(folder) = app.options.folder.clone() {
-            app.open(ctx, &folder, false);
+            let file = app.options.file.take();
+            app.open(ctx, &folder, false, file);
         }
         app
     }
 
-    /// Opens a project: in this window when it shows the start page, in a window of its own otherwise (ide.md 9).
-    fn open(&mut self, ctx: &egui::Context, folder: &Path, new: bool) {
+    /// Opens a project, on `file` when it is given: in this window when it shows the start page, in a window of its own
+    /// otherwise (ide.md 9).
+    fn open(&mut self, ctx: &egui::Context, folder: &Path, new: bool, file: Option<String>) {
         if self.project.is_some() || self.opening.is_some() {
             if new && let Err(error) = session::write_first_function(folder, self.options.lib_paths.clone()) {
                 self.ide.say(error.message);
                 return;
             }
-            self.another_window(folder);
+            self.another_window(folder, file.as_deref());
             return;
         }
         let opening = Opening {
@@ -445,21 +448,21 @@ impl App {
             user_settings: self.ide.prefs().settings,
             style: self.options.style.clone(),
             new,
-            function: self.options.file.as_deref().and_then(labcraft_ide::function_of_file),
+            function: file.as_deref().and_then(labcraft_ide::function_of_file),
             gesture_wait: labcraft_engine::gesture::WAIT,
         };
         let wake = ctx.clone();
         match Handle::spawn(opening, Box::new(move || wake.request_repaint())) {
             Ok((handle, reply)) => {
                 self.start.problem = None;
-                self.opening = Some(Pending { folder: folder.to_path_buf(), handle, reply });
+                self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply });
             }
             Err(error) => self.start.problem = Some(format!("{}: {error}", folder.display())),
         }
     }
 
-    /// The same program, on another folder: one project per window.
-    fn another_window(&mut self, folder: &Path) {
+    /// The same program, on another folder, or on `file` of it (cli.md 8): one project per window.
+    fn another_window(&mut self, folder: &Path, file: Option<&str>) {
         let mut command = match std::env::current_exe() {
             Ok(exe) => std::process::Command::new(exe),
             Err(error) => {
@@ -473,7 +476,7 @@ impl App {
         if let Some(style) = &self.options.style {
             command.arg("--style").arg(style);
         }
-        command.arg("--").arg(folder);
+        command.arg("--").arg(file.map_or_else(|| folder.to_path_buf(), |file| folder.join(file)));
         if let Err(error) = command.spawn() {
             self.ide.say(format!("a window of its own for {}: {error}", folder.display()));
         }
@@ -491,9 +494,10 @@ impl App {
                     pending.folder.file_name().map_or(folder.clone(), |name| name.to_string_lossy().into_owned())
                 )));
                 self.open_channel(ctx, &pending.folder, &pending.handle);
-                // The file of the command line, once (cli.md 8).
-                if let Some(file) = self.options.file.take() {
-                    self.ide.show_file(&pending.handle, &file);
+                self.ide.set_examples(examples::is_copy(&pending.folder));
+                // The file of the command line (cli.md 8), or the first of the examples (ide.md 10).
+                if let Some(file) = &pending.file {
+                    self.ide.show_file(&pending.handle, file);
                 }
                 self.project = Some(pending.handle);
                 self.prefs.update(|prefs| {
@@ -504,7 +508,6 @@ impl App {
                 self.recent_changed(ctx);
             }
             Err(error) => {
-                self.options.file = None;
                 self.start.problem = Some(format!("{}: {}", pending.folder.display(), error.message));
             }
         }
@@ -648,12 +651,10 @@ impl App {
             Outward::OpenFolder(None) => self.dialogs.ask(FileDialog::folder().title("Open a folder of LabCraft files"), Ask::Open),
             Outward::OpenRecent(at) => {
                 if let Some(recent) = self.start.recent.get(at).map(|recent| PathBuf::from(&recent.path)) {
-                    self.open(ctx, &recent, false);
+                    self.open(ctx, &recent, false, None);
                 }
             }
-            Outward::OpenExample(at) => {
-                self.dialogs.ask(FileDialog::folder().title("Choose an empty folder for the copy of the example"), Ask::Example(at))
-            }
+            Outward::OpenExample(at) => self.dialogs.ask(FileDialog::folder().title("Choose an empty folder for the copy"), Ask::Example(at)),
             Outward::OpenLink(link) => ctx.open_url(egui::OpenUrl::new_tab(link)),
             Outward::OpenTrace(function) => {
                 self.dialogs.ask(FileDialog::open().title("Open a trace").filter("Trace", &["jsonl"]), Ask::Trace(function))
@@ -764,15 +765,18 @@ impl App {
             _ => return,
         };
         match ask {
-            Ask::Open => self.open(ctx, &path, false),
+            Ask::Open => self.open(ctx, &path, false, None),
             Ask::New => match session::make_new_folder(&path) {
-                Ok(()) => self.open(ctx, &path, true),
+                Ok(()) => self.open(ctx, &path, true, None),
                 Err(error) => self.say_on_start(error.message),
             },
-            Ask::Example(at) => match examples::copy(at, &path) {
-                Ok(()) => self.open(ctx, &path, false),
-                Err(error) => self.say_on_start(error.message),
-            },
+            Ask::Example(at) => {
+                let Some(example) = labcraft_ide::catalog::FOLDERS.get(at) else { return };
+                match examples::copy(example, &path) {
+                    Ok(()) => self.open(ctx, &path, false, example.holds.first().map(|first| first.file.to_owned())),
+                    Err(error) => self.say_on_start(error.message),
+                }
+            }
             Ask::Trace(function) => {
                 if let Some(project) = &self.project {
                     project.open_trace(function, &path);

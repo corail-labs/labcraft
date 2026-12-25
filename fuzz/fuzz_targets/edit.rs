@@ -35,6 +35,7 @@ const PROJECT: &[(&str, &str)] = &[
     ("widen.lcf", WIDEN),
     ("check_voltage.lcf", include_str!("../../examples/check_voltage.lcf")),
     ("settle.lcf", include_str!("../../examples/settle.lcf")),
+    ("Path.lct", include_str!("../../examples/Path.lct")),
     ("projectile.lcf", include_str!("../../examples/projectile.lcf")),
     // `events`, notifiers and a `for … until` (0.7.0).
     ("supply_panel.lcf", include_str!("../../docs/rfc/supply_panel.lcf")),

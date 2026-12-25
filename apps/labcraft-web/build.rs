@@ -1,6 +1,7 @@
 //! Embeds the folders that the web viewer opens without a file of the user's (`docs/architecture.md`, 11.5): the
-//! program files of `examples/` and of `docs/rfc/`, at every depth, in the same order on every machine. The libraries of
-//! `libs/` come from `labcraft-libs`.
+//! program files and the simulation files of `examples/` and of `docs/rfc/`, at every depth, in the same order on every
+//! machine: the page runs none, but a copy that `Download` gives has its benches on the desktop. The libraries of `libs/`
+//! come from `labcraft-libs`.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -26,7 +27,7 @@ fn main() {
     fs::write(PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("bundled.rs"), out).unwrap();
 }
 
-/// The `.lcf` and `.lct` files under `folder`, each with its path from `base` with `/`; hidden folders left out, as a walk
+/// The `.lcf`, `.lct` and simulation files under `folder`, each with its path from `base` with `/`; hidden folders left out, as a walk
 /// of `engine` leaves them, and hidden files read, as it reads them.
 fn programs(base: &Path, folder: &Path, found: &mut Vec<(String, PathBuf)>) {
     let mut entries: Vec<PathBuf> = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()).collect();
@@ -36,9 +37,15 @@ fn programs(base: &Path, folder: &Path, found: &mut Vec<(String, PathBuf)>) {
         if entry.is_dir() && !name.starts_with('.') {
             println!("cargo::rerun-if-changed={}", entry.display());
             programs(base, &entry, found);
-        } else if entry.is_file() && entry.extension().is_some_and(|extension| extension == "lcf" || extension == "lct") {
+        } else if entry.is_file() && is_bundled(&entry) {
             let path = entry.strip_prefix(base).unwrap().components().map(|part| part.as_os_str().to_str().unwrap()).collect::<Vec<_>>().join("/");
             found.push((path, entry));
         }
     }
+}
+
+/// A program file, or a `.toml` that is a simulation file: not the manifest of a crate or of a library.
+fn is_bundled(file: &Path) -> bool {
+    let manifest = file.file_name().is_some_and(|name| name == "Cargo.toml" || name == "labcraft.toml");
+    file.extension().is_some_and(|extension| extension == "lcf" || extension == "lct" || (extension == "toml" && !manifest))
 }

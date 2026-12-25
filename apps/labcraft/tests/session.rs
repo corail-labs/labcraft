@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use labcraft::session::{Handle, Opening, Session};
-use labcraft_ide::{Heard, Host, RunOn, Running};
+use labcraft::session::Session;
+use labcraft_ide::{Host, RunOn, Running};
 use serde_json::{Value, json};
 
 mod common;
-use common::{Folder, ONE, TWO};
+use common::{Folder, ONE, TWO, follow, spawn};
 
 /// A run of the window with two outputs: an `error` with nothing in it, and a `string`.
 const TEXTS: &str = "labcraft 1\n\nfn main() -> (err: error, s: string) {\n    err = none\n    s = \"hi\"\n}\n";
@@ -303,7 +303,7 @@ fn a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again() 
     let folder = Folder::new(&[("main.lcf", ONE)]);
     std::fs::create_dir_all(folder.0.join(".labcraft/runs")).unwrap();
     std::fs::write(folder.0.join(".labcraft/runs/main.trace.jsonl"), trace_of(1.0, 2.0)).unwrap();
-    let session = spawn(&folder.0, Vec::new(), None, false);
+    let session = spawn(&folder.0, false, None);
     let start = Instant::now();
     while value_of_y(&session.snapshot()).is_none() {
         assert!(start.elapsed() < Duration::from_secs(10), "no values");
@@ -333,20 +333,11 @@ fn a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again() 
 /// quotes. Both are read from the engine through the session, which keeps them for the window, and not worked out again
 /// in the window. The first line of the outcome carries the time of the run, which this test does not check.
 #[test]
-#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
 fn a_run_of_the_window_shows_the_texts_the_engine_kept() {
     let folder = Folder::new(&[("main.lcf", TEXTS)]);
-    let session = spawn(&folder.0, Vec::new(), None, false);
+    let session = spawn(&folder.0, false, None);
     let mut running = Running::start(&session, "main", 0.0, false, &RunOn::RealHardware, false);
-    let start = Instant::now();
-    let said = loop {
-        match running.follow(&session, start.elapsed().as_secs_f64()) {
-            Heard::Ended(outcome) => break outcome.said,
-            Heard::Going => std::thread::sleep(Duration::from_millis(5)),
-            Heard::Failed(message) => panic!("the run failed: {message}"),
-        }
-        assert!(start.elapsed() < Duration::from_secs(30), "the run never ended");
-    };
+    let said = follow(&session, &mut running, |_, _| {}).unwrap();
     let mut lines = said.lines();
     assert!(lines.next().is_some_and(|first| first.starts_with("Ended")), "{said}");
     assert_eq!(lines.collect::<Vec<&str>>(), ["err = none", "s = \"hi\""], "{said}");
@@ -356,7 +347,6 @@ fn a_run_of_the_window_shows_the_texts_the_engine_kept() {
 /// is the pure computation: a `visa.open` of a real name ends with `io.needs_real_time` (io.md 3, the table), and nothing
 /// reaches the hardware. Worked out from io.md 3.
 #[test]
-#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
 fn real_hardware_on_the_simulated_clock_reaches_no_real_name() {
     let reach = "labcraft 1
 
@@ -367,17 +357,9 @@ fn reach() -> (err: error) {
 }
 ";
     let folder = Folder::new(&[("reach.lcf", reach)]);
-    let session = spawn(&folder.0, Vec::new(), None, false);
+    let session = spawn(&folder.0, false, None);
     let mut running = Running::start(&session, "reach", 0.0, false, &RunOn::RealHardware, false);
-    let start = Instant::now();
-    let said = loop {
-        match running.follow(&session, start.elapsed().as_secs_f64()) {
-            Heard::Ended(outcome) => break outcome.said,
-            Heard::Going => std::thread::sleep(Duration::from_millis(5)),
-            Heard::Failed(message) => panic!("the run failed: {message}"),
-        }
-        assert!(start.elapsed() < Duration::from_secs(30), "the run never ended");
-    };
+    let said = follow(&session, &mut running, |_, _| {}).unwrap();
     assert!(said.contains("io.needs_real_time"), "{said}");
 }
 
@@ -390,22 +372,6 @@ fn the_runner_runs_the_measured_run_last_and_alone() {
     )));
 }
 
-/// The session of a project on its thread, opened.
-pub fn spawn(folder: &Path, lib_paths: Vec<PathBuf>, style: Option<PathBuf>, new: bool) -> Handle {
-    let opening = Opening {
-        folder: folder.to_path_buf(),
-        lib_paths,
-        user_settings: serde_json::Map::new(),
-        style,
-        new,
-        function: None,
-        gesture_wait: labcraft_engine::gesture::WAIT,
-    };
-    let (handle, reply) = Handle::spawn(opening, Box::new(|| {})).unwrap();
-    reply.wait(Duration::from_secs(30)).unwrap().unwrap();
-    handle
-}
-
 /// `New project` (ide.md 10): an empty folder gets `main.lcf`, and opens with `main` shown; a folder that is not empty
 /// is `path.exists`, and nothing is written.
 #[test]
@@ -413,7 +379,7 @@ fn a_new_project_is_main_in_an_empty_folder() {
     let parent = Folder::new(&[]);
     let folder = parent.0.join("new project");
     labcraft::session::make_new_folder(&folder).unwrap();
-    let session = spawn(&folder, Vec::new(), None, true);
+    let session = spawn(&folder, true, None);
     // Canonical (spec 5.2): written by hand, then `labcraft-cli fmt` changes nothing in it and `check` finds nothing.
     assert_eq!(std::fs::read_to_string(folder.join("main.lcf")).unwrap(), "labcraft 1\n\nfn main() -> () {}\n");
     let snapshot = session.snapshot();

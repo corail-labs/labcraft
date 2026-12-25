@@ -13,7 +13,7 @@ pub const MAX_FUNCTION: usize = 128;
 
 /// The function that `folder` opens on when the address names none: [`DEFAULT_FUNCTION`] for the examples, else its
 /// first function.
-pub fn default_function(folder: &str) -> Option<String> {
+fn default_function(folder: &str) -> Option<String> {
     (folder == DEFAULT_FOLDER).then(|| DEFAULT_FUNCTION.to_owned())
 }
 
@@ -71,7 +71,7 @@ impl Link {
     }
 
     /// The folder of `bundled` that the address names, else [`DEFAULT_FOLDER`] (else the first), with a notice when it
-    /// named another, which does not repeat it; the function it names, else [`default_function`]. `None` without
+    /// named another, which does not repeat it; the function it names, else `default_function`. `None` without
     /// folders.
     pub fn resolve<'a>(&self, bundled: &[&'a str]) -> Option<Opening<'a>> {
         let named = self.folder.as_deref();

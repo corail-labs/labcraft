@@ -644,7 +644,8 @@ not read opens on `Text`.
 - **`Run`**: the run of the function shown, its status, its report and its trace, and the choice of the bench alone (#578; the clock is the toggle of the toolbar, section 3):
   a simulation file of the project or of `<labcraft>/`, or **Real hardware**, which runs without a simulation file.
   Until the user chooses, the first simulation file of the project, or Real hardware when it has none, so that a
-  project with a simulated bench never reaches the hardware by surprise. In real
+  project with a simulated bench never reaches the hardware by surprise; in a copy of the examples, each of the seven
+  runs on its own (section 10). A bench chosen is that of every function. In real
   time, real names reach the hardware ([io.md](io.md) 3 and 9), and a tinted line says so; on the simulated clock,
   Real hardware is the pure computation of a run with no simulation file, a real name giving `io.needs_real_time`,
   and the panel says No simulation. Where the host has no native library (the web), the bench with no file is said No
@@ -713,7 +714,7 @@ that says what the entry will be and links to its theme in the roadmap or its is
 
 `Run > Real hardware` ([io.md](io.md) 9) chooses, as the `Run` panel does (section 4),
 to run on real instruments and devices instead of the simulator, and a second time gives back the simulation file chosen
-last (with none, Real hardware stays); they are resources that a program touches, not a
+last, or the one by default when none was chosen (with none, Real hardware stays); they are resources that a program touches, not a
 target: "target" is kept for `Build` and deployment.
 
 ## 7. The text of a function
@@ -900,12 +901,10 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   - the recent projects first, when there are any;
   - `Learn`: three help pages, each one screen long, which open in the browser: *Install and run an example*, *Draw your
     first program*, *Give it a panel and run it*;
-  - `Examples`, by level, each with one sentence, and each opened on the function to run: **First steps**, with no
-    instrument (`projectile`); **One instrument**, simulated (`read_voltage`, `check_voltage`); **A whole bench**,
-    simulated (`two_benches`, `soak_bench`, `station`); **Real devices** (`first_bench`), which runs on its simulated
-    ones too. The programs of the RFCs come last, a link.
-
-  Each of these seven examples runs with F5 as it opens: nothing to type, nothing to choose first.
+  - `Examples`: the list under their link, by level, each with one sentence: **First steps**, with no instrument
+    (`projectile`); **One instrument**, simulated (`read_voltage`, `check_voltage`); **A whole bench**, simulated
+    (`two_benches`, `soak_bench`, `run_station`); **Real devices** (`first_bench`), which runs on its simulated ones too.
+    The programs of the RFCs come last, a link.
 - **`New project`** asks for a folder, makes it with a function `main` (`main.lcf`, `fn main() -> () {}`), and opens
   it with `main` shown. The root of a project needs no manifest (spec 1).
 - **`Open folder`** opens any folder of `.lcf` files: the project is the folder (mcp.md 1).
@@ -913,8 +912,17 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   `labcraft FILE`) opens the nearest folder above it that a session opened once (it holds `.labcraft/`), else its own
   folder, and shows it in a tab that stays; a window that shows that project already shows it, and comes to the front
   ([cli.md](cli.md) 8).
-- **An example** opens as a copy, in a folder the user chooses, never the files shipped with LabCraft; on the web, in
-  memory (section 12). *(planned)* No folder is asked: the copy goes into `LabCraft` in the documents of the user, in a
+- **The seven examples** (`projectile`, `read_voltage`, `check_voltage`, `two_benches`, `soak_bench`, `run_station` and
+  `first_bench`) are one project, the folder `examples/`, so one link, `The examples`, opens them all, on the first; the
+  start page names the seven under it, as text, each with its sentence on hover. `The programs of the RFCs` is a second
+  link.
+- **Each of the seven runs with F5**: nothing to type, nothing to choose first. In a copy of the examples, however it is
+  opened (the start page, the recent projects, a window of its own), the window knows the simulation file of each, and
+  its runs go on it until the user chooses a bench in `Run` (section 4); when the file is gone, the window says so. A file
+  of the copy, `.labcraft/examples`, says that it is one, in the zip of `Download` too: without it, the project is like
+  any other. The web runs none ([architecture.md](architecture.md) 12.9).
+- **The examples** open as a copy, in a folder the user chooses, never the files shipped with LabCraft; on the web, in
+  memory (section 12). The copy holds the simulation files of the folder too. *(planned)* No folder is asked: the copy goes into `LabCraft` in the documents of the user, in a
   folder that names the version (`examples 0.9.0`), and the status bar says where. Opened again, the same copy opens, with
   what the user changed in it: it is never written over. Another version makes a folder of its own.
 
@@ -945,7 +953,7 @@ web page edits a project held in memory (the examples, or a folder dropped on it
 it has no agent attached, and a detached tab floats in the page (9). The settings of the user are kept in the
 `localStorage` of the page, those of the project in its `.labcraft/config.toml`, in memory and in the zip. `Download`
 (`File`, on the web only) saves `NAME.zip`, `NAME` being the name of the folder: every file the page holds but the
-journal (the program files, `.labcraft/config.toml` and `.labcraft/.gitignore`, `.labcraft/recovery/` when there) and
+journal (the program files, the simulation files of an example, `.labcraft/config.toml` and `.labcraft/.gitignore`, `.labcraft/recovery/` when there) and
 its empty folders. A folder dropped on the page or chosen is read for its program files and its
 `.labcraft/config.toml`, 1 MiB at most: a larger or unreadable one is left out, and the page says so; its other files
 are not in the zip. A folder of more entries than a zip holds (65,534 files and empty folders) is refused when it

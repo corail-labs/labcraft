@@ -4,8 +4,12 @@
 
 pub mod agents;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use labcraft::session::{Handle, Opening};
+use labcraft_ide::{Heard, Running};
 
 /// A folder of its own under the temporary folder, removed at the end.
 pub struct Folder(pub PathBuf);
@@ -25,6 +29,37 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The session of a project on its thread, opened on `function`, or on its first one.
+pub fn spawn(folder: &Path, new: bool, function: Option<String>) -> Handle {
+    let opening = Opening {
+        folder: folder.to_path_buf(),
+        lib_paths: Vec::new(),
+        user_settings: serde_json::Map::new(),
+        style: None,
+        new,
+        function,
+        gesture_wait: labcraft_engine::gesture::WAIT,
+    };
+    let (handle, reply) = Handle::spawn(opening, Box::new(|| {})).unwrap();
+    reply.wait(Duration::from_secs(30)).unwrap().unwrap();
+    handle
+}
+
+/// Follows a run until it ends: what the window says of it, or why it failed. `each` is called while it goes on.
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+pub fn follow(session: &Handle, running: &mut Running, mut each: impl FnMut(&Running, Duration)) -> Result<String, String> {
+    let start = Instant::now();
+    loop {
+        match running.follow(session, start.elapsed().as_secs_f64()) {
+            Heard::Ended(outcome) => return Ok(outcome.said),
+            Heard::Going => std::thread::sleep(Duration::from_millis(5)),
+            Heard::Failed(message) => return Err(message),
+        }
+        each(running, start.elapsed());
+        assert!(start.elapsed() < Duration::from_secs(60), "the run never ended");
     }
 }
 

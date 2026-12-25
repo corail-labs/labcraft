@@ -57,11 +57,7 @@ impl Session {
         user_settings: &serde_json::Map<String, Value>,
         changes: Option<Sender<Message>>,
     ) -> Result<Session, CommandError> {
-        // The home folder and the root of a disk are no project (mcp.md 1): the session would write its journal there and
-        // watch all of it.
-        if let Some(why) = labcraft_cli::mcp::too_wide_folder(folder) {
-            return Err(CommandError::of("path.invalid", "folder", format!("{} {why}: open the folder of a project", folder.display())));
-        }
+        not_too_wide(folder)?;
         let config = Config {
             root: folder.to_path_buf(),
             lib_paths: lib_paths.clone(),
@@ -500,6 +496,15 @@ pub fn write_first_function(folder: &Path, lib_paths: Vec<PathBuf>) -> Result<()
     let mut session = Session::new(folder, lib_paths, &serde_json::Map::new(), None)?;
     let (path, text) = NEW_MAIN;
     session.execute("file.write", &json!({ "path": path, "text": text, "check": false })).map(|_| ())
+}
+
+/// Refuses the home folder and the root of a disk, which are no project (mcp.md 1): a session would write its journal
+/// there and watch all of it.
+pub fn not_too_wide(folder: &Path) -> Result<(), CommandError> {
+    match labcraft_cli::mcp::too_wide_folder(folder) {
+        Some(why) => Err(CommandError::of("path.invalid", "folder", format!("{} {why}: open the folder of a project", folder.display()))),
+        None => Ok(()),
+    }
 }
 
 /// Makes the folder of a new project (ide.md 10): a folder that exists and is not empty is `path.exists`.

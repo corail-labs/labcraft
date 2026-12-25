@@ -841,6 +841,29 @@ fn the_start_page_stays_in_front_of_the_function_shown() {
     shot(&mut harness, "home");
 }
 
+/// The examples of the start page (ide.md 10): one link opens the folder whole, and what it holds is text under it, which
+/// a click does not open; the programs of the RFCs are a second link.
+#[test]
+fn one_link_opens_the_examples_and_lists_them() {
+    use egui::accesskit::Role::Link;
+    let mut harness = harness(fake());
+    harness.state_mut().start.examples = labcraft_ide::catalog::folders(false);
+    run_in_palette(&mut harness, "ide.home {}");
+    for example in labcraft_ide::catalog::EXAMPLES {
+        assert!(harness.query_by_role_and_label(Link, example.name).is_none(), "{} is no link", example.name);
+        harness.get_by_label(example.name).click();
+        steps(&mut harness, 2);
+    }
+    assert!(harness.state().outward.is_empty(), "{:?}", harness.state().outward);
+    assert!(harness.query_by_label_contains("copied into a folder you choose").is_some());
+    shot(&mut harness, "home-examples");
+    harness.get_by_role_and_label(Link, "The examples").click();
+    steps(&mut harness, 2);
+    harness.get_by_role_and_label(Link, "The programs of the RFCs").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::OpenExample(0), Outward::OpenExample(1)]);
+}
+
 #[test]
 fn the_palette_gives_the_folder_typed_to_the_app() {
     let mut harness = harness(fake());
@@ -3098,7 +3121,7 @@ fn real_hardware_is_the_bench_with_no_simulation_file() {
         harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "answer.lcf", "text": answer })).unwrap();
         run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
         steps(&mut harness, 4);
-        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+        assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware);
         click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
         steps(&mut harness, 3);
         // A host without the native libraries (the web): the bench has no file, and is said No simulation.
@@ -3111,7 +3134,7 @@ fn real_hardware_is_the_bench_with_no_simulation_file() {
         harness.state_mut().ide.set_reaches_hardware(true);
         steps(&mut harness, 6);
         // No simulation file in the project: Real hardware, in real time, which the panel says.
-        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "the default with no simulation file");
+        assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware, "the default with no simulation file");
         assert!(harness.query_by_label_contains("Real hardware: real time").is_some());
         harness.get_by_role(egui::accesskit::Role::ComboBox).click();
         steps(&mut harness, 3);
@@ -3128,7 +3151,7 @@ fn real_hardware_is_the_bench_with_no_simulation_file() {
         assert!(start.get("sim").is_none(), "{start}");
         // The menu: no simulation file was chosen, so a second time it stays on Real hardware.
         from_palette(&mut harness, "ide.real_hardware");
-        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+        assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware);
     }
     // No longer planned: no card.
     let keymap = labcraft_ide::keys::keymap(craft_keymap::Platform::Windows);
@@ -3182,11 +3205,11 @@ fn f5_never_sends_a_simulation_file_gone() {
     steps(&mut harness, 3);
     harness.get_by_label("bench.toml").click();
     steps(&mut harness, 3);
-    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()));
+    assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::File("bench.toml".to_owned()));
     from_palette(&mut harness, "ide.real_hardware");
-    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+    assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware);
     from_palette(&mut harness, "ide.real_hardware");
-    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()), "the file chosen last");
+    assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::File("bench.toml".to_owned()), "the file chosen last");
     // The file goes; the panel is not shown, so its list is not asked again.
     click_role(&mut harness, "Problems", egui::accesskit::Role::Tab);
     steps(&mut harness, 3);
@@ -3196,7 +3219,7 @@ fn f5_never_sends_a_simulation_file_gone() {
     steps(&mut harness, 6);
     let sent = harness.state().host.sent.borrow().clone();
     assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
-    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "no simulation file left");
+    assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware, "no simulation file left");
     assert!(harness.query_by_label_contains("is gone").is_some());
 }
 
@@ -3267,7 +3290,7 @@ fn the_status_bar_says_where_a_run_would_go() {
         steps(&mut harness, 3);
         harness.get_by_label("Real hardware").click();
         steps(&mut harness, 4);
-        assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+        assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware);
         assert_eq!(segments(&harness, "Simulation"), 0);
         assert_eq!(segments(&harness, "Real hardware"), 1);
         assert!(tinted(&mut harness, "Real hardware"), "only Real hardware is tinted");
@@ -3408,10 +3431,59 @@ fn the_status_bar_segment_follows_the_simulation_files() {
     steps(&mut harness, 3);
     labcraft_engine::Workspace::remove_file(&*memory, std::path::Path::new("/p/other.toml")).unwrap();
     recheck(&mut harness, "gone");
-    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("other.toml".to_owned()), "still chosen");
+    assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::File("other.toml".to_owned()), "still chosen");
     assert_eq!(segments(&harness, "Simulation file gone"), 1);
     assert_eq!(segments(&harness, "Real hardware"), 0);
     assert_eq!(segments(&harness, "Simulation"), 0);
+}
+
+/// In a copy of the examples, each runs on its own bench until the user chooses one (ide.md 4 and 10), which F5 gives to
+/// `run.start`; a function that is none of them, and another project, run on the first simulation file of the project. A
+/// bench chosen is that of every function.
+#[test]
+fn each_example_runs_on_its_own_bench_until_one_is_chosen() {
+    use labcraft_ide::RunOn;
+    let answer = |name: &str| format!("labcraft 1\n\nuse core\n\nfn {name}() -> (y: f64) {{\n    y = core.add(1.0, 2.0)\n}}\n");
+    let (soak, other) = (answer("soak_bench"), answer("other"));
+    let files: [(&str, &str); 4] =
+        [("/p/soak_bench/soak_bench.lcf", &soak), ("/p/other.lcf", &other), ("/p/bench.toml", ""), ("/p/soak_bench/supply.toml", "")];
+    let mut harness = harness(fake_with(&files));
+    harness.state_mut().ide.set_reaches_hardware(true);
+    steps(&mut harness, 4);
+    let on = |file: &str| RunOn::File(file.to_owned());
+    let example = Some("soak_bench.soak_bench");
+    assert_eq!(harness.state().ide.bench(example), on("bench.toml"), "another project that has a function of this name");
+    harness.state_mut().ide.set_examples(true);
+    assert_eq!(harness.state().ide.bench(example), on("soak_bench/supply.toml"));
+    assert_eq!(harness.state().ide.bench(Some("other")), on("bench.toml"));
+    for (function, file) in [("soak_bench.soak_bench", "soak_bench/supply.toml"), ("other", "bench.toml")] {
+        run_in_palette(&mut harness, &format!("view.show_function {{\"function\": \"{function}\"}}"));
+        steps(&mut harness, 4);
+        harness.state().host.sent.borrow_mut().clear();
+        harness.key_press(Key::F5);
+        steps(&mut harness, 8);
+        let sent = harness.state().host.sent.borrow().clone();
+        let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
+        assert_eq!((&start["function"], &start["sim"]), (&json!(function), &json!(file)), "{start}");
+        // One run at a time: this one ends first.
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::F5);
+        steps(&mut harness, 8);
+    }
+    from_palette(&mut harness, "ide.real_hardware");
+    assert_eq!(harness.state().ide.bench(example), RunOn::RealHardware);
+    from_palette(&mut harness, "ide.real_hardware");
+    assert_eq!(harness.state().ide.bench(example), on("soak_bench/supply.toml"), "none was chosen: each on its own again");
+    assert_eq!(harness.state().ide.bench(Some("other")), on("bench.toml"));
+    // Its own file gone: said, never another bench unseen.
+    labcraft_engine::Workspace::remove_file(&*harness.state().host.memory, std::path::Path::new("/p/soak_bench/supply.toml")).unwrap();
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"soak_bench.soak_bench\"}");
+    steps(&mut harness, 4);
+    harness.state().host.sent.borrow_mut().clear();
+    harness.key_press(Key::F5);
+    steps(&mut harness, 8);
+    let sent = harness.state().host.sent.borrow().clone();
+    assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
+    assert!(harness.query_by_label_contains("`soak_bench/supply.toml` is gone").is_some());
 }
 
 /// #578, review: a simulation file the window showed as its bench by default, never chosen, that is gone at F5 is said so,
@@ -3430,7 +3502,7 @@ fn answer() -> (y: f64) {
     harness.state_mut().ide.set_reaches_hardware(true);
     run_in_palette(&mut harness, "view.show_function {\"function\": \"answer\"}");
     steps(&mut harness, 4);
-    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::File("bench.toml".to_owned()), "the default, known without the Run panel");
+    assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::File("bench.toml".to_owned()), "the default, known without the Run panel");
     labcraft_engine::Workspace::remove_file(&*harness.state().host.memory, std::path::Path::new("/p/bench.toml")).unwrap();
     harness.state().host.sent.borrow_mut().clear();
     harness.key_press(Key::F5);
@@ -3438,7 +3510,7 @@ fn answer() -> (y: f64) {
     let sent = harness.state().host.sent.borrow().clone();
     assert!(sent.iter().all(|(id, _)| id != "run.start"), "{sent:?}");
     assert!(harness.query_by_label_contains("is gone").is_some());
-    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware, "said, then the default of a project with none");
+    assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware, "said, then the default of a project with none");
 }
 
 /// #578: the toggle always wins: a function that reads its panel live (`ui.get` of a control that is no input) runs on the
@@ -3572,7 +3644,7 @@ fn answer() -> (y: f64) {
     assert!(!real_time_on(&harness), "the toggle kept its state");
     click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
     steps(&mut harness, 6);
-    assert_eq!(harness.state().ide.bench(), labcraft_ide::RunOn::RealHardware);
+    assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware);
     assert!(harness.query_by_label_contains("Real hardware").is_none(), "no warning: nothing is reached");
     harness.get_by_role(egui::accesskit::Role::ComboBox).click();
     steps(&mut harness, 3);

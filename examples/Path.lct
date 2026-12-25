@@ -1,0 +1,4 @@
+labcraft 1
+
+/// The points of a flight: the height over the distance.
+type Path = struct { distance: [f64[m]], height: [f64[m]] }
