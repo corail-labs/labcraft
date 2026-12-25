@@ -287,6 +287,7 @@ impl Scope<'_> {
                     required: param.default.is_none() && !param.variadic,
                     variadic: param.variadic,
                     named_only: param.default.is_some() && variadic_at.is_some_and(|at| at < rank),
+                    doc: doc_of(&param.comments).join("\n"),
                     ..slot
                 }
             })
@@ -332,7 +333,11 @@ fn signature_typed(signature: &labcraft_graph::Signature, names: &Interner) -> T
     let scope = Scope { names, generics: &signature.generics };
     Typed {
         inputs: scope.inputs(&signature.params),
-        outputs: signature.outputs.iter().map(|output| scope.slot(Some(output.name), &output.ty)).collect(),
+        outputs: signature
+            .outputs
+            .iter()
+            .map(|output| Slot { doc: doc_of(&output.comments).join("\n"), ..scope.slot(Some(output.name), &output.ty) })
+            .collect(),
         ..Typed::default()
     }
 }
@@ -420,7 +425,7 @@ fn follow_aliases(entries: &mut [Entry]) {
     }
 }
 
-/// The documentation of a declaration, each line cut as a text of the language is cut.
+/// The documentation of a declaration, or the description of a terminal, each line cut as a text of the language is cut.
 fn doc_of(comments: &Attached) -> Vec<String> {
     labcraft_edit::doc_of(comments).iter().map(|line| labcraft_types::cut_text(line).into_owned()).collect()
 }
@@ -572,7 +577,10 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     let entries: Vec<Value> = kept
         .into_iter()
         .take(MAX_ENTRIES)
-        .map(|entry| {
+        .map(|mut entry| {
+            if !docs {
+                entry.typed.inputs.iter_mut().chain(&mut entry.typed.outputs).for_each(|slot| slot.doc.clear());
+            }
             let doc = if docs { entry.doc.join("\n") } else { entry.doc.first().cloned().unwrap_or_default() };
             let mut written = json!({ "name": entry.name, "library": entry.library, "kind": entry.kind, "signature": entry.signature });
             if let Some(object) = written.as_object_mut() {

@@ -52,12 +52,15 @@ enum ArmsOf {
 
 /// The items of a split list, which carry their comments.
 trait Commented {
+    /// Whether `///` before the item describes it (spec 4).
+    const DESCRIBED: bool;
     fn comments(&mut self) -> &mut Attached;
 }
 
 macro_rules! commented {
-    ($($item:ty),*) => {
+    ($($item:ty: $described:literal),*) => {
         $(impl Commented for $item {
+            const DESCRIBED: bool = $described;
             fn comments(&mut self) -> &mut Attached {
                 &mut self.comments
             }
@@ -65,7 +68,7 @@ macro_rules! commented {
     };
 }
 
-commented!(Param, Output, Field, VariantDecl);
+commented!(Param: true, Output: true, Field: false, VariantDecl: false);
 
 struct Parser<'a, 'b> {
     lexer: Lexer<'a, 'b>,
@@ -283,16 +286,36 @@ impl<'a> Parser<'a, '_> {
         self.pending.drain(..).map(|pending| pending.comment).collect()
     }
 
-    /// Steps over what lies between two lines. `documentation` says that `///` is allowed here.
-    fn skip_lines(&mut self, documentation: bool) -> Parse<()> {
+    /// Steps over what lies between two lines. `documentation` says that `///` is allowed here; gives where the first one
+    /// stands.
+    fn skip_lines(&mut self, documentation: bool) -> Parse<Option<Span>> {
+        let mut first = None;
         loop {
             match self.raw()?.map(|token| (token.kind, token.span)) {
                 Some((T::Newline, _)) => self.drop_raw(),
                 Some((T::Comment(text), span)) => self.keep_comment(CommentKind::Line, text, span.start.line),
-                Some((T::Doc(text), span)) if documentation => self.keep_comment(CommentKind::Doc, text, span.start.line),
+                Some((T::Doc(text), span)) if documentation => {
+                    first.get_or_insert(span);
+                    self.keep_comment(CommentKind::Doc, text, span.start.line);
+                }
                 Some((T::Doc(_), span)) => return Err(misplaced_documentation(span)),
-                _ => return Ok(()),
+                _ => return Ok(first),
             }
+        }
+    }
+
+    /// Steps over what lies before an item that `///` describes (spec 4): a description stands on lines of its own, and
+    /// the closing `)` is nothing to describe.
+    fn descriptions(&mut self) -> Parse<()> {
+        if let Some(Token { kind: T::Doc(_), span }) = self.raw()?
+            && span.start.line == self.last_end.line
+        {
+            return Err(misplaced_documentation(span));
+        }
+        let first = self.skip_lines(true)?;
+        match (first, self.raw()?) {
+            (Some(span), Some(Token { kind: T::RightParen, .. })) => Err(misplaced_documentation(span)),
+            _ => Ok(()),
         }
     }
 
@@ -654,18 +677,22 @@ impl<'a> Parser<'a, '_> {
         parse: fn(&mut Self) -> Parse<I>,
     ) -> Parse<(Vec<I>, Vec<Comment>)> {
         let mut items = Vec::new();
-        if !(may_be_empty && self.at(close)?) {
-            loop {
-                let before = self.begin_item();
-                let mut item = parse(self)?;
-                let item_line = self.last_end.line;
-                let mut comments = self.end_item(before)?;
-                let more = self.comma_after(&mut comments, item_line)?;
-                *item.comments() = comments;
-                items.push(item);
-                if !more || self.at(close)? {
-                    break;
-                }
+        loop {
+            if I::DESCRIBED {
+                self.descriptions()?;
+            }
+            if (may_be_empty || !items.is_empty()) && self.at(close)? {
+                break;
+            }
+            let before = self.begin_item();
+            let mut item = parse(self)?;
+            let item_line = self.last_end.line;
+            let mut comments = self.end_item(before)?;
+            let more = self.comma_after(&mut comments, item_line)?;
+            *item.comments() = comments;
+            items.push(item);
+            if !more {
+                break;
             }
         }
         if !self.at(close)? {
@@ -2424,7 +2451,9 @@ fn as_bracket(value: &mut Operand, names: &Interner) {
 }
 
 fn misplaced_documentation(span: Span) -> Box<Diagnostic> {
-    failure(Code::Lc1001, "`///` documents a declaration and goes right before it: write `//` here".to_owned(), span)
+    let message = "`///` describes a declaration, a parameter or an output, on lines of its own right before it and after \
+                   the comma of the one before: write `//` anywhere else";
+    failure(Code::Lc1001, message.to_owned(), span)
 }
 
 fn reserved_word(keyword: K, expected: &str, span: Span) -> Box<Diagnostic> {

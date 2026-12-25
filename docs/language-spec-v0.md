@@ -319,6 +319,10 @@ fn check_voltage(
   gives a warning (7.5).
 - Call: `name(arguments)`, positional then named (`check_voltage(r, high: 250 V)`).
 - A parameter can be **variadic** (`parts: string...`): see 5.4.
+- **A `///` before a parameter or an output describes it.** Several lines make one text. The description is for the
+  reader, a person or an agent: it changes neither the type of the function nor what a call may do. It stands on lines
+  of its own before what it describes, with nothing between them but `//` comments, which are no part of it. After other
+  text on its line (`low: f64, /// …`), or with nothing after it to describe, it is a syntax error (`LC1001`).
 - **Scope.** Functions and types of the same library are named without qualification (`settle`,
   `Verdict`), so they cannot share a name. Anything from another library, types included, needs
   `use lib` in the file and the qualified name: after `use visa`, `visa.open` and `visa.Session`,
@@ -358,6 +362,32 @@ fn check_voltage(
   included. The calls of a function may have at most 1,000,000 terminals in all: 10,000 calls
   `f()` of a function of 99 parameters with a default and one output are the limit. Beyond it, `LC4008`, on the call
   with the most terminals among those counted when the limit is passed.
+
+A function whose inputs and outputs are described:
+
+```text
+labcraft 1
+
+use core
+use scpi
+use visa
+
+/// Reads the DC voltage of a multimeter.
+fn read_voltage(
+    /// The name of the multimeter.
+    resource: string,
+    err: error = none,
+) -> (
+    /// The voltage between its terminals.
+    voltage: f64[V],
+    err: error,
+) {
+    dmm, e1 = visa.open(resource, err: err)
+    dmm2, raw, e2 = scpi.query_f64(dmm, "MEAS:VOLT:DC?", err: e1)
+    err = visa.close(dmm2, err: e2)
+    voltage = core.with_unit(raw, [V])
+}
+```
 
 A function with every kind of default value:
 
@@ -526,8 +556,9 @@ The order applies to each body on its own: the function body, each arm, each loo
   statement written over several lines goes on the line before the statement, in its written order. Inside a split signature, struct, enum or list of loop clauses
   (below), and inside a `panel`, `layout`, `terminals`, `outline` or `icon` section, a comment is attached to the item that
   follows it, or to the one that ends on its line; with no item after it, it stays last, at the
-  level of the items. A comment inside an item, between its first and its last token, goes on the line
-  before that item.
+  level of the items. A description (`///`, section 4) is a comment of the parameter or the output that
+  follows it, never of the one before it, nor last. A comment inside an item, between its first and its
+  last token, goes on the line before that item.
 - **No comment is lost.** A line or a section that `fmt` would remove (a repeated `use`, a layout
   entry that names no node, an empty section) stays if a comment is attached to it, or inside it.
 
@@ -2531,7 +2562,8 @@ UNIT_NAME  = [ "°" ] letter { letter | mark | digit | "_" } ;
 COMMENT    = "//" { line_char } ;                       (* not "///"; ignored; line_char: anything
                                                            but a line ending, up to it or the end
                                                            of the file *)
-DOC        = "///" { line_char } ;                      (* documentation, before the declaration *)
+DOC        = "///" { line_char } ;                      (* documentation, before the declaration, a
+                                                           parameter or an output *)
 ```
 
 **Invisible characters.** A code point with the Unicode property `Default_Ignorable_Code_Point` is
@@ -2630,11 +2662,13 @@ fn_sig        = "fn" IDENT [ generics ]
 generics      = "<" generic { "," generic } ">" ;
 generic       = IDENT [ ":" path ] ;     (* T: Number; T is a whole type, unit included (3.5).
                                             A variable for a unit alone, f64[U]: Q-12 *)
-param         = IDENT ":" type_expr ( [ "=" constant ] | "..." )   (* "..." : variadic (5.4) *)
-              | IDENT ":" "element" type_expr ;           (* an element of the caller, 10.1 *)
+param         = { DOC } IDENT ":" type_expr ( [ "=" constant ] | "..." )
+                                                        (* DOC: on lines of its own (4);
+                                                           "..." : variadic (5.4) *)
+              | { DOC } IDENT ":" "element" type_expr ;   (* an element of the caller, 10.1 *)
 constant      = call | struct_lit | operand ;           (* a default value; which of them are
                                                             constants is for R-21 *)
-output        = IDENT ":" type_expr ;
+output        = { DOC } IDENT ":" type_expr ;
 ```
 
 **The header stands alone on the first line.** Only spaces and tabs go before it: a blank line or a comment

@@ -38,6 +38,10 @@ fn set_default(terminal: Terminal, default: Option<&str>) -> Op {
     Op::SignatureSetDefault { file: FILE.to_owned(), terminal, default: default.map(str::to_owned) }
 }
 
+fn describe(terminal: Terminal, text: &str) -> Op {
+    Op::SignatureSetDoc { file: FILE.to_owned(), terminal, doc: text.to_owned() }
+}
+
 const SIMPLE: &str = "fn f(x: f64) -> (y: f64) {\n    y = x\n}\n";
 
 // The terminal as a command names it.
@@ -707,4 +711,75 @@ fn signature_set_type_refuses_an_input_that_the_panel_shows() {
     let before = "fn f(x: bool) -> (y: bool) {\n    y = x\n}\n\npanel {\n    control x: switch\n}\n";
     let error = refused(before, set_type(input("x"), "element bool"), "params.invalid");
     assert!(error.message.contains("LC5001"), "{error:?}");
+}
+
+// signature.set_doc
+
+#[test]
+fn a_description_is_written_before_its_terminal() {
+    gives(
+        SIMPLE,
+        describe(input("x"), "What comes in.\r\n\r\nTwice.  \n"),
+        "fn f(\n    /// What comes in.\n    ///\n    /// Twice.\n    x: f64,\n) -> (y: f64) {\n    y = x\n}\n",
+    );
+    gives(SIMPLE, describe(output("y"), "What goes out."), "fn f(\n    x: f64,\n) -> (\n    /// What goes out.\n    y: f64,\n) {\n    y = x\n}\n");
+    // An input and an output of one name are two terminals.
+    gives(
+        "fn f(err: error = none) -> (err: error) {\n    err = err\n}\n",
+        describe(output("err"), "It passes on."),
+        "fn f(\n    err: error = none,\n) -> (\n    /// It passes on.\n    err: error,\n) {\n    err = err\n}\n",
+    );
+}
+
+#[test]
+fn a_new_description_takes_the_place_of_the_old_and_an_empty_one_removes_it() {
+    let noted = "fn f(\n    // A note.\n    /// Old.\n    // Another.\n    /// Older.\n    x: f64,\n) -> (y: f64) {\n    y = x\n}\n";
+    gives(noted, describe(input("x"), "New."), "fn f(\n    // A note.\n    /// New.\n    // Another.\n    x: f64,\n) -> (y: f64) {\n    y = x\n}\n");
+    gives(noted, describe(input("x"), " \n"), "fn f(\n    // A note.\n    // Another.\n    x: f64,\n) -> (y: f64) {\n    y = x\n}\n");
+    // Nothing splits the signature any more.
+    gives("fn f(\n    /// Old.\n    x: f64,\n) -> (y: f64) {\n    y = x\n}\n", describe(input("x"), ""), SIMPLE);
+}
+
+#[test]
+fn a_description_of_no_terminal_or_with_a_control_character_is_refused() {
+    refused(SIMPLE, describe(input("y"), "What comes in."), "edit.unknown");
+    refused(SIMPLE, describe(input("x"), "a\u{0}b"), "params.invalid");
+}
+
+/// `x` and `y` described, `gain` between them not.
+const DESCRIBED: &str = "fn f(\n    /// On x.\n    x: f64,\n    gain: f64 = 1,\n) -> (\n    /// On y.\n    y: f64,\n) {\n    y = x\n}\n";
+
+#[test]
+fn a_description_follows_its_terminal() {
+    gives(
+        DESCRIBED,
+        rename(input("x"), "level"),
+        "fn f(\n    /// On x.\n    level: f64,\n    gain: f64 = 1,\n) -> (\n    /// On y.\n    y: f64,\n) {\n    y = level\n}\n",
+    );
+    gives(
+        DESCRIBED,
+        rename(output("y"), "z"),
+        "fn f(\n    /// On x.\n    x: f64,\n    gain: f64 = 1,\n) -> (\n    /// On y.\n    z: f64,\n) {\n    z = x\n}\n",
+    );
+    gives(
+        DESCRIBED,
+        set_type(input("x"), "f64[V]"),
+        "fn f(\n    /// On x.\n    x: f64[V],\n    gain: f64 = 1,\n) -> (\n    /// On y.\n    y: f64,\n) {\n    y = x\n}\n",
+    );
+    gives(
+        DESCRIBED,
+        set_default(input("x"), Some("2")),
+        "fn f(\n    /// On x.\n    x: f64 = 2,\n    gain: f64 = 1,\n) -> (\n    /// On y.\n    y: f64,\n) {\n    y = x\n}\n",
+    );
+    gives(
+        DESCRIBED,
+        add(input("first"), "bool", None, Some(0)),
+        "fn f(\n    first: bool,\n    /// On x.\n    x: f64,\n    gain: f64 = 1,\n) -> (\n    /// On y.\n    y: f64,\n) {\n    y = x\n}\n",
+    );
+}
+
+#[test]
+fn a_description_goes_with_its_terminal() {
+    gives(DESCRIBED, remove(input("gain")), "fn f(\n    /// On x.\n    x: f64,\n) -> (\n    /// On y.\n    y: f64,\n) {\n    y = x\n}\n");
+    gives(DESCRIBED, remove(output("y")), "fn f(\n    /// On x.\n    x: f64,\n    gain: f64 = 1,\n) -> () {}\n");
 }

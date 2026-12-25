@@ -93,7 +93,6 @@ fn documentation_goes_only_before_the_declaration() {
         "labcraft 1\nfn f() -> () { /// a\n}\n",
         "labcraft 1\nfn f() -> () {\n/// a\n}\n",
         "labcraft 1\nfn f() -> () {\nx = 1 /// a\n}\n",
-        "labcraft 1\nfn f(\n/// a\nb: f64) -> () {}\n",
         "labcraft 1\nfn f() -> () {} /// a\n",
         "labcraft 1\nfn f() -> () {}\n/// a\n",
         "labcraft 1\nfn f() -> () {}\n/// a\npanel {}\n",
@@ -607,5 +606,73 @@ fn no_comment_is_lost_or_kept_twice_on_any_program() {
             on_their_own.push('\n');
         }
         assert_each_marker_is_there_once(&on_their_own, markers, &path);
+    }
+}
+
+// The description of a parameter or an output (spec 4 and 14.2).
+
+#[test]
+fn a_description_is_a_comment_of_the_terminal_that_follows_it() {
+    let file = file_of(concat!(
+        "labcraft 1\n",
+        "fn f( // a\n",
+        "    /// b\n",
+        "    // c\n",
+        "    /// d\n",
+        "    x: f64, // e\n",
+        "    /// g\n",
+        "    y: f64... // h\n",
+        ", // i\n",
+        "    /// j\n",
+        "    z: element bool\n",
+        ") -> (\n",
+        "\n",
+        "    /// k\n",
+        "\n",
+        "    v: f64, // l\n",
+        ") {}\n",
+    ));
+    let signature = &function_of(&file).signature;
+    assert_attached(&signature.params[0].comments, &["a", "b", "c", "d"], Some("e"));
+    assert_eq!(
+        signature.params[0].comments.before.iter().map(|comment| comment.kind).collect::<Vec<_>>(),
+        [CommentKind::Line, CommentKind::Doc, CommentKind::Line, CommentKind::Doc]
+    );
+    assert_attached(&signature.params[1].comments, &["g"], Some("h"));
+    assert_attached(&signature.params[2].comments, &["i", "j"], None);
+    assert_attached(&signature.outputs[0].comments, &["k"], Some("l"));
+    assert!(signature.params_end.is_empty() && signature.outputs_end.is_empty());
+}
+
+#[test]
+fn a_description_elsewhere_in_a_signature_is_refused_where_it_stands() {
+    // Each with the line and the column of the `///` that is refused.
+    for (text, line, column) in [
+        // Beside something: the `(`, a parameter, its comma.
+        ("labcraft 1\nfn f(/// a\nx: f64) -> () {}\n", 2, 6),
+        ("labcraft 1\nfn f(\nx: f64, /// a\ny: f64) -> () {}\n", 3, 9),
+        ("labcraft 1\nfn f(\nx: f64 /// a\n, y: f64) -> () {}\n", 3, 8),
+        ("labcraft 1\nfn f() -> (/// a\nx: f64) {}\n", 2, 12),
+        // With nothing after it: the first of its lines.
+        ("labcraft 1\nfn f(\n/// a\n) -> () {}\n", 3, 1),
+        ("labcraft 1\nfn f(\nx: f64,\n// b\n/// a\n/// c\n) -> () {}\n", 5, 1),
+        ("labcraft 1\nfn f() -> (\nx: f64,\n/// a\n) {}\n", 4, 1),
+        // Before the comma, and inside a parameter.
+        ("labcraft 1\nfn f(\nx: f64\n/// a\n, y: f64) -> () {}\n", 4, 1),
+        ("labcraft 1\nfn f(\nx:\n/// a\nf64) -> () {}\n", 4, 1),
+        // Before the parameters, and between them and the outputs.
+        ("labcraft 1\nfn f\n/// a\n(x: f64) -> () {}\n", 3, 1),
+        ("labcraft 1\nfn f(x: f64)\n/// a\n-> () {}\n", 3, 1),
+        ("labcraft 1\nfn f() -> (x: f64)\n/// a\n{}\n", 3, 1),
+        // A field, a variant and an argument of a function type have no description.
+        ("labcraft 1\nfn f(x: struct {\n/// a\nb: f64 }) -> () {}\n", 3, 1),
+        ("labcraft 1\ntype T = enum {\n/// a\nB }\n", 3, 1),
+        ("labcraft 1\nfn f(x: fn(\n/// a\nb: f64) -> ()) -> () {}\n", 3, 1),
+    ] {
+        let mut names = Interner::new();
+        let result = read(text.as_bytes(), &mut names, &Limits::default());
+        let found: Vec<_> =
+            result.report.diagnostics().iter().map(|d| (d.code().as_str(), d.span.map(|span| (span.start.line, span.start.column)))).collect();
+        assert_eq!(found, [("LC1001", Some((line, column)))], "{text:?}");
     }
 }

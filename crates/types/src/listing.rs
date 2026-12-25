@@ -65,6 +65,9 @@ pub struct Slot {
     /// `string.format` (5.4).
     #[serde(default, skip_serializing_if = "is_false")]
     pub literal: bool,
+    /// The description of an input or an output (spec 4), its lines joined; only when `docs` asks for it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub doc: String,
 }
 
 /// A variant of an enum, with its values.

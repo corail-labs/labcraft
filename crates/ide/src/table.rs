@@ -335,7 +335,7 @@ mod tests {
              inline_carry set_carry_type set_option",
         ),
         ("function", "extract set_doc"),
-        ("signature", "add remove rename set_type set_default"),
+        ("signature", "add remove rename set_type set_default set_doc"),
         ("type", "add_member rename_member set_member move_member remove_member set_alias set_doc uses"),
         ("fragment", "copy paste"),
         ("settings", "get set"),

@@ -518,6 +518,12 @@ pub enum Op {
         terminal: Terminal,
         default: Option<String>,
     },
+    /// `signature.set_doc`: an empty text removes the description.
+    SignatureSetDoc {
+        file: String,
+        terminal: Terminal,
+        doc: String,
+    },
     /// `block.set_terminal`: the line of `terminal` in the `terminals` section; `None` removes it.
     BlockSetTerminal {
         file: String,
@@ -716,6 +722,7 @@ impl Op {
             | Op::SignatureRename { file, .. }
             | Op::SignatureSetType { file, .. }
             | Op::SignatureSetDefault { file, .. }
+            | Op::SignatureSetDoc { file, .. }
             | Op::BlockSetTerminal { file, .. }
             | Op::BlockSetSize { file, .. }
             | Op::BlockSetBand { file, .. }
@@ -1257,6 +1264,7 @@ fn applied(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Result
         Op::SignatureRename { .. } => return Err(EditError::internal("`signature.rename` goes through its own path")),
         Op::SignatureSetType { terminal, ty, .. } => signature::set_type(&mut edit, judge, terminal, ty)?,
         Op::SignatureSetDefault { terminal, default, .. } => signature::set_default(&mut edit, judge, terminal, default.as_deref(), &mut edited)?,
+        Op::SignatureSetDoc { terminal, doc, .. } => signature::set_terminal_doc(&mut edit, terminal, doc)?,
         Op::BlockSetTerminal { terminal, at, .. } => block::set_terminal(&mut edit, terminal, *at, &mut edited)?,
         Op::BlockSetSize { top, left, .. } => block::set_size(&mut edit, *top, *left)?,
         Op::BlockSetBand { band, .. } => block::set_band(&mut edit, *band)?,

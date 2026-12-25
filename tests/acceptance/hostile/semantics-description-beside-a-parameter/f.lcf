@@ -1,0 +1,6 @@
+labcraft 1
+
+fn f(
+    low: f64, /// The lowest value accepted.
+    high: f64,
+) -> () {}

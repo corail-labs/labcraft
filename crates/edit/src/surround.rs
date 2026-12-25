@@ -282,7 +282,26 @@ pub(crate) fn surround(
             outputs.push(Output { name: *name, rank, target, inner, chain: false });
         }
     }
-    let type_of = |value: &Value| type_of(edit, judge, value);
+    // The type of a value for the error chain. A file not in canonical order has no lines (`Edit::lines`): the judge is then
+    // asked about its canonical text, rendered and read once for the command, and each value is found there by its place
+    // (`Loc`), so that the judge checks one text only. A value with no line there is typed on line 0, as an input is.
+    let canonical: std::cell::OnceCell<Option<(String, Edit)>> = std::cell::OnceCell::new();
+    let type_of = |value: &Value| -> ValueType {
+        if !edit.lines.is_empty() {
+            return type_of(edit, judge, value);
+        }
+        let canonical = canonical.get_or_init(|| {
+            let text = edit.render().ok()?;
+            let again = Edit::read(&edit.path, &text, edit.limits()).ok()?;
+            Some((text, again))
+        });
+        let Some((text, again)) = canonical else { return type_of(edit, judge, value) };
+        let line = match &value.bound {
+            Bound::Input => 0,
+            Bound::Line(loc, _) | Bound::Head(loc, _) => again.lines.get(loc).copied().unwrap_or(0),
+        };
+        judge.value_type(&edit.path, text, line, edit.text(value.name))
+    };
     // The error chain: exactly one error comes in, and exactly one goes out.
     let leaving: Vec<usize> = outputs
         .iter()

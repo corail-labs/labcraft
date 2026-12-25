@@ -72,7 +72,7 @@ impl SourceMap {
 pub enum CommentKind {
     /// `//`
     Line,
-    /// `///`, which the grammar allows only before the declaration.
+    /// `///`, which the grammar allows only before the declaration, a parameter or an output.
     Doc,
 }
 

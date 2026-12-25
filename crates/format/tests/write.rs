@@ -1478,3 +1478,31 @@ fn an_open_wire_of_nothing_and_a_size_of_nothing_are_removed() {
         format!("{function}layout {{\n    node n at (1, 2)\n}}\n")
     );
 }
+
+// The description of a parameter or an output (spec 4, and 5.2: a comment between the parentheses splits the signature).
+
+#[test]
+fn a_description_splits_the_signature_and_stays_before_its_terminal() {
+    assert_canonical(
+        "labcraft 1\nfn f(\n///a\n\n///\n///  b  \nx: f64 = 1, // on x\ny: f64) -> (z: f64) {}\n",
+        "labcraft 1\n\nfn f(\n    /// a\n    ///\n    ///  b\n    x: f64 = 1, // on x\n    y: f64,\n) -> (z: f64) {}\n",
+    );
+    // Only an output is described: the outputs are split only when the parameters are, and end with `) {` (5.2).
+    assert_canonical(
+        "labcraft 1\nfn f(x: f64) -> (\n    /// a\n    z: f64) {}\n",
+        "labcraft 1\n\nfn f(\n    x: f64,\n) -> (\n    /// a\n    z: f64,\n) {\n}\n",
+    );
+    assert_canonical("labcraft 1\nfn f() -> (\n/// a\nz: f64) {}\n", "labcraft 1\n\nfn f() -> (\n    /// a\n    z: f64,\n) {\n}\n");
+}
+
+#[test]
+fn a_description_goes_before_every_kind_of_terminal() {
+    assert_canonical(
+        "labcraft 1\nfn f(\n// n\n/// a\n// m\nstop: element bool,\n/// b\nparts: string...,\n/// c\nl: L = L { low: 1 V }) -> () {}\n",
+        "labcraft 1\n\nfn f(\n    // n\n    /// a\n    // m\n    stop: element bool,\n    /// b\n    parts: string...,\n    /// c\n    l: L = L { low: 1 V },\n) -> () {}\n",
+    );
+    assert_canonical(
+        "labcraft 1\nextern rust(crate: \"a\")\nfn f(\n/// a\nx: f64) -> (\n/// b\nerr: error)\n",
+        "labcraft 1\n\nextern rust(crate: \"a\")\nfn f(\n    /// a\n    x: f64,\n) -> (\n    /// b\n    err: error,\n)\n",
+    );
+}
