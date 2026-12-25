@@ -896,7 +896,9 @@ impl Canvas {
                 let old = self.drawing.as_ref()?.ports.get(wiring.from)?;
                 // A carry gives its name to its value in the loop and to the output of the loop: that of the same side, of
                 // the same structure first. A value that a structure gives its body is that of no other one.
-                let same = |port: &labcraft_diagram::Port| port.input == old.input && port.name == old.name && port.frame == old.frame;
+                let same = |port: &labcraft_diagram::Port| {
+                    port.input == old.input && port.name == old.name && port.frame == old.frame && port.notch == old.notch && port.body == old.body
+                };
                 let key = |drawing: &Drawing, port: &labcraft_diagram::Port| {
                     port.placed.and_then(|placed| drawing.placed.get(placed)).map(|placed| placed.key.clone())
                 };
@@ -933,8 +935,12 @@ impl Canvas {
         self.port_focus = self.port_focus.and_then(|at| {
             let old = self.drawing.as_ref()?.ports.get(at)?;
             let key = old.placed.and_then(|placed| self.drawing.as_ref()?.placed.get(placed)).map(|placed| placed.key.clone());
+            // A notch and the terminal of the value it reads in the same structure differ by their side and their body.
             let same_node = |port: &&labcraft_diagram::Port| {
-                port.input == old.input && port.placed.and_then(|placed| drawing.placed.get(placed)).map(|placed| placed.key.clone()) == key
+                port.input == old.input
+                    && port.notch == old.notch
+                    && port.body == old.body
+                    && port.placed.and_then(|placed| drawing.placed.get(placed)).map(|placed| placed.key.clone()) == key
             };
             // By the name a command gives it, else by its name in its node.
             drawing
