@@ -623,7 +623,7 @@ not read opens on `Text`.
   *(planned)* The `Inspector` shows and changes what is selected, and the help (next) explains it, so that nothing is
   there twice: the documentation of the function that a node calls and the help of its parameters leave the `Inspector`.
   A terminal of the frame gains a field `Description`: what the help of every call to the function says of that input or
-  output. The file writes it with `///` before the parameter or the output, which the language does not read yet.
+  output. The file writes it with `///` before the parameter or the output (`signature.set_doc`).
 - **The help** *(planned)*: a panel under the `Inspector`, in the same area, folded or shown, whose height does not change
   with what it holds: a longer help scrolls. It explains, and changes nothing. F1, `Help > Help for this panel` and
   `View > Help` show it, F1 on what has the focus: the selection of the canvas, a line of `Project`, `Palette` or

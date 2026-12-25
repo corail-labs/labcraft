@@ -12,7 +12,9 @@ one step per line, names that say what a wire carries.
 ## The loop
 
 1. `functions_list`, once, with no filter: every function you can call, written as signatures, with its
-   defaults, its `err` and whether it is `always`. Do not guess a name or an argument.
+   defaults, its `err` and whether it is `always`. Do not guess a name or an argument. For more on one of
+   them, call it again with its name as `filter` and `docs: true`: what each input and output is, when its
+   file says it.
 2. `project_describe`: the folders and files of the project, and the simulation files with the resources
    they define (`SIM::PSU0`). `simulation_describe` says what one instrument answers.
 3. Write the types first, then the functions: `file_write` with `Name.lct` or `name.lcf`. Each `file_write`

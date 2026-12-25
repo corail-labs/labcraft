@@ -105,8 +105,19 @@ pub(crate) fn set_doc(edit: &mut Edit, doc: &str) -> Result<(), EditError> {
     set_doc_of(&mut edit.body_function_mut()?.comments, doc)
 }
 
-/// The documentation of a declaration, a function or a type: its `///` lines, without the marks, whole, as
-/// [`set_doc_of`] writes them back.
+/// `signature.set_doc`: the description of a terminal, where it was among the comments before it, or after them.
+pub(crate) fn set_terminal_doc(edit: &mut Edit, terminal: &Terminal, doc: &str) -> Result<(), EditError> {
+    let at = find(edit, terminal)?;
+    let signature = &mut edit.body_function_mut()?.signature;
+    let comments = match terminal {
+        Terminal::Input(_) => signature.params.get_mut(at).map(|param| &mut param.comments),
+        Terminal::Output(_) => signature.outputs.get_mut(at).map(|output| &mut output.comments),
+    };
+    set_doc_of(comments.ok_or_else(|| EditError::internal("a terminal that went"))?, doc)
+}
+
+/// The documentation of a declaration, a function or a type, or the description of a terminal: its `///` lines, without
+/// the marks, whole, as [`set_doc_of`] writes them back.
 pub fn doc_of(comments: &Attached) -> Vec<String> {
     comments
         .before
@@ -116,7 +127,7 @@ pub fn doc_of(comments: &Attached) -> Vec<String> {
         .collect()
 }
 
-/// The documentation among the comments of a declaration, a function or a type.
+/// The documentation among the comments of a declaration, a function or a type, or the description of a terminal.
 pub(crate) fn set_doc_of(comments: &mut Attached, doc: &str) -> Result<(), EditError> {
     let lines = doc_lines(doc);
     if lines.iter().any(|line| line.text.chars().any(|c| c.is_control() && c != '\t')) {

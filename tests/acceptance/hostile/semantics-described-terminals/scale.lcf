@@ -1,0 +1,18 @@
+labcraft 1
+
+use core
+
+/// Scales a reading.
+fn scale(
+    /// The raw reading.
+    // Checked on the bench.
+    /// Never negative.
+    raw: f64,
+    /// What to multiply it by.
+    gain: f64 = 2,
+) -> (
+    /// The reading, scaled.
+    scaled: f64,
+) {
+    scaled = core.mul(raw, gain)
+}

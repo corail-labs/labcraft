@@ -1736,6 +1736,23 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "signature.set_doc",
+            "Set Terminal Description",
+            "Write the description of an input or an output",
+            "Writes the description of an input or an output (`///` before it), which `functions.list` gives with `docs`; an empty text removes it.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("terminal", string("The terminal: `input x` or `output x`.")),
+                    ("doc", string("The description; empty removes it.")),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "terminal", "doc"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "type.create",
             "Create Type",
             "Write a new `.lct`: `type Name = definition`",

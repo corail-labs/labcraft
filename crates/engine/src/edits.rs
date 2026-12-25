@@ -96,6 +96,7 @@ pub const EDITING: &[&str] = &[
     "signature.rename",
     "signature.set_type",
     "signature.set_default",
+    "signature.set_doc",
     "block.set_terminal",
     "block.set_size",
     "block.set_band",
@@ -610,6 +611,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "signature.set_type" => Op::SignatureSetType { file, terminal: terminal(params)?, ty: params.text("type")?.to_owned() },
         // `default` is required (the schema), and `null` makes the input required.
         "signature.set_default" => Op::SignatureSetDefault { file, terminal: terminal(params)?, default: params.str("default").map(str::to_owned) },
+        "signature.set_doc" => Op::SignatureSetDoc { file, terminal: terminal(params)?, doc: params.str("doc").unwrap_or_default().to_owned() },
         "block.set_terminal" => {
             let at = match params.get("place") {
                 None => None,

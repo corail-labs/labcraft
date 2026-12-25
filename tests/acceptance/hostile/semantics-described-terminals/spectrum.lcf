@@ -1,0 +1,9 @@
+labcraft 1
+
+extern python(module: "analysis", function: "spectrum")
+fn spectrum(
+///The samples, in order.
+samples: [f64]) -> (magnitude: [f64],
+
+    /// Set when Python is missing.
+    err: error)

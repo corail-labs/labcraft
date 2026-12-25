@@ -1449,6 +1449,63 @@ fn the_documentation_type_and_default_are_steps() {
     assert_eq!(text(&memory, "/p/f.lcf"), CALLED);
 }
 
+/// Commands.md 6.7 and 6.1: the description is one step, `functions.list` gives it with `docs` alone, the signature never
+/// holds it, and undo takes it away.
+#[test]
+fn a_description_is_a_step_that_functions_list_gives_with_docs() {
+    let (mut session, memory) = called();
+    let bare = ok(&mut session, "functions.list", json!({ "filter": "f", "library": "" }));
+    ok(&mut session, "signature.set_doc", json!({ "file": "f.lcf", "terminal": "input x", "doc": "What to scale.\nIn volts." }));
+    ok(&mut session, "signature.set_doc", json!({ "file": "f.lcf", "terminal": "output y", "doc": "Scaled." }));
+    assert_eq!(
+        text(&memory, "/p/f.lcf"),
+        "labcraft 1\n\nfn f(\n    /// What to scale.\n    /// In volts.\n    x: f64,\n    gain: f64 = 1,\n) -> (\n    /// Scaled.\n    y: f64,\n) {\n    y = x\n}\n"
+    );
+    assert_eq!(text(&memory, "/p/main.lcf"), CALLER, "callers are not changed");
+    assert_eq!(ok(&mut session, "functions.list", json!({ "filter": "f", "library": "" })), bare, "nothing more without `docs`");
+    let listed = ok(&mut session, "functions.list", json!({ "filter": "f", "library": "", "docs": true }));
+    let entry = listed["entries"].as_array().into_iter().flatten().find(|entry| entry["name"] == "f").cloned().unwrap_or_default();
+    assert_eq!(entry["signature"], "fn f(x: f64, gain: f64 = 1) -> (y: f64)");
+    assert_eq!(
+        (&entry["inputs"][0]["doc"], entry["inputs"][1].get("doc"), &entry["outputs"][0]["doc"]),
+        (&json!("What to scale.\nIn volts."), None, &json!("Scaled."))
+    );
+    let error = refused(&mut session, &Author::User, "signature.set_doc", json!({ "file": "f.lcf", "terminal": "x", "doc": "" }));
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("terminal")));
+    for _ in 0..2 {
+        ok(&mut session, "history.undo", json!({}));
+    }
+    assert_eq!(text(&memory, "/p/f.lcf"), CALLED);
+}
+
+/// Spec 4 and 4.1, commands.md 6.1 and 6.7: the descriptions of an external function are listed, and written in its text
+/// only.
+#[test]
+fn the_descriptions_of_an_external_function_are_read_and_not_written() {
+    let (mut session, memory) = called();
+    let external = "labcraft 1\n\nextern python(module: \"a\", function: \"g\")\nfn g(\n    /// What to send.\n    x: f64,\n) -> (\n    /// What went wrong.\n    err: error,\n)\n";
+    memory.put("/p/g.lcf", external);
+    let listed = ok(&mut session, "functions.list", json!({ "filter": "g", "library": "", "docs": true }));
+    let entry = listed["entries"].as_array().into_iter().flatten().find(|entry| entry["name"] == "g").cloned().unwrap_or_default();
+    assert_eq!((&entry["inputs"][0]["doc"], &entry["outputs"][0]["doc"]), (&json!("What to send."), &json!("What went wrong.")));
+    let error = refused(&mut session, &Author::User, "signature.set_doc", json!({ "file": "g.lcf", "terminal": "input x", "doc": "Other." }));
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("file")));
+    assert_eq!(text(&memory, "/p/g.lcf"), external);
+}
+
+/// Commands.md 9.8: the new function has no description, though its input has the name of one that has, and the caller keeps
+/// its own.
+#[test]
+fn a_function_extracted_has_no_description() {
+    let (mut session, memory) = called();
+    let head = "labcraft 1\n\nuse core\n\nfn h(\n    /// What to double.\n    x: f64,\n) -> (\n    /// Twice that.\n    y: f64,\n) {\n";
+    memory.put("/p/h.lcf", format!("{head}    y = core.add(x, x)\n}}\n").as_str());
+    ok(&mut session, "function.extract", json!({ "file": "h.lcf", "nodes": ["y"], "name": "twice" }));
+    assert_eq!(text(&memory, "/p/twice.lcf").lines().filter(|line| line.contains("///")).count(), 0);
+    assert!(text(&memory, "/p/twice.lcf").contains("fn twice(x: f64) -> (y: f64) {"), "{}", text(&memory, "/p/twice.lcf"));
+    assert!(text(&memory, "/p/h.lcf").starts_with(&format!("{head}    y = twice(x)\n")), "{}", text(&memory, "/p/h.lcf"));
+}
+
 #[test]
 fn a_terminal_moved_writes_its_entry_and_arrange_takes_it_away() {
     // commands.md 6.7, `terminal.move`; spec 11: `output y at 40`. "Remove the fixed position" is `layout.arrange`.
