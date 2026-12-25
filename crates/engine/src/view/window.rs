@@ -2,7 +2,7 @@
 //! `docs/architecture.md`, 12.5): the view of each tab, the tab in preview, the detached windows, and for each window
 //! its selection and its zoom, and the commands of the window that change them. The layout of the panels is a setting
 //! of the user that the window keeps, not a state of the session (`view.toggle_panel`, `view.move_panel`,
-//! `view.reset_layout`); a project is opened by the app, which makes its session (`project.new`, `project.open`), and saved as a zip by the web page
+//! `view.toggle_area`, `view.toggle_icon`, `view.reset_bar`, `view.reset_layout`); a project is opened by the app, which makes its session (`project.new`, `project.open`), and saved as a zip by the web page
 //! (`project.download`).
 
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,9 @@ pub const WINDOW_ONLY: &[&str] = &[
     "view.dock",
     "view.toggle_panel",
     "view.move_panel",
+    "view.toggle_area",
+    "view.toggle_icon",
+    "view.reset_bar",
     "view.reset_layout",
     "view.set_workspace",
     "agents.disconnect",
@@ -50,6 +53,9 @@ pub const RUN_BY_THE_WINDOW: &[&str] = &[
     "project.download",
     "view.toggle_panel",
     "view.move_panel",
+    "view.toggle_area",
+    "view.toggle_icon",
+    "view.reset_bar",
     "view.reset_layout",
     "agents.disconnect",
     "agents.set_policy",

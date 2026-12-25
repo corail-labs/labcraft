@@ -3,9 +3,11 @@
 //! builds it, reads the areas back from it, and says where a pane may go.
 //!
 //! A view is always in the layout: an area folded is not drawn ([`Areas::folded`], [`Areas::hidden`]), so it keeps its
-//! views, its size and the view it showed.
+//! views, its size and the view it showed. Beside it, on the bars of icons (`crate::bars`), each view has its icon, unless the
+//! user took it off ([`Areas::keeps`]). A narrow window folds every area but the one called back last, and remembers what
+//! was shown before ([`Areas::fit`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use craft_behavior::CancelReason;
 use craft_behavior::dock::{
@@ -28,8 +30,11 @@ pub enum Area {
 }
 
 /// The areas, with their names in the commands (commands.md 6.7) and in the menus.
-pub const AREAS: &[(Area, &str, &str)] =
-    &[(Area::Left, "left", "Left area"), (Area::Bottom, "bottom", "Bottom area"), (Area::Right, "right", "Right area")];
+pub const AREAS: &[(Area, &str, &str)] = &[
+    (Area::Left, Area::Left.name(), Area::Left.label()),
+    (Area::Bottom, Area::Bottom.name(), Area::Bottom.label()),
+    (Area::Right, Area::Right.name(), Area::Right.label()),
+];
 
 /// The names of the areas in the commands, for a message.
 pub(crate) fn names() -> String {
@@ -39,10 +44,31 @@ pub(crate) fn names() -> String {
 /// The most groups of tabs that the centre is split in (ide.md 2).
 const CENTRE_GROUPS: usize = 2;
 
+/// The width of the window, in points, under which it is narrow (ide.md 2).
+const NARROW: f32 = 1000.0;
+
 /// What the window itself may do with a pane, by a command: all of it. What a gesture may do is less ([`Rules`]).
 pub(crate) const BY_COMMAND: fn(&Pane) -> Permissions = |_| Permissions::ALL;
 
 impl Area {
+    /// Its name in the commands.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Area::Left => "left",
+            Area::Bottom => "bottom",
+            Area::Right => "right",
+        }
+    }
+
+    /// Its name in the window.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Area::Left => "Left area",
+            Area::Bottom => "Bottom area",
+            Area::Right => "Right area",
+        }
+    }
+
     /// The area of this name of `view.move_panel`.
     pub(crate) fn named(name: &str) -> Option<Area> {
         AREAS.iter().find(|(_, id, _)| *id == name).map(|(area, _, _)| *area)
@@ -53,7 +79,8 @@ impl Area {
         match view {
             Pane::Inspector => Area::Right,
             Pane::Problems | Pane::Run => Area::Bottom,
-            _ => Area::Left,
+            // The last four are of the centre: no area is theirs.
+            Pane::Project | Pane::Palette | Pane::Start | Pane::Centre | Pane::Function(_) | Pane::Type(_) => Area::Left,
         }
     }
 }
@@ -320,53 +347,203 @@ pub(crate) fn open_in_centre(workspace: &mut Workspace<Pane>, pane: Pane) -> Res
     apply(workspace, Action::open(pane, anchor), BY_COMMAND)
 }
 
+/// A view dragged by its icon on a bar, or by its header: the areas and the bars take it. A tab dragged is the dock's.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ViewDrag(pub Pane);
+
+/// Where the dock drew a group: the pane shown, its body, and the height of the strip of tabs over it, 0 for none.
+#[derive(Clone, Debug)]
+struct Drawn {
+    pane: Pane,
+    body: egui::Rect,
+    strip: f32,
+}
+
 /// What the window keeps of its areas beside the layout of the dock.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Areas {
     /// The areas folded, kept in the settings of the user.
     folded: BTreeSet<Area>,
-    /// The pane whose tab, or whose window, is dragged now.
+    /// The views whose icon the user took off its bar, kept in the settings.
+    off: Vec<Pane>,
+    /// The size of each area when it last held a view: an area that a view comes back to has it again.
+    sizes: BTreeMap<Area, f32>,
+    /// In a narrow window, the one area called back, if any: every other is folded, whatever `folded` says.
+    narrow: Option<Option<Area>>,
+    /// The pane whose tab, whose window, whose icon or whose header is dragged now.
     dragged: Option<Pane>,
-    /// Where the dock drew the body of each group at this frame, under its strip of tabs: the pane shown, and its rect.
-    bodies: Vec<(Pane, egui::Rect)>,
+    /// Where the dock drew each group at this frame.
+    bodies: Vec<Drawn>,
 }
 
 impl Areas {
-    pub fn new(folded: BTreeSet<Area>) -> Areas {
-        Areas { folded, ..Areas::default() }
+    /// From the settings of the user: the areas folded, the views off the bars, and the sizes of the areas with no view.
+    pub fn new(folded: BTreeSet<Area>, off: &[Pane], sizes: &BTreeMap<Area, f32>) -> Areas {
+        let off = PANELS.iter().map(|(view, _, _)| view).filter(|view| off.contains(view)).cloned().collect();
+        let sizes = sizes.iter().filter(|(_, size)| size.is_finite() && **size > 0.0).map(|(area, size)| (*area, *size)).collect();
+        Areas { folded, off, sizes, ..Areas::default() }
     }
 
+    /// The areas folded in a window that is not narrow, as the settings keep them.
     pub fn folded(&self) -> &BTreeSet<Area> {
         &self.folded
     }
 
-    /// The layout of ide.md 2, no area folded and no window; the tabs of the centre in one group, `front` shown.
+    /// The views whose icon is off its bar, as the settings keep them.
+    pub fn off(&self) -> &[Pane] {
+        &self.off
+    }
+
+    /// The sizes of the areas that hold no view, as the settings keep them: the layout has those of the others.
+    pub fn sizes_of_empty(&self, layout: &Layout<Pane>) -> BTreeMap<Area, f32> {
+        let zones = Zones::read(layout);
+        self.sizes.iter().filter(|(area, _)| zones.zone(**area).views.is_empty()).map(|(area, size)| (*area, *size)).collect()
+    }
+
+    /// Notes the size of each area, before what may take its last view away, and returns the areas for [`Areas::settle`].
+    pub fn note_sizes(&mut self, layout: &Layout<Pane>) -> Zones {
+        let zones = Zones::read(layout);
+        let filled = AREAS.iter().map(|(area, _, _)| (*area, zones.zone(*area))).filter(|(_, zone)| !zone.views.is_empty());
+        self.sizes.extend(filled.map(|(area, zone)| (area, zone.size)));
+        zones
+    }
+
+    /// Once views have moved: an area that the view it showed has left, `before` the move, shows one that has its icon. The
+    /// dock takes the neighbour, whose icon may be off.
+    pub fn settle(&mut self, workspace: &mut Workspace<Pane>, before: &Zones) {
+        let zones = Zones::read(workspace.layout());
+        for (area, _, _) in AREAS {
+            let zone = zones.zone(*area);
+            let left = before.zone(*area).active.as_ref().is_some_and(|view| !zone.views.contains(view));
+            if left && zone.active.as_ref().is_some_and(|shown| !self.keeps(shown)) {
+                self.show_kept(workspace, zone, *area);
+            }
+        }
+    }
+
+    /// Makes an area show the first of its views that has its icon, or fold when none has.
+    fn show_kept(&mut self, workspace: &mut Workspace<Pane>, zone: &Zone, area: Area) {
+        if let Some(kept) = zone.views.iter().find(|view| self.keeps(view)) {
+            let _ = workspace.apply(Action::activate(kept.clone()), false, BY_COMMAND);
+        } else {
+            self.fold(area);
+            self.folded.insert(area);
+        }
+    }
+
+    /// Takes the width of the window: narrow, it folds the areas; wide again, it shows those shown before.
+    pub fn fit(&mut self, width: f32) {
+        let narrow = width < NARROW;
+        if narrow != self.is_narrow() {
+            self.narrow = narrow.then_some(None);
+        }
+    }
+
+    pub fn is_narrow(&self) -> bool {
+        self.narrow.is_some()
+    }
+
+    /// Whether an area is folded now.
+    pub fn is_folded(&self, area: Area) -> bool {
+        match self.narrow {
+            Some(called) => called != Some(area),
+            None => self.folded.contains(&area),
+        }
+    }
+
+    /// Unfolds an area; whether that changed something.
+    fn unfold(&mut self, area: Area) -> bool {
+        match &mut self.narrow {
+            Some(called) => called.replace(area) != Some(area),
+            None => self.folded.remove(&area),
+        }
+    }
+
+    /// Folds an area; whether that changed something.
+    fn fold(&mut self, area: Area) -> bool {
+        match &mut self.narrow {
+            Some(called) => called.take_if(|called| *called == area).is_some(),
+            None => self.folded.insert(area),
+        }
+    }
+
+    /// Shows or folds an area; with no `on`, the other of the two. Whether that changed something: none for an area with no
+    /// view, which has nothing to show.
+    pub fn set_area(&mut self, layout: &Layout<Pane>, area: Area, on: Option<bool>) -> Option<bool> {
+        if Zones::read(layout).zone(area).views.is_empty() {
+            return None;
+        }
+        Some(if on.unwrap_or(self.is_folded(area)) { self.unfold(area) } else { self.fold(area) })
+    }
+
+    /// Whether the bar keeps the icon of a view. Without it, the view has its icon, and its tab, only while it is shown.
+    pub fn keeps(&self, view: &Pane) -> bool {
+        !self.off.contains(view)
+    }
+
+    /// Takes the icon of a view off its bar, or puts it back; with no `on`, the other of the two. An area that showed the
+    /// view shows another that has its icon, or folds. Whether that changed something.
+    pub fn keep(&mut self, workspace: &mut Workspace<Pane>, view: &Pane, on: Option<bool>) -> bool {
+        let kept = self.keeps(view);
+        if on.unwrap_or(!kept) == kept {
+            return false;
+        }
+        if !kept {
+            self.off.retain(|off| off != view);
+            return true;
+        }
+        self.off.push(view.clone());
+        let zones = Zones::read(workspace.layout());
+        if let Some(area) = zones.area_of(view)
+            && zones.zone(area).active.as_ref() == Some(view)
+        {
+            self.show_kept(workspace, zones.zone(area), area);
+        }
+        true
+    }
+
+    /// Puts every icon back on the bars; whether one was off.
+    pub fn reset_bars(&mut self) -> bool {
+        !std::mem::take(&mut self.off).is_empty()
+    }
+
+    /// The layout of ide.md 2, no area folded, every icon on the bars and no window; the tabs of the centre in one group, `front` shown.
     pub fn reset(&mut self, workspace: &mut Workspace<Pane>, front: Option<&Pane>) {
         let tabs = centre(workspace.layout());
         let shown = front.and_then(|front| tabs.iter().position(|tab| tab == front)).unwrap_or(0);
         let centre = (!tabs.is_empty()).then(|| Node::tabs(tabs, shown));
         workspace.replace(Workspace::new(Zones { centre, ..Zones::default() }.layout()));
         self.folded.clear();
+        self.off.clear();
+        self.sizes.clear();
     }
 
     /// Whether the user sees a view: its area is not folded, and shows it.
     pub fn shows(&self, layout: &Layout<Pane>, view: &Pane) -> bool {
-        layout.panel_state(view) == PanelState::Front && Zones::read(layout).area_of(view).is_some_and(|area| !self.folded.contains(&area))
+        self.shows_in(&Zones::read(layout), view)
     }
 
-    /// The views that the dock does not draw: those of the areas folded.
-    pub fn hidden(&self, layout: &Layout<Pane>) -> Vec<Pane> {
-        if self.folded.is_empty() {
-            return Vec::new();
+    /// [`Areas::shows`], in areas already read.
+    pub fn shows_in(&self, zones: &Zones, view: &Pane) -> bool {
+        zones.area_of(view).is_some_and(|area| !self.is_folded(area) && zones.zone(area).active.as_ref() == Some(view))
+    }
+
+    /// The views that the dock does not draw: those of the areas folded, and those of the others that are off their bar, but
+    /// the one shown, so that they have no tab.
+    pub fn hidden(&self, zones: &Zones) -> Vec<Pane> {
+        let mut hidden = Vec::new();
+        for (area, _, _) in AREAS {
+            let zone = zones.zone(*area);
+            let folded = self.is_folded(*area);
+            hidden.extend(zone.views.iter().filter(|view| folded || !self.keeps(view) && zone.active.as_ref() != Some(view)).cloned());
         }
-        let zones = Zones::read(layout);
-        self.folded.iter().flat_map(|area| zones.zone(*area).views.clone()).collect()
+        hidden
     }
 
     /// Shows a view: its area unfolds, and the view comes in front of the others. Whether that changed something.
     pub fn show(&mut self, workspace: &mut Workspace<Pane>, view: &Pane) -> bool {
         let Some(area) = Zones::read(workspace.layout()).area_of(view) else { return false };
-        let unfolded = self.folded.remove(&area);
+        let unfolded = self.unfold(area);
         let behind = workspace.layout().panel_state(view) != PanelState::Front;
         (behind && workspace.apply(Action::activate(view.clone()), false, BY_COMMAND).is_ok()) || unfolded
     }
@@ -378,12 +555,13 @@ impl Areas {
         if on.unwrap_or(!seen) {
             return self.show(workspace, view);
         }
-        seen && Zones::read(workspace.layout()).area_of(view).is_some_and(|area| self.folded.insert(area))
+        seen && Zones::read(workspace.layout()).area_of(view).is_some_and(|area| self.fold(area))
     }
 
     /// Moves a view to an area, and shows it there, as its last tab. Whether that changed something.
     pub fn move_to(&mut self, workspace: &mut Workspace<Pane>, view: &Pane, to: Area) -> bool {
-        let mut zones = Zones::read(workspace.layout());
+        let before = self.note_sizes(workspace.layout());
+        let mut zones = before.clone();
         let Some(from) = zones.area_of(view) else { return false };
         if from != to {
             if let Some(anchor) = zones.zone(to).views.last() {
@@ -395,6 +573,9 @@ impl Areas {
                 // The area has no group in the tree: the tree is built again, around the same centre and the same windows.
                 zones.zone_mut(from).views.retain(|other| other != view);
                 zones.push(to, view.clone());
+                if let Some(size) = self.sizes.get(&to) {
+                    zones.zone_mut(to).size = *size;
+                }
                 let layout = Layout::new(Some(zones.build()), workspace.layout().floating.clone());
                 let floor = workspace.layout().window_floor();
                 // Not `Workspace::replace`, which would make the detached windows new ones.
@@ -405,6 +586,7 @@ impl Areas {
             if zones.zone(from).views.iter().all(|other| other == view) {
                 self.folded.remove(&from);
             }
+            self.settle(workspace, &before);
         }
         self.show(workspace, view) || from != to
     }
@@ -418,13 +600,32 @@ impl Areas {
         if stays {
             drag::cancel(ctx, CancelReason::Removed);
         }
-        self.dragged = tab.or(group).filter(|_| !stays).map(|unit| unit.lead().clone());
+        let view = drag::active::<ViewDrag>(ctx).map(|drag| drag.0.clone());
+        self.dragged = view.or(tab.or(group).filter(|_| !stays).map(|unit| unit.lead().clone()));
     }
 
-    /// Notes where the dock draws the body of a group, for [`Areas::whole_bodies`].
-    pub fn drew(&mut self, pane: &Pane, body: egui::Rect) {
+    /// The view dragged now, and the area that it is in.
+    pub fn dragged_view(&self, layout: &Layout<Pane>) -> Option<(Pane, Area)> {
+        let view = self.dragged.as_ref()?;
+        Some((view.clone(), Zones::read(layout).area_of(view)?))
+    }
+
+    /// Where each area is drawn, with its strip of tabs if it has one, while a view is dragged: what a view dragged by its
+    /// icon or by its header is dropped on.
+    pub fn drawn(&self, layout: &Layout<Pane>) -> Vec<(Area, egui::Rect)> {
+        let zones = Zones::read(layout);
+        let area = |drawn: &Drawn| {
+            let whole = egui::Rect::from_min_max(drawn.body.min - egui::vec2(0.0, drawn.strip), drawn.body.max);
+            Some((zones.area_of(&drawn.pane)?, whole))
+        };
+        self.bodies.iter().filter_map(area).collect()
+    }
+
+    /// Notes where the dock draws the body of a group, under a strip of tabs of this height (0 for none), for
+    /// [`Areas::whole_bodies`] and [`Areas::drawn`].
+    pub fn drew(&mut self, pane: &Pane, body: egui::Rect, strip: f32) {
         if self.dragged.is_some() {
-            self.bodies.push((pane.clone(), body));
+            self.bodies.push(Drawn { pane: pane.clone(), body, strip });
         }
     }
 
@@ -436,7 +637,7 @@ impl Areas {
             return;
         }
         let rules = self.rules(layout);
-        for (pane, body) in bodies.into_iter().filter(|(pane, _)| !pane::is_floating(layout, pane)) {
+        for Drawn { pane, body, .. } in bodies.into_iter().filter(|drawn| !pane::is_floating(layout, &drawn.pane)) {
             let takes = rules.permissions(&pane, false);
             if takes.accepts_tabs && !takes.accepts_splits {
                 // The one hides the spots of the dock under it, the other takes the drop in their place.

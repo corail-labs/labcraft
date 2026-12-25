@@ -2163,10 +2163,46 @@ pub(super) fn catalog() -> Vec<Command> {
             WINDOW_ERRORS,
         ),
         window(
+            "view.toggle_area",
+            "Toggle Area",
+            "Show an area of the window, or fold it",
+            "Shows the left, the bottom or the right area, with the panel that it showed, or folds it. With `on`, the one or the other. An area with no panel has nothing to show. In a narrow window, one area shows at a time.",
+            object(
+                &[
+                    ("area", json!({ "type": "string", "description": "The area.", "enum": ["left", "bottom", "right"] })),
+                    ("on", json!({ "type": "boolean", "description": "Whether to show it; by default, the other state." })),
+                ],
+                &["area"],
+            ),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.toggle_icon",
+            "Toggle Icon",
+            "Take the icon of a panel off its bar, or put it back",
+            "Takes the icon of `project`, `palette`, `inspector`, `problems` or `run` off its bar, or puts it back. With `on`, the one or the other. A panel with no icon stays in the menu `View` and in the command palette; its icon, and its tab in the bottom area, show only while it is on the screen.",
+            object(
+                &[
+                    ("panel", json!({ "type": "string", "description": "The panel.", "enum": PANELS })),
+                    ("on", json!({ "type": "boolean", "description": "Whether the bar has its icon; by default, the other state." })),
+                ],
+                &["panel"],
+            ),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.reset_bar",
+            "Reset the Bar",
+            "Put every icon back on the bars",
+            "Puts back on the two bars the icons that were taken off, and changes nothing else.",
+            object(&[], &[]),
+            WINDOW_ERRORS,
+        ),
+        window(
             "view.reset_layout",
             "Reset Layout",
             "Put the panels back and dock every detached tab",
-            "Puts the panels back in the areas where the IDE puts them by default, unfolds the areas, and docks every detached tab.",
+            "Puts the panels back in the areas where the IDE puts them by default, with their icons on the bars, unfolds the areas, and docks every detached tab.",
             object(&[], &[]),
             WINDOW_ERRORS,
         ),

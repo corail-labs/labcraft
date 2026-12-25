@@ -297,8 +297,16 @@ impl QuickList {
         };
         let mut clicked: Option<Line> = None;
         let (beside, hint) = (Rect::from_pos(self.quick.screen), hint(&self.quick.source));
-        let popup =
-            Popup { id: "labcraft-quick-insertion", beside, width: WIDTH, least: LEAST, most: MOST, hint, foot, keys: "Enter insert   Esc close" };
+        let popup = Popup {
+            id: "labcraft-quick-insertion",
+            beside,
+            width: WIDTH,
+            least: LEAST,
+            most: MOST,
+            hint,
+            foot,
+            keys: &[("Enter", "insert"), ("Esc", "close")],
+        };
         let (mut query, mut focused) = (std::mem::take(&mut self.query), self.focused);
         let shown = popup.show(ctx, &mut query, &mut focused, |ui| {
             for (index, line) in listed.iter().enumerate() {

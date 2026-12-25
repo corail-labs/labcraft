@@ -34,24 +34,30 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│ logo  File Edit View Run Help  ↶ ↷ │ Edit Panel Debug Build │ project — search      │ agent ⚙   │
-├───────────┬───────────────────────────────────────────────────────────────┬─────────────┤
-│ Project   │ check_voltage × │ read_voltage ×        Diagram Text Block Panel │ Inspector   │
-│ Palette   │                                                                 │             │
-│           │                         canvas                                  │             │
-│           ├───────────────────────────────────────────────────────────────┤             │
-│           │ Problems │ Run                                                   │             │
-├───────────┴───────────────────────────────────────────────────────────────┴─────────────┤
-│ file · saved │ last step and its author                            │ color by type │ zoom │
+│ logo ⌂ File Edit View Run Help  ↶ ↷ │ Edit Panel … │ project — search │ agent │ ◧ ⬓ ◨ │ ⧉ ☼ ⚙ │
+├───┬───────────┬───────────────────────────────────────────────────────┬─────────────┬───┤
+│ ▤ │ Project ⋮ │ check_voltage × │ read_voltage ×                      │ Inspector ⋮ │ ⓘ │
+│ ▦ │           │ toolbar of the tab                                    │             │ … │
+│ … │           │                                                       │             │   │
+│   │           │                       canvas                          │             │   │
+│   │           │                                                       │             │   │
+│   │           ├───────────────────────────────────────────────────────┤             │   │
+│ ▷ │           │ Problems │ Run                                        │             │   │
+│ ! │           │                                                       │             │   │
+├───┴───────────┴───────────────────────────────────────────────────────┴─────────────┴───┤
+│ file · saved │   a refusal, the gestures or the last step  │ Simulation │ colors │ zoom │
 └─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `▷` of `Run`, `!` of `Problems` and `ⓘ` of `Inspector`;
+`◧ ⬓ ◨` fold the three areas, and `⧉` is “Every function in its window” (section 9).
 
 - **The top bar is the title bar**: the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Run`, `Help`; undo and redo; the
   workspaces (section 6); in the middle, the name of the project and the field that opens the command palette
   (section 5); on the right, the state of the agent (section 8), the version (with the mark of a newer version,
   below), the settings, the buttons of the
-  interface (a sun or a moon that switches to the light or the dark theme, as in the other Craft apps, then the mode
-  “Every function in its window” of section 9) and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window, a double click
+  interface (three toggles that show or fold the left, the bottom and the right area, a sun or a moon that switches to
+  the light or the dark theme, as in the other Craft apps, then the mode “Every function in its window” of section 9) and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window, a double click
   maximizes it. On macOS the menus are those of the system bar, and the bar leaves room for the buttons of the
   system; elsewhere they open from the bar, and the keys of the Craft runtime reach them as in the other Craft apps:
   F10 or Alt alone puts the focus on the bar, Alt and the access key of a menu opens it, F6 moves between the regions
@@ -60,11 +66,12 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   draws the frame: on Windows the IDE, as the other Craft apps and VS Code do (its buttons at the right end of the
   bar, its edges resize the window); on macOS the system, its title bar see-through over the top bar; elsewhere
   `craft-window` decides. `LABCRAFT_TITLEBAR=system` keeps the frame of the system, `=app` asks for the IDE's.
-- **Left: what the user takes.** `Project` (the tree of the folder) and `Palette` (the functions to place), two tabs
-  of one area (until the bars of icons, below).
+- **Left: what the user takes.** `Project` (the tree of the folder) and `Palette` (the functions to place), one shown at
+  a time.
 - **Centre: the tabs of the functions**, each with its views (section 3).
 - **Right: what is selected.** `Inspector` (section 4).
-- **Bottom: what happens.** `Problems` and `Run`.
+- **Bottom: what happens.** `Problems` and `Run`, two tabs.
+- **At the two sides, the bars of icons** (below), an icon for each view.
 - **The status bar**: the file shown and whether it is written; the last step of the history and its author
   ([commands.md](commands.md) 9.1); on the right, in the `Text` view, the line and the column *(planned)*; then, before color by type, where a
   run of the function shown would go, as the `Run` panel chooses it (section 4): `Simulation`, `No simulation` or
@@ -100,70 +107,59 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 
 - **Three areas and the centre.** The left, the bottom and the right area hold the views, `Project`, `Palette`,
   `Inspector`, `Problems` and `Run`; the centre holds the tabs of the functions and of the types, and the start page when
-  the house opens it. A view can be dragged by its tab from one area to another, and stays there; it never floats, never
-  splits an area and never goes to the centre. Only a function or a type has a window of its own (section 9). An area
-  that its last view leaves goes; `Move to ▸`, in the menu of the title of a view, brings one back to it
-  (`view.move_panel`).
+  the house opens it. A view can be dragged by its icon, its header or its tab from one area to another, and stays there;
+  it never floats, never splits an area and never goes to the centre. Only a function or a type has a window of its own
+  (section 9). An area that its last view leaves goes; a view dropped on the bar that serves the area, or `Move to ▸` in
+  the menu of a view (`view.move_panel`), brings one back to it, at the size that the area had.
+- **The left and the right area show one view**, under a header: its name, and a menu ⋮ of its own actions, which a right
+  click opens too: `Move to ▸` and `Fold`. The bottom area keeps its tabs, whose menu has the same.
 - **An area folds**, and keeps its views, its size and the view it showed, for the next start too. In `View`, a view that
   the user does not see is shown, in front of the others, and its area unfolds; a view on the screen folds its area
-  (`view.toggle_panel`).
+  (`view.toggle_panel`). The toggles of the top bar do it for an area, whatever it shows (`view.toggle_area`); that of an
+  area with no view is greyed, and its hover says how to bring one.
 - **The centre** may be split in two groups of tabs, side by side or one above the other (section 3). It stays when its
   last tab closes or is detached, empty, and says how to open a function, with `New function…`, the command palette and the
   start page under it. A tab of a function released on an area goes back to its place: to give it a window, the user
   drags it out of the window, or releases it anywhere with Ctrl held, which works on the web too, or presses `Detach`.
   The empty part of a strip of tabs moves nothing.
 
-`View > Reset layout` brings back the layout above: the views, the areas and their sizes, none folded, and every detached
-tab among the others. A layout kept by LabCraft 0.8 is converted when the window opens: each view goes to its area, a
+`View > Reset layout` brings back the layout above: the views, the areas and their sizes, none folded, every icon on its
+bar, and every detached tab among the others. A layout kept by LabCraft 0.8 is converted when the window opens: each view goes to its area, a
 floating one included; one that was hidden stands behind the others, and an area whose views were all hidden is folded.
 
-**The bars of icons** *(planned)* (#445). The window gains what the IDEs its users know have: one click shows a view and
-another folds it.
+**The bars of icons.** One click shows a view and another folds it, as in the IDEs that the users of LabCraft know.
 
-```text
-┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│ logo ⌂ File Edit View Go Run Help  ↶ ↷ │ ← → project — search │ agent │ ◧ ⬓ ◨ │ ⧉ ☼ ⚙   │
-├───┬───────────┬───────────────────────────────────────────────────────┬─────────────┬───┤
-│ ▤ │ Project   │ check_voltage × │ read_voltage ×                      │ Inspector   │ ⓘ │
-│ ▦ │           │ toolbar of the tab                                    │             │ ◌ │
-│ ⬡ │           │                                                       │             │ … │
-│ … │           │                       canvas                          │             │   │
-│   │           │                                                       ├─────────────┤   │
-│   │           ├───────────────────────────────────────────────────────┤ Help        │   │
-│ ▷ │           │ Problems │ Run │ Debug                                │             │   │
-│ ! │           │                                                       │             │   │
-├───┴───────────┴───────────────────────────────────────────────────────┴─────────────┴───┤
-│ file · saved │   a refusal, the gestures or the last step  │ Simulation │ colors │ zoom │
-└─────────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-In the drawing, on the left `▤` is `Project`, `▦` `Palette`, `⬡` `Build`, `▷` `Run` and `!` `Problems`; on the right `ⓘ`
-is `Inspector` and `◌` `Agent`; `◧ ⬓ ◨` fold the three areas, and `⧉` is “Every function in its window” (section 9).
-
-- **The bar on the left**, a column of icons, takes the place of the tabs `Project` · `Palette`: at its top `Project`,
-  `Palette` and `Build` (section 6); at its bottom, the views of the bottom area, `Run` and `Problems`. **The bar on the
-  right** has `Inspector` and `Agent` (section 6). A click on an icon shows its view, and the icon of a view shown is
-  highlighted; a click on that icon folds the area. A view moved to another area takes its icon to the place that serves
-  it: the bar on the right for the right area, the top of the bar on the left for the left one, its bottom for the bottom
-  one. A view may also be dropped on a bar, its area folded or empty. The help goes where the `Inspector` goes.
-- **The badge of `Problems`** counts the errors of the project and the problems of LabCraft itself (section 4): red as
-  soon as the program has an error, orange when LabCraft alone has a problem, none when there is nothing.
+- **The bar on the left** has at its top the views of the left area, `Project` and `Palette`; at its bottom, those of the
+  bottom area, `Run` and `Problems`. **The bar on the right** has those of the right area, `Inspector`. A click on an icon
+  shows its view, and the icon of a view shown is highlighted; a click on that icon folds the area. A view moved to
+  another area takes its icon to the place that serves it: the bar on the right for the right area, the top of the bar on
+  the left for the left one, its bottom for the bottom one. A view may also be dropped on a bar, its area folded or empty:
+  the upper half of the bar on the left is the left area's, its lower half the bottom one's. A bar stays, even with no
+  icon. *(planned)* `Build` joins the top of the bar on the left and `Agent` the bar on the right (section 6), and the
+  help goes where the `Inspector` goes.
+- **The badge of `Problems`** counts the errors of the project, in red, and none shows when there is none. *(planned)* It
+  counts the problems of LabCraft itself too (section 4), orange when LabCraft alone has one.
 - **Choosing the icons.** After the views of a bar, “…”, and a right click on the bar, open the list of its views,
-  checked, to choose those it shows, and `Reset the bar`. A view taken off the bar stays in `View`, with its key, and in
-  the command palette. A view that is not built has no icon, but the three of section 6: the icon of `Git` (section 4)
-  comes with it.
-- **The header of a view** has its name and a menu ⋮ of its own actions.
-- **The top bar** loses the workspaces (section 6) and gains the menu `Go`; two arrows, Back and Forward (section 3),
-  before the field of the command palette; and, on the right, beside “Every function in its window”, three toggles that
-  fold or show the left, the bottom and the right area: what arranges the window is in one place. Its colour is the
-  background of the window, as that of the two bars of icons, with no line under it, at the edge of the bars or between
-  their groups: only the panels stand out of the background. It is a token of the look, in each look and theme.
+  checked, to choose those that keep their icon (`view.toggle_icon`), and `Reset the bar`, which gives every icon back and
+  moves nothing (`view.reset_bar`). A view taken off the bar stays in `View`, with its key, and in the command palette:
+  shown from there, it has its icon, and in the bottom area its tab, as long as it is on the screen. A view that is not
+  built has no icon, *(planned)* but the three of section 6: the icon of `Git` (section 4) comes with it.
+- **The colour** of the top bar, of the two bars and of the status bar is the background of the window, with no line under it nor at the edge
+  of the bars: only the panels stand out of the background. It is a token of the look, in each look and theme.
+  *(planned)* The top bar loses the workspaces (section 6) and gains the menu `Go`, and two arrows, Back and Forward
+  (section 3), before the field of the command palette.
 - **A narrow window.** Under 1,000 pixels of width, the areas fold and the field of the command palette becomes an icon.
   An area called back opens beside the canvas, never over it, one at a time: showing another folds the first. Wider
-  again, the window shows the areas that were shown before.
-- **Dialogs**: their content scrolls, their buttons stay at the bottom, always in view (the piece is in `kit-shell`).
+  again, the window shows the areas that were shown before, whatever was called back.
+- **A top bar with no room for all of it** never covers itself. The workspaces become a selector and the field an icon,
+  then these leave one after the other: the version, the name of the IDE, `⧉`, the workspaces, undo and redo, the three
+  toggles, the agent, the house. The version with the mark of a newer one leaves after the workspaces only. Each has
+  another way: a menu, a key or the command palette. The logo, the menus, the search, the theme, the settings and the
+  buttons of the window stay, with some empty bar to move the window.
+- **Dialogs** *(planned)*: their content scrolls, their buttons stay at the bottom, always in view (the piece is in
+  `kit-shell`).
 
-`Reset layout` moves to `View > Appearance`, and brings back the bars and their icons too.
+*(planned)* `Reset layout` moves to `View > Appearance`.
 
 **The menus** *(planned)*. `View` keeps what the user turns on and off while working; what is set once is in `Settings`
 (below), and every command stays in the command palette.
@@ -194,7 +190,7 @@ View
   `Build` there shows the panel `Build`.
 - **`Help`** gains `Help for this panel` (F1, section 4) and the three help pages of the start page (section 10).
 
-**The keys of the window** *(planned)*, those of VS Code, defaults that the user changes as any other
+**The keys of the window**, those of VS Code, defaults that the user changes as any other
 ([diagram-editing.md](diagram-editing.md) 2.6):
 
 | Key | Does |
@@ -204,7 +200,7 @@ View
 | Ctrl+Alt+B | Shows or folds the right area |
 | Ctrl+Shift+E | Shows `Project` |
 | Ctrl+Shift+M | Shows `Problems` |
-| F1 | Shows the help of what has the focus (section 4) |
+| F1 | *(planned)* Shows the help of what has the focus (section 4) |
 
 On the web, a key that the browser keeps for itself leaves the icon, the toggle and the menu.
 
@@ -223,9 +219,8 @@ and a problem of LabCraft show in a band under the top bar, which goes.
 - What speaks of one view stays on that view: the band of a function that no longer draws (section 3), the line of a
   function that is read only. So do the questions of an agent and the notice of its edits (section 8).
 
-Each of these is a command, added to [commands.md](commands.md) 6.7 when it is built: the three toggles of the areas,
-the views of the bars (`view.toggle_panel` gains `build`, `debug` and `agent`), the help, the choice of the views of a
-bar and `Reset the bar`.
+Each of these is a command of [commands.md](commands.md) 6.7. *(planned)* `view.toggle_panel` gains `build`, `debug` and
+`agent`, and the help has its own.
 
 **The look of the window** (its bars, panels, tabs and widgets; not the canvas, whose colours are the notation's, 8):
 colour tokens, radii, spacing and type that every widget reads, in a light and a dark theme. Two looks: **Studio**,
@@ -520,10 +515,8 @@ and `Watch` follow, greyed and marked Planned; *(planned)* they leave the toolba
 (section 6).
 Then the actions on the function shown: `Fit`, then detaching (section 9); *(planned)* in the view `Panel`, an icon opens
 the operator window (section 9). To arrange has no button: Shift+Alt+F, the menu `Edit` and, *(planned)*, the context menu
-of the canvas do it. Then the `Inspector` toggle, the same in a tab and in a detached window (*(planned)* only in a
-detached window, since the bar of icons on the right has it, section 2): in a tab it
-shows the `Inspector` of the window of the project, or folds its area (`view.toggle_panel`), in a detached window its own
-inspector (section 9). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
+of the canvas do it. In a detached window, the toggles of its own palette and inspector follow (section 9); the window of
+the project has them on its bars of icons (section 2). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
 the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where running a program is
 planned (#599), `Run` is greyed and says why.
 
@@ -933,8 +926,8 @@ them), with their own
 documentation, MIT OR Apache-2.0; when they are stable, they are offered to `craft-libs`:
 
 - the text component (section 7): `kit-text`, with no UI toolkit, and `kit-text-egui`, which paints it;
-- the shell of the window, `kit-shell`: the top bar, the workspaces with their planned entries (*(planned)* the bars of
-  icons and the planned panels in their place, sections 2 and 6), the start page,
+- the shell of the window, `kit-shell`: the top bar, the bars of icons, the header of a view, the caps of the keys, the
+  workspaces with their planned entries (*(planned)* the planned panels in their place, section 6), the start page,
   the command palette and its JSON form, the inspector as a list of fields, the settings view (the tabs of the
   stores, the rail, the row and the marker, section 2), and the kinds of file that open in a tab
   with their views ("kind of file → its views", `kit_shell::kinds`), which the IDE fills (#364);

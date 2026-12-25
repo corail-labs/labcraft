@@ -332,7 +332,7 @@ fn row(ui: &mut egui::Ui, entry: &Entry, selected: bool) -> egui::Response {
             ui.label(RichText::new(&entry.id).monospace().small().color(weak));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(key) = &entry.key {
-                    ui.label(RichText::new(key).small().color(weak));
+                    crate::key::show(ui, key);
                 }
                 if let Some(note) = &note {
                     ui.label(RichText::new(note).small().italics().color(weak));

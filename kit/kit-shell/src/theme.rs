@@ -2,6 +2,9 @@
 //! [`Tokens::of`] rather than colours of their own, and [`install`] gives egui the same values, so that its widgets and
 //! the docking of `craft-ui` follow. Only defaults: the user changes them (ide.md 10).
 
+use std::sync::Arc;
+
+use craft_theme::{ColorToken, ThemeDef, ThemeId};
 use egui::{Color32, CornerRadius, FontFamily, FontId, Shadow, Stroke, TextStyle, Theme, Vec2};
 
 /// A look: the same layout, other colours.
@@ -37,9 +40,11 @@ impl Look {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {
     pub dark: bool,
-    /// The top bar, the status bar, the headers of the panels.
+    /// Behind everything: the top bar, the status bar and the bars of icons are of it, and only the panels stand out of it.
+    pub window: Color32,
+    /// The panels of the window, with their headers and their toolbars.
     pub chrome: Color32,
-    /// The panels.
+    /// What is no panel of the window: the start page alone, the side panels of a detached window.
     pub base: Color32,
     /// Under the content: the canvas around the drawing, the fields.
     pub sunken: Color32,
@@ -55,6 +60,8 @@ pub struct Tokens {
     /// Text on the accent.
     pub on_accent: Color32,
     pub danger: Color32,
+    /// Text on the danger.
+    pub on_danger: Color32,
     pub warn: Color32,
 }
 
@@ -68,6 +75,7 @@ impl Tokens {
         match (look, dark) {
             (Look::Studio, true) => Tokens {
                 dark,
+                window: rgb(0x1e1f23),
                 chrome: rgb(0x18191c),
                 base: rgb(0x1e1f23),
                 sunken: rgb(0x141518),
@@ -80,10 +88,12 @@ impl Tokens {
                 accent_soft: rgb(0x2c3260),
                 on_accent: rgb(0xffffff),
                 danger: rgb(0xf0645a),
+                on_danger: rgb(0x2a0705),
                 warn: rgb(0xe0a23a),
             },
             (Look::Studio, false) => Tokens {
                 dark,
+                window: rgb(0xf8f8fa),
                 chrome: rgb(0xf1f1f4),
                 base: rgb(0xf8f8fa),
                 sunken: rgb(0xffffff),
@@ -96,10 +106,12 @@ impl Tokens {
                 accent_soft: rgb(0xdfe2fb),
                 on_accent: rgb(0xffffff),
                 danger: rgb(0xc8382e),
+                on_danger: rgb(0xffffff),
                 warn: rgb(0xa86a00),
             },
             (Look::Lab, true) => Tokens {
                 dark,
+                window: rgb(0x18202a),
                 chrome: rgb(0x131920),
                 base: rgb(0x18202a),
                 sunken: rgb(0x10151b),
@@ -112,10 +124,12 @@ impl Tokens {
                 accent_soft: rgb(0x173f3e),
                 on_accent: rgb(0x06201d),
                 danger: rgb(0xf0645a),
+                on_danger: rgb(0x2a0705),
                 warn: rgb(0xe0a23a),
             },
             (Look::Lab, false) => Tokens {
                 dark,
+                window: rgb(0xf4f7fa),
                 chrome: rgb(0xeaeff4),
                 base: rgb(0xf4f7fa),
                 sunken: rgb(0xffffff),
@@ -128,6 +142,7 @@ impl Tokens {
                 accent_soft: rgb(0xd3efeb),
                 on_accent: rgb(0xffffff),
                 danger: rgb(0xc8382e),
+                on_danger: rgb(0xffffff),
                 warn: rgb(0xa86a00),
             },
         }
@@ -138,6 +153,20 @@ impl Tokens {
         let look = ctx.data(|data| data.get_temp::<Look>(egui::Id::unique("kit-shell-look"))).unwrap_or_default();
         Tokens::new(look, ctx.theme() == Theme::Dark)
     }
+}
+
+/// The theme of the Craft runtime with the colours of `look`, for the root of a window: what the runtime paints itself (the
+/// title bar, the ground of the dock) is of the window, as what this crate paints. Made once for a look: the runtime
+/// resolves a theme again when it is given another one. None when the runtime has lost its default theme.
+pub fn craft(look: Look) -> Option<Arc<ThemeDef>> {
+    let mut theme = craft_theme::builtins().iter().find(|theme| theme.id == ThemeId::suite_default())?.clone();
+    for (dark, pins) in [(false, &mut theme.pins.light), (true, &mut theme.pins.dark)] {
+        let tokens = Tokens::new(look, dark);
+        pins.colors.insert(ColorToken::SurfaceBackground, tokens.window.into());
+        pins.colors.insert(ColorToken::SurfacePanel, tokens.chrome.into());
+        pins.colors.insert(ColorToken::LineBorder, tokens.border.into());
+    }
+    Some(Arc::new(theme))
 }
 
 /// Radii, in points.
@@ -226,8 +255,7 @@ fn apply(style: &mut egui::Style, t: &Tokens) {
     .into();
 }
 
-/// A frame for the status bar, in the colour of the chrome; the panel draws the line on the side of the content. The
-/// top bar is the title bar of the runtime, which paints itself.
+/// A frame for the status bar, in the colour of the window, as the top bar, which is the title bar of the runtime.
 pub fn bar_frame(t: &Tokens) -> egui::Frame {
-    egui::Frame::new().fill(t.chrome)
+    egui::Frame::new().fill(t.window)
 }

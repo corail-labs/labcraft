@@ -4,6 +4,7 @@
 
 use egui::RichText;
 
+use crate::key::Hover;
 use crate::palette::{Entry, State};
 
 /// A recent project.
@@ -79,9 +80,7 @@ pub fn show(ui: &mut egui::Ui, page: &Page) -> Option<Chosen> {
                             State::Planned(planned) => (RichText::new(format!("{}  ·  Planned, {}", action.label, planned.milestone)).weak(), None),
                         };
                         let mut response = left.link(text);
-                        if let Some(key) = &action.key {
-                            response = response.on_hover_text(key.as_str());
-                        }
+                        response = Hover::of_key(action.key.as_deref()).on(response);
                         if let Some(hover) = hover {
                             response = response.on_hover_text(hover);
                         }

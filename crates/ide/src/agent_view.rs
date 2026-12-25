@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::RichText;
+use kit_shell::key::Hover;
 use labcraft_editor::Touched;
 use labcraft_engine::view::Published;
 
@@ -168,8 +169,9 @@ impl AgentView {
                         {
                             clicked = Some(Clicked::Show(function.clone()));
                         }
-                        let hover = if undoable { "Undo this step (Ctrl+Z)" } else { "A step came after it: undo that one first" };
-                        if ui.add_enabled(undoable, egui::Button::new("Undo")).on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+                        let undo = ui.add_enabled(undoable, egui::Button::new("Undo"));
+                        let undo = Hover::new("Undo this step", Some("Ctrl+Z")).on(undo);
+                        if undo.on_disabled_hover_text("A step came after it: undo that one first").clicked() {
                             clicked = Some(Clicked::Undo(notice.step));
                         }
                         dismissed = kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, "Dismiss").clicked();

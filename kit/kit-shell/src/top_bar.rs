@@ -1,21 +1,23 @@
 //! The top bar (ide.md 2): the mark and the name of the IDE, a house that opens the start page, the menus, undo and redo, the
-//! workspaces; in the middle, the name of the project and the field that opens the command palette; on the
-//! right, segments (the agent, the settings, the help, the version), buttons of the window's interface (the theme) and,
-//! where the desktop draws no frame, the buttons of the window.
+//! workspaces; in the middle, the name of the project and the field that opens the command palette, an icon in a narrow
+//! window; on the right, segments (the agent, the settings, the help, the version), the toggles of the areas, buttons of the
+//! window's interface (the theme) and, where the desktop draws no frame, the buttons of the window. In a window with no room
+//! for all of it, the parts of `Part` leave whole, in their order.
 //!
 //! The bar is the window's title bar, `craft_ui_shell::shell::TitleBar`: an empty part of it moves the window, a double click
 //! acts as the desktop says, and it draws and runs the buttons of the window (Close is reported, the app decides). The
 //! menus are data (`craft-menu`), laid out by the host for its platform and drawn here; an entry chosen comes back
 //! through the command queue of the runtime, not from the bar.
 
-use std::cell::RefCell;
+use std::hash::{Hash as _, Hasher as _};
 
 use craft_menu::{MenuBar, MenuBarUi};
-use craft_ui_contract::contract::Tracked;
+use craft_ui_contract::contract::{ShowContainer as _, Tracked};
 use craft_ui_shell::shell::TitleBar;
 use egui::{RichText, Vec2};
 
 use crate::icon::{self, Icon};
+use crate::key::Hover;
 use crate::status::Segment;
 use crate::workspaces::{self, Asked, Workspace};
 
@@ -37,7 +39,13 @@ pub struct Bar<'a> {
     pub project: Option<&'a str>,
     /// The key of the command palette, shown in its field.
     pub palette_key: Option<&'a str>,
+    /// The segments of the right. Where the bar has no room, one that opens a menu is among the last parts to leave, one with
+    /// a dot leaves after the workspaces, and the others are the first.
     pub right: &'a [Segment],
+    /// The toggles of the areas of the window, in their order, before the buttons; none on the start page.
+    pub areas: &'a [AreaToggle],
+    /// The window is narrow: the field of the command palette is an icon.
+    pub narrow: bool,
     /// The buttons at the right end, before the buttons of the window, the first one rightmost.
     pub tools: &'a [Tool],
 }
@@ -52,6 +60,17 @@ pub struct Tool {
     pub planned: bool,
 }
 
+/// The toggle of an area of the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AreaToggle {
+    pub icon: Icon,
+    pub name: String,
+    /// The key that does the same.
+    pub key: Option<String>,
+    /// Whether the area is shown; when it has nothing to show, what the hover says instead of the name.
+    pub shown: Result<bool, String>,
+}
+
 /// What the bar asks for this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
@@ -62,6 +81,8 @@ pub enum Answer {
     OpenPalette,
     /// The command of a segment or a tool of the right.
     Segment(String),
+    /// The toggle of an area, by its place among those given.
+    Area(usize),
     /// The command of a segment that opens a menu, and where the segment is: the menu opens under it.
     Opens(String, egui::Rect),
     /// The button Close of the window was clicked: the bar never closes the window itself.
@@ -71,22 +92,158 @@ pub enum Answer {
 /// The width of the dot of a segment ([`Segment::dot`]).
 const DOT: f32 = 6.0;
 
+/// The parts of the bar that leave, whole, when the window has no room for all of them, the first one first: each has
+/// another way, a menu, a key or the command palette. The mark, the menus, the search and the tools that work stay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// The segments that only say something.
+    Saying,
+    Name,
+    /// The tools of what is planned.
+    Planned,
+    Workspaces,
+    /// The segments with a dot: something new to see.
+    Marked,
+    /// Undo and redo.
+    History,
+    Areas,
+    /// The segments that open a menu, which nothing else opens.
+    Opening,
+    Home,
+}
+
+const PARTS: usize = Part::Home as usize + 1;
+
+/// The parts of the segments.
+const SEGMENTS: [Part; 3] = [Part::Saying, Part::Marked, Part::Opening];
+
+impl Part {
+    fn of(segment: &Segment) -> Part {
+        match segment {
+            Segment { opens: true, .. } => Part::Opening,
+            Segment { dot: true, .. } => Part::Marked,
+            _ => Part::Saying,
+        }
+    }
+}
+
+/// How the bar fits its window, kept from one frame to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Fit {
+    /// How many parts are gone, in the order of [`Part`].
+    gone: usize,
+    /// The width of each part when it was last drawn, the workspaces as a selector.
+    widths: [f32; PARTS],
+    /// The width of the end of the bar when it was last drawn.
+    trailing: f32,
+    /// What the segments said then, hashed.
+    said: u64,
+}
+
+/// The parts drawn at this frame, and the width of what is at each end of the bar, the middle left out.
+#[derive(Clone, Copy, Debug, Default)]
+struct Drawn {
+    fit: Fit,
+    leading: f32,
+    trailing: f32,
+}
+
+impl Drawn {
+    /// Forgets the widths of the segments when they say something else: those that are gone are measured again, else a long
+    /// text would keep them away once it is short.
+    fn say(&mut self, segments: &[Segment]) {
+        let mut hasher = std::hash::DefaultHasher::new();
+        segments.iter().for_each(|segment| (&segment.text, segment.dot, segment.opens).hash(&mut hasher));
+        let said = hasher.finish();
+        if std::mem::replace(&mut self.fit.said, said) != said {
+            for part in SEGMENTS {
+                if let Some(width) = self.fit.widths.get_mut(part as usize) {
+                    *width = 0.0;
+                }
+            }
+        }
+    }
+
+    /// Forgets the widths of these parts, which are about to be drawn, but of those that are gone.
+    fn begin(&mut self, parts: &[Part]) {
+        for part in parts.iter().map(|part| *part as usize).filter(|part| *part >= self.fit.gone) {
+            if let Some(width) = self.fit.widths.get_mut(part) {
+                *width = 0.0;
+            }
+        }
+    }
+
+    fn has(&self, part: Part) -> bool {
+        part as usize >= self.fit.gone
+    }
+
+    /// Draws a part, or a piece of one, in a row of the bar, unless it is gone.
+    fn part(&mut self, ui: &mut egui::Ui, part: Part, body: impl FnOnce(&mut egui::Ui)) {
+        if !self.has(part) {
+            return;
+        }
+        let from = ui.cursor().left();
+        body(ui);
+        if let Some(width) = self.fit.widths.get_mut(part as usize) {
+            *width += ui.cursor().left() - from;
+        }
+    }
+
+    /// Counts a part narrower than it was drawn.
+    fn narrower(&mut self, part: Part, by: f32) {
+        if let Some(width) = self.fit.widths.get_mut(part as usize) {
+            *width -= by;
+        }
+    }
+
+    /// What fits in `room`: as few parts gone as leave the search as an icon `search` wide, and some empty bar to move the
+    /// window. It depends on the widths of the parts alone, not on which of them were drawn: it does not go back and forth.
+    fn fitted(&self, room: f32, search: f32) -> Fit {
+        let gone_now: f32 = self.fit.widths.iter().take(self.fit.gone).sum();
+        let mut needed = self.leading + search + LEAST_DRAG_ROOM + self.trailing + gone_now;
+        let mut gone = 0;
+        for width in self.fit.widths {
+            if needed <= room {
+                break;
+            }
+            needed -= width;
+            gone += 1;
+        }
+        Fit { gone, trailing: self.trailing, ..self.fit }
+    }
+}
+
 /// Shows the bar in `ui`, the room of the top of the window.
 pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
-    // The two ends are drawn by two bodies of the bar, each of which says what was clicked in it.
-    let answers = RefCell::new(Vec::new());
-    let output = TitleBar::new().show_fitted(
-        ui,
-        |ui, _| {
-            let shown = leading(ui, bar);
-            answers.borrow_mut().extend(shown);
-        },
-        |ui, _| {
-            let shown = trailing(ui, bar);
-            answers.borrow_mut().extend(shown);
-        },
-    );
-    let mut answers = answers.into_inner();
+    let mut answers = Vec::new();
+    let kept = egui::Id::unique("kit-shell-top-bar-fit");
+    // Both ends are the body of the title bar, which leaves it the room before the buttons of the window. Its own end region
+    // would keep the width that it measured, and miss a part that leaves or a text that changes.
+    let output = TitleBar::new()
+        .surface(craft_ui_contract::style::SurfaceKind::Background)
+        .show(ui, |ui, _| {
+            let room = ui.max_rect();
+            let fit: Fit = ui.data(|data| data.get_temp(kept)).unwrap_or_default();
+            let mut drawn = Drawn { fit, ..Drawn::default() };
+            drawn.say(bar.right);
+            // The end stands against the right, as wide as it was drawn last.
+            let middle = (room.right() - fit.trailing).max(room.left());
+            let start = egui::Rect::from_min_max(room.min, egui::pos2(middle, room.max.y));
+            let end = egui::Rect::from_min_max(egui::pos2(middle, room.min.y), room.max);
+            let part = |rect: egui::Rect, name: &str| egui::UiBuilder::new().id_salt(name).max_rect(rect);
+            answers.extend(ui.scope_builder(part(start, "start"), |ui| leading(ui, bar, &mut drawn)).inner);
+            answers.extend(ui.scope_builder(part(end, "end"), |ui| trailing(ui, bar, &mut drawn)).inner);
+            // A pass that only measures has no room to fit in.
+            let search = ui.spacing().interact_size.y;
+            let now = if ui.is_sizing_pass() { Fit { trailing: drawn.trailing, ..drawn.fit } } else { drawn.fitted(room.width(), search) };
+            if now != fit {
+                ui.data_mut(|data| data.insert_temp(kept, now));
+                if now.gone != fit.gone || now.trailing != fit.trailing {
+                    ui.ctx().request_repaint();
+                }
+            }
+        })
+        .output;
     if output.close_requested {
         answers.push(Answer::Close);
     }
@@ -100,87 +257,162 @@ pub(crate) fn mark(ui: &mut egui::Ui, mark: &egui::ImageSource<'_>, name: &str) 
 
 /// The start of the bar: the mark, the name, the house, the menus, undo and redo, the workspaces; then, in the room
 /// left before the end of the bar, the field of the palette.
-fn leading(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
+fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
     let mut answers = Vec::new();
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+        drawn.begin(&[Part::Name, Part::Home, Part::History, Part::Workspaces]);
+        let from = ui.cursor().left();
+        // The workspaces as a selector and the search as an icon come before any part leaves.
+        let whole = drawn.fit.gone == 0;
         if let Some(shown) = &bar.mark {
             mark(ui, shown, bar.name);
         }
-        ui.label(RichText::new(bar.name).strong());
-        if icon::button(ui, Icon::Home, true, "Start page").clicked() {
-            answers.push(Answer::Home);
-        }
+        drawn.part(ui, Part::Name, |ui| {
+            ui.label(RichText::new(bar.name).strong());
+        });
+        drawn.part(ui, Part::Home, |ui| {
+            if icon::button(ui, Icon::Home, true, "Start page").clicked() {
+                answers.push(Answer::Home);
+            }
+        });
         let _ = MenuBarUi::new(bar.menus).show(ui);
         ui.separator();
-        if icon::button(ui, Icon::Undo, bar.undo.0, &hover("Undo", bar.undo.1.as_deref())).clicked() {
-            answers.push(Answer::Undo);
-        }
-        if icon::button(ui, Icon::Redo, bar.redo.0, &hover("Redo", bar.redo.1.as_deref())).clicked() {
-            answers.push(Answer::Redo);
-        }
-        ui.separator();
-        // The buttons of the workspaces when they leave the middle its room, the selector otherwise.
-        let asked = if ui.available_width() - workspaces::buttons_width(ui, bar.workspaces) >= MIDDLE_ROOM {
-            workspaces::buttons(ui, bar.workspaces, bar.workspace)
-        } else {
-            workspaces::selector(ui, bar.workspaces, bar.workspace)
-        };
-        if let Some(asked) = asked {
-            answers.push(Answer::Workspace(asked));
-        }
+        drawn.part(ui, Part::History, |ui| {
+            if icon::button(ui, Icon::Undo, bar.undo.0, &hover("Undo", bar.undo.1.as_deref())).clicked() {
+                answers.push(Answer::Undo);
+            }
+            if icon::button(ui, Icon::Redo, bar.redo.0, &hover("Redo", bar.redo.1.as_deref())).clicked() {
+                answers.push(Answer::Redo);
+            }
+            ui.separator();
+        });
+        // How much wider the buttons of the workspaces are than their selector.
+        let mut wider = 0.0;
+        drawn.part(ui, Part::Workspaces, |ui| {
+            // The buttons of the workspaces when they leave the middle its room, the selector otherwise.
+            let left = ui.available_width() - workspaces::buttons_width(ui, bar.workspaces) - ui.spacing().item_spacing.x;
+            let from = ui.cursor().left();
+            let asked = if whole && left >= MIDDLE_ROOM {
+                let asked = workspaces::buttons(ui, bar.workspaces, bar.workspace);
+                wider = ui.cursor().left() - from - ui.spacing().item_spacing.x - workspaces::SELECTOR;
+                asked
+            } else {
+                workspaces::selector(ui, bar.workspaces, bar.workspace)
+            };
+            answers.extend(asked.map(Answer::Workspace));
+        });
+        drawn.narrower(Part::Workspaces, wider);
+        drawn.leading = ui.cursor().left() - from - wider;
         // The middle: the project, and the field of the palette.
         // Centred on the window as in VS Code, and narrow enough to leave empty bar on both sides to move the window.
-        if let Some(rect) = field_rect(ui.available_rect_before_wrap(), ui.ctx().content_rect().center().x) {
-            let text = match (bar.project, bar.palette_key) {
-                (Some(project), Some(key)) => format!("{project}  —  search  ({key})"),
-                (Some(project), None) => format!("{project}  —  search"),
-                (None, Some(key)) => format!("Search or run a command  ({key})"),
-                (None, None) => "Search or run a command".to_owned(),
-            };
-            let field = egui::Button::new(RichText::new(text).weak()).truncate();
-            if ui.put(rect, field).on_hover_text("Search or run a command").clicked() {
-                answers.push(Answer::OpenPalette);
-            }
+        let hover = Hover::new(SEARCH, bar.palette_key);
+        let room = ui.available_rect_before_wrap();
+        // An icon too where the field has no room, in a window that is not narrow: the search is always on the bar.
+        let clicked = match field_rect(room, ui.ctx().content_rect().center().x).filter(|_| whole && !bar.narrow) {
+            Some(rect) => hover.on(field(ui, rect, bar)).clicked(),
+            None => icon::button(ui, Icon::Search, true, hover).clicked(),
+        };
+        if clicked {
+            answers.push(Answer::OpenPalette);
         }
     });
     answers
 }
 
+/// The field of the palette in `rect`: a magnifying glass, the project, and the key at its end.
+fn field(ui: &mut egui::Ui, rect: egui::Rect, bar: &Bar) -> egui::Response {
+    let response = ui.interact(rect, ui.scope_id().with("search"), egui::Sense::click());
+    let tokens = crate::theme::Tokens::of(ui.ctx());
+    let line = if response.has_focus() { tokens.accent } else { tokens.border };
+    let ground = if response.hovered() { tokens.hover } else { tokens.chrome };
+    let radius = f32::from(crate::theme::RADIUS);
+    ui.painter().rect(rect, radius, ground, egui::Stroke::new(1.0, line), egui::StrokeKind::Inside);
+    let inside = rect.shrink2(Vec2::new(8.0, 0.0));
+    let glass = egui::Rect::from_center_size(egui::pos2(inside.left() + 7.0, inside.center().y), Vec2::splat(14.0));
+    icon::paint(ui, glass, Icon::Search, tokens.text_weak);
+    let mut room = egui::Rect::from_min_max(egui::pos2(glass.right() + 8.0, inside.top()), inside.max);
+    if let Some(key) = bar.palette_key {
+        // The project keeps a third of the field at least.
+        room.max.x -= crate::key::paint_at_end(ui, key, room, room.width() * 2.0 / 3.0) + 8.0;
+    }
+    let (text, colour) = bar.project.map_or((SEARCH, tokens.text_weak), |project| (project, tokens.text));
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let mut line = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
+    line.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
+    let galley = ui.painter().layout_job(line);
+    ui.painter().galley(egui::pos2(room.left(), room.center().y - galley.size().y / 2.0), galley, colour);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, SEARCH));
+    response
+}
+
 /// The end of the bar, before the buttons of the window: the segments, then the tools, the first one rightmost.
-fn trailing(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
+fn trailing(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
     let mut answers = Vec::new();
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+        drawn.begin(&SEGMENTS);
+        drawn.begin(&[Part::Areas, Part::Planned]);
+        let from = ui.cursor().left();
         for segment in bar.right {
-            let mut response = ui.add(egui::Button::new(RichText::new(&segment.text).small()).frame(false));
-            if segment.dot {
-                // Painted, not a glyph that a face may lack; the readers of the screen hear what the hover says.
-                let said = format!("{}, {}", segment.text, segment.hover.as_deref().unwrap_or_default());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
-                let (dot, _) = ui.allocate_exact_size(Vec2::new(DOT, response.rect.height()), egui::Sense::hover());
-                ui.painter().circle_filled(dot.center(), DOT / 2.0, crate::theme::Tokens::of(ui.ctx()).accent);
-            }
-            if let Some(hover) = &segment.hover {
-                response = response.on_hover_text(hover.as_str());
-            }
-            if response.clicked()
-                && let Some(command) = &segment.command
-            {
-                answers.push(if segment.opens { Answer::Opens(command.clone(), response.rect) } else { Answer::Segment(command.clone()) });
-            }
+            drawn.part(ui, Part::of(segment), |ui| answers.extend(self::segment(ui, segment)));
         }
-        if !bar.tools.is_empty() && !bar.right.is_empty() {
+        if !bar.areas.is_empty() {
+            drawn.part(ui, Part::Areas, |ui| answers.extend(toggles(ui, bar.areas)));
+        }
+        if !bar.tools.is_empty() && !(bar.right.is_empty() && bar.areas.is_empty()) {
             ui.separator();
         }
         for tool in bar.tools.iter().rev() {
-            let response = if tool.planned { icon::planned(ui, tool.icon, &tool.hover) } else { icon::button(ui, tool.icon, true, &tool.hover) };
-            if response.clicked() {
-                answers.push(Answer::Segment(tool.command.clone()));
+            let clicked = |ui: &mut egui::Ui| {
+                let response = if tool.planned { icon::planned(ui, tool.icon, &tool.hover) } else { icon::button(ui, tool.icon, true, &tool.hover) };
+                response.clicked().then(|| Answer::Segment(tool.command.clone()))
+            };
+            if tool.planned {
+                drawn.part(ui, Part::Planned, |ui| answers.extend(clicked(ui)));
+            } else {
+                answers.extend(clicked(ui));
             }
         }
+        drawn.trailing = ui.cursor().left() - from;
     });
     answers
+}
+
+/// A segment of the end of the bar, and what a click on it asks.
+fn segment(ui: &mut egui::Ui, segment: &Segment) -> Option<Answer> {
+    let mut response = ui.add(egui::Button::new(RichText::new(&segment.text).small()).frame(false));
+    if segment.dot {
+        // Painted, not a glyph that a face may lack; the readers of the screen hear what the hover says.
+        let said = format!("{}, {}", segment.text, segment.hover.as_deref().unwrap_or_default());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
+        let (dot, _) = ui.allocate_exact_size(Vec2::new(DOT, response.rect.height()), egui::Sense::hover());
+        ui.painter().circle_filled(dot.center(), DOT / 2.0, crate::theme::Tokens::of(ui.ctx()).accent);
+    }
+    if let Some(hover) = &segment.hover {
+        response = response.on_hover_text(hover.as_str());
+    }
+    let command = segment.command.clone().filter(|_| response.clicked())?;
+    Some(if segment.opens { Answer::Opens(command, response.rect) } else { Answer::Segment(command) })
+}
+
+/// The toggles of the areas, side by side, and the one clicked.
+fn toggles(ui: &mut egui::Ui, areas: &[AreaToggle]) -> Option<Answer> {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let mut clicked = None;
+        for (at, area) in areas.iter().enumerate() {
+            let (shown, hover) = match &area.shown {
+                Ok(shown) => (Some(*shown), Hover::new(&area.name, area.key.as_deref())),
+                Err(why) => (None, Hover::from(why)),
+            };
+            if icon::area(ui, area.icon, shown, &area.name, hover).clicked() {
+                clicked = Some(Answer::Area(at));
+            }
+        }
+        clicked
+    })
+    .inner
 }
 
 /// Where the field of the palette goes in `free`, the part of the bar left in the middle: as wide as `FIELD_WIDTH` at
@@ -206,7 +438,11 @@ fn hover(what: &str, detail: Option<&str>) -> String {
     }
 }
 
-/// The field of the palette: its widest, its narrowest before it is left out, its height.
+/// What the field of the palette does.
+const SEARCH: &str = "Search or run a command";
+/// The empty bar kept to move the window, however narrow it is.
+const LEAST_DRAG_ROOM: f32 = 32.0;
+/// The field of the palette: its widest, its narrowest before it is an icon, its height.
 const FIELD_WIDTH: f32 = 360.0;
 const FIELD_MIN_WIDTH: f32 = 140.0;
 const FIELD_HEIGHT: f32 = 22.0;

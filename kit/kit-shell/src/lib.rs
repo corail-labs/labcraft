@@ -1,4 +1,4 @@
-//! `kit-shell`: the shell of the window of an IDE, for any IDE (`docs/ide.md`, section 11): the top bar, the
+//! `kit-shell`: the shell of the window of an IDE, for any IDE (`docs/ide.md`, section 11): the top bar, the bars of icons, the
 //! workspaces with their planned entries, the start page, the command palette and its JSON form, the inspector as
 //! a list of fields, the settings view, the status bar, the window of one document, the kinds of file that open in a tab
 //! and their views. On egui; the docking and the detached windows come from `craft-ui`,
@@ -22,9 +22,12 @@ pub mod document;
 pub mod frame;
 pub mod fuzzy;
 pub mod icon;
+pub mod icon_bar;
 pub mod inspector;
+pub mod key;
 pub mod kinds;
 pub mod palette;
+pub mod panel_header;
 mod planned;
 pub mod settings;
 pub mod start;

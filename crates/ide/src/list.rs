@@ -25,8 +25,8 @@ pub struct Popup<'a> {
     pub hint: &'a str,
     /// The line at the bottom, which stays whatever the search: its text, its key if it has one, whether it is chosen.
     pub foot: Option<(&'a str, Option<String>, bool)>,
-    /// What the keys do, at the bottom right.
-    pub keys: &'a str,
+    /// What the keys do, at the bottom right: each key and what it does.
+    pub keys: &'a [(&'a str, &'a str)],
 }
 
 /// What a list says after a frame.
@@ -81,7 +81,7 @@ impl Popup<'_> {
                         foot_clicked = ui.add(button).clicked();
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(self.keys).small().weak());
+                        kit_shell::key::legend(ui, self.keys);
                     });
                 });
                 field.id

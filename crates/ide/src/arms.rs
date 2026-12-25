@@ -92,7 +92,7 @@ impl ArmList {
             most: height,
             hint: "What the arm waits on",
             foot: Some(("Type it…", None, chosen == rows.len())),
-            keys: "Enter add   Esc close",
+            keys: &[("Enter", "add"), ("Esc", "close")],
         };
         let mut clicked = None;
         let shown = popup.show(ctx, &mut self.query, &mut self.focused, |ui| {

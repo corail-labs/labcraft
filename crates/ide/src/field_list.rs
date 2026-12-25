@@ -103,7 +103,7 @@ impl FieldList {
             most: height,
             hint: "A field of the value",
             foot: foot.then_some((label.as_str(), None, chosen == rows.len())),
-            keys: "Enter wire   Esc close",
+            keys: &[("Enter", "wire"), ("Esc", "close")],
         };
         let (offers, current) = (&self.offers, &self.current);
         let mut clicked = None;

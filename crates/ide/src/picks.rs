@@ -126,7 +126,7 @@ impl PickList {
             most: height,
             hint: "Search",
             foot: None,
-            keys: "Enter write   Esc close",
+            keys: &[("Enter", "write"), ("Esc", "close")],
         };
         let mut clicked = None;
         let (values, current, typed) = (&self.values, &self.current, self.query.trim().to_owned());

@@ -2116,7 +2116,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 
 - **`kit-text`**: the text, the selection, the undo of the field, and two traits, one that colours a line and the
   language service (diagnostics, completions, hover, definitions, in the types of `lsp-types`), with no UI toolkit
-  (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the workspaces with its
+  (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the bars of icons, the
+  header of a panel, a key drawn as caps (`key`), the workspaces with its
   planned entries, the start page, the command palette and its JSON form, the inspector as a list of fields, the window
   of one document (`document`), the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui
   and `craft-ui`. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached tab is a
@@ -2141,7 +2142,12 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   module `areas` of `ide` alone knows the shape of its tree, the three areas around the centre (ide.md 2): it builds the
   tree and reads the areas back from it, converts a layout of LabCraft 0.8, keeps the centre there when its last tab
   leaves (`areas::apply`, which every change of the dock goes through), and says where a pane dragged may go. A view is always in
-  the layout: the views of an area folded are there, and the dock does not draw them. The
+  the layout: the views of an area folded are there, and the dock does not draw them. What the user folded, the icons off
+  their bars and the size of an area left empty are settings beside the layout. In a narrow window, `Areas::fit` holds the
+  one area called back apart from what the user folded, so that the wide window comes back as it was. The bars of icons
+  (`icon_bar` of `kit-shell`, given its views by `bars` of `ide`) are outside the dock, and so are the headers of the left
+  and the right area (`panel_header` of `kit-shell`), which the dock leaves to the window (`DockPanels::group_view`); an icon or a header dragged carries
+  a `ViewDrag`, which the bars and the areas take, as the dock takes its own tabs. The
   start page is a tab of its own, the house of the top bar brings it back, and it gives way to the first function
   opened in its place. The actions that only the window has are named `ide.*` (the command palette, the start page,
   fit, the theme, reduced motion, the values on the wires, a trace to open, the cards of what is planned): the menus,

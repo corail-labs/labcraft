@@ -112,11 +112,14 @@ pub fn buttons(ui: &mut egui::Ui, workspaces: &[Workspace], current: &str) -> Op
     asked.filter(|asked| *asked != Asked::Choose(current.to_owned()))
 }
 
+/// The width of the selector.
+pub const SELECTOR: f32 = 96.0;
+
 /// The selector, for a bar too narrow for the buttons: the current workspace, and the list on a click.
 pub fn selector(ui: &mut egui::Ui, workspaces: &[Workspace], current: &str) -> Option<Asked> {
     let label = workspaces.iter().find(|workspace| workspace.id == current).map_or(current, |workspace| workspace.label.as_str());
     let mut asked = None;
-    let shown = egui::ComboBox::from_id_salt("kit-shell-workspace").selected_text(label).width(96.0).show_ui(ui, |ui| {
+    let shown = egui::ComboBox::from_id_salt("kit-shell-workspace").selected_text(label).width(SELECTOR).show_ui(ui, |ui| {
         ui.set_min_width(300.0);
         for workspace in workspaces {
             let planned = workspace.planned();

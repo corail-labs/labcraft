@@ -1772,7 +1772,7 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
 }
 
 /// `1 error`, `2 errors`.
-fn counted(count: u64, what: &str) -> String {
+pub(crate) fn counted(count: u64, what: &str) -> String {
     format!("{count} {what}{}", if count == 1 { "" } else { "s" })
 }
 

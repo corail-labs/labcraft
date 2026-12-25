@@ -17,6 +17,8 @@ pub struct Segment {
     pub opens: bool,
     /// In the status bar, a click opens these entries, in place of running `command`.
     pub menu: Vec<Entry>,
+    /// The text is a line of gestures: the modifiers held have their caps (`Alt+drag: branch`; the status bar only).
+    pub gestures: bool,
     /// In the top bar, a dot in the accent colour after the text: something new to see (a newer version, ide.md 2).
     pub dot: bool,
 }
@@ -69,6 +71,12 @@ impl Segment {
         self
     }
 
+    /// The text is a line of gestures (the status bar).
+    pub fn gestures(mut self) -> Segment {
+        self.gestures = true;
+        self
+    }
+
     /// A click opens these entries (the status bar).
     pub fn menu(mut self, entries: Vec<Entry>) -> Segment {
         self.menu = entries;
@@ -106,8 +114,13 @@ fn one(ui: &mut egui::Ui, segment: &Segment) -> Option<(String, Value)> {
     if segment.warn {
         text = text.color(ui.visuals().warn_fg_color);
     }
-    let mut response =
-        if segment.command.is_some() || !segment.menu.is_empty() { ui.add(egui::Button::new(text).frame(false)) } else { ui.label(text) };
+    let mut response = if segment.command.is_some() || !segment.menu.is_empty() {
+        ui.add(egui::Button::new(text).frame(false))
+    } else if segment.gestures {
+        crate::key::gestures(ui, &segment.text)
+    } else {
+        ui.label(text)
+    };
     if let Some(hover) = &segment.hover {
         response = response.on_hover_text(hover.as_str());
     }

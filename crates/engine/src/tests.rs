@@ -1910,6 +1910,9 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
         ("project.download", json!({})),
         ("view.toggle_panel", json!({ "panel": "run" })),
         ("view.move_panel", json!({ "panel": "run", "area": "left" })),
+        ("view.toggle_area", json!({ "area": "left" })),
+        ("view.toggle_icon", json!({ "panel": "run" })),
+        ("view.reset_bar", json!({})),
         ("view.reset_layout", json!({})),
     ] {
         assert_eq!(error(&mut session, id, params).code, "command.not_enabled", "{id}");

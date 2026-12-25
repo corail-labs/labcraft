@@ -21,7 +21,7 @@
 )]
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use craft_behavior::dock::{Action, Floating, PanelState, Permissions, Workspace};
@@ -31,11 +31,14 @@ use craft_keymap::{Active, CommandRef, Keymap, Platform};
 use craft_menu::{ItemState, LayoutOptions, MenuBar, Target};
 use craft_ui_contract::contract::{Bind, BodyCx, Tracked};
 use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
-use craft_ui_panels::docking::{DockCommands, DockConfig, DockPanels, DockSides, GroupAt, HidePanels, PanelKey, PanelSpec, PanelSpecs, native};
+use craft_ui_panels::docking::{
+    DockCommands, DockConfig, DockPanels, DockSides, DockSizes, GroupAt, HidePanels, PanelKey, PanelSpec, PanelSpecs, native,
+};
 use craft_ui_patterns::patterns::dock::DockArea;
 use craft_ui_widgets::menu::PanelRow;
 use egui::{FontId, RichText};
 use kit_shell::icon::{self, Icon};
+use kit_shell::key::Hover;
 use kit_shell::kinds::{self, Kinds};
 use kit_shell::palette::{self, Chosen, Palette};
 use kit_shell::start::{self, Example, Recent};
@@ -56,6 +59,7 @@ mod agent_view;
 pub mod agents;
 pub mod areas;
 mod arms;
+mod bars;
 mod block;
 pub mod catalog;
 mod centre;
@@ -104,6 +108,12 @@ pub struct Prefs {
     /// The areas folded (ide.md 2): apart from the layout, which an earlier LabCraft reads with every area open.
     #[serde(deserialize_with = "or_default", skip_serializing_if = "BTreeSet::is_empty")]
     pub folded: BTreeSet<areas::Area>,
+    /// The views whose icon the user took off its bar (ide.md 2).
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Vec::is_empty")]
+    pub icons_off: Vec<Pane>,
+    /// The sizes of the areas that hold no view, for the view that comes back to one: the layout has those of the others.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "BTreeMap::is_empty")]
+    pub empty_areas: BTreeMap<areas::Area, f32>,
     /// The keys of the store of the user, `group.name` → value (commands.md 9.7).
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub settings: Map<String, Value>,
@@ -163,6 +173,8 @@ impl Default for Prefs {
         Prefs {
             layout: None,
             folded: BTreeSet::new(),
+            icons_off: Vec::new(),
+            empty_areas: BTreeMap::new(),
             settings: Map::new(),
             detached: None,
             operator: None,
@@ -383,6 +395,8 @@ pub struct Ide {
     workspace: Arc<Workspace<Pane>>,
     /// The areas of the window around its centre: which are folded, and what is dragged between them (ide.md 2).
     areas: areas::Areas,
+    /// The look of the window for the Craft runtime, and the look that it is made of (`kit_shell::theme::craft`).
+    craft_theme: Option<(kit_shell::theme::Look, Option<Arc<craft_theme::ThemeDef>>)>,
     /// The OS window of each detached tab that has one, as it was drawn at the last frame.
     windows: Vec<(Pane, egui::ViewportId)>,
     /// Where each window of the system of a detached tab was at the last frame (`Content::own_window`).
@@ -594,6 +608,7 @@ impl Ide {
         let (workspace, mut folded) = areas::restored(prefs.layout.as_ref());
         folded.extend(&prefs.folded);
         let workspace = Arc::new(workspace);
+        let areas = areas::Areas::new(folded, &prefs.icons_off, &prefs.empty_areas);
         let prefs_changed = prefs.take_fields();
         let settings = Stores::of_user(&prefs.settings).values();
         ctx.set_theme(if settings.dark { egui::Theme::Dark } else { egui::Theme::Light });
@@ -622,7 +637,8 @@ impl Ide {
             prefs,
             prefs_changed,
             workspace,
-            areas: areas::Areas::new(folded),
+            areas,
+            craft_theme: None,
             windows: Vec::new(),
             window_places: HashMap::new(),
             specs: Tracked::default(),
@@ -727,7 +743,13 @@ impl Ide {
 
     /// The settings of the user, as the window holds them now.
     pub fn prefs(&self) -> Prefs {
-        Prefs { layout: Some(areas::to_save(&self.workspace)), folded: self.areas.folded().clone(), ..self.prefs.clone() }
+        Prefs {
+            layout: Some(areas::to_save(&self.workspace)),
+            folded: self.areas.folded().clone(),
+            icons_off: self.areas.off().to_vec(),
+            empty_areas: self.areas.sizes_of_empty(self.workspace.layout()),
+            ..self.prefs.clone()
+        }
     }
 
     /// Whether the settings changed since the last call: the app writes them.
@@ -1075,6 +1097,11 @@ impl Ide {
             self.foreign = Some(keys::foreign_commands(&runtime, own));
             self.make_catalog(true);
         }
+        let look = self.look();
+        if self.craft_theme.as_ref().is_none_or(|(made, _)| *made != look) {
+            self.craft_theme = Some((look, kit_shell::theme::craft(look)));
+        }
+        let theme = self.craft_theme.as_ref().and_then(|(_, theme)| theme.clone());
         craft_ui_shell::shell::embed::before_input(ctx, |output| {
             // Only the window's own commands: a command of another Craft crate is nothing here.
             let own = |id: &str| self.catalog.as_ref().is_some_and(|catalog| catalog.defs().iter().any(|def| def.command.id == id));
@@ -1091,7 +1118,8 @@ impl Ide {
                 commands = commands.catalog(catalog.clone());
             }
             // The interface grows with the text size of the desktop, which X11 puts in the scale of the window.
-            FrameInput::new(RootEnv::new().mode(mode).motion(motion).scale_over_window(Scale::default())).commands(commands)
+            let root = RootEnv::new().mode(mode).motion(motion).scale_over_window(Scale::default());
+            FrameInput::new(if let Some(theme) = theme { root.library_theme(theme) } else { root }).commands(commands)
         });
     }
 
@@ -1214,6 +1242,7 @@ impl Ide {
             kit_shell::icon::install(ui.ctx());
         }
         self.new_project(&snapshot);
+        self.areas.fit(ui.ctx().content_rect().width());
         let view = snapshot.view.clone();
         self.canvas_gesture = None;
         self.waiting.clone_from(&snapshot.waiting);
@@ -1325,8 +1354,9 @@ impl Ide {
         // When the app draws the frame (Windows): a line borders the window, the top bar is its title bar.
         kit_shell::frame::border(ui.ctx());
         let tokens = kit_shell::theme::Tokens::of(ui.ctx());
-        // The title bar of the runtime paints its surface, its padding and the rule along its bottom, at its own height:
-        // the panel adds nothing around it.
+        // The areas are those of a project: the start page alone has none.
+        let toggles = if host.is_some() { self.area_toggles() } else { Vec::new() };
+        // The title bar of the runtime paints its surface and its padding, at its own height: the panel adds nothing around it.
         let answers = egui::Panel::top("ide-top")
             .frame(egui::Frame::new())
             .show_separator_line(false)
@@ -1345,6 +1375,8 @@ impl Ide {
                         project: snapshot.project.as_deref(),
                         palette_key: palette_key.as_deref(),
                         right: &right,
+                        areas: &toggles,
+                        narrow: self.areas.is_narrow(),
                         tools: &tools,
                     },
                 )
@@ -1360,6 +1392,11 @@ impl Ide {
                 }
                 Answer::Workspace(WorkspaceAsked::Planned(planned)) => self.card.open(planned),
                 Answer::OpenPalette => self.open_palette(&view),
+                Answer::Area(at) => {
+                    if let Some((_, area, _)) = areas::AREAS.get(at) {
+                        self.run(keys::toggle_area(area), host, &view, &mut outward);
+                    }
+                }
                 Answer::Segment(command) if command == UPDATE_MARK => self.updates.open(),
                 Answer::Segment(command) => self.run(CommandRef::new(command), host, &view, &mut outward),
                 Answer::Opens(command, below) if command == pill::COMMAND => self.agent_view.pill.toggle(below),
@@ -1399,6 +1436,7 @@ impl Ide {
         }
         let status_bar = egui::Panel::bottom("ide-status")
             .frame(kit_shell::theme::bar_frame(&tokens).inner_margin(egui::Margin::symmetric(8, 3)))
+            .show_separator_line(false)
             .show(ui, |ui| kit_shell::status::show(ui, &status.0, &status.1));
         // The notice of an agent stands over the right end of the status bar.
         let notice_corner = status_bar.response.rect.right_top();
@@ -1417,6 +1455,9 @@ impl Ide {
                 });
             }
             Some(host) => {
+                for command in self.bars(ui, &view) {
+                    self.run(command, Some(host), &view, &mut outward);
+                }
                 self.dock(ui, host, &view, start, &entries, &mut outward);
                 self.show_operator(ui, host, &view, &mut outward);
             }
@@ -2211,24 +2252,21 @@ impl Ide {
         }
         let elements = self.operator_elements(published);
         let refused = self.operator_refused(view, function, elements.as_deref());
-        let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id)).map(|key| format!(" ({key})")).unwrap_or_default();
+        let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
         egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                let hover = match &refused {
-                    Ok(()) => format!("Run {function}{}", key(keys::RUN)),
-                    Err(why) => why.clone(),
+                let (hover, run_key) = match &refused {
+                    Ok(()) => (format!("Run {function}"), key(keys::RUN)),
+                    Err(why) => (why.clone(), None),
                 };
-                // Named for the readers of the screen, as the operator reads them.
-                let named = |response: egui::Response, enabled: bool, label: String| {
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
-                    response.clicked()
-                };
-                if named(icon::button(ui, Icon::Run, refused.is_ok(), &hover), refused.is_ok(), format!("Run {function}")) {
+                let run_hover = Hover::new(&hover, run_key.as_deref());
+                if icon::named_button(ui, Icon::Run, refused.is_ok(), &format!("Run {function}"), run_hover).clicked() {
                     asked = Some(panels::Asked::Window(keys::RUN));
                 }
                 let abortable = self.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
-                let abort = icon::button(ui, Icon::Stop, abortable, &format!("Abort the run{}", key(keys::STOP)));
-                if named(abort, abortable, format!("Abort the run of {function}")) {
+                let abort_key = key(keys::STOP);
+                let abort_hover = Hover::new("Abort the run", abort_key.as_deref());
+                if icon::named_button(ui, Icon::Stop, abortable, &format!("Abort the run of {function}"), abort_hover).clicked() {
                     asked = Some(panels::Asked::Window(keys::STOP));
                 }
                 ui.separator();
@@ -2544,14 +2582,12 @@ impl Ide {
     /// The menus, laid out for the platform, with their keys and their states: those of the function shown act on the
     /// window that has focus.
     fn menus(&self, view: &Published, project: bool) -> Tracked<MenuBar> {
-        let mut bar = Tracked::new(
-            craft_menu::layout(
-                &keys::menus(self.offers_agents(), self.in_memory, self.reaches_hardware, self.checks_updates),
-                Target::current(),
-                &LayoutOptions::new("LabCraft"),
-            )
-            .bar,
-        );
+        let mut menus = keys::menus(self.offers_agents(), self.in_memory, self.reaches_hardware, self.checks_updates);
+        // The menu of the system runs its own entry on a key that it shows: there, it shows none (see `show_view_keys`).
+        if Target::current() != Target::Mac {
+            keys::show_view_keys(&mut menus, &self.keymap);
+        }
+        let mut bar = Tracked::new(craft_menu::layout(&menus, Target::current(), &LayoutOptions::new("LabCraft")).bar);
         craft_menu::apply_keymap(&mut bar, &self.keymap);
         let shown = self.target(view).function.as_deref();
         let tab = shown.map(|function| tab_of(view, function)).unwrap_or_default();
@@ -2746,7 +2782,10 @@ impl Ide {
         }
         // What the pointer was over on the canvas, in the last frame (ide.md 2).
         if let Some(hint) = shown.and_then(|function| self.drawn.get(function)).and_then(|drawn| drawn.canvas.hint()) {
-            right.insert(0, Segment::new(hint).hover("What the gestures do on what the pointer is over (Settings: Hints in the status bar)"));
+            right.insert(
+                0,
+                Segment::new(hint).gestures().hover("What the gestures do on what the pointer is over (Settings: Hints in the status bar)"),
+            );
         }
         if let Some(drawn) = shown.and_then(|function| self.drawn.get(function)) {
             let (zoom, _) = drawn.canvas.viewport();
@@ -2824,7 +2863,8 @@ impl Ide {
             Vec::new()
         };
         // The dock draws neither those windows nor the areas folded.
-        let mut unseen = self.areas.hidden(self.workspace.layout());
+        let zones = areas::Zones::read(self.workspace.layout());
+        let mut unseen = self.areas.hidden(&zones);
         unseen.extend(own.iter().cloned());
         if !unseen.is_empty() {
             let dock_shown: BTreeSet<PanelKey> =
@@ -2842,6 +2882,7 @@ impl Ide {
             view,
             start,
             entries,
+            zones,
             asked: Vec::new(),
             chosen: None,
             drawing: None,
@@ -2864,13 +2905,20 @@ impl Ide {
             .drop_edges(DockSides::NONE)
             .float_on_empty_drop(false);
         let hide = if unseen.is_empty() { HidePanels::None } else { HidePanels::Except(&dock_shown) };
+        // The bars of icons at the two sides leave their own room.
+        let ground =
+            egui::Frame::new().fill(kit_shell::theme::Tokens::of(ui.ctx()).window).inner_margin(egui::Margin { bottom: 6, ..egui::Margin::ZERO });
         let output = egui::CentralPanel::default()
+            .frame(ground)
             .show(ui, |ui| {
                 content.ide.dock_at = ui.max_rect().min.to_vec2();
+                // The dock fills the body of a group with the colour of the panels of the `Ui` that it is in.
+                ui.visuals_mut().panel_fill = kit_shell::theme::Tokens::of(ui.ctx()).chrome;
                 DockArea::new("Dock", Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui)
             })
             .inner;
         let ide = &mut *content.ide;
+        content.commands.extend(bars::dropped_on_area(ui, &ide.areas, ide.workspace.layout()));
         ide.areas.follow_drag(ui.ctx(), ide.workspace.layout());
         ide.areas.whole_bodies(ui.ctx(), output.response.id, ide.workspace.layout());
         let mut windows = output.windows;
@@ -2892,6 +2940,7 @@ impl Ide {
             self.dragged = true;
         }
         let before = if moved { self.tabs_in_dock() } else { Vec::new() };
+        let areas_before = moved.then(|| self.areas.note_sizes(self.workspace.layout()));
         for action in actions {
             if let Action::Activate { panel, .. } = &action
                 && let Some(tab) = panel.tab()
@@ -2907,6 +2956,9 @@ impl Ide {
             if areas::apply(Arc::make_mut(&mut self.workspace), action, rules).is_ok() {
                 self.prefs_changed = true;
             }
+        }
+        if let Some(before) = areas_before {
+            self.areas.settle(Arc::make_mut(&mut self.workspace), &before);
         }
         // A tab that the dock closed, by its ×, its menu, or the × of its window of the system (decision of the owner,
         // 2026-11-16: closing a detached window closes the tab).
@@ -4497,6 +4549,11 @@ impl Ide {
                     self.write_setting(keyed::AI_POLICIES, policies, false, host, view, outward);
                 }
             }
+            // With no project the window is the start page, with no area nor bar: nothing would show what changes. The layout of
+            // ide.md 2 is known without seeing it: `view.reset_layout` runs there too, the way out of a layout gone wrong.
+            "view.toggle_panel" | "view.move_panel" | "view.toggle_area" | "view.toggle_icon" | "view.reset_bar" if host.is_none() => {
+                self.say(format!("{id}: open a project first"));
+            }
             // The layout is the user's: the window keeps it, the session never sees it.
             "view.toggle_panel" => {
                 let Some(pane) = params.get("panel").and_then(Value::as_str).and_then(Pane::panel) else {
@@ -4514,6 +4571,26 @@ impl Ide {
                 };
                 self.prefs_changed |= self.areas.move_to(Arc::make_mut(&mut self.workspace), &pane, area);
             }
+            "view.toggle_area" => {
+                let Some((area, _, label)) = areas::AREAS.iter().find(|(_, name, _)| params.get("area").and_then(Value::as_str) == Some(name)) else {
+                    self.say(format!("view.toggle_area: `area` is one of {}", areas::names()));
+                    return;
+                };
+                let on = params.get("on").and_then(Value::as_bool);
+                match self.areas.set_area(self.workspace.layout(), *area, on) {
+                    Some(changed) => self.prefs_changed |= changed,
+                    None => self.say(bars::no_view(label)),
+                }
+            }
+            "view.toggle_icon" => {
+                let Some(pane) = params.get("panel").and_then(Value::as_str).and_then(Pane::panel) else {
+                    self.say(format!("view.toggle_icon: `panel` is one of {}", pane::names()));
+                    return;
+                };
+                let on = params.get("on").and_then(Value::as_bool);
+                self.prefs_changed |= self.areas.keep(Arc::make_mut(&mut self.workspace), &pane, on);
+            }
+            "view.reset_bar" => self.prefs_changed |= self.areas.reset_bars(),
             // The layout of ide.md 2, every detached tab docked again (commands.md 6.7).
             "view.reset_layout" => {
                 let front = view.main.tab().map(|tab| Pane::of(&tab));
@@ -5066,6 +5143,8 @@ struct Content<'a> {
     start: &'a StartList,
     /// The entries of the command palette, when it is open.
     entries: &'a [palette::Entry],
+    /// The areas, as the dock draws them at this frame.
+    zones: areas::Zones,
     asked: Vec<panels::Asked>,
     chosen: Option<start::Chosen>,
     /// The detached tab whose window of the system is being drawn: `window_drawn` closes its pass.
@@ -5103,25 +5182,28 @@ fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
 
 impl DockPanels<Pane> for Content<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut egui::Ui, _: &mut BodyCx<'_>) {
-        self.ide.areas.drew(pane, ui.max_rect());
-        // The panels have a margin; the tab of a function gives its canvas the whole of it.
-        match pane {
-            Pane::Function(_) | Pane::Type(_) if pane::is_floating(self.ide.workspace.layout(), pane) => self.detached_body(ui, pane),
-            Pane::Function(_) | Pane::Type(_) => self.body_inside(ui, pane),
-            _ => {
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.body_inside(ui, pane));
-            }
-        }
+        self.ide.areas.drew(pane, ui.max_rect(), DockSizes::of_scope(ui).strip);
+        self.body_with_margin(ui, pane);
     }
 
-    /// The empty centre has no strip of tabs: what it says takes its whole group.
-    fn group_view(&mut self, panels: &[Pane], _: usize, ui: &mut egui::Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
-        if panels != [Pane::Centre] {
+    /// The empty centre has no strip of tabs: what it says takes its whole group. Nor has the left or the right area: its
+    /// icons are on the bar, and the view that it shows has a header.
+    fn group_view(&mut self, panels: &[Pane], active: usize, ui: &mut egui::Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
+        let view = panels.get(active).or(panels.first())?;
+        let area = self.zones.area_of(view).filter(|area| *area != areas::Area::Bottom);
+        if area.is_none() && *view != Pane::Centre {
             return None;
         }
         if let GroupAt::Show(_) = at {
-            self.ide.areas.drew(&Pane::Centre, ui.max_rect());
-            self.asked.extend(centre::show(ui, &self.ide.keymap).map(panels::Asked::Window));
+            self.ide.areas.drew(view, ui.max_rect(), 0.0);
+            if let Some(area) = area {
+                let body = bars::header(ui, view, area, &mut self.commands);
+                let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(body));
+                inside.shrink_clip_rect(body);
+                self.body_with_margin(&mut inside, view);
+            } else {
+                self.asked.extend(centre::show(ui, &self.ide.keymap).map(panels::Asked::Window));
+            }
         }
         Some(centre::HEIGHT)
     }
@@ -5135,11 +5217,10 @@ impl DockPanels<Pane> for Content<'_> {
     /// The menu of a tab of a function or of a type: detach or dock it, close it (decision of the owner, 2026-11-16). That of
     /// a view: move it to another area.
     fn panel_rows(&mut self, pane: &Pane) -> Vec<PanelRow> {
-        if let Some((_, name, _)) = pane::PANELS.iter().find(|(view, _, _)| view == pane) {
-            let here = areas::Zones::read(self.ide.workspace.layout()).area_of(pane);
-            let others = areas::AREAS.iter().filter(|(area, _, _)| Some(*area) != here);
-            let rows = others.map(|(_, area, _)| PanelRow::Command(keys::move_panel(name, area))).collect();
-            return vec![PanelRow::Submenu("Move to".into(), rows)];
+        if let Some((name, area)) = pane.panel_name().zip(self.zones.area_of(pane)) {
+            let (moves, fold) = bars::menu_of(name, area);
+            let moves = moves.into_iter().map(|(_, command)| PanelRow::Command(command)).collect();
+            return vec![PanelRow::Submenu("Move to".into(), moves), PanelRow::Command(fold)];
         }
         let Some(tab) = pane.tab() else { return Vec::new() };
         let detached = self.view.is_tab_detached(&tab);
@@ -5230,6 +5311,18 @@ impl PanelSpecs<Pane> for Specs {
 }
 
 impl Content<'_> {
+    /// What a pane shows, in the room that the dock or the header of its view leaves it.
+    fn body_with_margin(&mut self, ui: &mut egui::Ui, pane: &Pane) {
+        // The panels have a margin; the tab of a function gives its canvas the whole of it.
+        match pane {
+            Pane::Function(_) | Pane::Type(_) if pane::is_floating(self.ide.workspace.layout(), pane) => self.detached_body(ui, pane),
+            Pane::Function(_) | Pane::Type(_) => self.body_inside(ui, pane),
+            _ => {
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.body_inside(ui, pane));
+            }
+        }
+    }
+
     /// What a detached tab shows in its window: the function with its toolbar, or the type.
     fn detached_body(&mut self, ui: &mut egui::Ui, pane: &Pane) {
         match pane {
@@ -5484,17 +5577,18 @@ impl Content<'_> {
             ui.separator();
             // The run of the function (decisions of the owner, 2026-11-16): Run and Abort; pause, breakpoint and watch to
             // come, each opening its card.
-            let key = |id: &str| keys::key_of(&self.ide.keymap, &CommandRef::new(id)).map(|key| format!(" ({key})")).unwrap_or_default();
+            let key = |id: &str| keys::key_of(&self.ide.keymap, &CommandRef::new(id));
             let can_run = self.ide.can_run(view, Some(function));
-            let run_hover = match &can_run {
-                Ok(()) => format!("Run {function}{}", key(keys::RUN)),
-                Err(why) => why.clone(),
+            let (run_hover, run_key) = match &can_run {
+                Ok(()) => (format!("Run {function}"), key(keys::RUN)),
+                Err(why) => (why.clone(), None),
             };
-            if icon::button(ui, Icon::Run, live && can_run.is_ok(), &run_hover).clicked() {
+            let run_hover = Hover::new(&run_hover, run_key.as_deref());
+            if icon::named_button(ui, Icon::Run, live && can_run.is_ok(), &format!("Run {function}"), run_hover).clicked() {
                 asked = Some(panels::Asked::Command(keys::RUN.to_owned(), json!({ "function": function })));
             }
             let stoppable = self.ide.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
-            if icon::button(ui, Icon::Stop, stoppable, &format!("Abort the run{}", key(keys::STOP))).clicked() {
+            if icon::button(ui, Icon::Stop, stoppable, Hover::new("Abort the run", key(keys::STOP).as_deref())).clicked() {
                 asked = Some(panels::Asked::Window(keys::STOP));
             }
             let record = self.ide.settings.record_values;
@@ -5547,17 +5641,8 @@ impl Content<'_> {
                 if icon::toggle(ui, Icon::Palette, self.ide.prefs.detached_palette, true, "Palette of functions").clicked() {
                     asked = Some(panels::Asked::Window(keys::DETACHED_PALETTE));
                 }
-            } else {
-                if icon::button(ui, Icon::Detach, true, "Detach: into a window of its own").clicked() {
-                    asked = Some(panels::Asked::Command("view.detach".to_owned(), json!({ "function": function })));
-                }
-                ui.separator();
-                // The same button as in a detached window: here it shows the view of the window of the project, or folds its
-                // area.
-                let visible = self.ide.view_shown(&Pane::Inspector);
-                if icon::toggle(ui, Icon::Inspector, visible, true, "Inspector").clicked() {
-                    asked = Some(panels::Asked::Command("view.toggle_panel".to_owned(), json!({ "panel": "inspector" })));
-                }
+            } else if icon::button(ui, Icon::Detach, true, "Detach: into a window of its own").clicked() {
+                asked = Some(panels::Asked::Command("view.detach".to_owned(), json!({ "function": function })));
             }
         });
         asked

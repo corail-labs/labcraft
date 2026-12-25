@@ -64,7 +64,7 @@ pub use fonts::{FAMILY, HACK, family, has_family, install_fonts};
 pub use frames::{InFrame, Seen};
 pub use framing::{NewStructure, paint_structure_mark};
 pub use ghost::{call_size, paint_call, primitive_size};
-pub use hints::CTRL;
+pub use hints::{ALT, CTRL};
 pub use open::{Leave, OpenEnd};
 pub use parts::PartAsked;
 pub use quick::{Bends, Dragged, FrameBends, Quick, Source};

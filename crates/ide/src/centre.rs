@@ -2,6 +2,7 @@
 
 use craft_keymap::{CommandRef, Keymap};
 use egui::RichText;
+use kit_shell::key::Hover;
 
 use crate::keys;
 
@@ -21,9 +22,7 @@ pub(crate) fn show(ui: &mut egui::Ui, keymap: &Keymap) -> Option<&'static str> {
         ui.add_space(12.0);
         for (id, label) in ACTIONS {
             let key = keys::key_of(keymap, &CommandRef::new(*id));
-            let link = ui.link(*label);
-            let link = if let Some(key) = key { link.on_hover_text(key) } else { link };
-            if link.clicked() {
+            if Hover::of_key(key.as_deref()).on(ui.link(*label)).clicked() {
                 chosen = Some(*id);
             }
         }

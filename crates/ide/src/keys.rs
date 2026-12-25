@@ -273,6 +273,12 @@ pub fn keymap(platform: Platform) -> Keymap {
     let catalog = vec![
         bindable(CommandRef::new(PALETTE), "Command palette", &["Cmd+Shift+P", "F1"]),
         bindable(CommandRef::new("project.new"), "New project…", &["Cmd+N"]),
+        // The areas and the views (ide.md 2).
+        bindable(toggle_area("left"), "Left area", &["Cmd+B"]),
+        bindable(toggle_area("bottom"), "Bottom area", &["Cmd+J"]),
+        bindable(toggle_area("right"), "Right area", &["Cmd+Alt+B"]),
+        bindable(show_panel("project"), "Project", &["Cmd+Shift+E"]),
+        bindable(show_panel("problems"), "Problems", &["Cmd+Shift+M"]),
         bindable(CommandRef::new("project.open"), "Open folder…", &["Cmd+O"]),
         bindable(CommandRef::new("view.close_function"), "Close the tab", &["Cmd+W"]),
         // The menu of a tab (ide.md 3), without keys; labels come from the engine registry.
@@ -400,6 +406,9 @@ pub fn runtime_catalog(
             defs.push(CommandDef::new(move_panel(panel, area), *label, Scope::app()).with_dispatch(Dispatch::App));
         }
     }
+    for (_, area, _) in AREAS {
+        defs.push(CommandDef::new(fold_area(area), "Fold", Scope::app()).with_dispatch(Dispatch::App));
+    }
     let catalog = AppCatalog::new(defs, generation).ok();
     (catalog.map(|catalog| silenced.iter().fold(catalog, |catalog, id| catalog.replace_defaults(id.clone(), Vec::new()))), states)
 }
@@ -438,6 +447,26 @@ pub fn toggle_panel(name: &str) -> CommandRef {
     CommandRef::with_params("view.toggle_panel", json!({ "panel": name }))
 }
 
+/// The command of `view.toggle_panel` that shows a panel, and never folds its area.
+pub fn show_panel(name: &str) -> CommandRef {
+    CommandRef::with_params("view.toggle_panel", json!({ "panel": name, "on": true }))
+}
+
+/// The command of `view.toggle_icon` for a panel.
+pub fn toggle_icon(name: &str) -> CommandRef {
+    CommandRef::with_params("view.toggle_icon", json!({ "panel": name }))
+}
+
+/// The command of `view.toggle_area` for an area.
+pub fn toggle_area(name: &str) -> CommandRef {
+    CommandRef::with_params("view.toggle_area", json!({ "area": name }))
+}
+
+/// The command of `view.toggle_area` that folds an area.
+pub fn fold_area(name: &str) -> CommandRef {
+    CommandRef::with_params("view.toggle_area", json!({ "area": name, "on": false }))
+}
+
 /// The command of `view.move_panel` that moves a panel to an area.
 pub fn move_panel(name: &str, area: &str) -> CommandRef {
     CommandRef::with_params("view.move_panel", json!({ "panel": name, "area": area }))
@@ -446,6 +475,19 @@ pub fn move_panel(name: &str, area: &str) -> CommandRef {
 /// The command of `view.set_view` for the tab shown, as the window fills it.
 pub fn set_view(view: &str, split: Option<&str>) -> CommandRef {
     CommandRef::with_params("view.set_view", json!({ "view": view, "split": split }))
+}
+
+/// Gives the entry of each view its key. The entry folds the area of a view already shown, and the key only shows the view:
+/// two commands, so `craft_menu::apply_keymap` does not find the one from the other.
+pub(crate) fn show_view_keys(bar: &mut MenuBar, keymap: &Keymap) {
+    for node in bar.menus.iter_mut().flat_map(|menu| &mut menu.children) {
+        if let Node::Item(item) = node
+            && item.command.id.as_str() == "view.toggle_panel"
+            && let Some(name) = item.command.params.get("panel").and_then(serde_json::Value::as_str)
+        {
+            item.shortcut = keymap.shown_chord(&show_panel(name));
+        }
+    }
 }
 
 /// The menus `File`, `Edit`, `View`, `Run`, `Help`, before the layout of the platform: `Connect an AI agent` in `Help`
@@ -591,6 +633,22 @@ mod tests {
         }
     }
 
+    /// ide.md 2: a view stays in `View` with its key, and a modifier held for a gesture has its cap.
+    #[test]
+    fn the_keys_of_the_views_show_in_their_menu_and_the_modifiers_have_caps() {
+        let (mut bar, keymap) = (menus(false, false, true, true), keymap(Platform::Windows));
+        show_view_keys(&mut bar, &keymap);
+        let key = |title: &str| {
+            let found = bar.items().into_iter().find(|item| item.command.id == "view.toggle_panel" && item.label == title)?;
+            found.shortcut.map(|chord| chord.display(Platform::Windows))
+        };
+        assert_eq!((key("Project").as_deref(), key("Problems").as_deref()), (Some("Ctrl+Shift+E"), Some("Ctrl+Shift+M")));
+        assert_eq!(key("Palette"), None);
+        for held in [labcraft_editor::CTRL, labcraft_editor::ALT, "Shift"] {
+            assert!(kit_shell::key::MODIFIERS.contains(&held), "{held}");
+        }
+    }
+
     #[test]
     fn the_command_that_ends_a_run_is_an_abort() {
         // 0.6.0 gives Stop to an element of a program (spec 8.2, ide.md 9): the button of the tab bar, its row in
@@ -634,6 +692,7 @@ mod tests {
             &["W", "Space", "Delete", "Backspace", "Shift+Alt+F", "F12"],
             &["Cmd+C", "Cmd+X", "Cmd+V", "Cmd+D"],
             &["Cmd+Shift+F"],
+            &["Cmd+B", "Cmd+J", "Cmd+Alt+B", "Cmd+Shift+E", "Cmd+Shift+M"],
         ] {
             for key in keys {
                 assert!(binding(key).is_some(), "{key}");

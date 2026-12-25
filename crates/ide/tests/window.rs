@@ -154,7 +154,7 @@ fn fake_in(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>, shipp
 }
 
 /// The fonts of the app: Hack everywhere, which the canvas needs under its own name.
-fn install_runtime(ctx: &egui::Context) {
+fn install_runtime(ctx: &egui::Context, frame: Option<craft_window::policy::Decision>) {
     use craft_ui_fonts::{Family, FontRef, I18nScripts, SystemFonts, UiFonts};
     let fonts = UiFonts::new(&I18nScripts)
         .app_face(
@@ -164,7 +164,10 @@ fn install_runtime(ctx: &egui::Context) {
         )
         .family(Family::named(labcraft_editor::FAMILY).monospaced())
         .system_fonts(SystemFonts::Off);
-    let spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), Arc::new(craft_window::system::NoWindows));
+    let mut spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), Arc::new(craft_window::system::NoWindows));
+    if let Some(frame) = frame {
+        spec = spec.frame(frame);
+    }
     craft_ui_shell::shell::embed::install(ctx, spec, &fonts).unwrap();
 }
 
@@ -189,6 +192,8 @@ struct State {
     outward: Vec<Outward>,
     /// What the app gives the start page: `in_memory` as the web page gives it.
     start: StartList,
+    /// No project is open: the window has the start page alone.
+    closed: bool,
 }
 
 fn harness(host: Fake) -> Harness<'static, State> {
@@ -209,9 +214,14 @@ fn prefs_with(key: &str, value: Value) -> Prefs {
 }
 
 fn harness_with(host: Fake, prefs: Prefs) -> Harness<'static, State> {
+    harness_framed(host, prefs, None)
+}
+
+/// [`harness_with`], in a window whose frame was decided so: the top bar has the buttons of the window where the app draws them.
+fn harness_framed(host: Fake, prefs: Prefs, frame: Option<craft_window::policy::Decision>) -> Harness<'static, State> {
     // The runtime is installed before the first pass the harness runs, and fed for it too.
     let ctx = egui::Context::default();
-    install_runtime(&ctx);
+    install_runtime(&ctx, frame);
     let mut ide = Ide::new(&ctx, prefs);
     ide.before_input(&ctx);
     let builder = Harness::builder()
@@ -221,10 +231,11 @@ fn harness_with(host: Fake, prefs: Prefs) -> Harness<'static, State> {
         .renderer(OneAtATime(Some(LazyRenderer::default())));
     let mut harness = builder.build_ui_state(
         |ui, state: &mut State| {
-            let outward = state.ide.show(ui, Some(&state.host), &state.start);
+            let host: Option<&dyn Host> = if state.closed { None } else { Some(&state.host) };
+            let outward = state.ide.show(ui, host, &state.start);
             state.outward.extend(outward);
         },
-        State { ide, host, outward: Vec::new(), start: StartList::default() },
+        State { ide, host, outward: Vec::new(), start: StartList::default(), closed: false },
     );
     steps(&mut harness, 4);
     harness
@@ -917,8 +928,39 @@ fn tab_centre(harness: &Harness<'_, State>, title: &str) -> egui::Pos2 {
 }
 
 fn tab<'h>(harness: &'h Harness<'_, State>, title: &'h str) -> Option<egui_kittest::Node<'h>> {
+    with_role(harness, title, egui::accesskit::Role::Tab)
+}
+
+/// The header of a view of the left or the right area (ide.md 2).
+fn header<'h>(harness: &'h Harness<'_, State>, view: &'h str) -> Option<egui_kittest::Node<'h>> {
+    with_role(harness, view, egui::accesskit::Role::Heading)
+}
+
+/// The node of `label` with `role`: the panels, their icons and the buttons share some names (`Run`).
+fn with_role<'h>(harness: &'h Harness<'_, State>, label: &'h str, role: egui::accesskit::Role) -> Option<egui_kittest::Node<'h>> {
     use egui_kittest::kittest::NodeT as _;
-    harness.query_all_by_label(title).find(|node| node.accesskit_node().role() == egui::accesskit::Role::Tab)
+    harness.query_all_by_label(label).find(|node| node.accesskit_node().role() == role)
+}
+
+/// The row of a menu, under the top bar, whose toggles have the names of the areas too.
+fn menu_row(harness: &Harness<'_, State>, label: &str) -> Option<egui::Pos2> {
+    harness.query_all_by_label(label).map(|node| node.rect()).find(|rect| rect.top() > 40.0).map(|rect| rect.center())
+}
+
+/// The areas as the layout of the window has them.
+fn zones(harness: &Harness<'_, State>) -> labcraft_ide::areas::Zones {
+    labcraft_ide::areas::Zones::read(harness.state().ide.layout())
+}
+
+/// The areas folded, as the settings keep them.
+fn folded(harness: &Harness<'_, State>) -> Vec<labcraft_ide::areas::Area> {
+    harness.state().ide.prefs().folded.into_iter().collect()
+}
+
+/// The window opened again with the settings that `harness` keeps, through their text.
+fn restarted(harness: &Harness<'_, State>) -> Harness<'static, State> {
+    let text = serde_json::to_string(&harness.state().ide.prefs()).unwrap();
+    harness_with(fake(), serde_json::from_str(&text).unwrap())
 }
 
 fn has_tab(harness: &Harness<'_, State>, title: &str) -> bool {
@@ -1129,27 +1171,10 @@ fn answer() -> (y: f64) {
     }
 }
 
-/// The node of `label` with `role`: the panels and the buttons share some names (`Inspector`, `Run`).
+/// Clicks the node of `label` with `role`.
 fn click_role(harness: &mut Harness<'_, State>, label: &str, role: egui::accesskit::Role) {
-    use egui_kittest::kittest::NodeT as _;
-    harness
-        .query_all_by_label(label)
-        .find(|node| node.accesskit_node().role() == role)
-        .unwrap_or_else(|| panic!("no {role:?} named {label}"))
-        .click();
+    with_role(harness, label, role).unwrap_or_else(|| panic!("no {role:?} named {label}")).click();
     steps(harness, 3);
-}
-
-#[test]
-fn the_inspector_button_of_a_tab_folds_and_shows_the_area_of_the_inspector() {
-    let mut harness = harness(fake());
-    steps(&mut harness, 4);
-    let folded = |harness: &Harness<'_, State>| harness.state().ide.prefs().folded.into_iter().collect::<Vec<_>>();
-    assert_eq!(folded(&harness), []);
-    click_role(&mut harness, "Inspector", egui::accesskit::Role::Button);
-    assert_eq!(folded(&harness), [labcraft_ide::areas::Area::Right]);
-    click_role(&mut harness, "Inspector", egui::accesskit::Role::Button);
-    assert_eq!(folded(&harness), []);
 }
 
 #[test]
@@ -1922,9 +1947,11 @@ fn block_harness() -> Harness<'static, State> {
 #[test]
 fn the_view_block_shows_the_block_and_what_comes_from_the_mask() {
     let mut harness = block_harness();
-    for label in ["Outline", "Band", "Top", "Left", "Colour", "Fill", "Stroke", "Reset the block", "Real size"] {
+    for label in ["Outline", "Band", "Top", "Colour", "Fill", "Stroke", "Reset the block", "Real size"] {
         assert!(harness.query_by_label_contains(label).is_some(), "no `{label}`");
     }
+    // By its whole name: the toggle of the left area and the left bar have the word too.
+    assert!(harness.query_by_label("Left").is_some());
     // The colour of the mask, said to come from it.
     assert!(harness.query_by_label_contains("#B45309").is_some());
     assert!(harness.query_by_label_contains("from the mask of psu").is_some());
@@ -4187,6 +4214,9 @@ fn a_name_refused_keeps_its_field_open() {
 #[test]
 fn a_kind_dragged_from_the_palette_adds_an_element_named_in_place() {
     let mut harness = panel_shown();
+    // The drop is 256 right of `x`, on the panel, which has half of the centre.
+    harness.set_size(egui::vec2(1400.0, 800.0));
+    steps(&mut harness, 4);
     let x = element_rect(&harness, "x");
     // The ground of the panel, right of the elements.
     click(&mut harness, x.center() + egui::vec2(260.0, 0.0));
@@ -5303,6 +5333,8 @@ mod add_input;
 mod areas;
 #[path = "window/arms.rs"]
 mod arms;
+#[path = "window/bars.rs"]
+mod bars;
 #[path = "window/branches.rs"]
 mod branches;
 #[path = "window/constants.rs"]

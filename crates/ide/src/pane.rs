@@ -41,6 +41,11 @@ impl Pane {
         PANELS.iter().find(|(_, id, _)| *id == name).map(|(pane, _, _)| pane.clone())
     }
 
+    /// The name of a view in the commands: none for another pane.
+    pub fn panel_name(&self) -> Option<&'static str> {
+        PANELS.iter().find(|(pane, _, _)| pane == self).map(|(_, name, _)| *name)
+    }
+
     pub fn title(&self) -> String {
         match self {
             Pane::Start => "Start".to_owned(),

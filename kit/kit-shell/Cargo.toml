@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 craft-host = { workspace = true }
 craft-menu = { workspace = true }
+craft-theme = { workspace = true }
 craft-ui-contract = { workspace = true }
 craft-ui-shell = { workspace = true }
 egui = { workspace = true }

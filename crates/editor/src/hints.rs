@@ -13,7 +13,7 @@ use crate::Shown;
 
 /// How a key reads in a hint: `Ctrl` and `Alt`, `Cmd` and `Option` on macOS (notation 2.6).
 pub const CTRL: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
-pub(crate) const ALT: &str = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+pub const ALT: &str = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
 
 /// What the pointer is over, as a press would take it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

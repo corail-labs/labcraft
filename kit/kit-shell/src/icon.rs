@@ -8,6 +8,8 @@ use egui::{Color32, Rect, Response, Sense, Vec2};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::key::Hover;
+
 /// An icon of the shell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
@@ -37,10 +39,24 @@ pub enum Icon {
     Detach,
     /// A frame with an arrow coming into it: move the window back among the tabs.
     Dock,
-    /// A window with a column on its right: the inspector, beside the canvas.
+    /// Three sliders: the inspector, the settings of what is selected.
     Inspector,
-    /// A window with a column of lines on its left: the palette of functions, beside the canvas.
+    /// Four squares: the palette of functions.
     Palette,
+    /// A triangle in a circle: the panel of the runs.
+    Runs,
+    /// An exclamation mark in a circle: the panel of the problems.
+    Problems,
+    /// A window with a column on its left, a strip at its bottom, a column on its right: the areas beside the canvas.
+    AreaLeft,
+    AreaBottom,
+    AreaRight,
+    /// Three dots in a line: more of what is before it.
+    More,
+    /// Three dots in a column: the menu of a view.
+    Menu,
+    /// A magnifying glass.
+    Search,
     /// A triangle pointing right: run the function.
     Run,
     /// A square: stop the run.
@@ -71,18 +87,19 @@ pub enum Icon {
 
 /// A button showing an icon that can be on, as one of a group (the views of a tab): its hover text names it; the one on
 /// has the background of the selection and a line of the accent under it.
-pub fn toggle(ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, hover: &str) -> Response {
-    drawn_toggle(ui, icon, None, hover, on, enabled, hover)
+pub fn toggle<'a>(ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, hover: impl Into<Hover<'a>>) -> Response {
+    let hover = hover.into();
+    drawn_toggle(ui, icon, None, hover.text, on, enabled, hover)
 }
 
 /// A toggle showing an icon then a short text that says its state, for a choice that must read without a hover: drawn
 /// as [`toggle`], on or off; `name` names it for the readers of the screen, whatever its state.
 pub fn toggle_text(ui: &mut egui::Ui, icon: Icon, text: &str, name: &str, on: bool, enabled: bool, hover: &str) -> Response {
-    drawn_toggle(ui, icon, Some(text), name, on, enabled, hover)
+    drawn_toggle(ui, icon, Some(text), name, on, enabled, hover.into())
 }
 
 /// [`toggle`] and [`toggle_text`]: the icon, then the text if there is one.
-fn drawn_toggle(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str, on: bool, enabled: bool, hover: &str) -> Response {
+fn drawn_toggle(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str, on: bool, enabled: bool, hover: Hover<'_>) -> Response {
     let visuals = ui.visuals();
     let colour = if !enabled {
         visuals.weak_text_color().gamma_multiply(0.6)
@@ -119,11 +136,41 @@ fn drawn_toggle(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str, o
         }
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
-    response.on_hover_text(hover)
+    hover.on(response)
 }
 
-/// A button showing an icon, with its hover text; greyed when not enabled.
-pub fn button(ui: &mut egui::Ui, icon: Icon, enabled: bool, hover: &str) -> Response {
+/// The toggle of an area of the window ([`Icon::AreaLeft`] and the two others), named `name`: its part of the icon is filled
+/// while the area is shown. With no state, the area has nothing to show: the toggle is greyed, and its hover says why.
+pub fn area<'a>(ui: &mut egui::Ui, icon: Icon, shown: Option<bool>, name: &str, hover: impl Into<Hover<'a>>) -> Response {
+    let size = Vec2::splat(ui.spacing().interact_size.y);
+    let sense = if shown.is_some() { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&response);
+        if shown.is_some() && (response.hovered() || response.has_focus()) {
+            ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        }
+        let colour = if shown.is_some() { visuals.fg_stroke.color } else { ui.visuals().weak_text_color().gamma_multiply(0.6) };
+        let place = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
+        if let Some(part) = icon.part().filter(|_| shown == Some(true)) {
+            // Drawn on the grid of 24 of the icon.
+            let on_grid = |at: egui::Pos2| place.min + at.to_vec2() * (place.width() / 24.0);
+            ui.painter().rect_filled(Rect::from_min_max(on_grid(part.min), on_grid(part.max)), 0.0, colour);
+        }
+        paint(ui, place, icon, colour);
+    }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, shown.is_some(), shown.unwrap_or_default(), name));
+    hover.into().on(response)
+}
+
+/// A button showing an icon, named by its hover text; greyed when not enabled.
+pub fn button<'a>(ui: &mut egui::Ui, icon: Icon, enabled: bool, hover: impl Into<Hover<'a>>) -> Response {
+    let hover = hover.into();
+    named_button(ui, icon, enabled, hover.text, hover)
+}
+
+/// [`button`], named `name` for the readers of the screen where its hover says something else: why it is greyed.
+pub fn named_button(ui: &mut egui::Ui, icon: Icon, enabled: bool, name: &str, hover: Hover<'_>) -> Response {
     let size = Vec2::splat(ui.spacing().interact_size.y);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
@@ -135,7 +182,8 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, enabled: bool, hover: &str) -> Resp
         let colour = if enabled { visuals.fg_stroke.color } else { ui.visuals().weak_text_color() };
         paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, colour);
     }
-    response.on_hover_text(hover)
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    hover.on(response)
 }
 
 /// The button of an entry to come (ide.md 6): greyed as a button that is not enabled, yet a click opens the card that
@@ -168,23 +216,31 @@ pub fn leading(ui: &mut egui::Ui, icon: Icon, colour: Color32) {
 const LUCIDE: &[(&str, &[u8])] = &[
     ("activity", include_bytes!("../../../assets/icons/lucide/activity.svg")),
     ("app-window", include_bytes!("../../../assets/icons/lucide/app-window.svg")),
+    ("circle-alert", include_bytes!("../../../assets/icons/lucide/circle-alert.svg")),
     ("circle-dot", include_bytes!("../../../assets/icons/lucide/circle-dot.svg")),
+    ("circle-play", include_bytes!("../../../assets/icons/lucide/circle-play.svg")),
     ("clock", include_bytes!("../../../assets/icons/lucide/clock.svg")),
     ("columns-2", include_bytes!("../../../assets/icons/lucide/columns-2.svg")),
     ("columns-2-knob", include_bytes!("../../../assets/icons/lucide/columns-2-knob.svg")),
+    ("ellipsis", include_bytes!("../../../assets/icons/lucide/ellipsis.svg")),
+    ("ellipsis-vertical", include_bytes!("../../../assets/icons/lucide/ellipsis-vertical.svg")),
     ("eye", include_bytes!("../../../assets/icons/lucide/eye.svg")),
     ("file-code", include_bytes!("../../../assets/icons/lucide/file-code.svg")),
     ("folder", include_bytes!("../../../assets/icons/lucide/folder.svg")),
     ("gauge", include_bytes!("../../../assets/icons/lucide/gauge.svg")),
     ("grip-vertical", include_bytes!("../../../assets/icons/lucide/grip-vertical.svg")),
     ("house", include_bytes!("../../../assets/icons/lucide/house.svg")),
+    ("layout-grid", include_bytes!("../../../assets/icons/lucide/layout-grid.svg")),
     ("moon", include_bytes!("../../../assets/icons/lucide/moon.svg")),
+    ("panel-bottom", include_bytes!("../../../assets/icons/lucide/panel-bottom.svg")),
     ("panel-left", include_bytes!("../../../assets/icons/lucide/panel-left.svg")),
     ("panel-right", include_bytes!("../../../assets/icons/lucide/panel-right.svg")),
     ("pause", include_bytes!("../../../assets/icons/lucide/pause.svg")),
     ("play", include_bytes!("../../../assets/icons/lucide/play.svg")),
     ("redo-2", include_bytes!("../../../assets/icons/lucide/redo-2.svg")),
     ("scan", include_bytes!("../../../assets/icons/lucide/scan.svg")),
+    ("search", include_bytes!("../../../assets/icons/lucide/search.svg")),
+    ("sliders-horizontal", include_bytes!("../../../assets/icons/lucide/sliders-horizontal.svg")),
     ("square", include_bytes!("../../../assets/icons/lucide/square.svg")),
     ("square-arrow-down-left", include_bytes!("../../../assets/icons/lucide/square-arrow-down-left.svg")),
     ("square-arrow-out-up-right", include_bytes!("../../../assets/icons/lucide/square-arrow-out-up-right.svg")),
@@ -199,6 +255,17 @@ const LUCIDE: &[(&str, &[u8])] = &[
 ];
 
 impl Icon {
+    /// The part of the icon of an area that stands for the area, on the grid of 24 of the icon.
+    fn part(self) -> Option<Rect> {
+        let part = |left, top, right, bottom| Some(Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom)));
+        match self {
+            Icon::AreaLeft => part(4.0, 4.0, 9.0, 20.0),
+            Icon::AreaBottom => part(4.0, 15.0, 20.0, 20.0),
+            Icon::AreaRight => part(15.0, 4.0, 20.0, 20.0),
+            _ => None,
+        }
+    }
+
     /// The name of its file in `assets/icons/lucide/`: a Lucide icon, or one drawn after one.
     pub fn lucide(self) -> &'static str {
         match self {
@@ -217,8 +284,16 @@ impl Icon {
             Icon::Fit => "scan",
             Icon::Detach => "square-arrow-out-up-right",
             Icon::Dock => "square-arrow-down-left",
-            Icon::Inspector => "panel-right",
-            Icon::Palette => "panel-left",
+            Icon::Inspector => "sliders-horizontal",
+            Icon::Palette => "layout-grid",
+            Icon::Runs => "circle-play",
+            Icon::Problems => "circle-alert",
+            Icon::AreaLeft => "panel-left",
+            Icon::AreaBottom => "panel-bottom",
+            Icon::AreaRight => "panel-right",
+            Icon::More => "ellipsis",
+            Icon::Menu => "ellipsis-vertical",
+            Icon::Search => "search",
             Icon::Run => "play",
             Icon::Stop => "square",
             Icon::Pause => "pause",

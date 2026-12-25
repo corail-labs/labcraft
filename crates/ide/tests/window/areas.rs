@@ -11,10 +11,6 @@ use super::*;
 
 const VIEWS: [Pane; 5] = [Pane::Project, Pane::Palette, Pane::Inspector, Pane::Problems, Pane::Run];
 
-fn zones(harness: &Harness<'_, State>) -> Zones {
-    Zones::read(harness.state().ide.layout())
-}
-
 fn views(harness: &Harness<'_, State>, area: Area) -> Vec<Pane> {
     zones(harness).zone(area).views.clone()
 }
@@ -27,10 +23,13 @@ fn toggle(harness: &mut Harness<'_, State>, panel: &str) {
     run_in_palette(harness, &format!("view.toggle_panel {{\"panel\": \"{panel}\"}}"));
 }
 
-/// The window opened again with the settings that `harness` keeps, through their text.
-fn restarted(harness: &Harness<'_, State>) -> Harness<'static, State> {
-    let text = serde_json::to_string(&harness.state().ide.prefs()).unwrap();
-    harness_with(fake(), serde_json::from_str(&text).unwrap())
+/// What a pane is dragged by: its tab, or the header of a view in the left or the right area.
+fn grip<'h>(harness: &'h Harness<'_, State>, title: &'h str) -> Option<egui_kittest::Node<'h>> {
+    tab(harness, title).or_else(|| header(harness, title))
+}
+
+fn grip_centre(harness: &Harness<'_, State>, title: &str) -> egui::Pos2 {
+    grip(harness, title).unwrap_or_else(|| panic!("no tab nor header {title}")).rect().center()
 }
 
 /// Releases the button at `at`, with Ctrl held or not.
@@ -52,7 +51,7 @@ fn no_drop_takes_a_view_out_of_the_areas_nor_a_function_into_one() {
         for (at, modifiers) in (0..30).map(|at| (at, if at % 2 == 0 { Modifiers::NONE } else { Modifiers::COMMAND })) {
             let to = egui::pos2(40.0 + 240.0 * (at % 6) as f32, 60.0 + 170.0 * (at / 6) as f32);
             let before = zones(&harness);
-            let from = tab_centre(&harness, source);
+            let from = grip_centre(&harness, source);
             drag_to(&mut harness, from, to);
             release_with(&mut harness, to, modifiers);
             let said = format!("{source} dropped at {to:?} with {modifiers:?}");
@@ -77,11 +76,11 @@ fn no_drop_takes_a_view_out_of_the_areas_nor_a_function_into_one() {
 /// The whole of an area takes a view, up to its edges, and not its middle alone.
 #[test]
 fn an_area_takes_a_view_up_to_its_edges() {
-    let left = [(24.0, 90.0), (248.0, 400.0), (24.0, 700.0), (136.0, 745.0)].map(|at| (at, Area::Left));
-    let bottom = [(268.0, 610.0), (970.0, 670.0), (300.0, 745.0), (620.0, 745.0)].map(|at| (at, Area::Bottom));
+    let left = [(58.0, 90.0), (286.0, 400.0), (58.0, 700.0), (172.0, 745.0)].map(|at| (at, Area::Left));
+    let bottom = [(300.0, 610.0), (938.0, 670.0), (330.0, 745.0), (620.0, 745.0)].map(|at| (at, Area::Bottom));
     for ((x, y), area) in left.into_iter().chain(bottom) {
         let mut harness = harness(fake());
-        let from = tab_centre(&harness, "Inspector");
+        let from = grip_centre(&harness, "Inspector");
         drag_to(&mut harness, from, egui::pos2(x, y));
         if (x, y) == (620.0, 745.0) {
             shot(&mut harness, "areas-edge");
@@ -114,17 +113,17 @@ fn a_function_released_out_of_the_window_is_detached() {
 #[test]
 fn a_view_moves_to_another_area_and_back() {
     let mut harness = harness(fake());
-    let from = tab_centre(&harness, "Inspector");
+    let from = grip_centre(&harness, "Inspector");
     let to = egui::pos2(120.0, 400.0);
     drag_to(&mut harness, from, to);
     shot(&mut harness, "areas-drag");
     release_at(&mut harness, to);
-    // Beside the tab that the area showed, `Project`.
-    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Inspector, Pane::Palette]);
+    // As its last view.
+    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Palette, Pane::Inspector]);
     assert_eq!(views(&harness, Area::Right), []);
     let mut harness = restarted(&harness);
-    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Inspector, Pane::Palette]);
-    let at = tab_centre(&harness, "Inspector");
+    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Palette, Pane::Inspector]);
+    let at = grip_centre(&harness, "Inspector");
     click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
     for gone in ["Float", "Float Tab Group", "Move Panel To"] {
         assert!(harness.query_by_label(gone).is_none(), "the menu has no {gone}");
@@ -132,12 +131,12 @@ fn a_view_moves_to_another_area_and_back() {
     let submenu = harness.get_by_label("Move to").rect().center();
     click_at(&mut harness, submenu, Modifiers::NONE);
     shot(&mut harness, "areas-menu");
-    assert!(harness.query_by_label("Bottom area").is_some() && harness.query_by_label("Left area").is_none(), "not the area it is in");
-    let right = harness.get_by_label("Right area").rect().center();
+    assert!(menu_row(&harness, "Bottom area").is_some() && menu_row(&harness, "Left area").is_none(), "not the area it is in");
+    let right = menu_row(&harness, "Right area").expect("the row of the right area");
     click_at(&mut harness, right, Modifiers::NONE);
     steps(&mut harness, 3);
     assert_eq!(views(&harness, Area::Right), [Pane::Inspector]);
-    assert!(tab_centre(&harness, "Inspector").x > 900.0, "on the right");
+    assert!(grip_centre(&harness, "Inspector").x > 900.0, "on the right");
     // To an area folded: it unfolds, so that the view is not lost from sight.
     toggle(&mut harness, "problems");
     assert!(!has_tab(&harness, "Problems"));
@@ -154,10 +153,10 @@ fn a_view_moves_to_another_area_and_back() {
 fn an_area_folds_and_comes_back_as_it_was() {
     let mut harness = harness(fake());
     toggle(&mut harness, "palette");
-    // The divider at the right end of the left area, 240 wide from the margin of the window.
+    // The divider at the right end of the left area.
     let start = zones(&harness).left.size;
     assert_eq!(start, 240.0);
-    let at = egui::pos2(257.0, 420.0);
+    let at = egui::pos2(grip(&harness, "Palette").expect("the header").rect().right() + 3.0, 420.0);
     drag(&mut harness, at, at + egui::vec2(90.0, 0.0), None);
     let wide = zones(&harness).left.size;
     assert!((wide - 330.0).abs() < 4.0, "the left area is wider: {wide}");
@@ -166,7 +165,7 @@ fn an_area_folds_and_comes_back_as_it_was() {
     toggle(&mut harness, "palette");
     toggle(&mut harness, "inspector");
     let folded = |harness: &Harness<'_, State>| {
-        assert!(["Project", "Palette", "Inspector"].iter().all(|view| !has_tab(harness, view)));
+        assert!(["Project", "Palette", "Inspector"].iter().all(|view| grip(harness, view).is_none()));
         assert!(tab_centre(harness, "main").x < open - 300.0, "the centre takes the room");
     };
     folded(&harness);
@@ -295,10 +294,10 @@ fn the_empty_centre_leads_to_a_function() {
     let mut harness = harness(fake());
     run_in_palette(&mut harness, "view.close_all {}");
     toggle(&mut harness, "project");
-    assert!(!has_tab(&harness, "Project"));
+    assert!(grip(&harness, "Project").is_none());
     harness.get_by_label("New function…").click();
     steps(&mut harness, 4);
-    assert!(has_tab(&harness, "Project"), "the field of the new function is in Project");
+    assert!(grip(&harness, "Project").is_some(), "the field of the new function is in Project");
     harness.key_press(Key::Escape);
     steps(&mut harness, 3);
     harness.get_by_role_and_label(Role::Link, "Start page").click();
@@ -321,8 +320,8 @@ fn the_empty_part_of_a_strip_moves_nothing() {
     let before = harness.state().ide.layout().clone();
     let window = before.floating[0].rect.center();
     let main = tab_centre(&harness, "main");
-    let inspector = tab_centre(&harness, "Inspector");
-    for from in [egui::pos2(main.x + 300.0, main.y), egui::pos2(inspector.x + 80.0, inspector.y)] {
+    let run = tab_centre(&harness, "Run");
+    for from in [egui::pos2(main.x + 300.0, main.y), egui::pos2(run.x + 200.0, run.y)] {
         for to in [window, egui::pos2(120.0, 400.0), egui::pos2(1400.0, 300.0)] {
             drag_to(&mut harness, from, to);
             release_at(&mut harness, to);
