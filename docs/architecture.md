@@ -2130,6 +2130,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   link, a trace anywhere on the disk, a check for a newer version (ide.md 2), which the desktop app makes on a thread
   of its own and gives back with `Ide::update_found`. The layout is a `Workspace<Pane>` of `craft-behavior`, kept in the settings of the
   user without the tabs of functions, which are the session's (`opened`): the window follows them each frame. The
+  module `areas` of `ide` alone knows the shape of its tree, the three areas around the centre (ide.md 2): it builds the
+  tree and reads the areas back from it, converts a layout of LabCraft 0.8, keeps the centre there when its last tab
+  leaves (`areas::apply`, which every change of the dock goes through), and says where a pane dragged may go. A view is always in
+  the layout: the views of an area folded are there, and the dock does not draw them. The
   start page is a tab of its own, the house of the top bar brings it back, and it gives way to the first function
   opened in its place. The actions that only the window has are named `ide.*` (the command palette, the start page,
   fit, the theme, reduced motion, the values on the wires, a trace to open, the cards of what is planned): the menus,

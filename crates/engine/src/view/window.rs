@@ -1,8 +1,8 @@
 //! The state of the windows of the IDE that the session holds (`docs/ide.md`; `docs/commands.md`, 6.7, "The window";
 //! `docs/architecture.md`, 12.5): the view of each tab, the tab in preview, the detached windows, and for each window
 //! its selection and its zoom, and the commands of the window that change them. The layout of the panels is a setting
-//! of the user that the window keeps, not a state of the session (`view.toggle_panel`, `view.reset_layout`); a project
-//! is opened by the app, which makes its session (`project.new`, `project.open`), and saved as a zip by the web page
+//! of the user that the window keeps, not a state of the session (`view.toggle_panel`, `view.move_panel`,
+//! `view.reset_layout`); a project is opened by the app, which makes its session (`project.new`, `project.open`), and saved as a zip by the web page
 //! (`project.download`).
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,7 @@ pub const WINDOW_ONLY: &[&str] = &[
     "view.detach",
     "view.dock",
     "view.toggle_panel",
+    "view.move_panel",
     "view.reset_layout",
     "view.set_workspace",
     "agents.disconnect",
@@ -48,6 +49,7 @@ pub const RUN_BY_THE_WINDOW: &[&str] = &[
     "project.open",
     "project.download",
     "view.toggle_panel",
+    "view.move_panel",
     "view.reset_layout",
     "agents.disconnect",
     "agents.set_policy",
@@ -421,7 +423,7 @@ pub enum Closing {
 
 /// `view.close_others`, `view.close_to_the_right` and `view.close_all`: close tabs of the window of the project as
 /// `view.close_function` closes one; the tabs of the detached windows are not among them (ide.md 3). When the tab shown
-/// is closed, the tab named is shown, or the start page after `view.close_all`. Returns `{ "shown" }`.
+/// is closed, the tab named is shown, or none after `view.close_all`. Returns `{ "shown" }`.
 pub fn close_tabs(session: &mut Session, params: &Params, closing: Closing) -> Result<Value, CommandError> {
     read_again_if_stale(session);
     let view = &mut session.view;

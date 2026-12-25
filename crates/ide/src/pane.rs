@@ -1,9 +1,9 @@
-//! The panes of the dock (ide.md 2 and 4): the panels, the tab of each function, and the start page as a tab. Where
-//! they are is the layout of the user (`craft-ui` docking), kept in the settings of the user, never the project's; which
-//! functions have a tab is the state of the session, so the tabs of functions are never saved with the layout.
+//! The panes of the dock (ide.md 2 and 4): the panels, which are its views, the tab of each function, and the start page
+//! as a tab. Where they are is the layout of the user (`craft-ui` docking; the areas, [`crate::areas`]), kept in the
+//! settings of the user, never the project's; which functions have a tab is the state of the session, so the tabs of
+//! functions are never saved with the layout.
 
-use craft_behavior::dock::{Action, Floating, Layout, Node, Permissions, SplitSize, Workspace};
-use craft_behavior::flow::Axis;
+use craft_behavior::dock::{Floating, Layout, Node};
 use labcraft_engine::view::Opened;
 use serde::{Deserialize, Serialize};
 
@@ -17,13 +17,16 @@ pub enum Pane {
     Run,
     /// The start page, as a tab, opened by the house of the top bar; it gives way to the first function opened there.
     Start,
+    /// The centre with no tab: it says how to open a function (ide.md 2). Alone in its group, drawn with no strip, and never
+    /// saved.
+    Centre,
     /// The tab of a function.
     Function(String),
     /// The tab of a type, by its file (`Step.lct`), in the view `Type` or `Text` (ide.md 3).
     Type(String),
 }
 
-/// The panels that `View` shows and hides (`view.toggle_panel`), by the names of commands.md 6.7.
+/// The views, which `View` shows and folds (`view.toggle_panel`), by the names of commands.md 6.7.
 pub const PANELS: &[(Pane, &str, &str)] = &[
     (Pane::Project, "project", "Project"),
     (Pane::Palette, "palette", "Palette"),
@@ -41,6 +44,7 @@ impl Pane {
     pub fn title(&self) -> String {
         match self {
             Pane::Start => "Start".to_owned(),
+            Pane::Centre => "No tab open".to_owned(),
             Pane::Function(function) => function.clone(),
             // The type named from the root, as a function is: `a/Step.lct` is `a.Step`; one of a shipped library by its
             // library, `<labcraft>/visa/Address.lct` is `visa.Address`.
@@ -85,30 +89,20 @@ impl Pane {
         }
     }
 
+    /// Whether the pane belongs to the centre of the window, not to its areas (ide.md 2): a tab, or the empty centre.
+    pub fn is_centre(&self) -> bool {
+        self.is_tab() || matches!(self, Pane::Start | Pane::Centre)
+    }
+
     /// Whether the pane is the tab of a file, a function or a type, which the session holds.
     pub fn is_tab(&self) -> bool {
         matches!(self, Pane::Function(_) | Pane::Type(_))
     }
 }
 
-/// Every pane can move, float and close; a panel closed is hidden, and `View` brings it back where it was. The dock
-/// draws a docked panel without a × ([`permissions_drawn`]).
-pub fn permissions(_pane: &Pane) -> Permissions {
-    Permissions::default()
-}
-
-/// The permissions of a pane where it is: a floating window takes no other tab and no split, so that a detached window
-/// holds one function, and a function never joins a window of panels (ide.md 9; decision of the owner, 2026-11-16).
-pub fn permissions_in(pane: &Pane, floating: bool) -> Permissions {
-    if floating { permissions(pane).accepts_tabs(false).accepts_splits(false) } else { permissions(pane) }
-}
-
-/// The permissions the dock draws a pane with: as [`permissions_in`], but a docked panel shows no ×, and a middle click
-/// does not close it (#278), as the tab of a function or a type does; a floating one closes with its window. The window
-/// applies the dock's actions with [`permissions_in`], where a panel stays closable: `View` hides it with them.
-pub fn permissions_drawn(pane: &Pane, floating: bool) -> Permissions {
-    let permissions = permissions_in(pane, floating);
-    if pane.is_tab() || floating { permissions } else { permissions.closable(false) }
+/// The names of the views in the commands, for a message.
+pub(crate) fn names() -> String {
+    PANELS.iter().map(|(_, name, _)| *name).collect::<Vec<_>>().join(", ")
 }
 
 /// The groups of tabs of the split tree, in the order they read: the panes of each, in their order, and the pane it shows.
@@ -147,92 +141,4 @@ pub fn is_minimized(window: &Floating<Pane>) -> bool {
 /// Whether the pane is in a floating window: for the tab of a function, a detached window.
 pub fn is_floating(layout: &Layout<Pane>, pane: &Pane) -> bool {
     floating_window(layout, pane).is_some()
-}
-
-/// The layout of ide.md 2: `Project` and `Palette` on the left, the tabs in the centre over `Problems` and `Run`,
-/// `Inspector` on the right.
-pub fn default_layout() -> Layout<Pane> {
-    let tabs = |panels: Vec<Pane>| Node::tabs(panels, 0);
-    // Y stacks the children, the first on top; X puts them side by side, the first at the start.
-    let centre = Node::split(Axis::Y, SplitSize::FixedSecond(180.0), tabs(vec![Pane::Start]), tabs(vec![Pane::Problems, Pane::Run]));
-    let right = Node::split(Axis::X, SplitSize::FixedSecond(280.0), centre, tabs(vec![Pane::Inspector]));
-    let root = Node::split(Axis::X, SplitSize::FixedFirst(240.0), tabs(vec![Pane::Project, Pane::Palette]), right);
-    Layout::new(Some(root), Vec::new())
-}
-
-pub fn default_workspace() -> Workspace<Pane> {
-    Workspace::new(default_layout())
-}
-
-/// The layout as it is saved: without the tabs of functions, which the session holds. A workspace that does not read
-/// back is the default one.
-pub fn to_save(workspace: &Workspace<Pane>) -> Workspace<Pane> {
-    let mut saved = workspace.clone();
-    let functions: Vec<Pane> = saved.layout().panels().into_iter().filter(|pane| pane.is_tab()).cloned().collect();
-    for pane in functions {
-        // The start page takes the place of the tabs, so that the next functions open there; a detached window just
-        // closes.
-        if !saved.layout().contains(&Pane::Start) && !is_floating(saved.layout(), &pane) {
-            let _ = saved.apply(Action::open(Pane::Start, Some(pane.clone())), false, permissions);
-        }
-        let _ = saved.apply(Action::close(pane), false, permissions);
-    }
-    saved.forget_hidden(Pane::is_tab);
-    saved
-}
-
-/// A workspace read from the settings, made sound: one that does not validate is the default, and so is one without
-/// the panels. So is one written before LabCraft 0.5.0 (a version before `Workspace::VERSION`): the settings of that
-/// release could write a part of the layout twice (a split and a group of tabs at one place), which reads back with
-/// every panel hidden; the panels go back to their default places once, all shown.
-pub fn restored(saved: Option<Workspace<Pane>>) -> Workspace<Pane> {
-    let default = default_workspace();
-    let Some(mut workspace) = saved.filter(|saved| saved.version() >= Workspace::<Pane>::VERSION) else { return default };
-    workspace.reconcile(|pane| !pane.is_tab(), permissions, &default);
-    if workspace.validate().is_err() { default } else { workspace }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_default_layout_holds_every_panel_once() {
-        let layout = default_layout();
-        assert_eq!(layout.validate(), Ok(()));
-        for (pane, _, _) in PANELS {
-            assert!(layout.contains(pane), "{pane:?}");
-        }
-        assert!(layout.contains(&Pane::Start));
-    }
-
-    #[test]
-    fn the_tabs_of_functions_are_not_saved() {
-        let mut workspace = default_workspace();
-        workspace.apply(Action::open(Pane::Function("main".to_owned()), Some(Pane::Start)), false, permissions).unwrap();
-        workspace.apply(Action::close(Pane::Start), false, permissions).unwrap();
-        let saved = to_save(&workspace);
-        assert!(!saved.layout().contains(&Pane::Function("main".to_owned())));
-        assert!(saved.layout().contains(&Pane::Start), "the start page keeps the place of the tabs");
-        assert_eq!(saved.validate(), Ok(()));
-    }
-
-    #[test]
-    fn a_saved_layout_that_does_not_read_is_the_default() {
-        let broken = Workspace::new(Layout::new(Some(Node::tabs(vec![Pane::Project, Pane::Project], 0)), Vec::new()));
-        assert_eq!(*restored(Some(broken)).layout(), default_layout());
-        assert_eq!(*restored(None).layout(), default_layout());
-    }
-
-    /// A layout of LabCraft 0.4 (version 2 of the workspace) is the default, all panels shown.
-    #[test]
-    fn a_layout_written_before_the_port_is_the_default() {
-        let mut old = Workspace::new(Layout::new(Some(Node::tabs(vec![Pane::Start], 0)), Vec::new()));
-        old.reconcile(|pane| !pane.is_tab(), permissions, &default_workspace());
-        let mut text = serde_json::to_value(&old).unwrap();
-        text["version"] = serde_json::json!(2);
-        let old: Workspace<Pane> = serde_json::from_value(text).unwrap();
-        assert_eq!(old.version(), 2);
-        assert_eq!(*restored(Some(old)).layout(), default_layout());
-    }
 }

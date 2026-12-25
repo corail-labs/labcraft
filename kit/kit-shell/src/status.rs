@@ -81,6 +81,8 @@ impl Segment {
 pub fn show(ui: &mut egui::Ui, left: &[Segment], right: &[Segment]) -> Option<(String, Value)> {
     let mut clicked = None;
     ui.horizontal(|ui| {
+        // As high with nothing to say as with a segment to click: what is above does not move.
+        ui.set_min_height(ui.spacing().interact_size.y);
         for (at, segment) in left.iter().enumerate() {
             if at > 0 {
                 ui.separator();

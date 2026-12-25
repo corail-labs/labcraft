@@ -61,7 +61,7 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   bar, its edges resize the window); on macOS the system, its title bar see-through over the top bar; elsewhere
   `craft-window` decides. `LABCRAFT_TITLEBAR=system` keeps the frame of the system, `=app` asks for the IDE's.
 - **Left: what the user takes.** `Project` (the tree of the folder) and `Palette` (the functions to place), two tabs
-  of one dock (until the bars of icons, below).
+  of one area (until the bars of icons, below).
 - **Centre: the tabs of the functions**, each with its views (section 3).
 - **Right: what is selected.** `Inspector` (section 4).
 - **Bottom: what happens.** `Problems` and `Run`.
@@ -96,11 +96,29 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
   setting "hints in the status bar" (`view.gesture_hints`, on by default) hides it, for the user who knows the
   gestures. Keyboard shortcuts are not named there: the command palette and the shortcuts window list them.
 
-Every panel can be moved, docked elsewhere, folded or closed (`craft-ui`, docking); `View > Reset layout` brings back
-the layout above.
+**The areas.** Each view is always at the place where the user left it (`craft-ui`, docking).
 
-**The areas and the bars of icons** *(planned)* (#445). The window keeps its places and gains what the IDEs its users
-know have: a view is always at the place where the user left it, one click shows it and another folds it.
+- **Three areas and the centre.** The left, the bottom and the right area hold the views, `Project`, `Palette`,
+  `Inspector`, `Problems` and `Run`; the centre holds the tabs of the functions and of the types, and the start page when
+  the house opens it. A view can be dragged by its tab from one area to another, and stays there; it never floats, never
+  splits an area and never goes to the centre. Only a function or a type has a window of its own (section 9). An area
+  that its last view leaves goes; `Move to ▸`, in the menu of the title of a view, brings one back to it
+  (`view.move_panel`).
+- **An area folds**, and keeps its views, its size and the view it showed, for the next start too. In `View`, a view that
+  the user does not see is shown, in front of the others, and its area unfolds; a view on the screen folds its area
+  (`view.toggle_panel`).
+- **The centre** may be split in two groups of tabs, side by side or one above the other (section 3). It stays when its
+  last tab closes or is detached, empty, and says how to open a function, with `New function…`, the command palette and the
+  start page under it. A tab of a function released on an area goes back to its place: to give it a window, the user
+  drags it out of the window, or releases it anywhere with Ctrl held, which works on the web too, or presses `Detach`.
+  The empty part of a strip of tabs moves nothing.
+
+`View > Reset layout` brings back the layout above: the views, the areas and their sizes, none folded, and every detached
+tab among the others. A layout kept by LabCraft 0.8 is converted when the window opens: each view goes to its area, a
+floating one included; one that was hidden stands behind the others, and an area whose views were all hidden is folded.
+
+**The bars of icons** *(planned)* (#445). The window gains what the IDEs its users know have: one click shows a view and
+another folds it.
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
@@ -122,20 +140,12 @@ know have: a view is always at the place where the user left it, one click shows
 In the drawing, on the left `▤` is `Project`, `▦` `Palette`, `⬡` `Build`, `▷` `Run` and `!` `Problems`; on the right `ⓘ`
 is `Inspector` and `◌` `Agent`; `◧ ⬓ ◨` fold the three areas, and `⧉` is “Every function in its window” (section 9).
 
-- **Three areas and the centre.** The left, the bottom and the right area hold the views; the centre holds the tabs of
-  the functions and of the types, and nothing else. A view can be dragged from one area to another, and stays there; it
-  never floats and never goes to the centre. Only a function or a type has a window of its own (section 9). An area
-  folded keeps its views, its width and the view it showed. A view may also be dropped on a bar, its area folded or
-  empty. The help goes where the `Inspector` goes.
-- **The centre** may be split in two groups of tabs, side by side (section 3). It stays when its last tab closes, empty,
-  and says how to open a function. A tab of a function dropped on an area goes back to its place: to give it a window,
-  the user drags it out of the window.
 - **The bar on the left**, a column of icons, takes the place of the tabs `Project` · `Palette`: at its top `Project`,
   `Palette` and `Build` (section 6); at its bottom, the views of the bottom area, `Run` and `Problems`. **The bar on the
   right** has `Inspector` and `Agent` (section 6). A click on an icon shows its view, and the icon of a view shown is
   highlighted; a click on that icon folds the area. A view moved to another area takes its icon to the place that serves
   it: the bar on the right for the right area, the top of the bar on the left for the left one, its bottom for the bottom
-  one.
+  one. A view may also be dropped on a bar, its area folded or empty. The help goes where the `Inspector` goes.
 - **The badge of `Problems`** counts the errors of the project and the problems of LabCraft itself (section 4): red as
   soon as the program has an error, orange when LabCraft alone has a problem, none when there is nothing.
 - **Choosing the icons.** After the views of a bar, “…”, and a right click on the bar, open the list of its views,
@@ -153,8 +163,7 @@ is `Inspector` and `◌` `Agent`; `◧ ⬓ ◨` fold the three areas, and `⧉` 
   again, the window shows the areas that were shown before.
 - **Dialogs**: their content scrolls, their buttons stay at the bottom, always in view (the piece is in `kit-shell`).
 
-`View > Appearance > Reset layout` brings back this layout: the bars, their views, the areas and their sizes. A layout
-kept by an earlier version is converted when the window opens: each view goes to its area, a floating one included.
+`Reset layout` moves to `View > Appearance`, and brings back the bars and their icons too.
 
 **The menus** *(planned)*. `View` keeps what the user turns on and off while working; what is set once is in `Settings`
 (below), and every command stays in the command palette.
@@ -333,8 +342,7 @@ All `view.close_all` ([commands.md](commands.md) 6.7). Back, Forward and the cho
 added to 6.7 as commands when they are built.
 
 **The × of a tab** (#278): a tab of a function or of a type has a × that closes it, as Ctrl+W does; a middle click on
-its title closes it too. A docked panel has none: `View` hides it. A panel in a floating window keeps one, as its
-window does.
+its title closes it too. So does that of the start page. A view of an area has none: `View` folds its area (section 2).
 
 **The order of the tabs** is the order the user sees: a tab opened goes last, a preview takes the place of the
 preview before it, and a tab dragged along the strip moves there (`view.move_tab`). With the tabs split in two groups,
@@ -514,7 +522,7 @@ Then the actions on the function shown: `Fit`, then detaching (section 9); *(pla
 the operator window (section 9). To arrange has no button: Shift+Alt+F, the menu `Edit` and, *(planned)*, the context menu
 of the canvas do it. Then the `Inspector` toggle, the same in a tab and in a detached window (*(planned)* only in a
 detached window, since the bar of icons on the right has it, section 2): in a tab it
-shows or hides the `Inspector` panel of the window of the project (`view.toggle_panel`), in a detached window its own
+shows the `Inspector` of the window of the project, or folds its area (`view.toggle_panel`), in a detached window its own
 inspector (section 9). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
 the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where running a program is
 planned (#599), `Run` is greyed and says why.

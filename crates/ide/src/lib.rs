@@ -24,14 +24,14 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use craft_behavior::dock::{Action, Floating, PanelState, Permissions, Target as DockTarget, Workspace};
+use craft_behavior::dock::{Action, Floating, PanelState, Permissions, Workspace};
 use craft_behavior::placement::Placement;
 use craft_host::target::WindowState;
 use craft_keymap::{Active, CommandRef, Keymap, Platform};
 use craft_menu::{ItemState, LayoutOptions, MenuBar, Target};
 use craft_ui_contract::contract::{Bind, BodyCx, Tracked};
 use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
-use craft_ui_panels::docking::{DockConfig, DockPanels, HidePanels, PanelKey, PanelSpec, PanelSpecs, native};
+use craft_ui_panels::docking::{DockCommands, DockConfig, DockPanels, DockSides, GroupAt, HidePanels, PanelKey, PanelSpec, PanelSpecs, native};
 use craft_ui_patterns::patterns::dock::DockArea;
 use craft_ui_widgets::menu::PanelRow;
 use egui::{FontId, RichText};
@@ -54,9 +54,11 @@ use serde_json::{Map, Value, json};
 
 mod agent_view;
 pub mod agents;
+pub mod areas;
 mod arms;
 mod block;
 pub mod catalog;
+mod centre;
 mod clipboard;
 mod connect;
 mod console;
@@ -97,8 +99,11 @@ pub use running::{Heard, Outcome, RunOn, Running};
 pub struct Prefs {
     /// Where the panels are, without the tabs of functions; none, the layout of ide.md 2. A layout that does not read
     /// (one an earlier LabCraft wrote in a form the docking no longer knows) is none, and the rest of the settings stay.
-    #[serde(deserialize_with = "layout_or_none")]
+    #[serde(deserialize_with = "or_default")]
     pub layout: Option<Workspace<Pane>>,
+    /// The areas folded (ide.md 2): apart from the layout, which an earlier LabCraft reads with every area open.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "BTreeSet::is_empty")]
+    pub folded: BTreeSet<areas::Area>,
     /// The keys of the store of the user, `group.name` → value (commands.md 9.7).
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub settings: Map<String, Value>,
@@ -125,11 +130,11 @@ pub struct Prefs {
     pub fields_taken: bool,
 }
 
-/// The layout of [`Prefs`], none when it does not read: read first as any value, so that a layout the docking does
-/// not know fails alone.
-fn layout_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Workspace<Pane>>, D::Error> {
+/// A field of [`Prefs`] on the layout, its default when it does not read: read first as any value, so that a layout the
+/// docking does not know fails alone.
+fn or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(deserializer: D) -> Result<T, D::Error> {
     let value = Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).ok().flatten())
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// The settings as an earlier LabCraft kept them, before the keys of commands.md 9.7.
@@ -157,6 +162,7 @@ impl Default for Prefs {
     fn default() -> Prefs {
         Prefs {
             layout: None,
+            folded: BTreeSet::new(),
             settings: Map::new(),
             detached: None,
             operator: None,
@@ -375,6 +381,8 @@ pub struct Ide {
     unskip: bool,
     /// The layout of the dock, one value kept across frames: the dock edits it in place.
     workspace: Arc<Workspace<Pane>>,
+    /// The areas of the window around its centre: which are folded, and what is dragged between them (ide.md 2).
+    areas: areas::Areas,
     /// The OS window of each detached tab that has one, as it was drawn at the last frame.
     windows: Vec<(Pane, egui::ViewportId)>,
     /// Where each window of the system of a detached tab was at the last frame (`Content::own_window`).
@@ -583,7 +591,9 @@ impl Ide {
     /// The window, with the settings of the user.
     pub fn new(ctx: &egui::Context, mut prefs: Prefs) -> Ide {
         let platform = craft_keymap::egui::platform(ctx);
-        let workspace = Arc::new(pane::restored(prefs.layout.clone()));
+        let (workspace, mut folded) = areas::restored(prefs.layout.as_ref());
+        folded.extend(&prefs.folded);
+        let workspace = Arc::new(workspace);
         let prefs_changed = prefs.take_fields();
         let settings = Stores::of_user(&prefs.settings).values();
         ctx.set_theme(if settings.dark { egui::Theme::Dark } else { egui::Theme::Light });
@@ -612,6 +622,7 @@ impl Ide {
             prefs,
             prefs_changed,
             workspace,
+            areas: areas::Areas::new(folded),
             windows: Vec::new(),
             window_places: HashMap::new(),
             specs: Tracked::default(),
@@ -716,7 +727,7 @@ impl Ide {
 
     /// The settings of the user, as the window holds them now.
     pub fn prefs(&self) -> Prefs {
-        Prefs { layout: Some(pane::to_save(&self.workspace)), ..self.prefs.clone() }
+        Prefs { layout: Some(areas::to_save(&self.workspace)), folded: self.areas.folded().clone(), ..self.prefs.clone() }
     }
 
     /// Whether the settings changed since the last call: the app writes them.
@@ -733,6 +744,11 @@ impl Ide {
     /// The detached function whose window has focus, if it still is detached: the window of the project otherwise.
     pub fn focused(&self, view: &Published) -> Option<String> {
         self.focus.as_ref().and_then(Opened::function).filter(|function| view.is_detached(function)).map(str::to_owned)
+    }
+
+    /// The layout of the dock now, with the tabs and the detached windows that the settings do not keep: for the tests.
+    pub fn layout(&self) -> &craft_behavior::dock::Layout<Pane> {
+        self.workspace.layout()
     }
 
     /// The panes in a floating window of the dock, as its layout holds them now: the detached tabs.
@@ -1143,22 +1159,19 @@ impl Ide {
         asked.into_iter().chain(commands).collect()
     }
 
-    /// The permissions of each pane where it is now (`pane::permissions_in`).
-    fn permissions(&self) -> impl Fn(&Pane) -> Permissions + use<> {
-        let floating = pane::floating(self.workspace.layout());
-        move |pane: &Pane| pane::permissions_in(pane, floating.contains(pane))
-    }
-
-    /// Changes the layout of the dock as the window asks (the dock's own gestures it applies itself).
+    /// Changes the layout of the dock as the window asks: all of it is allowed, where a gesture is not ([`areas::Rules`]).
     fn dock_apply(&mut self, action: Action<Pane>) -> Result<Vec<Pane>, craft_behavior::dock::DockError> {
-        let permissions = self.permissions();
-        Arc::make_mut(&mut self.workspace).apply(action, false, permissions)
+        areas::apply(Arc::make_mut(&mut self.workspace), action, areas::BY_COMMAND)
     }
 
-    /// Shows or hides a panel, where it was.
-    fn dock_set_visible(&mut self, pane: Pane, visible: bool) -> Result<(), craft_behavior::dock::DockError> {
-        let permissions = self.permissions();
-        Arc::make_mut(&mut self.workspace).set_visible(pane, visible, None, false, permissions)
+    /// Whether the user sees a view: its area is not folded, and shows it.
+    fn view_shown(&self, view: &Pane) -> bool {
+        self.areas.shows(self.workspace.layout(), view)
+    }
+
+    /// Shows a view, in front of the others of its area, which unfolds.
+    fn show_view(&mut self, view: &Pane) {
+        self.prefs_changed |= self.areas.show(Arc::make_mut(&mut self.workspace), view);
     }
 
     /// Draws the window in `ui`, the whole of the viewport: with no host, the start page alone. The content is the
@@ -2358,12 +2371,10 @@ impl Ide {
             if self.workspace.layout().contains(&pane) || self.is_placing(tab) {
                 continue;
             }
-            let beside = self.docked_function();
-            let start = self.workspace.layout().contains(&Pane::Start).then_some(Pane::Start);
-            let anchor = beside.clone().or(start);
-            let _ = self.dock_apply(Action::open(pane, anchor.clone()));
-            // The start page gives way to the first function opened in its place.
-            if beside.is_none() && anchor == Some(Pane::Start) {
+            let start_alone = areas::centre(self.workspace.layout()) == [Pane::Start];
+            let _ = areas::open_in_centre(Arc::make_mut(&mut self.workspace), pane);
+            // The start page gives way to the first function opened in its place, not to one that opens in its own window.
+            if start_alone && view.opened.contains(tab) {
                 let _ = self.dock_apply(Action::close(Pane::Start));
             }
         }
@@ -2433,7 +2444,6 @@ impl Ide {
         let height = height.clamp(160.0, screen.height().max(160.0));
         let rect = craft_ui_contract::contract::keep_inside(egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, height)), screen);
         let kept = rect.translate(-self.dock_at);
-        self.keep_centre(&pane);
         if self.dock_apply(Action::float(pane.clone(), kept)).is_err() {
             return;
         }
@@ -2442,16 +2452,6 @@ impl Ide {
             && let Some(placement) = place.and_then(|place| place.placement)
         {
             let _ = self.dock_apply(Action::set_native(pane, Some(placement)));
-        }
-    }
-
-    /// The last tab of a file among the tabs of the project is leaving them: the start page takes its place, so
-    /// that the centre of the window stays where the tabs open (ide.md 2).
-    fn keep_centre(&mut self, pane: &Pane) {
-        let layout = self.workspace.layout();
-        let docked = layout.panels().into_iter().filter(|other| other.is_tab() && !pane::is_floating(layout, other)).count();
-        if docked == 1 && !pane::is_floating(layout, pane) && !layout.contains(&Pane::Start) {
-            let _ = self.dock_apply(Action::open(Pane::Start, Some(pane.clone())));
         }
     }
 
@@ -2603,7 +2603,7 @@ impl Ide {
                 keys::RUN => item_state(self.can_run(view, shown).is_ok(), None),
                 keys::STOP => item_state(self.running.as_ref().is_some_and(|running| !running.stopping()), None),
                 "view.toggle_panel" => {
-                    let visible = param("panel").and_then(|name| Pane::panel(&name)).is_some_and(|pane| self.workspace.layout().contains(&pane));
+                    let visible = param("panel").and_then(|name| Pane::panel(&name)).is_some_and(|pane| self.view_shown(&pane));
                     item_state(project, Some(visible))
                 }
                 "view.set_view" => {
@@ -2620,7 +2620,7 @@ impl Ide {
                 "view.close_function" => item_state(shown.is_some() || self.target(view).type_file.is_some(), None),
                 // On the tabs of the window of the project (ide.md 3).
                 "view.close_others" | "view.close_to_the_right" => item_state(view.main.tab().is_some(), None),
-                "view.close_all" => item_state(!view.opened.is_empty(), None),
+                "view.close_all" => item_state(!view.opened.is_empty() || self.workspace.layout().contains(&Pane::Start), None),
                 keys::FIT | keys::ZOOM_ACTUAL | "view.open_trace" | keys::OPEN_TRACE => item_state(shown.is_some(), None),
                 keys::SELECT_ALL
                 | keys::SELECT_UPSTREAM
@@ -2823,9 +2823,12 @@ impl Ide {
         } else {
             Vec::new()
         };
-        if !own.is_empty() {
+        // The dock draws neither those windows nor the areas folded.
+        let mut unseen = self.areas.hidden(self.workspace.layout());
+        unseen.extend(own.iter().cloned());
+        if !unseen.is_empty() {
             let dock_shown: BTreeSet<PanelKey> =
-                self.workspace.layout().panels().into_iter().filter(|pane| !own.contains(pane)).map(PanelKey::of).collect();
+                self.workspace.layout().panels().into_iter().filter(|pane| !unseen.contains(pane)).map(PanelKey::of).collect();
             if *self.dock_shown != dock_shown {
                 self.dock_shown = Tracked::new(dock_shown);
             }
@@ -2846,19 +2849,30 @@ impl Ide {
             palette_chosen: None,
         };
         // The dock reports its gestures as actions, which the window applies below: what they change around them (the
-        // start page, the session) is decided before (decision of the owner, 2026-11-16).
+        // centre, the session) is decided before (decision of the owner, 2026-11-16).
         // The menu of a tab has the window's own Close, which goes through the session (`panel_rows`).
         // A tab closes by its × and a middle click too (#278).
         // The windows of the dock float in the window of the project, which keeps the panels (ide.md 9); the window of the
         // system of a detached tab is the window's own (`Content::own_window`).
-        let config = DockConfig::default().native_windows(false).close_menu_items(false).tab_close_buttons(true);
-        let hide = if own.is_empty() { HidePanels::None } else { HidePanels::Except(&dock_shown) };
+        // No drop makes a place that the areas do not have, and a tab released where nothing takes it goes back: released
+        // out of the window, or with Ctrl held, it has a window (ide.md 2).
+        let config = DockConfig::default()
+            .native_windows(false)
+            .close_menu_items(false)
+            .tab_close_buttons(true)
+            .new_dock_zones(false)
+            .drop_edges(DockSides::NONE)
+            .float_on_empty_drop(false);
+        let hide = if unseen.is_empty() { HidePanels::None } else { HidePanels::Except(&dock_shown) };
         let output = egui::CentralPanel::default()
             .show(ui, |ui| {
                 content.ide.dock_at = ui.max_rect().min.to_vec2();
                 DockArea::new("Dock", Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui)
             })
             .inner;
+        let ide = &mut *content.ide;
+        ide.areas.follow_drag(ui.ctx(), ide.workspace.layout());
+        ide.areas.whole_bodies(ui.ctx(), output.response.id, ide.workspace.layout());
         let mut windows = output.windows;
         let mut own_actions = Vec::new();
         for pane in &own {
@@ -2879,14 +2893,6 @@ impl Ide {
         }
         let before = if moved { self.tabs_in_dock() } else { Vec::new() };
         for action in actions {
-            // A tab dragged out of the tabs of the project, into a window of its own.
-            if let Action::Float { panel, .. }
-            | Action::MoveGroup { panel, to: DockTarget::Float { .. }, .. }
-            | Action::MoveColumn { panel, to: DockTarget::Float { .. }, .. } = &action
-                && panel.is_tab()
-            {
-                self.keep_centre(panel);
-            }
             if let Action::Activate { panel, .. } = &action
                 && let Some(tab) = panel.tab()
                 && view.main.tab().as_ref() != Some(&tab)
@@ -2896,7 +2902,9 @@ impl Ide {
                 let reply = host.send(tab.show_command(), show_params(&tab, view.preview.as_ref() == Some(&tab)));
                 self.asking_show = Some((tab, reply));
             }
-            if self.dock_apply(action).is_ok() {
+            // Under the rules the dock was drawn with.
+            let rules = |pane: &Pane| self.specs.permissions(pane);
+            if areas::apply(Arc::make_mut(&mut self.workspace), action, rules).is_ok() {
                 self.prefs_changed = true;
             }
         }
@@ -3036,12 +3044,6 @@ impl Ide {
         }
     }
 
-    /// A tab of a file among the tabs of the project, not in a window of its own: where a new tab goes.
-    fn docked_function(&self) -> Option<Pane> {
-        let layout = self.workspace.layout();
-        layout.panels().into_iter().find(|pane| pane.is_tab() && !pane::is_floating(layout, pane)).cloned()
-    }
-
     /// A tab that the user dragged out of the dock, or back into it, asks the session to detach or to dock it.
     fn ask_placing(&mut self, host: &dyn Host, view: &Published) {
         let tabs: Vec<(Opened, bool)> = self
@@ -3129,12 +3131,7 @@ impl Ide {
             }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
             panels::Asked::RunOn(on) => self.choose_bench(on),
-            // Unlike `view.toggle_panel` with `on`, a panel already there behind another tab comes forward too.
-            panels::Asked::Reveal(pane) => {
-                let before = self.workspace.layout().clone();
-                let shown = self.dock_set_visible(pane, true).is_ok();
-                self.prefs_changed |= shown && *self.workspace.layout() != before;
-            }
+            panels::Asked::Reveal(pane) => self.show_view(&pane),
             panels::Asked::PickType { file, terminal, default, add } => {
                 let purpose = if add { types::Purpose::Add { default } } else { types::Purpose::Set };
                 self.open_types(view, &file, &terminal, purpose);
@@ -4148,9 +4145,7 @@ impl Ide {
                         }
                     },
                 }
-                if !self.workspace.layout().contains(&Pane::Project) && self.dock_set_visible(Pane::Project, true).is_ok() {
-                    self.prefs_changed = true;
-                }
+                self.show_view(&Pane::Project);
             }
             "project.new" | "project.open" => {
                 let folder = params.get("folder").and_then(Value::as_str).filter(|folder| !folder.is_empty()).map(str::to_owned);
@@ -4162,9 +4157,8 @@ impl Ide {
             keys::PALETTE => self.open_palette(view),
             keys::HOME => {
                 if host.is_some() {
-                    let anchor = self.docked_function();
                     if !self.workspace.layout().contains(&Pane::Start) {
-                        let _ = self.dock_apply(Action::open(Pane::Start, anchor));
+                        let _ = areas::open_in_centre(Arc::make_mut(&mut self.workspace), Pane::Start);
                     }
                     let _ = self.dock_apply(Action::activate(Pane::Start));
                 }
@@ -4506,18 +4500,24 @@ impl Ide {
             // The layout is the user's: the window keeps it, the session never sees it.
             "view.toggle_panel" => {
                 let Some(pane) = params.get("panel").and_then(Value::as_str).and_then(Pane::panel) else {
-                    self.say("view.toggle_panel: `panel` is one of project, palette, inspector, problems, run");
+                    self.say(format!("view.toggle_panel: `panel` is one of {}", pane::names()));
                     return;
                 };
-                let visible = self.workspace.layout().contains(&pane);
-                let on = params.get("on").and_then(Value::as_bool).unwrap_or(!visible);
-                if on != visible && self.dock_set_visible(pane, on).is_ok() {
-                    self.prefs_changed = true;
-                }
+                let on = params.get("on").and_then(Value::as_bool);
+                self.prefs_changed |= self.areas.set_shown(Arc::make_mut(&mut self.workspace), &pane, on);
+            }
+            "view.move_panel" => {
+                let named = |name: &str| params.get(name).and_then(Value::as_str);
+                let (Some(pane), Some(area)) = (named("panel").and_then(Pane::panel), named("area").and_then(areas::Area::named)) else {
+                    self.say(format!("view.move_panel: `panel` is one of {}, and `area` one of {}", pane::names(), areas::names()));
+                    return;
+                };
+                self.prefs_changed |= self.areas.move_to(Arc::make_mut(&mut self.workspace), &pane, area);
             }
             // The layout of ide.md 2, every detached tab docked again (commands.md 6.7).
             "view.reset_layout" => {
-                Arc::make_mut(&mut self.workspace).replace(pane::default_workspace());
+                let front = view.main.tab().map(|tab| Pane::of(&tab));
+                self.areas.reset(Arc::make_mut(&mut self.workspace), front.as_ref());
                 self.prefs_changed = true;
                 if let Some(host) = host {
                     // Asked by the dock: it leaves them where it put them until the session answers.
@@ -4541,6 +4541,10 @@ impl Ide {
                     && let Value::Object(named) = tab.params()
                 {
                     params.extend(named);
+                }
+                // The start page is a tab of the window alone: the session closes the others.
+                if id == "view.close_all" {
+                    let _ = self.dock_apply(Action::close(Pane::Start));
                 }
                 // The operator window of the function shown (commands.md 9.9).
                 if id == "view.operator_window"
@@ -5087,6 +5091,7 @@ fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
 
 impl DockPanels<Pane> for Content<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut egui::Ui, _: &mut BodyCx<'_>) {
+        self.ide.areas.drew(pane, ui.max_rect());
         // The panels have a margin; the tab of a function gives its canvas the whole of it.
         match pane {
             Pane::Function(_) | Pane::Type(_) if pane::is_floating(self.ide.workspace.layout(), pane) => self.detached_body(ui, pane),
@@ -5097,8 +5102,33 @@ impl DockPanels<Pane> for Content<'_> {
         }
     }
 
-    /// The menu of a tab of a function or of a type: detach or dock it, close it (decision of the owner, 2026-11-16).
+    /// The empty centre has no strip of tabs: what it says takes its whole group.
+    fn group_view(&mut self, panels: &[Pane], _: usize, ui: &mut egui::Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
+        if panels != [Pane::Centre] {
+            return None;
+        }
+        if let GroupAt::Show(_) = at {
+            self.ide.areas.drew(&Pane::Centre, ui.max_rect());
+            self.asked.extend(centre::show(ui, &self.ide.keymap).map(panels::Asked::Window));
+        }
+        Some(centre::HEIGHT)
+    }
+
+    /// The dock's own rows on the place of a pane: a view stays in the areas, and the window has its own `Detach` and `Dock`
+    /// for the tab of a file (ide.md 2).
+    fn show_dock_menu_command(&self, _: &Pane, command: DockCommands) -> bool {
+        !matches!(command, DockCommands::FloatPanel | DockCommands::DockPanel | DockCommands::FloatGroup | DockCommands::MovePanelTo)
+    }
+
+    /// The menu of a tab of a function or of a type: detach or dock it, close it (decision of the owner, 2026-11-16). That of
+    /// a view: move it to another area.
     fn panel_rows(&mut self, pane: &Pane) -> Vec<PanelRow> {
+        if let Some((_, name, _)) = pane::PANELS.iter().find(|(view, _, _)| view == pane) {
+            let here = areas::Zones::read(self.ide.workspace.layout()).area_of(pane);
+            let others = areas::AREAS.iter().filter(|(area, _, _)| Some(*area) != here);
+            let rows = others.map(|(_, area, _)| PanelRow::Command(keys::move_panel(name, area))).collect();
+            return vec![PanelRow::Submenu("Move to".into(), rows)];
+        }
         let Some(tab) = pane.tab() else { return Vec::new() };
         let detached = self.view.is_tab_detached(&tab);
         let place = if detached { "view.dock" } else { "view.detach" };
@@ -5161,6 +5191,8 @@ fn brand_mark() -> egui::ImageSource<'static> {
 /// What the dock reads of each pane: its title and where it may go.
 #[derive(Clone, Debug, Default, PartialEq, craft_ui_contract::contract::PlainData)]
 struct Specs {
+    /// Where the panes may go now.
+    rules: areas::Rules,
     /// The panes in a floating window.
     floating: Vec<Pane>,
     /// The tabs an agent edited while they were not shown (ide.md 8).
@@ -5170,7 +5202,8 @@ struct Specs {
 impl Specs {
     fn of(ide: &Ide) -> Specs {
         let dots = ide.agent_view.dots.iter().map(|function| Pane::Function(function.clone())).collect();
-        Specs { floating: pane::floating(ide.workspace.layout()), dots }
+        let layout = ide.workspace.layout();
+        Specs { rules: ide.areas.rules(layout), floating: pane::floating(layout), dots }
     }
 }
 
@@ -5180,7 +5213,7 @@ impl PanelSpecs<Pane> for Specs {
     }
 
     fn permissions(&self, pane: &Pane) -> Permissions {
-        pane::permissions_drawn(pane, self.floating.contains(pane))
+        self.rules.permissions(pane, self.floating.contains(pane))
     }
 }
 
@@ -5378,6 +5411,8 @@ impl Content<'_> {
                 }
                 None
             }
+            // Its group draws it (`group_view`).
+            Pane::Centre => None,
             Pane::Function(function) => self.function(ui, function),
             Pane::Type(file) => self.type_tab(ui, file, false),
         };
@@ -5505,8 +5540,9 @@ impl Content<'_> {
                     asked = Some(panels::Asked::Command("view.detach".to_owned(), json!({ "function": function })));
                 }
                 ui.separator();
-                // The same button as in a detached window: here it shows or hides the panel of the window of the project.
-                let visible = self.ide.workspace.layout().contains(&Pane::Inspector);
+                // The same button as in a detached window: here it shows the view of the window of the project, or folds its
+                // area.
+                let visible = self.ide.view_shown(&Pane::Inspector);
                 if icon::toggle(ui, Icon::Inspector, visible, true, "Inspector").clicked() {
                     asked = Some(panels::Asked::Command("view.toggle_panel".to_owned(), json!({ "panel": "inspector" })));
                 }

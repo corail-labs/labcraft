@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use craft_behavior::dock::PanelState;
 use egui::{FontData, Key, Modifiers};
 use egui_kittest::kittest::{By, Queryable};
 use egui_kittest::{Harness, LazyRenderer, TestRenderer};
@@ -781,27 +782,20 @@ fn the_divider_of_a_split_moves_keeps_160_pixels_to_each_view_and_goes_back_to_t
     near(diagram(&harness), halves, "the diagram beside the text again");
 }
 
+/// `view.toggle_panel` (commands.md 6.7): a view behind another comes in front, then its area folds, then it comes back.
 #[test]
-fn a_panel_closed_comes_back_from_view() {
+fn a_view_behind_another_is_shown_then_its_area_folds_then_comes_back() {
     let mut harness = harness(fake());
-    let state = harness.state_mut();
-    let before = state.ide.prefs().layout.unwrap();
-    assert!(before.layout().contains(&labcraft_ide::Pane::Run));
-    harness.key_press(Key::F1);
-    steps(&mut harness, 3);
-    palette_field(&harness).type_text("view.toggle_panel {\"panel\": \"run\"}");
-    steps(&mut harness, 2);
-    harness.key_press(Key::Enter);
-    steps(&mut harness, 3);
-    assert!(!harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Run));
+    let front = |harness: &Harness<'_, State>| harness.state().ide.layout().panel_state(&labcraft_ide::Pane::Run) == PanelState::Front;
+    assert!(!front(&harness), "Problems is in front of Run");
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"run\"}");
+    assert!(front(&harness) && has_tab(&harness, "Run"));
+    harness.state_mut().ide.take_prefs_changed();
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"run\"}");
+    assert!(!has_tab(&harness, "Run") && !has_tab(&harness, "Problems"), "the bottom area is folded");
     assert!(harness.state_mut().ide.take_prefs_changed());
-    harness.key_press(Key::F1);
-    steps(&mut harness, 3);
-    palette_field(&harness).type_text("view.toggle_panel {\"panel\": \"run\"}");
-    steps(&mut harness, 2);
-    harness.key_press(Key::Enter);
-    steps(&mut harness, 3);
-    assert!(harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Run));
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"run\"}");
+    assert!(front(&harness) && has_tab(&harness, "Run") && has_tab(&harness, "Problems"));
 }
 
 /// The field of the command palette: the inspector has fields of its own (ide.md 4).
@@ -919,13 +913,16 @@ fn a_tab_detaches_into_a_floating_window_and_docks_back() {
 
 /// The tab of a function, by its title in the tab strip.
 fn tab_centre(harness: &Harness<'_, State>, title: &str) -> egui::Pos2 {
+    tab(harness, title).unwrap_or_else(|| panic!("no tab {title}")).rect().center()
+}
+
+fn tab<'h>(harness: &'h Harness<'_, State>, title: &'h str) -> Option<egui_kittest::Node<'h>> {
     use egui_kittest::kittest::NodeT as _;
-    harness
-        .query_all_by_label(title)
-        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Tab)
-        .unwrap_or_else(|| panic!("no tab {title}"))
-        .rect()
-        .center()
+    harness.query_all_by_label(title).find(|node| node.accesskit_node().role() == egui::accesskit::Role::Tab)
+}
+
+fn has_tab(harness: &Harness<'_, State>, title: &str) -> bool {
+    tab(harness, title).is_some()
 }
 
 /// A tab closes by its ×, by a middle click on its title, and by the items of its menu (ide.md 3, #278); the panels
@@ -1144,14 +1141,15 @@ fn click_role(harness: &mut Harness<'_, State>, label: &str, role: egui::accessk
 }
 
 #[test]
-fn the_inspector_button_of_a_tab_hides_and_shows_the_inspector_panel() {
+fn the_inspector_button_of_a_tab_folds_and_shows_the_area_of_the_inspector() {
     let mut harness = harness(fake());
     steps(&mut harness, 4);
-    assert!(harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Inspector));
+    let folded = |harness: &Harness<'_, State>| harness.state().ide.prefs().folded.into_iter().collect::<Vec<_>>();
+    assert_eq!(folded(&harness), []);
     click_role(&mut harness, "Inspector", egui::accesskit::Role::Button);
-    assert!(!harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Inspector));
+    assert_eq!(folded(&harness), [labcraft_ide::areas::Area::Right]);
     click_role(&mut harness, "Inspector", egui::accesskit::Role::Button);
-    assert!(harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Inspector));
+    assert_eq!(folded(&harness), []);
 }
 
 #[test]
@@ -1414,7 +1412,7 @@ fn a_function_that_no_longer_draws_keeps_its_drawing_under_a_band_until_it_draws
     assert!(harness.query_by_label(band).is_some(), "the band");
     // Its first error: the code and the place of `nowhere`, line 6, column 18 of the text written above.
     assert!(harness.query_by_label_contains("LC2001  main.lcf 6:18  ·  unknown value `nowhere`").is_some(), "the first error");
-    // "Show in Problems" brings `Problems` forward, from behind `Run`, and back once closed.
+    // "Show in Problems" brings `Problems` forward, from behind `Run`, and back once its area is folded.
     click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
     assert!(harness.query_by_label("Errors only").is_none());
     harness.query_by_label("Show in Problems ›").expect("the end of the band").click();
@@ -1423,7 +1421,7 @@ fn a_function_that_no_longer_draws_keeps_its_drawing_under_a_band_until_it_draws
     shot(&mut harness, "kept");
     run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"problems\", \"on\": false}");
     steps(&mut harness, 3);
-    assert!(!harness.state().ide.prefs().layout.unwrap().layout().contains(&labcraft_ide::Pane::Problems));
+    assert!(harness.query_by_label("Errors only").is_none(), "its area is folded");
     harness.query_by_label("Show in Problems ›").expect("the end of the band").click();
     steps(&mut harness, 4);
     assert!(harness.query_by_label("Errors only").is_some(), "Problems shown again");
@@ -5301,6 +5299,8 @@ fn a_window_that_does_not_check_says_so_when_asked_to() {
 
 #[path = "window/add_input.rs"]
 mod add_input;
+#[path = "window/areas.rs"]
+mod areas;
 #[path = "window/arms.rs"]
 mod arms;
 #[path = "window/branches.rs"]

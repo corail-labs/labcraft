@@ -370,6 +370,9 @@ fn editing(
     }
 }
 
+/// The panels of the window that a command names.
+const PANELS: [&str; 5] = ["project", "palette", "inspector", "problems", "run"];
+
 #[allow(clippy::too_many_lines)]
 pub(super) fn catalog() -> Vec<Command> {
     vec![
@@ -2074,7 +2077,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.close_all",
             "Close All",
             "Close every tab of the window of the project",
-            "Closes every tab of the window of the project; the start page is shown when a tab was. The detached windows stay. Returns `{ \"shown\" }`.",
+            "Closes every tab of the window of the project, whose centre is then empty; the start page, which is the window's own, closes when the window runs the command. The detached windows stay. Returns `{ \"shown\" }`.",
             object(&[], &[]),
             WINDOW_ERRORS,
         ),
@@ -2134,14 +2137,11 @@ pub(super) fn catalog() -> Vec<Command> {
         window(
             "view.toggle_panel",
             "Toggle Panel",
-            "Show or hide a panel of the window",
-            "Shows or hides `project`, `palette`, `inspector`, `problems` or `run`. Without `on`, it puts the panel in the other state.",
+            "Show a panel of the window, or fold its area",
+            "Shows `project`, `palette`, `inspector`, `problems` or `run`, in front of the other panels of its area, which unfolds; a panel on the screen already folds its area. With `on`, the one or the other.",
             object(
                 &[
-                    (
-                        "panel",
-                        json!({ "type": "string", "description": "The panel.", "enum": ["project", "palette", "inspector", "problems", "run"] }),
-                    ),
+                    ("panel", json!({ "type": "string", "description": "The panel.", "enum": PANELS })),
                     ("on", json!({ "type": "boolean", "description": "Whether to show it; by default, the other state." })),
                 ],
                 &["panel"],
@@ -2149,10 +2149,24 @@ pub(super) fn catalog() -> Vec<Command> {
             WINDOW_ERRORS,
         ),
         window(
+            "view.move_panel",
+            "Move Panel",
+            "Move a panel to another area of the window",
+            "Moves `project`, `palette`, `inspector`, `problems` or `run` to the left, the bottom or the right area, and shows it there, as its last tab.",
+            object(
+                &[
+                    ("panel", json!({ "type": "string", "description": "The panel.", "enum": PANELS })),
+                    ("area", json!({ "type": "string", "description": "The area.", "enum": ["left", "bottom", "right"] })),
+                ],
+                &["panel", "area"],
+            ),
+            WINDOW_ERRORS,
+        ),
+        window(
             "view.reset_layout",
             "Reset Layout",
             "Put the panels back and dock every detached tab",
-            "Puts the panels back where the IDE puts them by default, and docks every detached tab.",
+            "Puts the panels back in the areas where the IDE puts them by default, unfolds the areas, and docks every detached tab.",
             object(&[], &[]),
             WINDOW_ERRORS,
         ),

@@ -7,6 +7,7 @@ use craft_keymap::{Binding, CommandDef, CommandRef, Keymap, Platform, Scope, Sco
 use craft_menu::{Item, Menu, MenuBar, MenuRole, Node};
 use serde_json::json;
 
+use crate::areas::AREAS;
 use crate::pane::PANELS;
 
 /// `Download`, a command of the window: the project held in memory as a zip, on the web only (ide.md 12).
@@ -393,6 +394,12 @@ pub fn runtime_catalog(
             defs.push(CommandDef::new(CommandRef::new(*id), *label, Scope::app()).with_dispatch(Dispatch::App));
         }
     }
+    // The areas a view moves to, in the menu of its title: one command, named by where it goes.
+    for (_, panel, _) in PANELS {
+        for (_, area, label) in AREAS {
+            defs.push(CommandDef::new(move_panel(panel, area), *label, Scope::app()).with_dispatch(Dispatch::App));
+        }
+    }
     let catalog = AppCatalog::new(defs, generation).ok();
     (catalog.map(|catalog| silenced.iter().fold(catalog, |catalog, id| catalog.replace_defaults(id.clone(), Vec::new()))), states)
 }
@@ -429,6 +436,11 @@ pub fn key_of(keymap: &Keymap, command: &CommandRef) -> Option<String> {
 /// The command of `view.toggle_panel` for a panel.
 pub fn toggle_panel(name: &str) -> CommandRef {
     CommandRef::with_params("view.toggle_panel", json!({ "panel": name }))
+}
+
+/// The command of `view.move_panel` that moves a panel to an area.
+pub fn move_panel(name: &str, area: &str) -> CommandRef {
+    CommandRef::with_params("view.move_panel", json!({ "panel": name, "area": area }))
 }
 
 /// The command of `view.set_view` for the tab shown, as the window fills it.

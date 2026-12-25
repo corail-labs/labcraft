@@ -1824,7 +1824,7 @@ fn close_others_to_the_right_and_all_and_move_tab_keep_the_tabs_of_the_window_of
     // Others: `c` stays, and is shown since `double`, shown, went.
     assert_eq!(ok(&mut session, "view.close_others", json!({ "function": "c" })), json!({ "shown": "c" }));
     assert_eq!(session.view().opened, ["c"]);
-    // All: the start page.
+    // All: none is shown.
     assert_eq!(ok(&mut session, "view.close_all", json!({})), json!({ "shown": null }));
     assert!(session.view().opened.is_empty());
     // To the right of `c`, with `b` shown: `b` stays shown.
@@ -1878,6 +1878,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
         ("project.open", json!({ "folder": "/q" })),
         ("project.download", json!({})),
         ("view.toggle_panel", json!({ "panel": "run" })),
+        ("view.move_panel", json!({ "panel": "run", "area": "left" })),
         ("view.reset_layout", json!({})),
     ] {
         assert_eq!(error(&mut session, id, params).code, "command.not_enabled", "{id}");
