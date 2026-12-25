@@ -1761,10 +1761,10 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
     }
     ui.horizontal(|ui| {
         let mut shown = values_shown;
-        if ui.checkbox(&mut shown, "Values on the wires").changed() {
+        if ui.checkbox(&mut shown, crate::table::name(crate::keys::VALUES)).changed() {
             asked = Some(Asked::Window(crate::keys::VALUES));
         }
-        if ui.button("Open a trace…").clicked() {
+        if ui.button(crate::table::name(crate::keys::OPEN_TRACE)).clicked() {
             asked = Some(Asked::Window(crate::keys::OPEN_TRACE));
         }
     });

@@ -1,6 +1,6 @@
 //! A newer version (ide.md 2, "A newer version"; decisions of the owner, 2026-12-11, #331): the desktop app asks GitHub
 //! for the latest release of LabCraft, at start and once a day while `updates.check` is on, and at once for
-//! `Help > Check for Updates`, on a thread of its own, and gives the window what it found. The request is that of
+//! `Help > Check for updates`, on a thread of its own, and gives the window what it found. The request is that of
 //! `craft-update` (no network code here): one GET, with nothing about the user, the machine or the project, and a
 //! User-Agent without the version. `LABCRAFT_NO_UPDATE_CHECK` (cli.md 8) stops every request.
 
@@ -44,7 +44,7 @@ pub enum Failure {
 /// Asks GitHub for the body of its latest release (blocking: it runs on the thread of the check). Tests give their own.
 pub type Source = Arc<dyn Fn() -> Result<String, Failure> + Send + Sync>;
 
-/// The answer of a check on its way: whether `Help > Check for Updates` waits for it.
+/// The answer of a check on its way: whether `Help > Check for updates` waits for it.
 struct Waiting {
     receiver: Receiver<Result<String, Failure>>,
     asked: bool,
@@ -122,7 +122,7 @@ impl Checker {
         Some(if wait > DAY { Duration::ZERO } else { wait })
     }
 
-    /// `Help > Check for Updates`: a check at once, even with `updates.check` off, whose answer [`Self::tick`] gives as
+    /// `Help > Check for updates`: a check at once, even with `updates.check` off, whose answer [`Self::tick`] gives as
     /// asked; a check already on its way becomes asked. Under the variable, the answer at once that this computer does
     /// not check.
     pub fn ask(&mut self, now: SystemTime, wake: impl Fn() + Send + 'static) -> Option<(Found, bool)> {
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(requests(&count), 0, "no check at start with updates.check off");
         assert_eq!(checker.ask(now, || {}), None);
         checker.settle();
-        assert!(matches!(checker.tick(now, false, || {}), Some((Found::Newer(_), true))), "Help > Check for Updates answers");
+        assert!(matches!(checker.tick(now, false, || {}), Some((Found::Newer(_), true))), "Help > Check for updates answers");
         assert_eq!(requests(&count), 1);
     }
 

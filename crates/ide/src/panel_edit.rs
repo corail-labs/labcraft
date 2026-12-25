@@ -189,11 +189,11 @@ fn asked_of(
             Some(Asked::Command("signature.set_default".to_owned(), with_file(json!({ "terminal": terminal, "default": default }), file)))
         }
         inspector::Answer::Choice { key, chosen } if key == "kind" => {
-            placing("panel.set_kind", json!({ "element": element.name, "kind": kinds.get(chosen)? }), "Change Kind")
+            placing("panel.set_kind", json!({ "element": element.name, "kind": kinds.get(chosen)? }), "Change kind")
         }
         inspector::Answer::Choice { key, chosen } if key == "direction" => {
             let direction = direction_word(*directions.get(chosen)?);
-            placing("panel.set_kind", json!({ "element": element.name, "kind": element.kind, "direction": direction }), "Change Kind")
+            placing("panel.set_kind", json!({ "element": element.name, "kind": element.kind, "direction": direction }), "Change kind")
         }
         inspector::Answer::Text { key, value } => {
             let name = key.strip_prefix("argument ")?;
@@ -220,7 +220,7 @@ fn asked_of(
             let Takes::Word(words) = element.kind()?.argument(name)?.takes else { return None };
             argument(name, json!(words.get(chosen)?))
         }
-        inspector::Answer::Pressed { key } if key == "free" => placing("panel.free", json!({ "elements": [element.name] }), "Remove Fixed Position"),
+        inspector::Answer::Pressed { key } if key == "free" => placing("panel.free", json!({ "elements": [element.name] }), "Remove fixed position"),
         inspector::Answer::Pressed { .. } => None,
     }
 }
@@ -248,10 +248,10 @@ pub fn quoted(text: &str) -> String {
 /// of the owner, 2026-12-05). `None` for a selection, which is no edit.
 pub fn command_of(intent: &Intent, file: &str, elements: &[Element]) -> Option<(String, Value)> {
     let (id, params, label) = match intent {
-        Intent::Move { elements: moving, by } => ("panel.move", json!({ "elements": moving, "by": [by.0, by.1] }), "Move Elements"),
-        Intent::Resize { element, size } => ("panel.resize", json!({ "element": element, "size": [size.0, size.1] }), "Resize Element"),
+        Intent::Move { elements: moving, by } => ("panel.move", json!({ "elements": moving, "by": [by.0, by.1] }), "Move elements"),
+        Intent::Resize { element, size } => ("panel.resize", json!({ "element": element, "size": [size.0, size.1] }), "Resize element"),
         Intent::Drop { kind, control, at } => {
-            ("panel.add", json!({ "kind": kind, "direction": direction_word(*control), "at": [at.0, at.1] }), "Add Element")
+            ("panel.add", json!({ "kind": kind, "direction": direction_word(*control), "at": [at.0, at.1] }), "Add element")
         }
         // A name places nothing.
         Intent::Rename { element, name } => {
@@ -272,7 +272,7 @@ fn with_file(mut params: Value, file: &str) -> Value {
 
 /// `panel.delete` of the elements selected, after the free ones are fixed.
 pub fn delete(selected: &[String], file: &str, elements: &[Element]) -> (String, Value) {
-    fixing("panel.delete", json!({ "elements": selected }), "Delete Elements", file, elements)
+    fixing("panel.delete", json!({ "elements": selected }), "Delete elements", file, elements)
 }
 
 /// `id` after a `panel.move` by nothing of every free element, which fixes them where they are (commands.md 9.9), in one
@@ -316,7 +316,7 @@ mod tests {
             json!({ "commands": [
                 { "id": "panel.move", "params": { "file": "m.lcf", "elements": ["a", "c"], "by": [0, 0] } },
                 { "id": "panel.move", "params": { "file": "m.lcf", "elements": ["b"], "by": [8, 0] } },
-            ], "label": "Move Elements" })
+            ], "label": "Move elements" })
         );
         let renamed = Intent::Rename { element: "a".to_owned(), name: "volts".to_owned() };
         assert_eq!(
@@ -347,11 +347,11 @@ mod tests {
             free,
             Some(Asked::Command(
                 "commands.batch".to_owned(),
-                json!({ "commands": [fix, { "id": "panel.free", "params": { "file": "m.lcf", "elements": ["b"] } }], "label": "Remove Fixed Position" })
+                json!({ "commands": [fix, { "id": "panel.free", "params": { "file": "m.lcf", "elements": ["b"] } }], "label": "Remove fixed position" })
             ))
         );
         let kind = asked_of(inspector::Answer::Choice { key: "kind".to_owned(), chosen: 0 }, (&elements[1], &elements), "m.lcf", &["text_box"], &[]);
         let set = json!({ "id": "panel.set_kind", "params": { "file": "m.lcf", "element": "b", "kind": "text_box" } });
-        assert_eq!(kind, Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": [fix, set], "label": "Change Kind" }))));
+        assert_eq!(kind, Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": [fix, set], "label": "Change kind" }))));
     }
 }

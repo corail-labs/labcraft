@@ -1,15 +1,14 @@
 //! The kinds of file that the shell opens in a tab, and the views of each (`docs/ide.md`, 3 and 11): a registry that the
 //! host fills, "kind of file → its views", rather than a choice in code. It is the first point of contribution, "an
-//! editor for a kind of file"; the host draws each view, the shell knows only its id, its icon and what it says.
+//! editor for a kind of file"; the host draws each view, the shell knows only its id and its icon.
 
 use crate::icon::Icon;
 
-/// A view of a tab: its id for the host, the icon of its button in the tab, and what the button says on hover.
+/// A view of a tab: its id for the host, and the icon of its button in the tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View<V> {
     pub id: V,
     pub icon: Icon,
-    pub hover: &'static str,
 }
 
 /// A kind of file: the extension of its files, without the dot, and its views, the first being the one a tab opens in.
@@ -61,8 +60,8 @@ mod tests {
 
     fn kinds() -> Kinds<u8> {
         let mut kinds = Kinds::new();
-        kinds.add("lcf", vec![View { id: 1, icon: Icon::Diagram, hover: "Diagram" }, View { id: 2, icon: Icon::Text, hover: "Text" }]);
-        kinds.add("lct", vec![View { id: 2, icon: Icon::Text, hover: "Text" }]);
+        kinds.add("lcf", vec![View { id: 1, icon: Icon::Diagram }, View { id: 2, icon: Icon::Text }]);
+        kinds.add("lct", vec![View { id: 2, icon: Icon::Text }]);
         kinds
     }
 
@@ -85,7 +84,7 @@ mod tests {
     #[test]
     fn a_kind_added_again_replaces_the_one_before() {
         let mut kinds = kinds();
-        kinds.add("lct", vec![View { id: 3, icon: Icon::Block, hover: "Form" }, View { id: 2, icon: Icon::Text, hover: "Text" }]);
+        kinds.add("lct", vec![View { id: 3, icon: Icon::Block }, View { id: 2, icon: Icon::Text }]);
         assert_eq!(kinds.views("Step.lct").iter().map(|view| view.id).collect::<Vec<_>>(), [3, 2]);
         assert_eq!(kinds.views("gain.lcf").len(), 2);
     }

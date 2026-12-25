@@ -69,7 +69,7 @@ fn a_text_that_parses_is_written_as_one_step_whatever_its_errors() {
     assert_eq!(saved, json!({ "written": true, "revision": sha(WRONG) }));
     assert_eq!(text(&memory, "/p/f.lcf").as_deref(), Some(WRONG), "CR LF became LF");
     assert_eq!(steps(&mut session), 1);
-    assert_eq!(ok(&mut session, "history.list", json!({}))["steps"][0]["label"], "Edit Text");
+    assert_eq!(ok(&mut session, "history.list", json!({}))["steps"][0]["label"], "Edit text");
     ok(&mut session, "history.undo", json!({}));
     assert_eq!(text(&memory, "/p/f.lcf").as_deref(), Some(START));
 }

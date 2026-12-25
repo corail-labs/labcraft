@@ -19,7 +19,7 @@ use labcraft_engine::view::Published;
 
 use crate::areas::{AREAS, Area, Areas, ViewDrag, Zones};
 use crate::pane::Pane;
-use crate::{Ide, keys, panels};
+use crate::{Ide, keys, panels, table};
 
 fn icon_of(view: &Pane) -> Icon {
     match view {
@@ -91,6 +91,7 @@ impl Ide {
                 Area::Right => Icon::AreaRight,
             },
             name: (*label).to_owned(),
+            says: table::said(&keys::toggle_area(name)).1.to_owned(),
             key: keys::key_of(&self.keymap, &keys::toggle_area(name)),
             shown: if zones.zone(*area).views.is_empty() { Err(no_view(label)) } else { Ok(!self.areas.is_folded(*area)) },
         };
@@ -105,6 +106,7 @@ impl Ide {
             let item = Item {
                 icon: icon_of(pane),
                 name: pane.title(),
+                says: pane.panel_name().map_or("", |name| table::said(&keys::show_panel(name)).1).to_owned(),
                 key: pane.panel_name().and_then(|name| keys::key_of(&self.keymap, &keys::show_panel(name))),
                 shown: self.areas.shows_in(zones, pane),
                 kept: self.areas.keeps(pane),

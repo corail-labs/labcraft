@@ -447,8 +447,11 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     let shows = |sent: &[(String, Value)]| sent.iter().filter(|(id, _)| id.starts_with("view.show")).count();
     assert_eq!(shows(&harness.state().host.sent.borrow()[before..]), 0, "a primitive opens nothing");
     let abs = harness.get_by_label("abs").rect().center();
+    // The button of the tab bar has the name of the row.
+    let named = |harness: &Harness<'_, State>| harness.query_all_by_label("Open in a window").count();
+    let before = named(&harness);
     click_with(&mut harness, abs, egui::PointerButton::Secondary, Modifiers::NONE);
-    assert!(harness.query_by_label("Open").is_none() && harness.query_by_label("Open in a window").is_none(), "no menu on a primitive");
+    assert!(harness.query_by_label("Open").is_none() && named(&harness) == before, "no menu on a primitive");
     harness.key_press(Key::Escape);
     steps(&mut harness, 2);
     // `core`, before `tool`, is closed again: its lines would push `tool` out of the panel.
@@ -471,7 +474,10 @@ fn the_shipped_libraries_follow_the_project_read_only() {
         assert!(harness.query_by_label(absent).is_none(), "no `{absent}`");
     }
     assert!(harness.query_by_label("Open").is_some());
-    let item = harness.get_by_label("Open in a window").rect().center();
+    // The button of the tab bar has the name of the row: the row is the one under "Open".
+    let left = harness.get_by_label("Open").rect().left();
+    let rows = harness.query_all_by_label("Open in a window").map(|node| node.rect());
+    let item = rows.min_by(|a, b| (a.left() - left).abs().total_cmp(&(b.left() - left).abs())).unwrap().center();
     click_at(&mut harness, item, Modifiers::NONE);
     steps(&mut harness, 6);
     let view = harness.state().host.snapshot().view;
@@ -644,8 +650,8 @@ fn the_toolbar_of_a_tab_has_a_margin_and_the_canvas_none() {
     near(first.top() - tab.bottom(), 4.0 + 3.0, "above the first button");
 }
 
-const PANEL_SPLIT: &str = "Panel | Diagram: the panel beside the diagram";
-const TEXT_SPLIT: &str = "Text | Diagram: the text beside the diagram";
+const PANEL_SPLIT: &str = "Panel beside the diagram";
+const TEXT_SPLIT: &str = "Text beside the diagram";
 
 /// #626: the toggle Panel | Diagram, after the one of Text | Diagram. Worked out from the issue and ide.md 3: lit when the
 /// tab shows the panel beside the diagram, the icons of the views then unlit; a click shows that split with `view.set_view`
@@ -947,6 +953,17 @@ fn menu_row(harness: &Harness<'_, State>, label: &str) -> Option<egui::Pos2> {
     harness.query_all_by_label(label).map(|node| node.rect()).find(|rect| rect.top() > 40.0).map(|rect| rect.center())
 }
 
+/// The row `label` of an open menu, or the title `label` of the bar: a row that can be checked has a role of its own.
+fn menu_item<'h>(harness: &'h Harness<'_, State>, label: &'h str) -> Option<egui_kittest::Node<'h>> {
+    use egui::accesskit::Role;
+    harness
+        .query_all_by(move |node| {
+            let of_a_menu = matches!(node.role(), Role::MenuItem | Role::MenuItemCheckBox | Role::MenuItemRadio);
+            of_a_menu && node.label().is_some_and(|found| found == label)
+        })
+        .last()
+}
+
 /// The areas as the layout of the window has them.
 fn zones(harness: &Harness<'_, State>) -> labcraft_ide::areas::Zones {
     labcraft_ide::areas::Zones::read(harness.state().ide.layout())
@@ -992,16 +1009,16 @@ fn a_tab_closes_by_its_cross_a_middle_click_and_its_menu() {
     click_with(&mut harness, at, egui::PointerButton::Middle, Modifiers::NONE);
     assert_eq!(opened(&harness), ["main"]);
     assert_eq!(harness.state().host.snapshot().view.main.function.as_deref(), Some("main"));
-    // Close Others from the menu of a tab, a right click on its title.
+    // Close others from the menu of a tab, a right click on its title.
     run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
     run_in_palette(&mut harness, "view.show_function {\"function\": \"broken\"}");
     steps(&mut harness, 4);
     let at = tab_centre(&harness, "helper");
     click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
-    for item in ["Close to the Right", "Close All"] {
+    for item in ["Close to the right", "Close all"] {
         assert!(harness.query_by_label(item).is_some(), "the menu has {item}");
     }
-    let item = harness.get_by_label("Close Others").rect().center();
+    let item = harness.get_by_label("Close others").rect().center();
     click_at(&mut harness, item, Modifiers::NONE);
     steps(&mut harness, 3);
     assert_eq!(opened(&harness), ["helper"]);
@@ -1036,7 +1053,7 @@ fn shown_tab(harness: &Harness<'_, State>) -> String {
 }
 
 /// The order of the tabs is the one the user sees (ide.md 3): a preview takes the place of the preview before it on the
-/// strip as in the session, a tab dragged along the strip moves in the session, and Close to the Right closes what is
+/// strip as in the session, a tab dragged along the strip moves in the session, and Close to the right closes what is
 /// on the right of the tab on the strip.
 #[test]
 fn the_tabs_keep_the_order_of_the_strip_and_close_to_the_right_follows_it() {
@@ -1070,10 +1087,10 @@ fn the_tabs_keep_the_order_of_the_strip_and_close_to_the_right_follows_it() {
     assert_eq!(opened(&harness), ["main", "other", "broken"]);
     run_in_palette(&mut harness, "view.move_tab {\"function\": \"main\", \"to\": 2}");
     steps(&mut harness, 4);
-    // Close to the Right of `other` closes `broken` and `main`, on its right.
+    // Close to the right of `other` closes `broken` and `main`, on its right.
     let at = tab_centre(&harness, "other");
     click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
-    let item = harness.get_by_label("Close to the Right").rect().center();
+    let item = harness.get_by_label("Close to the right").rect().center();
     click_at(&mut harness, item, Modifiers::NONE);
     steps(&mut harness, 3);
     assert_eq!(opened(&harness), ["other"]);
@@ -2010,7 +2027,7 @@ fn the_settings_dialog_writes_the_store_of_the_user_or_of_the_project() {
     let mut harness = harness(fake());
     steps(&mut harness, 4);
     // The gear of the top bar.
-    harness.get_by_label("Settings").click();
+    harness.get_by_label("Settings…").click();
     steps(&mut harness, 4);
     assert!(harness.query_by_label("Block fill").is_some(), "open");
     shot(&mut harness, "settings");
@@ -2045,7 +2062,7 @@ fn the_settings_dialog_writes_the_store_of_the_user_or_of_the_project() {
 fn a_search_of_the_settings_starts_at_the_top_of_the_page() {
     let mut harness = harness(fake());
     steps(&mut harness, 4);
-    harness.get_by_label("Settings").click();
+    harness.get_by_label("Settings…").click();
     steps(&mut harness, 4);
     let top = harness.get_by_label("Theme").rect().top();
     harness.get_by_role_and_label(egui::accesskit::Role::Button, "AI").click();
@@ -2212,7 +2229,7 @@ fn a_text_typed_is_written_after_a_pause_when_it_parses() {
     steps(&mut harness, 4);
     assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{MAIN}\n// a note\n")));
     let history = harness.state().host.session.borrow_mut().execute("history.list", &json!({})).unwrap();
-    assert_eq!(history["steps"][0]["label"], "Edit Text", "{history}");
+    assert_eq!(history["steps"][0]["label"], "Edit text", "{history}");
     shot(&mut harness, "text-written");
 }
 
@@ -2301,7 +2318,7 @@ fn ctrl_s_in_the_text_writes_at_once_what_waits_for_its_pause() {
         // The pause passes: nothing more to write.
         steps(&mut harness, 8);
         assert_eq!(file(&harness, "/p/main.lcf"), Some(expected));
-        assert_eq!(history_labels(&harness), ["Edit Text"], "one step, same frame: {same_frame}");
+        assert_eq!(history_labels(&harness), ["Edit text"], "one step, same frame: {same_frame}");
         assert_eq!(texts_sent(&harness), 1, "sent once, same frame: {same_frame}");
     }
 }
@@ -2329,7 +2346,7 @@ fn ctrl_s_while_a_text_is_being_written_sends_the_next_one_after_it() {
         assert_eq!(file(&harness, "/p/main.lcf"), Some(format!("{MAIN}// one, two")), "after the answer, frames held: {held}");
         steps(&mut harness, 8);
         assert_eq!(texts_sent(&harness), 2, "frames held: {held}");
-        assert_eq!(history_labels(&harness), ["Edit Text", "Edit Text"], "a step for each text, frames held: {held}");
+        assert_eq!(history_labels(&harness), ["Edit text", "Edit text"], "a step for each text, frames held: {held}");
     }
 }
 
@@ -3011,7 +3028,9 @@ fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stay
     harness.input_mut().events.push(button(on_y, secondary, false));
     steps(&mut harness, 3);
     assert!(harness.query_by_label("Label…").is_some(), "the menu of the primitive is open");
-    assert!(harness.query_by_label_contains("Open ").is_none(), "no entry for a primitive");
+    use egui_kittest::kittest::NodeT as _;
+    let opens: Vec<_> = harness.query_all_by_label_contains("Open ").filter_map(|node| node.accesskit_node().label()).collect();
+    assert!(opens.iter().all(|label| label == "Open in a window"), "no entry for a primitive, only the button of the tab bar: {opens:?}");
     harness.key_press(Key::Escape);
     steps(&mut harness, 3);
     let (on_a, _) = canvas_element(&harness, "a, helper");
@@ -3132,8 +3151,9 @@ fn real_hardware_is_the_bench_with_no_simulation_file() {
     }
     // No longer planned: no card.
     let keymap = labcraft_ide::keys::keymap(craft_keymap::Platform::Windows);
-    let entries = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, true, true);
-    let web = labcraft_ide::catalog::palette_entries(&keymap, true, true, false, false, false);
+    let desktop = labcraft_ide::keys::Offers { agents: true, hardware: true, updates: true, ..labcraft_ide::keys::Offers::default() };
+    let entries = labcraft_ide::catalog::palette_entries(&keymap, true, &desktop);
+    let web = labcraft_ide::catalog::palette_entries(&keymap, true, &labcraft_ide::keys::Offers { hardware: false, updates: false, ..desktop });
     assert!(web.iter().all(|entry| entry.id != "ide.real_hardware"), "not where the host has no native library");
     assert!(entries.iter().all(|entry| entry.id != "ide.planned.instruments"));
     let real = entries.iter().find(|entry| entry.id == "ide.real_hardware").expect("an entry of the palette");
@@ -5186,7 +5206,7 @@ fn the_grid_asks_again_after_a_setting_a_check_and_a_file_and_never_waits() {
 
 /// A newer version (ide.md 2, #331): what the app found, given here as GitHub would make it found, shows a mark beside
 /// the version in the top bar and opens nothing; a click opens the dialog, whose `Skip this version` keeps the version
-/// in `updates.skipped`, so that its mark goes and that of a newer one comes; `Help > Check for Updates` asks the app
+/// in `updates.skipped`, so that its mark goes and that of a newer one comes; `Help > Check for updates` asks the app
 /// and always answers in the dialog, and a release found again by hand is no longer skipped.
 #[test]
 fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
@@ -5225,7 +5245,7 @@ fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
     harness.state_mut().ide.update_found(Found::Newer(release("9.2.0")), false);
     steps(&mut harness, 2);
     assert!(harness.query_by_label(&marked("9.2.0")).is_some(), "a newer one shows");
-    // `Help > Check for Updates`: the app is asked, and the dialog waits for its answer.
+    // `Help > Check for updates`: the app is asked, and the dialog waits for its answer.
     harness.state_mut().outward.clear();
     harness.state_mut().ide.ask("ide.check_updates");
     steps(&mut harness, 2);
@@ -5317,7 +5337,7 @@ fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     assert_eq!(harness.state().outward, [Outward::OpenLink("https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned())]);
 }
 
-/// The web page always serves the latest (ide.md 2): `Check for Updates` asked all the same says why, and asks nothing.
+/// The web page always serves the latest (ide.md 2): `Check for updates` asked all the same says why, and asks nothing.
 #[test]
 fn a_window_that_does_not_check_says_so_when_asked_to() {
     let mut harness = harness(fake());
@@ -5347,6 +5367,8 @@ mod fields;
 mod in_its_box;
 #[path = "window/locked.rs"]
 mod locked;
+#[path = "window/menus.rs"]
+mod menus;
 #[path = "window/open.rs"]
 mod open;
 #[path = "window/save.rs"]

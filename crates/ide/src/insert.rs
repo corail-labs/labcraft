@@ -600,7 +600,7 @@ pub fn command(file: &str, quick: &Quick, picked: &Picked, catalog: &Catalog, af
             commands.extend([json!({ "id": id, "params": Value::Object(add) }), json!({ "id": "wire.connect", "params": wire })]);
             commands.extend(routes);
             commands.extend(after);
-            ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Insert Node" }))
+            ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Insert node" }))
         }
     })
 }
@@ -633,7 +633,7 @@ pub(crate) fn leave(file: &str, leave: &labcraft_editor::Leave) -> (String, Valu
         None => ("wire.leave".to_owned(), params),
         Some(moved) => {
             let commands = vec![remove_open(file, moved), json!({ "id": "wire.leave", "params": params })];
-            ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Move Wire End" }))
+            ("commands.batch".to_owned(), json!({ "commands": commands, "label": "Move wire end" }))
         }
     }
 }
@@ -769,7 +769,7 @@ mod tests {
         let wired = json!({ "commands": [
             { "id": "node.add", "params": { "file": "main.lcf", "call": "notifier.new" } },
             { "id": "wire.connect", "params": { "file": "main.lcf", "from": "stop", "to": "$0.initial" } },
-        ], "label": "Insert Node" });
+        ], "label": "Insert node" });
         let batch = Untyped { function: "main".to_owned(), id: "commands.batch".to_owned(), params: wired.clone(), call: "notifier.new".to_owned() };
         let (id, params) = batch.typed(&["bool".to_owned()]);
         assert_eq!(id, "commands.batch");

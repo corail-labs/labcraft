@@ -2151,7 +2151,12 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   start page is a tab of its own, the house of the top bar brings it back, and it gives way to the first function
   opened in its place. The actions that only the window has are named `ide.*` (the command palette, the start page,
   fit, the theme, reduced motion, the values on the wires, a trace to open, the cards of what is planned): the menus,
-  the keys and the palette run them as they run commands, and the session never sees them. The icons of `kit-shell`
+  the keys and the palette run them as they run commands, and the session never sees them. **One table**, `table` of
+  `ide`, gives each command its name, its sentence and its default keys; a command of the session with no row there has
+  those of the registry, and one that turns a setting on and off the title and the help of the setting. The menus, the
+  keymap, the palette and the hovers read it, and write no name. A test of `table` fails on a command of the table or of the
+  registry that is in no menu, in no setting and not in the list of those that the palette alone has; the menus outside
+  the bar are lists of the test. The icons of `kit-shell`
   are drawn as lines: a glyph that no installed face has stops egui, and the web has no fonts of the system.
 - **The commands of a move.** `Intent::Move` is `node.move`; with the setting "fix every node at the first move", a
   `commands.batch` of a `node.place` of every other free node where the drawing puts it, then the `node.move`, one
@@ -2159,17 +2164,17 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   the focus, menu `Edit`) are `layout.arrange` on the selection, or on the whole function when nothing is selected. The
   window follows the result of each of these commands (`Ide::edits`): a failure puts the nodes of a move back, and a
   node named by its line that got a label stays selected by its label (`renamed`). The settings "fix every node at the
-  first move" (off) and "mark the fixed nodes" (on) are preferences of the user, in the menu `View` and the palette.
+  first move" (off) and "mark the fixed nodes" (on) are preferences of the user, in the dialog `Settings` and the palette.
   The inspector of `kit-shell` has fields that edit (`Control`: an integer, a
   choice, a button), which give back what the user did (`Answer`): for a node, X and Y (`node.place`), its view
   (`node.set_view`) and "Remove the fixed position" (`layout.arrange`); for several, the view and the button.
-- **The commands of a wire.** `Intent::Wire` is `wire.connect`, `Intent::Rewire` a `commands.batch` ("Move Wire"),
+- **The commands of a wire.** `Intent::Wire` is `wire.connect`, `Intent::Rewire` a `commands.batch` ("Move wire"),
   followed as a move is (`Ide::edits`): a failure says why and takes the wire back. `ide.wire` (W, scope `Diagram`, menu
   `Edit`) starts a wire from the terminal in focus. The settings "replace only with Alt" and "accept it" (both off) are
-  preferences of the user, in the menu `View` and the palette, as those of a move.
+  preferences of the user, in the dialog `Settings` and the palette, as those of a move.
 - **Quick insertion and Delete.** `ide.quick_insert` (Space) and `ide.delete` (Delete, Backspace), scope `Diagram`, menu
   `Edit`. The list of quick insertion (`insert.rs`) opens where the canvas says, takes the keyboard, and gives it back
-  to the canvas when it closes; a choice is one `node.add` or `constant.add`, or a `commands.batch` ("Insert Node") of
+  to the canvas when it closes; a choice is one `node.add` or `constant.add`, or a `commands.batch` ("Insert node") of
   it and its `wire.connect`, which names the new node `$0` (commands.md 6.7). A structure chosen there becomes the tool of two points of the canvas (15.4). Delete
   is a `commands.batch` ("Delete") of the `wire.disconnect` of the wires selected and of those of the terminals, then
   `node.delete`. The catalog is read again after each check (`Callables::catalog`); the recent insertions, at most 32,

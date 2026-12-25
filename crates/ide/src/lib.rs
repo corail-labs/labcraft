@@ -85,6 +85,7 @@ pub mod service;
 mod settings_dialog;
 mod split;
 mod structures;
+pub mod table;
 pub mod text;
 mod type_view;
 mod types;
@@ -276,7 +277,7 @@ pub enum Outward {
     /// `Connect an AI agent` (ide.md 8): write the entry of the MCP server in the MCP clients found, then give the lines
     /// of what was done with [`Ide::connected_clients`].
     ConnectAgent,
-    /// `Help > Check for Updates` (ide.md 2): ask GitHub at once, then give what was found with [`Ide::update_found`].
+    /// `Help > Check for updates` (ide.md 2): ask GitHub at once, then give what was found with [`Ide::update_found`].
     CheckUpdates,
     /// `Install now` (ide.md 2): download the MSI of this version, check it, start it and close; say how far with
     /// [`Ide::update_downloading`], or why it stopped with [`Ide::update_failed`].
@@ -389,7 +390,7 @@ pub struct Ide {
     checks_updates: bool,
     /// The newer release found, its mark in the top bar and its dialog.
     updates: updates::Notice,
-    /// `Help > Check for Updates` found again the release skipped: `updates.skipped` is taken out at the next frame.
+    /// `Help > Check for updates` found again the release skipped: `updates.skipped` is taken out at the next frame.
     unskip: bool,
     /// The layout of the dock, one value kept across frames: the dock edits it in place.
     workspace: Arc<Workspace<Pane>>,
@@ -889,7 +890,7 @@ impl Ide {
         self.reaches_hardware = reaches;
     }
 
-    /// The app asks GitHub for a newer release (ide.md 2): the desktop says so once, and `Help` gets `Check for Updates`.
+    /// The app asks GitHub for a newer release (ide.md 2): the desktop says so once, and `Help` gets `Check for updates`.
     pub fn set_checks_updates(&mut self, checks: bool) {
         self.checks_updates = checks;
     }
@@ -899,7 +900,7 @@ impl Ide {
         self.checks_updates && self.settings.update_checks
     }
 
-    /// What a check for a newer release came to (ide.md 2): `asked` by `Help > Check for Updates`, which answers in its
+    /// What a check for a newer release came to (ide.md 2): `asked` by `Help > Check for updates`, which answers in its
     /// dialog; the others change only the mark of the top bar.
     pub fn update_found(&mut self, found: updates::Found, asked: bool) {
         if self.updates.found(found, asked, &self.settings.skipped) {
@@ -1080,7 +1081,7 @@ impl Ide {
 
     /// What the window that has focus shows: its detached window, else the window of the project.
     fn target<'a>(&self, view: &'a Published) -> &'a WindowShown {
-        self.focus.as_ref().and_then(|tab| view.detached.iter().find(|shown| shown.shows(tab))).unwrap_or(&view.main)
+        window_of(view, self.focus.as_ref())
     }
 
     /// Before each frame, from eframe's `raw_input_hook` (the desktop app, the web page, and the tests between frames):
@@ -1322,8 +1323,9 @@ impl Ide {
             self.menu_bar = menus;
             self.make_catalog(false);
         }
+        // Of the window that it opened in: a press elsewhere moves the focus, and must not move the rows under the pointer.
         let entries = if self.palette.is_open() {
-            catalog::palette_entries(&self.keymap, host.is_some(), self.offers_agents(), self.in_memory, self.reaches_hardware, self.checks_updates)
+            catalog::palette_entries(&self.keymap, host.is_some(), &self.offers(window_of(&view, self.palette_in.as_ref())))
         } else {
             Vec::new()
         };
@@ -1338,15 +1340,15 @@ impl Ide {
         });
         // The interface of the window (decisions of the owner, 2026-11-16): the theme, then the detached mode to come.
         let tools = [
-            Tool { icon: Icon::Settings, hover: "Settings".to_owned(), command: keys::SETTINGS.to_owned(), planned: false },
+            Tool { icon: Icon::Settings, hover: table::name(keys::SETTINGS).to_owned(), command: keys::SETTINGS.to_owned(), planned: false },
             if self.settings.dark {
                 Tool { icon: Icon::Sun, hover: "Light theme".to_owned(), command: keys::DARK.to_owned(), planned: false }
             } else {
-                Tool { icon: Icon::Moon, hover: "Dark theme".to_owned(), command: keys::DARK.to_owned(), planned: false }
+                Tool { icon: Icon::Moon, hover: table::name(keys::DARK).to_owned(), command: keys::DARK.to_owned(), planned: false }
             },
             Tool {
                 icon: Icon::DetachedMode,
-                hover: "Every function in its window: planned, #472".to_owned(),
+                hover: table::planned(keys::PLANNED_DETACHED_MODE),
                 command: keys::PLANNED_DETACHED_MODE.to_owned(),
                 planned: true,
             },
@@ -2255,17 +2257,14 @@ impl Ide {
         let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
         egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                let (hover, run_key) = match &refused {
-                    Ok(()) => (format!("Run {function}"), key(keys::RUN)),
-                    Err(why) => (why.clone(), None),
-                };
-                let run_hover = Hover::new(&hover, run_key.as_deref());
-                if icon::named_button(ui, Icon::Run, refused.is_ok(), &format!("Run {function}"), run_hover).clicked() {
+                let run_key = key(keys::RUN);
+                let hover = run_hover(&refused, run_key.as_deref());
+                if icon::named_button(ui, Icon::Run, refused.is_ok(), &format!("Run {function}"), hover).clicked() {
                     asked = Some(panels::Asked::Window(keys::RUN));
                 }
                 let abortable = self.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
                 let abort_key = key(keys::STOP);
-                let abort_hover = Hover::new("Abort the run", abort_key.as_deref());
+                let abort_hover = hover_of(keys::STOP, abort_key.as_deref());
                 if icon::named_button(ui, Icon::Stop, abortable, &format!("Abort the run of {function}"), abort_hover).clicked() {
                     asked = Some(panels::Asked::Window(keys::STOP));
                 }
@@ -2579,10 +2578,23 @@ impl Ide {
         }
     }
 
+    /// What the window has to offer now, for its menus and its command palette, over the tab that `shown` shows.
+    fn offers(&self, shown: &WindowShown) -> keys::Offers {
+        keys::Offers {
+            agents: self.offers_agents(),
+            in_memory: self.in_memory,
+            hardware: self.reaches_hardware,
+            updates: self.checks_updates,
+            tab_shown: shown.function.is_some() || shown.type_file.is_some(),
+            type_shown: shown.function.is_none() && shown.type_file.is_some(),
+        }
+    }
+
     /// The menus, laid out for the platform, with their keys and their states: those of the function shown act on the
     /// window that has focus.
     fn menus(&self, view: &Published, project: bool) -> Tracked<MenuBar> {
-        let mut menus = keys::menus(self.offers_agents(), self.in_memory, self.reaches_hardware, self.checks_updates);
+        let offers = self.offers(self.target(view));
+        let mut menus = keys::menus(&offers);
         // The menu of the system runs its own entry on a key that it shows: there, it shows none (see `show_view_keys`).
         if Target::current() != Target::Mac {
             keys::show_view_keys(&mut menus, &self.keymap);
@@ -2590,37 +2602,17 @@ impl Ide {
         let mut bar = Tracked::new(craft_menu::layout(&menus, Target::current(), &LayoutOptions::new("LabCraft")).bar);
         craft_menu::apply_keymap(&mut bar, &self.keymap);
         let shown = self.target(view).function.as_deref();
+        let type_shown = self.target(view).type_file.as_deref().filter(|_| offers.type_shown);
         let tab = shown.map(|function| tab_of(view, function)).unwrap_or_default();
+        let zones = areas::Zones::read(self.workspace.layout());
         craft_menu::apply_state(&mut bar, |command| {
             let id = command.id.as_str();
             let param = |name: &str| command.params.get(name).and_then(Value::as_str).map(str::to_owned);
             match id {
-                "project.new"
-                | "project.open"
-                | keys::HOME
-                | keys::PALETTE
-                | keys::DARK
-                | keys::LAB
-                | keys::REDUCED_MOTION
-                | keys::DRAG_PANS
-                | keys::FIX_EVERY_NODE
-                | keys::MARK_FIXED
-                | keys::COLOR_BY_TYPE
-                | keys::REPLACE_WITH_ALT
-                | keys::ACCEPT_MISMATCH
-                | keys::ROUTE_WITH_SHIFT_ALT
-                | keys::ABOUT => {
+                "project.new" | "project.open" | keys::HOME | keys::PALETTE | keys::DARK | keys::COLOR_BY_TYPE | keys::ABOUT => {
                     let checked = match id {
                         keys::DARK => Some(self.settings.dark),
-                        keys::LAB => Some(self.look() == kit_shell::theme::Look::Lab),
-                        keys::REDUCED_MOTION => Some(self.settings.reduced_motion),
-                        keys::DRAG_PANS => Some(self.settings.drag_pans),
-                        keys::FIX_EVERY_NODE => Some(self.settings.fix_every_node),
-                        keys::MARK_FIXED => Some(self.settings.mark_fixed),
                         keys::COLOR_BY_TYPE => Some(self.settings.by_type),
-                        keys::REPLACE_WITH_ALT => Some(self.settings.replace_with_alt),
-                        keys::ACCEPT_MISMATCH => Some(self.settings.accept_mismatch),
-                        keys::ROUTE_WITH_SHIFT_ALT => Some(self.settings.route_with_shift_alt),
                         _ => None,
                     };
                     // A key that the project holds is changed in the dialog (ide.md 2).
@@ -2642,10 +2634,18 @@ impl Ide {
                     let visible = param("panel").and_then(|name| Pane::panel(&name)).is_some_and(|pane| self.view_shown(&pane));
                     item_state(project, Some(visible))
                 }
+                // As its toggle of the top bar: an area with no view has nothing to show.
+                "view.toggle_area" => match param("area").and_then(|name| areas::Area::named(&name)) {
+                    Some(area) if project && !zones.zone(area).views.is_empty() => item_state(true, Some(!self.areas.is_folded(area))),
+                    _ => item_state(false, Some(false)),
+                },
                 "view.set_view" => {
                     let asked = (param("view"), param("split"));
-                    let now = (Some(tab.view.as_str().to_owned()), tab.split.map(|split| split.as_str().to_owned()));
-                    item_state(shown.is_some(), Some(asked == now))
+                    let now = match type_shown {
+                        Some(file) => (Some(view_of_type(view, file).as_str().to_owned()), None),
+                        None => (Some(tab.view.as_str().to_owned()), tab.split.map(|split| split.as_str().to_owned())),
+                    };
+                    item_state(offers.tab_shown, Some(asked == now))
                 }
                 "view.set_standard_view" => item_state(project, Some(view.standard_everywhere)),
                 "view.operator_window" => item_state(shown.is_some(), None),
@@ -2653,7 +2653,7 @@ impl Ide {
                 "history.undo" => item_state(self.history.undo.is_some(), None),
                 "history.redo" => item_state(self.history.redo.is_some(), None),
                 // The tab of a type shown closes too.
-                "view.close_function" => item_state(shown.is_some() || self.target(view).type_file.is_some(), None),
+                "view.close_function" => item_state(offers.tab_shown, None),
                 // On the tabs of the window of the project (ide.md 3).
                 "view.close_others" | "view.close_to_the_right" => item_state(view.main.tab().is_some(), None),
                 "view.close_all" => item_state(!view.opened.is_empty() || self.workspace.layout().contains(&Pane::Start), None),
@@ -2684,8 +2684,6 @@ impl Ide {
                 | keys::PARALLEL
                 | keys::RENAME => item_state(shown.is_some(), None),
                 keys::DEFINITION | keys::FORMAT => item_state(self.text_file(view, shown).is_some(), None),
-                keys::AUTOPATCH => item_state(!view.settings.project.contains_key(keyed::AUTOPATCH), Some(self.settings.autopatch)),
-                keys::INTO_WIRE => item_state(!view.settings.project.contains_key(keyed::INTO_WIRE), Some(self.settings.into_wire)),
                 _ => item_state(project, None),
             }
         });
@@ -2792,7 +2790,7 @@ impl Ide {
             // A click opens the zooms (#476): `Fit`, `100 %`, then 50 % and 200 %.
             let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
             let menu = vec![
-                Entry::new("Fit", key(keys::FIT), keys::FIT, Value::Null),
+                Entry::new(table::name(keys::FIT), key(keys::FIT), keys::FIT, Value::Null),
                 Entry::new("100 %", key(keys::ZOOM_ACTUAL), keys::ZOOM_ACTUAL, Value::Null),
                 Entry::new("50 %", None, keys::ZOOM, json!({ "zoom": 0.5 })),
                 Entry::new("200 %", None, keys::ZOOM, json!({ "zoom": 2.0 })),
@@ -3249,7 +3247,7 @@ impl Ide {
         }
         let Some(file) = file_of(view, function) else { return };
         let moving = json!({ "file": file, "nodes": nodes, "by": [by.0, by.1] });
-        self.send_fixing(host, view, function, &file, "node.move", moving, "Move Nodes");
+        self.send_fixing(host, view, function, &file, "node.move", moving, "Move nodes");
     }
 
     /// Nodes dropped over another frame (notation 2.4): `node.reframe`, with the setting "fix every node at the first
@@ -3264,7 +3262,7 @@ impl Ide {
         if let Some(object) = params.as_object_mut() {
             object.insert("file".to_owned(), json!(file));
         }
-        self.send_fixing(host, view, function, &file, "node.reframe", params, "Move Nodes Into Another Frame");
+        self.send_fixing(host, view, function, &file, "node.reframe", params, "Move nodes into another frame");
     }
 
     /// A move `id` of nodes on the canvas of `function`; with the setting "fix every node at the first move", in one batch
@@ -3752,7 +3750,7 @@ impl Ide {
         let value = self.value_named(function, &from).filter(|_| !through.contains(&"collect"));
         let arms = self.first_arms(function, &file, (&to, arm.as_deref()), value.as_ref(), None);
         let params = insert::with_arm(params, arm.as_deref());
-        let label = if branch { "Branch Wire" } else { "Connect Wire" };
+        let label = if branch { "Branch wire" } else { "Connect wire" };
         let mut after: Vec<Value> =
             routes.into_iter().map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } })).collect();
         after.extend(arms);
@@ -4254,9 +4252,9 @@ impl Ide {
             }
             keys::CHECK_UPDATES => {
                 if !self.checks_updates {
-                    self.say("Check for Updates: this window does not check, it always serves the latest");
+                    self.say("Check for updates: this window does not check, it always serves the latest");
                 } else if self.updates.is_installing() {
-                    self.say("Check for Updates: an update is being installed");
+                    self.say("Check for updates: an update is being installed");
                 } else if !self.updates.is_checking() {
                     // Over the dialog of a release too: it waits for this answer instead.
                     self.updates.checking();
@@ -4611,7 +4609,7 @@ impl Ide {
                 // What the window fills in: the function shown, and the other state of a toggle.
                 let names_tab = matches!(id.as_str(), "view.close_function" | "view.set_view" | "view.detach" | "view.dock" | "view.open_trace");
                 let unnamed = !params.contains_key("function") && !params.contains_key("file");
-                // Close Others and Close to the Right keep a tab of the window of the project: the one it shows.
+                // `Close others` and `Close to the right` keep a tab of the window of the project: the one it shows.
                 if matches!(id.as_str(), "view.close_others" | "view.close_to_the_right")
                     && unnamed
                     && let Some(tab) = view.main.tab()
@@ -4690,9 +4688,9 @@ fn named_constant_batch(
     commands.extend(second.map(|second| wire(second, replace, accept_mismatch)));
     commands.extend(size.map(|(width, height)| json!({ "id": "node.resize", "params": { "file": file, "node": name, "size": [width, height] } })));
     let label = match (second, size) {
-        (Some(_), _) => "Make Constant",
-        (None, Some(_)) => "Enlarge Constant",
-        (None, None) => "Move Constant",
+        (Some(_), _) => "Make constant",
+        (None, Some(_)) => "Enlarge constant",
+        (None, None) => "Move constant",
     };
     json!({ "commands": commands, "label": label })
 }
@@ -4704,7 +4702,7 @@ fn widen_batch(file: &str, constant: &str, at: (i64, i64), size: (i64, i64)) -> 
         { "id": "node.place", "params": { "file": file, "node": constant, "at": [at.0, at.1] } },
         { "id": "node.resize", "params": { "file": file, "node": constant, "size": [size.0, size.1] } },
     ]);
-    json!({ "commands": commands, "label": "Resize Constant" })
+    json!({ "commands": commands, "label": "Resize constant" })
 }
 
 /// The `commands.batch` of a named constant brought back onto its terminal (notation 2.7, "Moving"), one step: its value
@@ -4715,7 +4713,7 @@ fn put_back_batch(file: &str, constant: &str, to: &str, arm: Option<&str>, value
         { "id": "input.set_constant", "params": set },
         { "id": "node.delete", "params": { "file": file, "nodes": [constant] } },
     ]);
-    json!({ "commands": commands, "label": "Put Constant Back" })
+    json!({ "commands": commands, "label": "Put constant back" })
 }
 
 /// The parameters of `input.clear_constant` on `to`, of the arm `arm` for a `yield`.
@@ -4745,7 +4743,7 @@ fn field_command(file: &str, kind: labcraft_editor::FieldKind, text: &str, accep
                 { "id": "input.add_value", "params": { "file": file, "to": array } },
                 { "id": "input.set_constant", "params": set },
             ]);
-            ("commands.batch", json!({ "commands": commands, "label": "Add Element" }))
+            ("commands.batch", json!({ "commands": commands, "label": "Add element" }))
         }
         // The value of a named constant: its type is not judged (#380).
         FieldKind::NamedConstant { constant } => ("constant.set", json!({ "file": file, "constant": constant, "value": text })),
@@ -4851,17 +4849,17 @@ const EDITS: &[&str] = &[
 ];
 
 /// The kinds of file that open in a tab (ide.md 3; #364): a function, with the views of the session for it, and a
-/// type, with its form and its text; each view with its icon and what its button says.
+/// type, with its form and its text; each view with its icon.
 fn kinds() -> Kinds<ViewKind> {
     let view = |id: &ViewKind| {
-        let (icon, hover) = match id {
-            ViewKind::Diagram => (Icon::Diagram, "Diagram"),
-            ViewKind::Text => (Icon::Text, "Text"),
-            ViewKind::Block => (Icon::Block, "Block"),
-            ViewKind::Panel => (Icon::Panel, "Panel"),
-            ViewKind::Type => (Icon::Table, "Type"),
+        let icon = match id {
+            ViewKind::Diagram => Icon::Diagram,
+            ViewKind::Text => Icon::Text,
+            ViewKind::Block => Icon::Block,
+            ViewKind::Panel => Icon::Panel,
+            ViewKind::Type => Icon::Table,
         };
-        kinds::View { id: *id, icon, hover }
+        kinds::View { id: *id, icon }
     };
     let mut kinds = Kinds::new();
     kinds.add("lcf", views_of(&Opened::Function(String::new())).iter().map(view).collect());
@@ -5089,14 +5087,32 @@ fn select_params(function: &str, selection: &Selection) -> Value {
     json!({ "function": function, "nodes": selection.nodes, "wires": selection.wires, "terminals": selection.terminals })
 }
 
+/// The window that shows `tab` when it is detached, else that of the project.
+fn window_of<'a>(view: &'a Published, tab: Option<&Opened>) -> &'a WindowShown {
+    tab.and_then(|tab| view.detached.iter().find(|shown| shown.shows(tab))).unwrap_or(&view.main)
+}
+
+/// The hover of a command: its name, its key and its sentence.
+fn hover_of(command: impl Into<CommandRef>, key: Option<&str>) -> Hover<'_> {
+    let (name, says) = table::said(&command.into());
+    Hover::new(name, key).says(says)
+}
+
+/// The hover of `Run`: its key and what it does, or why it cannot run.
+fn run_hover<'a>(can_run: &'a Result<(), String>, key: Option<&'a str>) -> Hover<'a> {
+    match can_run {
+        Ok(()) => hover_of(keys::RUN, key),
+        Err(why) => hover_of(keys::RUN, None).says(why),
+    }
+}
+
 /// The actions of the start page (ide.md 10); `Connect an AI agent` where the window shows something of AI.
 fn start_actions(keymap: &Keymap, agents: bool) -> Vec<palette::Entry> {
     let key = |id: &str| keys::key_of(keymap, &CommandRef::new(id));
-    let entry = |id: &str, label: &str| palette::Entry { key: key(id), ..palette::Entry::new(id, label) };
-    let mut actions = vec![entry("project.new", "New project…"), entry("project.open", "Open folder…")];
-    actions.push(entry(keys::SETTINGS, "Settings…"));
+    let entry = |id: &str| palette::Entry { key: key(id), ..palette::Entry::new(id, table::name(id)) };
+    let mut actions = vec![entry("project.new"), entry("project.open"), entry(keys::SETTINGS)];
     if agents {
-        actions.push(entry(keys::CONNECT_AGENT, "Connect an AI agent…"));
+        actions.push(entry(keys::CONNECT_AGENT));
     }
     actions
 }
@@ -5208,8 +5224,8 @@ impl DockPanels<Pane> for Content<'_> {
         Some(centre::HEIGHT)
     }
 
-    /// The dock's own rows on the place of a pane: a view stays in the areas, and the window has its own `Detach` and `Dock`
-    /// for the tab of a file (ide.md 2).
+    /// The dock's own rows on the place of a pane: a view stays in the areas, and the window has its own `Open in a window` and
+    /// `Dock` for the tab of a file (ide.md 2).
     fn show_dock_menu_command(&self, _: &Pane, command: DockCommands) -> bool {
         !matches!(command, DockCommands::FloatPanel | DockCommands::DockPanel | DockCommands::FloatGroup | DockCommands::MovePanelTo)
     }
@@ -5551,12 +5567,12 @@ impl Content<'_> {
                         // Each view the tab shows is lit; a split with `Text`, or the panel beside the diagram, is the toggle
                         // of its split.
                         let lit = !text_split && !panel_split && (tab.view == shown.id || tab.split == Some(shown.id));
-                        if icon::toggle(ui, shown.icon, lit, true, shown.hover).clicked() {
+                        if icon::toggle(ui, shown.icon, lit, true, hover_of(keys::set_view(shown.id.as_str(), None), None)).clicked() {
                             let params = json!({ "function": function, "view": shown.id.as_str() });
                             asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                         }
                     }
-                    if icon::toggle(ui, Icon::Split, text_split, true, "Text | Diagram: the text beside the diagram").clicked() {
+                    if icon::toggle(ui, Icon::Split, text_split, true, hover_of(keys::set_view("text", Some("diagram")), None)).clicked() {
                         let params = if text_split {
                             json!({ "function": function, "view": "diagram" })
                         } else {
@@ -5565,7 +5581,7 @@ impl Content<'_> {
                         asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                     }
                     // The panel beside the diagram (#626).
-                    if icon::toggle(ui, Icon::PanelSplit, panel_split, true, "Panel | Diagram: the panel beside the diagram").clicked() {
+                    if icon::toggle(ui, Icon::PanelSplit, panel_split, true, hover_of(keys::set_view("panel", Some("diagram")), None)).clicked() {
                         let params = if panel_split {
                             json!({ "function": function, "view": "diagram" })
                         } else {
@@ -5579,69 +5595,64 @@ impl Content<'_> {
             // come, each opening its card.
             let key = |id: &str| keys::key_of(&self.ide.keymap, &CommandRef::new(id));
             let can_run = self.ide.can_run(view, Some(function));
-            let (run_hover, run_key) = match &can_run {
-                Ok(()) => (format!("Run {function}"), key(keys::RUN)),
-                Err(why) => (why.clone(), None),
-            };
-            let run_hover = Hover::new(&run_hover, run_key.as_deref());
-            if icon::named_button(ui, Icon::Run, live && can_run.is_ok(), &format!("Run {function}"), run_hover).clicked() {
+            let run_key = key(keys::RUN);
+            let hover = run_hover(&can_run, run_key.as_deref());
+            if icon::named_button(ui, Icon::Run, live && can_run.is_ok(), &format!("Run {function}"), hover).clicked() {
                 asked = Some(panels::Asked::Command(keys::RUN.to_owned(), json!({ "function": function })));
             }
             let stoppable = self.ide.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
-            if icon::button(ui, Icon::Stop, stoppable, Hover::new("Abort the run", key(keys::STOP).as_deref())).clicked() {
+            if icon::button(ui, Icon::Stop, stoppable, hover_of(keys::STOP, key(keys::STOP).as_deref())).clicked() {
                 asked = Some(panels::Asked::Window(keys::STOP));
             }
             let record = self.ide.settings.record_values;
             let record_hover = if record {
-                "Record values: on. The next run writes its trace, and its values show on the wires"
+                "On. The next run writes its trace, and its values show on the wires"
             } else {
-                "Record values: off. The next run writes no trace; the Run panel still gives its outputs"
+                "Off. The next run writes no trace; the Run panel still gives its outputs"
             };
+            let record_hover = Hover::new(table::name(keys::RECORD), None).says(record_hover);
             if icon::toggle(ui, Icon::Record, record, true, record_hover).clicked() {
                 asked = Some(panels::Asked::Window(keys::RECORD));
             }
             // The clock of the run (#578): the toggle always wins; the operator window alone runs in real time whatever it says.
             let real_time = self.ide.settings.real_time;
             let clock_hover = if real_time {
-                "Real time: on. A run goes on the real clock: a wait lasts as long, and Real hardware reaches the instruments"
+                "On. A run goes on the real clock: a wait lasts as long, and Real hardware reaches the instruments"
             } else if reads_live(view, function) {
-                "Real time: off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached. This \
+                "Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached. This \
                  function reads its panel live: its controls cannot be operated while it runs (real time only)."
             } else {
-                "Real time: off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached."
+                "Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached."
             };
-            let clock_text = if real_time { "Real time" } else { "Simulated" };
-            if icon::toggle_text(ui, Icon::Clock, clock_text, "Real time", real_time, true, clock_hover).clicked() {
+            let clock = table::name(keys::REAL_TIME);
+            let clock_text = if real_time { clock } else { "Simulated" };
+            if icon::toggle_text(ui, Icon::Clock, clock_text, clock, real_time, true, Hover::new(clock, None).says(clock_hover)).clicked() {
                 asked = Some(panels::Asked::Window(keys::REAL_TIME));
             }
-            for (icon, id, hover) in [
-                (Icon::Pause, keys::PLANNED_PAUSE, "Pause: planned, M5"),
-                (Icon::Breakpoint, keys::PLANNED_BREAKPOINT, "Breakpoint: planned, M5"),
-                (Icon::Watch, keys::PLANNED_WATCH, "Watch: planned, M5"),
-            ] {
-                if icon::planned(ui, icon, hover).clicked() {
+            for (icon, id) in [(Icon::Pause, keys::PLANNED_PAUSE), (Icon::Breakpoint, keys::PLANNED_BREAKPOINT), (Icon::Watch, keys::PLANNED_WATCH)] {
+                if icon::planned(ui, icon, &table::planned(id)).clicked() {
                     asked = Some(panels::Asked::Window(id));
                 }
             }
             ui.separator();
             // The actions on the diagram (the zoom is in the status bar): Fit, then the window; arrange and the tools
             // of editing come with their steps.
-            if icon::button(ui, Icon::Fit, live && zoom.is_some(), "Fit the diagram to the view").clicked() {
+            if icon::button(ui, Icon::Fit, live && zoom.is_some(), hover_of(keys::FIT, key(keys::FIT).as_deref())).clicked() {
                 self.ide.focus = detached.then(|| Opened::Function(function.to_owned()));
                 asked = Some(panels::Asked::Window(keys::FIT));
             }
             if detached {
-                if icon::button(ui, Icon::Dock, true, "Dock: back among the tabs of the project").clicked() {
+                if icon::button(ui, Icon::Dock, true, hover_of("view.dock", None)).clicked() {
                     asked = Some(panels::Asked::Command("view.dock".to_owned(), json!({ "function": function })));
                 }
                 ui.separator();
-                if icon::toggle(ui, Icon::Inspector, self.ide.prefs.detached_inspector, true, "Inspector").clicked() {
+                if icon::toggle(ui, Icon::Inspector, self.ide.prefs.detached_inspector, true, hover_of(keys::DETACHED_INSPECTOR, None)).clicked() {
                     asked = Some(panels::Asked::Window(keys::DETACHED_INSPECTOR));
                 }
-                if icon::toggle(ui, Icon::Palette, self.ide.prefs.detached_palette, true, "Palette of functions").clicked() {
+                if icon::toggle(ui, Icon::Palette, self.ide.prefs.detached_palette, true, hover_of(keys::DETACHED_PALETTE, None)).clicked() {
                     asked = Some(panels::Asked::Window(keys::DETACHED_PALETTE));
                 }
-            } else if icon::button(ui, Icon::Detach, true, "Detach: into a window of its own").clicked() {
+            } else if icon::button(ui, Icon::Detach, true, hover_of("view.detach", None)).clicked() {
                 asked = Some(panels::Asked::Command("view.detach".to_owned(), json!({ "function": function })));
             }
         });
@@ -5665,7 +5676,7 @@ impl Content<'_> {
         asked
     }
 
-    /// The toolbar of the tab of a type: its views, `Type` and `Text` (`view.set_view`), then `Detach` or `Dock`.
+    /// The toolbar of the tab of a type: its views, `Type` and `Text` (`view.set_view`), then `Open in a window` or `Dock`.
     fn type_toolbar(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
         let tokens = kit_shell::theme::Tokens::of(ui.ctx());
         let mut asked = None;
@@ -5679,19 +5690,17 @@ impl Content<'_> {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let now = view_of_type(self.view, file);
                     for shown in self.ide.kinds.views(file) {
-                        if icon::toggle(ui, shown.icon, shown.id == now, true, shown.hover).clicked() && shown.id != now {
+                        if icon::toggle(ui, shown.icon, shown.id == now, true, hover_of(keys::set_view(shown.id.as_str(), None), None)).clicked()
+                            && shown.id != now
+                        {
                             let params = json!({ "file": file, "view": shown.id.as_str() });
                             asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                         }
                     }
                 });
             ui.separator();
-            let (id, icon, hover) = if detached {
-                ("view.dock", Icon::Dock, "Dock: back among the tabs of the project")
-            } else {
-                ("view.detach", Icon::Detach, "Detach: into a window of its own")
-            };
-            if icon::button(ui, icon, true, hover).clicked() {
+            let (id, icon) = if detached { ("view.dock", Icon::Dock) } else { ("view.detach", Icon::Detach) };
+            if icon::button(ui, icon, true, hover_of(id, None)).clicked() {
                 asked = Some(panels::Asked::Command(id.to_owned(), json!({ "file": file })));
             }
         });
@@ -5999,7 +6008,7 @@ impl Content<'_> {
                             .into_iter()
                             .map(|(wire, via)| json!({ "id": "wire.route", "params": { "file": file, "wire": wire, "via": via } }))
                             .collect();
-                        let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": "Route Wire" }));
+                        let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": "Route wire" }));
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
@@ -6022,7 +6031,7 @@ impl Content<'_> {
                             }))
                             .chain(arms)
                             .collect();
-                        let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": "Move Wire" }));
+                        let reply = self.host.send("commands.batch", json!({ "commands": commands, "label": "Move wire" }));
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
@@ -6150,7 +6159,7 @@ impl Content<'_> {
                 // (notation 2.6, #831).
                 Intent::MakeTerminal { terminal, ty, from, to, arm, default } => {
                     if let Some(file) = file_of(view, function) {
-                        let label = if terminal.starts_with("input ") { "Make Input" } else { "Make Output" };
+                        let label = if terminal.starts_with("input ") { "Make input" } else { "Make output" };
                         let mut add = json!({ "file": file, "terminal": terminal, "type": ty });
                         if let (Some(default), Some(params)) = (&default, add.as_object_mut()) {
                             params.insert("default".to_owned(), json!(default));
@@ -6503,7 +6512,7 @@ mod field_tests {
         let within = labcraft_editor::InFrame::default();
         let first = ("err.duration".to_owned(), None);
         let off = named_constant_batch("main.lcf", "200 ms", "duration", Some((40, 64)), &within, &first, None, None, (false, false));
-        assert_eq!(off.get("label"), Some(&json!("Move Constant")));
+        assert_eq!(off.get("label"), Some(&json!("Move constant")));
         session.execute("commands.batch", &off).unwrap();
         let after = read(&mut session);
         for line in ["    duration = 200 ms\n", "    err = time.wait(duration)\n", "    node duration at (40, 64)\n"] {
@@ -6520,7 +6529,7 @@ mod field_tests {
         let first = ("line.parts.0".to_owned(), None);
         let corner =
             named_constant_batch("main.lcf", "\"MEAS:VOLT:DC?\"", "parts", Some((40, 32)), &within, &first, None, Some((120, 32)), (false, false));
-        assert_eq!(corner.get("label"), Some(&json!("Enlarge Constant")));
+        assert_eq!(corner.get("label"), Some(&json!("Enlarge constant")));
         session.execute("commands.batch", &corner).unwrap();
         let after = read(&mut session);
         for line in ["    parts = \"MEAS:VOLT:DC?\"\n", "    line = string.concat(parts, \"A\")\n", "    node parts at (40, 32) size (120, 32)\n"] {

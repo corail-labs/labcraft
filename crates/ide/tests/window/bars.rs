@@ -429,7 +429,7 @@ fn the_top_bar_follows_what_its_segments_say() {
     use labcraft_ide::agents::{Connected, Policy};
     use labcraft_ide::updates::{Found, Release};
     let version = labcraft_ide::VERSION;
-    for width in [640.0, 700.0, 900.0] {
+    for width in [680.0, 700.0, 900.0] {
         let mut harness = harness_framed(fake(), Prefs::default(), Some(windows_frame()));
         harness.set_size(egui::vec2(width, 700.0));
         steps(&mut harness, 6);
@@ -462,7 +462,7 @@ fn the_top_bar_follows_what_its_segments_say() {
     let off = prefs_with(labcraft_engine::settings::AI_ENABLED, json!(false));
     let mut harness = harness_framed(fake(), off, Some(windows_frame()));
     assert!(harness.query_by_label(version).is_some());
-    harness.set_size(egui::vec2(680.0, 700.0));
+    harness.set_size(egui::vec2(720.0, 700.0));
     steps(&mut harness, 6);
     assert!(harness.query_by_label(version).is_none(), "the version left");
     assert!(harness.query_by_label("Left area").is_some(), "the toggles did not");

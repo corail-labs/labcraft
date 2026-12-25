@@ -914,7 +914,7 @@ trunk, whichever reader comes first (#284).
 Without it, data is drawn in one neutral ink, `wire.data` (4.1), as every export draws it. **"Color wires by type"** is
 a mode of the editor that the developer turns on or off, a setting of the user, for every diagram (N-1). The file never changes: the mode is not written in a `.lcf`. It is **on by default** (in time it may be the
 only way the editor draws); its palette is the table below. It is the key
-`appearance.color_by_type` ([commands.md](commands.md) 9.7), switched from `View > Color wires by type`, the status bar
+`appearance.color_by_type` ([commands.md](commands.md) 9.7), switched from `View > Canvas > Color wires by type`, the status bar
 (`Types in colour`, `Types in one ink`) and the `Settings` dialog ([ide.md](ide.md) 2).
 
 - **One color per family** (4.1), on the wire, its terminals and its name: number, boolean, text, enumeration, struct

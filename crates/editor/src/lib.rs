@@ -211,7 +211,7 @@ pub enum Intent {
     /// with Enter (notation 2.6). `replace` when the input holds something that it replaces (notation 2.4).
     /// `routes`: `wire.route` after it in one `commands.batch`, each wire as `wire.route` names it and its points in units of
     /// its frame: a branch drawn from a wire, its junction first (notation 2.4), and the bends of a wire by clicks, one per
-    /// frame that has some (notation 2.7). `branch`: a branch, whose step is "Branch Wire".
+    /// frame that has some (notation 2.7). `branch`: a branch, whose step is "Branch wire".
     /// `arm`: the arm of a `yield`, by its patterns (commands.md 9.2).
     /// `through`: how each loop that the wire leaves takes the value out (`carry`, `collect`), from the inside out, as
     /// `wire.connect` takes it; empty when it leaves none.

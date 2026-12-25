@@ -224,7 +224,7 @@ fn the_start_page_opens_in_the_centre_each_time() {
     sound(harness.state().ide.layout()).unwrap();
 }
 
-/// `Close All` closes the start page as the other tabs, beside them or alone.
+/// `Close all` closes the start page as the other tabs, beside them or alone.
 #[test]
 fn close_all_closes_the_start_page_too() {
     let mut harness = harness(fake());
@@ -365,7 +365,7 @@ fn the_centre_has_two_groups_at_most() {
     }
 }
 
-/// `Reset layout`, from areas changed in every way, gives the layout of ide.md 2, and keeps the tabs.
+/// `Reset panels`, from areas changed in every way, gives the layout of ide.md 2, and keeps the tabs.
 #[test]
 fn reset_layout_gives_the_areas_back() {
     let mut harness = harness(fake());

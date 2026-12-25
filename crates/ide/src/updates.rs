@@ -1,10 +1,12 @@
 //! A newer version (ide.md 2, "A newer version"; decisions of the owner, 2026-12-11, #331): the app asks GitHub, in the
 //! background, and gives the window what it found; the window shows a mark beside its version in the top bar, and the
-//! dialog that a click on it, or `Help > Check for Updates`, opens. Only the desktop app asks: the window of the web
+//! dialog that a click on it, or `Help > Check for updates`, opens. Only the desktop app asks: the window of the web
 //! page, which always serves the latest, never gets an answer, and the operator window has no top bar.
 
 use egui::RichText;
 use kit_shell::theme::{Tokens, primary_button};
+
+use crate::{keys, table};
 
 /// A release newer than this window.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +52,7 @@ pub enum Asked {
 enum Dialog {
     #[default]
     Closed,
-    /// `Help > Check for Updates` is waiting for its answer.
+    /// `Help > Check for updates` is waiting for its answer.
     Checking,
     /// The newer release known.
     Newer,
@@ -75,12 +77,12 @@ pub struct Notice {
 }
 
 impl Notice {
-    /// `Help > Check for Updates` asked: the dialog waits for the answer.
+    /// `Help > Check for updates` asked: the dialog waits for the answer.
     pub fn checking(&mut self) {
         self.dialog = Dialog::Checking;
     }
 
-    /// What a check came to: `asked` by `Help > Check for Updates`, which always answers in the dialog, else one of
+    /// What a check came to: `asked` by `Help > Check for updates`, which always answers in the dialog, else one of
     /// those at start and each day, which say nothing but the mark. True when the release `skipped` was found again by
     /// hand: it is no longer skipped.
     pub fn found(&mut self, found: Found, asked: bool, skipped: &str) -> bool {
@@ -265,7 +267,7 @@ impl Notice {
                     });
                 }
                 (Dialog::Checking, _) => {
-                    title(ui, "Check for Updates");
+                    title(ui, table::name(keys::CHECK_UPDATES));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -274,7 +276,7 @@ impl Notice {
                     footer_right(ui, |ui| close |= ui.button("Close").clicked());
                 }
                 (answer, _) => {
-                    title(ui, "Check for Updates");
+                    title(ui, table::name(keys::CHECK_UPDATES));
                     ui.add_space(8.0);
                     ui.label(match answer {
                         Dialog::Failed(why) => format!("The check failed: {why}."),

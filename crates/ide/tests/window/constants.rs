@@ -528,16 +528,13 @@ fn the_clipboard_keys_reach_the_canvas() {
     }
 }
 
-/// Clicks `row` of the menu `menu`, and gives what the window put on the clipboard meanwhile, and whether it asked the
-/// platform for a paste, which gets `clipboard`.
-fn choose(harness: &mut Harness<'_, State>, menu: &str, row: &str, clipboard: &str) -> (Option<String>, bool) {
+/// Clicks each row of `path`, from the title of a menu down, and gives what the window put on the clipboard meanwhile, and
+/// whether it asked the platform for a paste, which gets `clipboard`.
+fn choose(harness: &mut Harness<'_, State>, path: &[&str], clipboard: &str) -> (Option<String>, bool) {
     let (mut copied, mut asked) = (None, false);
-    for label in [menu, row] {
-        let at = harness
-            .query_all_by(|node| node.label().is_some_and(|found| found == label) && node.role() == egui::accesskit::Role::MenuItem)
-            .map(|node| egui::pos2(node.rect().min.x + 12.0, node.rect().center().y))
-            .next()
-            .unwrap_or_else(|| panic!("no row {label}"));
+    for &label in path {
+        let row = menu_item(harness, label).unwrap_or_else(|| panic!("no row {label}")).rect();
+        let at = egui::pos2(row.min.x + 12.0, row.center().y);
         let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
         for frame in 0..14 {
             let events = &mut harness.input_mut().events;
@@ -583,18 +580,18 @@ fn the_rows_of_edit_act_on_the_selection() {
     };
     let count = |harness: &Harness<'_, State>| body(harness).matches("\"test1\"").count();
     let mut harness = on_txt();
-    let (copied, _) = choose(&mut harness, "Edit", "Copy", "");
+    let (copied, _) = choose(&mut harness, &["Edit", "Copy"], "");
     assert!(copied.is_some_and(|text| text.contains("txt = \"test1\"")), "Copy");
-    let (_, asked) = choose(&mut harness, "Edit", "Paste", text_of_copy);
+    let (_, asked) = choose(&mut harness, &["Edit", "Paste"], text_of_copy);
     assert!(asked, "Paste asks the platform for its text");
     assert_eq!(count(&harness), 2, "Paste: {}", body(&harness));
     for (row, left) in [("Cut", 0), ("Delete", 0), ("Duplicate", 2)] {
         let mut harness = on_txt();
-        choose(&mut harness, "Edit", row, "");
+        choose(&mut harness, &["Edit", row], "");
         assert_eq!(count(&harness), left, "{row}: {}", body(&harness));
     }
     let mut harness = on_txt();
-    choose(&mut harness, "Edit", "Select all", "");
+    choose(&mut harness, &["Edit", "Select", "Select all"], "");
     let mut nodes = harness.state().host.session.borrow().view().main.selection.nodes.clone();
     nodes.sort();
     assert_eq!(nodes, ["b", "txt", "y"], "Select all");
@@ -626,7 +623,7 @@ fn a_row_of_edit_is_not_the_command_of_the_same_key() {
             click_at(&mut harness, at, Modifiers::NONE);
             steps(&mut harness, 3);
         }
-        choose(&mut harness, "Edit", row, "");
+        choose(&mut harness, &["Edit", row], "");
         assert_eq!(text_of(&harness, path()), fixed, "{row}");
     }
 }

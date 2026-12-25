@@ -178,7 +178,7 @@ fn catalog() -> Vec<Command> {
         // 6.1 Learning the language
         Command {
             id: "guide.read",
-            label: "Read the Guide",
+            label: "Read the guide",
             summary: "Read the skills that teach the language, starting with the one that writes a program",
             description: "Without `skill`, lists each skill with the line that says when to use it, followed by the SKILL.md of the skill that writes a program, so that one call starts the loop; with one, returns that file of it, in Markdown. Read once at the start of a session.",
             params: object(
@@ -207,7 +207,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "functions.list",
-            label: "List Functions",
+            label: "List functions",
             summary: "List every function and type the project can call, as signatures of the language",
             description: "Every function and type the project can call: the primitives (`core`, `string`, `array`, `errors`, `time`, `ui`, `bytes`, `queue`, `notifier`), the shipped libraries (`visa`, `scpi`, `net`, `serial`, `file`, `console`) and the project's own, each as a signature written in the language, with `always`, its error categories and the first line of its documentation (all of it with `docs`). The project's own entries come from the last check of the root. At most 1,000 entries, primitives and shipped libraries first; `library` or `filter` narrow it. Call it once before writing a first program.",
             params: object(
@@ -230,7 +230,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "functions.block",
-            label: "Function Block",
+            label: "Function block",
             summary: "Draw one call of a function or a primitive alone, as the canvas would draw it once added",
             description: "One call of `name`, named as `node.add` names it (`core.add`, `visa.write`, `settle`), alone, as the function of `file` in the folder open draws it once added there: its block, its terminals and where they are, in the view of a node that the settings give (compact, or standard with `view.standard_everywhere`), and the same call once a wire goes into each of its inputs, the required inputs it leaves unwired drawn as holes. A library that the folder does not use yet is found as `node.add` finds it. Returns `{ \"block\": { \"drawing\", \"inputs\", \"outputs\", \"into\" } }`, the drawings as `labcraft-diagram` writes them, or `null` for a name that gives no block. With `names` in place of `name`, `{ \"drawings\": { name: … } }`, the drawing of the call of each name alone, without what going into a wire changes, `null` for one that gives none: what the grid of the palette shows. The IDE draws the ghost of a function dragged from the palette with it (visual notation 2.5).",
             params: object(
@@ -257,7 +257,7 @@ fn catalog() -> Vec<Command> {
         // 6.2 Files and libraries
         Command {
             id: "project.describe",
-            label: "Describe Project",
+            label: "Describe project",
             summary: "Describe the project: its libraries, their files and what each declares, its simulation files",
             description: "The root, its libraries and sub-libraries, their `.lcf` and `.lct` files with what each declares, the simulation files with the resources they define (those of the project, and those shipped with `visa`, as `<labcraft>/visa/sim/...`), and the summary of a check of the root, without its diagnostics (`library.check` gives them). At most 1,000 files listed, then `truncated`. While the first check of the session is still going, the summary says `pending`.",
             params: object(&[], &[]),
@@ -273,7 +273,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "file.read",
-            label: "Read File",
+            label: "Read file",
             summary: "Read a program, a type or a simulation file of the project or of a shipped library",
             description: "The text of a `.lcf`, `.lct` or simulation file from line `from`: `{ file, text, from, lines, lines_total, truncated }`. At most 1 MiB of text per call, as JSON writes it, cut at the end of a line: the next call starts at `from + lines`.",
             params: object(
@@ -296,7 +296,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "file.write",
-            label: "Write File",
+            label: "Write file",
             summary: "Write a file of the project, then check its library",
             description: "Writes a `.lcf`, `.lct` or simulation file atomically, creating its folder if needed; CR LF becomes LF, and nothing else changes (`file.format` puts it in canonical form). With `check`, then checks the root and returns its report, as `library.check` does: one call writes and checks. `text` holds at most 4 MiB. A simulation file must read as one: TOML whose top-level keys each name a library that simulates.",
             params: object(
@@ -319,7 +319,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "file.rename",
-            label: "Rename File",
+            label: "Rename file",
             summary: "Rename a file of the project, then check",
             description: "Renames a `.lcf`, `.lct` or simulation file of the project, a change of case alone included (the fix of `LC2023` can be a new name), then checks the root and returns its report.",
             params: object(&[("from", string(PATH_RULES)), ("to", string("The new path, under the rules of `from`."))], &["from", "to"]),
@@ -335,7 +335,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "file.delete",
-            label: "Delete File",
+            label: "Delete file",
             summary: "Delete a file of the project, then check",
             description: "Deletes a `.lcf`, `.lct` or simulation file of the project, then checks the root and returns its report.",
             params: object(&[("path", string(PATH_RULES))], &["path"]),
@@ -351,7 +351,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "library.check",
-            label: "Check Library",
+            label: "Check library",
             summary: "Check a library and every library it uses, and return the diagnostics",
             description: "`labcraft-check/1`, exactly what `labcraft-cli check --json` gives for the folder: read each library, find what it uses, check what it declares, each body, its types, its dataflow and its panel. A library that does not check is not a failed command: its report has `status: error`. The session keeps its last check, so this answers at once when nothing changed.",
             params: object(
@@ -393,7 +393,7 @@ fn catalog() -> Vec<Command> {
         // 6.3 Instruments
         Command {
             id: "simulation.describe",
-            label: "Describe Simulation",
+            label: "Describe simulation",
             summary: "Describe what a simulation file defines: instruments, resources, queries, faults",
             description: "What a simulation file of the project or of `<labcraft>/visa/sim/` defines, part by part: for each library that simulates, the description it gives of its part (for `visa`, each instrument with its resource, its `*IDN?` answer, its latency, the queries it answers and what each reads, the writes it accepts, its faults); or the diagnostics of the file. It gives the resource names to open, without reading the file.",
             params: object(&[("path", string(PATH_RULES))], &["path"]),
@@ -410,7 +410,7 @@ fn catalog() -> Vec<Command> {
         // 6.4 Runs
         Command {
             id: "run.start",
-            label: "Start Run",
+            label: "Start run",
             summary: "Check a library, then run one of its functions and return its report",
             description: "Checks the library, then runs the function and returns `labcraft-run/1`, or `running` if it lasts longer than `wait`. `function` is named from the root (`check_voltage`, `dmm_driver.measure`); `args` gives inputs by name; `sim` a simulation file; `set` the panel elements to set and when, on the clock of the run; `replay` a trace whose settings the run takes again; `panel` the values of the panel, which the run splits into arguments and settings at 0 s. An unknown function, an argument that does not convert or a simulation file that does not read gives a `refused` report with its diagnostic, not a command error.",
             params: object(
@@ -498,7 +498,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "run.wait",
-            label: "Wait for Run",
+            label: "Wait for run",
             summary: "Wait for a run to end, and return its report",
             description: "Waits up to `wait` for the run, then returns its final report, or `running` again.",
             params: object(
@@ -520,7 +520,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "run.status",
-            label: "Run Status",
+            label: "Run status",
             summary: "Return the report of a run so far, at once",
             description: "The report so far: `running` with the clock and where each loop is, or the final report.",
             params: object(&[("run", string(run))], &[]),
@@ -536,7 +536,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "run.panel",
-            label: "Run Panel",
+            label: "Run panel",
             summary: "Return the values of the panel of a run that changed, at once",
             description: "The elements of the panel of the top-level function that changed after `since`, each once with its last value, while the run goes and after it ends, until the next run; a `chart` gives the values set that it added. `seq` is the `since` of the next call. It never waits and never slows the run.",
             params: object(
@@ -555,7 +555,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "run.set_element",
-            label: "Set Panel Element",
+            label: "Set panel element",
             summary: "Set a panel element of the running function, in real time",
             description: "Sets a panel element of the running top-level function, in real time only; in deterministic mode, give the change to `run.start` in `set`, at its time on the simulated clock. The change is seen by the reads that start after it.",
             params: object(
@@ -578,7 +578,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "run.abort",
-            label: "Abort Run",
+            label: "Abort run",
             summary: "Abort a run and return its final report",
             description: "Aborts the run (spec 8.2): no node starts any more, the resources are released, and its final report comes back with status `aborted`. A run that has already ended is left as it is.",
             params: object(&[("run", string(run))], &[]),
@@ -594,7 +594,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "run.trace",
-            label: "Read Trace",
+            label: "Read trace",
             summary: "Read the trace of a run, in pages, filtered by frame, node or kind of event",
             description: "The events of the trace written by a run from number `from` that match the filters, at most `limit`, with the first line of the trace and the `call` events of their frames, so that every value decodes, and `next`, the `from` of the next page, or `null`. `node: \"raw\"` gives what `raw` bound in each iteration.",
             params: object(
@@ -626,7 +626,7 @@ fn catalog() -> Vec<Command> {
         // 6.5 Diagrams and the viewer
         Command {
             id: "diagram.svg",
-            label: "Draw Diagram",
+            label: "Draw diagram",
             summary: "Draw functions of a folder as SVG, with the report of each drawing",
             description: "The SVG of each function asked for, the same as `labcraft-cli diagram --svg` gives, in the field `image` of its entry, and the report `labcraft-diagram/1`, so that an agent sees the drawing of what it wrote; with `trace`, the values of that run on the wires of the one function asked for, and the part `trace` of the report. Past the bound of a result, the SVGs give way from the last function, each as `{ \"$cut\": true }`, and the result says `truncated`: ask for one function at a time, or use `labcraft-cli diagram`, which writes files.",
             params: object(
@@ -668,7 +668,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "view.open",
-            label: "Open Folder",
+            label: "Show folder",
             summary: "Open a library folder in the viewer",
             description: "The functions of the folder, each with its file and whether it is drawable, and the report of `check`. The viewer shows it in place of the folder open before, and watches its files. Libraries are looked for as `library.check` looks for them.",
             params: object(&[("folder", string("A library folder of the project: `.` for its root."))], &["folder"]),
@@ -684,7 +684,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "view.show_function",
-            label: "Show Function",
+            label: "Show function",
             summary: "Draw a function of the open folder in the viewer",
             description: "Draws it in the viewer, as its file gives it, and returns its entry of `diagrams` in `labcraft-diagram/1`.",
             params: object(
@@ -709,7 +709,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "view.show_file",
-            label: "Show File",
+            label: "Show file",
             summary: "Show a function or a type of the open folder in its tab",
             description: "Shows the function or the type of a file of the open folder, or of a shipped library read only, in its tab: a function as `view.show_function` shows it, a type in the view it had while its tab was open, else in its form, the view `type`, or in `text` when its file does not read. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
             params: object(
@@ -739,7 +739,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "view.set_standard_view",
-            label: "Standard View Everywhere",
+            label: "Standard view everywhere",
             summary: "Show every node in standard view, or not",
             description: "Writes `view.standard_everywhere` in the settings of the user (commands.md 9.7), which shows every node in standard view; returns the value it had, as `{ \"before\": false }`. Changes no file of the project.",
             params: object(&[("on", json!({ "type": "boolean", "description": "Every node in standard view." }))], &["on"]),
@@ -755,7 +755,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "view.set_state",
-            label: "Set View State",
+            label: "Set view state",
             summary: "Change the view state of a function that its file does not hold",
             description: "The tab shown of a structure, a construction folded or not, a node in standard view or not, the iteration chosen of a loop, by the key of each node; returns the drawing's entry of `diagrams`.",
             params: object(
@@ -777,7 +777,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "view.open_trace",
-            label: "Open Trace",
+            label: "Values of the last run",
             summary: "Show the values of a run on the function shown",
             description: "Reads a trace (`labcraft-trace/1`) and shows its values on the wires of the function shown in a window, until that window shows another function; without `file`, those of its last run again. The window is the one that shows `function`, else the window of the project. Returns the `trace` part of `labcraft-diagram/1`, or null when the function has no trace.",
             params: object(
@@ -800,7 +800,7 @@ fn catalog() -> Vec<Command> {
         // 6.6 The registry itself
         Command {
             id: "commands.list",
-            label: "List Commands",
+            label: "List commands",
             summary: "List the commands, whether each is enabled, and why not",
             description: "Each command with its id, summary, effects, whether it is long, whether it is enabled now, and why not. `commands.describe` gives one in full.",
             params: object(&[("filter", string("Only the ids that contain this text."))], &[]),
@@ -816,7 +816,7 @@ fn catalog() -> Vec<Command> {
         },
         Command {
             id: "commands.describe",
-            label: "Describe Command",
+            label: "Describe command",
             summary: "Describe a command in full: its parameters, result, errors and effects",
             description: "Its full description: id, label, summary, description, the schema of its parameters, its result, its errors, its effects, whether it is long, and when a command is planned, what brings it.",
             params: object(&[("id", string("The id of a command: `run.start`."))], &["id"]),

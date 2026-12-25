@@ -20,6 +20,8 @@ const GAP: f32 = 8.0;
 pub struct Item {
     pub icon: Icon,
     pub name: String,
+    /// What it shows, in a sentence.
+    pub says: String,
     /// The key that shows it.
     pub key: Option<String>,
     /// Whether the user sees the view: its icon is highlighted.
@@ -105,7 +107,7 @@ fn one(ui: &mut egui::Ui, item: &Item, rect: Rect) -> Response {
         None => item.name.clone(),
     };
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, item.shown, &said));
-    Hover::new(&said, item.key.as_deref()).on(response)
+    Hover::new(&said, item.key.as_deref()).says(&item.says).on(response)
 }
 
 /// The ground of a button and its icon.

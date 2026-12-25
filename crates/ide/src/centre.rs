@@ -4,10 +4,10 @@ use craft_keymap::{CommandRef, Keymap};
 use egui::RichText;
 use kit_shell::key::Hover;
 
-use crate::keys;
+use crate::{keys, table};
 
 /// What it says and does, in order.
-const ACTIONS: &[(&str, &str)] = &[("function.create", "New function…"), (keys::PALETTE, "Command palette…"), (keys::HOME, "Start page")];
+const ACTIONS: &[&str] = &["function.create", keys::PALETTE, keys::HOME];
 
 /// The height that it takes.
 pub(crate) const HEIGHT: f32 = 140.0;
@@ -20,9 +20,9 @@ pub(crate) fn show(ui: &mut egui::Ui, keymap: &Keymap) -> Option<&'static str> {
         ui.label(RichText::new("No tab open").strong());
         ui.label(RichText::new("Double click a function in Project to open it").weak());
         ui.add_space(12.0);
-        for (id, label) in ACTIONS {
+        for id in ACTIONS {
             let key = keys::key_of(keymap, &CommandRef::new(*id));
-            if Hover::of_key(key.as_deref()).on(ui.link(*label)).clicked() {
+            if Hover::of_key(key.as_deref()).on(ui.link(table::name(id))).clicked() {
                 chosen = Some(*id);
             }
         }

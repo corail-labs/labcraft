@@ -1834,7 +1834,7 @@ fn a_tab_picked_gives_way_to_the_arm_the_run_took_when_another_trace_arrives() {
     assert_eq!(session.view().main.arms.get(&structure), Some(&0), "a new trace: the arm the run took");
 }
 
-/// Close Others, Close to the Right, Close All and a tab moved (ide.md 3, commands.md 6.7): the tabs of the window of the
+/// Close others, Close to the right, Close all and a tab moved (ide.md 3, commands.md 6.7): the tabs of the window of the
 /// project; the tab named is shown when the tab shown went; a detached window stays. Expected values worked out by hand
 /// from commands.md 6.7.
 #[test]

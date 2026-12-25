@@ -67,6 +67,8 @@ pub struct AreaToggle {
     pub name: String,
     /// The key that does the same.
     pub key: Option<String>,
+    /// What it does, in a sentence.
+    pub says: String,
     /// Whether the area is shown; when it has nothing to show, what the hover says instead of the name.
     pub shown: Result<bool, String>,
 }
@@ -403,7 +405,7 @@ fn toggles(ui: &mut egui::Ui, areas: &[AreaToggle]) -> Option<Answer> {
         let mut clicked = None;
         for (at, area) in areas.iter().enumerate() {
             let (shown, hover) = match &area.shown {
-                Ok(shown) => (Some(*shown), Hover::new(&area.name, area.key.as_deref())),
+                Ok(shown) => (Some(*shown), Hover::new(&area.name, area.key.as_deref()).says(&area.says)),
                 Err(why) => (None, Hover::from(why)),
             };
             if icon::area(ui, area.icon, shown, &area.name, hover).clicked() {

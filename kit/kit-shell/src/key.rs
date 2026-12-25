@@ -6,46 +6,59 @@ use std::sync::Arc;
 
 use crate::theme::Tokens;
 
-/// What a hover says: a text, and the key that does the same, if there is one.
+/// What a hover says: a text, the key that does the same, if there is one, and under them a sentence, if there is one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hover<'a> {
     pub text: &'a str,
     pub key: Option<&'a str>,
+    pub says: Option<&'a str>,
 }
 
 impl<'a> Hover<'a> {
     pub fn new(text: &'a str, key: Option<&'a str>) -> Hover<'a> {
-        Hover { text, key }
+        Hover { text, key, says: None }
+    }
+
+    /// The sentence that says what the thing named does.
+    pub fn says(self, says: &'a str) -> Hover<'a> {
+        Hover { says: Some(says), ..self }
     }
 
     /// Shows it when the pointer rests on `response`.
     pub fn on(self, response: Response) -> Response {
-        let Some(key) = self.key else { return if self.text.is_empty() { response } else { response.on_hover_text(self.text) } };
+        if self.key.is_none() && self.says.is_none() {
+            return if self.text.is_empty() { response } else { response.on_hover_text(self.text) };
+        }
         response.on_hover_ui(|ui| {
             ui.horizontal(|ui| {
                 if !self.text.is_empty() {
                     ui.label(self.text);
                 }
-                show(ui, key);
+                if let Some(key) = self.key {
+                    show(ui, key);
+                }
             });
+            if let Some(says) = self.says {
+                ui.label(egui::RichText::new(says).weak());
+            }
         })
     }
 
     /// The key alone, for what already says what it does.
     pub fn of_key(key: Option<&'a str>) -> Hover<'a> {
-        Hover { text: "", key }
+        Hover::new("", key)
     }
 }
 
 impl<'a> From<&'a str> for Hover<'a> {
     fn from(text: &'a str) -> Hover<'a> {
-        Hover { text, key: None }
+        Hover::new(text, None)
     }
 }
 
 impl<'a> From<&'a String> for Hover<'a> {
     fn from(text: &'a String) -> Hover<'a> {
-        Hover { text, key: None }
+        Hover::new(text, None)
     }
 }
 

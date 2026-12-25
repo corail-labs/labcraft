@@ -222,7 +222,7 @@ mod tests {
             number,
             author: author.to_owned(),
             agent: author != "user",
-            label: "Add Node".to_owned(),
+            label: "Add node".to_owned(),
             files: files.iter().map(|file| (*file).to_owned()).collect(),
         }
     }

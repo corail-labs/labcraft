@@ -25,11 +25,26 @@ pub struct Entry {
     pub state: State,
     /// Its parameters, in order.
     pub params: Vec<Param>,
+    /// What it does, in a sentence, on hover; empty for none.
+    pub says: String,
+    /// The parameters that the entry itself gives: one command under several names, each with its own.
+    pub given: Map<String, Value>,
 }
 
 impl Entry {
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Entry {
-        Entry { id: id.into(), label: label.into(), key: None, state: State::Enabled, params: Vec::new() }
+        Entry { id: id.into(), label: label.into(), key: None, state: State::Enabled, params: Vec::new(), says: String::new(), given: Map::new() }
+    }
+
+    /// Whether a call typed as an id and a JSON object is for this entry: not for one that gives its own parameters.
+    fn takes(&self, id: &str) -> bool {
+        self.id == id && self.given.is_empty()
+    }
+
+    /// Its id, with what it gives: `view.toggle_panel run`.
+    fn call(&self) -> String {
+        let given = self.given.values().filter_map(Value::as_str);
+        std::iter::once(self.id.as_str()).chain(given).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -170,11 +185,13 @@ impl Palette {
     pub fn rows(&self, entries: &[Entry]) -> Vec<usize> {
         match read_query(&self.query) {
             Typed::Search(search) => {
-                let mut rows = fuzzy::rank(search, entries, |entry| vec![entry.label.as_str(), entry.id.as_str()]);
+                // By its id with what it gives, so that a command comes before the rows that give it parameters.
+                let calls: Vec<(&Entry, String)> = entries.iter().map(|entry| (entry, entry.call())).collect();
+                let mut rows = fuzzy::rank(search, &calls, |(entry, call)| vec![entry.label.as_str(), call.as_str()]);
                 rows.truncate(MAX_ROWS);
                 rows
             }
-            Typed::Call(id, _) => entries.iter().position(|entry| entry.id == id).into_iter().collect(),
+            Typed::Call(id, _) => entries.iter().position(|entry| entry.takes(id)).into_iter().collect(),
         }
     }
 
@@ -214,7 +231,7 @@ impl Palette {
         let typed = read_query(&self.query);
         // The badge of a call typed as JSON.
         if let Typed::Call(id, object) = &typed {
-            let verdict = match (entries.iter().find(|entry| entry.id == *id), object) {
+            let verdict = match (entries.iter().find(|entry| entry.takes(id)), object) {
                 (None, _) => Err(format!("no command `{id}`")),
                 (Some(_), Err(why)) => Err(why.clone()),
                 (Some(entry), Ok(map)) => judge(entry, map),
@@ -262,7 +279,7 @@ impl Palette {
                 judge(entry, &map).ok().map(|()| Chosen::Run { id: entry.id.clone(), params: Value::Object(map) })
             }
             (State::Enabled, Typed::Call(..)) if clicked.is_none() => None,
-            (State::Enabled, _) if entry.params.is_empty() => Some(Chosen::Run { id: entry.id.clone(), params: Value::Object(Map::new()) }),
+            (State::Enabled, _) if entry.params.is_empty() => Some(Chosen::Run { id: entry.id.clone(), params: Value::Object(entry.given.clone()) }),
             (State::Enabled, _) => {
                 self.form = Some(Form { entry: index, values: vec![String::new(); entry.params.len()], problem: None });
                 self.focus = true;
@@ -329,7 +346,7 @@ fn row(ui: &mut egui::Ui, entry: &Entry, selected: bool) -> egui::Response {
                 label = label.color(color);
             }
             let response = ui.selectable_label(selected, label);
-            ui.label(RichText::new(&entry.id).monospace().small().color(weak));
+            ui.label(RichText::new(entry.call()).monospace().small().color(weak));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(key) = &entry.key {
                     crate::key::show(ui, key);
@@ -341,7 +358,11 @@ fn row(ui: &mut egui::Ui, entry: &Entry, selected: bool) -> egui::Response {
             response
         })
         .inner;
-    if let State::Disabled(why) = &entry.state { response.on_hover_text(why.as_str()) } else { response }
+    match &entry.state {
+        State::Disabled(why) => response.on_hover_text(why.as_str()),
+        _ if entry.says.is_empty() => response,
+        _ => response.on_hover_text(entry.says.as_str()),
+    }
 }
 
 #[cfg(test)]
@@ -357,6 +378,23 @@ mod tests {
             ],
             ..Entry::new("node.add", "Add a node")
         }
+    }
+
+    /// An id typed gives the command that asks for its parameters, not a row that gives them (`view.toggle_area bottom`).
+    #[test]
+    fn an_id_finds_its_command_before_the_rows_that_give_it_parameters() {
+        let given =
+            |area: &str, label: &str| Entry { given: json!({ "area": area }).as_object().unwrap().clone(), ..Entry::new("view.toggle_area", label) };
+        let entries = [given("bottom", "Bottom area"), given("left", "Left area"), Entry::new("view.toggle_area", "Toggle area")];
+        let mut palette = Palette::default();
+        for typed in ["view.toggle_area", "view.toggle_a"] {
+            palette.open_with(typed);
+            assert_eq!(palette.rows(&entries).first(), Some(&2), "{typed}");
+        }
+        palette.open_with("view.toggle_area left");
+        assert_eq!(palette.rows(&entries), [1]);
+        palette.open_with("bottom area");
+        assert_eq!(palette.rows(&entries).first(), Some(&0));
     }
 
     #[test]

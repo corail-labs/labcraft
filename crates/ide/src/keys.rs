@@ -1,14 +1,17 @@
 //! The menus and the keys of the window (ide.md 1 and 2; notation 2.6): one description of the menus, as data
 //! (`craft-menu`), and one keymap (`craft-keymap`), so that a menu entry, a key, a button and the command palette call
 //! the same command. Each entry is a command of the session (commands.md 6.7), or an action of the window itself,
-//! named `ide.*`, which the window runs and the session never sees.
+//! named `ide.*`, which the window runs and the session never sees. The names and the default keys are those of
+//! [`crate::table`].
 
 use craft_keymap::{Binding, CommandDef, CommandRef, Keymap, Platform, Scope, Scopes};
 use craft_menu::{Item, Menu, MenuBar, MenuRole, Node};
+use labcraft_engine::view::{Opened, ViewKind, views_of};
 use serde_json::json;
 
 use crate::areas::AREAS;
 use crate::pane::PANELS;
+use crate::table::{self, Acts};
 
 /// `Download`, a command of the window: the project held in memory as a zip, on the web only (ide.md 12).
 pub const DOWNLOAD: &str = "project.download";
@@ -32,7 +35,7 @@ pub const OPEN_TRACE: &str = "ide.open_trace";
 pub const ABOUT: &str = "ide.about";
 /// `Connect an AI agent` (ide.md 8): the entry of the MCP server in the MCP clients found, as `labcraft-cli mcp setup`.
 pub const CONNECT_AGENT: &str = "ide.connect_agent";
-/// `Help > Check for Updates` (ide.md 2): asks GitHub for a newer release at once, and always answers; the desktop only.
+/// `Help > Check for updates` (ide.md 2): asks GitHub for a newer release at once, and always answers; the desktop only.
 pub const CHECK_UPDATES: &str = "ide.check_updates";
 /// The inspector and the palette of functions beside the canvas of a detached window (ide.md 9).
 pub const DETACHED_INSPECTOR: &str = "ide.detached_inspector";
@@ -152,25 +155,7 @@ pub fn part_asked(id: &str) -> Option<labcraft_editor::PartAsked> {
 pub const INTO_WIRE: &str = "ide.into_wire";
 /// The key of commands.md 9.7 that a toggle of the menus writes.
 pub fn setting_of(id: &str) -> Option<&'static str> {
-    use labcraft_engine::settings as keyed;
-    Some(match id {
-        DARK => keyed::THEME,
-        LAB => keyed::LOOK,
-        REDUCED_MOTION => keyed::REDUCED_MOTION,
-        VALUES => keyed::VALUES_SHOWN,
-        RECORD => keyed::RECORD_VALUES,
-        REAL_TIME => keyed::REAL_TIME,
-        DRAG_PANS => keyed::DRAG_PANS,
-        FIX_EVERY_NODE => keyed::FIX_EVERY_NODE,
-        MARK_FIXED => keyed::MARK_FIXED,
-        COLOR_BY_TYPE => keyed::COLOR_BY_TYPE,
-        REPLACE_WITH_ALT => keyed::REPLACE_WITH_ALT,
-        ACCEPT_MISMATCH => keyed::ACCEPT_MISMATCH,
-        ROUTE_WITH_SHIFT_ALT => keyed::ROUTE_WITH_SHIFT_ALT,
-        AUTOPATCH => keyed::AUTOPATCH,
-        INTO_WIRE => keyed::INTO_WIRE,
-        _ => return None,
-    })
+    table::row_of(id)?.setting
 }
 
 /// The scope of the keys that act on the canvas that has the focus.
@@ -178,144 +163,23 @@ pub const DIAGRAM_SCOPE: &str = "Diagram";
 /// The scope of the keys that act on the view `Text` that has the focus.
 pub const TEXT_SCOPE: &str = "Text";
 
-/// The actions of the window, with their labels, for the command palette: each `ide.*` once.
-pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
-    (PALETTE, "Command palette"),
-    (HOME, "Start page"),
-    (FIT, "Fit the diagram to the view"),
-    (ZOOM_ACTUAL, "Actual size: zoom to 100 %"),
-    (SETTINGS, "Settings…"),
-    (DARK, "Dark theme"),
-    (LAB, "Lab look (slate, teal)"),
-    (REDUCED_MOTION, "Reduced motion"),
-    (VALUES, "Values of the run on the wires"),
-    (OPEN_TRACE, "Open a trace…"),
-    (RUN, "Run the function shown"),
-    (STOP, "Abort the run"),
-    (RECORD, "Record the values of a run"),
-    (REAL_TIME, "Real time: run on the real clock, else on the simulated clock"),
-    (REAL_HARDWARE, "Run on real hardware"),
-    (DETACHED_INSPECTOR, "Inspector in detached windows"),
-    (DETACHED_PALETTE, "Palette of functions in detached windows"),
-    (SELECT_ALL, "Select every node of the frame"),
-    (SELECT_UPSTREAM, "Select what feeds the selection"),
-    (SELECT_DOWNSTREAM, "Select what the selection feeds"),
-    (SELECT_ALL_UPSTREAM, "Select everything upstream"),
-    (SELECT_ALL_DOWNSTREAM, "Select everything downstream"),
-    (DRAG_PANS, "Drag on the empty canvas pans"),
-    (FIX_EVERY_NODE, "Fix every node at the first move"),
-    (MARK_FIXED, "Mark the fixed nodes"),
-    (COLOR_BY_TYPE, "Color wires by type"),
-    (ARRANGE, "Arrange the selection, or the whole function"),
-    (WIRE, "Start a wire from the terminal in focus"),
-    (REPLACE_WITH_ALT, "Replace a wire only with Alt"),
-    (ACCEPT_MISMATCH, "Accept a wire of the wrong type"),
-    (ROUTE_WITH_SHIFT_ALT, "Shift+Alt in place of Alt"),
-    (QUICK_INSERT, "Quick insertion"),
-    (DELETE, "Delete the selection"),
-    (RENAME, "Rename the node selected"),
-    (DEFINITION, "Go to definition"),
-    (FORMAT, "Format file"),
-    // Not on the web, where the page holds the project in memory and `Download` saves it (ide.md 12).
-    #[cfg(not(target_arch = "wasm32"))]
-    (SAVE, "Save"),
-    (COPY, "Copy the selection"),
-    (CUT, "Cut the selection"),
-    (PASTE, "Paste into the frame"),
-    (DUPLICATE, "Duplicate the selection"),
-    (SURROUND_MATCH, "Surround with match"),
-    (SURROUND_HANDLE, "Surround with handle"),
-    (SURROUND_FOR, "Surround with for"),
-    (SURROUND_LOOP, "Surround with loop"),
-    (SURROUND_EVENTS, "Surround with events"),
-    (EXTRACT_FUNCTION, "Make a function from the selection"),
-    (ADD_ARM, "Add an arm to the structure selected"),
-    (ADD_CARRY, "Add a carry to the loop selected"),
-    (ADD_CLAUSE, "Add a clause to the for selected"),
-    (CONTINUE_ON_ERROR, "Continue on error: the loop selected"),
-    (PARALLEL, "Parallel: the for selected"),
-    (AUTOPATCH, "Autopatch from the keyboard"),
-    (INTO_WIRE, "Insert into a wire on a drop"),
-    (ABOUT, "About LabCraft"),
-    (CONNECT_AGENT, "Connect an AI agent…"),
-    (CHECK_UPDATES, "Check for Updates"),
-];
-
 fn binding(text: &str) -> Option<Binding> {
     Binding::parse(text).ok()
 }
 
-fn registry_label(id: &'static str) -> &'static str {
-    labcraft_engine::registry::command(id).map_or(id, |command| command.label)
-}
-
-fn bindable(command: CommandRef, label: &str, keys: &[&str]) -> CommandDef {
-    keys.iter().filter_map(|key| binding(key)).fold(CommandDef::new(command, label, Scope::app()), CommandDef::with_default)
-}
-
-/// A key that acts on the canvas that has the focus only (notation 2.6: the focus decides).
-fn on_canvas(id: &str, label: &str, keys: &[&str]) -> Option<CommandDef> {
-    in_scope(DIAGRAM_SCOPE, id, label, keys)
-}
-
-/// A key that acts on the view `Text` that has the focus only.
-fn on_text(id: &str, label: &str, keys: &[&str]) -> Option<CommandDef> {
-    in_scope(TEXT_SCOPE, id, label, keys)
-}
-
-fn in_scope(scope: &str, id: &str, label: &str, keys: &[&str]) -> Option<CommandDef> {
-    let scope = Scope::new(scope)?;
-    Some(keys.iter().filter_map(|key| binding(key)).fold(CommandDef::new(CommandRef::new(id), label, scope), CommandDef::with_default))
-}
-
 /// The keymap of the window, with the keys of notation 2.6 by default.
 pub fn keymap(platform: Platform) -> Keymap {
-    let catalog = vec![
-        bindable(CommandRef::new(PALETTE), "Command palette", &["Cmd+Shift+P", "F1"]),
-        bindable(CommandRef::new("project.new"), "New project…", &["Cmd+N"]),
-        // The areas and the views (ide.md 2).
-        bindable(toggle_area("left"), "Left area", &["Cmd+B"]),
-        bindable(toggle_area("bottom"), "Bottom area", &["Cmd+J"]),
-        bindable(toggle_area("right"), "Right area", &["Cmd+Alt+B"]),
-        bindable(show_panel("project"), "Project", &["Cmd+Shift+E"]),
-        bindable(show_panel("problems"), "Problems", &["Cmd+Shift+M"]),
-        bindable(CommandRef::new("project.open"), "Open folder…", &["Cmd+O"]),
-        bindable(CommandRef::new("view.close_function"), "Close the tab", &["Cmd+W"]),
-        // The menu of a tab (ide.md 3), without keys; labels come from the engine registry.
-        bindable(CommandRef::new("view.close_others"), registry_label("view.close_others"), &[]),
-        bindable(CommandRef::new("view.close_to_the_right"), registry_label("view.close_to_the_right"), &[]),
-        bindable(CommandRef::new("view.close_all"), registry_label("view.close_all"), &[]),
-        bindable(CommandRef::new("history.undo"), "Undo", &["Cmd+Z"]),
-        bindable(CommandRef::new("history.redo"), "Redo", &["Cmd+Y", "Cmd+Shift+Z"]),
-        bindable(CommandRef::new(FIT), "Fit", &["Cmd+0"]),
-        // Not on the web, where Ctrl+1 shows the first tab of the browser: the menu of the zoom gives 100 %.
-        bindable(CommandRef::new(ZOOM_ACTUAL), "Actual size", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["Cmd+1"] })),
-        // Not on the web, where runs cannot go (D-22) and F5 reloads the page.
-        bindable(CommandRef::new(RUN), "Run", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["F5"] })),
-        bindable(CommandRef::new(STOP), "Abort", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["Shift+F5"] })),
-        // Not on the web, where the browser takes Ctrl+S and `Download` saves the project (ide.md 12).
-        bindable(CommandRef::new(SAVE), "Save", &(if cfg!(target_arch = "wasm32") { vec![] } else { vec!["Cmd+S"] })),
-    ];
-    let canvas = [
-        on_canvas(SELECT_ALL, "Select all", &["Cmd+A"]),
-        on_canvas(SELECT_UPSTREAM, "Select upstream", &["Alt+Left"]),
-        on_canvas(SELECT_DOWNSTREAM, "Select downstream", &["Alt+Right"]),
-        on_canvas(SELECT_ALL_UPSTREAM, "Select everything upstream", &["Shift+Alt+Left"]),
-        on_canvas(SELECT_ALL_DOWNSTREAM, "Select everything downstream", &["Shift+Alt+Right"]),
-        on_canvas(ARRANGE, "Arrange", &["Shift+Alt+F"]),
-        on_canvas(WIRE, "Start a wire", &["W"]),
-        on_canvas(QUICK_INSERT, "Quick insertion", &["Space"]),
-        on_canvas(DELETE, "Delete", &["Delete", "Backspace"]),
-        on_canvas(RENAME, "Rename", &["F2"]),
-        on_canvas(COPY, "Copy", &["Cmd+C"]),
-        on_canvas(CUT, "Cut", &["Cmd+X"]),
-        on_canvas(PASTE, "Paste", &["Cmd+V"]),
-        on_canvas(DUPLICATE, "Duplicate", &["Cmd+D"]),
-        on_text(DEFINITION, "Go to definition", &["F12"]),
-        // Shift+Option+F types a character on macOS, and the field keeps it (notation 2.6).
-        on_text(FORMAT, "Format file", &[if platform == Platform::Mac { "Cmd+Shift+F" } else { "Shift+Alt+F" }]),
-    ];
-    let catalog = catalog.into_iter().chain(canvas.into_iter().flatten()).collect();
+    let def = |row: &table::Row| {
+        let keys = row.keys(platform);
+        let scope = match row.acts {
+            Acts::Everywhere => Scope::app(),
+            Acts::OnCanvas => Scope::new(DIAGRAM_SCOPE)?,
+            Acts::InText => Scope::new(TEXT_SCOPE)?,
+        };
+        let def = CommandDef::new(row.command.clone(), row.name, scope);
+        (!keys.is_empty()).then(|| keys.iter().filter_map(|key| binding(key)).fold(def, CommandDef::with_default))
+    };
+    let catalog = table::rows().iter().filter_map(def).collect();
     // A key of the canvas never acts when the canvas does not have the focus, nor one of the view Text out of it.
     // While a field types, only its plain keys wait (off macOS, Shift+Alt+F formats the view `Text`), as craft-keymap
     // did before its default became `CommandKeysOnly`: a key that typed a character (AltGr) stays the field's, except
@@ -357,9 +221,6 @@ pub fn canvas_keys() -> craft_ui_contract::runtime::focus::KeyUse {
     KeyUse::CANVAS.with_keep(KeepKeys::Tab).with_claims(CANVAS_CLAIMS.as_slice()).with_edits(CLIPBOARD)
 }
 
-/// The commands of the menu of a tab (`Ide::panel_rows`) with no key and no entry in the menus, and their labels.
-const PANEL_ROWS: &[(&str, &str)] = &[("view.detach", "Detach"), ("view.dock", "Dock")];
-
 /// What the Craft runtime knows of the window's commands, from the keymap and the menus laid out with their states: each
 /// command an app-scope def whose keys the window runs itself (`Dispatch::App`, `crate::dispatch`), so that the menu
 /// bar shows their chords and the runtime matches none of them; and the state of each entry of the menus (enabled,
@@ -385,7 +246,9 @@ pub fn runtime_catalog(
     let mut states = CommandStates::new();
     for item in bar.items() {
         if seen.insert(item.command.key_text().into_owned()) {
-            defs.push(CommandDef::new(item.command.clone(), item.label.clone(), Scope::app()).with_dispatch(Dispatch::App));
+            // By its name: in a submenu, an entry may have a shorter one.
+            let label = table::find(&item.command).map_or_else(|| item.label.clone(), |row| row.name.to_owned());
+            defs.push(CommandDef::new(item.command.clone(), label, Scope::app()).with_dispatch(Dispatch::App));
         }
         let state = CommandState::new().enabled(item.enabled);
         let state = match item.kind {
@@ -394,10 +257,10 @@ pub fn runtime_catalog(
         };
         states.set(item.command.clone(), state);
     }
-    // The rows of the menu of a tab that neither the keymap nor the menus hold: their label comes from here.
-    for (id, label) in PANEL_ROWS {
+    // The rows of the menu of a tab that neither the keymap nor the menus hold.
+    for id in table::TAB_MENU {
         if seen.insert((*id).to_owned()) {
-            defs.push(CommandDef::new(CommandRef::new(*id), *label, Scope::app()).with_dispatch(Dispatch::App));
+            defs.push(CommandDef::new(CommandRef::new(*id), table::name(id), Scope::app()).with_dispatch(Dispatch::App));
         }
     }
     // The areas a view moves to, in the menu of its title: one command, named by where it goes.
@@ -490,143 +353,153 @@ pub(crate) fn show_view_keys(bar: &mut MenuBar, keymap: &Keymap) {
     }
 }
 
-/// The menus `File`, `Edit`, `View`, `Run`, `Help`, before the layout of the platform: `Connect an AI agent` in `Help`
-/// only with `ai`, where the window shows something of AI (ide.md 8); `Download` in `File` only with `in_memory`, where
-/// the project is held in memory, as on the web (ide.md 12); `Check for Updates` in `Help` only with `updates`, the
-/// desktop (ide.md 2).
-pub fn menus(ai: bool, in_memory: bool, hardware: bool, updates: bool) -> MenuBar {
-    let item = |id: &str, label: &str| Node::Item(Item::new(CommandRef::new(id), label));
-    let file = Menu::new(
-        "File",
-        vec![item("project.new", "New project…"), item("project.open", "Open folder…")]
-            .into_iter()
-            .chain(in_memory.then(|| item(DOWNLOAD, "Download")))
-            .chain([Node::Separator, item(HOME, "Start page"), item(SETTINGS, "Settings…"), item("view.close_function", "Close the tab")])
-            .collect(),
-    )
-    .role(MenuRole::File);
-    let edit = Menu::new(
-        "Edit",
+/// What this window has to offer, which decides what its menus and its command palette hold.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offers {
+    /// It shows something of AI (ide.md 8).
+    pub agents: bool,
+    /// The project is held in memory, as on the web (ide.md 12).
+    pub in_memory: bool,
+    /// The host reaches real hardware (io.md 9): not on the web.
+    pub hardware: bool,
+    /// It asks for a newer release: the desktop (ide.md 2).
+    pub updates: bool,
+    /// A tab is shown, of a function or of a type.
+    pub tab_shown: bool,
+    /// The tab shown is that of a type, which has views of its own (ide.md 3).
+    pub type_shown: bool,
+}
+
+impl Offers {
+    /// The views of the tab shown.
+    fn views(&self) -> &'static [ViewKind] {
+        views_of(&if self.type_shown { Opened::Type(String::new()) } else { Opened::Function(String::new()) })
+    }
+
+    /// Whether this window has the command.
+    pub fn has(&self, command: &CommandRef) -> bool {
+        match command.id.as_str() {
+            CONNECT_AGENT => self.agents,
+            REAL_HARDWARE => self.hardware,
+            CHECK_UPDATES => self.updates,
+            "view.set_view" => {
+                let param = |name: &str| command.params.get(name).and_then(serde_json::Value::as_str);
+                // The tab of a type has no split.
+                param("view").is_none_or(|view| self.views().iter().any(|kind| kind.as_str() == view))
+                    && !(self.type_shown && param("split").is_some())
+            }
+            _ => true,
+        }
+    }
+}
+
+/// The entry of a command: its name, or the shorter one that it has in a submenu, and its sentence on hover.
+fn entry(command: impl Into<CommandRef>) -> Node {
+    let command = command.into();
+    let Some(row) = table::find(&command) else {
+        let (name, says) = table::said(&command);
+        return Node::Item(Item::new(command, name).tooltip(says));
+    };
+    // What is to come says when, until its panel or its issue takes its place (ide.md 6).
+    let label = match row.planned {
+        Some((when, _)) => format!("{}  ·  Planned, {when}", row.name),
+        None => row.short.unwrap_or(row.name).to_owned(),
+    };
+    Node::Item(Item::new(command, label).tooltip(row.says))
+}
+
+/// The entries of a menu, in groups with a line between them; those that this window does not have are left out, and so is
+/// a group with none.
+fn groups(offers: &Offers, groups: Vec<Vec<Node>>) -> Vec<Node> {
+    let mut nodes: Vec<Node> = groups.into_iter().flat_map(|group| group.into_iter().chain([Node::Separator])).collect();
+    nodes.retain(|node| !matches!(node, Node::Item(item) if !offers.has(&item.command)));
+    craft_menu::tidy(&mut nodes);
+    nodes
+}
+
+fn entries(ids: &[&str]) -> Vec<Node> {
+    ids.iter().map(|id| entry(*id)).collect()
+}
+
+/// The menus `File`, `Edit`, `View`, `Go`, `Run`, `Help` (ide.md 2), before the layout of the platform. `View` keeps what the
+/// user turns on and off while working; what is set once is in the dialog `Settings`.
+pub fn menus(offers: &Offers) -> MenuBar {
+    let submenu = |title: &str, held: Vec<Vec<Node>>| Node::submenu(title, groups(offers, held));
+    let mut file = entries(&["project.new", "project.open"]);
+    if offers.in_memory {
+        file.push(entry(DOWNLOAD));
+    }
+    let file = vec![file, entries(&[HOME, SETTINGS, "view.close_function"])];
+    let edit = vec![
+        entries(&["history.undo", "history.redo"]),
+        entries(&[CUT, COPY, PASTE, DUPLICATE, DELETE, RENAME]),
+        vec![submenu(
+            "Select",
+            vec![entries(&[SELECT_ALL]), entries(&[SELECT_UPSTREAM, SELECT_DOWNSTREAM, SELECT_ALL_UPSTREAM, SELECT_ALL_DOWNSTREAM])],
+        )],
+        entries(&[QUICK_INSERT, WIRE, ARRANGE]),
         vec![
-            item("history.undo", "Undo"),
-            item("history.redo", "Redo"),
-            Node::Separator,
-            item(SELECT_ALL, "Select all"),
-            item(SELECT_UPSTREAM, "Select upstream"),
-            item(SELECT_DOWNSTREAM, "Select downstream"),
-            item(SELECT_ALL_UPSTREAM, "Select everything upstream"),
-            item(SELECT_ALL_DOWNSTREAM, "Select everything downstream"),
-            Node::Separator,
-            item(ARRANGE, "Arrange"),
-            item(WIRE, "Start a wire from the terminal"),
-            item(QUICK_INSERT, "Quick insertion…"),
-            item(CUT, "Cut"),
-            item(COPY, "Copy"),
-            item(PASTE, "Paste"),
-            item(DUPLICATE, "Duplicate"),
-            item(DELETE, "Delete"),
-            item(RENAME, "Rename…"),
-            Node::Separator,
-            item(DEFINITION, "Go to definition"),
-            item(FORMAT, "Format file"),
-            Node::Separator,
-            item(SURROUND_MATCH, "Surround with match…"),
-            item(SURROUND_HANDLE, "Surround with handle…"),
-            item(SURROUND_FOR, "Surround with for…"),
-            item(SURROUND_LOOP, "Surround with loop"),
-            item(SURROUND_EVENTS, "Surround with events…"),
-            item(EXTRACT_FUNCTION, "Make a function…"),
-            item(ADD_ARM, "Add arm…"),
-            item(ADD_CARRY, "Add carry…"),
-            item(ADD_CLAUSE, "Add clause…"),
-            item(CONTINUE_ON_ERROR, "Continue on error"),
-            item(PARALLEL, "Parallel"),
-            Node::Separator,
-            item(PALETTE, "Command palette…"),
+            submenu("Surround with", vec![entries(&[SURROUND_MATCH, SURROUND_HANDLE, SURROUND_FOR, SURROUND_LOOP, SURROUND_EVENTS])]),
+            submenu("Structure", vec![entries(&[ADD_ARM, ADD_CARRY, ADD_CLAUSE]), entries(&[CONTINUE_ON_ERROR, PARALLEL])]),
+            entry(EXTRACT_FUNCTION),
         ],
-    )
-    .role(MenuRole::Edit);
-    let mut view = Vec::new();
-    for (_, name, title) in PANELS {
-        view.push(Node::Item(Item::new(toggle_panel(name), *title).check(true)));
-    }
-    view.push(Node::Item(Item::new(CommandRef::new("view.reset_layout"), "Reset layout")));
-    view.push(Node::Separator);
-    view.push(Node::Item(Item::new(set_view("diagram", None), "Diagram")));
-    view.push(Node::Item(Item::new(set_view("text", None), "Text")));
-    view.push(Node::Item(Item::new(set_view("text", Some("diagram")), "Text beside the diagram")));
-    view.push(Node::Item(Item::new(set_view("block", None), "Block")));
-    view.push(Node::Item(Item::new(set_view("panel", Some("diagram")), "Panel beside the diagram")));
-    view.push(Node::Item(Item::new(CommandRef::new("view.operator_window"), "Operator window")));
-    view.push(Node::Separator);
-    view.push(item(FIT, "Fit"));
-    view.push(item(ZOOM_ACTUAL, "Actual size"));
-    view.push(item(PLANNED_DETACHED_MODE, "Every function in its window  ·  Planned"));
-    view.push(Node::Item(Item::new(CommandRef::new("view.set_standard_view"), "Standard view everywhere").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(VALUES), "Values on the wires").check(true)));
-    view.push(Node::Item(Item::new(CommandRef::new(COLOR_BY_TYPE), "Color wires by type").check(true)));
-    view.push(Node::Item(Item::new(CommandRef::new(DARK), "Dark theme").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(LAB), "Lab look (slate, teal)").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(REDUCED_MOTION), "Reduced motion").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(DRAG_PANS), "Drag on the empty canvas pans").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(FIX_EVERY_NODE), "Fix every node at the first move").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(MARK_FIXED), "Mark the fixed nodes").check(true)));
-    view.push(Node::Item(Item::new(CommandRef::new(REPLACE_WITH_ALT), "Replace a wire only with Alt").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(ACCEPT_MISMATCH), "Accept a wire of the wrong type").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(ROUTE_WITH_SHIFT_ALT), "Shift+Alt in place of Alt").check(false)));
-    view.push(Node::Item(Item::new(CommandRef::new(AUTOPATCH), "Autopatch from the keyboard").check(true)));
-    view.push(Node::Item(Item::new(CommandRef::new(INTO_WIRE), "Insert into a wire on a drop").check(true)));
-    let view = Menu::new("View", view).role(MenuRole::View);
-    // Real hardware where the host reaches it (io.md 9): not on the web.
-    let real_hardware = hardware.then(|| Node::Item(Item::new(CommandRef::new(REAL_HARDWARE), "Real hardware").check(false)));
-    let run = Menu::new(
-        "Run",
-        [
-            item(RUN, "Run"),
-            item(STOP, "Abort"),
-            item(PLANNED_PAUSE, "Pause  ·  Planned, M5"),
-            Node::Item(Item::new(CommandRef::new(RECORD), "Record values").check(false)),
-            Node::Item(Item::new(CommandRef::new(REAL_TIME), "Real time").check(true)),
-            Node::Separator,
-            Node::Item(Item::new(CommandRef::with_params("view.open_trace", json!({})), "Values of the last run")),
-            item(OPEN_TRACE, "Open a trace…"),
-            Node::Separator,
-            item(PLANNED_BREAKPOINT, "Toggle a breakpoint  ·  Planned, M5"),
-            item(PLANNED_WATCH, "Watch a value  ·  Planned, M5"),
-            Node::Separator,
-        ]
-        .into_iter()
-        .chain(real_hardware)
-        .chain([item(PLANNED_BUILD, "Build  ·  Planned, M6")])
-        .collect(),
-    );
-    let mut help = Vec::new();
-    if ai {
-        help.extend([item(CONNECT_AGENT, "Connect an AI agent…"), Node::Separator]);
-    }
-    if updates {
-        help.push(item(CHECK_UPDATES, "Check for Updates"));
-    }
-    help.push(item(ABOUT, "About LabCraft"));
-    let help = Menu::new("Help", help).role(MenuRole::Help);
-    MenuBar::new(vec![file, edit, view, run, help])
+        entries(&[FORMAT]),
+    ];
+    let views = offers.views().iter().map(|view| entry(set_view(view.as_str(), None))).collect();
+    let panels = |names: &[&str]| -> Vec<Node> { names.iter().map(|name| entry(toggle_panel(name))).collect() };
+    let view = vec![
+        entries(&[PALETTE]),
+        vec![
+            submenu(
+                "Appearance",
+                vec![
+                    AREAS.iter().map(|(_, name, _)| entry(toggle_area(name))).collect(),
+                    entries(&[DARK]),
+                    entries(&[PLANNED_DETACHED_MODE]),
+                    entries(&["view.reset_layout"]),
+                ],
+            ),
+            submenu("Editor", vec![views, vec![entry(set_view("text", Some("diagram"))), entry(set_view("panel", Some("diagram")))]]),
+            submenu("Canvas", vec![entries(&[VALUES, COLOR_BY_TYPE, "view.set_standard_view"]), entries(&[FIT, ZOOM_ACTUAL])]),
+        ],
+        panels(&["project", "palette", "inspector"]),
+        panels(&["run", "problems"]),
+        entries(&["view.operator_window"]),
+    ];
+    let run = vec![
+        entries(&[RUN, STOP, PLANNED_PAUSE, RECORD, REAL_TIME]),
+        entries(&["view.open_trace", OPEN_TRACE]),
+        entries(&[PLANNED_BREAKPOINT, PLANNED_WATCH]),
+        entries(&[REAL_HARDWARE, PLANNED_BUILD]),
+    ];
+    let help = vec![entries(&[CONNECT_AGENT]), entries(&[CHECK_UPDATES, ABOUT])];
+    MenuBar::new(vec![
+        Menu::new("File", groups(offers, file)).role(MenuRole::File),
+        Menu::new("Edit", groups(offers, edit)).role(MenuRole::Edit),
+        Menu::new("View", groups(offers, view)).role(MenuRole::View),
+        Menu::new("Go", groups(offers, vec![entries(&[DEFINITION])])),
+        Menu::new("Run", groups(offers, run)),
+        Menu::new("Help", groups(offers, help)).role(MenuRole::Help),
+    ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const DESKTOP: Offers = Offers { agents: false, in_memory: false, hardware: true, updates: true, tab_shown: true, type_shown: false };
+
     #[test]
     fn the_rows_of_the_menu_of_a_tab_are_commands_of_the_window() {
-        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true, true), &[], 1);
+        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(&DESKTOP), &[], 1);
         let catalog = catalog.expect("the catalog of the window");
         for (id, label) in [
-            ("view.detach", "Detach"),
+            ("view.detach", "Open in a window"),
             ("view.dock", "Dock"),
             ("view.close_function", "Close the tab"),
-            ("view.close_others", "Close Others"),
-            ("view.close_to_the_right", "Close to the Right"),
-            ("view.close_all", "Close All"),
+            ("view.close_others", "Close others"),
+            ("view.close_to_the_right", "Close to the right"),
+            ("view.close_all", "Close all"),
         ] {
             let def = catalog.defs().iter().find(|def| def.command.id == id);
             assert_eq!(def.map(|def| def.label.as_str()), Some(label), "{id}");
@@ -636,7 +509,7 @@ mod tests {
     /// ide.md 2: a view stays in `View` with its key, and a modifier held for a gesture has its cap.
     #[test]
     fn the_keys_of_the_views_show_in_their_menu_and_the_modifiers_have_caps() {
-        let (mut bar, keymap) = (menus(false, false, true, true), keymap(Platform::Windows));
+        let (mut bar, keymap) = (menus(&DESKTOP), keymap(Platform::Windows));
         show_view_keys(&mut bar, &keymap);
         let key = |title: &str| {
             let found = bar.items().into_iter().find(|item| item.command.id == "view.toggle_panel" && item.label == title)?;
@@ -653,9 +526,8 @@ mod tests {
     fn the_command_that_ends_a_run_is_an_abort() {
         // 0.6.0 gives Stop to an element of a program (spec 8.2, ide.md 9): the button of the tab bar, its row in
         // the menu and its entry in the keys say Abort, and only the id `ide.stop` and the key keep their names.
-        let label = WINDOW_ACTIONS.iter().find(|(id, _)| *id == STOP).map(|(_, label)| *label);
-        assert_eq!(label, Some("Abort the run"), "the palette and the hover of the button");
-        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(false, false, true, true), &[], 1);
+        assert_eq!(table::name(STOP), "Abort", "the palette and the hover of the button");
+        let (catalog, _) = runtime_catalog(&keymap(Platform::Windows), &menus(&DESKTOP), &[], 1);
         let catalog = catalog.expect("the catalog of the window");
         let def = catalog.defs().iter().find(|def| def.command.id == STOP).expect("the command of the run");
         assert_eq!(def.label, "Abort", "the menu and the list of keys");
@@ -722,7 +594,7 @@ mod tests {
     #[test]
     fn download_is_in_the_file_menu_of_a_project_in_memory_only() {
         let file = |in_memory: bool| -> Vec<String> {
-            let bar = menus(false, in_memory, true, true);
+            let bar = menus(&Offers { in_memory, ..DESKTOP });
             let children = bar.menus.first().map(|menu| menu.children.clone()).unwrap_or_default();
             children
                 .into_iter()
@@ -736,6 +608,83 @@ mod tests {
         let at = in_memory.iter().position(|id| id == DOWNLOAD).unwrap();
         assert_eq!(in_memory.get(at - 1).map(String::as_str), Some("project.open"));
         assert!(!file(false).iter().any(|id| id == DOWNLOAD));
+    }
+
+    /// The path of each entry of a menu: the submenu that holds it, and its label.
+    fn paths(offers: &Offers, title: &str) -> Vec<String> {
+        fn walk(nodes: &[Node], under: &str, out: &mut Vec<String>) {
+            for node in nodes {
+                match node {
+                    Node::Item(item) => out.push(format!("{under}{}", item.label)),
+                    Node::Submenu { label, children, .. } => walk(children, &format!("{label} > "), out),
+                    Node::Separator => out.push("-".to_owned()),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let bar = menus(offers);
+        walk(&bar.menus.iter().find(|menu| menu.title == title).expect(title).children, "", &mut out);
+        out
+    }
+
+    /// The menu `View` as ide.md 2 draws it, without what is not built.
+    #[test]
+    fn view_has_what_one_turns_on_and_off_while_working() {
+        let view = paths(&DESKTOP, "View");
+        let expected = [
+            "Command palette…",
+            "-",
+            "Appearance > Left area",
+            "Appearance > Bottom area",
+            "Appearance > Right area",
+            "-",
+            "Appearance > Dark theme",
+            "-",
+            "Appearance > Every function in its window  ·  Planned, #472",
+            "-",
+            "Appearance > Reset panels",
+            "Editor > Diagram",
+            "Editor > Text",
+            "Editor > Block",
+            "Editor > Panel",
+            "-",
+            "Editor > Text beside the diagram",
+            "Editor > Panel beside the diagram",
+            "Canvas > Values on the wires",
+            "Canvas > Color wires by type",
+            "Canvas > Standard view everywhere",
+            "-",
+            "Canvas > Fit",
+            "Canvas > Actual size",
+            "-",
+            "Project",
+            "Palette",
+            "Inspector",
+            "-",
+            "Run",
+            "Problems",
+            "-",
+            "Operator window",
+        ];
+        assert_eq!(view, expected);
+        let of_a_type: Vec<String> =
+            paths(&Offers { type_shown: true, ..DESKTOP }, "View").into_iter().filter(|path| path.starts_with("Editor")).collect();
+        assert_eq!(of_a_type, ["Editor > Type", "Editor > Text"]);
+    }
+
+    /// The submenus of `Edit` (ide.md 2): what is not for everything; `Go` has the definition.
+    #[test]
+    fn edit_groups_what_is_not_for_everything() {
+        let edit = paths(&DESKTOP, "Edit");
+        for path in ["Select > Select everything upstream", "Surround with > match…", "Structure > Parallel", "Add a node…", "Make a function…"]
+        {
+            assert!(edit.iter().any(|found| found == path), "{path}: {edit:?}");
+        }
+        assert!(!edit.iter().any(|found| found.contains("definition") || found.contains("palette")), "{edit:?}");
+        assert_eq!(paths(&DESKTOP, "Go"), ["Go to definition"]);
+        let titles: Vec<String> = menus(&DESKTOP).menus.into_iter().map(|menu| menu.title).collect();
+        assert_eq!(titles, ["File", "Edit", "View", "Go", "Run", "Help"]);
     }
 
     #[test]

@@ -82,8 +82,8 @@ editor cannot place it step by step. Its grammar (spec 14) says so from its spec
   breakpoint on what it names, the human on what they select, by the same commands (commands.md 9.2). **Their `effects`** (commands.md 1), which the policies of the attached agent read (ide.md 8):
   setting or removing a breakpoint or a probe has none (it is view state); pause, step and resume are `run`.
 - Their place in the window is decided: the panel `Debug`, in the bottom area beside `Run` (ide.md 6). Until it is built,
-  a planned panel stands there. Where `Pause`, `Breakpoint` and `Watch` go in the toolbar of a tab and the menu `Run` is
-  decided with it.
+  a planned panel stands there. Where `Pause`, `Toggle a breakpoint` and `Watch a value` go in the toolbar of a tab and the
+  menu `Run` is decided with it.
 - **Semantics**:
   - in deterministic mode, a pause stops the simulated clock: nothing changes, everything can be replayed;
   - in real time, a pause stops the diagram, not the world: the instruments stay in their state, a power supply stays

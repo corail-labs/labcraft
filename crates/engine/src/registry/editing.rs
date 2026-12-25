@@ -378,7 +378,7 @@ pub(super) fn catalog() -> Vec<Command> {
     vec![
         editing(
             "node.add",
-            "Add Node",
+            "Add node",
             "Add a node: a call of a function, a struct or a variant with values, named at once",
             "Adds a node to the body of the function. `call` is a function as a call names it (`visa.open`, `settle`), a struct type, or a variant that holds values. The command adds the `use` the file then needs. The node is named from its output (`timestamp`, `timestamp2`); an output that says nothing (`result` of `core`) names it from its function (`sum`, `product`). A node with no output gets a label (`#beep`). The required inputs stay unwired (`LC2101`); a value of a variant or a field of a struct gets a hole `?`. `at` fixes the node there (a `node … at` entry of `layout`); without it, the node is placed near its neighbours. `names.node` gives its name. `into` names a wire to insert the node into: the value enters the first input that takes its type, and the first output that the reader takes goes where the wire went; a parameter that takes only a literal (the template of `string.format`) never takes it, and a node that no input or no output fits is `params.invalid`. `inside` names a structure and `arm` an arm of it, by its patterns, for a node inside it.",
             object(
@@ -399,7 +399,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "constant.add",
-            "Add Constant",
+            "Add constant",
             "Add a named constant: `limit = 240 V`",
             imports_its_library!(
                 "Adds a named constant to the body of the function (spec 5.1). `value` is a constant written as in a file: a literal, an array of them, a variant without values, or a function reference (spec 4): `one` for a function of the same library, `core.add` for one of another. Any other bare name is a value, not a constant. It is named `constant`, numbered when taken, or `name`. `at` fixes it there. `inside` names a structure and `arm` an arm of it, by its patterns, for a node inside it.",
@@ -422,7 +422,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.delete",
-            "Delete Nodes",
+            "Delete nodes",
             "Delete nodes, their wires and their entries of layout",
             "Deletes the nodes, their wires and their entries in `layout`; a structure goes with all it holds. No other node is deleted: an input that a deleted node fed is left out, or gets a hole `?` where the text cannot leave it out (a value of a variant, of an array or of a variadic parameter, a positional input before another), and an output of the function that it gave loses its value. A node is named by its label (`#close`) or by the name of its line.",
             object(
@@ -434,7 +434,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "wire.connect",
-            "Connect Wire",
+            "Connect wire",
             "Wire a value to an input, or to an output of the function",
             "Wires `from` (a value, `node.output`, or a label for an order wire) to `to` (`node`, `node.input`, `r.0`, `msg.parts.2`, `node.after`, or `output x`). An input that is wired or holds a constant is `wire.occupied` unless `replace`; a value of a type the input does not take is `wire.type_mismatch` unless `accept_mismatch`, which writes it and gives `LC3001`. A wire that closes a cycle is `wire.cycle`; a value the input cannot see is `wire.out_of_scope`. A value wired to an output of the function takes the name of the output, and `renamed` says so. A wire of a type with a unit (`f64[V]`) to `x` of a `core.unitless` that gives no unit writes that unit too (`[V]`); a unit already written stays. `to` names a `yield` by the output of its structure, with `arm`, the patterns of its arm; a `collect` by the output of its loop, an `until` by the loop, and `next x` by `n.next.x`. A wire from inside an arm to outside adds an output to the structure: that arm yields it, the other arms a hole, and `names.output` gives it. A wire from inside a loop to outside needs `through`: each loop it leaves takes the value out as a `last`, a `collect` or a carry of its last value.",
             object(
@@ -464,7 +464,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "wire.disconnect",
-            "Disconnect Wire",
+            "Disconnect wire",
             "Remove a wire, and its entry of layout",
             "Removes the wire `value -> node` or `value -> node.input` and its entry in `layout`. Its input goes back to its default, is unwired, or gets a hole `?` where the text cannot leave it out. A value unwired from an output of the function takes back the name of its node, and `renamed` says so. `value -> ?` is an open wire of that value (`wire.leave`): with several, `at` says which, and without it they are `edit.ambiguous`.",
             object(
@@ -482,7 +482,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "wire.leave",
-            "Leave Wire Open",
+            "Leave wire open",
             "Write an open wire, which ends nowhere yet: `wire value -> ? at (x, y)`",
             "Writes an open wire in `layout` (spec 11): `wire from -> ? via … at (x, y)`, from the value `from` to a free end at `at`, in the frame of that value. `from` is named as for `wire.connect`, and an output without a name gets one; a label, a constant and a path are `params.invalid`. An entry of that value with the same `at` is replaced. A name that several bodies bind means the value of the body of the function when it binds it, and with `inside` (and `arm`) the one that the body of that structure binds, such as a carry named as the output of its loop. `layout` cannot name such a name: the value of `from`, when a structure holds it, then takes a name of its own; when it is in the body of the function, or is an input, the values of that name in the structures take one each, and `renamed` lists them. `check` gives `LC5025` until the wire is wired or removed, so the function does not run: to wire it, `wire.disconnect` of `value -> ?` and `wire.connect`. `names.wire` gives the wire.",
             object(
@@ -548,7 +548,7 @@ pub(super) fn catalog() -> Vec<Command> {
         },
         Command {
             id: "history.list",
-            label: "List History",
+            label: "List history",
             summary: "List the steps of the history, newest first",
             description: "The steps, newest first, and where undo and redo stand: `{ \"steps\": [{ \"step\", \"author\", \"label\", \"files\", \"time\" }], \"undo\": 42, \"redo\": null, \"truncated\": false }`.",
             params: object(&[("limit", integer("At most this many steps.", 1, 1_000, Some(50)))], &[]),
@@ -564,7 +564,7 @@ pub(super) fn catalog() -> Vec<Command> {
         },
         Command {
             id: "commands.execute",
-            label: "Execute Command",
+            label: "Execute command",
             summary: "Run any command by its id, as its own tool would",
             description: "Runs the command `id` with `params`, as its own tool would: the MCP server reaches through it every command that is not a tool of its own (`commands.list` lists them). It returns what that command returns, and its errors; the author, the journal and the label of the step are that command's. `commands.execute` and `commands.batch` are `params.invalid` here.",
             params: object(
@@ -586,7 +586,7 @@ pub(super) fn catalog() -> Vec<Command> {
         },
         Command {
             id: "commands.batch",
-            label: "Run Batch",
+            label: "Run batch",
             summary: "Run editing commands in order, as one step of undo",
             description: "Runs a list of `{ \"id\", \"params\" }` in order, on the texts in memory, written once at the end, as one step of undo. If one fails, nothing is written, and the error gives its `index`. Otherwise it returns, for each command, its `names` and `renamed` (`commands`), and, for all, one `step`, one `files`, and the `diagnostics` and `summary` of one check of the root. It takes the commands that edit but `function.create`, which makes a file, at most 1,000; `expected_revision` is the batch's, judged once before its first command, and its commands take none. In a parameter that names a node or a wire, `$i` names the node that the earlier command `i` named (`names.node`): `{ \"to\": \"$0.a\" }` after a `node.add`. A `wire.route` right after a `wire.connect` that folded its value into an output names the wire by the value it had.",
             params: object(
@@ -635,7 +635,7 @@ pub(super) fn catalog() -> Vec<Command> {
         },
         editing(
             "node.set_template",
-            "Set Template",
+            "Set template",
             "Write the template of a `string.format`",
             "Writes the template of a `string.format` (spec 5.4), a string literal as the text writes it. Each new field gets its named input, unwired; the named argument of each field that is gone goes, with its wire; the others keep their wires, by name. A node that is not a `string.format`, or a template that is not a literal or whose fields do not read, is `params.invalid`.",
             object(
@@ -652,7 +652,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.set_unit",
-            "Set Unit",
+            "Set unit",
             "Write the unit of a `core.with_unit` or a `core.unitless`",
             "Writes the unit of a `core.with_unit` or a `core.unitless` (spec 3.3), as the text writes it without its brackets: `V`, `kg/(m*s)`. `null` takes it away, and `check` gives `LC2101`. A text that is no unit is `params.invalid`, with the message of `check`, and so is another node; a unit of another dimension is written, and `check` says so (`LC3005`).",
             object(
@@ -672,7 +672,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.set_types",
-            "Set Types",
+            "Set types",
             "Write the type arguments of a call",
             "Writes the type arguments of a call (spec 3.5): `queue.new<f64[A]>`, `notifier.new<bool>`, `ui.get<T>`, `array.concat<f64>`. A type of a library adds its `use`, and renames a value named after that library. A node that is no call of a generic function, or more types than it has variables, is `params.invalid`; a type that does not read, `params.invalid` with the message of the parser. What the new type does to the wires, `check` says (`LC3001`, `LC3019`).",
             object(
@@ -692,7 +692,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.move",
-            "Move Nodes",
+            "Move nodes",
             "Move nodes of one frame by an offset, and fix them",
             "Moves nodes of one frame by `[dx, dy]` and fixes each one. Nodes of several frames are `params.invalid`. A node that the `layout` section cannot name (no name, or a name of several bodies) gets a label first, from the name of its line or of what it calls; `names.nodes` gives the nodes as named after it, and `renamed` each `@N` that became a label.",
             object(
@@ -709,7 +709,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.place",
-            "Place Node",
+            "Place node",
             "Place one node at a position of its frame, and fix it",
             "Places one node at `at` in its frame, and fixes it. A node that the `layout` section cannot name gets a label first, as for `node.move`; `names.node` gives its name.",
             object(
@@ -726,7 +726,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.reframe",
-            "Move Nodes Into Another Frame",
+            "Move nodes into another frame",
             "Move nodes of one frame into another frame: out of a structure, into an arm, into a loop",
             "Moves nodes of one frame into the frame that `inside` and `arm` name (the body of the function by default), as `docs/commands.md` 6.7 says, one step. `at` places the first node there, on the grid of 8, and the others as far, each fixed; without it they are free. What crosses an edge is judged as for `wire.connect`: a value the new frame sees is passed in; a value that leaves an arm adds an output to each structure it leaves, that arm yielding it and the other arms a hole; a value that leaves a loop goes out as `through` says for it, by its name (`last`, `collect` or `carry`, or a list, one per loop), and is `wire.out_of_scope` without it. A value that leaves keeps its name outside and takes a suffix inside (`renamed`). A move that would make a structure read its own output is `wire.cycle`; a name of the new frame that hides what a node reads (R-3), and an order wire that would cross an edge, `wire.out_of_scope`; a value of the same name in the new frame, `name.taken`. A structure among the nodes is `params.invalid`. `names.nodes` gives the nodes and `names.outputs` the outputs it adds.",
             object(
@@ -758,7 +758,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.set_view",
-            "Set Node View",
+            "Set node view",
             "Write `view standard` or `view compact` on nodes",
             "Writes `view standard` or `view compact` on each node. With `default`, it removes the line.",
             object(
@@ -778,7 +778,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "value.rename",
-            "Rename Value",
+            "Rename value",
             "Rename a value or a label everywhere in the function",
             "Renames a value or a label (`#close` to `#shut`) everywhere in the function: its readers, its `node` line and its `wire` lines. A name that the function already binds is `name.taken`, and so is the name of an output of the function. A name that is not an identifier, or is a keyword, is `name.invalid`. An input or an output of the function is renamed by `signature.rename`.",
             object(
@@ -795,7 +795,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "constant.set",
-            "Set Constant Value",
+            "Set constant value",
             "Write the value of a named constant: `limit = 250 V`",
             imports_its_library!(
                 "Writes the value of the named constant `constant`, named as a node (`limit`), in place of the old one. `value` is a constant as `constant.add` reads it; `?` and what does not read as a constant are `params.invalid`. Its type is not judged, since a named constant takes its type at each terminal it reaches (spec 3.4): `check` reports a mismatch. Its name, its wires and its place in `layout` stay; a size that the new value cannot have goes. A node that is not a named constant (a line whose value is a call, a wire or a value read) is `params.invalid`.",
@@ -815,7 +815,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.set_label",
-            "Set Label",
+            "Set label",
             "Give a label to the node that starts on a line, or replace it",
             "Gives a label (`#close`) to the node that starts on line `line` of the file (from 1, as diagnostics count), or replaces its label. It is the one command that names a node by its line. A line where no node starts is `edit.unknown`.",
             object(
@@ -832,7 +832,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "input.set_constant",
-            "Set Constant",
+            "Set constant",
             "Write a constant on an input",
             imports_its_library!(
                 "Writes a constant on the input (spec 5.1), or a function reference (spec 4): `one` for a function of the same library, when no value of the function bears that name. For an input that is already wired or that holds a constant, and for a constant of a type that the input does not take, `replace` and `accept_mismatch` act as in `wire.connect`.",
@@ -855,7 +855,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "input.clear_constant",
-            "Clear Constant",
+            "Clear constant",
             "Remove the constant of an input",
             "Removes the constant of an input: the input goes back to its default, is unwired, or gets a hole `?`. A constant is never the text `?`: clearing is what writes a hole (`params.invalid`).",
             object(
@@ -872,7 +872,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "input.set_element",
-            "Set Element Argument",
+            "Set element argument",
             "Name the element passed to an element parameter",
             "Writes the name of an element as the argument of an element parameter (spec 10.1), of a function or of `ui.get` and `ui.set`, in place of what it held: an element of the panel of the function, or an element parameter of the function, which passes it further down. `null` clears it: the argument becomes the hole `?` (`LC2101`). What `check` would then find wrong is `params.invalid`, whose message gives the code: for a function, a name that is neither an element nor a value (`LC2010`), a value or anything else that is no element (`LC5023`), an element of another type (`LC5024`); for `ui.get` and `ui.set`, a name that is no element (`LC2010`), a value included. So is an input that is no element parameter.",
             object(
@@ -892,7 +892,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "input.add_value",
-            "Add Value",
+            "Add value",
             "Add holes after the last value of a variadic parameter or the last element of an array",
             "Adds `count` holes `?` after the last value of a variadic parameter (`e3.errs`) or the last element of an array (`k`), the pair of `input.remove_value`: a drag of the bottom edge of the block calls it (notation 2.6). Each hole is `LC2101` until a wire or a constant fills it. Another input is `params.invalid`; an unknown node, `edit.unknown`.",
             object(
@@ -912,7 +912,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "input.remove_value",
-            "Remove Value",
+            "Remove value",
             "Remove a value of a variadic parameter or an element of an array",
             "Removes a value of a variadic parameter or an element of an array (`msg.parts.2`, `k.1`), with its wire or its constant. The values after it move up one place: this command alone moves them, on purpose.",
             object(&[("file", string(FILE)), ("to", string("The value: `msg.parts.2`, `k.1`.")), ("expected_revision", revision())], &["file", "to"]),
@@ -921,7 +921,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "wire.route",
-            "Route Wire",
+            "Route wire",
             "Write the points of a wire (`wire … via`)",
             "Writes `wire … via` with the points of `via`, in the frame of the wire (spec 11), in place of the entry it had. A wire is named as `wire.disconnect` names it, `reading -> verdict.a`, the input left out when one wire joins them; also a wire into a structure (`k -> total.k`) or, from inside, to its `next`, `until`, `collect` or `yield` (`stop -> n`), and the notifier of an arm of an `events` (`quit -> h.source.quit`), written `wire quit -> h.quit`. A `yield` that several arms give to one output is named with `arm`, and keeps its automatic route: `params.invalid`. A branch starts at its first point when that point lies on a wire of the same value: its junction, which then follows its trunk after every editing command (notation 2.5). `layout.arrange` with `wires` gives a wire its automatic route back. `value -> ?` is an open wire of that value, whose end stays: with several, `at` says which. `names.wire` gives the wire.",
             object(
@@ -969,7 +969,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "frame.resize",
-            "Resize Frame",
+            "Resize frame",
             "Write `frame size (w, h)`, of the function or of a structure",
             "Writes `frame size (w, h)` from `[w, h]`, or with `inside` `frame ys size (w, h)` for that structure (spec 11), measured from the origin of the frame. A size too small for the content is `params.invalid`, and the message gives the smallest size. `size` `null` removes the entry: the size is automatic again (\"Remove the fixed size\"). A structure that the `layout` section cannot name gets a label first, as for `node.move`; `names.nodes` gives its name.",
             object(
@@ -989,7 +989,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "node.resize",
-            "Resize Constant",
+            "Resize constant",
             "Write `size (w, h)` on the entry of a named constant that is a text or an array",
             "Writes `node k at (x, y) size (w, h)` (spec 11) from `[w, h]`, for a named constant that is a text or an array, placed where it stands when it has no entry. Another node is `params.invalid`, and so is a size below one line: the message gives the smallest size. `size` `null` removes the size, and the position stays. The size of a structure is `frame.resize`.",
             object(
@@ -1009,7 +1009,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "terminal.move",
-            "Move Terminal",
+            "Move terminal",
             "Write `input x at y` or `output x at y`",
             "Writes `input x at y` or `output x at y` (spec 11), with `y` as given, in place of the entry that the terminal has: the grid of 8 and the 24 units between two terminals are rules of the gesture, and a file that places them closer draws them as written. `layout.arrange` with the terminal removes the entry (\"Remove the fixed position\"); `names.terminal` gives the terminal.",
             object(
@@ -1026,7 +1026,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "block.set_terminal",
-            "Set Block Terminal",
+            "Set block terminal",
             "Write the place of a terminal on the block of a function",
             "Writes the line `side place name` of the `terminals` section (spec 11.2). `terminal` is `input x` or `output x`; `side` is `top`, `left`, `right` or `bottom`; `place` is a number, `last` or `middle`. A terminal has one line: a new place replaces the old one. `null` removes the line, and the section when nothing is left in it. A place outside its side, one that another line holds, the place of `after:` (`top 1`), or a change that would leave another line unable to apply, is `params.invalid`; a place that a terminal holds by default is free, and that terminal takes the first free place.",
             object(
@@ -1047,7 +1047,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "block.set_size",
-            "Set Block Size",
+            "Set block size",
             "Write the number of places of the block, `top N` and `left N`",
             "Writes `top N` and `left N`; `null` removes one. A size whose places cannot hold the terminals that the section names is `params.invalid`, and the message gives the smallest.",
             object(
@@ -1064,7 +1064,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "block.set_band",
-            "Set Block Band",
+            "Set block band",
             "Write the band of the block: hidden, inside or above",
             "Writes `band hidden`, `band inside` or `band above`; `null` removes it, and the function follows the mask of its library.",
             object(
@@ -1083,7 +1083,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "block.set_color",
-            "Set Block Color",
+            "Set block color",
             "Write the colour of the band of the block, which tints its body",
             "Writes the line `color \"#RRGGBB\"` of the `terminals` section (spec 11.2): the colour of the band and, without `fill`, the tint of the body; `null` removes it, and the function follows the mask of its library. A colour that is not `#RRGGBB` is `params.invalid`.",
             object(
@@ -1099,7 +1099,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "block.set_fill",
-            "Set Block Fill",
+            "Set block fill",
             "Write the fill of the body of the block",
             "Writes the line `fill \"#RRGGBB\"` of the `terminals` section (spec 11.2): the fill of the body, as written, in both themes; `null` removes it. A colour that is not `#RRGGBB` is `params.invalid`.",
             object(
@@ -1115,7 +1115,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "block.set_stroke",
-            "Set Block Stroke",
+            "Set block stroke",
             "Write the colour of the outline of the block",
             "Writes the line `stroke \"#RRGGBB\"` of the `terminals` section (spec 11.2): the colour of the outline, as written, in both themes; `null` removes it. A colour that is not `#RRGGBB` is `params.invalid`.",
             object(
@@ -1131,7 +1131,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "block.set_outline",
-            "Set Block Outline",
+            "Set block outline",
             "Write the `outline` section of the block",
             "Writes the `outline` section (spec 11.4) from `outline`, its items one per line (`template d`, `template primitive`, or a `path` and its pieces), in canonical form; `null` removes the section, and the block takes the outline of its mask or the ordinary one. Items that do not read, or that break the limits of 11.4, are `params.invalid`; an outline that reads but breaks a guard is written, and `check` gives its warning.",
             object(
@@ -1147,7 +1147,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "block.reset",
-            "Reset Block",
+            "Reset block",
             "Remove the `terminals` and `outline` sections of the block",
             "Removes the `terminals` and `outline` sections: the block goes back to the defaults, with the outline of the mask of its library when it has one.",
             object(&[("file", string(FILE)), ("expected_revision", revision())], &["file"]),
@@ -1156,7 +1156,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "library.set_mask",
-            "Set Library Mask",
+            "Set library mask",
             "Write fields of the `[mask]` table of a library manifest",
             "Writes these fields of the table `[mask]` of the manifest of the library in `folder` (spec 11.3), and makes the manifest, holding the table alone, when the library has none; `null` removes one, the table when nothing is left in it, and the manifest when nothing else is left in it either. The rest of the manifest, its comments and its order are kept as written. A value that the mask refuses (a colour that is not `#RRGGBB`, a `band` that 11.3 refuses, an `outline` that `block.set_outline` would refuse) is `params.invalid`; `outline` is written as a multi-line literal TOML string.",
             object(
@@ -1183,7 +1183,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "panel.add",
-            "Add Panel Element",
+            "Add panel element",
             "Add an element to the panel of the function",
             "Adds the item `direction name: kind` to the `panel` section (spec 10), in the order of canonical form (spec 5.2), and with `at` its `element` entry of `layout`, at the nearest point of the grid of 8 (spec 11.5); without it, the element is placed automatically. `name` is by default the kind, numbered when an element, an input or an output has it (`numeric_2`); an element with the name of an input or an output shows it. A kind that the table of spec 10 does not hold, or a direction that it does not take (`LC5020`), is `params.invalid`; so is a `name` given that the element cannot bear (`LC5001`, `LC5002`, `LC5011`, `LC5012`). `names.element` gives its name.",
             object(
@@ -1208,7 +1208,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "panel.delete",
-            "Delete Panel Elements",
+            "Delete panel elements",
             "Remove elements from the panel of the function",
             "Removes the items of the `panel` section and their `element` entries. The `ui.get` and `ui.set` nodes that name an element stay, and `check` gives them `LC2010`; an element with the name of an input or an output leaves the input or the output as it is.",
             object(
@@ -1220,7 +1220,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "panel.move",
-            "Move Panel Elements",
+            "Move panel elements",
             "Move elements of the panel by an offset, and fix them",
             "Moves the elements by about `[dx, dy]` and fixes each one, as `node.move` does: the first one named to the nearest point of the grid of 8, the others by as much. A free element gets its entry at its automatic place, moved; an element keeps its size.",
             object(
@@ -1237,7 +1237,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "panel.free",
-            "Free Panel Elements",
+            "Free panel elements",
             "Remove the fixed position of elements of the panel",
             "Removes their `element` entries: they are placed automatically again (spec 11.5), at the size of their kind.",
             object(&[("file", string(FILE)), ("elements", names("The elements to free.")), ("expected_revision", revision())], &["file", "elements"]),
@@ -1246,7 +1246,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "panel.resize",
-            "Resize Panel Element",
+            "Resize panel element",
             "Write the size of an element of the panel",
             "Writes the `size` of the `element` entry, on the grid of 8, at least the least size of its kind (spec 11.5); `null` removes it, and the element takes the size of its kind. A free element gets its entry at its automatic place.",
             object(
@@ -1266,7 +1266,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "panel.rename",
-            "Rename Panel Element",
+            "Rename panel element",
             "Rename an element of the panel, and what names it",
             "Renames the element, its entry, and in its function the `ui.get` and `ui.set` nodes and the arguments of element parameters (spec 10.1) that name it, in one step. An element with the name of an input or an output is renamed with it, as `signature.rename` does, its callers included. A name that the element cannot bear (`LC5001`, `LC5002`, `LC5011`, `LC5012`) is `params.invalid`. `names.element` gives its name.",
             object(
@@ -1283,7 +1283,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "panel.set_kind",
-            "Set Panel Element Kind",
+            "Set panel element kind",
             "Change the kind and the direction of an element of the panel",
             "Writes the kind and the direction of the element, and keeps the arguments that the new kind takes. A kind that the table of spec 10 does not hold, a kind that does not show the type that `check` gives the element (`LC5011`, `LC3017`, `LC3001`), or a direction that the kind does not take (`LC5020`) or that the name forbids (`LC5002`), is `params.invalid`, whose message gives the code.",
             object(
@@ -1304,7 +1304,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "panel.set_argument",
-            "Set Panel Element Argument",
+            "Set panel element argument",
             "Write or remove an argument of an element of the panel",
             "Writes `argument: value` in the item, in its place, or last; `value` is a constant as an argument holds it (spec 10): a text as the file writes it (`\"Start\"`, `0.5 V`, `held`), or a JSON integer or boolean; `null` removes it. A constant that names a library that the file does not import adds its `use` (9.2). A `default:` of the wrong type or where none can be (`LC3017`, `LC5012`) and a `mode:` that is not a word of spec 10 (`LC5022`) are `params.invalid`; an argument of how the element looks is written as given, and `check` judges it (`LC5021`).",
             object(
@@ -1325,7 +1325,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.surround",
-            "Surround With Structure",
+            "Surround with structure",
             "Put nodes in a new `match`, `handle`, `for`, `loop` or `events`, or make an empty one",
             "Puts the nodes of one frame in a new `match`, `handle`, `for`, `loop` or `events`, as section 9.6 of `docs/commands.md` says, one step: nothing moves on the screen. A `match` and a `handle` need `selector`, a value, and get the arms that make them complete; a `for` needs `over`, an array value or a range (`0..n`); each of them takes `?` instead, a hole to wire afterwards, and a `match` then has the single arm `_`; an `events` needs `arm`, the source of its one arm as the text writes it (`stop`, `voltage(x)`, `timeout 1 s`, `timeout ?`), and gets the nodes in that arm. Otherwise the nodes go into `arm`, by its patterns, or the first. A value made inside and read outside becomes an output that keeps its name, and the value inside takes a suffix (`renamed`); in a loop, a `collect`. With no `nodes`, the structure is empty: it goes `inside` a structure and its `inside_arm`, or in the body of the function, at `at` or placed automatically. `at` with `nodes` is the corner of the structure in their frame, moved up or to the left when it would not hold them, and `size` writes its size, grown when it is too small: `names.at` and `names.size` say what was written. `names.structure` names it and `names.outputs` gives its outputs.",
             object(
@@ -1357,7 +1357,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.add_arm",
-            "Add Arm",
+            "Add arm",
             "Add an arm to a `match`, a `handle` or an `events`",
             "Adds an arm to a `match`, a `handle` or an `events`, with its patterns as the text writes them (`1, 3..=5`, `io.timeout(err)`), or for an `events` its source (`voltage(x)`, `stop`, `timeout 1 s`, `timeout ?`). Its `yield` gives a hole for each output of the structure; in a structure that gives nothing, it has none. Patterns that an arm has already, or a source that an arm names already, are `params.invalid`.",
             object(
@@ -1374,7 +1374,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.set_patterns",
-            "Set Patterns",
+            "Set patterns",
             "Change the patterns of an arm",
             "Changes the patterns of an arm, or the source of an arm of an `events`. `arm` names the arm by its patterns as the text writes them (`_`, not `other`), or by its source (`voltage(x)`, or `voltage` alone).",
             object(
@@ -1392,7 +1392,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.add_carry",
-            "Add Carry",
+            "Add carry",
             "Add `carry name = initial` to a loop",
             imports_its_library!(
                 "Adds `carry name = initial` to a loop (spec 6.2), and its output, numbered when the function has `name` already (`k2`). With `initial` the outer value `name` itself, what read it in the body reads the carry; without that, a `name` that the body reads from outside is `name.taken`. A `name` that the body, a clause or another carry binds always is. Without `initial`, the carry starts from a hole, and then needs `type`. Its `next` has no line until it is wired: `check` says so.",
@@ -1414,7 +1414,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.add_clause",
-            "Add Clause",
+            "Add clause",
             "Add the clause `name in over` to a `for`",
             "Adds the clause `name in over` to a `for`, after its other `in` clauses. `over` is an array value or a range (`0..n`); `name`, by default, comes from the value (`readings` gives `reading`). `names.clause` gives it.",
             object(
@@ -1432,7 +1432,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.add_collect",
-            "Add Collect",
+            "Add collect",
             "Add `collect value` to a loop",
             imports_its_library!("Adds `collect value` to a loop, and its output.", "constant"),
             object(
@@ -1450,7 +1450,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.add_last",
-            "Add Last",
+            "Add last",
             "Add `last value` to a loop",
             imports_its_library!(
                 "Adds `last value` to a loop, and its output: the value at the last iteration, which needs no initial value.",
@@ -1471,7 +1471,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.add_until",
-            "Add Until",
+            "Add until",
             "Add `until value` to a `for`",
             "Adds `until value` to a `for` (spec 6.2), at the end of its body: the `for` then stops after the iteration where `value` is true. `value` is a value that the body sees, or a hole until it is wired. A `loop`, which has its `until` already, a `for` that has one, and a `for parallel` are `params.invalid`. `structure.remove_part` with `until` takes it away again.",
             object(
@@ -1488,7 +1488,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.add_yield",
-            "Add Yield",
+            "Add yield",
             "Add an output to a `match`, a `handle` or an `events`, that one arm yields",
             "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `names.output` gives its output.",
             object(
@@ -1507,7 +1507,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.remove_part",
-            "Remove Part",
+            "Remove part",
             "Remove an arm, a carry, a clause, a collect, a last or the until of a structure",
             "Removes one part of a structure, with what it holds. `part` is an arm (by its patterns, by its source for an `events`), `carry x`, `in x`, `collect y`, `last y`, or `until` of a `for`, which a `loop` keeps. The inputs that it fed become unwired, or get a hole. The last arm of a `match`, `handle` or `events` and the last clause of a `for` are `params.invalid`: delete the structure.",
             object(
@@ -1524,7 +1524,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.set_passage",
-            "Set Passage",
+            "Set passage",
             "Make a carry, a collect or a last of a loop another of the three",
             "Changes how a loop takes one value out: `part` (`carry x`, `collect y` or `last y`) becomes a `carry`, a `collect` or a `last`, its output and what reads it kept. A carry that the body reads becomes neither; a `for parallel` takes no carry.",
             object(
@@ -1542,7 +1542,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.inline_carry",
-            "Inline Carry",
+            "Inline carry",
             "Make a carry of a loop the value it starts from",
             "The way back of a carry: what read the carry in the body reads its initial value, and a constant becomes a line before the loop that they read, named as the carry was, or numbered (`s2`). The carry, its `next` and its output go; a node that binds `next x` itself binds a value named after the carry, and what read the output outside becomes unwired, or gets a hole. A carry that starts from a hole, one that starts from a constant and writes its type (`carry n: f64 = 1`), which a named constant cannot keep, or one read where the body binds another value of the name of its initial value (R-3), is `params.invalid`. `names.value` gives the line of a constant.",
             object(
@@ -1559,7 +1559,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.set_carry_type",
-            "Set Carry Type",
+            "Set carry type",
             "Write, change or remove the type of a carry",
             "Writes `type` on the line of the carry (`carry k: f64 = 0`), or, without `type`, removes it, the carry then having the type of its initial value (spec 6.2). Its `next`, its readers and its output stay wired: `check` judges what the new type does to them. A carry that starts from a hole keeps its type (`params.invalid`). A `type` of a library adds its `use`.",
             object(
@@ -1577,7 +1577,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "structure.set_option",
-            "Set Option",
+            "Set option",
             "Turn `continue_on_error` or `parallel` on or off",
             "Turns `continue_on_error` of a `loop` (spec 6.3) or `parallel` of a `for` (spec 6.2) on or off.",
             object(
@@ -1595,7 +1595,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "function.create",
-            "Create Function",
+            "New function",
             "Write a new function, `fn name() -> () {}`",
             "Writes a new function, `fn name() -> () {}`, named after its file (R-22). An existing file is `path.exists`; a name of a library that any file of its library imports is `name.taken` (R-1).",
             object(
@@ -1611,7 +1611,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "function.extract",
-            "Make Function from Selection",
+            "Make function from selection",
             "Move nodes into a new function, and put a call to it in their place",
             "Moves the nodes, of one frame, into a new function `name`, in a new `.lcf` in the folder of `file`, and puts a call to it in their place, one step over both files, as section 9.8 of `docs/commands.md` says. What the nodes read from outside becomes its inputs, what they give outside its outputs, named as the values, so that nothing outside changes; one error that enters and one that leaves become its `err`. The call stands where the nodes were. `names.function`, `names.file` and `names.node` give what it made. It does not go in a `commands.batch`.",
             object(
@@ -1628,7 +1628,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "function.rename",
-            "Rename Function",
+            "Rename function",
             "Rename a function and its file, and every call to it",
             "Renames the function and its file, in its folder. It updates every call and every reference to it in the project, in the same step; `names.file` gives the new file. It does not go in a `commands.batch`.",
             object(&[("file", string(FILE)), ("name", string("Its new name.")), ("expected_revision", revision())], &["file", "name"]),
@@ -1637,7 +1637,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "function.set_doc",
-            "Set Documentation",
+            "Set documentation",
             "Write the documentation comment of a function",
             "Writes the documentation comment (`///`); an empty text removes it.",
             object(
@@ -1649,7 +1649,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "signature.add",
-            "Add Terminal",
+            "Add terminal",
             "Add an input or an output to a function",
             imports_its_library!(
                 "Adds an input (`input x`) or an output (`output x`). A `type` written `element T` makes the input an element parameter (spec 10.1), which has no default; an output never is one. Callers are not changed: a new required input gives each of them `LC2101`. An output named like a value that a line of the body binds is given by that line.",
@@ -1671,7 +1671,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "signature.remove",
-            "Remove Terminal",
+            "Remove terminal",
             "Remove an input or an output of a function, and its wires",
             "Removes an input or an output, and its wires in the body: what read the input becomes unwired or gets a hole, and its entry of `layout` and its line of `terminals`. Callers are not changed: `check` shows each of them.",
             object(
@@ -1683,7 +1683,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "signature.rename",
-            "Rename Terminal",
+            "Rename terminal",
             "Rename an input or an output, and the calls that name it",
             "Renames an input or an output in the body, in `layout`, in the line of `terminals` that names it, and in the element of the panel that shows it (a `control` for an input, an `indicator` for an output), as `panel.rename` renames it. It also updates the calls that name it in the project (`high: 250 V`), and their `wire` entries (`wire x -> c.high`), in the same step.",
             object(
@@ -1700,7 +1700,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "signature.set_type",
-            "Set Terminal Type",
+            "Set terminal type",
             "Change the type of an input or an output",
             "Changes the type of an input or an output; `check` judges the wires that it reaches. `element T` makes an input an element parameter (spec 10.1), `T` a value parameter again; an input with a default or variadic, and an output, never is one. Neither the body nor the callers change: `check` judges them.",
             object(
@@ -1717,7 +1717,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "signature.set_default",
-            "Set Terminal Default",
+            "Set terminal default",
             "Set the default value of an input",
             imports_its_library!("Sets the default value of an input (a constant, spec 4); `null` makes the input required.", "default"),
             object(
@@ -1737,7 +1737,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "type.create",
-            "Create Type",
+            "New type",
             "Write a new `.lct`: `type Name = definition`",
             "Writes a new `.lct`: `type Name = definition`, named after its file (R-22). `definition` is a type in text (spec 3.2); one that does not read is `params.invalid`, with why. An existing file is `path.exists`. It does not go in a `commands.batch`.",
             object(
@@ -1754,7 +1754,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "type.rename",
-            "Rename Type",
+            "Rename type",
             "Rename a type and its file, and every use of it",
             "Renames the type and its file, in its folder, and every use of it in the project (signatures, other types, constructions, variants), in the same step; `names.file` gives the new file. It does not go in a `commands.batch`.",
             object(&[("file", string(TYPE_FILE)), ("name", string("Its new name.")), ("expected_revision", revision())], &["file", "name"]),
@@ -1763,7 +1763,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "type.add_member",
-            "Add Member",
+            "Add member",
             "Add a field to a struct, or a variant to an enumeration",
             "Adds a field to a struct, of `type`, or a variant to an enumeration, with the types of its `values` when it holds some. A member of that name is `name.taken`. What uses the type is not changed: a construction lacks the field, a `match` the variant, and `check` says so. A type of a library that the file does not import adds its `use`.",
             object(
@@ -1787,7 +1787,7 @@ pub(super) fn catalog() -> Vec<Command> {
             result: "the result of an edit, and `unresolved`, `[{ \"file\", \"line\" }]`: the places left as written, whose type nothing tells",
             ..editing(
                 "type.rename_member",
-                "Rename Member",
+                "Rename member",
                 "Rename a field or a variant, and every use of it",
                 "Renames a field or a variant, and every use of it in the project in the same step: paths (`bench.source.limit`), constructions, constants and patterns, and the `wire` entries that end at the field of a construction. `files` lists what changed. What names the member after a value whose type nothing tells stays as written, and `unresolved` lists it, each its file and its line after the step, 200 at most. A member of that name is `name.taken`; a type that has an error, or that holds a type with one, whose uses cannot be found, is `params.invalid`; a `.lcf` that does not parse and writes the name of the member is `file.unparsed`.",
                 object(
@@ -1805,7 +1805,7 @@ pub(super) fn catalog() -> Vec<Command> {
         },
         editing(
             "type.set_member",
-            "Set Member Type",
+            "Set member type",
             "Change the type of a field, or the types of the values of a variant",
             "Changes the type of a field, its unit included, or the types of the values of a variant (`[]` for none). The uses are not changed: `check` says which no longer fit. A type of a library that the file does not import adds its `use`.",
             object(
@@ -1823,7 +1823,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "type.move_member",
-            "Move Member",
+            "Move member",
             "Move a field or a variant to a position",
             "Moves a field or a variant, with its comments, to a position, from 0: its place after the command.",
             object(
@@ -1840,7 +1840,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "type.remove_member",
-            "Remove Member",
+            "Remove member",
             "Remove a field or a variant; its uses stay as written",
             "Removes a field or a variant. Its uses stay as written, and `check` says which are unknown. The last variant of an enumeration is `params.invalid`, and so is the last field of a struct.",
             object(
@@ -1852,7 +1852,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "type.set_alias",
-            "Set Alias",
+            "Set alias",
             "Change the type that an alias names",
             "Changes the type that an alias names. A struct or an enumeration is `params.invalid`, as the type of the file and as the new type. A type of a library that the file does not import adds its `use`.",
             object(
@@ -1868,7 +1868,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "type.set_doc",
-            "Set Type Documentation",
+            "Set type documentation",
             "Write the documentation comment of a type",
             "Writes the documentation of a type (`///`), as `function.set_doc` writes that of a function; an empty text removes it.",
             object(
@@ -1882,7 +1882,7 @@ pub(super) fn catalog() -> Vec<Command> {
             result: "`{ \"uses\": [{ \"function\" or \"type\", \"file\", \"node\", \"value\", \"terminal\" or \"element\", \"line\" }], \"unresolved\": [{ \"file\", \"line\" }], \"unread\": [file], \"truncated\" }`",
             ..plain(
                 "type.uses",
-                "Type Uses",
+                "Type uses",
                 "List where a type, or one of its members, is used in the project",
                 "Returns where a type, or one of its members, is used in the project: each function, its file and the node, 200 at most, then `truncated`. Each node comes once, named as an editing command names it, `@N` when its name does not tell it apart; `value` takes the place of `node` for a line that reads a field and draws no node (`k = step.low`), `terminal` (`input x`) or `element` for a use in the signature or in the panel, and an entry with `type` is another type that names it. `line` is where it starts in the file. A type of a shipped library is taken too, `<labcraft>/visa/Session.lct`. With `member`, `unresolved` lists the lines that name it after a value whose type nothing tells; `unread` lists the programs that do not read, whose uses are not known: 200 at most of each, then `truncated`. A type of the project that has an error, or that holds a type with one, is `params.invalid`. It changes nothing.",
                 object(
@@ -1900,7 +1900,7 @@ pub(super) fn catalog() -> Vec<Command> {
             result: "`{ \"text\": … }`, the nodes as the text of a function `clipboard`",
             ..plain(
                 "fragment.copy",
-                "Copy Fragment",
+                "Copy fragment",
                 "Return nodes as text, in canonical form; writes nothing",
                 "Returns `{ \"text\": … }`, the nodes as the text of a function `clipboard`, in canonical form, with the `use` they need, the wires between them and their `layout` entries counted from the top-left corner of the selection. An input wired from outside is left out, or gets a hole. Writes nothing, and is not a step of history. Nodes of several frames are `params.invalid`. A text above 4 MiB is `file.too_large`, never cut.",
                 object(&[("file", string(FILE)), ("nodes", names("The nodes to copy."))], &["file", "nodes"]),
@@ -1910,7 +1910,7 @@ pub(super) fn catalog() -> Vec<Command> {
         },
         editing(
             "fragment.paste",
-            "Paste Fragment",
+            "Paste fragment",
             "Put the body of a function text into the frame",
             "Puts the body of the function that `text` holds into the frame, its top-left corner at `at`, each node that has a `node … at` entry fixed. Of its `layout` section, only the `node` and `wire` entries are taken. It adds the `use` that the file then needs. A name already taken in the function, or that a value cannot have (that of a library that the file or `text` imports, of a type of the library of the file, of an element), gets a suffix, and `renamed` lists them. A `text` that does not parse, or holds no function, is `params.invalid`; above 4 MiB, `file.too_large`. `names.nodes` gives the names of the nodes pasted.",
             object(
@@ -1929,7 +1929,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         plain(
             "settings.get",
-            "Get Settings",
+            "Get settings",
             "Read the settings, with where each comes from",
             "Returns `{ \"settings\": [{ \"key\", \"value\", \"from\", \"project\" }] }`; `from` is `project`, `user` or `default`, and `project` says whether a project may hold the key. Without `key`, it returns all of them.",
             object(&[("key", string("The key of one setting; without it, all."))], &[]),
@@ -1940,7 +1940,7 @@ pub(super) fn catalog() -> Vec<Command> {
             result: "`{ \"before\": …, \"scope\": \"user\" }`",
             ..plain(
                 "settings.set",
-                "Set Setting",
+                "Set setting",
                 "Write a setting in the store of the user or of the project",
                 "Writes the setting in the store of the user or of the project, and returns what that store held, `null` for nothing. `value: null` takes the key out of the store: the other store or the default gives it again. A setting is not a program, so this is not a step of history. An unknown key, a value of the wrong type, or `scope: \"project\"` for a key that a project may not hold, is `params.invalid`.",
                 object(
@@ -1959,7 +1959,7 @@ pub(super) fn catalog() -> Vec<Command> {
             effects: &[Effect::Files],
             ..window(
                 "project.new",
-                "New Project",
+                "New project…",
                 "Make a folder with `main.lcf`, and open it",
                 "Makes the folder with `main.lcf` (`fn main() -> () {}`), and opens it with `main` shown. A folder that exists and is not empty is `path.exists`.",
                 object(&[("folder", string("The folder to make, anywhere on the computer."))], &["folder"]),
@@ -1968,7 +1968,7 @@ pub(super) fn catalog() -> Vec<Command> {
         },
         window(
             "project.open",
-            "Open Project",
+            "Open folder…",
             "Open a folder as a project",
             "Opens the folder as a project: in this window when it shows the start page, in a new window otherwise.",
             object(&[("folder", string("The folder to open, anywhere on the computer."))], &["folder"]),
@@ -1976,7 +1976,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "project.download",
-            "Download Project",
+            "Download",
             "Save the project held in memory as a zip",
             "Saves the project as a zip, `NAME.zip`, written from the files that the session holds: on the web page, which holds the project in memory. In the desktop app, whose files are on the disk, the window says so and saves nothing. A project past the limits of a zip without zip64 is `file.too_large`, a path that cannot name an entry `path.invalid`.",
             object(&[], &[]),
@@ -1987,7 +1987,7 @@ pub(super) fn catalog() -> Vec<Command> {
             result: "`{ \"workspace\", \"windows\", \"gesture\", \"truncated\" }`: the tabs, the selection and the zoom of each window, and the gesture of the user",
             ..window(
                 "view.get_state",
-                "Get View State",
+                "Get view state",
                 "Return the tabs, the selection and the zoom of the windows, and the gesture of the user",
                 "Returns `{ \"workspace\": \"edit\", \"windows\": [{ \"tabs\", \"shown\", \"selection\", \"zoom\" }], \"gesture\", \"truncated\": false }`: for each window of the project, its tabs (the function, its file, its view and the second view of a split), the index of the tab shown, the selection of the tab shown as the editing commands name it, and the zoom; the gesture of the user in progress (`rectangle`, `move`, `wire`, `route`, `resize`, `field`) or `null`: meanwhile an editing command of an agent waits for its end, at most 30 s, then is `gesture.busy`. It is the one command of the window that an attached agent may call.",
                 object(&[], &[]),
@@ -2016,7 +2016,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.set_view",
-            "Set View",
+            "Set view",
             "Show a function with a view, and a second one beside it",
             "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `type`, its form, and `text`, without a split: another view, or a split, is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`. `divider` places the line between the two views, as a drag of it does. Returns `{ \"before\" }`: the `view`, `split` and `divider` the tab had.",
             object(
@@ -2039,7 +2039,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.close_function",
-            "Close Tab",
+            "Close the tab",
             "Close the tab of a function or of a type",
             "Closes the tab of the function, or of the type of `file`; when it was shown, the next tab is shown, else the one before it. Returns `{ \"shown\" }`, the function shown after, `null` for the start page or a type.",
             object(
@@ -2050,7 +2050,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.close_others",
-            "Close Others",
+            "Close others",
             "Close the other tabs of the window of the project",
             "Closes every tab of the window of the project but that of the function, or of the type of `file`, which is shown when the tab shown was closed; the detached windows stay. Returns `{ \"shown\" }`.",
             object(
@@ -2061,7 +2061,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.close_to_the_right",
-            "Close to the Right",
+            "Close to the right",
             "Close the tabs after a tab of the window of the project",
             "Closes the tabs of the window of the project after that of the function, or of the type of `file`, which is shown when the tab shown was closed; the detached windows stay. Returns `{ \"shown\" }`.",
             object(
@@ -2075,7 +2075,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.close_all",
-            "Close All",
+            "Close all",
             "Close every tab of the window of the project",
             "Closes every tab of the window of the project, whose centre is then empty; the start page, which is the window's own, closes when the window runs the command. The detached windows stay. Returns `{ \"shown\" }`.",
             object(&[], &[]),
@@ -2083,7 +2083,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.move_tab",
-            "Move Tab",
+            "Move tab",
             "Move a tab of the window of the project to another place among its tabs",
             "Moves the tab of the function, or of the type of `file`, to the place `to` among the tabs of the window of the project, the first being 0, as a drag of its title does; the tabs between move by one. Returns `{ \"before\" }`, the place it had.",
             object(
@@ -2098,7 +2098,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.detach",
-            "Detach Tab",
+            "Open in a window",
             "Move the tab of a function or of a type into a window of its own",
             "Moves the tab of the function, or of the type of `file`, into a window of its own, with what it shows; on the web, a floating panel. The window of the project shows its next tab. A tab already in a window of its own stays there. Returns `{ \"shown\" }`, the function that the window of the project shows.",
             object(
@@ -2109,7 +2109,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.dock",
-            "Dock Tab",
+            "Dock",
             "Move a detached tab back among the tabs of the project",
             "Moves the tab of the function, or of the type of `file`, back among the tabs of the window of the project, as its last tab, and shows it there. A tab there already stays. Returns `{ \"shown\" }`.",
             object(
@@ -2120,7 +2120,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.operator_window",
-            "Operator Window",
+            "Operator window",
             "Open the operator window of a function: its panel alone, with Run and Abort",
             "Opens the operator window of the function, by default the one of the tab shown: its panel alone, live, with `Run` and `Abort`, and no editing; on the web, a floating panel. A window of the run, not of a tab: no tab opens, moves or closes. One per project: a call shows the function asked in it. Returns `{ \"function\" }`.",
             object(&[("function", string("The function, named from the root; by default the one of the tab shown."))], &[]),
@@ -2128,7 +2128,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.close_operator_window",
-            "Close Operator Window",
+            "Close operator window",
             "Close the operator window",
             "Closes the operator window; no tab closes and no run stops. Returns `{ \"function\" }`, the function it showed, or `null` when none was open.",
             object(&[], &[]),
@@ -2136,7 +2136,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.toggle_panel",
-            "Toggle Panel",
+            "Toggle panel",
             "Show a panel of the window, or fold its area",
             "Shows `project`, `palette`, `inspector`, `problems` or `run`, in front of the other panels of its area, which unfolds; a panel on the screen already folds its area. With `on`, the one or the other.",
             object(
@@ -2150,7 +2150,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.move_panel",
-            "Move Panel",
+            "Move panel",
             "Move a panel to another area of the window",
             "Moves `project`, `palette`, `inspector`, `problems` or `run` to the left, the bottom or the right area, and shows it there, as its last tab.",
             object(
@@ -2164,7 +2164,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.toggle_area",
-            "Toggle Area",
+            "Toggle area",
             "Show an area of the window, or fold it",
             "Shows the left, the bottom or the right area, with the panel that it showed, or folds it. With `on`, the one or the other. An area with no panel has nothing to show. In a narrow window, one area shows at a time.",
             object(
@@ -2178,7 +2178,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.toggle_icon",
-            "Toggle Icon",
+            "Toggle icon",
             "Take the icon of a panel off its bar, or put it back",
             "Takes the icon of `project`, `palette`, `inspector`, `problems` or `run` off its bar, or puts it back. With `on`, the one or the other. A panel with no icon stays in the menu `View` and in the command palette; its icon, and its tab in the bottom area, show only while it is on the screen.",
             object(
@@ -2192,7 +2192,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.reset_bar",
-            "Reset the Bar",
+            "Reset the bar",
             "Put every icon back on the bars",
             "Puts back on the two bars the icons that were taken off, and changes nothing else.",
             object(&[], &[]),
@@ -2200,7 +2200,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.reset_layout",
-            "Reset Layout",
+            "Reset panels",
             "Put the panels back and dock every detached tab",
             "Puts the panels back in the areas where the IDE puts them by default, with their icons on the bars, unfolds the areas, and docks every detached tab.",
             object(&[], &[]),
@@ -2208,7 +2208,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "view.set_workspace",
-            "Set Workspace",
+            "Set workspace",
             "Change the workspace of the window",
             "Changes the workspace of the window. A planned workspace is `command.not_enabled`, and the message gives its milestone.",
             object(&[("workspace", string("The workspace: `edit`."))], &["workspace"]),
@@ -2217,7 +2217,7 @@ pub(super) fn catalog() -> Vec<Command> {
         // The agents attached, as the pill shows them (ide.md 8; #298): the user's, never an agent's.
         window(
             "agents.disconnect",
-            "Disconnect Agent",
+            "Disconnect agent",
             "Disconnect an agent attached to the window",
             "Closes the connection of the agent, as Disconnect in the menu of the pill: its call in progress ends, and its MCP client sees the server go. Only the user calls it.",
             object(
@@ -2231,7 +2231,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         window(
             "agents.set_policy",
-            "Set Agent Policy",
+            "Set agent policy",
             "Change the policy of an agent attached, for this connection or for its client and this project",
             "Sets the policy of the agent for this connection: `ask`, `edits` or `all`, as the menu of the pill does. With `keep`, also keeps it for its client and this project in `ai.policies`, which answers its next connection without asking. Only the user calls it.",
             object(
@@ -2247,7 +2247,7 @@ pub(super) fn catalog() -> Vec<Command> {
         // The question of a run of an agent that opens a real endpoint or a path outside the project (io.md 4; #239).
         window(
             "agents.answer_consent",
-            "Answer Consent",
+            "Answer consent",
             "Answer the question of a run of an agent about a real endpoint or a folder",
             "Answers the question that the window shows when a run of an agent attached opens a real endpoint, or a path outside the project or under a hidden name: `run` allows it for this run, `window` for this client until the window closes, `refuse` refuses it, and the open then gets `io.not_allowed`. The answer is kept in no setting. Only the user calls it.",
             object(
@@ -2262,7 +2262,7 @@ pub(super) fn catalog() -> Vec<Command> {
         // The question of a server started in a folder that no window shows (ide.md 8; mcp.md 1; #303).
         window(
             "agents.answer_project",
-            "Answer Project",
+            "Answer project",
             "Answer the question of an agent started in a folder that no window shows",
             "Answers the question that the window shows when a server started in a folder that no window shows offers its agent to this project: `here` is Work here, and the agent attaches to this window, which asks next for its policy unless one is kept; `leave` is Leave it, and the agent stays on its folder. With `keep`, Work here is kept for that client and that folder in `ai.projects`; a Leave it is never kept. Only the user calls it.",
             object(
@@ -2282,7 +2282,7 @@ pub(super) fn catalog() -> Vec<Command> {
             result: "`{ \"written\": true, \"revision\" }`, or `{ \"written\": false, \"kept\", \"error\" }` or `{ \"written\": false, \"kept\", \"stale\": true, \"revision\" }`",
             ..window(
                 "text.save",
-                "Edit Text",
+                "Edit text",
                 "Write the text of the Text panel when it parses, else keep it in the recovery folder",
                 "Reads the text as `check` reads a file. When it parses (its grammar is right, whatever its errors of types or of `check`), writes it as `file.write` does, one step of history, and removes its copy in `.labcraft/recovery/`. When it does not, writes nothing in the project, keeps it in `.labcraft/recovery/` under the path of its file, and returns the error that stops the reading. With `expected_revision`, a file that changed since that revision is not written either: the text is kept, and `stale` says so.",
                 object(
@@ -2304,7 +2304,7 @@ pub(super) fn catalog() -> Vec<Command> {
             result: "`{ \"texts\": [{ \"path\", \"text\", \"modified\" }], \"truncated\" }`",
             ..window(
                 "text.recovered",
-                "Recovered Texts",
+                "Recovered texts",
                 "List the texts of the recovery folder that are newer than their file",
                 "Lists the texts kept in `.labcraft/recovery/` whose file of the project exists and changed before them, with their time in nanoseconds since 1970. At most 4 MiB per text and 16 MiB in all; past that, `truncated`.",
                 object(&[], &[]),
@@ -2316,7 +2316,7 @@ pub(super) fn catalog() -> Vec<Command> {
             result: "`{ \"discarded\": true }`, false when there was no copy",
             ..window(
                 "text.discard",
-                "Discard Recovered Text",
+                "Discard recovered text",
                 "Remove the copy of a file in the recovery folder",
                 "Removes the text that `.labcraft/recovery/` keeps for the file, if it keeps one.",
                 object(&[("path", string("A `.lcf` or `.lct` file of the project, written with `/` from the root."))], &["path"]),

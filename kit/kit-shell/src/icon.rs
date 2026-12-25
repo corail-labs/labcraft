@@ -94,8 +94,8 @@ pub fn toggle<'a>(ui: &mut egui::Ui, icon: Icon, on: bool, enabled: bool, hover:
 
 /// A toggle showing an icon then a short text that says its state, for a choice that must read without a hover: drawn
 /// as [`toggle`], on or off; `name` names it for the readers of the screen, whatever its state.
-pub fn toggle_text(ui: &mut egui::Ui, icon: Icon, text: &str, name: &str, on: bool, enabled: bool, hover: &str) -> Response {
-    drawn_toggle(ui, icon, Some(text), name, on, enabled, hover.into())
+pub fn toggle_text(ui: &mut egui::Ui, icon: Icon, text: &str, name: &str, on: bool, enabled: bool, hover: Hover<'_>) -> Response {
+    drawn_toggle(ui, icon, Some(text), name, on, enabled, hover)
 }
 
 /// [`toggle`] and [`toggle_text`]: the icon, then the text if there is one.

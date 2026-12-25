@@ -186,7 +186,7 @@ fn under_ask_an_edit_waits_for_the_user_and_a_refusal_changes_nothing() {
     let scratch = scratch("ask");
     let window = Window::open(&scratch, |asks, _| match asks {
         Asks::Connect => Answer::Policy { policy: Policy::Ask, keep: false },
-        Asks::Command { label, .. } if label == "Add Node" => Answer::Refuse,
+        Asks::Command { label, .. } if label == "Add node" => Answer::Refuse,
         Asks::Command { .. } => Answer::Allow,
         Asks::Project { .. } => Answer::Leave,
     });

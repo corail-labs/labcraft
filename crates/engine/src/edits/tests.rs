@@ -89,7 +89,7 @@ fn undo_gives_back_every_byte_and_redo_replays() {
     ok(&mut session, "constant.add", json!({ "file": "g.lcf", "value": "240 V" }));
     let after = text(&memory, "/p/g.lcf");
     let undone = ok(&mut session, "history.undo", json!({}));
-    assert_eq!((undone["step"].clone(), undone["author"].clone(), undone["label"].clone()), (json!(2), json!("user"), json!("Add Constant")));
+    assert_eq!((undone["step"].clone(), undone["author"].clone(), undone["label"].clone()), (json!(2), json!("user"), json!("Add constant")));
     ok(&mut session, "history.undo", json!({}));
     assert_eq!(text(&memory, "/p/g.lcf"), LOOSE, "the text that was not canonical comes back byte for byte");
     assert_eq!(session.execute("history.undo", &json!({})).map_err(|error| error.code), Err("history.empty"));
@@ -863,7 +863,7 @@ fn the_unit_of_a_with_unit_is_a_step_of_history() {
     assert!(text(&memory, "/p/h.lcf").contains(&format!("    {node} = core.with_unit(raw)\n")), "{}", text(&memory, "/p/h.lcf"));
     assert_eq!(codes(&taken), ["LC2101"], "{taken}");
     let undone = ok(&mut session, "history.undo", json!({}));
-    assert_eq!(undone["label"], json!("Set Unit"));
+    assert_eq!(undone["label"], json!("Set unit"));
     assert!(text(&memory, "/p/h.lcf").contains(&format!("    {node} = core.with_unit(raw, [V])\n")));
     for _ in 0..3 {
         ok(&mut session, "history.undo", json!({}));

@@ -50,7 +50,7 @@ What stopped them is written here, and each item is an issue.
 4. With the last tab closed, the centre is still there, empty; a function opened next opens in it, at its full width
    (#891). The same holds when the last tab is detached.
 5. “…” hides `Palette` from its bar: `View` still shows it. `Reset the bar` brings the icon back.
-6. `Reset layout`, from any arrangement of 1 to 5, gives the layout of [ide.md](ide.md) 2.
+6. `Reset panels`, from any arrangement of 1 to 5, gives the layout of [ide.md](ide.md) 2.
 7. A layout kept by 0.8.0, with panels moved, split and floating, opens in the new areas: no view lost, none twice.
 8. At 900 × 700, the areas are folded and the search is an icon; `Project` called back opens beside the canvas, and
    `Inspector` called next folds it. At 1,400 again, the areas shown before are back.
