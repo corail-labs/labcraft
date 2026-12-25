@@ -181,6 +181,34 @@ fn leave_the_wire_open_at_the_bottom_of_the_list_leaves_it_there() {
     assert!(!line.contains(" via "), "{line}");
 }
 
+/// #885: the vertical of the wire from the node `o` to the output `o`, at 120, dragged to 200: the drop writes the one waypoint
+/// at 200, and the wire is drawn there, across then down from its source (notation 2.2), in one step.
+#[test]
+fn a_drag_on_a_wire_to_the_output_with_the_name_of_its_node_moves_it() {
+    const TO_OUTPUT: &str = "labcraft 1\n\nuse core\n\nfn main() -> (o: f64) {\n    o = core.mul(5, 2)\n}\n\nlayout {\n    frame size (328, 184)\n    node o at (56, 88)\n    wire o -> o via (120, 56)\n}\n";
+    let mut harness = harness(fake_with(&[("/p/main.lcf", TO_OUTPUT)]));
+    steps(&mut harness, 4);
+    let verticals = |harness: &Harness<'_, State>| -> Vec<i64> {
+        let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+        let origin = drawing.bodies[0].origin;
+        let wire = drawing.groups.iter().find_map(|group| group.wire.as_ref().filter(|wire| wire.value == "o")).unwrap();
+        wire.readers[0].1.windows(2).filter(|pair| pair[0].0 == pair[1].0).map(|pair| (pair[0].0 - origin.0) / 100).collect()
+    };
+    assert_eq!(verticals(&harness), [120]);
+    let to_screen = screen_of(&harness, "o", "o, core.mul");
+    let (from, to) = (to_screen(in_frame(&harness, (120, 80))), to_screen(in_frame(&harness, (200, 80))));
+    drag(&mut harness, from, to, None);
+    steps(&mut harness, 3);
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(text.contains("    wire o -> o via (200, 56)\n"), "{text}");
+    // The session draws the file again, as the watcher of the app asks it to once a command wrote it.
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 10);
+    assert_eq!(verticals(&harness), [200]);
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), TO_OUTPUT, "one step");
+}
+
 /// A drag on the vertical of its line, from 16 to 24: its bend moves with it, its end stays, in one step.
 #[test]
 fn a_drag_on_a_segment_of_its_line_moves_it() {

@@ -1266,13 +1266,11 @@ impl<'a> Builder<'a> {
                 }
                 index
             });
-            let reader = match (node, &output) {
-                (Some(node), _) => Reader::Node(node),
-                (None, Some(output)) => Reader::Output(output.clone()),
-                (None, None) => continue,
-            };
+            // A name that is both a node and an output designates the one that the value goes to (spec 11, #885): the wires to
+            // both are read, and an output, which has no input to name, is the one of an entry without a terminal, as `check` has it.
+            let readers = [node.map(Reader::Node), output.clone().filter(|_| entry.is_none()).map(Reader::Output)];
             let mut found = Vec::new();
-            for &(body, at) in index.get(&(value, reader)).map_or(&[][..], Vec::as_slice) {
+            for &(body, at) in readers.into_iter().flatten().filter_map(|reader| index.get(&(value.clone(), reader))).flatten() {
                 {
                     let (Some(frame), Some(wire)) = (graph.bodies.get(body), graph.bodies.get(body).and_then(|frame| frame.wires.get(at))) else {
                         continue;
@@ -1283,7 +1281,7 @@ impl<'a> Builder<'a> {
                             entry.is_none_or(|entry| graph.nodes.get(reader).is_some_and(|reader| input_fits(reader, terminal, entry, self.names)))
                         }
                         End::Order(reader) if Some(reader) == node => entry.is_none() || input.as_deref() == Some("after"),
-                        End::Right(at) if body == 0 && node.is_none() && entry.is_none() => {
+                        End::Right(at) if body == 0 && entry.is_none() => {
                             frame.right.get(at).is_some_and(|terminal| Some(&terminal.terminal.name) == output.as_ref())
                         }
                         // `next x` at its input `x`; `until`, `collect` and `yield` have no name.
@@ -1333,7 +1331,8 @@ impl<'a> Builder<'a> {
                             .nodes
                             .get(node)
                             .is_some_and(|node| node.inputs.get(terminal).is_some_and(|input| input.name.is_empty()) || numbered(node, terminal)),
-                        Some(End::Right(right)) if body != 0 => frame.right.get(right).is_some_and(|terminal| terminal.edge != Edge::Register),
+                        // An output of the function has no input to name.
+                        Some(End::Right(right)) => body == 0 || frame.right.get(right).is_some_and(|terminal| terminal.edge != Edge::Register),
                         _ => false,
                     }
                 });

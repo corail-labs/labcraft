@@ -2243,6 +2243,51 @@ fn a_via_is_kept() {
     assert!(!drawing.bodies[0].from_file);
 }
 
+/// #885: a name that is both a node and an output designates the one that the value goes to (spec 11): `wire o -> o` is the
+/// wire from the node `o` to the output `o`, which keeps its waypoints. Worked out by hand from notation 2.2, across then
+/// down from the source: the wire runs at the height of its source to 200, then goes to the height 56, for each place
+/// across of the one waypoint. `wire a -> o` is the wire to the node `o`, the output `o` having another value.
+#[test]
+fn a_via_to_an_output_with_the_name_of_its_node_is_kept() {
+    let main = "labcraft 1\n\nuse core\n\nfn main() -> (o: f64) {\n    o = core.mul(5, 2)\n}\n\nlayout {\n    frame size (328, 184)\n    node o at (56, 88)\n";
+    for x in [120, 200] {
+        let drawing = drawing_of(&format!("{main}    wire o -> o via ({x}, 56)\n}}\n"));
+        let origin = drawing.bodies[0].origin;
+        let paths = reader_paths(&drawing, "o");
+        let [path] = paths.as_slice() else { panic!("{paths:?}") };
+        let height = path[0].1;
+        let vertical = [(origin.0 + x * 100, height), (origin.0 + x * 100, origin.1 + 5_600)];
+        assert!(path.windows(2).any(|pair| pair == vertical), "{vertical:?} in {path:?}");
+        assert!(wire_of(&drawing, "o").wire.as_ref().unwrap().via);
+    }
+    let read = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (o: f64) {\n    o = core.neg(a)\n}\n\nlayout {\n    wire a -> o via (100, 40)\n}\n";
+    let drawing = drawing_of(read);
+    assert_eq!(["a", "o"].map(|value| wire_of(&drawing, value).wire.as_ref().unwrap().via), [true, false]);
+}
+
+/// #885: a loop named as the output, whose carry has that name too. An entry without a terminal designates the wire that
+/// reaches an input without a name (spec 11): the one to the output, not the one to `next o` inside, the input `o` of the
+/// loop. The same for a value that goes to the output `o` and, by its input `a`, to a node `o` in a loop. The entries
+/// `wire o -> o` and `wire x -> o` that the file routes are read from the wires marked as the file's.
+#[test]
+fn a_via_to_an_output_with_the_name_of_a_loop_and_of_its_carry_is_kept() {
+    let routed = |body: &str, outputs: &str, entry: &str| -> Vec<(usize, String)> {
+        let text =
+            format!("labcraft 1\n\nuse core\n\nfn main(xs: [f64], a: f64) -> ({outputs}) {{\n{body}}}\n\nlayout {{\n    {entry} via (600, 16)\n}}\n");
+        let drawing = drawing_of(&text);
+        let wires = drawing.groups.iter().filter_map(|group| group.wire.as_ref());
+        let marked = wires.flat_map(|wire| wire.vias.iter().zip(&wire.entries).filter(|(via, _)| **via).map(|(_, entry)| (wire.body, entry.clone())));
+        marked.map(|(body, entry)| (body, entry.unwrap_or_default())).collect()
+    };
+    let sum = "    o = for v in xs, carry o = a {\n        next o = core.add(o, v)\n    }\n";
+    assert_eq!(routed(sum, "o: f64", "wire o -> o"), [(0, "o -> o".to_owned())]);
+    let kept = "    o = for v in xs, carry o = a {\n        next o = o\n    }\n";
+    assert_eq!(routed(kept, "o: f64", "wire o -> o"), [(0, "o -> o".to_owned())]);
+    let both = "    x = core.neg(a)\n    r = for v in xs {\n        o = core.add(x, v)\n        collect o\n    }\n    o = x\n";
+    assert_eq!(routed(both, "o: f64, r: [f64]", "wire x -> o"), [(0, "x -> o".to_owned())]);
+    assert_eq!(routed(both, "o: f64, r: [f64]", "wire x -> o.a").len(), 1);
+}
+
 /// An entry that ends at a place routes the wire to that input (spec 11): an element of an array, a value of a variadic
 /// parameter or of a variant, the selector of a `match`. One value that reaches a node twice through inputs without a name
 /// is one wire for an entry without the number, which routes each. Worked out by hand from spec 11.
