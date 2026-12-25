@@ -20,7 +20,8 @@
 //! read, a part at a time, so that the memory measured is that of the reader. Each case must end with the code it reaches.
 //!
 //! The preview of a drag (`docs/architecture.md`, 12.4): on a body just under its budget, `PREVIEW_WORK`, which `diagram`
-//! counts, the median of the frames of a drag of one node, and of 20 together, takes at most 4 ms.
+//! counts, the median of the frames of a drag of one node, and of several together, takes at most 4 ms: on a chain, and
+//! where wires cross over several columns and one value is read in every column, by waypoints too.
 //!
 //! In release only, since the crates of the workspace are only lightly optimized in tests: `cargo xtask bounds`. Each case
 //! runs in a process of its own, this one started again, which times its own work and, on Linux, reads the peak of its
@@ -560,28 +561,70 @@ const FRAMES: i64 = 60;
 /// The nodes of the chain of `frames_case` whose body the preview routes again just under its budget, `PREVIEW_WORK`.
 const UNDER_THE_BUDGET: usize = 132;
 
-/// A drag on the chain just under the budget of the preview, of `moved` nodes in the middle of the chain.
+/// A drag on a body just under the budget of the preview, of `moved` nodes in the middle of it.
 struct PreviewBound {
     name: &'static str,
+    folder: fn() -> Folder,
     moved: usize,
 }
 
 const PREVIEW_BOUNDS: &[PreviewBound] = &[
-    PreviewBound { name: "preview-of-a-node-under-the-budget", moved: 1 },
-    PreviewBound { name: "preview-of-20-nodes-under-the-budget", moved: 20 },
+    PreviewBound { name: "preview-of-a-node-under-the-budget", folder: chain_under_the_budget, moved: 1 },
+    PreviewBound { name: "preview-of-20-nodes-under-the-budget", folder: chain_under_the_budget, moved: 20 },
+    PreviewBound { name: "preview-of-a-node-of-wide-wires", folder: wide_wires_under_the_budget, moved: 1 },
+    PreviewBound { name: "preview-of-10-nodes-of-wide-wires", folder: wide_wires_under_the_budget, moved: 10 },
 ];
 
-/// The preview of each frame of a drag of the case on the chain just under the budget: the work of its body, and the
+/// The chain of `frames_case`, each node next to the two it reads: 132 nodes and 263 wires, 395 in all.
+fn chain_under_the_budget() -> Folder {
+    alone(frames_case::FILE, frames_case::chain(UNDER_THE_BUDGET)).into_iter().next().unwrap()
+}
+
+/// Wires over many columns, which cost the router more than the chain for the same count (#713): a chain of 15 calls of 20
+/// inputs and 20 outputs. The first 10 inputs of each read the calls from 1 to 5 before it, where there is one, in the
+/// reverse order, so that their wires cross in the channels; the others read one value, over up to 15 columns, and 64 of
+/// its wires go by a waypoint that lies on no other, each compared with every wire of the value (`route::MAX_BRANCHES`).
+/// 16 nodes, 301 wires and 64 waypoints: 381 in all.
+fn wide_wires_under_the_budget() -> Folder {
+    const CALLS: usize = 15;
+    const PORTS: usize = 20;
+    const CROSSED: usize = 10;
+    const WAYPOINTS: usize = 64;
+    let mut lines = "    v = core.neg(x)\n".to_owned();
+    let mut of_the_value = Vec::new();
+    for call in 0..CALLS {
+        let targets: Vec<String> = (0..PORTS).map(|port| format!("v{call}_{port}")).collect();
+        let mut inputs = Vec::new();
+        for port in 0..PORTS {
+            let before = 1 + port % 5;
+            if port < CROSSED && call >= before {
+                inputs.push(format!("v{}_{}", call - before, CROSSED - 1 - port));
+            } else {
+                of_the_value.push(format!("v{call}_0.a{port}"));
+                inputs.push("v".to_owned());
+            }
+        }
+        lines.push_str(&format!("    {} = g({})\n", targets.join(", "), inputs.join(", ")));
+    }
+    let last = of_the_value.iter().skip(of_the_value.len() - WAYPOINTS).enumerate();
+    let entries: String = last.map(|(k, reader)| format!("    wire v -> {reader} via ({}, {})\n", 200 + 3 * k, 3000 + 8 * k)).collect();
+    let inputs: Vec<String> = (0..PORTS).map(|port| format!("a{port}: f64")).collect();
+    let outputs: Vec<String> = (0..PORTS).map(|port| format!("y{port}: f64")).collect();
+    let binds: String = (0..PORTS).map(|port| format!("    y{port} = a{port}\n")).collect();
+    vec![
+        ("f.lcf".to_owned(), format!("{HEAD}fn f(x: f64) -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n").into_bytes()),
+        ("g.lcf".to_owned(), format!("labcraft 1\n\nfn g({}) -> ({}) {{\n{binds}}}\n", inputs.join(", "), outputs.join(", ")).into_bytes()),
+    ]
+}
+
+/// The preview of each frame of a drag of the case on its body, just under the budget: the work of the body, and the
 /// time of each frame.
 #[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
 fn preview_bound(case: &PreviewBound) -> (usize, Vec<Duration>) {
-    let drawing = drawing_of(alone(frames_case::FILE, frames_case::chain(UNDER_THE_BUDGET)).into_iter().next().unwrap());
+    let drawing = drawing_of((case.folder)());
     // Under the budget, or the preview would take the square route; just under it, or it would time less than it allows.
     let work = drawing.routing.first().map_or(0, labcraft_diagram::Routing::work);
-    assert!(
-        PREVIEW_WORK - PREVIEW_WORK / 20 < work && work <= PREVIEW_WORK,
-        "the chain of {UNDER_THE_BUDGET} nodes counts {work}, not just under {PREVIEW_WORK}"
-    );
+    assert!(PREVIEW_WORK - PREVIEW_WORK / 20 < work && work <= PREVIEW_WORK, "{}: its body counts {work}, not just under {PREVIEW_WORK}", case.name);
     let nodes: Vec<usize> = drawing.placed.iter().enumerate().filter(|(_, placed)| placed.body == 0).map(|(at, _)| at).collect();
     let moved: Vec<usize> = nodes.iter().skip((nodes.len() - case.moved) / 2).take(case.moved).copied().collect();
     // And routed by the router: the same drag on the drawing without its routing, which takes the square route, differs.

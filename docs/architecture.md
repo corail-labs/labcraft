@@ -1874,10 +1874,13 @@ fuzzing looks for (12.10).
   same input and draw the same routes. The preview keeps the frame as it is drawn. The budget of 4 ms is a number of
   nodes, wires and waypoints of the bodies that one preview routes again, `PREVIEW_WORK`, 400: in release,
   routing again a chain of 100 nodes where each adds the two before it (300 nodes and wires) took 2 ms, one of 200 about
-  4 ms. `cargo xtask bounds` times it just under the budget (#708), on that kind of chain alone: the chain of
-  `frames_case` cut to 132 nodes, which counts 395, dragged 60 frames, one node or 20 together; the median of its frames
-  stays within 4 ms. On a Windows laptop with a Core i7-8550U, in release, that median is 1.3 to 1.8 ms, and its slowest
-  frames 2.4 to 4.6 ms. The drawing reads no clock, which WASM lacks, and a count gives the same preview everywhere.
+  4 ms. `cargo xtask bounds` times it just under the budget, 60 frames of a drag, whose median stays within 4 ms on the
+  machines of CI, on two shapes: the chain of `frames_case` cut to 132 nodes, which counts 395, one node or 20 together
+  (#708); and 15 calls whose wires cross over up to 5 columns, with a value read in all 15 columns, 64 of its wires by a
+  waypoint, 381, one node or 10 together (#713). For about the same count the second costs about twice the first: on a
+  Windows laptop with a Core i7-8550U, about three times slower than CI, the medians are 2.5 to 3.3 ms and 5.2 to
+  6.0 ms, past the 4 ms there. The drawing reads no clock, which WASM lacks, and a count gives the same preview
+  everywhere.
   Past it the preview keeps the square route, as the drag of 100 nodes of the function of 1,000 that
   `cargo xtask frames` times does; a move by nothing routes nothing again. The second
   tries of wires that cross nodes (11.3) have a budget of their own, the same in the preview as in the drawing: on that
