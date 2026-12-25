@@ -6,6 +6,7 @@ mod branches;
 mod constants;
 mod entries;
 mod fields;
+mod leftward;
 mod open;
 mod panel;
 mod preview;
@@ -4872,15 +4873,16 @@ fn a_node_over_two_linked_ones_changes_none_of_their_wires() {
     }
 }
 
-/// #781: a node that the file places over the names of the terminals of the frame, above them, its constant reaching
-/// past the frame: the two wires that rise to it come back over those names, as far as the edge of the frame, left of
-/// its block, 8 apart when the 24 they need fit before it (notation 2.2). At 20, they share 20 in three: 6 on the grid of
-/// one unit. Before, they all ran on its left edge, one over the other.
+/// #781: a node that the file places over the names of the terminals of the frame, above them: the two wires that rise to
+/// it come back over those names, as far as the edge of the frame, left of its block, 8 apart when the 24 they need fit
+/// before it (notation 2.2). Before, they all ran on its left edge, one over the other. Nearer than 24, or with a constant
+/// that reaches past the edge, the frame grows to the left to hold it (notation 2.4, #887): they are 8 apart too.
 #[test]
 fn the_wires_into_a_node_over_the_names_of_the_frame_keep_apart() {
-    for (at, apart) in [("(20, 8)", 600), ("(24, 8)", 800), ("(28, 0)", 800), ("(36, 16)", 800)] {
+    let (sum, choice) = ("core.add(p, q)", "core.select(true, p, q)");
+    for (call, at) in [(sum, "(24, 8)"), (sum, "(28, 0)"), (sum, "(36, 16)"), (sum, "(20, 8)"), (choice, "(24, 8)"), (choice, "(36, 16)")] {
         let main = format!(
-            "labcraft 1\n\nuse core\n\nfn main(p: f64, q: f64, r: f64) -> (y: f64) {{\n    a = core.select(true, p, q)\n    \
+            "labcraft 1\n\nuse core\n\nfn main(p: f64, q: f64, r: f64) -> (y: f64) {{\n    a = {call}\n    \
              b = core.add(a, r)\n    y = b\n}}\n\nlayout {{\n    node a at {at}\n}}\n"
         );
         let drawing = drawing_of(&main);
@@ -4896,7 +4898,7 @@ fn the_wires_into_a_node_over_the_names_of_the_frame_keep_apart() {
         }
         assert_eq!(verticals.len(), 2, "{at}: {verticals:?}");
         assert!(verticals.iter().all(|&(x, _)| x < block.x), "{at}: {verticals:?} against {}", block.x);
-        assert_eq!((verticals[0].0 - verticals[1].0).abs(), apart, "{at}: {verticals:?}");
+        assert_eq!((verticals[0].0 - verticals[1].0).abs(), 800, "{at}: {verticals:?}");
     }
 }
 

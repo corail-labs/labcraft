@@ -156,8 +156,12 @@ are the nodes that a `layout` section does not place (spec 11).
   on its way still has its straight line.
 - **A partial `layout` section.** The nodes it places never move. A frame grows upward to hold the nodes that
   they push out of it; the positions of the file are still measured from the corner it has without
-  them. What it grows upward stands above the block of its structure: a node that it would cover moves up out of its
-  way, as out of the way of a placed node, and in a `match` or a `handle` unfolded, the arm that grows keeps its
+  them. It grows to the left in the same way, for a node placed left of its corner (spec 11), and in the function for one
+  nearer than `place.stack` (24) to its left edge ([2.4](diagram-editing.md)): as far as the names of the
+  terminals on its left edge and the channel of their wires need before that node, on the grid of 8, those terminals
+  going with the edge; the arms of a `match`, a `handle` or an `events` keep one left edge. What it grows upward
+  stands above the block of its structure: a node that it would cover moves up out of its way, as out of the way of a
+  placed node, and in a `match` or a `handle` unfolded, the arm that grows keeps its
   origin while the arms above it and the header, with the selector, move up, as far apart as arms are.
   The order of the nodes of a column is chosen without counting what rises above a structure (what its frame grows
   upward), and so is the corner of the frame; the column is then stacked in that order, what rises counted. So the
@@ -307,7 +311,8 @@ are the nodes that a `layout` section does not place (spec 11).
   of its wires, as it holds a track (#653, #681): a waypoint above its corner makes it grow upward, keeping
   its origin, as a node placed there does (2.1), with the room of a wire name above it; one below it makes it grow down,
   8 below it, then its margin; one right of it makes it grow to the right, 8 right of it, then the names of its
-  terminals on that edge. A waypoint left of the origin of the body stays outside its frame (open).
+  terminals on that edge; one left of its origin, or less than 8 right of it, makes it grow to the left in the same way:
+  8 left of it, then the names of the terminals on that edge.
   A `wire` entry keeps its waypoints when it names one
   wire by its value and the node it reaches, an output of the function or an input named after it, and from inside
   a structure, the wire to its `next`, `until`, `collect`, `last` or `yield` (`wire stop -> n`). A wire whose first waypoint

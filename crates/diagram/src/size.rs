@@ -206,6 +206,9 @@ pub struct Sized {
     /// its origin): the placement of its body does not count it, so the structure stays where it is, and the frame of
     /// its body grows upward to hold it.
     pub over: i64,
+    /// How far the frame of a structure grows left of the corner that its entry places (spec 11: a frame that grows to
+    /// the left keeps its origin): its block starts that much further left, and `width` counts it.
+    pub back: i64,
     /// How far the shapes reach below the block: the pills and the lanes of its bottom side, then the label of a block
     /// with a top side, drawn under them (notation 3.2).
     pub below: i64,
@@ -283,6 +286,7 @@ impl Sized {
             lanes_below: 0,
             top_side: false,
             over: 0,
+            back: 0,
             least: (0, 0),
             left: 0,
             right: 0,

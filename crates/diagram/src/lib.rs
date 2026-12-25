@@ -660,6 +660,7 @@ fn shapes(
                 None => String::new(),
             },
             over,
+            back: sized.back,
             least: sized.least,
             size: node.size,
             callee: match &node.kind {

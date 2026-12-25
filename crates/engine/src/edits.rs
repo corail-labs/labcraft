@@ -1126,7 +1126,8 @@ impl Judge for SessionJudge<'_> {
                 let (x, y) = drawing.in_frame(at)?;
                 // In units, as `layout` writes them: hundredths rounded to the nearest unit.
                 let unit = |hundredths: i64| (hundredths + 50).div_euclid(100);
-                let absolute = Point { x: unit(placed.x), y: unit(placed.y + placed.over) };
+                let corner = placed.corner();
+                let absolute = Point { x: unit(corner.0), y: unit(corner.1) };
                 Some(labcraft_edit::Place { line: placed.line, name: placed.name.clone(), at: Point { x: unit(x), y: unit(y) }, absolute })
             })
             .collect()

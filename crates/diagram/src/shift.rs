@@ -8,8 +8,8 @@ use crate::Drawing;
 /// How far the whole drawing moved from `old` to `new`, the same function drawn again, in hundredths. When the file placed
 /// nodes in one frame and in no other, by the origin of that frame ([`frame_of_the_move`]): they stay where they were
 /// dropped, in the frame of the function as in that of a structure (decision of the owner, 2026-12-17, #755). Otherwise,
-/// across by the frame of the function: a node that the file places left of it moves the whole drawing (spec 11); down by
-/// the shift that the most nodes share, so that the most nodes stay still on the screen: a placement that grows upward
+/// across by the frame of the function: a node that the file places left of it moves the whole drawing (spec 11), or by
+/// that of a structure which grew to the left, or came back, for a waypoint or an open wire (#887); down by the shift that the most nodes share, so that the most nodes stay still on the screen: a placement that grows upward
 /// moves everything below its new top, and a node that the file places above the frame does too. Only the nodes found
 /// again by their key count for that shift, among them those that kept their place across and whose `layout` entry did not
 /// change: a node that a move, an undo or an agent put elsewhere moved, whatever the others did. On a tie, the shift of the
@@ -37,7 +37,20 @@ pub fn shift_between(old: &Drawing, new: &Drawing) -> (i64, i64) {
     }
     let down =
         counts.into_iter().max_by_key(|&(dy, count)| (count, dy == frame.1, std::cmp::Reverse(dy.abs()), dy > 0)).map_or(frame.1, |(dy, _)| dy);
-    (frame.0, down)
+    (across_of_a_frame_that_grew(old, new).unwrap_or(frame.0), down)
+}
+
+/// How far the origin moved across in the structures whose frame does not grow as far to the left as it did: a structure
+/// placed automatically keeps its box, so what is in it moves right with its origin. None when no frame did, or when they
+/// did not all move as far.
+fn across_of_a_frame_that_grew(old: &Drawing, new: &Drawing) -> Option<i64> {
+    let grown = |body: &crate::BodyDrawn| body.origin.0 - body.frame.0;
+    let mut shifts = same_frames(old, new).into_iter().enumerate().skip(1).filter_map(|(was, now)| {
+        let (was, now) = (old.bodies.get(was)?, new.bodies.get(now?)?);
+        (grown(was) != grown(now)).then_some(now.origin.0 - was.origin.0)
+    });
+    let first = shifts.next()?;
+    shifts.all(|other| other == first).then_some(first)
 }
 
 /// The frame where the file placed nodes from `old` to `new`, by its index in each: that of the function, the body of a

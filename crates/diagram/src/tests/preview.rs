@@ -85,7 +85,7 @@ fn with_a_lone_node() -> String {
     PLACED_AND_LOOP.replace("    p = core.mul(s, 2.0)\n", "    p = core.mul(s, 2.0)\n    k = core.mul(2.0, 3.0)\n")
 }
 
-fn node(drawing: &Drawing, name: &str) -> usize {
+pub(super) fn node(drawing: &Drawing, name: &str) -> usize {
     drawing.placed.iter().position(|placed| placed.name == name).unwrap_or_else(|| panic!("no node {name}"))
 }
 
@@ -148,7 +148,7 @@ fn drag(text: &str, name: &str, by: (i64, i64)) -> (Drawing, crate::Preview, Dra
 /// before: nothing changes at the drop. The preview routes a wire again; `wires` holds those that touch the node dragged,
 /// `others` the others, only when their route changes, with their pills and their names as they were. The values of
 /// `others`.
-fn holds(text: &str, name: &str, by: (i64, i64)) -> Vec<String> {
+pub(super) fn holds(text: &str, name: &str, by: (i64, i64)) -> Vec<String> {
     let (before, preview, after) = drag(text, name, by);
     let (dx, dy) = shift_between(&before, &after);
     assert!(!others_moved(&before, &after, &preview.carried, (dx, dy)), "{name} by {by:?}: the drop moved another node, or a frame");
@@ -202,6 +202,16 @@ fn the_wires_of_a_node_dragged_are_those_of_the_drop() {
         holds(ARM, "s", by);
     }
     holds(ARM, "r", (0, -16));
+}
+
+/// The same in an arm whose frame grew to the left to hold `s`, out of it on that side (spec 11, #887).
+#[test]
+fn the_wires_of_a_node_dragged_in_an_arm_that_grew_to_the_left_are_those_of_the_drop() {
+    let text = dropped(ARM, &drawing_of(ARM), "s", (-96, 0));
+    let drawing = drawing_of(&text);
+    assert!(drawing.in_frame(node(&drawing, "s")).unwrap().0 < 0);
+    holds(&text, "r", (0, -16));
+    holds(&text, "s", (0, 16));
 }
 
 /// A wire that touches no node dragged takes during the drag the route that the drop gives it, when the drop changes it

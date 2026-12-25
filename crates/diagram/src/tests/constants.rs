@@ -288,7 +288,7 @@ fn an_enlarged_array_has_an_element_a_line() {
     assert_eq!(lines(3, 4000)[2..], [vec![run("\u{2026}", "ink.muted")]]);
 }
 
-fn drawing_of(main: &str, view: &ViewState) -> Drawing {
+pub(super) fn drawing_of(main: &str, view: &ViewState) -> Drawing {
     let (checked, names) = checked(&[("main.lcf", main)]);
     let errors: Vec<_> = checked.report.diagnostics().iter().filter(|diagnostic| diagnostic.severity() == labcraft_types::Severity::Error).collect();
     assert!(errors.is_empty(), "{errors:?}");

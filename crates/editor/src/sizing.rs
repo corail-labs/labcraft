@@ -67,8 +67,7 @@ pub(crate) fn frame_of(drawing: &Drawing, target: Target) -> Option<(Pos2, Rect,
         }
         Some(placed) => {
             let found = drawing.placed.get(placed)?;
-            let size = (found.width, found.height - found.over);
-            Some((point((found.x, found.y + found.over)), select::node_rect(drawing, placed)?, up(size), up(found.least)))
+            Some((point(found.corner()), select::node_rect(drawing, placed)?, up(found.size_from_corner()), up(found.least)))
         }
     }
 }

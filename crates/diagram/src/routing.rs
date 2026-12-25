@@ -25,13 +25,16 @@ pub struct Routing {
     /// By wire: the source that groups it in a net, and whether it carries an error.
     pub(crate) sources: Vec<(End, bool)>,
     /// By wire: the waypoints that the file gives it (spec 11).
-    pub(crate) vias: Vec<Option<Vec<(i64, i64)>>>,
+    pub(crate) vias: Vec<Waypoints>,
     /// The open wires (spec 11): where each starts, then its waypoints and its end.
     pub(crate) opens: Vec<OpenFrom>,
     pub(crate) axis: Option<i64>,
     pub(crate) origin: i64,
     /// Where the first channel starts, after the names of the terminals on the left of the frame.
     pub(crate) left_zone: i64,
+    /// How far the left edge of the frame stands left of its origin, to hold what the file places there (spec 11).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub(crate) lean: i64,
     /// The width of the frame that the routes reach, where its terminals on the right stand: the frame may be drawn
     /// wider, and the branches that end on its right edge then go on to it.
     pub(crate) width: i64,
@@ -77,8 +80,11 @@ impl Standing {
     }
 }
 
+/// The waypoints that the file gives a wire (spec 11); none for a wire that it routes nowhere.
+pub(crate) type Waypoints = Option<Vec<(i64, i64)>>;
+
 /// What an end of a wire is at: a node of the body, by its place in it, whose corner its point is measured from; a
-/// terminal on the left of the frame; one on the right, measured across from the width of the frame.
+/// terminal on the left of the frame, measured across from its left edge; one on the right, from its right edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) enum Anchor {
@@ -158,13 +164,21 @@ impl Routing {
     pub(crate) fn routes_in(&self, columns: &[usize], count: usize, channel_at: &[i64], room: &[Option<Room>]) -> (Plan, Vec<Routed>) {
         let columns: Vec<(usize, usize)> = columns.iter().map(|&column| (column, column)).collect();
         let ends = self.wire_ends(&self.nodes, &columns, count, self.width);
-        let plan = self.plan(&self.nodes, &ends, &columns, count, false);
+        let plan = self.plan((&self.nodes, &self.vias), &ends, &columns, count, false);
         let routes = route::geometry(&plan, &ends, channel_at, room, &walls(&self.nodes));
         (plan, routes)
     }
 
-    /// The plan of its wires; `placed` when the file places a node of the body.
-    fn plan(&self, nodes: &[Standing], ends: &[Option<Ends>], columns: &[(usize, usize)], count: usize, placed: bool) -> Plan {
+    /// The plan of its wires, its nodes and the waypoints of the file where `nodes` and `vias` say; `placed` when the file
+    /// places a node of the body.
+    fn plan(
+        &self,
+        (nodes, vias): (&[Standing], &[Waypoints]),
+        ends: &[Option<Ends>],
+        columns: &[(usize, usize)],
+        count: usize,
+        placed: bool,
+    ) -> Plan {
         let (blocks, over) = Routing::blocks(nodes, columns, count);
         route::plan(&route::BodyIn {
             ends,
@@ -174,7 +188,7 @@ impl Routing {
             over: &over,
             axis: self.axis,
             placed,
-            vias: &self.vias,
+            vias,
             origin: self.origin,
         })
     }
@@ -184,12 +198,54 @@ impl Routing {
     /// (`stood`). With `right_zone`, the room of the names on the right of the frame, the frame grows to hold its last
     /// channel, and the width it ends at is given; without, it keeps its width, as the preview of a drag sees it.
     pub(crate) fn routes_where_they_stand(&self, nodes: &[Standing], right_zone: Option<i64>) -> (Plan, Vec<Routed>, i64) {
+        if self.lean == 0 {
+            return self.routes_from_the_edge(nodes, &self.vias, self.width, right_zone);
+        }
+        // The router counts from the left edge of the frame: what stands from the origin goes there, and its routes back.
+        let by = self.lean;
+        let nodes: Vec<Standing> = nodes.iter().map(|&node| Standing { x: node.x + by, ..node }).collect();
+        let vias: Vec<Waypoints> = self.vias.iter().map(|via| via.as_ref().map(|via| via.iter().map(|&(x, y)| (x + by, y)).collect())).collect();
+        let (plan, routes, width) = self.routes_from_the_edge(&nodes, &vias, self.width + by, right_zone);
+        (plan, routes.into_iter().map(|routed| routed.moved(-by, 0)).collect(), width - by)
+    }
+
+    /// The routes of a body whose nodes the file does not place, its frame grown to the left by `lean`: those of its wires
+    /// that come from a terminal on the left start at its edge, and nothing else of them changes.
+    pub(crate) fn drawn_to_the_left_edge(&self, mut routes: Vec<Routed>) -> Vec<Routed> {
+        if self.lean == 0 {
+            return routes;
+        }
+        let from_the_left = |wire: usize| self.ends.get(wire).is_some_and(|ends| matches!(ends, Some((Anchor::Left, ..))));
+        for routed in &mut routes {
+            for (branch, _) in routed.branches.iter_mut().zip(&routed.wires).filter(|&(_, &wire)| from_the_left(wire)) {
+                let Some(&(x, y)) = branch.first() else { continue };
+                // Straight on from the edge when it leaves its terminal across, as it does but for a vertical on that edge.
+                let across = branch.get(1).is_some_and(|next| next.1 == y);
+                match branch.first_mut() {
+                    Some(first) if across => first.0 -= self.lean,
+                    _ => branch.insert(0, (x - self.lean, y)),
+                }
+            }
+        }
+        routes
+    }
+
+    /// How wide the channel before its first column is, its nodes in the columns that they make where they stand: the plan
+    /// reads only the heights of the ends, so it is as wide wherever the left edge of the frame stands.
+    pub(crate) fn first_channel(&self) -> i64 {
+        let Stood { columns, count, .. } = stood(&self.nodes, &self.ends, self.left_zone);
+        let ends = self.wire_ends(&self.nodes, &columns, count, self.width);
+        self.plan((&self.nodes, &self.vias), &ends, &columns, count, true).channel(1)
+    }
+
+    /// [`Routing::routes_where_they_stand`], the nodes, the waypoints `vias` and the width `width` counted from the left edge
+    /// of the frame, and the routes too.
+    fn routes_from_the_edge(&self, nodes: &[Standing], vias: &[Waypoints], mut width: i64, right_zone: Option<i64>) -> (Plan, Vec<Routed>, i64) {
         let stood = stood(nodes, &self.ends, self.left_zone);
         let Stood { columns, count, channel_at, .. } = &stood;
         let (columns, count) = (columns.as_slice(), *count);
-        let mut width = self.width;
         let mut ends = self.wire_ends(nodes, columns, count, width);
-        let mut plan = self.plan(nodes, &ends, columns, count, true);
+        let mut plan = self.plan((nodes, vias), &ends, columns, count, true);
         // The last channel of the routes, before the terminals on the right, as wide as its slots: the plan reads only the
         // heights of the ends, so the terminals on the right move out with the frame and the plan stays.
         if let (Some(right_zone), Some(&last)) = (right_zone, channel_at.get(count + 1)) {

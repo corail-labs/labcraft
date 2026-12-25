@@ -1233,6 +1233,19 @@ pub struct ElementInput {
     pub fits: Option<usize>,
 }
 
+impl Placed {
+    /// The corner that its `node … at` entry places (spec 11), in hundredths, in the drawing: that of its box, but for a
+    /// structure whose frame grew above it or left of it.
+    pub fn corner(&self) -> (i64, i64) {
+        (self.x + self.back, self.y + self.over)
+    }
+
+    /// How far its box reaches from that corner, right and down: what its `frame … size` entry gives (spec 11).
+    pub fn size_from_corner(&self) -> (i64, i64) {
+        (self.width - self.back, self.height - self.over)
+    }
+}
+
 impl Drawing {
     /// Its ports but the latent `after:` (notation 2.7), which come last: those that a click, the focus and AccessKit
     /// reach. An index into them is an index into [`Drawing::ports`].
@@ -1260,7 +1273,8 @@ impl Drawing {
     pub fn in_frame_of(&self, placed: usize, body: usize) -> Option<(i64, i64)> {
         let node = self.placed.get(placed)?;
         let body = self.bodies.get(body)?;
-        Some((node.x - body.origin.0, node.y + node.over - body.origin.1))
+        let (x, y) = node.corner();
+        Some((x - body.origin.0, y - body.origin.1))
     }
 
     /// Whether the body `inner` is `outer` or lies within it, by the structures that hold it: a value of `outer` is seen
@@ -1381,8 +1395,13 @@ pub struct Placed {
     /// a loop, or a `match` or a `handle` in tabs, whose body grows upward (`Sized::over`); in hundredths, 0 otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub over: i64,
-    /// For a structure, the size its content needs from the corner its entry places (its box less `over`), whatever its
-    /// `frame … size` entry (spec 11): the least that a resize writes; in hundredths, (0, 0) for another node.
+    /// How far the frame of a structure grows left of the corner that its entry places (its box starts that much further
+    /// left): one whose body holds a node or a waypoint left of its origin (`Sized::back`); in hundredths, 0 otherwise.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub back: i64,
+    /// For a structure, the size its content needs from the corner its entry places (its box less `over` and `back`),
+    /// whatever its `frame … size` entry (spec 11): the least that a resize writes; in hundredths, (0, 0) for another
+    /// node.
     #[cfg_attr(feature = "serde", serde(default))]
     pub least: (i64, i64),
     /// For a structure, the size that its `frame … size` entry fixes (spec 11), in hundredths: what the editor marks

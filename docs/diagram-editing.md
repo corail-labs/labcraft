@@ -35,9 +35,11 @@ is level with it.
   automatic placement places it again around the fixed nodes outside the selection. One step of undo.
 - **The frame of the function** is resized by its right edge, its bottom edge or its corner, never by its top or left
   edge, which would move the origin and rewrite every `node` line (spec 11): `frame size (w, h)`. It never hides a
-  node: below the size of its content, it stops. A node moved within 24 of an edge grows the frame on that side,
+  node: below the size of its content, it stops. A node moved within 24 of an edge, or the end of an open wire within 24 of the left one, grows the frame on that side,
   up and to the left as well, with negative coordinates; it grows only then, so a node can come that close to the edge, nearer than the
-  margins that the automatic placement keeps ([2.1](visual-notation.md)). The terminals keep their height when the frame grows: nothing else moves.
+  margins that the automatic placement keeps ([2.1](visual-notation.md)). On the left and on the right, it leaves room for the
+  names of its terminals and for their wires. The terminals keep their height when the frame grows: nothing else
+  moves.
 - **A structure** is moved by its header and its left edge (`node.move`), and resized by its right edge, its bottom
   edge or its corner, as the frame of the function is: `frame ys size (w, h)` (spec 11), by whole steps of the grid of
   8; below the size of its content, it stops. Its edges take the pointer 6 units inside its box, wider than its

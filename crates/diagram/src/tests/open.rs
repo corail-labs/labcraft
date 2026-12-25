@@ -33,7 +33,7 @@ fn with(entries: &str) -> Drawing {
     drawing_of(&format!("{PLAIN}\nlayout {{\n{entries}}}\n"))
 }
 
-fn open_of(drawing: &Drawing) -> Vec<&Group> {
+pub(super) fn open_of(drawing: &Drawing) -> Vec<&Group> {
     drawing.groups.iter().filter(|group| group.wire.as_ref().is_some_and(|wire| wire.left_open.is_some())).collect()
 }
 

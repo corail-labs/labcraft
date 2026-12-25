@@ -161,6 +161,8 @@ struct BodyPlace {
     /// How far the frame grows above its corner, to hold what a placed node pushed up out of it: the positions of the
     /// file stay measured from the corner (spec 11).
     rise: i64,
+    /// How far the frame grows left of its corner, to hold what the file places there: `width` does not count it.
+    lean: i64,
     /// Its wires, from the corner.
     routes: Vec<Routed>,
     /// Its open wires, from the corner.
@@ -320,12 +322,27 @@ fn place_with(
     let mut bodies: Vec<BodyPlace> = vec![BodyPlace::default(); count];
     // Where each body of a structure is in the block of its structure, and how wide its frame is.
     let mut offsets: Vec<(i64, i64, i64)> = vec![(0, 0, 0); count];
+    let lay = |sized: &[Sized], index: usize, header: i64, lean: i64| {
+        let title = titles.bodies.get(index).copied().unwrap_or(0);
+        let own = graph.bodies.get(index).map_or(&[][..], |body| body.slots.as_slice());
+        let slots = order.and_then(|(slots, _)| slots.get(index)).map_or(own, Vec::as_slice);
+        layout_body(graph, index, sized, (header, title, lean), slots)
+    };
     for index in (0..count).rev() {
         let Some(body) = graph.bodies.get(index) else { continue };
         for &node in &body.nodes {
             if let Some(found) = graph.nodes.get(node)
-                && let Kind::Structure(_) = found.kind
+                && let Kind::Structure(structure) = &found.kind
             {
+                // The arms share their left edge: that of the one that grows the furthest to the left.
+                let lean = found.bodies.iter().filter_map(|&arm| bodies.get(arm)).map(|placed| placed.lean).max().unwrap_or(0);
+                for &arm in &found.bodies {
+                    if let Some(slot) = bodies.get_mut(arm)
+                        && slot.lean < lean
+                    {
+                        *slot = lay(sized, arm, body_header(structure.kind, titles.tabs.contains(&node)), lean);
+                    }
+                }
                 size_structure(graph, node, &mut bodies, &mut offsets, sized, (titles, order.map(|(_, ranks)| ranks)));
             }
         }
@@ -333,10 +350,8 @@ fn place_with(
             Some((owner, Kind::Structure(structure))) => body_header(structure.kind, titles.tabs.contains(&owner)),
             _ => style::frame_header(),
         };
-        let title = titles.bodies.get(index).copied().unwrap_or(0);
         if let Some(slot) = bodies.get_mut(index) {
-            let slots = order.and_then(|(slots, _)| slots.get(index)).map_or(&body.slots[..], Vec::as_slice);
-            *slot = layout_body(graph, index, sized, header, title, slots);
+            *slot = lay(sized, index, header, 0);
         }
     }
     let least = bodies.first().map(|placed| (offsets.first().map_or(0, |offset| offset.2).max(placed.width), placed.height));
@@ -364,12 +379,12 @@ fn place_with(
     for index in 0..count {
         let (Some(body), Some(placed), Some(&(x, y, depth))) = (graph.bodies.get(index), bodies.get_mut(index), corners.get(index)) else { continue };
         let width = offsets.get(index).map_or(0, |offset| offset.2).max(placed.width);
-        let rise = placed.rise;
+        let (rise, lean) = (placed.rise, placed.lean);
         if let Some(frame) = placement.frames.get_mut(index) {
             *frame = FrameAt {
-                x,
+                x: x - lean,
                 y: y - rise,
-                width,
+                width: width + lean,
                 height: placed.height + rise,
                 header: placed.header,
                 left: placed.left.iter().map(|at| at + rise).collect(),
@@ -485,9 +500,11 @@ fn size_structure(
             let width = found.size.map_or(placed.width, |(width, _)| placed.width.max(width));
             // What the frame grows upward stands above the block, as a label does: the block starts at the origin of
             // the coordinates of `layout` in its frame, which so stays where its structure is (spec 11).
-            let rise = placed.rise;
-            let mut block = Sized::new(width, placed.height, Vec::new());
+            let (rise, lean) = (placed.rise, placed.lean);
+            // What it grows to the left is in the block, whose corner stands that much further left.
+            let mut block = Sized::new(lean + width, placed.height, Vec::new());
             block.over = rise;
+            block.back = lean;
             block.least = least;
             block.inputs = (0..found.inputs.len())
                 .map(|input| {
@@ -502,11 +519,11 @@ fn size_structure(
             });
             let room = (0, placed.axis.unwrap_or(placed.height) - style::wire_gap());
             block.outputs =
-                edge_outputs(found.outputs.len(), given, &placed.right, placed.height / 2, room).into_iter().map(|y| (width, y)).collect();
+                edge_outputs(found.outputs.len(), given, &placed.right, placed.height / 2, room).into_iter().map(|y| (lean + width, y)).collect();
             // The first value of a register given as a constant: its pill outside, left of the box (notation 5.1).
             block.left = found.inputs.iter().filter_map(OutsideConstant::of).map(|constant| constant.reach()).max().unwrap_or(0);
             if let Some(offset) = offsets.get_mut(body) {
-                *offset = (0, 0, width);
+                *offset = (lean, 0, width);
             }
             block
         }
@@ -583,19 +600,13 @@ fn size_structure(
             let (right_slots, right_gap) = gap_slots(&leaving, |index| leaving.len() - 1 - index);
             block.least = (left_gap + width + right_gap, natural);
             let width = found.size.map_or(width, |(asked, _)| width.max(asked - left_gap - right_gap));
-            for (body, corner) in corners {
-                if let Some(offset) = offsets.get_mut(body) {
-                    *offset = (left_gap, corner, width);
-                }
-            }
-            let frame_width = left_gap + width + right_gap;
-            block.width = frame_width;
-            block.outputs = outer_outputs.iter().map(|&y| (frame_width, y)).collect();
+            let placed_at = corners.iter().zip(&arms).map(|(&(body, corner), &(_, placed))| (body, corner, placed));
+            let (body_right, frame_width) = arms_across(&mut block, offsets, placed_at, (left_gap, width, right_gap), &outer_outputs);
             for (input, ((outer, arms_at), slot)) in entering.iter().zip(&left_slots).enumerate() {
                 left_margin_wire(family_of(&found.inputs, input), *outer, arms_at, *slot, left_gap, &mut block.shapes);
             }
             for (output, ((outer, arms_at), slot)) in leaving.iter().zip(&right_slots).enumerate() {
-                right_margin_wire(family_of(&found.outputs, output), *outer, arms_at, *slot, left_gap + width, frame_width, &mut block.shapes);
+                right_margin_wire(family_of(&found.outputs, output), *outer, arms_at, *slot, body_right, frame_width, &mut block.shapes);
             }
             block
         }
@@ -728,14 +739,7 @@ fn tabs_block(
     let right_gap = right.iter().map(|(_, gap)| *gap).max().unwrap_or(style::frame_pad());
     block.least = (left_gap + width + right_gap, natural);
     let width = found.size.map_or(width, |(asked, _)| width.max(asked - left_gap - right_gap));
-    for &(body, corner, _) in &arms {
-        if let Some(offset) = offsets.get_mut(body) {
-            *offset = (left_gap, corner, width);
-        }
-    }
-    let frame_width = left_gap + width + right_gap;
-    block.width = frame_width;
-    block.outputs = outer_outputs.iter().map(|&y| (frame_width, y)).collect();
+    let (body_right, frame_width) = arms_across(&mut block, offsets, arms.iter().copied(), (left_gap, width, right_gap), &outer_outputs);
     for (arm, ((lists, (slots, _)), (out_lists, (out_slots, _)))) in entering.iter().zip(&left).zip(leaving.iter().zip(&right)).enumerate() {
         let mut shapes = Vec::new();
         let inputs = slot_of.get(arm).map_or(&[][..], Vec::as_slice);
@@ -743,7 +747,7 @@ fn tabs_block(
             left_margin_wire(family_of(&found.inputs, input), *outer, arms_at, *slot, left_gap, &mut shapes);
         }
         for (output, ((outer, arms_at), slot)) in out_lists.iter().zip(out_slots).enumerate() {
-            right_margin_wire(family_of(&found.outputs, output), *outer, arms_at, *slot, left_gap + width, frame_width, &mut shapes);
+            right_margin_wire(family_of(&found.outputs, output), *outer, arms_at, *slot, body_right, frame_width, &mut shapes);
         }
         if let Some(slot) = block.arms.get_mut(arm) {
             *slot = shapes;
@@ -752,6 +756,31 @@ fn tabs_block(
         }
     }
     block
+}
+
+/// Sets the arms of a structure across its block, unfolded or in tabs: a margin of `left_gap`, the arms, `width` wide from
+/// their origin, a margin of `right_gap`, then the outputs, at the heights `outputs`. Each of `arms` is a body, the height
+/// of its corner and its placement. What they grow to the left, all of them as far (`place_with`), is in the block. Gives
+/// the right edge of the arms and that of the block.
+fn arms_across<'a>(
+    block: &mut Sized,
+    offsets: &mut [(i64, i64, i64)],
+    arms: impl Iterator<Item = (usize, i64, &'a BodyPlace)> + Clone,
+    (left_gap, width, right_gap): (i64, i64, i64),
+    outputs: &[i64],
+) -> (i64, i64) {
+    let lean = arms.clone().map(|(_, _, placed)| placed.lean).max().unwrap_or(0);
+    block.back = lean;
+    for (body, corner, _) in arms {
+        if let Some(offset) = offsets.get_mut(body) {
+            *offset = (left_gap + lean, corner, width);
+        }
+    }
+    let body_right = left_gap + lean + width;
+    let frame_width = body_right + right_gap;
+    block.width = frame_width;
+    block.outputs = outputs.iter().map(|&y| (frame_width, y)).collect();
+    (body_right, frame_width)
 }
 
 /// Where the inputs of a `match`, a `handle` or an `events` stand on the left edge of its frame, unfolded or in tabs
@@ -1204,8 +1233,16 @@ impl Body<'_> {
     }
 }
 
-/// Places one body, from the top-left corner of its frame.
-fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, title: i64, slots: &[Vec<crate::graph::Slot>]) -> BodyPlace {
+/// Places one body, from the top-left corner of its frame, whose header is `header` high and whose title needs `title`
+/// across. `lean`: how far its frame grows to the left with the arm of its structure that grows the furthest; 0 to work out
+/// how far its own content needs.
+fn layout_body(
+    graph: &Graph<'_>,
+    index: usize,
+    sized: &[Sized],
+    (header, title, lean): (i64, i64, i64),
+    slots: &[Vec<crate::graph::Slot>],
+) -> BodyPlace {
     let Some(frame) = graph.bodies.get(index) else { return BodyPlace::default() };
     let nodes = frame.nodes.as_slice();
     let count = nodes.len();
@@ -1374,7 +1411,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     // names of its terminals.
     let opens = graph.opens.get(&index).map_or(&[][..], Vec::as_slice);
     let with_waypoints = vias.iter().flatten().count() + opens.iter().filter(|open| !open.via.is_empty()).count();
-    for &(x, y) in vias.iter().flatten().flatten().chain(opens.iter().flat_map(|open| &open.via)) {
+    for (x, y) in waypoints(&vias, opens) {
         width = width.max(size::up(x + style::wire_gap() + right_zone));
         height = height.max(y + style::wire_gap() + style::frame_pad());
         highest = highest.min(y - style::track_room());
@@ -1433,6 +1470,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         axis: has_axis.then_some(shift),
         origin: shift,
         left_zone,
+        lean: 0,
         width,
         bodies: graph.bodies.len(),
         drawn: Vec::new(),
@@ -1442,12 +1480,16 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     // columns of the routes are those the nodes make where they stand, and each channel the gap between two of them; the
     // frame grows to hold the last one.
     let fixed = nodes.iter().any(|&node| graph.nodes.get(node).is_some_and(|node| node.at.is_some()));
+    let lean = if lean > 0 { lean } else { size::up(grown_left(&routing, opens, index == 0)) };
+    routing.lean = lean;
     let (plan, routes) = if fixed {
         let (plan, routes, wide) = routing.routes_where_they_stand(&routing.nodes, Some(right_zone));
         (width, routing.width) = (wide, wide);
         (plan, routes)
     } else {
-        routing.routes_in(&columns, column_count, &channel_at, &[])
+        // Its frame may still grow to the left, for a waypoint or with another arm: its wires keep their routes.
+        let (plan, routes) = routing.routes_in(&columns, column_count, &channel_at, &[]);
+        (plan, routing.drawn_to_the_left_edge(routes))
     };
     if let Some(track) = plan.highest {
         highest = highest.min(track - style::track_room());
@@ -1466,7 +1508,7 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
     let (walls, mut left) = (crate::routing::walls(&routing.nodes), route::CORNERS);
     // Past the budget of the wires with waypoints of a body, the open wires run from their source, as the others do.
     let hosts = if with_waypoints <= route::MAX_BRANCHES { routes.as_slice() } else { &[] };
-    let opens = opens.iter().map(|open| open_path(&body, frame, (&left_at, &placed, hosts), open, (&walls, &mut left))).collect();
+    let opens = opens.iter().map(|open| open_path(&body, frame, (&left_at, lean), (&placed, hosts), open, (&walls, &mut left))).collect();
     BodyPlace {
         width,
         height,
@@ -1476,11 +1518,34 @@ fn layout_body(graph: &Graph<'_>, index: usize, sized: &[Sized], header: i64, ti
         right: right_at,
         axis: has_axis.then_some(shift),
         rise,
+        lean,
         routes,
         opens,
         from_file: fixed,
         routing,
     }
+}
+
+/// The waypoints that the file gives the wires of a body, open ones included.
+fn waypoints<'a>(vias: &'a [Option<Vec<(i64, i64)>>], opens: &'a [crate::graph::OpenWire]) -> impl Iterator<Item = (i64, i64)> + 'a {
+    vias.iter().flatten().flatten().chain(opens.iter().flat_map(|open| &open.via)).copied()
+}
+
+/// How far the frame of a body grows left of its origin to hold what stands there (spec 11): a node with its pills, the
+/// free end of an open wire, a waypoint. It grows only for one past its left edge, a terminal on that edge not counting,
+/// or for a node that the file places nearer than `place.stack` (24) to the edge of the frame of the function (notation
+/// 2.4); then as far as the right edge goes on its side: the names of its terminals, then the channel of their wires
+/// before a node, 8 before a waypoint.
+fn grown_left(routing: &Routing, opens: &[crate::graph::OpenWire], of_function: bool) -> i64 {
+    let near = if of_function { style::stack() } else { 0 };
+    let reach = |node: &crate::routing::Standing| node.x - node.left;
+    let half = style::terminal() / 2;
+    let past = routing.nodes.iter().any(|node| reach(node) < -half || (node.fixed && node.x < near));
+    let nodes = routing.nodes.iter().map(reach).min().filter(|_| past).map(|left| routing.first_channel() - left);
+    let ends = opens.iter().map(|open| open.at.0 - half).min().filter(|&left| left < near).map(|left| style::min_channel() - left);
+    let gap = style::wire_gap();
+    let bends = waypoints(&routing.vias, opens).map(|(x, _)| x).min().filter(|&x| x < gap).map(|x| gap - x);
+    [nodes, ends, bends].into_iter().flatten().max().map_or(0, |beyond| (routing.left_zone + beyond).max(0))
 }
 
 /// The heights of a body, from the axis: its columns stacked in the order of `members`, reordered by `sweeps` sweeps
@@ -1824,7 +1889,8 @@ pub struct OpenPlaced {
 fn open_path(
     body: &Body<'_>,
     frame: &BodyOf,
-    (left, placed, routes): (&[i64], &[(usize, NodeAt)], &[Routed]),
+    (left, lean): (&[i64], i64),
+    (placed, routes): (&[(usize, NodeAt)], &[Routed]),
     open: &crate::graph::OpenWire,
     (walls, budget): (&[crate::detour::Extent], &mut usize),
 ) -> OpenPlaced {
@@ -1844,7 +1910,7 @@ fn open_path(
     }
     let start = wire_start(body, frame, left, &open.from).and_then(|(anchor, at)| match anchor {
         Anchor::Node(local) => placed.get(local).map(|(_, node)| at.moved(node.x, node.y)),
-        Anchor::Left => Some(at),
+        Anchor::Left => Some(at.moved(-lean, 0)),
         Anchor::Right => None,
     });
     let Some(start) = start else { return OpenPlaced::default() };
@@ -2163,7 +2229,8 @@ fn keep_placed(
     for &local in &fixed {
         let at = body.nodes.get(local).and_then(|&node| graph.nodes.get(node)).and_then(|node| node.at);
         if let (Some((_, slot)), Some((x, y))) = (placed.get_mut(local), at) {
-            slot.x = x;
+            // Its corner; what its frame grows to the left stands before it (`Sized::back`).
+            slot.x = x - body.sized.get(local).map_or(0, |sized| sized.back);
             slot.y = y;
         }
     }

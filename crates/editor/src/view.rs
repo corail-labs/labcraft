@@ -138,9 +138,10 @@ impl Glide {
     /// in hundredths, as a drag left them: they do not glide to where the move put them (architecture 12.4). `shift`:
     /// that of the whole drawing, which the canvas keeps in place (`labcraft_diagram::shift_between`).
     pub fn after_move(old: &Drawing, new: &Drawing, moved: &[usize], by: (i64, i64), (dx, dy): (i64, i64)) -> Option<Glide> {
-        // Where each node stood, found by its key; those of the drag where it left them, each once.
+        // Where each node stood, found by its key; those of the drag where it left them, each once. By the corner that an
+        // entry places: a structure whose frame grows upward or to the left stays where it is.
         let mut before: HashMap<&str, (i64, i64)> =
-            old.placed.iter().filter(|placed| !placed.key.is_empty()).map(|placed| (placed.key.as_str(), (placed.x, placed.y))).collect();
+            old.placed.iter().filter(|placed| !placed.key.is_empty()).map(|placed| (placed.key.as_str(), placed.corner())).collect();
         let mut moved = moved.to_vec();
         moved.sort_unstable();
         moved.dedup();
@@ -152,9 +153,9 @@ impl Glide {
         let from: Vec<Vec2> = new
             .placed
             .iter()
-            .map(|placed| match before.get(placed.key.as_str()) {
-                Some(&(x, y)) => Vec2::new((x + dx - placed.x) as f32, (y + dy - placed.y) as f32) / 100.0,
-                None => Vec2::ZERO,
+            .map(|placed| {
+                let now = placed.corner();
+                before.get(placed.key.as_str()).map_or(Vec2::ZERO, |&(x, y)| Vec2::new((x + dx - now.0) as f32, (y + dy - now.1) as f32) / 100.0)
             })
             .collect();
         from.iter().any(|offset| *offset != Vec2::ZERO).then_some(Glide { from, start: None, progress: 0.0 })

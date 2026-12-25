@@ -3004,3 +3004,22 @@ fn the_session_gives_the_fields_of_a_value_and_names_those_that_fit() {
     assert_eq!(error.code, "wire.type_mismatch");
     assert!(error.message.contains("`.voltage`, `.low`, `.high`"), "{error:?}");
 }
+
+/// A loop whose frame grew to the left of its corner, to hold a node placed there (spec 11, #887), moves from that corner,
+/// as its entry gives it, and not from the left edge that is drawn: 16 to the right of where it was, on the grid of 8.
+#[test]
+fn a_loop_whose_frame_grew_to_the_left_moves_from_its_corner() {
+    let given = "labcraft 1\n\nuse core\n\nfn h(n: i64, gain: f64) -> (o: f64) {\n    o = for i in 0..n, carry s = 0.0 {\n        a = core.mul(s, gain)\n        next s = core.add(a, 2)\n    }\n}\n\nlayout {\n    node a at (-72, 80)\n}\n";
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", given);
+    let corner = |drawing: &labcraft_diagram::Drawing| {
+        let at = drawing.placed.iter().position(|placed| placed.name == "o").unwrap();
+        (drawing.in_frame(at).unwrap(), drawing.placed[at].x - drawing.bodies[0].origin.0)
+    };
+    let (was, edge) = corner(&drawn(&mut session, "h.lcf", given));
+    assert!(edge < was.0, "its frame grew to the left: {edge} {was:?}");
+    ok(&mut session, "node.move", json!({ "file": "h.lcf", "nodes": ["o"], "by": [16, 0] }));
+    let after = text(&memory, "/p/h.lcf");
+    let (now, _) = corner(&drawn(&mut session, "h.lcf", &after));
+    assert_eq!(now.0, ((was.0 + 1600 + 400).div_euclid(800)) * 800, "{after}");
+}

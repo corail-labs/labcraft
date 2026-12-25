@@ -1855,8 +1855,11 @@ fuzzing looks for (12.10).
   loop or an arm, the axis of the chain stays where the placement puts it, and a node fixed off it bends the chain
   (notation 2.1); what the frame of a loop or of an arm in tabs grows upward stands
   above the block of its structure (`Sized::over`, `Placed::over`), which the placement of the body around does not
-  count, so that the structure keeps its place and the frame around grows upward instead. What such a frame grows
-  downward raises a structure off the chain, which stands on what is below it: the canvas follows its frame (12.6, #724),
+  count, so that the structure keeps its place and the frame around grows upward instead. What a frame grows to the left is
+  in the block of its structure (`Sized::back`, `Placed::back`), which starts that much left of the corner that its entry
+  gives (`Placed::corner`); without an entry the block stays, and the canvas follows the origin, which goes right, for a
+  waypoint or the end of an open wire as for a node (`shift_between`). The routes are found from the left edge of the
+  frame and kept from its origin (`Routing::lean`). What such a frame grows downward raises a structure off the chain, which stands on what is below it: the canvas follows its frame (12.6, #724),
   and the frame of the function too, whose axis follows the first node of its chain (#755). The scenario 5 test holds
   both, the scroll of the canvas counted, moving each node down and up.
 - **One router for the preview and the drawing** (#363). The routes of a body are made from what its placement leaves (`Routing`, by body in

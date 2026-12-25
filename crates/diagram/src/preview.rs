@@ -163,7 +163,7 @@ impl<'d> Rerouted<'d> {
         let drawn = drawing.bodies.get(body)?;
         let (_, routes, _) = routing.routes_where_they_stand(&routing.nodes_moved(carried, by), None);
         // The frame may be drawn wider than its routes reach: the branches that end on its right edge go on to it.
-        let stretch = drawn.frame.2 - routing.width;
+        let stretch = drawn.frame.0 + drawn.frame.2 - drawn.origin.0 - routing.width;
         let routes: Vec<Routed> = routes.into_iter().map(|routed| routed.stretched(stretch).moved(drawn.origin.0, drawn.origin.1)).collect();
         let of_wire = routes
             .iter()

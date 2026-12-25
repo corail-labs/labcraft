@@ -280,6 +280,7 @@ fn the_glide_eases_from_the_old_place() {
             at: None,
             view: String::new(),
             over: 0,
+            back: 0,
             least: (0, 0),
             size: None,
             callee: String::new(),
@@ -1463,6 +1464,26 @@ fn the_nodes_moved_do_not_glide_to_the_new_drawing() {
     assert!(crate::view::Glide::between(&before, &after).is_some());
 }
 
+/// A loop whose frame grows to the left for the node dropped there stays where it is, with what is in it: nothing glides
+/// (#887).
+#[test]
+fn a_loop_whose_frame_grows_to_the_left_does_not_glide() {
+    let main = |x: i64| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn main(n: i64, gain: f64) -> (o: f64) {{\n    o = for i in 0..n, carry s = 0.0 {{\n        \
+             a = core.mul(s, gain)\n        next s = core.add(a, 2)\n    }}\n}}\n\nlayout {{\n    node a at ({x}, 80)\n    \
+             node o at (160, 40)\n}}\n"
+        )
+    };
+    let (before, after) = (drawing(&main(96), &ViewState::default()), drawing(&main(-72), &ViewState::default()));
+    let find = |drawing: &Drawing, name: &str| drawing.placed.iter().position(|placed| placed.name == name).unwrap();
+    assert!(after.placed[find(&after, "o")].back > 0);
+    let shift = labcraft_diagram::shift_between(&before, &after);
+    if let Some(glide) = crate::view::Glide::after_move(&before, &after, &[find(&before, "a")], (-16_800, 0), shift) {
+        assert_eq!([glide.from()[find(&after, "o")], glide.from()[find(&after, "a")]], [Vec2::ZERO; 2]);
+    }
+}
+
 #[test]
 fn a_drawing_that_comes_during_a_drag_keeps_it() {
     let ctx = context();
@@ -2264,10 +2285,13 @@ fn edges_of(drawing: &Drawing, name: &str) -> [Pos2; 4] {
     ]
 }
 
-/// A named `for` with a terminal on each edge, and an unnamed `loop` with none (issue #214).
-const STRUCTURES: [&str; 2] = [
+/// A named `for` with a terminal on each edge, and an unnamed `loop` with none (issue #214); the `for` again, its frame
+/// grown to the left to hold its node (#887).
+const STRUCTURES: [&str; 3] = [
     "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (y: [f64]) {\n    ys = for v in xs {\n        w = core.abs(v)\n        collect w\n    }\n    y = ys\n}\n",
     "labcraft 1\n\nfn main() -> (y: f64) {\n    _ = loop {\n        until true\n    }\n    y = 0.0\n}\n",
+    "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (y: [f64]) {\n    ys = for v in xs {\n        w = core.abs(v)\n        collect w\n    }\n    y = ys\n}\n\n\
+     layout {\n    node w at (-72, 48)\n}\n",
 ];
 
 #[test]
@@ -2302,7 +2326,7 @@ fn the_right_edge_the_bottom_edge_or_the_corner_resizes_a_structure_on_the_grid(
         let name = placed.name.clone();
         // Its size from the corner that its entry places, in units, as the drawing gives it; an edge moves by whole steps
         // of the grid of 8, as a node does (30 is 32, 41 is 40).
-        let (width, height) = (placed.width / 100, (placed.height - placed.over) / 100);
+        let (width, height) = ((placed.width - placed.back) / 100, (placed.height - placed.over) / 100);
         let on_grid = |from: i64, by: i64| from + (by as f32 / 8.0).round() as i64 * 8;
         canvas.set_drawing(drawn.clone(), false);
         canvas.set_viewport(1.0, Vec2::ZERO);
