@@ -1146,7 +1146,7 @@ fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callabl
         return function_asked(answer, &file);
     };
     let file = published.functions.iter().find(|listed| listed.function == *function).map(|listed| listed.file.clone());
-    // The values that the selection names: a wire is selected with every wire of its value.
+    // The values that the selection names, by one branch or by every wire of the value.
     let values: std::collections::BTreeSet<usize> = selection
         .wires
         .iter()

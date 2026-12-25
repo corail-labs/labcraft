@@ -4917,7 +4917,7 @@ fn canvas_shown(window: &WindowShown, settings: &Values) -> Shown {
 }
 
 /// The lines of the file that the selection of a window names (notation 2.5): those of its nodes, and for a wire the
-/// line that gives its value and those that read it.
+/// line that gives its value and those that read it, or for branches of it alone those that read them.
 fn selected_lines(window: &WindowShown) -> std::collections::BTreeSet<u32> {
     let mut lines = std::collections::BTreeSet::new();
     let (Some(drawing), Some(function)) = (&window.drawing, &window.function) else { return lines };
@@ -4930,10 +4930,22 @@ fn selected_lines(window: &WindowShown) -> std::collections::BTreeSet<u32> {
     for name in &selection.nodes {
         lines.extend(drawing.placed.iter().filter(|placed| placed.name == *name).map(|placed| placed.line));
     }
+    let wires: std::collections::HashSet<&labcraft_types::WireName> = selection.wires.iter().collect();
     for wire in drawing.groups.iter().filter_map(|group| group.wire.as_ref()) {
-        if selection.wires.iter().any(|name| wire.named.contains(name)) {
-            lines.extend(wire.from_node.as_deref().and_then(line_of_key));
-            lines.extend(wire.to_nodes.iter().filter_map(|key| line_of_key(key)));
+        match wire.taken(|name| wires.contains(name)) {
+            labcraft_diagram::Taken::Nothing => {}
+            labcraft_diagram::Taken::Whole => {
+                lines.extend(wire.from_node.as_deref().and_then(line_of_key));
+                lines.extend(wire.to_nodes.iter().filter_map(|key| line_of_key(key)));
+            }
+            // Branches alone: the lines that read them; for one that reaches no node, whose reader the drawing gives no line,
+            // the line that gives the value.
+            labcraft_diagram::Taken::Branches(readers) => {
+                lines.extend(wire.nodes_of(&readers).filter_map(line_of_key));
+                if wire.nodes_of(&readers).count() < readers.len() {
+                    lines.extend(wire.from_node.as_deref().and_then(line_of_key));
+                }
+            }
         }
     }
     lines.remove(&0);
@@ -6460,6 +6472,33 @@ mod field_tests {
             process: 0,
         };
         labcraft_engine::Session::new(memory, config, false).unwrap()
+    }
+
+    /// The lines that the code highlights for a wire (notation 2.5): for one branch, the line that reads it; for the whole
+    /// value, the line that gives it and each that reads it. The lines are counted in the text by hand.
+    #[test]
+    fn a_branch_selected_highlights_the_line_that_reads_it() {
+        let text = "labcraft 1\n\nuse core\n\nfn main(raw: f64) -> (a: f64, v: f64[V]) {\n    m = core.neg(raw)\n    a = core.mul(m, 2.0)\n    v = core.with_unit(m, [V])\n}\n";
+        let mut session = session_of(text);
+        session.with_window();
+        session.execute("view.open", &json!({ "folder": "." })).unwrap();
+        session.execute("view.show_function", &json!({ "function": "main" })).unwrap();
+        let mut lines_of = |wires: &[&str]| {
+            session.execute("view.select", &json!({ "function": "main", "wires": wires })).unwrap();
+            selected_lines(&session.view().main).into_iter().collect::<Vec<u32>>()
+        };
+        assert_eq!(lines_of(&["m -> v.x"]), [8]);
+        assert_eq!(lines_of(&["m -> a.a"]), [7]);
+        assert_eq!(lines_of(&["m -> a.a", "m -> v.x"]), [6, 7, 8]);
+        assert!(lines_of(&[]).is_empty());
+        // A branch to what a body gives its structure, `next i`, reaches no node: the line of `m`.
+        let text = "labcraft 1\n\nuse core\n\nfn main() -> (n: f64) {\n    n = loop carry i = 0.0 {\n        m = core.add(i, 1.0)\n        done = core.ge(m, 3.0)\n        next i = m\n        until done\n    }\n}\n";
+        let mut session = session_of(text);
+        session.with_window();
+        session.execute("view.open", &json!({ "folder": "." })).unwrap();
+        session.execute("view.show_function", &json!({ "function": "main" })).unwrap();
+        session.execute("view.select", &json!({ "function": "main", "wires": ["m -> n.next.i"] })).unwrap();
+        assert_eq!(selected_lines(&session.view().main).into_iter().collect::<Vec<u32>>(), [7]);
     }
 
     /// The text of `main.lcf`.

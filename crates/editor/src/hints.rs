@@ -62,13 +62,16 @@ pub(crate) struct Over {
     pub frame: bool,
     /// A node that has a name: a drag moves only that (a press on one without a name selects it, and moves nothing).
     pub named: bool,
-    /// A terminal, a notch or an open wire selected: the next click starts a wire (notation 2.6).
+    /// A wire where one branch of several runs, which a click selects alone (notation 2.5).
+    pub branch: bool,
+    /// A terminal, a notch or an open wire selected: the next click starts a wire (notation 2.6). A branch selected alone: the
+    /// next click selects its whole value.
     pub selected: bool,
 }
 
 impl Over {
     pub(crate) fn of(target: Target) -> Over {
-        Over { target, wired: false, block: false, frame: false, named: false, selected: false }
+        Over { target, wired: false, block: false, frame: false, named: false, branch: false, selected: false }
     }
 }
 
@@ -94,6 +97,12 @@ enum Needs {
     ClickWires,
     /// The next click only selects.
     ClickSelects,
+    /// Off a branch of its own: the click selects the whole value.
+    NoBranch,
+    /// On a branch of its own, which the click selects.
+    Branch,
+    /// On a branch selected alone: the click selects the whole value.
+    BranchSelected,
 }
 
 /// A row of the table of gestures that the status bar names.
@@ -119,6 +128,7 @@ const fn row(targets: &'static [Target], keys: Keys, drag: bool, does: &'static 
 }
 
 const SELECTS: (&str, &str) = ("Click", "a node, a wire, a constant");
+const BRANCH: (&str, &str) = ("Click", "a branch of a wire");
 const CLICK_TERMINAL: (&str, &str) = ("Click", "a terminal");
 const ADDS: (&str, &str) = ("Shift+click, Ctrl+click", "a node, a wire");
 const FRAME_TERMINAL: (&str, &str) = ("Drag", "the name of a terminal of the frame");
@@ -164,7 +174,9 @@ const ROWS: &[Row] = &[
     Row { needs: Needs::ClickSelects, ..row(&[Target::OpenEnd], Keys::None, false, "select", ("Click", "the end of an open wire")) },
     row(&[Target::OpenWire], Keys::None, false, "select", ("Click", "an open wire")),
     row(&[Target::OpenWire], Keys::None, true, "move a segment", ("Drag", "a segment of a wire")),
-    row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS),
+    Row { needs: Needs::NoBranch, ..row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS) },
+    Row { needs: Needs::Branch, ..row(&[Target::Wire], Keys::None, false, "select this branch", BRANCH) },
+    Row { needs: Needs::BranchSelected, ..row(&[Target::Wire], Keys::None, false, "select the whole wire", BRANCH) },
     row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
     row(&[Target::FieldPill], Keys::None, false, "change the field", ("Click", "the pill of a field")),
     row(&[Target::Node, Target::Wire], Keys::Shift, false, "add", ADDS),
@@ -257,6 +269,9 @@ pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
             Needs::Named => over.named,
             Needs::ClickWires => click_wires,
             Needs::ClickSelects => !click_wires,
+            Needs::NoBranch => !over.branch,
+            Needs::Branch => over.branch && !over.selected,
+            Needs::BranchSelected => over.branch && over.selected,
         };
         if !holds {
             continue;

@@ -572,6 +572,12 @@ fn take_a_field(ui: &mut egui::Ui, drawing: &Drawing, fields: &[labcraft_diagram
     taken
 }
 
+/// The readers of the branch that a click at `at` takes alone, within `reach`, both in units (notation 2.5).
+fn branch_at(drawing: &Drawing, group: usize, at: Pos2, reach: f32) -> Option<std::collections::BTreeSet<usize>> {
+    let hundredths = |unit: f32| (unit * 100.0).round() as i64;
+    drawing.groups.get(group)?.wire.as_ref()?.branch_at((hundredths(at.x), hundredths(at.y)), hundredths(reach))
+}
+
 /// The wires of a value that the file routes (`via`), as `layout.arrange` names them in `wires`.
 fn routed(drawing: &Drawing, group: usize) -> Vec<String> {
     let Some(wire) = drawing.groups.get(group).and_then(|group| group.wire.as_ref()) else { return Vec::new() };
@@ -1161,7 +1167,7 @@ impl Canvas {
         let drawing = self.drawing.as_ref()?;
         let arms = arms_shown(drawing, shown);
         let visible = |within: Option<usize>| within.is_none_or(|arm| arms.get(arm).copied().unwrap_or(false));
-        let found = self.index.find(&shown.selection);
+        let found = self.index.find(drawing, &shown.selection);
         Some(self.index.name(drawing, &select::step(drawing, &self.index, &found, step, &visible)))
     }
 
@@ -1183,7 +1189,7 @@ impl Canvas {
             return CanvasResponse { response, tab: None, iteration: None, unfold: None, hovered: None, intents: Vec::new(), gesture: None };
         };
         if self.found_for.as_ref() != Some(&shown.selection) {
-            self.found = self.index.find(&shown.selection);
+            self.found = self.index.find(&drawing, &shown.selection);
             // The terminal in focus is one of the node selected: another selection takes it away.
             self.port_focus = self
                 .port_focus
@@ -1197,6 +1203,7 @@ impl Canvas {
             if let Some(port) = self.focus_after.take().filter(|_| self.found.is_empty()) {
                 self.port_focus = Some(port);
             }
+            self.painter.forget_wires();
             self.found_for = Some(shown.selection.clone());
             self.asked_found = None;
             // A wire that a command names is pinned while the host holds it; one that it cannot name, while nothing
@@ -2756,7 +2763,7 @@ impl Canvas {
                     self.port_focus = None;
                 }
                 input.intents.push(Intent::Select(self.index.name(drawing, &found)));
-                self.asked_found = Some(found);
+                self.ask(found);
             }
             self.drag = None;
         }
@@ -2877,13 +2884,23 @@ impl Canvas {
         self.port_focus = None;
         let hit = of_the_function.or_else(|| select::hit(drawing, &self.index, &frame.groups, at, reach, &visible));
         let base = self.asked_found.clone().unwrap_or_else(|| self.found.clone());
-        let found = select::click(&base, hit, adding);
+        let branch = match hit {
+            Some(Hit::Wire(group)) => branch_at(drawing, group, at, reach),
+            _ => None,
+        };
+        let found = select::click(drawing, &base, hit, branch, adding);
         self.pinned = match hit {
             Some(Hit::Wire(group)) if select::holds(&found, Hit::Wire(group)) => Some((group, at)),
             _ if adding => self.pinned.filter(|(group, _)| found.groups.contains(group)),
             _ => None,
         };
         input.intents.push(Intent::Select(self.index.name(drawing, &found)));
+        self.ask(found);
+    }
+
+    /// The selection asked of the host, held until it shows one.
+    fn ask(&mut self, found: Found) {
+        self.painter.forget_wires();
         self.asked_found = Some(found);
     }
 
@@ -2929,7 +2946,7 @@ impl Canvas {
         self.pinned = None;
         if !self.asked_found.as_ref().unwrap_or(&self.found).is_empty() {
             input.intents.push(Intent::Select(Selection::default()));
-            self.asked_found = Some(Found::default());
+            self.ask(Found::default());
         }
     }
 
@@ -3188,7 +3205,7 @@ impl Canvas {
         let found = Found::one(Hit::Node(placed));
         self.pinned = None;
         input.intents.push(Intent::Select(self.index.name(drawing, &found)));
-        self.asked_found = Some(found);
+        self.ask(found);
         vec![placed]
     }
 
@@ -3266,7 +3283,7 @@ impl Canvas {
         // The canvas scrolls to keep the focus in view (notation 2.6).
         if input.intents.len() > asked
             && let Some(Intent::Select(selection)) = input.intents.last()
-            && let Some(area) = select::focus_rect(drawing, &self.index.find(selection))
+            && let Some(area) = select::focus_rect(drawing, &self.index.find(drawing, selection))
         {
             let zoom = self.viewport.zoom;
             let seen = Rect::from_min_size(self.viewport.origin.to_pos2(), frame.rect.size() / zoom);
@@ -3757,8 +3774,10 @@ impl Canvas {
             wires.extend(open.map(|open| open.group).filter(|group| !wires.contains(group)));
             for group in wires {
                 if drawing.groups.get(group).is_some_and(|found| visible(found.within)) {
-                    let painted =
-                        self.painter.made(ctx, drawing, Over::SelectedWire(group), theme, step, || labcraft_diagram::selected_wire(drawing, group));
+                    // A wire just clicked is lit before the host answers: along what was asked.
+                    let found = self.asked_found.as_ref().filter(|asked| asked.groups.contains(&group)).unwrap_or(&self.found);
+                    let halo = || labcraft_diagram::selected_wire(drawing, group, found.branches.get(&group));
+                    let painted = self.painter.made(ctx, drawing, Over::SelectedWire(group), theme, step, halo);
                     put(&painted, Vec2::ZERO);
                 }
             }
@@ -3964,6 +3983,7 @@ impl Canvas {
                 block: blockdrag::BlockDrag::new(drawing, index, at).is_ok(),
                 frame: found.frame && found.placed.is_none(),
                 named: false,
+                branch: false,
                 selected: self.terminal_selected(drawing, index),
             });
         }
@@ -3984,8 +4004,13 @@ impl Canvas {
         if frame.values_edge.is_some() {
             return Some(hints::Over::of(hints::Target::Values));
         }
-        match select::hit(drawing, &self.index, &frame.groups, at, (5.0 / zoom).max(WIRE_REACH), &visible)? {
-            Hit::Wire(_) => Some(hints::Over::of(hints::Target::Wire)),
+        let reach = (5.0 / zoom).max(WIRE_REACH);
+        match select::hit(drawing, &self.index, &frame.groups, at, reach, &visible)? {
+            Hit::Wire(group) => {
+                let branch = branch_at(drawing, group, at, reach);
+                let (is_branch, selected) = (branch.is_some(), branch.is_some_and(|readers| self.found == Found::branch(group, readers)));
+                Some(hints::Over { branch: is_branch, selected, ..hints::Over::of(hints::Target::Wire) })
+            }
             // The press moves a node only when it has a name (`select_by_pointer`).
             Hit::Node(placed) => Some(hints::Over {
                 named: drawing.placed.get(placed).is_some_and(|found| !found.name.is_empty()),

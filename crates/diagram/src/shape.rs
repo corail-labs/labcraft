@@ -591,7 +591,7 @@ pub struct WireOf {
     /// outside (notation 6.1). Not in the SVG.
     pub starts: bool,
     /// Its wires as an editing command names them (commands.md 9.2), `value -> node.input`, `value -> output`, one per
-    /// reader that a command can name: a click selects them all, the whole value (notation 2.5). A `yield` has the
+    /// reader that a command can name: all of them selected are the whole value, some of them its branches (notation 2.5). A `yield` has the
     /// patterns of its arm when another arm of its structure yields the same value to the same output, which the name
     /// alone does not tell apart (`view.select`). A reader that no command names (a node with no name) has none. Not in
     /// the SVG.
@@ -627,7 +627,42 @@ pub struct WireOf {
     pub open: Option<OpenPoints>,
 }
 
+/// What a selection takes of a wire (notation 2.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Taken {
+    Nothing,
+    /// Every branch of its value.
+    Whole,
+    /// The branches to these readers, by their index in [`WireOf::readers`], and not every one that a command takes away.
+    Branches(BTreeSet<usize>),
+}
+
 impl WireOf {
+    /// What a selection takes of it, `selected` saying whether it names this wire (`view.select`): the branches it names,
+    /// and the whole value when it names each one that `wire.disconnect` takes away (notation 2.5).
+    pub fn taken(&self, selected: impl Fn(&WireName) -> bool) -> Taken {
+        if !self.named.iter().any(&selected) {
+            return Taken::Nothing;
+        }
+        let (mut taken, mut left) = (BTreeSet::new(), false);
+        for (reader, branch) in self.branches.iter().enumerate() {
+            match branch {
+                Some(branch) if selected(&branch.wire) => {
+                    taken.insert(reader);
+                }
+                Some(_) => left = true,
+                None => {}
+            }
+        }
+        // None taken: a name that no branch has, that of the notifier of an arm.
+        if left && !taken.is_empty() { Taken::Branches(taken) } else { Taken::Whole }
+    }
+
+    /// The nodes that the branches to `readers` reach, by [`Placed::key`].
+    pub fn nodes_of<'a>(&'a self, readers: &'a BTreeSet<usize>) -> impl Iterator<Item = &'a str> {
+        readers.iter().filter_map(|&reader| self.branches.get(reader)?.as_ref()?.node.as_deref())
+    }
+
     /// The readers whose branch runs along the segment nearest `at`, within `reach`, both in hundredths: the one reader
     /// of a branch of its own, every reader that shares a trunk or a junction (notation 2.6, "Remove this branch"), none
     /// away from the wire.
@@ -655,6 +690,21 @@ impl WireOf {
         nearest.iter().enumerate().filter(|(_, found)| **found == Some(least)).map(|(reader, _)| reader).collect()
     }
 
+    /// The branch that a click at `at` selects alone (notation 2.5), by its readers, within `reach`, both in hundredths: the one
+    /// of the readers that [`WireOf::readers_at`] gives, which "Remove this branch" takes away there. None along what another
+    /// branch shares, one that no command names included, and on a wire of one branch that a command takes.
+    pub fn branch_at(&self, at: (i64, i64), reach: i64) -> Option<BTreeSet<usize>> {
+        let mut along = self.readers_at(at, reach).into_iter().map(|reader| self.branches.get(reader)?.as_ref().map(|branch| &branch.wire));
+        let name = along.next()??;
+        if !along.all(|other| other == Some(name)) {
+            return None;
+        }
+        match self.taken(|other| other == name) {
+            Taken::Branches(readers) => Some(readers),
+            Taken::Nothing | Taken::Whole => None,
+        }
+    }
+
     /// What a right-click at `at` can take away (notation 2.6), within `reach`, both in hundredths: the branches of the
     /// readers that [`WireOf::readers_at`] gives; one alone is "Remove this branch". Nothing on a wire of one branch that
     /// `wire.disconnect` takes, which Delete takes away (decision of the owner, 2026-12-18): a reader that no command
@@ -678,6 +728,9 @@ pub struct BranchOf {
     /// it more than once (`a.x`, `a.y`), the part of a structure or the output otherwise (decision of the owner,
     /// 2026-12-18).
     pub reader: String,
+    /// The node it reaches, by [`Placed::key`], a structure too; none for an output or what a body gives its structure.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub node: Option<String>,
 }
 
 /// The end and the waypoints of an open wire, in hundredths from the top-left corner of the frame of its value (spec 11).

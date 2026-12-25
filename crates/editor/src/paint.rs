@@ -141,6 +141,11 @@ impl Painter {
         self.boxes.clear();
     }
 
+    /// The selection changed: the halo of a wire is that of the branches selected.
+    pub fn forget_wires(&mut self) {
+        self.values.retain(|over, _| !matches!(over, Over::SelectedWire(_)));
+    }
+
     /// The boxes of the values at the inputs of a node, made when first asked for.
     pub fn input_boxes(&mut self, placed: usize, make: impl FnOnce() -> Vec<(usize, Rect)>) -> Arc<Vec<(usize, Rect)>> {
         self.boxes.entry(placed).or_insert_with(|| Arc::new(make())).clone()

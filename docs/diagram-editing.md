@@ -148,13 +148,19 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
 - **A node selected**: an outline in `select.stroke`, 3 outside its body; its line is highlighted in the code.
   `select.stroke` is the color of what the user points at, selects or is placing (a hover, a ghost, a junction being
   drawn); `node.active` stays the node that runs ([6](visual-notation.md)).
-- **A wire selected**: a click on any of its segments selects the whole value, every branch of it, the line that gives
-  it and the lines that read it. The tooltip gives its exact type ([4.1](visual-notation.md)) and who reads it. One branch alone goes by its
-  context menu, "Remove this branch" (2.6).
+- **A wire selected**: a click on a segment of one branch alone selects that branch, up to its junction, and the line that
+  reads it (the line that gives the value, for a branch to an output or to what a body gives its structure); a click on that
+  branch once it is selected alone selects the whole value, every branch of it, the line that gives it and the lines that read
+  it, and one more click the branch again. A click on a segment that several branches share, on a junction, or on a wire of one
+  branch selects the whole value at once. A branch is what a command can take away alone, as "Remove this branch" does (2.6): a
+  click on one that no command names (into the body of a structure that reads a value from outside, to the notifier of an
+  arm) selects the whole value too. Only what is selected has the halo, and Delete removes that and nothing more, but for such a
+  branch, which stays. The tooltip gives its exact type ([4.1](visual-notation.md)) and who reads it, and the Inspector
+  shows the value, whichever of its branches is selected.
 - **A terminal hovered**: a tooltip with its name, its exact type and what it
   holds (its wire, its constant, its default value).
-- **What a click would take lights up** *(planned)*: with no button pressed, a terminal, a node, a whole wire with all its
-  branches or a constant is drawn in `select.stroke` while the pointer is over it, thinner than a selection. One thing at
+- **What a click would take lights up** *(planned)*: with no button pressed, a terminal, a node, a branch of a
+  wire or the whole wire, or a constant is drawn in `select.stroke` while the pointer is over it, thinner than a selection. One thing at
   a time, the one that a press there would take. A terminal has a ring around it, which keeps a least size on the screen, so that it
   shows at a small zoom. The tooltip of a terminal comes at once, the others after the usual delay. While a context menu
   is open, what it acts on stays lit.
@@ -292,8 +298,9 @@ in progress writes nothing (2.4).
 | Click | an open wire | Selects it, its halo as a wire has it: Delete, or Delete in its context menu, removes it, `wire.disconnect` of `value -> ?` at its end. The canvas holds this selection, as a terminal in focus: `view.select` names no open wire |
 | Alt+click | a wire | Starts a branch from the nearest point of the grid on it, as Alt+drag does, then goes on as a wire by clicks (2.7) |
 | Click | the pill of a field ([3.3](visual-notation.md)) | Opens the list of the fields of its value that fit its input, the field it reads chosen: the one picked replaces it, `wire.connect` with `replace`, its route kept when the input reads that value by its name, one step; where it opens none, says why (2.7, "A field of a struct") |
-| Click | a node, a wire, a constant | Selects it, as 2.5 draws it; a wire selects its whole value. A click on the box of an inline constant selects nothing: it gives its terminal the focus, as the keys do (below), and Delete removes the constant, Enter opens its field; a double-click edits it (2.7) |
-| Shift+click, Ctrl+click | a node, a wire | Adds it to the selection, or removes it |
+| Click | a node, a wire, a constant | Selects it, as 2.5 draws it; a wire selects its whole value, but on a branch of its own (below). A click on the box of an inline constant selects nothing: it gives its terminal the focus, as the keys do (below), and Delete removes the constant, Enter opens its field; a double-click edits it (2.7) |
+| Click | a branch of a wire, on a segment that no other branch shares | Selects that branch alone, up to its junction; a click on it once it is selected alone selects the whole value (2.5). Delete then removes the one branch, `wire.disconnect` of its reader, or every branch, in one step |
+| Shift+click, Ctrl+click | a node, a wire | Adds it to the selection, or removes it: on a branch of its own, that branch, and on a segment that several share, the whole value |
 | Drag | the empty canvas | Selects the nodes that the rectangle touches. Setting: "drag on the empty canvas pans", Shift+drag then selects |
 | Middle drag, wheel, two fingers | anywhere | Pans; Shift+wheel pans sideways; Ctrl+wheel or a pinch zooms around the pointer, as the viewer does. The wheel over an enlarged array whose elements do not all hold moves its lines first (2.7, "Size") |
 | Drag | the thumb of a scroll bar | Pans along its axis, the thumb staying under the pointer (below, "Scroll bars") |
@@ -427,8 +434,8 @@ bear the name of a value. While the command of a field is on its way, no other f
 - **Space with a node selected (autopatch)**: the node falls to the right of the one selected, without moving the
   others, and its first input that takes the first output of the selected node is wired to it. Setting: "autopatch
   from the keyboard", on by default; off, Space works as on the empty canvas;
-- **Space with a wire selected**: the node goes into the wire (`node.add` with `into`), its ghost shown where it will
-  fall (2.5);
+- **Space with a wire selected**: the node goes into the wire (`node.add` with `into`), into a branch selected when only some
+  are, its ghost shown where it will fall (2.5);
 - **Space with a terminal in focus**: as a wire drawn from it and dropped on the empty canvas. With several nodes
   selected, Space works as on the empty canvas.
 

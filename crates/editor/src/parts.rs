@@ -498,7 +498,7 @@ impl crate::Canvas {
     /// with the next frame. Why not, for the status bar, when the selection is not a structure of that kind.
     pub fn ask_part(&mut self, shown: &crate::Shown, asked: PartAsked) -> Result<(), String> {
         let Some(drawing) = self.drawing.clone() else { return Err("no function is shown".to_owned()) };
-        let found = self.index.find(&shown.selection);
+        let found = self.index.find(&drawing, &shown.selection);
         let nodes: Vec<usize> = found.nodes.iter().copied().collect();
         let (Some(&placed), 1) = (nodes.first(), nodes.len()) else { return Err("select one structure".to_owned()) };
         let Some(node) = drawing.placed.get(placed).filter(|node| !node.holds.is_empty() && !node.name.is_empty()) else {

@@ -13,6 +13,7 @@ use labcraft_types::{Interner, Limits, WireName};
 use super::*;
 
 mod access;
+mod branch_click;
 mod click_selects;
 mod clicks;
 mod constants;
@@ -773,9 +774,8 @@ fn a_selector_steps_its_iterations_and_a_click_asks_for_a_selection_that_the_hos
     let m = drawn.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "m")).unwrap();
     let wire = drawn.groups[m].wire.as_ref().unwrap();
     assert_eq!(names(&wire.named), ["m -> done.a", "m -> n.next.i"], "`m` also reaches `next i`, named `n.next.i` (commands.md 9.2)");
-    let path = &wire.readers[0].1;
-    let ((x0, y0), (x1, y1)) = (path[0], path[1]);
-    let on_wire = Pos2::new((x0 + x1) as f32 / 200.0, (y0 + y1) as f32 / 200.0);
+    // On its trunk: on a branch of its own, a click asks for that branch (notation 2.5).
+    let on_wire = branch_click::trunk_of(wire);
     let (before, _) = frame_with(&ctx, &mut canvas, 1.4, vec![egui::Event::PointerMoved(away)]);
     assert!(!texts(&before).iter().any(|text| text == "3 iterations"));
     let (_, intents) = click_with(&ctx, &mut canvas, on_wire, 1.6, egui::Modifiers::NONE, &Shown::default());

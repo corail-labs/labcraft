@@ -3,7 +3,7 @@
 
 use super::drawing_of;
 use crate::route::on_segment;
-use crate::{BranchOf, Drawing, WireOf};
+use crate::{BranchOf, Drawing, Taken, WireOf};
 use labcraft_types::WireName;
 
 /// `raw` read by `a` and by `v`, the example of #758.
@@ -128,7 +128,7 @@ fn a_branch_names_its_node_or_its_input_when_the_node_reads_the_value_twice() {
     let drawing = drawing_of(MANY);
     let wire = wire_of(&drawing, "raw");
     let mut branches: Vec<(String, String)> =
-        wire.branches.iter().flatten().map(|BranchOf { wire, reader }| (wire.wire.clone(), reader.clone())).collect();
+        wire.branches.iter().flatten().map(|BranchOf { wire, reader, .. }| (wire.wire.clone(), reader.clone())).collect();
     branches.sort();
     let expected = [("raw -> a.a", "a"), ("raw -> b.a", "b"), ("raw -> c.a", "c"), ("raw -> m.a", "m.a"), ("raw -> m.b", "m.b")];
     let expected: Vec<(String, String)> = expected.iter().map(|(wire, reader)| ((*wire).to_owned(), (*reader).to_owned())).collect();
@@ -152,8 +152,9 @@ fn a_yield_an_order_and_an_error_are_named_as_disconnect_takes_them() {
         .filter(|wire| wire.value == "z" && wire.readers.len() == 2)
         .flat_map(|wire| wire.branches.iter().flatten().cloned())
         .collect();
-    let yielded = BranchOf { wire: WireName::in_arm("z -> w", "1"), reader: "w".to_owned() };
-    let read = BranchOf { wire: WireName::new("z -> n.x"), reader: "n".to_owned() };
+    let node_of = |name: &str| drawing.placed.iter().find(|placed| placed.name == name).map(|placed| placed.key.clone());
+    let yielded = BranchOf { wire: WireName::in_arm("z -> w", "1"), reader: "w".to_owned(), node: None };
+    let read = BranchOf { wire: WireName::new("z -> n.x"), reader: "n".to_owned(), node: node_of("n") };
     branches.sort_by(|a, b| a.wire.cmp(&b.wire));
     assert_eq!(branches, [read, yielded]);
     let ordered =
@@ -201,4 +202,91 @@ fn the_branches_at_a_point_follow_its_readers_and_a_wire_of_one_reader_has_none(
     let path = &wire.readers[0].1;
     let branches = wire.branches_at(((path[0].0 + path[1].0) / 2, (path[0].1 + path[1].1) / 2), 400);
     assert!(branches.is_empty());
+}
+
+/// What a selection takes of the wire of `raw` (notation 2.5): the readers of the branches it names, the whole value when
+/// it names each of them, nothing when it names none.
+#[test]
+fn a_selection_takes_the_branches_it_names_and_the_whole_value_when_it_names_each() {
+    let drawing = drawing_of(MANY);
+    let wire = wire_of(&drawing, "raw");
+    let taken = |names: &[&str]| wire.taken(|name| names.contains(&name.wire.as_str()));
+    assert_eq!(taken(&["raw -> b.a"]), Taken::Branches([reader(wire, "b.a")].into()));
+    assert_eq!(taken(&["raw -> b.a", "raw -> m.b"]), Taken::Branches([reader(wire, "b.a"), reader(wire, "m.b")].into()));
+    assert_eq!(taken(&["raw -> a.a", "raw -> b.a", "raw -> c.a", "raw -> m.a", "raw -> m.b"]), Taken::Whole);
+    assert_eq!(taken(&["other -> a.a"]), Taken::Nothing);
+}
+
+/// The two ends of a line of a halo.
+type Line = ((i64, i64), (i64, i64));
+
+/// The halo of one branch covers the points of its path that no other branch has, each once, and stops at the junction
+/// (notation 2.5); that of the whole wire covers each point of each path once. The points are told by `passing`.
+#[test]
+fn the_halo_of_a_branch_stops_at_its_junction() {
+    let drawing = drawing_of(MANY);
+    let group =
+        drawing.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.value == "raw" && wire.readers.len() == 5)).unwrap();
+    let wire = wire_of(&drawing, "raw");
+    let lines = |branches: Option<&std::collections::BTreeSet<usize>>| -> Vec<Line> {
+        let halo = crate::selected_wire(&drawing, group, branches);
+        let line = |shape: &crate::Shape| match shape {
+            crate::Shape::Poly { points, .. } => (points[0], points[1]),
+            _ => panic!("a line expected"),
+        };
+        halo.iter().map(line).collect()
+    };
+    let times = |lines: &[Line], at| lines.iter().filter(|(a, b)| on_segment(*a, *b, at)).count();
+    // Points off the corners and the junctions, where two lines may touch.
+    let inside: Vec<(i64, i64)> = middles(wire);
+    let whole = lines(None);
+    for only in 0..wire.readers.len() {
+        let branch = lines(Some(&[only].into()));
+        assert!(!branch.is_empty());
+        let ends: std::collections::BTreeSet<(i64, i64)> = branch.iter().flat_map(|(a, b)| [*a, *b]).collect();
+        for &at in inside.iter().filter(|at| !ends.contains(at)) {
+            assert_eq!(times(&branch, at), usize::from(passing(wire, at) == [only]), "{at:?} of the branch {only}");
+        }
+        // It ends on the junction, the one point that it has with another branch.
+        assert_eq!(ends.iter().filter(|&&at| passing(wire, at).len() > 1).count(), 1, "{ends:?}");
+    }
+    let ends: std::collections::BTreeSet<(i64, i64)> = whole.iter().flat_map(|(a, b)| [*a, *b]).collect();
+    for &at in inside.iter().filter(|at| !ends.contains(at)) {
+        assert_eq!(times(&whole, at), 1, "{at:?} of the whole wire");
+    }
+}
+
+/// `x` read by two nodes and, through the edge of `y`, by an arm, which no command names (commands.md 9.2).
+const ENTERING: &str = "labcraft 1
+
+use core
+
+fn main(x: f64, n: i64) -> (y: f64, z: f64, w: f64) {
+    y = match n {
+        0 => yield x
+        _ => yield 0.0
+    }
+    w = core.neg(x)
+    z = core.mul(x, 2.0)
+}
+";
+
+/// A click takes a branch where it runs alone; the whole value along what another shares, one that no command names
+/// included, and on such a one (notation 2.5). What runs along each point is told by `passing`.
+#[test]
+fn a_click_takes_a_branch_only_where_no_other_runs() {
+    let mut beside_unnamed = false;
+    let straight = ENTERING.replace("    w = core.neg(x)\n    z = core.mul(x, 2.0)\n", "    w = core.neg(x)\n    z = core.mul(w, x)\n");
+    for text in [MANY, TWO, ENTERING, straight.as_str()] {
+        let drawing = drawing_of(text);
+        let wire = wire_of(&drawing, if text.contains("raw") { "raw" } else { "x" });
+        for at in middles(wire) {
+            let along = passing(wire, at);
+            let named: Vec<Option<&WireName>> = along.iter().map(|&reader| wire.branches[reader].as_ref().map(|branch| &branch.wire)).collect();
+            beside_unnamed |= named.contains(&None) && named.iter().any(Option::is_some) && named.iter().flatten().count() == 1;
+            let alone = named.len() == 1 && named[0].is_some();
+            assert_eq!(wire.branch_at(at, 0), alone.then(|| along.iter().copied().collect()), "{at:?} {named:?}");
+        }
+    }
+    assert!(beside_unnamed, "no point that one named branch shares with one that no command names");
 }

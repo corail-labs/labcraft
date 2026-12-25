@@ -9,7 +9,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use labcraft_trace::json::Scanner;
@@ -1645,24 +1645,24 @@ pub fn selected_node(drawing: &Drawing, placed: usize) -> Vec<Shape> {
     }]
 }
 
-/// The halo of a wire selected in the viewer, along its paths, in `select.stroke` (notation 6.1, 8): each segment once,
-/// though every reader's path goes from the source, so that the trunk they share is not veiled several times over.
-pub fn selected_wire(drawing: &Drawing, group: usize) -> Vec<Shape> {
+/// The halo of a wire selected in the viewer, along its paths, in `select.stroke` (notation 6.1, 8): each point once,
+/// though every reader's path goes from the source, so that the trunk they share is not veiled several times over. With
+/// `branches`, the readers whose branches are selected alone: only along what no other branch shares, so that the halo
+/// stops at the junction (notation 2.5).
+pub fn selected_wire(drawing: &Drawing, group: usize, branches: Option<&BTreeSet<usize>>) -> Vec<Shape> {
     let Some(wire) = drawing.groups.get(group).and_then(|group| group.wire.as_ref()) else { return Vec::new() };
-    let mut seen = std::collections::BTreeSet::new();
-    let mut halo = Vec::new();
+    let selected = |reader: usize| branches.is_none_or(|only| only.contains(&reader));
+    let paths =
+        |wanted: bool| wire.readers.iter().enumerate().filter(move |(reader, _)| selected(*reader) == wanted).map(|(_, (_, points))| points.clone());
     // An open wire has no reader: its path is the line of its group (notation 2.7).
-    let open = drawing.groups.get(group).map(|group| group.open_line()).filter(|line| !line.is_empty());
-    for points in wire.readers.iter().map(|(_, points)| points.as_slice()).chain(open) {
-        for pair in points.windows(2) {
-            if let [a, b] = pair
-                && seen.insert(if a <= b { (*a, *b) } else { (*b, *a) })
-            {
-                halo.push(Shape::Poly { points: vec![*a, *b], closed: false, paint: Paint::stroke("select.stroke", HALO_WIDTH).veiled(HALO) });
-            }
-        }
-    }
-    halo
+    let open = drawing.groups.get(group).map(|group| group.open_line().to_vec()).filter(|line| !line.is_empty());
+    // As the wires are drawn: what each path adds to those before it, the branches left out first.
+    let others: Vec<Vec<(i64, i64)>> = paths(false).collect();
+    let before = others.len();
+    let every: Vec<Vec<(i64, i64)>> = others.into_iter().chain(paths(true)).chain(open).collect();
+    let line =
+        |pair: &[(i64, i64)]| Shape::Poly { points: pair.to_vec(), closed: false, paint: Paint::stroke("select.stroke", HALO_WIDTH).veiled(HALO) };
+    crate::route::parts(&every).iter().skip(before).flat_map(|part| part.windows(2).map(line)).collect()
 }
 
 /// Lines at 45 degrees across an area, `HATCH` apart, in `ink.muted`.

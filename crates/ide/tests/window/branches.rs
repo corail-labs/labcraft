@@ -183,3 +183,55 @@ fn delete_takes_the_branch_that_no_menu_offers_beside_the_notifier_of_an_arm() {
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/main.lcf"), main.replace("notifier.send(quit, true)", "notifier.send(?, true)"));
 }
+
+/// A click on the branch to `v`, then Delete: its input becomes a hole and `a` still reads `raw`; two clicks there, then
+/// Delete: both inputs, in one step; a click on the trunk takes both at once (#962; notation 2.5, 2.6).
+#[test]
+fn a_click_takes_one_branch_and_delete_removes_it_alone() {
+    let themes: &[&str] = if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() { &["light", "dark"] } else { &["light"] };
+    for theme in themes {
+        branch_clicked_in(theme);
+    }
+}
+
+fn branch_clicked_in(theme: &str) {
+    let mut harness = harness_with(fake_with(&[("/p/main.lcf", BRANCHED)]), prefs_with("appearance.theme", json!(theme)));
+    steps(&mut harness, 4);
+    let paths = paths_of_raw(&harness);
+    let to_v = &paths.iter().find(|(form, _)| form == "v.x").unwrap().1;
+    let to_screen = screen_of(&harness, "v", "v, core.with_unit");
+    let (branch, trunk) = (to_screen(middle(to_v, -1)), to_screen(to_v[0].lerp(to_v[1], 0.9)));
+    let one = BRANCHED.replace("core.with_unit(raw, [V])", "core.with_unit(?, [V])");
+    let both = one.replace("core.mul(raw, 2.0)", "core.mul(?, 2.0)");
+    let named = |harness: &Harness<'_, State>| selection(harness).wires.iter().map(|name| name.wire.clone()).collect::<Vec<_>>();
+    // The first segment goes to the junction, and its start is under the name `raw`.
+    // The branch, once.
+    click_at(&mut harness, branch, egui::Modifiers::NONE);
+    steps(&mut harness, 2);
+    assert_eq!(named(&harness), ["raw -> v.x"]);
+    shot(&mut harness, &format!("branch-selected-{theme}"));
+    harness.key_press(Key::Delete);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), one);
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), BRANCHED, "one step");
+    steps(&mut harness, 4);
+    // Twice, then the trunk once: the whole value.
+    for clicks in [vec![branch, branch], vec![trunk]] {
+        click_at(&mut harness, egui::pos2(branch.x, branch.y + 100.0), egui::Modifiers::NONE);
+        steps(&mut harness, 2);
+        assert!(named(&harness).is_empty(), "a click on the empty canvas");
+        for at in clicks {
+            click_at(&mut harness, at, egui::Modifiers::NONE);
+            steps(&mut harness, 2);
+        }
+        assert_eq!(named(&harness), ["raw -> a.a", "raw -> v.x"]);
+        shot(&mut harness, &format!("wire-selected-{theme}"));
+        harness.key_press(Key::Delete);
+        steps(&mut harness, 4);
+        assert_eq!(text_of(&harness, "/p/main.lcf"), both);
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, "/p/main.lcf"), BRANCHED, "one step");
+        steps(&mut harness, 4);
+    }
+}

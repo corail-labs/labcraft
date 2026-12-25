@@ -14,7 +14,7 @@ impl Canvas {
     /// drawing places.
     pub fn selection_corner(&self, selection: &Selection) -> Option<(i64, i64)> {
         let drawing = self.drawing.as_ref()?;
-        let found = self.index.find(selection);
+        let found = self.index.find(drawing, selection);
         let places: Vec<(i64, i64)> = found.nodes.iter().filter_map(|placed| drawing.in_frame(*placed)).collect();
         let x = places.iter().map(|(x, _)| *x).min()?;
         let y = places.iter().map(|(_, y)| *y).min()?;
@@ -25,7 +25,7 @@ impl Canvas {
     /// when they are in several frames, or in a structure that a command cannot name.
     pub fn selection_frame(&self, selection: &Selection) -> Option<InFrame> {
         let drawing = self.drawing.as_ref()?;
-        let found = self.index.find(selection);
+        let found = self.index.find(drawing, selection);
         let mut bodies = found.nodes.iter().filter_map(|placed| drawing.placed.get(*placed).map(|node| node.body));
         let body = bodies.next()?;
         if bodies.any(|other| other != body) {

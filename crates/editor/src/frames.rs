@@ -100,7 +100,7 @@ impl Canvas {
     /// drawing; none that the nodes make. Each value once.
     pub fn values_seen(&self, selection: &Selection) -> Vec<Seen> {
         let Some(drawing) = self.drawing.as_ref() else { return Vec::new() };
-        let selected = self.index.find(selection).nodes;
+        let selected = self.index.find(drawing, selection).nodes;
         let body = selected.first().and_then(|placed| drawing.placed.get(*placed)).map_or(0, |node| node.body);
         seen_by(drawing, body, &selected)
     }
@@ -191,7 +191,7 @@ impl Canvas {
     /// Where on the screen a list about the nodes selected opens: below the box around them. None when none shows.
     pub fn selection_screen(&self, selection: &Selection) -> Option<Pos2> {
         let drawing = self.drawing.as_ref()?;
-        let area = crate::select::focus_rect(drawing, &self.index.find(selection))?;
+        let area = crate::select::focus_rect(drawing, &self.index.find(drawing, selection))?;
         Some(self.screen_of(area.left_bottom()))
     }
 

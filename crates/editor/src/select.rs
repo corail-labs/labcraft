@@ -3,10 +3,10 @@
 //! what the host names, and gives back, as an intent, the selection that a gesture asks for, named as the editing
 //! commands name what they edit (commands.md 9.2).
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use egui::{Pos2, Rect, Vec2};
-use labcraft_diagram::Drawing;
+use labcraft_diagram::{Drawing, Taken};
 use labcraft_types::WireName;
 
 /// A selection, named as the editing commands name what they edit (commands.md 9.2): nodes (`dmm`, `#close`), wires
@@ -52,6 +52,9 @@ pub(crate) enum Hit {
 pub(crate) struct Found {
     pub nodes: BTreeSet<usize>,
     pub groups: BTreeSet<usize>,
+    /// By group of `groups` of which only some branches are selected, their readers ([`Taken::Branches`]): the others are
+    /// selected whole (notation 2.5).
+    pub branches: BTreeMap<usize, BTreeSet<usize>>,
     pub terminals: BTreeSet<usize>,
 }
 
@@ -74,8 +77,13 @@ impl Found {
         }
     }
 
-    /// Adds it, or takes it out when it is in.
+    /// Adds it, or takes it out when it is in; a wire of which only some branches are in becomes whole.
     fn toggle(&mut self, hit: Hit) {
+        if let Hit::Wire(group) = hit
+            && self.branches.remove(&group).is_some()
+        {
+            return;
+        }
         let (set, index) = match hit {
             Hit::Terminal(index) => (&mut self.terminals, index),
             Hit::Node(index) => (&mut self.nodes, index),
@@ -83,6 +91,32 @@ impl Found {
         };
         if !set.remove(&index) {
             set.insert(index);
+        }
+    }
+
+    /// The branch of `group` to `readers` alone.
+    pub(crate) fn branch(group: usize, readers: BTreeSet<usize>) -> Found {
+        Found { groups: [group].into(), branches: [(group, readers)].into(), ..Found::default() }
+    }
+
+    /// Adds the branch of `group` to `readers`, or takes it out when it is in, as it is when the wire is whole.
+    fn toggle_branch(&mut self, drawing: &Drawing, group: usize, readers: &BTreeSet<usize>) {
+        let Some(wire) = drawing.groups.get(group).and_then(|found| found.wire.as_ref()) else { return };
+        let every: BTreeSet<usize> = wire.branches.iter().enumerate().filter(|(_, branch)| branch.is_some()).map(|(reader, _)| reader).collect();
+        let before = match self.branches.remove(&group) {
+            Some(some) => some,
+            None if self.groups.contains(&group) => every.clone(),
+            None => BTreeSet::new(),
+        };
+        let now: BTreeSet<usize> =
+            if readers.is_subset(&before) { before.difference(readers).copied().collect() } else { before.union(readers).copied().collect() };
+        if now.is_empty() {
+            self.groups.remove(&group);
+            return;
+        }
+        self.groups.insert(group);
+        if now != every {
+            self.branches.insert(group, now);
         }
     }
 
@@ -183,17 +217,25 @@ impl Index {
         spread(&Found { nodes, ..Found::default() }, &self.downstream, true).nodes
     }
 
-    /// What the host's selection is on the drawing; a name that the drawing does not have is left out.
-    pub fn find(&self, selection: &Selection) -> Found {
+    /// What the host's selection is on `drawing`, the one of the index; a name that the drawing does not have is left out. A
+    /// wire is whole when each of its branches is named (notation 2.5).
+    pub fn find(&self, drawing: &Drawing, selection: &Selection) -> Found {
+        let groups: BTreeSet<usize> = selection.wires.iter().filter_map(|name| self.wires.get(name)).copied().collect();
+        let named: HashSet<&WireName> = selection.wires.iter().collect();
+        let taken = |&group: &usize| match drawing.groups.get(group)?.wire.as_ref()?.taken(|name| named.contains(name)) {
+            Taken::Branches(readers) => Some((group, readers)),
+            Taken::Nothing | Taken::Whole => None,
+        };
         Found {
             nodes: selection.nodes.iter().filter_map(|name| self.nodes.get(name.as_str())).copied().collect(),
-            groups: selection.wires.iter().filter_map(|name| self.wires.get(name)).copied().collect(),
+            branches: groups.iter().filter_map(taken).collect(),
+            groups,
             terminals: selection.terminals.iter().filter_map(|name| self.terminals.get(name.as_str())).copied().collect(),
         }
     }
 
-    /// A selection found on the drawing, named: a wire is every wire of its value that a command names (notation 2.5);
-    /// what no command names is left out.
+    /// A selection found on the drawing, named: a wire is every wire of its value that a command names, or those of its
+    /// branches selected (notation 2.5); what no command names is left out.
     pub fn name(&self, drawing: &Drawing, found: &Found) -> Selection {
         let nodes = found
             .nodes
@@ -202,7 +244,20 @@ impl Index {
             .filter(|placed| !placed.name.is_empty())
             .map(|placed| placed.name.clone())
             .collect();
-        let wires = found.groups.iter().filter_map(|&at| drawing.groups.get(at)?.wire.as_ref()).flat_map(|wire| wire.named.iter().cloned()).collect();
+        let mut wires: Vec<WireName> = Vec::new();
+        for &at in &found.groups {
+            let Some(wire) = drawing.groups.get(at).and_then(|group| group.wire.as_ref()) else { continue };
+            match found.branches.get(&at) {
+                None => wires.extend(wire.named.iter().cloned()),
+                Some(readers) => {
+                    let mut some: Vec<WireName> =
+                        readers.iter().filter_map(|&reader| Some(wire.branches.get(reader)?.as_ref()?.wire.clone())).collect();
+                    // Two readers of one name, as in `named`.
+                    some.dedup();
+                    wires.extend(some);
+                }
+            }
+        }
         let terminals = found.terminals.iter().filter_map(|&at| drawing.hints.get(at)?.selects.clone()).collect();
         Selection { nodes, wires, terminals }
     }
@@ -334,8 +389,18 @@ pub(crate) fn node_at(drawing: &Drawing, index: &Index, at: Pos2, visible: &dyn 
 }
 
 /// The selection after a click: the thing hit alone, or with Shift or Ctrl the selection with it added or taken out;
-/// nothing hit, nothing selected, or with a modifier the selection as it is.
-pub(crate) fn click(found: &Found, hit: Option<Hit>, adding: bool) -> Found {
+/// nothing hit, nothing selected, or with a modifier the selection as it is. `branch`: the readers of the one branch of the
+/// wire hit that runs there, which the click takes alone, and the whole value once it is selected alone (notation 2.5).
+pub(crate) fn click(drawing: &Drawing, found: &Found, hit: Option<Hit>, branch: Option<BTreeSet<usize>>, adding: bool) -> Found {
+    if let (Some(Hit::Wire(group)), Some(readers)) = (hit, branch) {
+        if adding {
+            let mut found = found.clone();
+            found.toggle_branch(drawing, group, &readers);
+            return found;
+        }
+        let alone = Found::branch(group, readers);
+        return if *found == alone { Found::one(Hit::Wire(group)) } else { alone };
+    }
     match (hit, adding) {
         (Some(hit), true) => {
             let mut found = found.clone();
@@ -385,16 +450,16 @@ pub(crate) fn step(drawing: &Drawing, index: &Index, found: &Found, step: Step, 
                 .collect();
             Found { nodes, ..Found::default() }
         }
-        Step::Upstream { every } => level(found, index, true, every),
-        Step::Downstream { every } => level(found, index, false, every),
+        Step::Upstream { every } => level(drawing, found, index, true, every),
+        Step::Downstream { every } => level(drawing, found, index, false, every),
     }
 }
 
 /// One level up or down from the selection, or every level: from its nodes, by the wires between nodes; from its wires,
 /// their ends are the first level.
-fn level(found: &Found, index: &Index, upstream: bool, every: bool) -> Found {
+fn level(drawing: &Drawing, found: &Found, index: &Index, upstream: bool, every: bool) -> Found {
     let links = if upstream { &index.upstream } else { &index.downstream };
-    let ends = with_ends(found, index, upstream);
+    let ends = with_ends(drawing, found, index, upstream);
     if every {
         return spread(&ends, links, true);
     }
@@ -404,13 +469,17 @@ fn level(found: &Found, index: &Index, upstream: bool, every: bool) -> Found {
 }
 
 /// The selection with, for each wire in it, the node it leaves (`upstream`) or the nodes it reaches: what feeds a wire
-/// is its source, what it feeds its readers.
-fn with_ends(found: &Found, index: &Index, upstream: bool) -> Found {
+/// is its source, what it feeds its readers, those of its branches when only some are selected.
+fn with_ends(drawing: &Drawing, found: &Found, index: &Index, upstream: bool) -> Found {
     let mut result = found.clone();
     for group in &found.groups {
         let Some((from, readers)) = index.ends.get(group) else { continue };
         if upstream {
             result.nodes.extend(from.iter().copied());
+        } else if let Some(some) = found.branches.get(group) {
+            let Some(wire) = drawing.groups.get(*group).and_then(|group| group.wire.as_ref()) else { continue };
+            let keys: HashSet<&str> = wire.nodes_of(some).collect();
+            result.nodes.extend((drawing.placed.iter().enumerate()).filter(|(_, placed)| keys.contains(placed.key.as_str())).map(|(at, _)| at));
         } else {
             result.nodes.extend(readers.iter().copied());
         }

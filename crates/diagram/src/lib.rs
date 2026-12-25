@@ -66,7 +66,8 @@ pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing,
     ElementBox, ElementInput, FieldOf, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, InBox, Mark, Nameable,
-    OpenPoints, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons, corners,
+    OpenPoints, Opening, Paint, Pattern, Placed, Port, Run, Shape, Tab, TabKind, Taken, TerminalsOf, Token, WireOf, WireStyle, beads, chevrons,
+    corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, OTHER, Surrounding, other_of, other_tab, previewed, short_of, surrounding};
@@ -2039,10 +2040,7 @@ fn wire_groups(
                 routed.wires.iter().map(|&wire| of.wires.get(wire).and_then(|wire| wire_name(graph, of, body, wire, names, twice))).collect();
             let mut named: Vec<WireName> = by_reader.iter().flatten().cloned().collect();
             named.dedup();
-            let stable = |end: &graph::End| match *end {
-                graph::End::Node { node, .. } | graph::End::Order(node) => graph.nodes.get(node).map(|found| found.stable.clone()),
-                _ => None,
-            };
+            let stable = |end: &graph::End| stable_of(graph, end);
             let mut to_nodes: Vec<String> = wires_of().filter_map(|wire| stable(&wire.to)).collect();
             to_nodes.dedup();
             let readers = routed
@@ -2477,9 +2475,17 @@ fn branches_of(
                 Some(node) => node,
                 None => end,
             };
-            Some(BranchOf { wire: name.clone()?, reader })
+            Some(BranchOf { wire: name.clone()?, reader, node: stable_of(graph, &found.to) })
         })
         .collect()
+}
+
+/// The node at an end of a wire, by [`Placed::key`]; none for a terminal of its body.
+fn stable_of(graph: &Graph<'_>, end: &graph::End) -> Option<String> {
+    match *end {
+        graph::End::Node { node, .. } | graph::End::Order(node) => graph.nodes.get(node).map(|found| found.stable.clone()),
+        _ => None,
+    }
 }
 
 /// A wire as an editing command names it ([`command_wire`]), with its arm when it is a `yield` that the name alone does
