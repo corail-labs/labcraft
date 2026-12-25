@@ -730,18 +730,42 @@ pub(crate) fn type_now(edit: &Edit, judge: &dyn Judge, value: &Value) -> crate::
     if found.kind != crate::TypeKind::Unknown {
         return found;
     }
-    let Ok(text) = edit.render() else { return found };
-    let Ok(again) = Edit::read(&edit.path, &text, edit.limits()) else { return found };
+    let Some(canonical) = edit.canonical() else { return found };
+    let (text, again) = (&canonical.0, &canonical.1);
     let name = edit.text(value.name);
     let (Some(function), Some(wanted)) = (again.function(), again.names.find(name)) else { return found };
-    let line = scope::values(function).into_iter().find_map(|value| match &value.bound {
-        Bound::Line(loc, _) | Bound::Head(loc, _) if value.name == wanted => again.lines.get(loc).copied(),
-        _ => None,
-    });
+    // A name bound twice (in two arms, say) names two values: the one of this place, by the label of its line when it has
+    // one, and no other. Of several with no label to tell them apart, none is chosen.
+    let candidates: Vec<Value> = scope::values(function)
+        .into_iter()
+        .filter(|candidate| candidate.name == wanted && matches!(candidate.bound, Bound::Line(..) | Bound::Head(..)))
+        .collect();
+    let chosen = match candidates.as_slice() {
+        [only] => only,
+        _ => {
+            let label = label_of(edit, value);
+            let mut same = candidates.iter().filter(|candidate| label.is_some() && label_of(again, candidate) == label);
+            match (same.next(), same.next()) {
+                (Some(one), None) => one,
+                _ => return found,
+            }
+        }
+    };
+    let line = match &chosen.bound {
+        Bound::Line(loc, _) | Bound::Head(loc, _) => again.lines.get(loc).copied(),
+        Bound::Input => None,
+    };
     match line {
-        Some(line) => judge.value_type(&edit.path, &text, line, name),
+        Some(line) => judge.value_type(&edit.path, text, line, name),
         None => found,
     }
+}
+
+/// The label of the line that binds `value`, its text in `edit`, if the line has one.
+fn label_of(edit: &Edit, value: &Value) -> Option<String> {
+    let (Bound::Line(loc, _) | Bound::Head(loc, _)) = &value.bound else { return None };
+    let statement = scope::statement(edit.body_function().ok()?, loc)?;
+    statement.label.map(|label| edit.text(label.name).to_owned())
 }
 
 /// The loop at `loc` takes `value` out: a carry of its type that holds its last value (`carry v2: T = ?`, `next v2 = v`,

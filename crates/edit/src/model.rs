@@ -33,6 +33,9 @@ pub(crate) struct Edit {
     apart: RefCell<HashMap<String, Option<Rc<Inputs>>>>,
     /// What [`Edit::refused_types`] was told.
     refused_types: OnceCell<BTreeSet<String>>,
+    /// The text in canonical form and the model read from it, made once for the command when a value's type is unknown
+    /// (see `wire::type_now`). None when the file does not render.
+    canonical: OnceCell<Option<Rc<(String, Edit)>>>,
 }
 
 /// The inputs of a callee in order, and the place of each by its name, the first of a name.
@@ -109,6 +112,7 @@ impl Edit {
             limits,
             apart: RefCell::default(),
             refused_types: OnceCell::new(),
+            canonical: OnceCell::new(),
         })
     }
 
@@ -126,6 +130,7 @@ impl Edit {
             limits: self.limits.clone(),
             apart: self.apart.clone(),
             refused_types: self.refused_types.clone(),
+            canonical: OnceCell::new(),
         }
     }
 
@@ -178,6 +183,17 @@ impl Edit {
 
     pub fn intern(&mut self, text: &str) -> Name {
         self.names.intern(text)
+    }
+
+    /// The text of the file in canonical form, and the model read from it, made at the first call.
+    pub fn canonical(&self) -> Option<Rc<(String, Edit)>> {
+        self.canonical
+            .get_or_init(|| {
+                let text = self.render().ok()?;
+                let again = Edit::read(&self.path, &text, self.limits()).ok()?;
+                Some(Rc::new((text, again)))
+            })
+            .clone()
     }
 
     pub fn text(&self, name: Name) -> &str {
