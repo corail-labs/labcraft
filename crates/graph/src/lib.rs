@@ -510,19 +510,29 @@ impl Operand {
         }
     }
 
+    /// Whether a value is missing in it (spec 5.1): a hole, or an array that has one at any depth, `[?, 2.0]`.
+    pub fn has_a_hole(&self) -> bool {
+        self.holds(|value| matches!(value, Operand::Hole(_)))
+    }
+
     /// Whether the operand gives no type to what it starts, a carry: a hole never gives one (spec 5.1), and neither does
     /// an array of nothing else, `[]` or `[?, [?]]` (spec 6.2: "`[]` needs a written type").
     pub fn gives_no_type(&self) -> bool {
+        !self.holds(|value| !matches!(value, Operand::Hole(_)))
+    }
+
+    /// Whether `found` is true of the operand, or, for an array, of a value in it at any depth.
+    fn holds(&self, found: impl Fn(&Operand) -> bool) -> bool {
         // Walked with a list, not by recursion: an array nests as deep as the grammar lets it.
         let mut work = vec![self];
         while let Some(operand) = work.pop() {
             match operand {
-                Operand::Hole(_) => {}
                 Operand::Array(_, items) => work.extend(items),
-                _ => return false,
+                value if found(value) => return true,
+                _ => {}
             }
         }
-        true
+        false
     }
 }
 

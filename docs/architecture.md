@@ -1389,7 +1389,8 @@ names its terminals (cli.md 4.3); the trace names it by its first output (comman
 ```rust
 pub struct ViewState { standard_everywhere: bool,   // the preference of the IDE (notation 3)
                        fold_constructions: bool, tabs: bool,          // the viewer's defaults (3.1, 5.2)
-                       unfolded: BTreeSet<String>, standard: BTreeSet<String> }  // by key: what placement depends on (2.1)
+                       unfolded: BTreeSet<String>, kept_open: BTreeSet<String>,  // by key: what placement depends on (2.1);
+                       standard: BTreeSet<String> }                   // kept_open: constructions shown with a hole (3.1)
 pub struct Shown { arms: HashMap<String, usize>, ... }  // in `editor`: what it does not depend on (5.2, 6.1)
 pub fn draw(checked: &Checked, function: &FunctionRef, view: &ViewState, limits: &DiagramLimits) -> Drawn;
 pub enum Drawn { Drawing(Drawing), NotDrawn(Vec<Diagnostic>) }      // LC7002, or a function that is not drawable
@@ -1522,7 +1523,8 @@ button that hides them; with it come the iteration selectors (a click, the wheel
 as `CanvasResponse::iteration`), the values
 at the inputs of the node hovered or selected, and the values of a wire over the iterations of its loop, from the
 trace that `set_values` gives with the overlay, worked out once per wire, in its tooltip or pinned. The selection is
-the host's (12.6), the hover the canvas's own. No gesture folds a structure: `view.set_state` does. The
+the host's (12.6), the hover the canvas's own. No gesture folds a structure: `view.set_state` does; "Unfold" and
+"Fold", in the menu of a construction of constants (notation 3.1), come back as `CanvasResponse::unfold`. The
 middle button pans, the wheel scrolls, the wheel with Ctrl or a pinch zooms around the pointer, between 5 % and
 400 %; the first drawing is fitted, at 100 % at most (notation 7), and a new one keeps the viewport. Scroll bars show where the
 view is and move it (notation 2.6, `editor::scroll`, #383). Tested without a
@@ -1530,10 +1532,10 @@ window (`editor` tests, and every function of the repository painted in both the
 shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand before a tag (11.6).
 
 - **It paints, and decides nothing of the notation.** Every position, text and colour comes from the `Drawing`.
-  What a click asks for (a tab, an iteration) comes back in `CanvasResponse`, and the host makes it a
-  command (`view.set_state`). A fold, which only the command changes, comes back as a new drawing, like any other; a tab or an iteration only
-  changes the `Shown` that the host passes at the next frame, and the overlay that `values` gives for it, so
-  nothing is placed again. The tab that a run took is resolved into `Shown` by `values`, from the `arm` events.
+  What a click asks for (a tab, an iteration, a construction unfolded) comes back in `CanvasResponse`, and the host
+  makes it a command (`view.set_state`). A fold, which the command changes, comes back as a new drawing, like any
+  other; a tab or an iteration only changes the `Shown` that the host passes at the next frame, and the overlay that
+  `values` gives for it, so nothing is placed again. The tab that a run took is resolved into `Shown` by `values`, from the `arm` events.
 - **egui is the fork of the suite**, `storytold/egui` at the revision of `craft-libs`, by `[patch.crates-io]` in
   the workspace. A text is a `LayoutJob` in the family of the notation (Hack, then its fallbacks), at its size
   times the zoom, with `direction: LeftToRight`, in logical order; epaint applies UAX #9, joins Arabic, and sets

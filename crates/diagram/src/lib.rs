@@ -94,8 +94,11 @@ pub struct ViewState {
     /// The arms of each `match` and `handle` in tabs, one shown at a time (notation 5.2): the default of the viewer,
     /// never of an export. Which arm shows is not placement: the canvas chooses it from [`Drawing::arms`].
     pub tabs: bool,
-    /// The structures drawn unfolded all the same, by the key that follows them ([`Placed::key`]).
+    /// The structures and the constructions drawn unfolded all the same, by the key that follows them ([`Placed::key`]).
     pub unfolded: BTreeSet<String>,
+    /// The constructions shown with a hole before, which stay their block once it is filled (notation 3.1), by their key.
+    /// Apart from `unfolded`: a structure that takes the name of one is in its tabs.
+    pub kept_open: BTreeSet<String>,
     /// The nodes drawn in standard view besides those that their file puts in it, by their key.
     pub standard: BTreeSet<String>,
     /// How the reader asks for the blocks to be painted: the window's, never an export's.
@@ -174,7 +177,10 @@ pub fn draw(checked: &Checked, file: usize, names: &Interner, view: &ViewState, 
         return too_large(format!("the function is too large to draw: {nodes} nodes, for at most {} (--max-diagram-nodes)", limits.max_nodes));
     }
     let max_terminals = limits.max_nodes.saturating_mul(5);
-    let mut builder = Builder::new(checked, checked_file, names).folding(view.fold_constructions).appearing(&view.appearance);
+    let mut builder = Builder::new(checked, checked_file, names).appearing(&view.appearance);
+    if view.fold_constructions {
+        builder = builder.folding(view);
+    }
     match builder.graph(function, &orders, max_terminals) {
         Ok(mut graph) => {
             for node in &mut graph.nodes {
@@ -649,6 +655,8 @@ fn shapes(
             matches!(&node.kind, Kind::Call { primitive: Some(PrimitiveLibrary::Core), short, .. } if short == "with_unit" || short == "unitless");
         drawing.placed.push(Placed {
             key: node.stable.clone(),
+            folded: node.folded,
+            has_a_hole: node.has_a_hole,
             x: at.x,
             y: at.y - over,
             width,

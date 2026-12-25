@@ -41,6 +41,8 @@ pub struct ViewOf {
     /// iteration selector moves or another trace arrives (notation 6.1).
     pub arms: HashMap<String, usize>,
     pub unfolded: BTreeSet<String>,
+    /// The constructions that a window showed with a hole, which only a fold closes ([`ViewState::kept_open`]).
+    pub kept_open: BTreeSet<String>,
     pub standard: BTreeSet<String>,
     /// The iteration chosen of each loop, from 0, kept across runs and bounded by the last of each (decisions of the owner,
     /// 2026-11-13); a loop not here shows its last.
@@ -337,6 +339,7 @@ impl View {
             tabs: true,
             fields: true,
             unfolded: of.unfolded,
+            kept_open: of.kept_open,
             standard: of.standard,
             appearance: self.appearance.clone(),
         };
@@ -880,7 +883,8 @@ pub fn set_state(session: &mut Session, params: &Params) -> Result<Value, Comman
     }
     view.views.insert(file.clone(), of);
     if let Some(which) = which {
-        // An arm shown or an iteration places nothing: only a structure unfolded or a node in another view draws again.
+        // An arm shown or an iteration places nothing: only a structure or a construction unfolded, or a node in
+        // another view, draws again.
         if placed {
             return Ok(draw(view, &which, false));
         }
@@ -1183,6 +1187,9 @@ fn read_state(state: &Map<String, Value>, of: &mut ViewOf) -> Result<(bool, Vec<
                         set.insert(key.clone());
                     } else {
                         set.remove(key);
+                        if part == "unfolded" {
+                            of.kept_open.remove(key);
+                        }
                     }
                     placed = true;
                 }
@@ -1568,6 +1575,7 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     };
     window.shown.drawn = drawn;
     let shown = if drawn {
+        keep_open(view, &file, &picture);
         view.last
             .insert(file.clone(), Last { drawing: picture.clone(), program: view.loaded_of(&file).cloned(), appearance: view.appearance.clone() });
         window.shown.kept = false;
@@ -1617,6 +1625,15 @@ fn draw_in(view: &mut View, window: &mut Window, glide: bool) -> Value {
     window.shown.arms = view.views.get(&file).map(|of| of.arms.clone()).unwrap_or_default();
     window.entry = entry.clone();
     entry
+}
+
+/// A construction of `file` that `drawing` shows with a hole stays its block once its last hole is filled, whatever fills it,
+/// until "Fold" or `view.set_state` folds it (notation 3.1; decision of the owner, 2026-12-25).
+fn keep_open(view: &mut View, file: &str, drawing: &Drawing) {
+    let mut open = drawing.placed.iter().filter(|placed| placed.has_a_hole).map(|placed| placed.key.clone()).peekable();
+    if open.peek().is_some() {
+        view.views.entry(file.to_owned()).or_default().kept_open.extend(open);
+    }
 }
 
 /// The drawing kept of a function that no longer draws, with the panel of its file now, that of `now`: the panel is not the

@@ -78,7 +78,7 @@ are the nodes that a `layout` section does not place (spec 11).
   unfolded constructions, the branch shown in tabs (by default that of the run,
   6.1), which changes nothing around its frame, as large as its largest branch (5.2). With the same
   view state, the same file gives the same drawing on screen, when it is opened again, in an export and
-  in the snapshots of CI (scenario 6 of `acceptance-m0.md`). Nothing comes from a previous drawing, from
+  in the snapshots of CI (scenario 6 of `acceptance-m0.md`). But for what the view state keeps, nothing comes from a previous drawing, from
   the size of the window or from the order in which files were read.
 - **Stable by construction.** Every choice rests on what changes little: the dependencies, the order of
   the signature and the names, through the canonical order of lines (spec 5.2), which keeps the written
@@ -463,8 +463,12 @@ terminals (N-15).
   value ([2.6](diagram-editing.md)). A new name for a wire (`err = e3`) still draws nothing.
 - **Constant construction** (`k = Limits { low: 220 V, high: 240 V }`, or a variant with values): when every field is a
   constant and the values fit in a tooltip, it is drawn folded by default, as a small node (`k  Limits {…} ●`). Each node can be
-  unfolded into its block; the file does not change, and an exported image shows the block. A field that is a variant
-  without values (`Verdict.Pass`) is a constant.
+  unfolded into its block, and folded again, from its context menu ([2.6](diagram-editing.md)); the file does not change, and an
+  exported image shows the block. A field that is a variant without values (`Verdict.Pass`) is a constant. A hole `?` is none,
+  in an array of a field either (`[?, 2.0]`): nothing feeds that place yet, so the construction is drawn as its block, one input
+  per field, where a wire can be dropped. A construction that the window showed with a hole stays its block when the last one is
+  filled, by a gesture, an undo, an agent or the `Text` view, until it is folded. The view state keeps that, by the name of its
+  line (2.1): under another name, or when the project is opened again, it is folded by default.
 - **Nodes of `ui`** (`ui.set`, `ui.get`, spec 10): the element is written on the face of the node (`set live_voltage`), with no
   terminal for it, since it is no wire. An element named like an input or an output of the function is also that terminal of the
   function, and selecting an element selects its nodes and terminals. The default of an input has one field in the inspector,

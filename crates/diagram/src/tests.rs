@@ -674,7 +674,8 @@ fn a_construction_of_constants_is_folded_only_in_the_viewer() {
     let exported = Builder::new(&checked, file, &names).graph(function, &orders, u64::MAX).unwrap();
     assert!(matches!(&exported.nodes[0].kind, Kind::Construction { ty, .. } if ty == "P"));
     assert_eq!(exported.nodes[0].inputs.iter().map(|input| input.name.as_str()).collect::<Vec<_>>(), ["low", "v"]);
-    let viewer = Builder::new(&checked, file, &names).folding(true).graph(function, &orders, u64::MAX).unwrap();
+    let none = ViewState::default();
+    let viewer = Builder::new(&checked, file, &names).folding(&none).graph(function, &orders, u64::MAX).unwrap();
     assert!(matches!(&viewer.nodes[0].kind, Kind::Constant { name, value, literal: None, .. } if name == "p" && value.text == "P {\u{2026}}"));
 }
 
@@ -2134,11 +2135,14 @@ fn drawing_with(files: &[(&str, &str)]) -> crate::Drawing {
 
 /// The drawing of `main.lcf` among `files`, whose diagnostics have each a code of `codes`.
 fn drawing_that_says(files: &[(&str, &str)], codes: &[&str]) -> crate::Drawing {
+    drawing_seen(files, codes, &ViewState::default())
+}
+
+/// [`drawing_that_says`], as `view` asks.
+fn drawing_seen(files: &[(&str, &str)], codes: &[&str], view: &ViewState) -> crate::Drawing {
     let (checked, names) = checked(files);
     assert!(checked.report.diagnostics().iter().all(|found| codes.contains(&found.code().as_str())), "{:?}", checked.report.diagnostics());
-    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
-        panic!()
-    };
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, view, &DiagramLimits::default()) else { panic!() };
     drawing
 }
 

@@ -412,6 +412,9 @@ pub struct CanvasResponse {
     /// An iteration chosen, by a selector or on the values of a wire pinned: the key of the loop and the iteration, from
     /// 0, for `view.set_state` (notation 6.1).
     pub iteration: Option<(String, u64)>,
+    /// "Unfold" or "Fold" of the menu of a construction of constants: its key and whether it is unfolded, for
+    /// `view.set_state` (notation 3.1).
+    pub unfold: Option<(String, bool)>,
     /// The node under the pointer, by its index in [`Drawing::placed`].
     pub hovered: Option<usize>,
     /// What the gestures of this frame ask for, in their order.
@@ -723,6 +726,7 @@ impl Frame {
 struct Input {
     tab: Option<(String, usize)>,
     iteration: Option<(String, u64)>,
+    unfold: Option<(String, bool)>,
     intents: Vec<Intent>,
     /// The hint under the pointer, its text, while nothing else says more.
     hint: Option<String>,
@@ -1176,7 +1180,7 @@ impl Canvas {
         ui.painter_at(rect).rect_filled(rect, 0.0, theme.color("canvas.fill"));
         let Some(drawing) = self.drawing.clone() else {
             self.hint = None;
-            return CanvasResponse { response, tab: None, iteration: None, hovered: None, intents: Vec::new(), gesture: None };
+            return CanvasResponse { response, tab: None, iteration: None, unfold: None, hovered: None, intents: Vec::new(), gesture: None };
         };
         if self.found_for.as_ref() != Some(&shown.selection) {
             self.found = self.index.find(&shown.selection);
@@ -1241,7 +1245,7 @@ impl Canvas {
         } else {
             self.lifting.as_ref().and_then(lifting::Lifting::gesture)
         };
-        CanvasResponse { response, tab: input.tab, iteration, hovered: frame.hovered, intents: input.intents, gesture }
+        CanvasResponse { response, tab: input.tab, iteration, unfold: input.unfold, hovered: frame.hovered, intents: input.intents, gesture }
     }
 
     /// What the frame works with: the viewport moved by the pointer, the glide, what the viewport shows and what the
@@ -1944,6 +1948,8 @@ impl Canvas {
         let mut reset = false;
         let opens = frame.drawing.placed.get(placed).map(|found| found.opens.clone()).unwrap_or_default();
         let mut open = false;
+        let folded = frame.drawing.placed.get(placed).and_then(|found| found.folded);
+        let mut unfold = None;
         // The type arguments of a call (commands.md 9.10): "Type…" on a generic one, "Remove the types" on one that writes
         // some; a call that a command cannot name has neither. "Unit…" in place of "Type…" on a `core.with_unit` or a
         // `core.unitless`, whose unit is what one chooses, as by a double-click (decision of the owner, 2026-12-20, #741).
@@ -2110,6 +2116,13 @@ impl Canvas {
                     ui.close();
                 }
             }
+            // A construction of constants, folded or drawn as its block (notation 3.1).
+            if let Some(folded) = folded
+                && ui.button(if folded { "Unfold" } else { "Fold" }).clicked()
+            {
+                unfold = Some(folded);
+                ui.close();
+            }
         });
         if let (Some(field), Some(port)) = (take, struct_port) {
             self.take_field(&frame.drawing, port, field);
@@ -2176,6 +2189,10 @@ impl Canvas {
         }
         if reset {
             input.intents.push(Intent::ResetBlock { file: callee });
+            self.context = None;
+        }
+        if let Some(unfold) = unfold {
+            input.unfold = frame.drawing.placed.get(placed).map(|found| (found.key.clone(), unfold));
             self.context = None;
         }
         if pick_types {

@@ -1771,6 +1771,37 @@ fn when_an_outer_loop_moves_the_inner_ones_go_to_their_last_iteration() {
     assert_eq!((series.key.as_str(), texts, series.curve), (inner.as_str(), vec!["1", "2"], true));
 }
 
+/// Notation 3.1 (#963): a construction shown with a hole stays its block when an agent writes the constant, until
+/// `view.set_state` folds it, which does nothing while a hole is there; a `match` that takes its name is in its tabs.
+#[test]
+fn a_construction_shown_with_a_hole_stays_open_until_it_is_folded() {
+    let (mut session, _) = session();
+    ok(&mut session, "file.write", json!({ "path": "Pair.lct", "text": "labcraft 1\n\ntype Pair = struct { of: [f64], on: bool }\n" }));
+    let write = |session: &mut Session, value: &str| {
+        let text = format!("labcraft 1\n\nfn made(x: bool) -> (p: Pair) {{\n    p = {value}\n}}\n");
+        ok(session, "file.write", json!({ "path": "made.lcf", "text": text }));
+        ok(session, "view.show_function", json!({ "function": "made" }));
+        session.view().main.drawing.clone().unwrap().placed[0].folded
+    };
+    let (holed, full) = ("Pair { of: [1.0, ?], on: true }", "Pair { of: [1.0, 2.0], on: true }");
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    assert_eq!(write(&mut session, full), Some(true), "complete from the start");
+    assert_eq!(write(&mut session, holed), None, "nothing to fold");
+    ok(&mut session, "view.set_state", json!({ "function": "made", "state": { "unfolded": { "p": false } } }));
+    assert_eq!(write(&mut session, full), Some(false), "the hole filled");
+    let tabs = "match x {\n        true => {\n            q = Pair { of: [1.0], on: true }\n            yield q\n        }\n        false => {\n            q = Pair { of: [2.0], on: true }\n            yield q\n        }\n    }";
+    write(&mut session, tabs);
+    let drawing = session.view().main.drawing.clone().unwrap();
+    let shown: Vec<_> = drawing.arms.iter().map(|arms| arms.structure.as_str()).collect();
+    assert_eq!(shown, ["p", "p"], "its two arms in tabs");
+    assert_eq!(write(&mut session, full), Some(false));
+    ok(&mut session, "view.set_state", json!({ "function": "made", "state": { "unfolded": { "p": false } } }));
+    assert_eq!(write(&mut session, full), Some(true), "folded");
+    write(&mut session, holed);
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    assert_eq!(write(&mut session, full), Some(true), "opened again");
+}
+
 /// Picks by `x`: `0` takes the first arm (worked out by hand from spec 6.2).
 const PICK: &str = "labcraft 1\n\nuse core\n\nfn pick(x: i32) -> (y: f64) {\n    y = match x {\n        0 => yield 1.0\n        _ => {\n            \
                     z = core.add(2.0, 0.5)\n            yield z\n        }\n    }\n}\n";

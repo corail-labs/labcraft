@@ -1371,6 +1371,15 @@ pub struct BodyDrawn {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Placed {
     pub key: String,
+    /// For a construction whose fields are all constants, whether it is drawn folded, or unfolded into its block by
+    /// [`crate::ViewState::unfolded`] (notation 3.1): "Unfold" or "Fold" of its menu. None for another node, and in an
+    /// exported image, which folds none.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub folded: Option<bool>,
+    /// Whether it is a construction with a hole in a field, in an array of it either: once shown, the viewer keeps it as its
+    /// block when the hole is filled, until "Fold" (notation 3.1).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub has_a_hole: bool,
     pub x: i64,
     pub y: i64,
     pub width: i64,

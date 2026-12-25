@@ -5814,6 +5814,14 @@ impl Content<'_> {
         if window.is_none() || disabled {
             return;
         }
+        // "Unfold" or "Fold" of a construction of constants (notation 3.1): the view changes and not the file, so
+        // in a function of a shipped library too.
+        if let Some((construction, unfolded)) = response.unfold {
+            self.asked.push(panels::Asked::Command(
+                "view.set_state".to_owned(),
+                json!({ "function": function, "state": { "unfolded": { construction: unfolded } } }),
+            ));
+        }
         if shipped {
             for intent in response.intents {
                 if let Intent::Select(selection) = intent {

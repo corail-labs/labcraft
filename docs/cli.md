@@ -1143,7 +1143,7 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   window keeps the settings of the user (the layout of the panels, the theme, every node in standard view, no glide,
   preview tabs, the values on the wires, the projects opened last) in the folder of settings of the system, those of
   the former read-only viewer taken into them once. It keeps no view state on the disk: the tabs, the view of each tab, the arm
-  shown in tabs, a structure unfolded, a node in standard view, the iteration chosen of a loop, the selection last as
+  shown in tabs, a structure or a construction unfolded, a node in standard view, the iteration chosen of a loop, the selection last as
   long as the session.
 - `--style FILE`: draw with the values of the notation in `FILE` (visual-notation, 10), a file of TOML, read again
   each time it is saved; when it does not exist, the window writes the defaults into it. A value unknown or out of its range leaves the values before, and the window says why; colours below the

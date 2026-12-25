@@ -441,6 +441,10 @@ pub struct Node<'a> {
     /// What follows it across a change of the file (notation 2.1): the body that holds it, then the name that
     /// designates it in the `layout` section, or its rank among the nodes with no name of its body.
     pub stable: String,
+    /// For a construction that the viewer folds by default, whether it is folded now, as [`crate::Placed::folded`] says.
+    pub folded: Option<bool>,
+    /// Whether it is a construction with a hole, as [`crate::Placed::has_a_hole`] says.
+    pub has_a_hole: bool,
     /// The index of the body that holds it, in `Graph::bodies`.
     pub body: usize,
     /// Its line.
@@ -743,8 +747,9 @@ pub struct Builder<'a> {
     /// The library of the file, by its name: a call into it has no band.
     own: &'a str,
     own_id: Option<LibraryId>,
-    /// Whether a construction whose fields are all constants is folded (notation 3.1): never in an exported image.
-    fold: bool,
+    /// The view state that says which constructions of constants are drawn as their block, by their key ([`Node::stable`]):
+    /// the others are folded (notation 3.1). None in an exported image, which folds none.
+    folding: Option<&'a crate::ViewState>,
     /// What the settings of the reader change of the colours of the blocks: never in an exported image.
     appearance: crate::Appearance,
     callees: HashMap<CalleeKey, Rc<Callee<'a>>>,
@@ -769,7 +774,7 @@ impl<'a> Builder<'a> {
             names,
             own,
             own_id,
-            fold: false,
+            folding: None,
             appearance: crate::Appearance::default(),
             callees: HashMap::new(),
             converted,
@@ -778,9 +783,10 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Folds the constructions whose fields are all constants, as the viewer does by default (notation 3.1).
-    pub fn folding(mut self, fold: bool) -> Self {
-        self.fold = fold;
+    /// Folds the constructions whose fields are all constants, as the viewer does by default (notation 3.1), but those that
+    /// `view` unfolds or keeps open, by their key.
+    pub fn folding(mut self, view: &'a crate::ViewState) -> Self {
+        self.folding = Some(view);
         self
     }
 
@@ -933,6 +939,8 @@ impl<'a> Builder<'a> {
             key: short.clone(),
             alone: true,
             stable: short,
+            folded: None,
+            has_a_hole: false,
             body: 0,
             statement,
             line: 0,
@@ -1044,8 +1052,15 @@ impl<'a> Builder<'a> {
             let mut unnamed = 0usize;
             for &line in order {
                 let Some(statement) = body.statements.get(line) else { continue };
+                let designated = designation_of(statement);
+                let designation = match designated {
+                    Some((true, label)) => format!("#{}", self.text(label)),
+                    Some((false, name)) => self.text(name),
+                    None => format!("~{}", unnamed + 1),
+                };
+                let stable = if frame.key.is_empty() { designation } else { format!("{}/{designation}", frame.key) };
                 self.room = max_terminals.saturating_sub(counts.terminals);
-                let built = self.node(statement);
+                let built = self.node(statement, stable);
                 self.room = u64::MAX;
                 let Some(mut node) = built else {
                     if let Some(name) = first_name(statement) {
@@ -1055,15 +1070,7 @@ impl<'a> Builder<'a> {
                 };
                 node.body = index;
                 node.alone = line_names.alone(statement).is_some();
-                let designation = match (statement.label, first_name(statement)) {
-                    (Some(label), _) => format!("#{}", self.text(label.name)),
-                    (None, Some(name)) => self.text(name),
-                    (None, None) => {
-                        unnamed += 1;
-                        format!("~{unnamed}")
-                    }
-                };
-                node.stable = if frame.key.is_empty() { designation } else { format!("{}/{designation}", frame.key) };
+                unnamed += usize::from(designated.is_none());
                 counts.nodes = counts.nodes.saturating_add(1);
                 counts.terminals = counts.terminals.saturating_add((node.inputs.len() + node.outputs.len()) as u64);
                 if counts.terminals > max_terminals {
@@ -1074,7 +1081,7 @@ impl<'a> Builder<'a> {
                 if let Some(label) = statement.label {
                     flow.label_node.insert(label.id, at);
                 }
-                if let Some(designation) = designation_of(statement) {
+                if let Some(designation) = designated {
                     flow.designations.entry(designation).or_default().push(at);
                 }
                 frame.nodes.push(at);
@@ -1544,7 +1551,9 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn node(&mut self, statement: &'a Statement) -> Option<Node<'a>> {
+    /// The node of a line, `stable` its key ([`Node::stable`]); none for a line that draws none.
+    fn node(&mut self, statement: &'a Statement, stable: String) -> Option<Node<'a>> {
+        let (mut folded, mut has_a_hole) = (None, false);
         let (kind, inputs, outputs, always, after) = match &statement.kind {
             StatementKind::Binding { targets, value } => match value {
                 Rhs::Call(call) => {
@@ -1552,7 +1561,9 @@ impl<'a> Builder<'a> {
                     (call.0, call.1, call.2, call.3, call.4)
                 }
                 Rhs::Struct(lit) => {
-                    let (kind, inputs) = self.construction(lit, targets);
+                    folded = self.folded(lit, &stable);
+                    has_a_hole = lit.fields.iter().any(|field| field.value.has_a_hole());
+                    let (kind, inputs) = self.construction(lit, targets, folded == Some(true));
                     let outputs = vec![self.output_of(targets, 0, "value")];
                     (kind, inputs, outputs, false, false)
                 }
@@ -1599,7 +1610,9 @@ impl<'a> Builder<'a> {
             kind,
             key: self.key(statement),
             alone: false,
-            stable: String::new(),
+            stable,
+            folded,
+            has_a_hole,
             body: 0,
             statement: statement.id,
             line: self.file.source_map.span(statement.id).map_or(0, |span| span.start.line),
@@ -2348,9 +2361,18 @@ impl<'a> Builder<'a> {
         })
     }
 
-    /// A construction: folded when every field is a constant (notation 3.1), otherwise one input per field, in the order
-    /// the type declares them.
-    fn construction(&self, lit: &StructLit, targets: &[Target]) -> (Kind<'a>, Vec<Terminal>) {
+    /// Whether the construction of key `stable` is folded, as [`Node::folded`] says: the viewer folds it by default when every
+    /// field is a constant (notation 3.1). `is_constant` says yes to a hole and to every array, also to one that has a hole or
+    /// reads a value.
+    fn folded(&self, lit: &StructLit, stable: &str) -> Option<bool> {
+        let view = self.folding?;
+        let constant = |operand: &Operand| is_constant(operand, self.resolved()) && !operand.has_a_hole() && self.reads(operand).is_empty();
+        lit.fields.iter().all(|field| constant(&field.value)).then(|| !view.unfolded.contains(stable) && !view.kept_open.contains(stable))
+    }
+
+    /// A construction: `folded`, a small node with no input (notation 3.1), otherwise one input per field, in the order the
+    /// type declares them.
+    fn construction(&self, lit: &StructLit, targets: &[Target], folded: bool) -> (Kind<'a>, Vec<Terminal>) {
         let ty = match self.resolved().of(lit.id) {
             Meaning::Type(ty) => ty,
             _ => self.resolved().ty(lit.id),
@@ -2359,9 +2381,7 @@ impl<'a> Builder<'a> {
             Meaning::Type(ty) => self.type_name(ty),
             _ => (cut_text(&path_text(&lit.path, self.names)).into_owned(), None),
         };
-        // `is_constant` says yes to every array, also to one that reads a value.
-        let constant = |operand: &Operand| is_constant(operand, self.resolved()) && self.reads(operand).is_empty();
-        if self.fold && lit.fields.iter().all(|field| constant(&field.value)) {
+        if folded {
             let name = targets.first().map_or_else(String::new, |target| self.target_text(target));
             let value = Constant { text: format!("{type_name} {{\u{2026}}}"), form: Form::Folded };
             let kind = Kind::Constant {

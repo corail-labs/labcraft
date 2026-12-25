@@ -2,7 +2,7 @@
 //! table and from 2.3: a cell is 1233/2048 of the size, so at 10, 1 cell is 6.02, 4 are 24.08, 7 are 42.14, 12 are 72.25
 //! and 14 are 84.29; a text keeps 4 from the edge of its box, and 6 from the round end of a number, half its height.
 
-use super::{checked, drawing_that_says, index_of, wire_into};
+use super::{checked, drawing_seen, drawing_that_says, index_of, wire_into};
 use crate::constant::{Constant, ConstantBox, Content, Enlarged, Form, MOST_LINES, NODE_HEIGHT, given, lines_in};
 use crate::graph::{Base, Family};
 use crate::shape::Paint;
@@ -930,6 +930,57 @@ fn a_construction_whose_arrays_hold_constants_is_folded() {
         assert!(inputs.is_empty(), "{values}: {inputs:?}");
         assert!(drawing.groups.iter().all(|group| group.wire.is_none()), "{values}");
     }
+}
+
+/// The drawing of `s = Settings { … }` with `fields`, which may hold holes (`LC2101`), as `view` asks.
+fn settings(fields: &str, view: &ViewState) -> Drawing {
+    let main = format!("labcraft 1\n\nfn main() -> () {{\n    s = Settings {{ {fields} }}\n}}\n");
+    let ty = "labcraft 1\n\ntype Settings = struct { name: string, gain: f64, limits: [f64], enabled: bool }\n";
+    drawing_seen(&[("main.lcf", &main), ("Settings.lct", ty)], &["LC2101"], view)
+}
+
+/// The inputs of the one node of a drawing, and whether it is folded.
+fn inputs_and_fold(drawing: &Drawing) -> (Vec<&str>, Option<bool>) {
+    let inputs = drawing.ports.iter().filter(|port| port.input && port.placed == Some(0)).map(|port| port.name.as_str()).collect();
+    (inputs, drawing.placed[0].folded)
+}
+
+/// The four fields of `Settings`, in the order that its type declares them.
+const FIELDS: [&str; 4] = ["s.name", "s.gain", "s.limits", "s.enabled"];
+const CONSTANTS: &str = "name: \"a\", gain: 1.0, limits: [0.0, 5.0], enabled: true";
+
+/// Notation 3.1 (#963): a hole is no constant, in an array of a field either, so a construction that has one is its block, one
+/// input per field, and has nothing to fold; without one, it is folded.
+#[test]
+fn a_construction_with_a_hole_shows_an_input_per_field() {
+    let window = ViewState { fold_constructions: true, ..ViewState::default() };
+    for fields in [
+        "name: \"a\", gain: ?, limits: [0.0, 5.0], enabled: true",
+        "name: \"a\", gain: 1.0, limits: [?, 5.0], enabled: true",
+        "name: \"a\", gain: 1.0, limits: [0.0, ?], enabled: true",
+        "name: ?, gain: ?, limits: ?, enabled: ?",
+    ] {
+        let drawing = settings(fields, &window);
+        assert_eq!(inputs_and_fold(&drawing), (FIELDS.to_vec(), None), "{fields}");
+        assert!(drawing.placed[0].has_a_hole, "{fields}");
+    }
+    let folded = settings(CONSTANTS, &window);
+    assert_eq!(inputs_and_fold(&folded), (Vec::new(), Some(true)));
+    assert!(!folded.placed[0].has_a_hole);
+}
+
+/// Notation 3.1 and 2.1 (#963): a construction of constants unfolded by its key is the block that an exported image shows, and
+/// says that it can be folded; the key of another node changes nothing.
+#[test]
+fn a_construction_of_constants_unfolds_by_its_key() {
+    let window = |unfolded: &str| ViewState { fold_constructions: true, unfolded: [unfolded.to_owned()].into(), ..ViewState::default() };
+    let mut unfolded = settings(CONSTANTS, &window("s"));
+    assert_eq!(inputs_and_fold(&unfolded), (FIELDS.to_vec(), Some(false)));
+    let exported = settings(CONSTANTS, &ViewState::default());
+    assert_eq!(inputs_and_fold(&exported), (FIELDS.to_vec(), None));
+    unfolded.placed[0].folded = None;
+    assert_eq!(unfolded, exported);
+    assert_eq!(inputs_and_fold(&settings(CONSTANTS, &window("t"))), (Vec::new(), Some(true)));
 }
 
 /// `Placed::times_named`: the line `n = k` names `k` once, whether `n` is an output of the function or not, and each read of

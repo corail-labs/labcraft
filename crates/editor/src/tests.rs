@@ -268,6 +268,8 @@ fn the_glide_eases_from_the_old_place() {
         placed: vec![labcraft_diagram::Placed {
             reach: (0, 0, 0, 0),
             key: "a".into(),
+            folded: None,
+            has_a_hole: false,
             x: 1000,
             y: 0,
             width: 0,
