@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use labcraft_types::{Diagnostic, Limits};
 
 use super::{FILE, Table, delete, refused, text};
+use crate::model::Edit;
 use crate::{EditError, Edited, Files, Judge, Lookup, Op, Point, StructureKind, TypeKind, ValueType, VariantShape, Within, apply};
 
 /// The judge of the table, with the types of some values by their name.
@@ -261,6 +262,37 @@ fn the_error_chain_goes_through_the_other_arms_and_through_a_carry() {
         surround(StructureKind::Loop, &["#close"]),
         "use visa\n\nfn f(r: string, ok: bool) -> (err: error) {\n    s, e1 = visa.open(r)\n    e2 = loop carry err2 = e1 {\n        #close: e2_2 = visa.close(s, err: err2)\n        next err2 = e2_2\n        until ?\n    }\n    err = e2\n}\n",
     );
+}
+
+/// [`Typed`], which knows no type of a value that a line makes while the line is 0: the check gives lines only to a file
+/// whose lines are in canonical order (`Edit::lines` is empty otherwise).
+struct Unlined(Typed);
+
+impl Judge for Unlined {
+    fn callable(&self, file: &str, call: &str) -> Lookup {
+        self.0.callable(file, call)
+    }
+    fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
+        self.0.errors(file, text)
+    }
+    fn value_type(&self, file: &str, text: &str, line: u32, name: &str) -> ValueType {
+        if line == 0 && name == "done" { ValueType::default() } else { self.0.value_type(file, text, line, name) }
+    }
+}
+
+/// The error chain of a `for` is a carry whatever the order of the lines of its body (commands.md 9.6, spec 5.2): a file
+/// not in canonical order gives the same text as its canonical form.
+#[test]
+fn a_for_takes_the_error_chain_whatever_the_order_of_the_lines() {
+    let judge = Unlined(typed(&[("e", TypeKind::Error), ("done", TypeKind::Error)]));
+    let before = "use visa\n\nfn f(r: string, errs: [f64], e: error) -> (y: f64, done: error) {\n    y = 1.0\n    s, done = visa.open(r, err: e)\n}\n";
+    let canonical = Edit::read(FILE, &text(before), &Limits::default()).and_then(|edit| edit.render()).unwrap_or_else(|error| panic!("{error:?}"));
+    let canonical = canonical.trim_start_matches("labcraft 1\n\n");
+    let op = || with_over(surround(StructureKind::For, &["s"]), "errs");
+    let unordered = run_with(&judge, before, op()).unwrap_or_else(|error| panic!("{error:?}"));
+    let ordered = run_with(&judge, canonical, op()).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(unordered.texts.get(FILE), ordered.texts.get(FILE));
+    assert!(ordered.texts.get(FILE).is_some_and(|text| text.contains("carry")), "{:?}", ordered.texts.get(FILE));
 }
 
 /// A judge of a library that has a type `abs`, which counts how many times it is asked for the types.

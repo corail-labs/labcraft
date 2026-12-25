@@ -282,7 +282,8 @@ pub(crate) fn surround(
             outputs.push(Output { name: *name, rank, target, inner, chain: false });
         }
     }
-    let type_of = |value: &Value| type_of(edit, judge, value);
+    // `type_now` as the head does: a file not in canonical order has no lines (`Edit::lines`), so its values need the canonical text.
+    let type_of = |value: &Value| type_now(edit, judge, value);
     // The error chain: exactly one error comes in, and exactly one goes out.
     let leaving: Vec<usize> = outputs
         .iter()
