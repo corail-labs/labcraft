@@ -9,14 +9,14 @@ use super::*;
 
 const READ: &str = "labcraft 1\n\nfn read_dc_volts(x: f64) -> (y: f64) {\n    y = x\n}\n";
 const WAIT: &str = "labcraft 1\n\nfn wait_until_the_output_is_stable(x: f64) -> (y: f64) {\n    y = x\n}\n";
-const SESSION: &str = "labcraft 1\n\ntype Session = struct { x: f64 }\n";
+pub(super) const SESSION: &str = "labcraft 1\n\ntype Session = struct { x: f64 }\n";
 
 /// `broken`, `helper` and `main` at the root, and two folders.
 const FOLDERS: [(&str, &str); 3] =
     [("/p/dmm_driver/read_dc_volts.lcf", READ), ("/p/psu/wait_until_the_output_is_stable.lcf", WAIT), ("/p/psu/Session.lct", SESSION)];
 
 /// The place of a line of the tree, told from a tab of the same name by its role.
-fn line(harness: &Harness<'_, State>, name: &str) -> Option<egui::Rect> {
+pub(super) fn line(harness: &Harness<'_, State>, name: &str) -> Option<egui::Rect> {
     with_role(harness, name, Role::TreeItem).map(|node| node.rect())
 }
 
@@ -31,13 +31,13 @@ fn click_line(harness: &mut Harness<'_, State>, name: &str) {
     steps(harness, 4);
 }
 
-fn press(harness: &mut Harness<'_, State>, key: Key) {
+pub(super) fn press(harness: &mut Harness<'_, State>, key: Key) {
     harness.key_press(key);
     steps(harness, 4);
 }
 
 /// The name of the line that has the keyboard.
-fn keyed(harness: &Harness<'_, State>) -> Option<String> {
+pub(super) fn keyed(harness: &Harness<'_, State>) -> Option<String> {
     harness.query_all_by_role(Role::TreeItem).find(|node| node.accesskit_node().is_focused()).and_then(|node| node.accesskit_node().label())
 }
 
@@ -257,8 +257,8 @@ fn ctrl_z_undoes_from_a_line_and_from_the_tab_of_a_type() {
     }
 }
 
-/// F2 on the line that has the keyboard, else on the one under the pointer, and the right click act on the whole line. F5 still runs the
-/// function shown while a line has the keyboard.
+/// F2 on the line that has the keyboard, else on the one under the pointer, and the right click act on the whole line. F5 runs the
+/// function of the line that has the keyboard.
 #[test]
 fn f2_and_the_right_click_act_on_the_whole_line() {
     let answer = "labcraft 1\n\nfn answer() -> (y: f64) {\n    y = 1.0\n}\n";
@@ -289,7 +289,7 @@ fn f2_and_the_right_click_act_on_the_whole_line() {
     let at = right_end(&harness, "read_dc_volts");
     click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
     steps(&mut harness, 2);
-    harness.get_by_label("Rename").click();
+    harness.get_by_label("Rename… F2").click();
     steps(&mut harness, 3);
     assert!(field(&harness, "read_dc_volts"));
     press(&mut harness, Key::Escape);

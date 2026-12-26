@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use craft_keymap::{CommandRef, Keymap};
 use egui::{Id, Key, Modifiers, RichText};
 use kit_shell::icon::Icon;
 use kit_shell::lines::{self, Line, Place, Step, Tone};
@@ -14,6 +15,14 @@ use labcraft_engine::view::{Listed, ListedType, Opened, Published};
 
 use crate::pane::Pane;
 use crate::panels::{Asked, Callable, Callables, NewFunction, Renaming, counted};
+use crate::{keys, table};
+
+/// The keys of a line that has the keyboard, whatever the keymap gives to the canvas.
+const RENAME_KEY: &str = "F2";
+const DELETE_KEY: &str = "Delete";
+
+/// What the mark at the end of a line means.
+const IN_ITS_WINDOW: &str = "Open in a window of its own";
 
 /// What a line is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,7 +74,12 @@ pub struct Tree {
     pub moved: bool,
     /// The folder and the name of the line that the field of "Rename" is on: it takes the keyboard back after the field.
     renamed: Option<(String, String)>,
+    /// The line whose file was asked to be deleted: once it is gone, the keyboard goes to the one after it.
+    deleted: Option<String>,
 }
+
+/// Whether something can be done now to a function or a file, or why not.
+pub type Can<'a> = &'a dyn Fn(&str) -> Result<(), String>;
 
 /// What the panel is given besides its lines.
 pub struct Given<'a> {
@@ -81,6 +95,11 @@ pub struct Given<'a> {
     pub new: &'a mut NewFunction,
     /// The field of "Rename".
     pub renaming: &'a mut Renaming,
+    pub keymap: &'a Keymap,
+    /// Of a function, as `Run` of its tab.
+    pub can_run: Can<'a>,
+    /// Of a file.
+    pub can_delete: Can<'a>,
 }
 
 /// A field in place among the lines.
@@ -130,6 +149,20 @@ impl Held {
         Held { what, key, place, icon, name: name.into(), note: None, tone: Tone::Plain, strong: false }
     }
 
+    /// The function of the project that this line is, by the key that [`Tree::function`] gives it.
+    fn function(&self) -> Option<&str> {
+        matches!(self.what, What::Function(_)).then(|| self.key.rsplit_once('#')).flatten().map(|(_, function)| function)
+    }
+
+    /// The file of the project that this line is, the same way.
+    fn file(&self) -> Option<&str> {
+        match self.what {
+            What::Function(_) => self.key.rsplit_once('#').map(|(file, _)| file),
+            What::Type(_) => Some(&self.key),
+            _ => None,
+        }
+    }
+
     /// A line that only says something: the name of a file over its functions, or that there is none.
     fn title(depth: usize, icon: Icon, name: impl Into<String>) -> Held {
         let mut held = Held::new(What::Other, String::new(), depth, icon, name);
@@ -140,8 +173,9 @@ impl Held {
 }
 
 impl Tree {
-    /// Makes the lines again when what they show is no longer what they were made from.
-    fn follow(&mut self, given: &Given<'_>, folder: &str) {
+    /// Makes the lines again when what they show is no longer what they were made from. Whether the line deleted is gone, and the
+    /// one beside it chosen.
+    fn follow(&mut self, given: &Given<'_>, folder: &str) -> bool {
         let same = self.made.as_mut().is_some_and(|made| {
             // The session publishes at each selection and each tab too, which change no line.
             if !Arc::ptr_eq(&made.view, given.view)
@@ -154,14 +188,27 @@ impl Tree {
             Arc::ptr_eq(&made.view, given.view) && Arc::ptr_eq(&made.catalog, &given.callables.catalog) && made.project.as_deref() == given.project
         });
         if same {
-            return;
+            return false;
         }
-        let before = self.at.and_then(|at| self.held.get(at)).map(|held| held.key.clone());
-        self.held.clear();
+        let old = std::mem::take(&mut self.held);
         self.of_project(given.view, given.project, folder);
         self.of_shipped(&given.callables.list);
-        self.at = before.and_then(|key| self.held.iter().position(|held| held.key == key));
+        let before = self.at.and_then(|at| Some((at, old.get(at)?)));
+        let place = |held: &Held| self.held.iter().position(|now| now.key == held.key);
+        let kept = before.and_then(|(_, held)| place(held));
+        let gone = before.filter(|(_, held)| kept.is_none() && self.deleted.as_ref() == Some(&held.key));
+        let next = gone.and_then(|(at, _)| beside(&old, at).find_map(place));
+        if next.is_some() {
+            self.deleted = None;
+        }
+        self.at = kept.or(next);
         self.made = Some(Made { view: given.view.clone(), catalog: given.callables.catalog.clone(), project: given.project.map(str::to_owned) });
+        next.is_some()
+    }
+
+    /// The line chosen: the one that has the keyboard, or had it last.
+    fn chosen(&self) -> Option<&Held> {
+        self.at.and_then(|at| self.held.get(at))
     }
 
     /// Adds a line that holds others, and says whether it is open.
@@ -305,8 +352,23 @@ impl Tree {
 
     /// Whether a line has the keyboard: it takes no text, and leaves the window its keys.
     pub fn has_keyboard(&self, ctx: &egui::Context) -> bool {
-        let line = self.at.and_then(|at| self.held.get(at));
-        line.is_some_and(|held| ctx.memory(|memory| memory.has_focus(id_of(&held.key))))
+        self.chosen().is_some_and(|held| ctx.memory(|memory| memory.has_focus(id_of(&held.key))))
+    }
+
+    /// The function whose line has the keyboard: the one that the key of `Run` runs. As its line says it, not by its place in the
+    /// functions, which may have changed since the line was made.
+    pub fn function_with_keyboard(&self, ctx: &egui::Context) -> Option<String> {
+        self.chosen().filter(|_| self.has_keyboard(ctx))?.function().map(str::to_owned)
+    }
+
+    /// The folder of the line chosen, where the `+` of the header writes; the root for any other line.
+    pub fn folder(&self) -> String {
+        self.chosen().and_then(|held| folder_of(&held.what).or_else(|| Some(split_file(held.file()?).0))).unwrap_or_default().to_owned()
+    }
+
+    /// Another project is open: nothing was deleted in it.
+    pub fn new_project(&mut self) {
+        self.deleted = None;
     }
 
     /// Gives the keyboard back to a line once the field of "Rename" on it is closed, unless something else took it. `true`: the
@@ -332,44 +394,64 @@ impl Tree {
     fn keys(&mut self, ui: &egui::Ui, given: &mut Given<'_>, asked: &mut Vec<Asked>) -> bool {
         let Some(at) = self.at else { return false };
         let Some(held) = self.held.get(at) else { return false };
-        if !ui.memory(|memory| memory.has_focus(id_of(&held.key))) {
-            return false;
-        }
-        let pressed = |key: Key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if pressed(Key::Enter) {
-            if held.place.open.is_some() {
-                self.turn(at);
-            } else if let Some(tab) = tab_of(&held.what, given) {
-                asked.push(Asked::Enter(tab));
-            }
-            return false;
-        }
-        if let Some((file, name)) = file_of(&held.what, given.view)
-            && pressed(Key::F2)
-        {
-            given.renaming.open(file, name);
+        // Nor behind a dialog, where a key would delete what the user does not look at.
+        if !ui.memory(|memory| memory.has_focus(id_of(&held.key)) && memory.allows_interaction(ui.layer_id())) {
             return false;
         }
         let page = (ui.clip_rect().height() / lines::HEIGHT) as usize;
-        let step = lines::key_pressed(ui).and_then(|key| {
-            let places: Vec<Place> = self.held.iter().map(|held| held.place).collect();
-            lines::step(&places, at, key, page.saturating_sub(1))
-        });
-        match step {
-            Some(Step::Go(to)) => {
-                if let Some(held) = self.held.get(to) {
-                    lines::focus(ui, id_of(&held.key));
-                    self.at = Some(to);
-                    self.moved = true;
+        let mut at = at;
+        let mut reveal = false;
+        while let Some((key, modifiers, repeat)) = lines::next_key(ui, &[Key::Enter, Key::F2, Key::Delete]) {
+            let Some(held) = self.held.get(at) else { break };
+            let file = file_of(&held.what, given.view);
+            match key {
+                Key::Enter => {
+                    if held.place.open.is_some() {
+                        self.turn(at);
+                    } else if let Some(tab) = tab_of(&held.what, given) {
+                        asked.push(Asked::Enter(tab));
+                    }
+                    break;
                 }
-                true
+                Key::F2 => {
+                    if let Some((file, name)) = file {
+                        given.renaming.open(file, name);
+                        break;
+                    }
+                }
+                // Once however long it is held, or the lines after it would go too.
+                Key::Delete => {
+                    if let Some((file, _)) = file.filter(|_| !repeat && modifiers.is_none()) {
+                        asked.push(Asked::Delete { file: file.to_owned() });
+                        self.deleted = Some(held.key.clone());
+                        // The menu of the line, if it is open.
+                        egui::Popup::close_all(ui.ctx());
+                        break;
+                    }
+                }
+                _ => {
+                    let places: Vec<Place> = self.held.iter().map(|held| held.place).collect();
+                    match lines::step(&places, at, key, page.saturating_sub(1)) {
+                        Some(Step::Go(to)) => {
+                            if let Some(held) = self.held.get(to) {
+                                lines::focus(ui, id_of(&held.key));
+                                self.at = Some(to);
+                                self.moved = true;
+                                at = to;
+                            }
+                            reveal = true;
+                        }
+                        // The lines are made again before the next key.
+                        Some(Step::Turn) => {
+                            self.turn(at);
+                            break;
+                        }
+                        None => {}
+                    }
+                }
             }
-            Some(Step::Turn) => {
-                self.turn(at);
-                false
-            }
-            None => false,
         }
+        reveal
     }
 
     /// The panel: the files of the folder, as a tree of folders under a root line named after the folder, each file with
@@ -380,11 +462,16 @@ impl Tree {
             ui.label(RichText::new("No folder open").weak());
             return Vec::new();
         };
-        self.follow(&given, folder);
+        let had = self.has_keyboard(ui.ctx());
+        let moved = self.follow(&given, folder) && had;
         // Each thing asked: a click on a line can enter the name typed in the field of another.
         let mut asked = Vec::new();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let back = self.after_field(ui, given.renaming, view);
+            let mut back = self.after_field(ui, given.renaming, view);
+            if moved && let Some(held) = self.chosen() {
+                lines::focus(ui, id_of(&held.key));
+                back = true;
+            }
             let reveal = self.keys(ui, &mut given, &mut asked) || back;
             self.open_for(given.new);
             self.follow(&given, folder);
@@ -450,6 +537,7 @@ impl Tree {
             Some(Opened::Type(file)) => view.main.type_file.as_deref() == Some(file.as_str()),
             None => false,
         };
+        let detached = tab.as_ref().is_some_and(|tab| view.is_tab_detached(tab));
         let line = Line {
             depth: held.place.depth,
             icon: held.icon,
@@ -459,6 +547,7 @@ impl Tree {
             strong: held.strong,
             open: held.place.open,
             shown,
+            mark: detached.then_some((Icon::DetachedMode, IN_ITS_WINDOW)),
         };
         if !held.place.stop {
             lines::title(ui, rect, &line);
@@ -467,15 +556,22 @@ impl Tree {
         let id = id_of(&held.key);
         let mut response = lines::show(ui, id, rect, &line);
         if response.hovered()
-            && let Some(says) = says(&held.what, given)
+            && let Some(mut says) = says(&held.what, given)
         {
+            if detached {
+                says = format!("{says}\n{IN_ITS_WINDOW}");
+            }
             response = response.on_hover_text(says);
+        }
+        // Escape closes the menu of the line, and egui takes the keyboard away with it.
+        if response.context_menu_opened() && ui.input(|input| input.key_pressed(Key::Escape)) {
+            lines::focus(ui, id);
         }
         if response.has_focus() {
             self.at = Some(at);
         }
-        // The keyboard stays on the line, for the arrows to go on from it.
-        if response.clicked() {
+        // The keyboard stays on the line, for the arrows to go on from it, and for the keys that its menu shows.
+        if response.clicked() || (response.secondary_clicked() && !matches!(held.what, What::Other)) {
             lines::focus(ui, id);
         }
         match &held.what {
@@ -485,15 +581,35 @@ impl Tree {
             }
             What::Function(_) | What::Type(_) => {
                 if let Some((file, name)) = file_of(&held.what, view) {
-                    // The menu of a function or a type: "Rename" first (ide.md 4).
+                    // The click on the entry took the keyboard: it is back on the line, whose file runs or goes.
+                    let mut back = false;
                     response.context_menu(|ui| {
-                        if ui.button("Rename").clicked() {
+                        if let Some(Opened::Function(function)) = &tab {
+                            let key = keys::key_of(given.keymap, &CommandRef::new(keys::RUN));
+                            if entry(ui, keys::RUN, key.as_deref(), (given.can_run)(function)) {
+                                asked.push(Asked::Run { function: function.clone() });
+                                back = true;
+                            }
+                        }
+                        if let Some(tab) = &tab
+                            && entry(ui, "view.detach", None, Ok(()))
+                        {
+                            asked.push(Asked::OpenInWindow(tab.clone()));
+                        }
+                        if entry(ui, keys::RENAME, Some(RENAME_KEY), Ok(())) {
                             given.renaming.open(file, name);
-                            ui.close();
+                        }
+                        if entry(ui, keys::DELETE, Some(DELETE_KEY), (given.can_delete)(file)) {
+                            asked.push(Asked::Delete { file: file.to_owned() });
+                            self.deleted = Some(held.key.clone());
+                            back = true;
                         }
                         ui.separator();
                         new_menu(ui, split_file(file).0, given.new);
                     });
+                    if back {
+                        lines::focus(ui, id);
+                    }
                     if response.hovered() && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2)) {
                         given.renaming.open(file, name);
                     }
@@ -507,9 +623,8 @@ impl Tree {
                             asked.push(Asked::show(tab, false));
                             ui.close();
                         }
-                        if ui.button("Open in a window").clicked() {
+                        if entry(ui, "view.detach", None, Ok(())) {
                             asked.push(Asked::OpenInWindow(tab.clone()));
-                            ui.close();
                         }
                     });
                 }
@@ -519,7 +634,8 @@ impl Tree {
         if let Some(tab) = tab {
             if response.double_clicked() {
                 asked.push(Asked::Enter(tab));
-            } else if response.clicked() {
+            } else if response.clicked() && !detached {
+                // One that has its window stays there: a click would take the keyboard to it, and Delete with it.
                 asked.push(Asked::show(&tab, given.preview_tabs));
             }
         } else if response.clicked() {
@@ -528,16 +644,36 @@ impl Tree {
     }
 }
 
-/// "New function" and "New type", in `folder`.
-fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
-    if ui.button("New function").clicked() {
+/// An entry of the menu of a line, by the name of its command, greyed with the reason on hover when it cannot be done now.
+/// Whether it is chosen, which closes the menu.
+fn entry(ui: &mut egui::Ui, id: &str, key: Option<&str>, can: Result<(), String>) -> bool {
+    let button = egui::Button::new(table::name(id));
+    let button = if let Some(key) = key { button.shortcut_text(key) } else { button };
+    let response = ui.add_enabled(can.is_ok(), button);
+    let chosen = response.clicked();
+    if let Err(why) = can {
+        response.on_disabled_hover_text(why);
+    }
+    if chosen {
+        ui.close();
+    }
+    chosen
+}
+
+/// `New function…` and `New type…`, in `folder`.
+pub fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
+    if entry(ui, "function.create", None, Ok(())) {
         new.open(folder);
-        ui.close();
     }
-    if ui.button("New type").clicked() {
+    if entry(ui, "type.create", None, Ok(())) {
         new.open_type(folder);
-        ui.close();
     }
+}
+
+/// The lines of the project where the keyboard can go from the line `at`: those after it, then those before it, the nearest first.
+fn beside(lines: &[Held], at: usize) -> impl Iterator<Item = &Held> {
+    let (before, after) = (lines.iter().take(at).rev(), lines.iter().skip(at + 1));
+    after.chain(before).filter(|held| matches!(held.what, What::Root | What::Folder(_) | What::Function(_) | What::Type(_)))
 }
 
 /// The folder of the project that a line is, from its root.

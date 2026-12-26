@@ -85,6 +85,8 @@ pub enum Icon {
     Folder,
     /// A file of code, in a tree of files.
     File,
+    /// A plus sign: what a view can make.
+    Add,
 }
 
 /// A button showing an icon that can be on, as one of a group (the views of a tab): its hover text names it; the one on
@@ -267,6 +269,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("panel-right", include_bytes!("../../../assets/icons/lucide/panel-right.svg")),
     ("pause", include_bytes!("../../../assets/icons/lucide/pause.svg")),
     ("play", include_bytes!("../../../assets/icons/lucide/play.svg")),
+    ("plus", include_bytes!("../../../assets/icons/lucide/plus.svg")),
     ("redo-2", include_bytes!("../../../assets/icons/lucide/redo-2.svg")),
     ("scan", include_bytes!("../../../assets/icons/lucide/scan.svg")),
     ("search", include_bytes!("../../../assets/icons/lucide/search.svg")),
@@ -338,6 +341,7 @@ impl Icon {
             Icon::Moon => "moon",
             Icon::Folder => "folder",
             Icon::File => "file-code",
+            Icon::Add => "plus",
         }
     }
 }

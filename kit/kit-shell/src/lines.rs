@@ -53,6 +53,8 @@ pub struct Line<'a> {
     pub open: Option<bool>,
     /// It is what the window shows.
     pub shown: bool,
+    /// A weak icon at the end of the line, and what it means, for the readers of the screen.
+    pub mark: Option<(Icon, &'a str)>,
 }
 
 /// Where a line is in its tree, for [`step`].
@@ -103,10 +105,23 @@ pub fn step(lines: &[Place], at: usize, key: Key, page: usize) -> Option<Step> {
     to.map(Step::Go)
 }
 
-/// The key of [`step`] pressed at this frame, taken from the input.
-pub fn key_pressed(ui: &egui::Ui) -> Option<Key> {
+/// Takes the first key pressed in this frame among those of [`step`] and `also`, with its modifiers and whether it repeats, held. In a
+/// slow frame there are several: each acts on the line that the one before it left.
+pub fn next_key(ui: &egui::Ui, also: &[Key]) -> Option<(Key, Modifiers, bool)> {
     const ALL: [Key; 8] = [Key::ArrowDown, Key::ArrowUp, Key::ArrowRight, Key::ArrowLeft, Key::Home, Key::End, Key::PageDown, Key::PageUp];
-    ui.input_mut(|input| ALL.into_iter().find(|&key| input.consume_key(Modifiers::NONE, key)))
+    ui.input_mut(|input| {
+        let of = |event: &egui::Event| match event {
+            egui::Event::Key { key, pressed: true, repeat, modifiers, .. }
+                if (ALL.contains(key) || also.contains(key)) && modifiers.matches_logically(Modifiers::NONE) =>
+            {
+                Some((*key, *modifiers, *repeat))
+            }
+            _ => None,
+        };
+        let (at, found) = input.events.iter().enumerate().find_map(|(at, event)| Some((at, of(event)?)))?;
+        input.events.remove(at);
+        Some(found)
+    })
 }
 
 /// Gives the keyboard to the line `id`.
@@ -164,6 +179,9 @@ pub fn show(ui: &mut egui::Ui, id: Id, rect: Rect, line: &Line<'_>) -> Response 
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_level(line.depth + 1);
         node.set_selected(line.shown);
+        if let Some((_, means)) = line.mark {
+            node.set_description(means);
+        }
         if let Some(open) = line.open {
             node.set_expanded(open);
             node.add_action(if open { Action::Collapse } else { Action::Expand });
@@ -212,7 +230,11 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
         }
         egui::WidgetText::from(rich).into_galley(ui, Some(egui::TextWrapMode::Truncate), width, egui::TextStyle::Button)
     };
-    let end = rect.right() - MARGIN;
+    let mut end = rect.right() - MARGIN;
+    if let Some((mark, _)) = line.mark {
+        icon::paint(ui, Rect::from_center_size(egui::pos2(end - 7.0, y), Vec2::splat(14.0)), mark, tokens.text_weak);
+        end -= ICON;
+    }
     let note = line.note.map(|note| layout(note, f32::INFINITY));
     let kept = note.as_ref().map_or(0.0, |note| note.size().x + MARGIN);
     let name = layout(line.name, (end - left - kept).max(0.0));
@@ -285,7 +307,7 @@ mod tests {
     }
 
     fn line(name: &str) -> Line<'_> {
-        Line { depth: 0, icon: Icon::Folder, name, note: None, tone: Tone::Plain, strong: false, open: None, shown: false }
+        Line { depth: 0, icon: Icon::Folder, name, note: None, tone: Tone::Plain, strong: false, open: None, shown: false, mark: None }
     }
 
     /// A thousand lines in a panel of 240 points: the ten or eleven that show are drawn, one under the other with no space, over

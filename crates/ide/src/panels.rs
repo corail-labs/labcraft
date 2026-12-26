@@ -59,12 +59,15 @@ pub enum Asked {
     PickDefinition { path: String },
     /// `function.rename` or `type.rename` of `file` to `name` (ide.md 4).
     Rename { file: String, name: String },
+    /// `file.delete` of the file of a function or a type, without a question: undo puts it back (ide.md 4).
+    Delete { file: String },
+    /// This function shown, then run, as `Run` of its tab does (ide.md 4).
+    Run { function: String },
     /// The list of types of `terminal` of the function of `file` (notation 2.4): for a new one when `add`, with its default.
     PickType { file: String, terminal: String, default: Option<String>, add: bool },
     /// What the runs of the window run on, chosen in `Run` (ide.md 4).
     RunOn(crate::running::RunOn),
-    /// This tab shown, then moved into a window of its own: "Open in a window" of a line of the shipped libraries in
-    /// `Project` (ide.md 4).
+    /// This tab shown, then moved into a window of its own: "Open in a window" of a line of `Project` (ide.md 4).
     OpenInWindow(Opened),
 }
 
@@ -227,6 +230,8 @@ impl NewFunction {
             let response = name_field(ui, glyph, &mut self.name, hint, !self.pending);
             if !self.focused {
                 response.request_focus();
+                // Its folder may be out of sight, when the `+` of the header or a menu of the bar opened it.
+                response.scroll_to_me(None);
                 self.focused = true;
             }
             let entered = std::mem::take(&mut self.entered);

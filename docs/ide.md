@@ -586,12 +586,12 @@ not read opens on `Text`.
   as one of the project opens (`view.show_function`, `view.show_file`), read only with the line that says why (section
   3); the right click has only Open and Open in a window, each a command, and nothing that writes. A function of a
   primitive library (`core`, `string`…) has no file to open: its line gives its help on hover, and no click opens it. The types of a folder follow its functions, a line each
-  (`type Step`), its file on hover. Right click: new function, new type, rename, each a
-  command (more below). "New function" opens a field in place in the tree, in the folder clicked, at the root of the project from
-  the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. "New
-  type" opens a field for its name, then one of several lines for its definition (`struct { … }`, `enum { … }`, or a type
+  (`type Step`), its file on hover. Its right click
+  has the commands of its file (more below). `New function…` opens a field in place in the tree, in the folder clicked, at the root of the project from
+  the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. `New
+  type…` opens a field for its name, then one of several lines for its definition (`struct { … }`, `enum { … }`, or a type
   of the language); Ctrl+Enter or "Create" writes it (`type.create`), and "Pick a type…" makes it an alias of a type of
-  the list of notation 2.4. "Rename", or F2 on a line, opens a field in place on it: Enter, or a click elsewhere,
+  the list of notation 2.4. `Rename…`, or F2 on a line, opens a field in place on it: Enter, or a click elsewhere,
   renames the function or the type and its file (`function.rename`, `type.rename`), and a tab or a window that shows the
   function follows it. After Enter or Escape, the keyboard is back on the line.
   A click on a type opens it in its tab (section 3), as a function opens.
@@ -619,18 +619,26 @@ not read opens on `Text`.
   stays on the line; after Enter or a double click it goes to the tab opened. A screen reader names each line, and says
   whether a folder is open.
 
-  *(planned)* The panel does with the mouse all that a file needs:
+  The panel does with the mouse all that a file needs:
   - the right click of a function has `Run` (F5), `Open in a window`, `Rename…` (F2) and `Delete`, then `New function…` and
-    `New type…`; that of a type has no `Run`; that of a line of a shipped library gains `Help` (F1);
+    `New type…`; that of a type has no `Run`; *(planned)* that of a line of a shipped library gains `Help` (F1). The line
+    clicked takes the keyboard;
   - `Run` opens the function and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no
-    default, the web). On a line that has the focus, F5, F2 and the key Delete act on that line;
-  - `Delete` deletes the file (`file.delete`) without asking, since it is one step of undo: the status bar says what went,
-    and “Ctrl+Z puts it back”;
-  - a `+` in the header of the panel has `New function…` and `New type…`;
-  - a function or a type open in a window of its own has a mark at the end of its line, and a double click brings that
-    window to the front (section 9);
-  - a filter field on top, as `Palette` has, keeps the lines whose name holds what is typed and the folders that hold one
-    (#445).
+    default, the web), with the reason on hover. On the line of a function that has the keyboard, F5 runs that function; on any
+    other line, the function shown;
+  - `Delete`, or the key Delete on a line that has the keyboard, deletes the file (`file.delete`) without asking, since it is
+    one step of undo: the status bar says `Deleted psu/set_voltage.lcf. Ctrl+Z puts it back`. The tab or the window that shows it
+    closes, and undo gives back the file, not the tab. The keyboard goes to the next line of the project, or from the last one to the
+    line before; the key held deletes one file. A function that runs is not deleted until its run ends, since its tab has `Abort`, nor
+    is a file over the size limit (`LC0006`), which undo could not put back: the entry is greyed, with the reason on hover. A text
+    typed that does not read yet stays in the recovery folder ([commands.md](commands.md) 9.1);
+  - a `+` in the header of the panel, in the left or the right area, has `New function…` and `New type…`, in the folder of the
+    line that has the keyboard or had it last, else at the root;
+  - a function or a type open in a window of its own has a mark at the end of its line, the icon of a window. A click takes
+    the line and leaves that window where it is; a double click, or Enter, brings it to the front (section 9).
+
+  *(planned)* A filter field on top, as `Palette` has, keeps the lines whose name holds what is typed and the folders that hold one
+  (#445).
 
 - **`Palette`**: the functions the project can call, grouped by library, with a search field on top that searches as
   quick insertion does (notation 2.6), which filters both its views alike. A function dragged onto the canvas, from
@@ -897,8 +905,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   in the page and has no status bar: that of the page speaks for it.
 - **Around a detached window**. It has no bar of icons: its two toggles, `Palette` and `Inspector`, in the order of
   the sides that they show, are enough. At the left of its own bar, `← bench`, the name of the project, brings the window of
-  the project to the front. There is no menu `Window`. *(planned)* Its help is under its inspector, which F1 shows, and
-  `Project` marks the functions that have a window (section 4).
+  the project to the front. `Project` marks the functions that have a window (section 4). There is no menu `Window`.
+  *(planned)* Its help is under its inspector, which F1 shows.
 - **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
   than that screen, each a little lower and to the right of the one before, so that the bar of each can be taken.
 - **Every function in its window** *(planned)* (#472): a mode for those who work on several screens, or like a window for

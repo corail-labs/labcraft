@@ -176,8 +176,8 @@ pub(crate) fn menu_of(view: &str, area: Area) -> (Vec<(&'static str, CommandRef)
 }
 
 /// Draws the ground and the header of a view of the left or the right area in the whole of `ui`; the header drags the view.
-/// Gives the room under it.
-pub(crate) fn header(ui: &mut egui::Ui, view: &Pane, area: Area, commands: &mut Vec<CommandRef>) -> Rect {
+/// `add`: the `+` of a view that makes something. Gives the room under it.
+pub(crate) fn header(ui: &mut egui::Ui, view: &Pane, area: Area, add: Option<panel_header::Add<'_>>, commands: &mut Vec<CommandRef>) -> Rect {
     let (moves, fold) = menu_of(view.panel_name().unwrap_or_default(), area);
     let mut row = |ui: &mut egui::Ui, label: &str, command: &CommandRef| {
         if ui.button(label).clicked() {
@@ -185,7 +185,7 @@ pub(crate) fn header(ui: &mut egui::Ui, view: &Pane, area: Area, commands: &mut 
             ui.close();
         }
     };
-    let shown = panel_header::show(ui, &view.title(), |ui| {
+    let shown = panel_header::show(ui, &view.title(), add, |ui| {
         ui.menu_button("Move to", |ui| moves.iter().for_each(|(label, command)| row(ui, label, command)));
         row(ui, "Fold", &fold);
     });

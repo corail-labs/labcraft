@@ -359,7 +359,7 @@ fn a_project_opens_with_its_panels_and_the_function_shown_in_its_tab() {
 }
 
 /// `Project` (ide.md 4; #362): one root line named after the folder of the project, which holds its functions, its types
-/// and its folders; "New function" of its menu writes the function at the root of the project.
+/// and its folders; `New function…` of its menu writes the function at the root of the project.
 #[test]
 fn project_holds_the_tree_under_a_root_line_whose_menu_writes_at_the_root() {
     let mut harness = harness(fake_with(&[
@@ -373,7 +373,7 @@ fn project_holds_the_tree_under_a_root_line_whose_menu_writes_at_the_root() {
     }
     assert_eq!(harness.query_all_by_label("p").count(), 1, "one root line");
     click_with(&mut harness, root.center(), egui::PointerButton::Secondary, Modifiers::NONE);
-    let item = harness.get_by_label("New function").rect().center();
+    let item = harness.get_by_label("New function…").rect().center();
     click_at(&mut harness, item, Modifiers::NONE);
     harness.input_mut().events.push(egui::Event::Text("fresh".to_owned()));
     steps(&mut harness, 2);
@@ -500,7 +500,7 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     // Its right click: Open and Open in a window, nothing that writes.
     let unit = harness.get_by_label("type Unit").rect().center();
     click_with(&mut harness, unit, egui::PointerButton::Secondary, Modifiers::NONE);
-    for absent in ["Rename", "New function", "New type", "Delete"] {
+    for absent in ["Run F5", "Rename… F2", "Delete Delete", "New function…", "New type…"] {
         assert!(harness.query_by_label(absent).is_none(), "no `{absent}`");
     }
     assert!(harness.query_by_label("Open").is_some());
@@ -5501,6 +5501,8 @@ mod messages;
 mod open;
 #[path = "window/project_lines.rs"]
 mod project_lines;
+#[path = "window/project_menu.rs"]
+mod project_menu;
 #[path = "window/save.rs"]
 mod save;
 #[path = "window/structures.rs"]

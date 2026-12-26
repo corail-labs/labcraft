@@ -492,6 +492,8 @@ pub struct Ide {
     /// The field of "Rename" in `Project`, and the answer it waits for (ide.md 4).
     renaming: panels::Renaming,
     renamed: Option<Reply>,
+    /// The files that `Project` asked to delete.
+    deleting: Vec<Deleting>,
     /// A function or a type created, by its file: shown once the session lists it.
     open_created: Option<String>,
     /// The kinds of file that open in a tab, and their views (ide.md 3; #364).
@@ -740,6 +742,7 @@ impl Ide {
             project_tree: project::Tree::default(),
             renaming: panels::Renaming::default(),
             renamed: None,
+            deleting: Vec::new(),
             creating: None,
             open_created: None,
             kinds: kinds(),
@@ -1452,6 +1455,12 @@ impl Ide {
         give_back_escape(ui.ctx());
         self.consent_questions.take_escape(ui.ctx());
         let mut hits = self.key_hits(ui.ctx());
+        // The key of `Run` on the line of a function in `Project` runs that one.
+        let runs = hits.iter().any(|command| command.id == keys::RUN);
+        let on_line = if runs { self.project_tree.function_with_keyboard(ui.ctx()) } else { None };
+        if on_line.is_some() {
+            hits.retain(|command| command.id != keys::RUN);
+        }
         hits.append(&mut self.asked);
         if (!hits.is_empty() || ui.input(|input| input.pointer.any_pressed()))
             && let Some(host) = host
@@ -1460,6 +1469,10 @@ impl Ide {
         }
         for command in hits {
             self.run(command, host, &view, &mut outward);
+        }
+        if let Some(function) = on_line {
+            egui::Popup::close_all(ui.ctx());
+            self.panel_asked(panels::Asked::Run { function }, host, &view, &mut outward);
         }
         if let Some(asked) = &mut self.paste_asked
             && std::mem::take(&mut asked.request)
@@ -1807,6 +1820,8 @@ impl Ide {
         // A run of the project before is not followed into this session, whose runs count from the start again.
         self.running = None;
         self.outcomes.clear();
+        self.deleting.clear();
+        self.project_tree.new_project();
     }
 
     /// The texts of the views `Text`, shown or not: their replies, a read after a check, a write after a pause of the keys
@@ -1871,6 +1886,30 @@ impl Ide {
         }
     }
 
+    /// The files deleted from `Project`: the status bar says what went, and how it comes back (ide.md 4).
+    fn take_deleted(&mut self, view: &Published) {
+        let (keymap, messages) = (&self.keymap, &mut self.messages);
+        self.deleting.retain_mut(|deleting| {
+            if let Some(checks) = deleting.done {
+                return checks == view.checks;
+            }
+            let file = &deleting.file;
+            match deleting.reply.take() {
+                None => true,
+                Some(Ok(_)) => {
+                    let undo = keys::key_of(keymap, &CommandRef::new("history.undo")).unwrap_or_else(|| table::name("history.undo").to_owned());
+                    messages.say_in(None, Kind::Tip, format!("Deleted {file}. {undo} puts it back"));
+                    deleting.done = Some(view.checks);
+                    true
+                }
+                Some(Err(error)) => {
+                    messages.say_in(None, Kind::Refusal, format!("Delete {file}: {}", error.message));
+                    false
+                }
+            }
+        });
+    }
+
     /// The results that came: the failures to say, the function shown, the history.
     fn take_replies(&mut self, host: &dyn Host, view: &Published) {
         // "New function": the field closes when it is written, and the function shows once the session lists it.
@@ -1898,6 +1937,7 @@ impl Ide {
                 Err(error) => self.renaming.refused(&error.message),
             }
         }
+        self.take_deleted(view);
         if let Some(file) = &self.open_created {
             let tab = match view.functions.iter().find(|listed| listed.file == *file) {
                 Some(listed) => Some(Opened::Function(listed.function.clone())),
@@ -2906,6 +2946,21 @@ impl Ide {
         Ok(())
     }
 
+    /// Whether the file of a function or a type can be deleted now, or why not: the tab of a function that runs has its `Abort`.
+    fn can_delete(&self, view: &Published, file: &str) -> Result<(), String> {
+        let running = self.running.as_ref().map(|running| &running.function);
+        let function = running.or(self.starting.as_ref().map(|(starting, _, _)| starting));
+        if let Some(function) = function.filter(|function| file_of(view, function).as_deref() == Some(file)) {
+            return Err(format!("Delete: {function} is running; delete it once the run has ended"));
+        }
+        // The history does not keep such a file (commands.md 6.2), and nothing asks before a file goes.
+        let too_large = |diagnostic: &labcraft_types::Diagnostic| diagnostic.file == file && diagnostic.code() == labcraft_types::Code::Lc0006;
+        if view.report.as_ref().is_some_and(|report| report.diagnostics().iter().any(too_large)) {
+            return Err(format!("Delete: {file} is over the size limit, so undo could not put it back; delete it outside LabCraft"));
+        }
+        Ok(())
+    }
+
     /// Whether a run of `function` can start now, whatever its arguments, or why not.
     fn can_start(&self, view: &Published, function: Option<&str>) -> Result<(), String> {
         if let Some(why) = labcraft_engine::runs::not_enabled_here() {
@@ -3355,8 +3410,8 @@ impl Ide {
                 self.run(CommandRef::with_params("view.show_function", params), host, view, outward);
             }
             panels::Asked::Enter(tab) => {
-                // A detached one takes the keyboard with its window.
-                self.keys_to = Some(tab.clone()).filter(|tab| !view.is_tab_detached(tab));
+                // A detached one too: a window that floats in that of the project would leave it on the line, and Delete with it.
+                self.keys_to = Some(tab.clone());
                 self.panel_asked(panels::Asked::show(&tab, false), host, view, outward);
             }
             // A place of a file: in its view Text, when its tab shows one.
@@ -3441,6 +3496,27 @@ impl Ide {
                 }
                 None => self.renaming.refused("open a project first"),
             },
+            panels::Asked::Delete { file } => {
+                // Asked twice before its line is gone, it goes once.
+                if self.deleting.iter().any(|deleting| deleting.file == file) {
+                    return;
+                }
+                match (self.can_delete(view, &file), host) {
+                    (Err(why), _) => self.say(why),
+                    (Ok(()), Some(host)) => {
+                        let reply = host.send("file.delete", json!({ "path": file }));
+                        self.deleting.push(Deleting { file, reply, done: None });
+                    }
+                    (Ok(()), None) => {}
+                }
+            }
+            panels::Asked::Run { function } => {
+                if self.can_run(view, Some(&function)).is_ok() {
+                    self.panel_asked(panels::Asked::Show { function: function.clone(), preview: false }, host, view, outward);
+                }
+                // It says why, when it cannot.
+                self.run(CommandRef::with_params(keys::RUN, json!({ "function": function })), host, view, outward);
+            }
         }
     }
 
@@ -5430,6 +5506,14 @@ fn start_actions(keymap: &Keymap, agents: bool) -> Vec<palette::Entry> {
     actions
 }
 
+/// A file that `Project` asked to delete.
+struct Deleting {
+    file: String,
+    reply: Reply,
+    /// Deleted, when the folder had been checked this many times: its line stays until the next check.
+    done: Option<u64>,
+}
+
 /// Where a definition takes the view (decision of the owner, 2026-11-21).
 enum Going {
     /// A place of the text shown.
@@ -5549,7 +5633,12 @@ impl DockPanels<Pane> for Content<'_> {
         if let GroupAt::Show(_) = at {
             self.ide.areas.drew(view, ui.max_rect(), 0.0);
             if let Some(area) = area {
-                let body = bars::header(ui, view, area, &mut self.commands);
+                let published = self.view;
+                let (tree, new) = (&self.ide.project_tree, &mut self.ide.new_function);
+                let mut rows = |ui: &mut egui::Ui| project::new_menu(ui, &tree.folder(), new);
+                let makes = *view == Pane::Project && published.folder.is_some();
+                let add = makes.then_some(kit_shell::panel_header::Add { hover: "New function or type", rows: &mut rows });
+                let body = bars::header(ui, view, area, add, &mut self.commands);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(body));
                 inside.shrink_clip_rect(body);
                 self.body_with_margin(&mut inside, view);
@@ -5713,7 +5802,7 @@ impl Content<'_> {
         }
     }
 
-    /// Gives the keyboard to the tab shown, when Enter or a double click in `Project` opened it: to its view, or to the toggle
+    /// Gives the keyboard to the tab shown, or to a detached one, when Enter or a double click in `Project` opened it: to its view, or to the toggle
     /// of its view when nothing in the view takes the keys.
     fn give_keys(&mut self, ui: &egui::Ui, tab: &Opened, at: KeysAt, toggle: Option<egui::Id>) {
         if self.ide.keys_to.as_ref() != Some(tab) || at == KeysAt::Later {
@@ -5883,16 +5972,24 @@ impl Content<'_> {
         let focused = if matches!(pane, Pane::Run | Pane::Problems) { self.ide.followed(view) } else { self.ide.target(view) };
         let asked = match pane {
             Pane::Project => {
+                // Out of the window while it is drawn: what a line can do is asked of the window.
+                let mut tree = std::mem::take(&mut self.ide.project_tree);
+                let mut new = std::mem::take(&mut self.ide.new_function);
+                let mut renaming = std::mem::take(&mut self.ide.renaming);
                 let given = project::Given {
                     view,
                     project: self.ide.project.as_deref(),
                     focused: focused.function.as_deref(),
                     preview_tabs: self.ide.settings.preview_tabs,
                     callables: &self.ide.callables,
-                    new: &mut self.ide.new_function,
-                    renaming: &mut self.ide.renaming,
+                    new: &mut new,
+                    renaming: &mut renaming,
+                    keymap: &self.ide.keymap,
+                    can_run: &|function| self.ide.can_run(view, Some(function)),
+                    can_delete: &|file| self.ide.can_delete(view, file),
                 };
-                let asked = self.ide.project_tree.show(ui, given);
+                let asked = tree.show(ui, given);
+                (self.ide.project_tree, self.ide.new_function, self.ide.renaming) = (tree, new, renaming);
                 // Another line is on: the tab opened before is no more where the keyboard goes.
                 if std::mem::take(&mut self.ide.project_tree.moved) || !asked.is_empty() {
                     self.ide.keys_to = None;
@@ -6097,7 +6194,7 @@ impl Content<'_> {
             self.text(ui, None, file, theme)
         };
         let shown = self.view.main.type_file.as_deref() == Some(file);
-        if !detached && shown {
+        if detached || shown {
             self.give_keys(ui, &Opened::Type(file.to_owned()), at, toggle);
         }
         if !detached && !shown && ui.ui_contains_pointer() && ui.input(|input| input.pointer.primary_pressed()) {
@@ -6198,7 +6295,7 @@ impl Content<'_> {
     /// A detached window (ide.md 9): the toolbar of its function, its canvas, its inspector beside it and the palette of
     /// functions on the other side when the user shows them.
     fn detached(&mut self, ui: &mut egui::Ui, function: &str) {
-        let (asked, _) = self.toolbar(ui, function, true);
+        let (asked, toggle) = self.toolbar(ui, function, true);
         self.asked.extend(asked);
         let view = self.view;
         if self.ide.prefs.detached_inspector
@@ -6216,9 +6313,8 @@ impl Content<'_> {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.palette(ui, Some(function)));
             });
         }
-        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
-            self.views(ui, function, true);
-        });
+        let at = egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| self.views(ui, function, true)).inner;
+        self.give_keys(ui, &Opened::Function(function.to_owned()), at, toggle);
     }
 
     /// The view of a tab, or the two of a split, and what takes the keyboard in it: the first of a split that has something.

@@ -48,14 +48,14 @@ fn refuse(harness: &mut Harness<'_, State>) -> &'static str {
     unknown
 }
 
-fn undo(harness: &mut Harness<'_, State>) {
+pub(super) fn undo(harness: &mut Harness<'_, State>) {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     steps(harness, 2);
     written(harness);
 }
 
 /// The watcher of the folder saw the files of a step: a new check, after which the window asks for the last step.
-fn written(harness: &mut Harness<'_, State>) {
+pub(super) fn written(harness: &mut Harness<'_, State>) {
     harness.state().host.session.borrow_mut().files_changed();
     steps(harness, 3);
 }

@@ -2170,6 +2170,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   tab makes none. Only the lines that show are drawn, and the one that has the keyboard, which egui would take from a
   widget not drawn. Each line is a widget of egui, named by its file, so that the keyboard follows it when the lines are
   made again.
+  What a line can do now is asked of the window (`Given::can_run`, `Given::can_delete`), and the key of `Run` on a line is
+  read by the window with its other keys. A file deleted keeps its line until the session has checked the folder again
+  (`Ide::deleting`): the keyboard then goes to the line after it, and until then the key asks for nothing more.
 - **The keyboard.** The pane that has it is the one that drew the widget with the focus (`stops_in` of the Craft runtime),
   and `Content::keyboard_of` draws the line under its header: the rule that the dock has for its current group does not
   follow a widget of egui, and the headers of the left and the right area are the window's. `Asked::Enter` opens a tab,
