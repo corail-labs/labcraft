@@ -27,6 +27,11 @@ pub fn cut_text(text: &str) -> Cow<'_, str> {
     Cow::Owned(format!("{}\u{2026}", text.get(..last_kept).unwrap_or_default()))
 }
 
+/// Whether [`cut_text`] cut this text, or could have: what a field shows of it must not be written back.
+pub fn is_cut(text: &str) -> bool {
+    text.ends_with('\u{2026}') && text.chars().count() == MAX_TEXT
+}
+
 fn cut_in_place(text: &mut String) {
     if let Cow::Owned(cut) = cut_text(text) {
         *text = cut;

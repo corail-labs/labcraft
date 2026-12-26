@@ -30,7 +30,7 @@ pub use name::{Frozen, Interner, Name, normalize};
 pub use printed::error_text;
 pub use report::{
     CheckCounts, CheckDocument, CheckSummary, Diagnostic, Edit, FileCounts, FileEntry, FileResult, Fix, FmtDocument, FmtSummary, MAX_LIST, MAX_TEXT,
-    Node, Position, Related, Report, Span, Status, Wire, cut_text,
+    Node, Position, Related, Report, Span, Status, Wire, cut_text, is_cut,
 };
 pub use ty::{Bound, Fit, FitKey, FnParam, LibraryId, MAX_ARRAY_DIMENSIONS, NumberKind, Ty, TyId, TypeOutOfBounds, TypeTable, Variant};
 pub use unit::{AmbiguousUnit, Unit, UnitError, parse_unit, typed_quantity, unit_names};

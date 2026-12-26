@@ -619,7 +619,10 @@ not read opens on `Text`.
   - one wire: its type, its source and its destination, its value of the last run, its `via` line;
   - one terminal of the frame: its name, its type, its default, each a field (`signature.rename`,
     `signature.set_type`, `signature.set_default`), whether it is fixed and its height on its edge (`terminal.move`),
-    with "Remove the fixed position" when it is, and "Remove" (`signature.remove`). An input has a field "Kind",
+    with "Remove the fixed position" when it is, and "Remove" (`signature.remove`). A field "Description" says what the
+    input or the output is, for whoever calls the function: the file writes it with `///` before that parameter or that
+    output (`signature.set_doc`), and an empty text removes it. One with a line of more than 200 characters, which
+    `functions.list` cuts, is shown there and edited in the view `Text`. An input has a field "Kind",
     Value or Element (spec 10.1): `signature.set_type` with `element T` or `T`, the type kept; an input with a default
     loses it in the same step, `signature.set_default` with `null` first in one `commands.batch`, since an element
     parameter has none; an element parameter shows no default, and the type chosen in the list keeps `element`
@@ -634,8 +637,6 @@ not read opens on `Text`.
 
   *(planned)* The `Inspector` shows and changes what is selected, and the help (next) explains it, so that nothing is
   there twice: the documentation of the function that a node calls and the help of its parameters leave the `Inspector`.
-  A terminal of the frame gains a field `Description`: what the help of every call to the function says of that input or
-  output. The file writes it with `///` before the parameter or the output (`signature.set_doc`).
 - **The help** *(planned)*: a panel under the `Inspector`, in the same area, folded or shown, whose height does not change
   with what it holds: a longer help scrolls. It explains, and changes nothing. F1, `Help > Help for this panel` and
   `View > Help` show it, F1 on what has the focus: the selection of the canvas, a line of `Project`, `Palette` or

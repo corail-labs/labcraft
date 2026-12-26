@@ -17,7 +17,7 @@ use labcraft_engine::drawings::TracePart;
 use labcraft_engine::settings::Stores;
 use labcraft_engine::view::{Listed, ListedType, Opened, Published, Shown};
 use labcraft_types::Severity;
-use labcraft_types::listing::Typed;
+use labcraft_types::listing::{Slot, Typed};
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
@@ -1174,10 +1174,10 @@ fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callabl
             return Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file?, "wires": wires })));
         }
         ([], 0, [terminal]) => {
-            let slot = own_slot(callables, function, terminal);
-            let answer = of_terminal(ui, drawing, terminal, slot)?;
+            let own = own_terminal(callables, function, terminal);
+            let answer = of_terminal(ui, drawing, terminal, own)?;
             let had_default = !labcraft_editor::frame_default(drawing, terminal).is_empty();
-            return terminal_asked(answer, &file?, terminal, slot, had_default);
+            return terminal_asked(answer, &file?, terminal, own.map(|slot| slot.ty.as_str()), had_default);
         }
         (nodes, values, terminals) => {
             let mut fields = Vec::new();
@@ -1290,10 +1290,16 @@ fn function_asked(answer: inspector::Answer, file: &str) -> Option<Asked> {
 /// The type of a terminal of the function (`input stop`) as its signature writes it: `element bool` for an element
 /// parameter (spec 10.1).
 pub(crate) fn own_slot<'a>(callables: &'a Callables, function: &str, terminal: &str) -> Option<&'a str> {
+    own_terminal(callables, function, terminal).map(|slot| slot.ty.as_str())
+}
+
+/// A terminal of the function (`input stop`), as `functions.list` gives it, a function of a folder of the project
+/// (`driver.read`) too.
+fn own_terminal<'a>(callables: &'a Callables, function: &str, terminal: &str) -> Option<&'a Slot> {
     let (side, name) = terminal.split_once(' ')?;
-    let typed = &callables.own(function)?.typed;
+    let typed = &callables.list.iter().find(|callable| !callable.shipped() && callable.kind == "function" && callable.name == function)?.typed;
     let slots = if side == "input" { &typed.inputs } else { &typed.outputs };
-    slots.iter().find(|slot| slot.name == name).map(|slot| slot.ty.as_str())
+    slots.iter().find(|slot| slot.name == name)
 }
 
 /// The type of an element parameter without its `element` (`element bool` gives `bool`); none for a value parameter.
@@ -1322,6 +1328,8 @@ fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str, slot: O
                 let default = if value.trim().is_empty() { Value::Null } else { json!(value.trim()) };
                 command("signature.set_default", json!({ "default": default }))
             }
+            // An empty text removes the description.
+            "description" => command("signature.set_doc", json!({ "doc": value })),
             _ => None,
         },
         inspector::Answer::Pressed { key } if key == "remove" => command("signature.remove", json!({})),
@@ -1481,12 +1489,16 @@ fn of_wire(ui: &mut egui::Ui, drawing: &Drawing, overlay: Option<&Overlay>, grou
     inspector::show(ui, "Wire", &[Section { title: None, fields, text: None }])
 }
 
-/// The inspector of one terminal of the frame: its name, its type and its default, as its tooltip gives them, and its
-/// height on its edge, which moves it (`terminal.move`), with "Remove the fixed position" when `layout` fixes it.
-fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str, slot: Option<&str>) -> Option<inspector::Answer> {
+/// What the inspector says of a description with a line too long to edit there.
+const CUT_DESCRIPTION: &str = "A line of this description is too long to edit here: edit it in the Text view";
+
+/// The inspector of one terminal of the frame: its name, its type and its default, as its tooltip gives them, its
+/// height on its edge, which moves it (`terminal.move`), with "Remove the fixed position" when `layout` fixes it, and its
+/// description, once `functions.list` gives the terminal (`slot`).
+fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str, slot: Option<&Slot>) -> Option<inspector::Answer> {
     let (side, caption) = name.split_once(' ').unwrap_or(("", name));
     let mut fields = vec![Field::code("Terminal", name), Field::text("Name", "name", caption, "a name")];
-    let element = slot.and_then(element_type).is_some();
+    let element = slot.and_then(|slot| element_type(&slot.ty)).is_some();
     // An input takes a value or an element of the caller (spec 10.1, #525), once its signature is known.
     if side == "input" && slot.is_some() {
         fields.push(Field::choice("Kind", "kind", &PARAMETER_KINDS, usize::from(element)));
@@ -1531,8 +1543,19 @@ fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str, slot: Option<&s
         }
     }
     fields.push(Field::button("Terminal", "remove", "Remove"));
+    let mut sections = vec![Section { title: None, fields, text: None }];
+    if let Some(slot) = slot {
+        // A line cut by `functions.list` is shown, not edited: the field would write it cut.
+        let (fields, text) = if slot.doc.lines().any(labcraft_types::is_cut) {
+            (Vec::new(), Some(format!("{}\n\n{CUT_DESCRIPTION}", slot.doc)))
+        } else {
+            let hint = format!("What this {side} is (Ctrl+Enter writes it)");
+            (vec![Field::text_lines("", "description", slot.doc.as_str(), hint)], None)
+        };
+        sections.push(Section { title: Some("Description".to_owned()), fields, text });
+    }
     // The fields of each terminal keep their own typed text: a text typed for one never goes to the next selected.
-    ui.push_id(("terminal", name), |ui| inspector::show(ui, "Terminal", &[Section { title: None, fields, text: None }])).inner
+    ui.push_id(("terminal", name), |ui| inspector::show(ui, "Terminal", &sections)).inner
 }
 
 /// What `Problems` filters.
