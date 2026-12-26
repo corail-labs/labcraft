@@ -634,7 +634,7 @@ not read opens on `Text`.
     parameter has none; an element parameter shows no default, and the type chosen in the list keeps `element`
     (#525);
   - nothing: the function itself, with its signature, its documentation, its icon and its `frame size`; its
-    documentation is a field (`function.set_doc`), and "Add input" and "Add output" under the signature take a name and,
+    documentation is a field (`function.set_doc`), with the same limit as a description, and "Add input" and "Add output" under the signature take a name and,
     for an input, a default, then the type from the list of types of notation 2.4 (`signature.add`), which opens on the
     type of the default (notation 2.6); the type of a terminal is chosen from that list too;
   - several: how many, and the actions they share.

@@ -32,6 +32,7 @@ fn callable(name: &str, kind: &str, signature: &str) -> Callable {
         kind: kind.to_owned(),
         signature: signature.to_owned(),
         doc: None,
+        doc_left_out: false,
         file: None,
         typed: Typed::default(),
     }

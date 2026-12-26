@@ -3767,8 +3767,7 @@ impl Ide {
         let project = self.project_types();
         let at = self.pointer.or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
         // The type of an element parameter stays that of an element (spec 10.1, #525).
-        let element =
-            purpose == types::Purpose::Set && panels::own_slot(&self.callables, &function, terminal).and_then(panels::element_type).is_some();
+        let element = purpose == types::Purpose::Set && panels::own_slot(&self.callables, file, terminal).and_then(panels::element_type).is_some();
         // The default of a new input gives the type the list opens on, and a text its quotes (notation 2.6, #827).
         let mut purpose = purpose;
         let mut offered = None;

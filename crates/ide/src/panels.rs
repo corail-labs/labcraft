@@ -652,6 +652,8 @@ pub struct Callable {
     pub kind: String,
     pub signature: String,
     pub doc: Option<String>,
+    /// The session left its documentation out of an answer too long: the window does not know it.
+    pub doc_left_out: bool,
     /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one); none for a primitive.
     pub file: Option<String>,
     /// Its inputs and outputs, or the fields, variants or alias of a type.
@@ -659,6 +661,20 @@ pub struct Callable {
 }
 
 impl Callable {
+    fn read(entry: &Value) -> Option<Callable> {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+        Some(Callable {
+            name: text("name")?,
+            library: text("library").unwrap_or_default(),
+            kind: text("kind").unwrap_or_default(),
+            signature: text("signature").unwrap_or_default(),
+            doc: text("doc"),
+            doc_left_out: entry.get("doc").is_some_and(|doc| !doc.is_string()),
+            file: text("file"),
+            typed: serde_json::from_value(entry.clone()).unwrap_or_default(),
+        })
+    }
+
     /// Of a shipped library, read only (ide.md 4): a primitive, which has no file, or a file under `<labcraft>/`.
     pub fn shipped(&self) -> bool {
         !self.library.is_empty() && self.file.as_deref().is_none_or(labcraft_engine::shipped::is_shipped_file)
@@ -804,7 +820,6 @@ impl Callables {
             Ok(value) => {
                 self.failure = None;
                 self.truncated = value.get("truncated").and_then(Value::as_bool).unwrap_or(false);
-                let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
                 let categories: std::collections::BTreeSet<String> = value
                     .get("entries")
                     .and_then(Value::as_array)
@@ -819,22 +834,7 @@ impl Callables {
                 self.list = value
                     .get("entries")
                     .and_then(Value::as_array)
-                    .map(|entries| {
-                        entries
-                            .iter()
-                            .filter_map(|entry| {
-                                Some(Callable {
-                                    name: text(entry, "name")?,
-                                    library: text(entry, "library").unwrap_or_default(),
-                                    kind: text(entry, "kind").unwrap_or_default(),
-                                    signature: text(entry, "signature").unwrap_or_default(),
-                                    doc: text(entry, "doc"),
-                                    file: text(entry, "file"),
-                                    typed: serde_json::from_value(entry.clone()).unwrap_or_default(),
-                                })
-                            })
-                            .collect()
-                    })
+                    .map(|entries| entries.iter().filter_map(Callable::read).collect())
                     .unwrap_or_default();
                 let listed: Vec<insertion::Listed> = self
                     .list
@@ -903,9 +903,10 @@ impl Callables {
         }
     }
 
-    /// The entry of a function of the project: its library is the root, `""`.
-    pub fn own(&self, function: &str) -> Option<&Callable> {
-        self.list.iter().find(|callable| callable.library.is_empty() && callable.name == function)
+    /// The entry of the function of `file`, of the project or of a shipped library (ide.md 4). By its file: a copy of a file
+    /// (`read - Copy.lcf`) declares a function of the same name.
+    fn of_file(&self, file: &str) -> Option<&Callable> {
+        self.list.iter().find(|callable| callable.kind == "function" && callable.file.as_deref() == Some(file))
     }
 }
 
@@ -1127,11 +1128,12 @@ fn dragged(ui: &egui::Ui, response: egui::Response, callable: &Callable, catalog
 /// panel can be edited, outside a run and a lock (ide.md 3).
 pub fn inspector(ui: &mut egui::Ui, published: &Published, shown: &Shown, callables: &Callables, editable_panel: bool) -> Option<Asked> {
     // A function of a shipped library shows what it is, and nothing of it is edited (ide.md 4).
-    if shown.function.as_deref().is_some_and(|function| published.is_shipped(function)) {
-        ui.add_enabled_ui(false, |ui| inspector_of(ui, published, shown, callables, false));
-        return None;
-    }
-    inspector_of(ui, published, shown, callables, editable_panel)
+    let shipped = shown.function.as_deref().is_some_and(|function| published.is_shipped(function));
+    // The fields of each function keep their own typed text: a text typed for one never goes to the next shown.
+    let asked = ui.push_id(("function", &shown.function), |ui| {
+        ui.add_enabled_ui(!shipped, |ui| inspector_of(ui, published, shown, callables, editable_panel && !shipped)).inner
+    });
+    asked.inner.filter(|_| !shipped)
 }
 
 /// [`inspector`], of a window whose function can be edited.
@@ -1140,6 +1142,9 @@ fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callabl
         inspector::show(ui, "Nothing shown", &[]);
         return None;
     };
+    // One of a shipped library, opened read only, has its file too.
+    let listed = published.functions.iter().chain(&published.shipped).find(|listed| listed.function == *function);
+    let own = listed.and_then(|listed| callables.of_file(&listed.file));
     let selection = &shown.selection;
     // Elements of the panel selected (ide.md 3).
     if selection.function == *function && !selection.elements.is_empty() {
@@ -1147,7 +1152,7 @@ fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callabl
     }
     let drawing = shown.drawing.as_deref();
     let (Some(drawing), true) = (drawing, selection.function == *function && !selection.is_empty()) else {
-        let answer = of_function(ui, published, shown, function, callables)?;
+        let answer = of_function(ui, listed, shown, function, own)?;
         let file = published.functions.iter().find(|listed| listed.function == *function).map(|listed| listed.file.clone())?;
         return function_asked(answer, &file);
     };
@@ -1160,7 +1165,7 @@ fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callabl
         .collect();
     let overlay = shown.overlay.as_deref();
     let answer = match (selection.nodes.as_slice(), values.len(), selection.terminals.as_slice()) {
-        ([node], 0, []) => of_node(ui, drawing, overlay, (function, node), callables),
+        ([node], 0, []) => of_node(ui, drawing, overlay, (own, node), callables),
         ([], 1, []) => {
             let group = values.first().copied()?;
             // "Arrange this wire" (notation 2.4): every wire of the value that the file routes.
@@ -1174,10 +1179,10 @@ fn inspector_of(ui: &mut egui::Ui, published: &Published, shown: &Shown, callabl
             return Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file?, "wires": wires })));
         }
         ([], 0, [terminal]) => {
-            let own = own_terminal(callables, function, terminal);
-            let answer = of_terminal(ui, drawing, terminal, own)?;
+            let slot = own.and_then(|own| own_terminal(own, terminal));
+            let answer = of_terminal(ui, drawing, terminal, slot)?;
             let had_default = !labcraft_editor::frame_default(drawing, terminal).is_empty();
-            return terminal_asked(answer, &file?, terminal, own.map(|slot| slot.ty.as_str()), had_default);
+            return terminal_asked(answer, &file?, terminal, slot.map(|slot| slot.ty.as_str()), had_default);
         }
         (nodes, values, terminals) => {
             let mut fields = Vec::new();
@@ -1287,17 +1292,16 @@ fn function_asked(answer: inspector::Answer, file: &str) -> Option<Asked> {
     }
 }
 
-/// The type of a terminal of the function (`input stop`) as its signature writes it: `element bool` for an element
+/// The type of a terminal of the function of `file` (`input stop`) as its signature writes it: `element bool` for an element
 /// parameter (spec 10.1).
-pub(crate) fn own_slot<'a>(callables: &'a Callables, function: &str, terminal: &str) -> Option<&'a str> {
-    own_terminal(callables, function, terminal).map(|slot| slot.ty.as_str())
+pub(crate) fn own_slot<'a>(callables: &'a Callables, file: &str, terminal: &str) -> Option<&'a str> {
+    own_terminal(callables.of_file(file)?, terminal).map(|slot| slot.ty.as_str())
 }
 
-/// A terminal of the function (`input stop`), as `functions.list` gives it, a function of a folder of the project
-/// (`driver.read`) too.
-fn own_terminal<'a>(callables: &'a Callables, function: &str, terminal: &str) -> Option<&'a Slot> {
+/// A terminal of a function (`input stop`), as `functions.list` gives it.
+fn own_terminal<'a>(own: &'a Callable, terminal: &str) -> Option<&'a Slot> {
     let (side, name) = terminal.split_once(' ')?;
-    let typed = &callables.list.iter().find(|callable| !callable.shipped() && callable.kind == "function" && callable.name == function)?.typed;
+    let typed = &own.typed;
     let slots = if side == "input" { &typed.inputs } else { &typed.outputs };
     slots.iter().find(|slot| slot.name == name)
 }
@@ -1366,10 +1370,8 @@ fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str, slot: O
 
 /// The inspector of the function itself: its documentation, which edits, and "Add input", "Add output" under its
 /// signature (decision of the owner, 2026-11-19).
-fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function: &str, callables: &Callables) -> Option<inspector::Answer> {
+fn of_function(ui: &mut egui::Ui, listed: Option<&Listed>, shown: &Shown, function: &str, own: Option<&Callable>) -> Option<inspector::Answer> {
     let mut sections = Vec::new();
-    // One of a shipped library, opened read only, has its file too.
-    let listed = published.functions.iter().chain(&published.shipped).find(|listed| listed.function == *function);
     let mut fields = vec![Field::code("Function", function)];
     if let Some(listed) = listed {
         fields.push(Field::code("File", listed.file.as_str()));
@@ -1377,8 +1379,6 @@ fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function
             fields.push(Field::new("Problems", format!("{}, {}", counted(listed.errors, "error"), counted(listed.warnings, "warning"))));
         }
     }
-    // Its signature and its help: of the project, or of a shipped library (ide.md 4).
-    let own = callables.own(function).or_else(|| callables.list.iter().find(|callable| callable.shipped() && callable.name == function));
     if let Some(callable) = own {
         fields.push(Field::code("Signature", callable.signature.as_str()));
     }
@@ -1399,11 +1399,24 @@ fn of_function(ui: &mut egui::Ui, published: &Published, shown: &Shown, function
         terminals.push(Field::text("Add input", "add input", "", "name, then Enter"));
         terminals.push(Field::text("Add output", "add output", "", "name, then Enter"));
         sections.push(Section { title: Some("Terminals".to_owned()), fields: terminals, text: None });
+        // Not before the window knows it: an empty field would write over the documentation of the file.
+        if !callable.doc_left_out {
+            let doc = callable.doc.as_deref().unwrap_or_default();
+            sections.push(doc_section(ui, "Documentation", ("doc", doc), "What the function does (Ctrl+Enter writes it)", CUT_DOCUMENTATION));
+        }
     }
-    let doc = own.and_then(|callable| callable.doc.clone()).unwrap_or_default();
-    let documentation = vec![Field::text_lines("", "doc", doc, "What the function does (Ctrl+Enter writes it)")];
-    sections.push(Section { title: Some("Documentation".to_owned()), fields: documentation, text: None });
     inspector::show(ui, "Function", &sections)
+}
+
+/// A documentation, or a description, in a field of several lines. One with a line that `functions.list` cut is shown, not
+/// edited, since the field would write it cut: `cut` says where it is edited, unless nothing of it is (a shipped library).
+fn doc_section(ui: &egui::Ui, title: &str, (key, doc): (&str, &str), hint: impl Into<String>, cut: &str) -> Section {
+    let (fields, text) = match doc.lines().any(labcraft_types::is_cut) {
+        true if ui.is_enabled() => (Vec::new(), Some(format!("{doc}\n\n{cut}"))),
+        true => (Vec::new(), Some(doc.to_owned())),
+        false => (vec![Field::text_lines("", key, doc, hint)], None),
+    };
+    Section { title: Some(title.to_owned()), fields, text }
 }
 
 /// The inspector of one node: the names of its values, which edit, what it calls, its signature and documentation, where it is, the values of the last run
@@ -1412,7 +1425,7 @@ fn of_node(
     ui: &mut egui::Ui,
     drawing: &Drawing,
     overlay: Option<&Overlay>,
-    (function, name): (&str, &str),
+    (own, name): (Option<&Callable>, &str),
     callables: &Callables,
 ) -> Option<inspector::Answer> {
     let Some((placed_at, placed)) = drawing.placed.iter().enumerate().find(|(_, placed)| placed.name == name) else {
@@ -1425,7 +1438,7 @@ fn of_node(
         let full = if callable.library.is_empty() { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) };
         !calls.is_empty() && full == calls
     });
-    let mut fields = name_fields(drawing, placed_at, name, callables.own(function));
+    let mut fields = name_fields(drawing, placed_at, name, own);
     if !calls.is_empty() {
         fields.push(Field::code("Calls", calls));
     }
@@ -1489,7 +1502,8 @@ fn of_wire(ui: &mut egui::Ui, drawing: &Drawing, overlay: Option<&Overlay>, grou
     inspector::show(ui, "Wire", &[Section { title: None, fields, text: None }])
 }
 
-/// What the inspector says of a description with a line too long to edit there.
+/// What the inspector says of a documentation, or of a description, with a line too long to edit there.
+const CUT_DOCUMENTATION: &str = "A line of this documentation is too long to edit here: edit it in the Text view";
 const CUT_DESCRIPTION: &str = "A line of this description is too long to edit here: edit it in the Text view";
 
 /// The inspector of one terminal of the frame: its name, its type and its default, as its tooltip gives them, its
@@ -1545,14 +1559,8 @@ fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str, slot: Option<&S
     fields.push(Field::button("Terminal", "remove", "Remove"));
     let mut sections = vec![Section { title: None, fields, text: None }];
     if let Some(slot) = slot {
-        // A line cut by `functions.list` is shown, not edited: the field would write it cut.
-        let (fields, text) = if slot.doc.lines().any(labcraft_types::is_cut) {
-            (Vec::new(), Some(format!("{}\n\n{CUT_DESCRIPTION}", slot.doc)))
-        } else {
-            let hint = format!("What this {side} is (Ctrl+Enter writes it)");
-            (vec![Field::text_lines("", "description", slot.doc.as_str(), hint)], None)
-        };
-        sections.push(Section { title: Some("Description".to_owned()), fields, text });
+        let hint = format!("What this {side} is (Ctrl+Enter writes it)");
+        sections.push(doc_section(ui, "Description", ("description", &slot.doc), hint, CUT_DESCRIPTION));
     }
     // The fields of each terminal keep their own typed text: a text typed for one never goes to the next selected.
     ui.push_id(("terminal", name), |ui| inspector::show(ui, "Terminal", &sections)).inner
@@ -1882,6 +1890,20 @@ mod tests {
         assert_eq!(of(2, 0), Some((2, false, "2 errors".to_owned())));
         assert_eq!(of(0, 1), Some((1, true, "1 LabCraft problem".to_owned())));
         assert_eq!(of(1, 2), Some((3, false, "1 error, 2 LabCraft problems".to_owned())));
+    }
+
+    /// An answer of the session past its bound gives a long text as `{ "$len", "$head" }` (commands.md 5): that documentation
+    /// is not known, which is not the same as none.
+    #[test]
+    fn a_documentation_left_out_of_the_list_is_not_an_empty_one() {
+        let read = |doc: Value| {
+            let callable = Callable::read(&json!({ "name": "main", "library": "", "kind": "function", "doc": doc })).unwrap();
+            (callable.doc, callable.doc_left_out)
+        };
+        assert_eq!(read(json!({ "$len": 9000, "$head": "Scales" })), (None, true));
+        assert_eq!(read(json!("Scales.")), (Some("Scales.".to_owned()), false));
+        let none = Callable::read(&json!({ "name": "main", "library": "", "kind": "function" })).unwrap();
+        assert_eq!((none.doc, none.doc_left_out), (None, false));
     }
 
     fn listed(function: &str, file: &str) -> Listed {
