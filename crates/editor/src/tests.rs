@@ -3870,3 +3870,90 @@ fn a_ui_node_and_a_terminal_in_focus_open_the_list_too() {
     frame_shown(&ctx, &mut canvas, 1.0, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &Shown::default());
     assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("reads.stop"));
 }
+
+const OUTER_N: &str = "labcraft 1\n\nuse core\n\nfn main(a: f64, c: f64, xs: [f64]) -> (y: f64) {\n    n = a\n    r = n\n    n2, y = for x in xs, carry n = c {\n        b = for z in xs {\n            t = core.add(n, r)\n            u = core.add(t, z)\n            last u\n        }\n        next n = b\n        last b\n    }\n}\n";
+
+/// The canvas drawn from `OUTER_N`, and the terminal of the notch `n` of its outer `for` (the value of `a`).
+fn outer_n() -> (Arc<Drawing>, Canvas, usize) {
+    let before = drawing(OUTER_N, &ViewState::default());
+    let (_, canvas) = canvas_of(&before);
+    let from = before.ports.iter().position(|port| port.notch && port.caption == "n" && port.placed == Some(0)).unwrap();
+    (before, canvas, from)
+}
+
+/// The drawing of `OUTER_N` once `core.add(t, z)` became `core.sub(t, z)`, as a redraw of the file gives it.
+fn outer_n_changed() -> Arc<Drawing> {
+    drawing(&OUTER_N.replace("core.add(t, z)", "core.sub(t, z)"), &ViewState::default())
+}
+
+/// Whether `port` of `after` is the terminal `from` of `before`: a notch of the same caption, body and node.
+fn same_notch(before: &Drawing, from: usize, after: &Drawing, port: &labcraft_diagram::Port) -> bool {
+    let old = &before.ports[from];
+    let key = |drawing: &Drawing, placed: Option<usize>| placed.and_then(|placed| drawing.placed.get(placed)).map(|placed| placed.key.clone());
+    port.notch && port.caption == old.caption && port.body == old.body && key(after, port.placed) == key(before, old.placed)
+}
+
+/// Issue #1001: a redraw during a wire under way finds its terminal again by its side, its notch and its body, not by its
+/// name alone: the notch of the outer `n` stays the start of the wire, and the carry `n` of the loop is not taken for it.
+#[test]
+fn a_redraw_keeps_the_notch_of_a_wire_under_way() {
+    let (before, mut canvas, from) = outer_n();
+    canvas.wiring = Wiring::new(&before, from, wiring::centre(&before.ports[from]), wiring::State::Clicks);
+    canvas.set_drawing(outer_n_changed(), false);
+    let after = canvas.drawing.clone().unwrap();
+    let at = canvas.wiring.as_ref().and_then(|wiring| after.ports.get(wiring.from));
+    assert!(
+        at.is_some_and(|port| same_notch(&before, from, &after, port)),
+        "the wire under way starts at {:?}, not at the notch of the outer n",
+        at.map(|port| (&port.caption, port.body))
+    );
+}
+
+/// Issue #1001: the terminal in focus, after a redraw, is the notch of the outer `n` too, not the carry `n` of the loop.
+#[test]
+fn a_redraw_keeps_the_focus_on_the_notch_of_its_value() {
+    let (before, mut canvas, from) = outer_n();
+    canvas.port_focus = Some(from);
+    canvas.set_drawing(outer_n_changed(), false);
+    let after = canvas.drawing.clone().unwrap();
+    let at = canvas.port_focus.and_then(|at| after.ports.get(at));
+    assert!(
+        at.is_some_and(|port| same_notch(&before, from, &after, port)),
+        "the focus starts at {:?}, not at the notch of the outer n",
+        at.map(|port| (&port.caption, port.body))
+    );
+}
+
+const MATCH_T: &str = "labcraft 1\n\nuse core\n\nfn main(a: f64, c: bool, xs: [f64]) -> (w: f64, y: f64) {\n    w = core.abs(a)\n    y = for x in xs {\n        t = core.add(x, a)\n        u = core.add(t, 1.0)\n        last u\n    }\n}\n";
+
+/// The drawing of `MATCH_T` once `w = core.abs(a)` became a `match` with a structure more before the loop, which moves the
+/// body of `t` from one index to another.
+fn match_t_added() -> Arc<Drawing> {
+    let changed =
+        "    w = match c {\n        true => {\n            p = core.abs(a)\n            yield p\n        }\n        false => yield a\n    }\n";
+    drawing(&MATCH_T.replace("    w = core.abs(a)\n", changed), &ViewState::default())
+}
+
+/// The terminal of the value `t` of the loop in `drawing`.
+fn terminal_t(drawing: &Drawing) -> usize {
+    drawing.ports.iter().position(|port| !port.input && !port.notch && port.name == "t").unwrap()
+}
+
+/// Issue #1001, review: a redraw that adds a structure before the loop moves the body of `t`; the wire under way and the
+/// focus on `t` both stay on `t`, in its new body.
+#[test]
+fn a_redraw_that_moves_a_body_keeps_the_wire_and_the_focus_on_its_terminal() {
+    let before = drawing(MATCH_T, &ViewState::default());
+    let from = terminal_t(&before);
+    let (_, mut canvas) = canvas_of(&before);
+    canvas.wiring = Wiring::new(&before, from, wiring::centre(&before.ports[from]), wiring::State::Clicks);
+    canvas.port_focus = Some(from);
+    canvas.set_drawing(match_t_added(), false);
+    let after = canvas.drawing.clone().unwrap();
+    let body = wiring::body_again(&before, &after, before.ports[from].body);
+    assert_ne!(body, Some(before.ports[from].body), "the body of t should have moved");
+    let wire = canvas.wiring.as_ref().and_then(|wiring| after.ports.get(wiring.from));
+    assert!(wire.is_some_and(|port| port.name == "t" && Some(port.body) == body), "the wire under way was dropped or moved");
+    let focus = canvas.port_focus.and_then(|at| after.ports.get(at));
+    assert!(focus.is_some_and(|port| port.name == "t" && Some(port.body) == body), "the focus on t was dropped or moved");
+}

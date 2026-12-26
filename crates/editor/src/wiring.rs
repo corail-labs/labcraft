@@ -97,17 +97,23 @@ pub(crate) struct Bend {
     pub at: Pos2,
 }
 
+/// The body of `new` that is the body `body` of `old`: the frame of the same structure and arm. Its index moves when a
+/// structure comes or goes before it, so a terminal found again keeps the body found here, not its old index.
+pub(crate) fn body_again(old: &Drawing, new: &Drawing, body: usize) -> Option<usize> {
+    let key = |drawing: &Drawing, body: usize| {
+        let found = drawing.bodies.get(body)?;
+        let owner = found.owner.and_then(|owner| drawing.placed.get(owner)).map(|owner| owner.name.clone());
+        Some((owner, found.arm.clone()))
+    };
+    let wanted = key(old, body)?;
+    (0..new.bodies.len()).find(|&found| key(new, found).as_ref() == Some(&wanted))
+}
+
 impl Bend {
     /// The same bend over a new drawing: in the frame of the same structure and arm, or of the function; none when that
     /// frame is gone.
     pub fn again(&self, old: &Drawing, new: &Drawing) -> Option<Bend> {
-        let key = |drawing: &Drawing, body: usize| {
-            let found = drawing.bodies.get(body)?;
-            let owner = found.owner.and_then(|owner| drawing.placed.get(owner)).map(|owner| owner.name.clone());
-            Some((owner, found.arm.clone()))
-        };
-        let wanted = key(old, self.body)?;
-        let body = (0..new.bodies.len()).find(|&body| key(new, body).as_ref() == Some(&wanted))?;
+        let body = body_again(old, new, self.body)?;
         let origin = new.bodies.get(body)?.origin;
         Some(Bend { body, via: self.via, at: unit((origin.0 + self.via.0 * 100, origin.1 + self.via.1 * 100)) })
     }
