@@ -8,7 +8,7 @@ use kit_shell::palette::Chosen;
 use labcraft_engine::view::{Opened, Published};
 
 use crate::messages::Kind;
-use crate::{Content, Host, Ide, Outward, panels};
+use crate::{Content, Host, Ide, Outward, panels, project};
 
 /// What the user asked for in one window.
 pub(crate) struct Wanted {
@@ -62,6 +62,13 @@ impl Content<'_> {
         let middle = ide.middle(tab.function(), Some(tab));
         let answer = crate::status_panel(ui, ("detached-status", tab), &[], &middle, &right).inner;
         self.asked.extend(ide.status_asked(answer));
+    }
+}
+
+impl Ide {
+    /// The name of the project, that of its folder, as `Project` gives it to its root.
+    pub(crate) fn project_name(&self) -> Option<String> {
+        self.project.as_deref().map(|project| project::root_of(Some(project), ".").0)
     }
 }
 

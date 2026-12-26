@@ -591,7 +591,7 @@ pub struct Ide {
     save_from: Option<Opened>,
     /// The detached tab in whose window the last run was started: its failure is said there.
     run_from: Option<Opened>,
-    /// A view was shown from a detached window: the window of the project, which has it, comes to the front.
+    /// A detached window asked for that of the project, by its button or for a view, which only it has: it comes to the front.
     project_raised: bool,
     /// The detached tab whose window led to a view so: `Run` and `Problems` stay on it, until the user presses anywhere else
     /// than in them, or acts in a detached window.
@@ -2357,7 +2357,7 @@ impl Ide {
         let mut asked = None;
         if cfg!(feature = "native-windows") && system.opens_windows() && system.positions_reported() {
             let place = (!self.operator.open).then(|| operator::place(&ctx, self.prefs.operator.as_ref()));
-            let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, place };
+            let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, back: None, place };
             let shown = kit_shell::document::show(ui, "operator", &document, |ui| asked = self.operator_body(ui, host, view, &published));
             close = shown.close;
             if let Some(viewport) = shown.viewport {
@@ -5754,7 +5754,7 @@ impl Content<'_> {
     }
 
     /// The window of the system of a detached tab, which the window draws rather than the dock (ide.md 9): a document
-    /// window, in the taskbar, with a bar of its own (the mark, the name of the tab, the buttons of the window) over
+    /// window, in the taskbar, with a bar of its own (the mark, the button back to the project, the name of the tab, the buttons of the window) over
     /// what the tab shows. It opens where the layout keeps its place, and the layout records where the user puts it, as
     /// the dock does for its windows; its Close closes the tab. Returns its viewport once it is open.
     fn own_window(&mut self, ui: &mut egui::Ui, pane: &Pane, actions: &mut Vec<Action<Pane>>) -> Option<egui::ViewportId> {
@@ -5771,8 +5771,10 @@ impl Content<'_> {
         };
         let dot = pane.function().is_some_and(|function| self.ide.agent_view.dots.contains(function));
         let title = titled(pane, dot);
-        let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, place };
+        let project = self.ide.project_name();
+        let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, back: project.as_deref(), place };
         let shown = kit_shell::document::show(ui, ("detached", pane), &document, |ui| self.detached_body(ui, pane));
+        self.ide.project_raised |= shown.back;
         if shown.close {
             actions.push(Action::close_window(pane.clone()));
         }
@@ -6069,11 +6071,12 @@ impl Content<'_> {
                     asked = Some(panels::Asked::Command("view.dock".to_owned(), json!({ "function": function })));
                 }
                 ui.separator();
-                if icon::toggle(ui, Icon::Inspector, self.ide.prefs.detached_inspector, true, hover_of(keys::DETACHED_INSPECTOR, None)).clicked() {
-                    asked = Some(panels::Asked::Window(keys::DETACHED_INSPECTOR));
-                }
+                // In the order of the sides that they show.
                 if icon::toggle(ui, Icon::Palette, self.ide.prefs.detached_palette, true, hover_of(keys::DETACHED_PALETTE, None)).clicked() {
                     asked = Some(panels::Asked::Window(keys::DETACHED_PALETTE));
+                }
+                if icon::toggle(ui, Icon::Inspector, self.ide.prefs.detached_inspector, true, hover_of(keys::DETACHED_INSPECTOR, None)).clicked() {
+                    asked = Some(panels::Asked::Window(keys::DETACHED_INSPECTOR));
                 }
             } else if icon::button(ui, Icon::Detach, true, hover_of("view.detach", None)).clicked() {
                 asked = Some(panels::Asked::Command("view.detach".to_owned(), json!({ "function": function })));

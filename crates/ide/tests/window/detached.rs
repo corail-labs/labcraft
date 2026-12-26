@@ -228,6 +228,41 @@ fn why(bar: &[String]) -> Option<&String> {
     bar.iter().find(|text| text.contains("string") && text.contains("expected"))
 }
 
+/// The button at the start of the bar of a detached window has the name of the project, the folder `/p`, and brings its window
+/// to the front; `Palette` is before `Inspector` in the toolbar, as the sides that they show.
+#[test]
+fn the_bar_of_a_detached_window_leads_back_to_the_project() {
+    let mut harness = detached();
+    assert!(!to_the_front(&mut harness));
+    let (back, title) = (place_in("helper", "Bring the window of p to the front"), place_in("helper", "labcraft logo"));
+    assert!(title.x < back.x && back.x < SIZE.x / 4.0 && back.y < 32.0, "after the mark, in the bar: {back:?}");
+    send(&mut harness, "helper", Event::PointerMoved(back));
+    press(&mut harness, "helper", back, true);
+    press(&mut harness, "helper", back, false);
+    assert!(to_the_front(&mut harness));
+    let (palette, inspector) = (place_in("helper", "Palette in detached windows"), place_in("helper", "Inspector in detached windows"));
+    assert!(palette.x < inspector.x && palette.y == inspector.y);
+}
+
+/// The window of the project comes back when it was minimized.
+#[test]
+fn the_button_back_restores_the_window_of_the_project() {
+    let mut harness = detached();
+    harness.input_mut().viewports.entry(ViewportId::ROOT).or_default().minimized = Some(true);
+    steps(&mut harness, 2);
+    let back = place_in("helper", "Bring the window of p to the front");
+    send(&mut harness, "helper", Event::PointerMoved(back));
+    press(&mut harness, "helper", back, true);
+    press(&mut harness, "helper", back, false);
+    let restored = (0..3).any(|_| {
+        let root = harness.output().viewport_output.get(&ViewportId::ROOT);
+        let restored = root.is_some_and(|root| root.commands.contains(&ViewportCommand::Minimized(false)));
+        steps(&mut harness, 1);
+        restored
+    });
+    assert!(restored);
+}
+
 /// #477: a wire refused says why in the window where it was drawn, and nowhere else.
 #[test]
 fn a_wire_refused_says_why_in_its_window_alone() {

@@ -99,7 +99,7 @@ fn alone(file: &str, functions: &[(usize, &Listed)]) -> bool {
 /// The name of the root line of `Project` and its tooltip (#362): the last name of the folder shown, and its whole path.
 /// `project`: the folder of the project, as the app shows it (`Snapshot::project`); `folder`: the folder open in it, as
 /// the paths of the session show it (`.` for the root).
-fn root_of(project: Option<&str>, folder: &str) -> (String, String) {
+pub(crate) fn root_of(project: Option<&str>, folder: &str) -> (String, String) {
     let project = project.unwrap_or_default().trim_end_matches(['/', '\\']);
     let path = match (project.is_empty(), folder) {
         (true, folder) => folder.to_owned(),

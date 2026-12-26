@@ -873,12 +873,12 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   Ctrl+Z, in any window of the project, undoes the last step of the project.
 - **A real window of the system** (#185 and #463). A detached window
   has its place in the taskbar, minimizes and maximizes as the other windows of the desktop do, and has a bar of its
-  own: the mark of LabCraft, the name of its function or of its type in the middle, and, where the desktop draws none,
-  the buttons of the window. An empty part of the bar moves the window and a double click acts as the desktop says, as
+  own: the mark of LabCraft, a button back to the window of the project, the name of its function or of its type in the
+  middle, and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window and a double click acts as the desktop says, as
   on the top bar (section 2). The window, not the dock, draws it: no tab strip, no title row of the dock over it.
 - **A detached window, in use**. It holds one function: a tab dropped on it is
-  refused. Its toolbar has the views, `Fit`, `Dock`, and two toggles: its inspector, on the right and shown until the
-  user hides it, and the palette of functions, on the left and hidden until the user shows it. A tab is detached by
+  refused. Its toolbar has the views, `Fit`, `Dock`, and two toggles: the palette of functions, on the left and hidden until
+  the user shows it, and its inspector, on the right and shown until the user hides it. A tab is detached by
   `Open in a window` in its toolbar or its menu, by the command palette, or by dragging it out of the window, and docked again by
   `Dock` or by `view.reset_layout` (on the web, by dragging it back too); closing the window closes the tab. A detached
   window opens where the last one was, at its size, maximized when it was, a second screen included. The window that
@@ -891,10 +891,10 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   in the view `Text`, and the zoom of its canvas, with its menu. The file, where a run would go and the colours by type stay in the
   status bar of the window of the project, for the function of the window that has focus. On the web, a detached tab floats
   in the page and has no status bar: that of the page speaks for it.
-- **Around a detached window**. It has no bar of icons: its two toggles, `Palette` and `Inspector`, are enough.
-  *(planned)* Its help is under its inspector, which F1 shows. At the
-  left of its own bar, `← bench`, the name of the project, brings the window of the project to the front; `Project` marks the functions
-  that have a window (section 4). There is no menu `Window`.
+- **Around a detached window**. It has no bar of icons: its two toggles, `Palette` and `Inspector`, in the order of
+  the sides that they show, are enough. At the left of its own bar, `← bench`, the name of the project, brings the window of
+  the project to the front. There is no menu `Window`. *(planned)* Its help is under its inspector, which F1 shows, and
+  `Project` marks the functions that have a window (section 4).
 - **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
   than that screen, each a little lower and to the right of the one before, so that the bar of each can be taken.
 - **Every function in its window** *(planned)* (#472): a mode for those who work on several screens, or like a window for

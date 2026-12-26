@@ -1,7 +1,7 @@
 //! A window of the system that holds one document (ide.md 9: a detached tab): a document window of the Craft runtime,
-//! with its place in the taskbar, and a bar of its own over what the document shows. The bar has the mark of the IDE,
-//! the name of the document in the middle, and the buttons of the window where the app draws them; its empty part moves
-//! the window and a double click acts as the desktop says, as on the top bar.
+//! with its place in the taskbar, and a bar of its own over what the document shows. The bar has the mark of the IDE, a
+//! button back to the main window, the name of the document in the middle, and the buttons of the window where the app
+//! draws them; its empty part moves the window and a double click acts as the desktop says, as on the top bar.
 //!
 //! The window is placed when it opens, at the place the caller gives; from then on its place and its size are the
 //! user's. A window placed at every pass would not stay maximized: the runtime would send it its place back.
@@ -12,7 +12,14 @@ use std::hash::Hash;
 use craft_ui_contract::contract::{Props as _, ShowContainer as _};
 use craft_ui_shell::shell::{DocumentWindow, Title, TitleBar};
 
+use crate::icon::{self, Icon};
 use crate::top_bar;
+
+/// The most room that the name of the main window takes in a bar `bar` wide: longer, it is cut. In a narrow window, the
+/// name of the document, in the middle, goes first.
+fn back_width(bar: f32) -> f32 {
+    (bar / 6.0).min(160.0)
+}
 
 /// What a document window shows.
 pub struct Document<'a> {
@@ -22,6 +29,8 @@ pub struct Document<'a> {
     pub name: &'a str,
     /// The name of the document: the title of the window and the middle of its bar.
     pub title: &'a str,
+    /// The name of the main window, on the button that leads back to it; none, no button.
+    pub back: Option<&'a str>,
     /// Where the window opens, its outer rect in desktop points: given while it is not open yet, `None` once it is.
     pub place: Option<egui::Rect>,
 }
@@ -32,6 +41,8 @@ pub struct Shown {
     pub viewport: Option<egui::ViewportId>,
     /// Its Close was clicked, or the system asked it to close: the window never closes itself, the app stops showing it.
     pub close: bool,
+    /// The button back to the main window was clicked: the app brings that window to the front.
+    pub back: bool,
 }
 
 /// Shows the window of the document salted `salt` from `ui`, with its bar, then `body` in the room under it.
@@ -40,9 +51,10 @@ pub fn show(ui: &mut egui::Ui, salt: impl Hash + Debug, document: &Document<'_>,
     if let Some(place) = document.place {
         window = window.first_placed(place);
     }
-    let mut close = false;
+    let (mut close, mut back) = (false, false);
     let shown = window
         .show(ui, |ui, _| {
+            let most = back_width(ui.available_width());
             close |= egui::Panel::top(egui::IdSalt::new(("document-bar", &salt)))
                 .frame(egui::Frame::new())
                 .show_separator_line(false)
@@ -53,7 +65,8 @@ pub fn show(ui: &mut egui::Ui, salt: impl Hash + Debug, document: &Document<'_>,
                             Title::new(document.title),
                             |ui, _| {
                                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                    top_bar::mark(ui, &document.mark, document.name)
+                                    top_bar::mark(ui, &document.mark, document.name);
+                                    back |= document.back.is_some_and(|name| back_to(ui, name, most).clicked());
                                 });
                             },
                             |_, _| {},
@@ -65,5 +78,35 @@ pub fn show(ui: &mut egui::Ui, salt: impl Hash + Debug, document: &Document<'_>,
         })
         .output;
     let viewport = craft_ui_contract::runtime::windows::WindowHost::of(ui.ctx()).viewport_of(shown.response.id);
-    Shown { viewport, close: close || shown.close_requested.is_some() }
+    Shown { viewport, close: close || shown.close_requested.is_some(), back }
+}
+
+/// The button that leads back to the main window, named `name`, whose text is at most `most` wide.
+fn back_to(ui: &mut egui::Ui, name: &str, most: f32) -> egui::Response {
+    let says = format!("Bring the window of {name} to the front");
+    icon::button_text(ui, Icon::Back, name, most, says.as_str().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The button back to a project with a long name, in a bar `bar` wide.
+    fn button(bar: f32) -> f32 {
+        let ctx = egui::Context::default();
+        let mut width = 0.0;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            width = back_to(ui, "a_project_whose_name_is_far_too_long_for_a_bar", back_width(bar)).rect.width();
+        });
+        // Nothing here is painted.
+        output.textures_delta.clear();
+        width
+    }
+
+    #[test]
+    fn a_long_name_leaves_the_middle_of_the_bar_to_the_document() {
+        let (wide, narrow) = (button(960.0), button(360.0));
+        assert!((150.0..=194.0).contains(&wide), "the name is cut at 160 points: {wide}");
+        assert!(narrow > 34.0 && narrow <= 94.0, "at a sixth of the bar: {narrow}");
+    }
 }

@@ -14,6 +14,8 @@ use crate::key::Hover;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Home,
+    /// An arrow pointing left: back to the window that this one comes from.
+    Back,
     Undo,
     Redo,
     Close,
@@ -111,7 +113,7 @@ fn drawn_toggle(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str, o
     let height = ui.spacing().interact_size.y;
     let galley = text.map(|text| ui.painter().layout_no_wrap(text.to_owned(), egui::TextStyle::Button.resolve(ui.style()), colour));
     let size = match &galley {
-        Some(galley) => Vec2::new(6.0 + 16.0 + 4.0 + galley.size().x + 8.0, height),
+        Some(galley) => Vec2::new(width_with(galley), height),
         None => Vec2::new(height + 4.0, height),
     };
     let sense = if enabled { Sense::click() } else { Sense::hover() };
@@ -126,17 +128,25 @@ fn drawn_toggle(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str, o
             ui.painter().rect_filled(rect, visuals.widgets.hovered.corner_radius, visuals.widgets.hovered.weak_bg_fill);
         }
         match galley {
-            Some(galley) => {
-                let icon_rect = Rect::from_center_size(egui::pos2(rect.left() + 6.0 + 8.0, rect.center().y), Vec2::splat(16.0));
-                paint(ui, icon_rect, icon, colour);
-                let at = egui::pos2(icon_rect.right() + 4.0, rect.center().y - galley.size().y / 2.0);
-                ui.painter().galley(at, galley, colour);
-            }
+            Some(galley) => paint_with(ui, rect, icon, galley, colour),
             None => paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, colour),
         }
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
     hover.on(response)
+}
+
+/// The width of a button showing an icon then `text`.
+fn width_with(text: &egui::Galley) -> f32 {
+    6.0 + 16.0 + 4.0 + text.size().x + 8.0
+}
+
+/// Paints `icon` then `text` in `rect`, the rect of a button as wide as [`width_with`] says.
+fn paint_with(ui: &egui::Ui, rect: Rect, icon: Icon, text: Arc<egui::Galley>, colour: Color32) {
+    let place = Rect::from_center_size(egui::pos2(rect.left() + 6.0 + 8.0, rect.center().y), Vec2::splat(16.0));
+    paint(ui, place, icon, colour);
+    let at = egui::pos2(place.right() + 4.0, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, colour);
 }
 
 /// The toggle of an area of the window ([`Icon::AreaLeft`] and the two others), named `name`: its part of the icon is filled
@@ -186,6 +196,25 @@ pub fn named_button(ui: &mut egui::Ui, icon: Icon, enabled: bool, name: &str, ho
     hover.on(response)
 }
 
+/// A button showing an icon then `text`, cut where it is wider than `most`, and named by its hover text.
+pub fn button_text(ui: &mut egui::Ui, icon: Icon, text: &str, most: f32, hover: Hover<'_>) -> Response {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, Color32::PLACEHOLDER);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(most);
+    let galley = ui.painter().layout_job(job);
+    let size = Vec2::new(width_with(&galley), ui.spacing().interact_size.y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&response);
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        }
+        paint_with(ui, rect, icon, galley, visuals.fg_stroke.color);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hover.text));
+    hover.on(response)
+}
+
 /// The button of an entry to come (ide.md 6): greyed as a button that is not enabled, yet a click opens the card that
 /// says what it will be.
 pub fn planned(ui: &mut egui::Ui, icon: Icon, hover: &str) -> Response {
@@ -216,6 +245,7 @@ pub fn leading(ui: &mut egui::Ui, icon: Icon, colour: Color32) {
 const LUCIDE: &[(&str, &[u8])] = &[
     ("activity", include_bytes!("../../../assets/icons/lucide/activity.svg")),
     ("app-window", include_bytes!("../../../assets/icons/lucide/app-window.svg")),
+    ("arrow-left", include_bytes!("../../../assets/icons/lucide/arrow-left.svg")),
     ("circle-alert", include_bytes!("../../../assets/icons/lucide/circle-alert.svg")),
     ("circle-dot", include_bytes!("../../../assets/icons/lucide/circle-dot.svg")),
     ("circle-play", include_bytes!("../../../assets/icons/lucide/circle-play.svg")),
@@ -270,6 +300,7 @@ impl Icon {
     pub fn lucide(self) -> &'static str {
         match self {
             Icon::Home => "house",
+            Icon::Back => "arrow-left",
             Icon::Undo => "undo-2",
             Icon::Redo => "redo-2",
             Icon::Close => "x",
