@@ -3919,3 +3919,37 @@ fn a_redraw_keeps_the_focus_on_the_notch_of_its_value() {
         at.map(|port| (&port.caption, port.body))
     );
 }
+
+const MATCH_T: &str = "labcraft 1\n\nuse core\n\nfn main(a: f64, c: bool, xs: [f64]) -> (w: f64, y: f64) {\n    w = core.abs(a)\n    y = for x in xs {\n        t = core.add(x, a)\n        u = core.add(t, 1.0)\n        last u\n    }\n}\n";
+
+/// The drawing of `MATCH_T` once `w = core.abs(a)` became a `match` with a structure more before the loop, which moves the
+/// body of `t` from one index to another.
+fn match_t_added() -> Arc<Drawing> {
+    let changed =
+        "    w = match c {\n        true => {\n            p = core.abs(a)\n            yield p\n        }\n        false => yield a\n    }\n";
+    drawing(&MATCH_T.replace("    w = core.abs(a)\n", changed), &ViewState::default())
+}
+
+/// The terminal of the value `t` of the loop in `drawing`.
+fn terminal_t(drawing: &Drawing) -> usize {
+    drawing.ports.iter().position(|port| !port.input && !port.notch && port.name == "t").unwrap()
+}
+
+/// Issue #1001, review: a redraw that adds a structure before the loop moves the body of `t`; the wire under way and the
+/// focus on `t` both stay on `t`, in its new body.
+#[test]
+fn a_redraw_that_moves_a_body_keeps_the_wire_and_the_focus_on_its_terminal() {
+    let before = drawing(MATCH_T, &ViewState::default());
+    let from = terminal_t(&before);
+    let (_, mut canvas) = canvas_of(&before);
+    canvas.wiring = Wiring::new(&before, from, wiring::centre(&before.ports[from]), wiring::State::Clicks);
+    canvas.port_focus = Some(from);
+    canvas.set_drawing(match_t_added(), false);
+    let after = canvas.drawing.clone().unwrap();
+    let body = wiring::body_again(&before, &after, before.ports[from].body);
+    assert_ne!(body, Some(before.ports[from].body), "the body of t should have moved");
+    let wire = canvas.wiring.as_ref().and_then(|wiring| after.ports.get(wiring.from));
+    assert!(wire.is_some_and(|port| port.name == "t" && Some(port.body) == body), "the wire under way was dropped or moved");
+    let focus = canvas.port_focus.and_then(|at| after.ports.get(at));
+    assert!(focus.is_some_and(|port| port.name == "t" && Some(port.body) == body), "the focus on t was dropped or moved");
+}
