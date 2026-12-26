@@ -216,7 +216,7 @@ fn the_toggle_shows_the_text_and_the_form_again() {
 /// A type of a shipped library shows in the same view, read only (ide.md 3): no "Add field", and its cells open no list.
 #[test]
 fn a_type_of_a_shipped_library_shows_read_only() {
-    let mut harness = harness(fake_shipped());
+    let mut harness = harness(fake_shipped(&[]));
     show(&mut harness, "<labcraft>/tool/Unit.lct");
     assert!(says(&harness, "A type of a shipped library: read only") && says(&harness, "Name of x"));
     assert!(harness.query_by_label("Add field").is_none());

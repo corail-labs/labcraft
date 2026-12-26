@@ -2118,9 +2118,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 - **`kit-text`**: the text, the selection, the undo of the field, and two traits, one that colours a line and the
   language service (diagnostics, completions, hover, definitions, in the types of `lsp-types`), with no UI toolkit
   (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the bars of icons, the
-  header of a panel, a key drawn as caps (`key`), the workspaces with its
-  planned entries, the start page, the command palette and its JSON form, the inspector as a list of fields, the window
-  of one document (`document`), the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui
+  header of a panel, the line of a list or of a tree and what the arrows do from it (`lines`), a key drawn as caps
+  (`key`), the workspaces with its planned entries, the start page, the command palette and its JSON form, the
+  inspector as a list of fields, the window of one document (`document`), the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui
   and `craft-ui`. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached tab is a
   floating window of the dock, which keeps its place; with the feature `native-windows` of `ide`, which the desktop app
   turns on, `ide` draws it in a window of the system of its own, `kit_shell::document` (a `DocumentWindow` of
@@ -2159,6 +2159,19 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   registry that is in no menu, in no setting and not in the list of those that the palette alone has; the menus outside
   the bar are lists of the test. The icons of `kit-shell`
   are drawn as lines: a glyph that no installed face has stops egui, and the web has no fonts of the system.
+- **The lines of `Project`** are made by the module `project` of `ide`, from the `Published` and the catalog that it is
+  given, and made again only when the functions, the types or the catalog change, or a line folds: a selection or another
+  tab makes none. Only the lines that show are drawn, and the one that has the keyboard, which egui would take from a
+  widget not drawn. Each line is a widget of egui, named by its file, so that the keyboard follows it when the lines are
+  made again.
+- **The keyboard.** The pane that has it is the one that drew the widget with the focus (`stops_in` of the Craft runtime),
+  and `Content::keyboard_of` draws the line under its header: the rule that the dock has for its current group does not
+  follow a widget of egui, and the headers of the left and the right area are the window's. `Asked::Enter` opens a tab,
+  kept in `Ide::keys_to` until the tab shows. Each view then says what takes the keyboard in it (`KeysAt`: its canvas, its
+  panel or its text, or that it is still to come), and `Content::give_keys` gives it, or gives it to the toggle of the
+  view when nothing in the view takes the keys. It is given up when the keyboard leaves `Project` before, or goes to
+  another line. Neither a line nor that toggle is a text field: `Ide::key_hits` leaves the window all its keys, Ctrl+Z
+  included.
 - **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which draws nothing.
   `Messages` holds the message that passes, one at a time for all the windows, with the window that says it and its kind (a refusal, a tip, a run that failed, the answer
   of `Save`, the step that an undo undid), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip

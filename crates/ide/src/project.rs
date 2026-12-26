@@ -1,0 +1,628 @@
+//! `Project` (ide.md 4): the tree of the folder under its root line, then the shipped libraries, a line each
+//! (`kit_shell::lines`). The lines are made again when what they show changes, and only those that show are drawn: a
+//! project can have thousands of functions.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use egui::{Id, Key, Modifiers, RichText};
+use kit_shell::icon::Icon;
+use kit_shell::lines::{self, Line, Place, Step, Tone};
+use labcraft_editor::insertion::Catalog;
+use labcraft_editor::own_name;
+use labcraft_engine::view::{Listed, ListedType, Opened, Published};
+
+use crate::pane::Pane;
+use crate::panels::{Asked, Callable, Callables, NewFunction, Renaming, counted};
+
+/// What a line is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum What {
+    /// The folder of the project.
+    Root,
+    /// This folder of the project, from its root.
+    Folder(String),
+    /// A function of the project, by its place in `Published::functions`.
+    Function(usize),
+    /// A type of the project, by its place in `Published::types`.
+    Type(usize),
+    /// A function or a type of a shipped library, by its place in `Callables::list`.
+    Callable(usize),
+    /// A title, the group of the shipped libraries, one of them: it opens nothing and has no menu.
+    Other,
+}
+
+/// A line of the tree.
+#[derive(Clone, Debug)]
+struct Held {
+    what: What,
+    /// The same from one making of the lines to the next: whether it is open and has the keyboard follow it.
+    key: String,
+    place: Place,
+    icon: Icon,
+    name: String,
+    note: Option<String>,
+    tone: Tone,
+    strong: bool,
+}
+
+/// What the lines were made from, held so that its address is never that of another.
+struct Made {
+    view: Arc<Published>,
+    catalog: Arc<Catalog>,
+    project: Option<String>,
+}
+
+/// The lines of `Project`, which are open, and the one that has the keyboard or had it last.
+#[derive(Default)]
+pub struct Tree {
+    made: Option<Made>,
+    held: Vec<Held>,
+    /// The lines turned from what they are by default: a folder of the project is open, a shipped library is not.
+    turned: BTreeSet<String>,
+    at: Option<usize>,
+    /// The keyboard went to another line.
+    pub moved: bool,
+    /// The folder and the name of the line that the field of "Rename" is on: it takes the keyboard back after the field.
+    renamed: Option<(String, String)>,
+}
+
+/// What the panel is given besides its lines.
+pub struct Given<'a> {
+    pub view: &'a Arc<Published>,
+    /// The folder of the project, as the app shows it.
+    pub project: Option<&'a str>,
+    /// The function of the window that has focus, marked in the tree.
+    pub focused: Option<&'a str>,
+    pub preview_tabs: bool,
+    /// What `functions.list` gives, for the shipped libraries.
+    pub callables: &'a Callables,
+    /// The field of "New function" or "New type".
+    pub new: &'a mut NewFunction,
+    /// The field of "Rename".
+    pub renaming: &'a mut Renaming,
+}
+
+/// A field in place among the lines.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Field {
+    New,
+    Rename,
+}
+
+/// Whether `file` holds one function only, named like it (its last name): it is shown as that function, on one line.
+fn alone(file: &str, functions: &[(usize, &Listed)]) -> bool {
+    let stem = file.strip_suffix(".lcf").unwrap_or(file);
+    matches!(functions, [(_, only)] if own_name(&only.function) == stem)
+}
+
+/// The name of the root line of `Project` and its tooltip (#362): the last name of the folder shown, and its whole path.
+/// `project`: the folder of the project, as the app shows it (`Snapshot::project`); `folder`: the folder open in it, as
+/// the paths of the session show it (`.` for the root).
+fn root_of(project: Option<&str>, folder: &str) -> (String, String) {
+    let project = project.unwrap_or_default().trim_end_matches(['/', '\\']);
+    let path = match (project.is_empty(), folder) {
+        (true, folder) => folder.to_owned(),
+        (false, ".") => project.to_owned(),
+        (false, folder) => format!("{project}/{folder}"),
+    };
+    let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).find(|part| !part.is_empty() && *part != ".").unwrap_or(&path);
+    (name.to_owned(), path)
+}
+
+/// The folder of a file of the project, from its root, and its own name.
+fn split_file(file: &str) -> (&str, &str) {
+    file.rsplit_once('/').unwrap_or(("", file))
+}
+
+/// The names of a folder, one for each level.
+fn parts(folder: &str) -> Vec<&str> {
+    folder.split('/').filter(|part| !part.is_empty()).collect()
+}
+
+fn id_of(key: &str) -> Id {
+    Id::unique(("project-line", key))
+}
+
+impl Held {
+    fn new(what: What, key: String, depth: usize, icon: Icon, name: impl Into<String>) -> Held {
+        let place = Place { depth, open: None, stop: true };
+        Held { what, key, place, icon, name: name.into(), note: None, tone: Tone::Plain, strong: false }
+    }
+
+    /// A line that only says something: the name of a file over its functions, or that there is none.
+    fn title(depth: usize, icon: Icon, name: impl Into<String>) -> Held {
+        let mut held = Held::new(What::Other, String::new(), depth, icon, name);
+        held.place.stop = false;
+        held.tone = Tone::Weak;
+        held
+    }
+}
+
+impl Tree {
+    /// Makes the lines again when what they show is no longer what they were made from.
+    fn follow(&mut self, given: &Given<'_>, folder: &str) {
+        let same = self.made.as_mut().is_some_and(|made| {
+            // The session publishes at each selection and each tab too, which change no line.
+            if !Arc::ptr_eq(&made.view, given.view)
+                && made.view.folder == given.view.folder
+                && made.view.functions == given.view.functions
+                && made.view.types == given.view.types
+            {
+                made.view = given.view.clone();
+            }
+            Arc::ptr_eq(&made.view, given.view) && Arc::ptr_eq(&made.catalog, &given.callables.catalog) && made.project.as_deref() == given.project
+        });
+        if same {
+            return;
+        }
+        let before = self.at.and_then(|at| self.held.get(at)).map(|held| held.key.clone());
+        self.held.clear();
+        self.of_project(given.view, given.project, folder);
+        self.of_shipped(&given.callables.list);
+        self.at = before.and_then(|key| self.held.iter().position(|held| held.key == key));
+        self.made = Some(Made { view: given.view.clone(), catalog: given.callables.catalog.clone(), project: given.project.map(str::to_owned) });
+    }
+
+    /// Adds a line that holds others, and says whether it is open.
+    fn hold(&mut self, mut held: Held, by_default: bool) -> bool {
+        let open = by_default != self.turned.contains(&held.key);
+        held.place.open = Some(open);
+        self.held.push(held);
+        open
+    }
+
+    fn of_project(&mut self, view: &Published, project: Option<&str>, folder: &str) {
+        // By folder: its files, each with its functions, then its types.
+        type Files<'a> = (BTreeMap<&'a str, Vec<(usize, &'a Listed)>>, Vec<(usize, &'a ListedType)>);
+        let mut tree: BTreeMap<Vec<&str>, Files<'_>> = BTreeMap::new();
+        for (at, listed) in view.functions.iter().enumerate() {
+            let (folder, file) = split_file(&listed.file);
+            tree.entry(parts(folder)).or_default().0.entry(file).or_default().push((at, listed));
+        }
+        for (at, listed) in view.types.iter().enumerate() {
+            tree.entry(parts(split_file(&listed.file).0)).or_default().1.push((at, listed));
+        }
+        let (name, path) = root_of(project, folder);
+        // Its own state for each project.
+        let root = Held { strong: true, ..Held::new(What::Root, path.clone(), 0, Icon::Folder, name) };
+        if !self.hold(root, true) {
+            return;
+        }
+        for (folders, (files, types)) in tree {
+            let depth = if folders.is_empty() {
+                1
+            } else {
+                let joined = folders.join("/");
+                let held =
+                    Held { tone: Tone::Holder, ..Held::new(What::Folder(joined.clone()), format!("{path}/{joined}/"), 1, Icon::Folder, joined) };
+                if !self.hold(held, true) {
+                    continue;
+                }
+                2
+            };
+            for (file, functions) in files {
+                // A file of one function of its name is that function: one line, its file on hover. Else the file, then its
+                // functions under it.
+                let alone = alone(file, &functions);
+                if !alone {
+                    self.held.push(Held::title(depth, Icon::File, file));
+                }
+                for (at, listed) in functions {
+                    self.held.push(Self::function(listed, at, if alone { depth } else { depth + 1 }));
+                }
+            }
+            for (at, listed) in types {
+                self.held.push(Held::new(What::Type(at), listed.file.clone(), depth, Icon::File, format!("type {}", listed.name)));
+            }
+        }
+        if view.functions.is_empty() {
+            self.held.push(Held::title(1, Icon::Diagram, "No function in this folder"));
+        }
+    }
+
+    /// A function opens on its diagram: the icon of the view `Diagram`. One that does not draw says how many errors it has.
+    fn function(listed: &Listed, at: usize, depth: usize) -> Held {
+        let mut held =
+            Held::new(What::Function(at), format!("{}#{}", listed.file, listed.function), depth, Icon::Diagram, own_name(&listed.function));
+        if !listed.drawable && listed.errors > 0 {
+            held.note = Some(format!("({})", counted(listed.errors, "error")));
+            held.tone = Tone::Warn;
+        }
+        held
+    }
+
+    /// The group line **Shipped libraries** and its lines (#697): closed by default, a line per library inside, closed by default
+    /// too, and in each its functions then its types. Every shipped library is there, whatever the project uses.
+    fn of_shipped(&mut self, list: &[Callable]) {
+        let mut libraries: BTreeMap<&str, Vec<(usize, &Callable)>> = BTreeMap::new();
+        for (at, callable) in list.iter().enumerate().filter(|(_, callable)| callable.shipped()) {
+            libraries.entry(callable.library.as_str()).or_default().push((at, callable));
+        }
+        // A library of the project of the name of a shipped one replaces it (cli.md 3): the tree of the project holds it.
+        for callable in list.iter().filter(|callable| !callable.shipped()) {
+            libraries.remove(callable.library.as_str());
+        }
+        if libraries.is_empty() {
+            return;
+        }
+        let group = Held { tone: Tone::Holder, strong: true, ..Held::new(What::Other, "<shipped>".to_owned(), 0, Icon::Folder, "Shipped libraries") };
+        if !self.hold(group, false) {
+            return;
+        }
+        for (library, mut callables) in libraries {
+            let held = Held { tone: Tone::Holder, ..Held::new(What::Other, format!("<shipped>/{library}"), 1, Icon::Folder, library) };
+            if !self.hold(held, false) {
+                continue;
+            }
+            // Its functions, then its types, each by name.
+            callables.sort_by_key(|(_, callable)| (callable.kind == "type", callable.name.as_str()));
+            for (at, callable) in callables {
+                let name = own_name(&callable.name);
+                let (icon, name) = if callable.kind == "type" { (Icon::File, format!("type {name}")) } else { (Icon::Diagram, name.to_owned()) };
+                let mut held = Held::new(What::Callable(at), format!("<shipped>/{}", callable.name), 2, icon, name);
+                // A primitive has nothing to open.
+                if callable.file.is_none() {
+                    held.tone = Tone::Holder;
+                }
+                self.held.push(held);
+            }
+        }
+    }
+
+    /// Opens or closes the line `at`; the lines are made again before they are drawn next.
+    fn turn(&mut self, at: usize) {
+        let Some(held) = self.held.get(at).filter(|held| held.place.open.is_some()) else { return };
+        if !self.turned.remove(&held.key) {
+            self.turned.insert(held.key.clone());
+        }
+        self.made = None;
+    }
+
+    /// Opens the folder that the field of a new function or type is in, or that field would be hidden in it.
+    fn open_for(&mut self, new: &NewFunction) {
+        let Some(folder) = new.folder.as_deref() else { return };
+        let hides = |held: &Held| held.place.open == Some(false) && (held.what == What::Root || folder_of(&held.what) == Some(folder));
+        if let Some(at) = self.held.iter().position(hides) {
+            self.turn(at);
+        }
+    }
+
+    /// The fields to draw, each with its line: a new one comes under the line of its folder, a name in the place of its line.
+    fn fields(&self, new: &NewFunction, renaming: &Renaming, view: &Published) -> Vec<(usize, Field)> {
+        let mut fields = Vec::new();
+        if let Some(folder) = new.folder.as_deref() {
+            let of = |held: &Held| folder_of(&held.what) == Some(folder);
+            fields.extend(self.held.iter().position(of).map(|at| (at, Field::New)));
+        }
+        if renaming.file.is_some() {
+            let of = |held: &Held| file_of(&held.what, view).is_some_and(|(file, _)| renaming.on(file));
+            fields.extend(self.held.iter().position(of).map(|at| (at, Field::Rename)));
+        }
+        fields.sort_by_key(|(at, _)| *at);
+        fields
+    }
+
+    /// Whether a line has the keyboard: it takes no text, and leaves the window its keys.
+    pub fn has_keyboard(&self, ctx: &egui::Context) -> bool {
+        let line = self.at.and_then(|at| self.held.get(at));
+        line.is_some_and(|held| ctx.memory(|memory| memory.has_focus(id_of(&held.key))))
+    }
+
+    /// Gives the keyboard back to a line once the field of "Rename" on it is closed, unless something else took it. `true`: the
+    /// line is scrolled to.
+    fn after_field(&mut self, ui: &egui::Ui, renaming: &Renaming, view: &Published) -> bool {
+        let Some((folder, name)) = self.renamed.as_ref().filter(|_| renaming.file.is_none()) else { return false };
+        if ui.memory(|memory| memory.focused().is_some()) {
+            self.renamed = None;
+            return false;
+        }
+        // A new name is there once the session publishes it.
+        let of = |held: &Held| file_of(&held.what, view).is_some_and(|(file, own)| split_file(file).0 == folder && own == name);
+        let Some(at) = self.held.iter().position(of) else { return false };
+        if let Some(held) = self.held.get(at) {
+            lines::focus(ui, id_of(&held.key));
+        }
+        self.at = Some(at);
+        self.renamed = None;
+        true
+    }
+
+    /// The keys, while a line has the keyboard. `true`: that line changed, and is scrolled to.
+    fn keys(&mut self, ui: &egui::Ui, given: &mut Given<'_>, asked: &mut Vec<Asked>) -> bool {
+        let Some(at) = self.at else { return false };
+        let Some(held) = self.held.get(at) else { return false };
+        if !ui.memory(|memory| memory.has_focus(id_of(&held.key))) {
+            return false;
+        }
+        let pressed = |key: Key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if pressed(Key::Enter) {
+            if held.place.open.is_some() {
+                self.turn(at);
+            } else if let Some(tab) = tab_of(&held.what, given) {
+                asked.push(Asked::Enter(tab));
+            }
+            return false;
+        }
+        if let Some((file, name)) = file_of(&held.what, given.view)
+            && pressed(Key::F2)
+        {
+            given.renaming.open(file, name);
+            return false;
+        }
+        let page = (ui.clip_rect().height() / lines::HEIGHT) as usize;
+        let step = lines::key_pressed(ui).and_then(|key| {
+            let places: Vec<Place> = self.held.iter().map(|held| held.place).collect();
+            lines::step(&places, at, key, page.saturating_sub(1))
+        });
+        match step {
+            Some(Step::Go(to)) => {
+                if let Some(held) = self.held.get(to) {
+                    lines::focus(ui, id_of(&held.key));
+                    self.at = Some(to);
+                    self.moved = true;
+                }
+                true
+            }
+            Some(Step::Turn) => {
+                self.turn(at);
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// The panel: the files of the folder, as a tree of folders under a root line named after the folder, each file with
+    /// its functions; then the shipped libraries, read only, outside the root line.
+    pub fn show(&mut self, ui: &mut egui::Ui, mut given: Given<'_>) -> Vec<Asked> {
+        let view = given.view;
+        let Some(folder) = &view.folder else {
+            ui.label(RichText::new("No folder open").weak());
+            return Vec::new();
+        };
+        self.follow(&given, folder);
+        // Each thing asked: a click on a line can enter the name typed in the field of another.
+        let mut asked = Vec::new();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let back = self.after_field(ui, given.renaming, view);
+            let reveal = self.keys(ui, &mut given, &mut asked) || back;
+            self.open_for(given.new);
+            self.follow(&given, folder);
+            let gap = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
+            let mut from = 0;
+            for (at, field) in self.fields(given.new, given.renaming, view) {
+                let under = usize::from(field == Field::New);
+                self.some(ui, from..at + under, &mut given, reveal, &mut asked);
+                let Some(held) = self.held.get(at) else { continue };
+                let depth = held.place.depth + under;
+                let margin = egui::Margin { left: lines::indent(depth) as i8 - 1, right: 4, ..egui::Margin::ZERO };
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = gap;
+                    let answer = match field {
+                        Field::New => given.new.ui(ui),
+                        Field::Rename => {
+                            let old = file_of(&held.what, view).map_or("", |(_, name)| name);
+                            given.renaming.ui(ui, held.icon, old)
+                        }
+                    };
+                    asked.extend(answer);
+                });
+                from = at + 1;
+            }
+            self.some(ui, from..self.held.len(), &mut given, reveal, &mut asked);
+            ui.spacing_mut().item_spacing.y = gap;
+            // The room left under the tree: its menu writes at the root.
+            let room = egui::Vec2::new(ui.available_width(), ui.available_height().clamp(lines::HEIGHT, 4_000.0));
+            ui.allocate_response(room, egui::Sense::click()).context_menu(|ui| new_menu(ui, "", given.new));
+        });
+        // Now that the field took its keys: the session can answer a new name before the next frame.
+        if let Some(file) = &given.renaming.file {
+            self.renamed = Some((split_file(file).0.to_owned(), given.renaming.outcome().to_owned()));
+        }
+        if self.made.is_none() {
+            ui.ctx().request_repaint();
+        }
+        asked
+    }
+
+    /// Draws the lines of `range` that show, and the one that has the keyboard.
+    fn some(&mut self, ui: &mut egui::Ui, range: std::ops::Range<usize>, given: &mut Given<'_>, reveal: bool, asked: &mut Vec<Asked>) {
+        let (room, seen) = lines::room(ui, range.len());
+        let keyed = self.at.filter(|at| range.contains(at)).map(|at| at - range.start);
+        if let Some(nth) = keyed.filter(|_| reveal) {
+            ui.scroll_to_rect(lines::place(room, nth), None);
+        }
+        let out_of_sight = keyed.filter(|nth| {
+            let id = self.held.get(range.start + nth).map(|held| id_of(&held.key));
+            !seen.contains(nth) && id.is_some_and(|id| ui.memory(|memory| memory.has_focus(id)))
+        });
+        for nth in seen.chain(out_of_sight) {
+            self.one(ui, range.start + nth, lines::place(room, nth), given, asked);
+        }
+    }
+
+    fn one(&mut self, ui: &mut egui::Ui, at: usize, rect: egui::Rect, given: &mut Given<'_>, asked: &mut Vec<Asked>) {
+        let Some(held) = self.held.get(at) else { return };
+        let view = given.view;
+        let tab = tab_of(&held.what, given);
+        let shown = match &tab {
+            Some(Opened::Function(function)) => given.focused == Some(function.as_str()),
+            Some(Opened::Type(file)) => view.main.type_file.as_deref() == Some(file.as_str()),
+            None => false,
+        };
+        let line = Line {
+            depth: held.place.depth,
+            icon: held.icon,
+            name: &held.name,
+            note: held.note.as_deref(),
+            tone: held.tone,
+            strong: held.strong,
+            open: held.place.open,
+            shown,
+        };
+        if !held.place.stop {
+            lines::title(ui, rect, &line);
+            return;
+        }
+        let id = id_of(&held.key);
+        let mut response = lines::show(ui, id, rect, &line);
+        if response.hovered()
+            && let Some(says) = says(&held.what, given)
+        {
+            response = response.on_hover_text(says);
+        }
+        if response.has_focus() {
+            self.at = Some(at);
+        }
+        // The keyboard stays on the line, for the arrows to go on from it.
+        if response.clicked() {
+            lines::focus(ui, id);
+        }
+        match &held.what {
+            What::Root | What::Folder(_) => {
+                let folder = folder_of(&held.what).unwrap_or_default();
+                response.context_menu(|ui| new_menu(ui, folder, given.new));
+            }
+            What::Function(_) | What::Type(_) => {
+                if let Some((file, name)) = file_of(&held.what, view) {
+                    // The menu of a function or a type: "Rename" first (ide.md 4).
+                    response.context_menu(|ui| {
+                        if ui.button("Rename").clicked() {
+                            given.renaming.open(file, name);
+                            ui.close();
+                        }
+                        ui.separator();
+                        new_menu(ui, split_file(file).0, given.new);
+                    });
+                    if response.hovered() && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2)) {
+                        given.renaming.open(file, name);
+                    }
+                }
+            }
+            // Read only: nothing that writes. A primitive opens nothing.
+            What::Callable(_) => {
+                if let Some(tab) = &tab {
+                    response.context_menu(|ui| {
+                        if ui.button("Open").clicked() {
+                            asked.push(Asked::show(tab, false));
+                            ui.close();
+                        }
+                        if ui.button("Open in a window").clicked() {
+                            asked.push(Asked::OpenInWindow(tab.clone()));
+                            ui.close();
+                        }
+                    });
+                }
+            }
+            What::Other => {}
+        }
+        if let Some(tab) = tab {
+            if response.double_clicked() {
+                asked.push(Asked::Enter(tab));
+            } else if response.clicked() {
+                asked.push(Asked::show(&tab, given.preview_tabs));
+            }
+        } else if response.clicked() {
+            self.turn(at);
+        }
+    }
+}
+
+/// "New function" and "New type", in `folder`.
+fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
+    if ui.button("New function").clicked() {
+        new.open(folder);
+        ui.close();
+    }
+    if ui.button("New type").clicked() {
+        new.open_type(folder);
+        ui.close();
+    }
+}
+
+/// The folder of the project that a line is, from its root.
+fn folder_of(what: &What) -> Option<&str> {
+    match what {
+        What::Root => Some(""),
+        What::Folder(folder) => Some(folder),
+        _ => None,
+    }
+}
+
+/// The file and the own name of a function or a type of the project, which "Rename" changes.
+fn file_of<'a>(what: &What, view: &'a Published) -> Option<(&'a str, &'a str)> {
+    match what {
+        What::Function(at) => view.functions.get(*at).map(|listed: &Listed| (listed.file.as_str(), own_name(&listed.function))),
+        What::Type(at) => view.types.get(*at).map(|listed: &ListedType| (listed.file.as_str(), listed.name.as_str())),
+        _ => None,
+    }
+}
+
+/// The tab that a line opens.
+fn tab_of(what: &What, given: &Given<'_>) -> Option<Opened> {
+    match what {
+        What::Function(at) => given.view.functions.get(*at).map(|listed| Opened::Function(listed.function.clone())),
+        What::Type(at) => given.view.types.get(*at).map(|listed| Opened::Type(listed.file.clone())),
+        What::Callable(at) => {
+            let callable = given.callables.list.get(*at)?;
+            let file = callable.file.as_ref()?;
+            Some(if callable.kind == "type" { Opened::Type(file.clone()) } else { Opened::Function(callable.name.clone()) })
+        }
+        _ => None,
+    }
+}
+
+/// What a line says on hover: the whole name and the file, the path of the project, the help of what is shipped.
+fn says(what: &What, given: &Given<'_>) -> Option<String> {
+    match what {
+        What::Root => given.view.folder.as_deref().map(|folder| root_of(given.project, folder).1),
+        What::Folder(folder) => Some(folder.clone()),
+        What::Function(at) => given.view.functions.get(*at).map(|listed| format!("{}\n{}", listed.function, listed.file)),
+        What::Type(at) => given.view.types.get(*at).map(|listed| format!("type {}\n{}", Pane::Type(listed.file.clone()).title(), listed.file)),
+        What::Callable(at) => given.callables.list.get(*at).map(Callable::help),
+        What::Other => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(function: &str, file: &str) -> Listed {
+        Listed {
+            function: function.to_owned(),
+            file: file.to_owned(),
+            drawable: true,
+            errors: 0,
+            warnings: 0,
+            needs: Vec::new(),
+            inputs: Vec::new(),
+            external: false,
+            live: false,
+        }
+    }
+
+    #[test]
+    fn a_file_of_one_function_of_its_name_is_one_line_and_any_other_keeps_its_name() {
+        let main = listed("main", "main.lcf");
+        let helper = listed("helper", "main.lcf");
+        let qualified = listed("psu.set_voltage", "psu/set_voltage.lcf");
+        assert!(alone("main.lcf", &[(0, &main)]));
+        assert!(alone("set_voltage.lcf", &[(2, &qualified)]));
+        assert!(!alone("main.lcf", &[(0, &main), (1, &helper)]));
+        assert!(!alone("main.lcf", &[(1, &helper)]));
+        assert!(!alone("main.lcf", &[]));
+    }
+
+    /// The root line of `Project` (#362): the last name of the folder, the whole path on hover; the desktop gives the path
+    /// of the project, the web its name alone.
+    #[test]
+    fn the_root_line_is_named_after_the_last_folder_of_its_path() {
+        let named = |project: Option<&str>, folder: &str| root_of(project, folder);
+        assert_eq!(named(Some("/home/me/bench"), "."), ("bench".to_owned(), "/home/me/bench".to_owned()));
+        assert_eq!(named(Some(r"C:\work\bench\"), "."), ("bench".to_owned(), r"C:\work\bench".to_owned()));
+        assert_eq!(named(Some("bench"), "."), ("bench".to_owned(), "bench".to_owned()));
+        assert_eq!(named(Some("/p"), "drivers/psu"), ("psu".to_owned(), "/p/drivers/psu".to_owned()));
+        assert_eq!(named(None, "."), (".".to_owned(), ".".to_owned()));
+    }
+}

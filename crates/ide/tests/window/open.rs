@@ -31,7 +31,7 @@ fn in_frame(harness: &Harness<'_, State>, (x, y): (i64, i64)) -> egui::Pos2 {
 }
 
 /// A press and a release, twice in one frame, as a quick double-click gives them.
-fn double_click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+pub(super) fn double_click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
     let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     harness.input_mut().events.extend([egui::Event::PointerMoved(at), button(true), button(false), button(true), button(false)]);
     steps(harness, 6);

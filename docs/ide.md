@@ -115,6 +115,8 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `▷` of `Ru
   it never floats, never splits an area and never goes to the centre. Only a function or a type has a window of its own
   (section 9). An area that its last view leaves goes; a view dropped on the bar that serves the area, or `Move to ▸` in
   the menu of a view (`view.move_panel`), brings one back to it, at the size that the area had.
+- **A thin line in the accent colour says where the keys go**: it is under the header of the view that has the keyboard,
+  or under the tabs of the centre and of the bottom area.
 - **The left and the right area show one view**, under a header: its name, and a menu ⋮ of its own actions, which a right
   click opens too: `Move to ▸` and `Fold`. The bottom area keeps its tabs, whose menu has the same.
 - **An area folds**, and keeps its views, its size and the view it showed, for the next start too. In `View`, a view that
@@ -585,9 +587,33 @@ not read opens on `Text`.
   the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. "New
   type" opens a field for its name, then one of several lines for its definition (`struct { … }`, `enum { … }`, or a type
   of the language); Ctrl+Enter or "Create" writes it (`type.create`), and "Pick a type…" makes it an alias of a type of
-  the list of notation 2.4. "Rename", or F2 on a line, opens a field in place on it: Enter renames the function or the
-  type and its file (`function.rename`, `type.rename`), and a tab or a window that shows the function follows it.
+  the list of notation 2.4. "Rename", or F2 on a line, opens a field in place on it: Enter, or a click elsewhere,
+  renames the function or the type and its file (`function.rename`, `type.rename`), and a tab or a window that shows the
+  function follows it. After Enter or Escape, the keyboard is back on the line.
   A click on a type opens it in its tab (section 3), as a function opens.
+
+  The list is tight: a line has a height of 24, with no space before the next one, and it is lit over the width of the
+  panel when it is what the window shows, or under the pointer. All that a line does, it does anywhere on it. A click on a
+  line that holds others (a folder, the root line, `Shipped libraries` and each library) folds or unfolds it, and a thin
+  chevron says whether it is open. A function of a folder has its own name alone (`read_dc_volts`), since the folder above
+  it says the library; its whole name and its file are on hover. A name too long ends with “…”, and the number of errors
+  after it stays.
+
+  A line clicked has the keyboard, with a thin border, and the keys go on from it:
+
+  | Key | What it does |
+  |---|---|
+  | Up, Down | the line before, the line after |
+  | Page Up, Page Down | the same, by what the panel shows at once |
+  | Home, End | the first line, the last one |
+  | Right | unfolds a folder; on an open one, goes to the first line in it |
+  | Left | folds an open folder; else goes to the folder that holds the line |
+  | Enter | opens the function or the type, as a double click does; folds or unfolds a folder |
+  | Space | a click |
+
+  Only Enter and Space open a function; the list scrolls to the line that the other keys go to. After a click the keyboard
+  stays on the line; after Enter or a double click it goes to the tab opened. A screen reader names each line, and says
+  whether a folder is open.
 
   *(planned)* The panel does with the mouse all that a file needs:
   - the right click of a function has `Run` (F5), `Open in a window`, `Rename…` (F2) and `Delete`, then `New function…` and
@@ -601,6 +627,7 @@ not read opens on `Text`.
     window to the front (section 9);
   - a filter field on top, as `Palette` has, keeps the lines whose name holds what is typed and the folders that hold one
     (#445).
+
 - **`Palette`**: the functions the project can call, grouped by library, with a search field on top that searches as
   quick insertion does (notation 2.6), which filters both its views alike. A function dragged onto the canvas, from
   either view, is a node added there (`node.add`). Two views of the same functions, chosen in a menu … after the search
@@ -965,8 +992,9 @@ them), with their own
 documentation, MIT OR Apache-2.0; when they are stable, they are offered to `craft-libs`:
 
 - the text component (section 7): `kit-text`, with no UI toolkit, and `kit-text-egui`, which paints it;
-- the shell of the window, `kit-shell`: the top bar, the bars of icons, the header of a view, the caps of the keys, the
-  workspaces with their planned entries (*(planned)* the planned panels in their place, section 6), the start page,
+- the shell of the window, `kit-shell`: the top bar, the bars of icons, the header of a view, the line of a list or of a
+  tree, the caps of the keys, the workspaces with their planned entries (*(planned)* the planned panels in their
+  place, section 6), the start page,
   the command palette and its JSON form, the inspector as a list of fields, the settings view (the tabs of the
   stores, the rail, the row and the marker, section 2), and the kinds of file that open in a tab
   with their views ("kind of file → its views", `kit_shell::kinds`), which the IDE fills (#364);

@@ -1,0 +1,350 @@
+//! A line of a list or of a tree, lit over the whole width of its panel (ide.md 4): its chevron, its icon, its name and a
+//! note after it; and what the arrows do from one. The host keeps the lines, says which are open, and draws those that
+//! show ([`room`]).
+//!
+//! The look of a line and [`step`] are adapted from the tree of `CodeCraft` (`crates/codecraft/src/tree.rs`), copyright (c)
+//! 2026 `DexWasTaken`, MIT: `kit/kit-shell/LICENSE-CodeCraft.txt`.
+
+use std::ops::Range;
+
+use egui::accesskit::Action;
+use egui::{EventFilter, Id, Key, Modifiers, Rect, Response, Role, Sense, Stroke, Vec2};
+
+use crate::icon::{self, Icon};
+use crate::theme::Tokens;
+
+/// The height of a line; there is no space between two lines.
+pub const HEIGHT: f32 = 24.0;
+/// The corners of a line, and of a field in its place: less round than a button, which is neither so low nor so wide.
+pub const RADIUS: u8 = 3;
+/// How far a line is from the one that holds it.
+const INDENT: f32 = 16.0;
+/// Before the chevron of a line that nothing holds, and after the end of the text.
+const MARGIN: f32 = 6.0;
+/// The room of the chevron, and that of the icon.
+const CHEVRON: f32 = 16.0;
+const ICON: f32 = 20.0;
+
+/// The colour of the text of a line and of its icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    /// The text plain, the icon weak: a folder.
+    Holder,
+    /// All of it weak.
+    Weak,
+    /// In the colour of a warning.
+    Warn,
+}
+
+/// What a line shows.
+#[derive(Clone, Copy, Debug)]
+pub struct Line<'a> {
+    /// How many lines hold it.
+    pub depth: usize,
+    pub icon: Icon,
+    /// Cut with "…" where the room ends.
+    pub name: &'a str,
+    /// After the name, never cut.
+    pub note: Option<&'a str>,
+    pub tone: Tone,
+    pub strong: bool,
+    /// Whether it is open, for a line that holds others.
+    pub open: Option<bool>,
+    /// It is what the window shows.
+    pub shown: bool,
+}
+
+/// Where a line is in its tree, for [`step`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub depth: usize,
+    pub open: Option<bool>,
+    /// The keys stop on it: not on a title.
+    pub stop: bool,
+}
+
+/// What a key does from a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The keyboard goes to this line.
+    Go(usize),
+    /// The line it is on opens, or closes.
+    Turn,
+}
+
+/// The keys of a list: they go to its lines, and not to egui, which would look for a widget in that direction.
+const KEYS: EventFilter = EventFilter { tab: false, horizontal_arrows: true, vertical_arrows: true, escape: false };
+
+/// What `key` does from the line `at` of `lines`, `page` lines showing at once.
+pub fn step(lines: &[Place], at: usize, key: Key, page: usize) -> Option<Step> {
+    let here = lines.get(at)?;
+    let stops = |range: Range<usize>| range.filter(|&line| lines.get(line).is_some_and(|line| line.stop));
+    let after = || stops(at + 1..lines.len());
+    let before = || stops(0..at);
+    let page = page.max(1);
+    let to = match key {
+        Key::ArrowDown => after().next(),
+        Key::ArrowUp => before().next_back(),
+        // The farthest line of a page, or the last one.
+        Key::PageDown => after().take(page).last(),
+        Key::PageUp => before().rev().take(page).last(),
+        Key::Home => before().next(),
+        Key::End => after().next_back(),
+        Key::ArrowRight if here.open == Some(false) => return Some(Step::Turn),
+        // Into what it holds, never to the line after it.
+        Key::ArrowRight if here.open == Some(true) => {
+            after().next().filter(|&line| lines.get(at + 1..=line).is_some_and(|held| held.iter().all(|line| line.depth > here.depth)))
+        }
+        Key::ArrowLeft if here.open == Some(true) => return Some(Step::Turn),
+        Key::ArrowLeft => before().rev().find(|&line| lines.get(line).is_some_and(|line| line.depth < here.depth && line.open.is_some())),
+        _ => None,
+    };
+    to.map(Step::Go)
+}
+
+/// The key of [`step`] pressed at this frame, taken from the input.
+pub fn key_pressed(ui: &egui::Ui) -> Option<Key> {
+    const ALL: [Key; 8] = [Key::ArrowDown, Key::ArrowUp, Key::ArrowRight, Key::ArrowLeft, Key::Home, Key::End, Key::PageDown, Key::PageUp];
+    ui.input_mut(|input| ALL.into_iter().find(|&key| input.consume_key(Modifiers::NONE, key)))
+}
+
+/// Gives the keyboard to the line `id`.
+pub fn focus(ui: &egui::Ui, id: Id) {
+    ui.memory_mut(|memory| memory.request_focus_with_filter(id, KEYS));
+}
+
+/// Takes the room of `count` lines in `ui`: that room, and the lines of it that show. The others need not be drawn.
+pub fn room(ui: &mut egui::Ui, count: usize) -> (Rect, Range<usize>) {
+    let (_, room) = ui.allocate_space(Vec2::new(ui.available_width(), count as f32 * HEIGHT));
+    let seen = room.intersect(ui.clip_rect());
+    if !seen.is_positive() {
+        return (room, 0..0);
+    }
+    let first = ((seen.top() - room.top()) / HEIGHT).floor().max(0.0) as usize;
+    let last = ((seen.bottom() - room.top()) / HEIGHT).ceil().max(0.0) as usize;
+    (room, first.min(count)..last.min(count))
+}
+
+/// Where the line `nth` of `room` is.
+pub fn place(room: Rect, nth: usize) -> Rect {
+    Rect::from_min_size(egui::pos2(room.left(), room.top() + nth as f32 * HEIGHT), Vec2::new(room.width(), HEIGHT))
+}
+
+/// Where the icon of a line held by `depth` others starts, for a field in the place of a line.
+pub fn indent(depth: usize) -> f32 {
+    MARGIN + depth as f32 * INDENT + CHEVRON
+}
+
+/// Draws `line` over the whole of `rect` as a title, which takes neither a click nor the keyboard.
+pub fn title(ui: &mut egui::Ui, rect: Rect, line: &Line<'_>) {
+    let response = ui.interact(rect, ui.next_auto_id(), Sense::hover());
+    ui.skip_ahead_auto_ids(1);
+    paint(ui, rect, line, false, false);
+    response.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, line.name));
+}
+
+/// Draws `line` over the whole of `rect`, as the widget `id`. A click anywhere on it is a click on it, and Space clicks the
+/// one that has the keyboard. A line that has the keyboard out of the room that shows is still to be shown, or it loses it.
+pub fn show(ui: &mut egui::Ui, id: Id, rect: Rect, line: &Line<'_>) -> Response {
+    let mut response = ui.interact(rect, id, Sense::click());
+    if response.has_focus() {
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, KEYS));
+    }
+    if ui.is_rect_visible(rect) {
+        paint(ui, rect, line, response.hovered() || response.context_menu_opened(), response.has_focus());
+    }
+    response.widget_info(|| {
+        let name = match line.note {
+            Some(note) => format!("{}  {note}", line.name),
+            None => line.name.to_owned(),
+        };
+        egui::WidgetInfo::labeled(Role::TreeItem, true, name)
+    });
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_level(line.depth + 1);
+        node.set_selected(line.shown);
+        if let Some(open) = line.open {
+            node.set_expanded(open);
+            node.add_action(if open { Action::Collapse } else { Action::Expand });
+        }
+    });
+    // What a reader of the screen asks of a folder is a click on it.
+    let asked = line.open.map(|open| if open { Action::Collapse } else { Action::Expand });
+    if asked.is_some_and(|action| ui.input(|input| input.has_accesskit_action_request(id, action))) {
+        response.flags |= egui::response::Flags::FAKE_PRIMARY_CLICKED;
+    }
+    response
+}
+
+fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) {
+    let tokens = Tokens::of(ui.ctx());
+    let painter = ui.painter();
+    let radius = f32::from(RADIUS);
+    if line.shown {
+        painter.rect_filled(rect, radius, tokens.accent_soft);
+    } else if lit {
+        painter.rect_filled(rect, radius, tokens.hover);
+    }
+    if keyboard {
+        painter.rect_stroke(rect, radius, Stroke::new(1.0, tokens.accent), egui::StrokeKind::Inside);
+    }
+    let (ink, icon_ink) = match line.tone {
+        Tone::Plain => (tokens.text, tokens.text),
+        Tone::Holder => (tokens.text, tokens.text_weak),
+        Tone::Weak => (tokens.text_weak, tokens.text_weak),
+        Tone::Warn => (tokens.warn, tokens.warn),
+    };
+    let y = rect.center().y;
+    let left = rect.left() + indent(line.depth) - CHEVRON;
+    if let Some(open) = line.open {
+        let centre = egui::pos2(left + CHEVRON / 2.0 - 1.0, y);
+        let points = if open { [(-3.5, -1.75), (0.0, 1.75), (3.5, -1.75)] } else { [(-1.75, -3.5), (1.75, 0.0), (-1.75, 3.5)] };
+        painter.line(points.into_iter().map(|(x, y)| centre + Vec2::new(x, y)).collect(), Stroke::new(1.25, tokens.text_weak));
+    }
+    let left = left + CHEVRON;
+    icon::paint(ui, Rect::from_center_size(egui::pos2(left + 7.0, y), Vec2::splat(14.0)), line.icon, icon_ink);
+    let left = left + ICON;
+    let layout = |text: &str, width: f32| {
+        let mut rich = egui::RichText::new(text).color(ink);
+        if line.strong {
+            rich = rich.strong();
+        }
+        egui::WidgetText::from(rich).into_galley(ui, Some(egui::TextWrapMode::Truncate), width, egui::TextStyle::Button)
+    };
+    let end = rect.right() - MARGIN;
+    let note = line.note.map(|note| layout(note, f32::INFINITY));
+    let kept = note.as_ref().map_or(0.0, |note| note.size().x + MARGIN);
+    let name = layout(line.name, (end - left - kept).max(0.0));
+    let after = left + name.size().x + MARGIN;
+    painter.galley(egui::pos2(left, y - name.size().y / 2.0), name, ink);
+    if let Some(note) = note {
+        painter.galley(egui::pos2(after, y - note.size().y / 2.0), note, ink);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::accesskit::Role as NodeRole;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+    use super::*;
+
+    const fn at(depth: usize, open: Option<bool>) -> Place {
+        Place { depth, open, stop: true }
+    }
+
+    /// A root that holds a line, an open folder of a title and a line, and a closed folder; then another root, closed.
+    const TREE: [Place; 7] = [
+        at(0, Some(true)),
+        at(1, None),
+        at(1, Some(true)),
+        Place { depth: 2, open: None, stop: false },
+        at(3, None),
+        at(1, Some(false)),
+        at(0, Some(false)),
+    ];
+
+    #[test]
+    fn the_keys_go_from_line_to_line() {
+        let step = |at, key| step(&TREE, at, key, 2);
+        for (from, key, expected) in [
+            (0, Key::ArrowDown, Some(Step::Go(1))),
+            (1, Key::ArrowUp, Some(Step::Go(0))),
+            (0, Key::ArrowUp, None),
+            (6, Key::ArrowDown, None),
+            // A title is not stopped on.
+            (2, Key::ArrowDown, Some(Step::Go(4))),
+            (4, Key::ArrowUp, Some(Step::Go(2))),
+            (4, Key::Home, Some(Step::Go(0))),
+            (1, Key::End, Some(Step::Go(6))),
+            // Two lines at a time here, or as many as there are.
+            (0, Key::PageDown, Some(Step::Go(2))),
+            (5, Key::PageDown, Some(Step::Go(6))),
+            (6, Key::PageUp, Some(Step::Go(4))),
+            (5, Key::ArrowRight, Some(Step::Turn)),
+            (2, Key::ArrowRight, Some(Step::Go(4))),
+            (1, Key::ArrowRight, None),
+            (2, Key::ArrowLeft, Some(Step::Turn)),
+            // To the folder that holds it, over the title.
+            (4, Key::ArrowLeft, Some(Step::Go(2))),
+            (5, Key::ArrowLeft, Some(Step::Go(0))),
+            (6, Key::ArrowLeft, None),
+            (1, Key::Enter, None),
+            (7, Key::Home, None),
+        ] {
+            assert_eq!(step(from, key), expected, "{key:?} from {from}");
+        }
+    }
+
+    /// An open folder that holds nothing: Right does not go to the line after it.
+    #[test]
+    fn right_stays_on_an_empty_folder() {
+        assert_eq!(step(&[at(0, Some(true)), at(0, None)], 0, Key::ArrowRight, 9), None);
+    }
+
+    fn line(name: &str) -> Line<'_> {
+        Line { depth: 0, icon: Icon::Folder, name, note: None, tone: Tone::Plain, strong: false, open: None, shown: false }
+    }
+
+    /// A thousand lines in a panel of 240 points: the ten or eleven that show are drawn, one under the other with no space, over
+    /// the whole width, and a click at the right end of one is a click on it.
+    #[test]
+    fn the_lines_that_show_are_drawn_and_take_a_click_over_the_whole_width() {
+        let mut harness = Harness::builder().with_size(Vec2::new(300.0, 240.0)).allow_missing_glyphs().build_ui_state(
+            |ui, clicked: &mut Vec<usize>| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let (room, seen) = room(ui, 1000);
+                    assert!(seen.len() <= 11, "{seen:?}");
+                    for nth in seen {
+                        if show(ui, Id::unique(nth), place(room, nth), &line(&format!("line {nth}"))).clicked() {
+                            clicked.push(nth);
+                        }
+                    }
+                });
+            },
+            Vec::new(),
+        );
+        harness.run();
+        let (first, third) = (harness.get_by_label("line 0").rect(), harness.get_by_label("line 2").rect());
+        assert_eq!((first.height(), third.top() - first.top()), (24.0, 48.0));
+        assert!(first.width() > 280.0, "{first:?}");
+        assert!(harness.query_by_label("line 20").is_none());
+        let end = third.right_center() - Vec2::new(12.0, 0.0);
+        harness.hover_at(end);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton { pos: end, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        }
+        harness.run();
+        assert_eq!(harness.state(), &[2]);
+    }
+
+    /// A reader of the screen has the name of a line with its note, how deep it is and whether a folder is open, and opens it.
+    #[test]
+    fn a_reader_of_the_screen_knows_a_line() {
+        let mut harness = Harness::builder().with_size(Vec2::new(120.0, 100.0)).allow_missing_glyphs().build_ui_state(
+            |ui, open: &mut bool| {
+                let (room, _) = room(ui, 2);
+                let folder = Line { open: Some(*open), ..line("folder") };
+                if show(ui, Id::unique("folder"), place(room, 0), &folder).clicked() {
+                    *open = !*open;
+                }
+                let held = Line { depth: 1, note: Some("(2 errors)"), shown: true, ..line("a_name_that_is_cut_by_the_edge") };
+                show(ui, Id::unique("held"), place(room, 1), &held);
+            },
+            false,
+        );
+        harness.run();
+        let said = |harness: &Harness<'_, bool>, name: &str| {
+            let node = harness.get_by_label(name);
+            let node = node.accesskit_node();
+            (node.role(), node.data().level(), node.data().is_expanded())
+        };
+        assert_eq!(said(&harness, "folder"), (NodeRole::TreeItem, Some(1), Some(false)));
+        assert_eq!(said(&harness, "a_name_that_is_cut_by_the_edge  (2 errors)"), (NodeRole::TreeItem, Some(2), None));
+        harness.get_by_label("folder").click_accesskit();
+        harness.run();
+        assert_eq!(said(&harness, "folder").2, Some(true));
+    }
+}

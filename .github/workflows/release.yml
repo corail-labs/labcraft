@@ -134,13 +134,14 @@ jobs:
         run: |
           set -eu
           out="dist/$NAME"
-          mkdir -p "$out/assets/fonts" "$out/crates/types" "$out/sim"
+          mkdir -p "$out/assets/fonts" "$out/crates/types" "$out/kit/kit-shell" "$out/sim"
           cp "target/$TARGET/release/labcraft-cli$EXE" "target/$TARGET/release/labcraft$EXE" "$out/"
           cp README.md LICENSE-MIT LICENSE-APACHE NOTICE ATTRIBUTION.md "$out/"
           # The note exists on a tag (job `version`); a `-dev` version between two tags has none.
           if [ -f "docs/releases/v$VERSION.md" ]; then cp "docs/releases/v$VERSION.md" "$out/RELEASE.md"; fi
           cp assets/fonts/LICENSE-Hack.md assets/fonts/LICENSE-Inter.txt "$out/assets/fonts/"
           cp crates/types/LICENSE-Unicode.txt "$out/crates/types/"
+          cp kit/kit-shell/LICENSE-CodeCraft.txt "$out/kit/kit-shell/"
           cargo xtask notices "$TARGET" "$out/THIRD-PARTY-LICENSES.txt"
           # The programs, and the simulation files that sit beside them (first_bench.toml): every `.toml` of
           # examples/ but the Cargo.toml of a native crate and what a run keeps in a `.labcraft/` folder.
@@ -272,10 +273,11 @@ jobs:
           out="dist/$NAME"
           mkdir -p dist
           cp -R target/web "$out"
-          mkdir -p "$out/assets/fonts" "$out/crates/types"
+          mkdir -p "$out/assets/fonts" "$out/crates/types" "$out/kit/kit-shell"
           cp LICENSE-MIT LICENSE-APACHE NOTICE ATTRIBUTION.md "$out/"
           cp assets/fonts/LICENSE-Hack.md assets/fonts/LICENSE-Inter.txt "$out/assets/fonts/"
           cp crates/types/LICENSE-Unicode.txt "$out/crates/types/"
+          cp kit/kit-shell/LICENSE-CodeCraft.txt "$out/kit/kit-shell/"
           cargo xtask notices wasm32-unknown-unknown "$out/THIRD-PARTY-LICENSES.txt"
           cd dist
           zip -qr "$NAME.zip" "$NAME"

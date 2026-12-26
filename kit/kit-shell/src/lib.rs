@@ -26,6 +26,7 @@ pub mod icon_bar;
 pub mod inspector;
 pub mod key;
 pub mod kinds;
+pub mod lines;
 pub mod palette;
 pub mod panel_header;
 mod planned;

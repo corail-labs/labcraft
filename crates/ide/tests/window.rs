@@ -367,7 +367,7 @@ fn project_holds_the_tree_under_a_root_line_whose_menu_writes_at_the_root() {
         ("/p/Volts.lct", "labcraft 1\n\ntype Volts = f64[V]\n"),
     ]));
     let root = harness.get_by_label("p").rect();
-    for line in ["broken  (1 error)", "helper", "type Volts", "power", "power.check_power"] {
+    for line in ["broken  (1 error)", "helper", "type Volts", "power", "check_power"] {
         let rect = harness.get_by_label(line).rect();
         assert!(rect.top() > root.top() && rect.left() >= root.left(), "`{line}` at {rect:?}, under the root line at {root:?}");
     }
@@ -434,8 +434,8 @@ fn a_file_given_shows_its_function_in_a_tab_that_stays() {
 
 const VOLTS: &str = "labcraft 1\n\ntype Volts = f64[V]\n";
 
-/// A session with one shipped library, `tool`: a function `probe` and a type `Unit`.
-fn fake_shipped() -> Fake {
+/// A session of `files` with one shipped library, `tool`: a function `probe` and a type `Unit`.
+fn fake_shipped(files: &[(&str, &str)]) -> Fake {
     let shipped = Shipped::new(vec![labcraft_engine::ShippedLibrary {
         name: "tool",
         manifest: "name = \"tool\"\n",
@@ -448,7 +448,7 @@ fn fake_shipped() -> Fake {
         ],
         simulations: Vec::new(),
     }]);
-    fake_in(&[], Arc::new(Still), shipped)
+    fake_in(files, Arc::new(Still), shipped)
 }
 
 /// The shipped libraries in `Project` (ide.md 4; decisions of the owner, 2026-12-11, #697): a group line after the root
@@ -456,7 +456,7 @@ fn fake_shipped() -> Fake {
 /// in its tab, with the line that says why; the right click has Open and Open in a window only; a primitive opens nothing.
 #[test]
 fn the_shipped_libraries_follow_the_project_read_only() {
-    let mut harness = harness(fake_shipped());
+    let mut harness = harness(fake_shipped(&[]));
     let root = harness.get_by_label("p").rect();
     let group = harness.get_by_label("Shipped libraries").rect();
     assert!(group.top() > harness.get_by_label("helper").rect().top() && group.left() <= root.left() + 1.0, "after the root line, outside it");
@@ -465,11 +465,12 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     steps(&mut harness, 2);
     assert!(harness.query_by_label("probe").is_none(), "a library is closed by default");
     harness.get_by_label("tool").click();
-    harness.get_by_label("core").click();
     steps(&mut harness, 2);
     // Its functions, then its types.
     assert!(harness.get_by_label("probe").rect().top() < harness.get_by_label("type Unit").rect().top());
     // A primitive gives its help only: a click opens nothing.
+    harness.get_by_label("core").click();
+    steps(&mut harness, 2);
     let before = harness.state().host.sent.borrow().len();
     harness.get_by_label("abs").click();
     steps(&mut harness, 2);
@@ -5498,6 +5499,8 @@ mod menus;
 mod messages;
 #[path = "window/open.rs"]
 mod open;
+#[path = "window/project_lines.rs"]
+mod project_lines;
 #[path = "window/save.rs"]
 mod save;
 #[path = "window/structures.rs"]

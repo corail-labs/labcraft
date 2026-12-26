@@ -84,6 +84,7 @@ pub mod panel_values;
 mod panels;
 mod picks;
 mod pill;
+mod project;
 mod running;
 pub mod service;
 mod settings_dialog;
@@ -485,6 +486,8 @@ pub struct Ide {
     problems: panels::ProblemsFilter,
     /// The field of "New function" in `Project`, and the answer it waits for (ide.md 4).
     new_function: panels::NewFunction,
+    /// The lines of `Project`.
+    project_tree: project::Tree,
     creating: Option<Reply>,
     /// The field of "Rename" in `Project`, and the answer it waits for (ide.md 4).
     renaming: panels::Renaming,
@@ -550,6 +553,13 @@ pub struct Ide {
     /// The function whose canvas had the keyboard, and the widget of that canvas: the keys of the canvas act on it while
     /// egui still gives it the focus (notation 2.6).
     canvas_focus: Option<(String, egui::Id)>,
+    /// The pane of the dock that has the keyboard: a line under its header says so (ide.md 2).
+    keyboard: Option<Pane>,
+    /// The tab opened from `Project` by Enter or a double click: it takes the keyboard once it shows, unless the keyboard left
+    /// `Project` or went to another line before.
+    keys_to: Option<Opened>,
+    /// The toggle that took it in place of a view that takes no key: no text field either.
+    keys_on: Option<egui::Id>,
     /// The line of a split that the window moved and the session has not published yet (ide.md 3): the function, the
     /// tab as the window shows it, and, once the drag ended, the place the session had then. The window never waits for
     /// the session (architecture 12.7): it shows this until the session publishes another place, or another split.
@@ -727,6 +737,7 @@ impl Ide {
             callables: panels::Callables::default(),
             problems: panels::ProblemsFilter::default(),
             new_function: panels::NewFunction::default(),
+            project_tree: project::Tree::default(),
             renaming: panels::Renaming::default(),
             renamed: None,
             creating: None,
@@ -757,6 +768,9 @@ impl Ide {
             lasting: Vec::new(),
             canvas_rect: None,
             canvas_focus: None,
+            keyboard: None,
+            keys_to: None,
+            keys_on: None,
             divider_held: None,
             panel_focus: None,
             panel_last: None,
@@ -1266,7 +1280,10 @@ impl Ide {
         if self.panel_focus.as_ref().is_some_and(|(_, id)| !ctx.memory(|memory| memory.has_focus(*id))) {
             self.panel_focus = None;
         }
-        let typing = ctx.egui_wants_keyboard_input() && self.canvas_focus.is_none() && self.panel_focus.is_none();
+        // Neither a line of `Project` nor the toggle of a view takes text.
+        self.keys_on = self.keys_on.filter(|id| ctx.memory(|memory| memory.has_focus(*id)));
+        let no_text = self.canvas_focus.is_some() || self.panel_focus.is_some() || self.keys_on.is_some() || self.project_tree.has_keyboard(ctx);
+        let typing = ctx.egui_wants_keyboard_input() && !no_text;
         self.text_focus = self
             .texts
             .values()
@@ -3072,8 +3089,22 @@ impl Ide {
         let dock_shown = std::mem::take(&mut self.dock_shown);
         let workspace = Arc::clone(&self.workspace);
         let specs = std::mem::take(&mut self.specs);
-        let mut content =
-            Content { ide: self, host, view, start, entries, zones, asked: Vec::new(), chosen: None, commands: Vec::new(), palette_chosen: None };
+        if self.keyboard != Some(Pane::Project) {
+            self.keys_to = None;
+        }
+        let mut content = Content {
+            ide: self,
+            host,
+            view,
+            start,
+            entries,
+            zones,
+            asked: Vec::new(),
+            chosen: None,
+            commands: Vec::new(),
+            palette_chosen: None,
+            keyed: None,
+        };
         // The dock reports its gestures as actions, which the window applies below: what they change around them (the
         // centre, the session) is decided before (decision of the owner, 2026-11-16).
         // The menu of a tab has the window's own Close, which goes through the session (`panel_rows`).
@@ -3119,7 +3150,12 @@ impl Ide {
             wanted.push(content.take_wanted(pane.tab()));
         }
         wanted.push(of_project);
-        let chosen = content.chosen;
+        let (chosen, keyed) = (content.chosen, content.keyed);
+        // The line under the header follows at the next frame. A pass of the dock that only lays out draws no pane.
+        if let Some(keyed) = keyed.filter(|keyed| *keyed != self.keyboard) {
+            self.keyboard = keyed;
+            ui.ctx().request_repaint();
+        }
         self.window_places.retain(|pane, _| own.contains(pane));
         self.specs = specs;
         self.dock_shown = dock_shown;
@@ -3317,6 +3353,11 @@ impl Ide {
                 self.brought = None;
                 let params = if preview { json!({ "function": function, "preview": true }) } else { json!({ "function": function }) };
                 self.run(CommandRef::with_params("view.show_function", params), host, view, outward);
+            }
+            panels::Asked::Enter(tab) => {
+                // A detached one takes the keyboard with its window.
+                self.keys_to = Some(tab.clone()).filter(|tab| !view.is_tab_detached(tab));
+                self.panel_asked(panels::Asked::show(&tab, false), host, view, outward);
             }
             // A place of a file: in its view Text, when its tab shows one.
             panels::Asked::ShowAt { function, file, line, column } => {
@@ -5438,6 +5479,26 @@ struct Content<'a> {
     /// The keys of a window of the system, run once the dock is drawn, and what its palette chose.
     commands: Vec<CommandRef>,
     palette_chosen: Option<Chosen>,
+    /// The pane that has the keyboard at this frame; none while no pane is drawn.
+    keyed: Option<Option<Pane>>,
+}
+
+/// What takes the keyboard in a view, when it is given to its tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeysAt {
+    /// The view has no widget that takes the keys as a whole.
+    Nowhere,
+    /// What it shows is still to come.
+    Later,
+    /// Its canvas, its panel or its text.
+    View(egui::Id),
+}
+
+impl KeysAt {
+    /// Of a view that shows nothing yet: its drawing comes, but for a function that does not draw.
+    fn awaited(coming: bool) -> KeysAt {
+        if coming { KeysAt::Later } else { KeysAt::Nowhere }
+    }
 }
 
 /// The margin around the buttons of the toolbar of a tab: 4 seen on every side. The line of the dock covers the first
@@ -5619,13 +5680,55 @@ impl PanelSpecs<Pane> for Specs {
 impl Content<'_> {
     /// What a pane shows, in the room that the dock or the header of its view leaves it.
     fn body_with_margin(&mut self, ui: &mut egui::Ui, pane: &Pane) {
-        // The panels have a margin; the tab of a function gives its canvas the whole of it.
-        match pane {
-            Pane::Function(_) | Pane::Type(_) if pane::is_floating(self.ide.workspace.layout(), pane) => self.detached_body(ui, pane),
-            Pane::Function(_) | Pane::Type(_) => self.body_inside(ui, pane),
+        let floating = pane::is_floating(self.ide.workspace.layout(), pane);
+        let ctx = ui.ctx().clone();
+        let ((), stops) = craft_ui_contract::runtime::focus::stops_in(&ctx, || {
+            // The panels have a margin; the tab of a function gives its canvas the whole of it.
+            let margin = match pane {
+                Pane::Function(_) | Pane::Type(_) if floating => return self.detached_body(ui, pane),
+                Pane::Function(_) | Pane::Type(_) => return self.body_inside(ui, pane),
+                // Its lines are lit from edge to edge.
+                Pane::Project => egui::Margin::symmetric(4, 6),
+                _ => egui::Margin::symmetric(10, 8),
+            };
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| self.body_inside(ui, pane));
+        });
+        if !floating {
+            self.keyboard_of(ui, pane, stops.focused);
+        }
+    }
+
+    /// Notes whether `pane`, just drawn in `ui`, has the keyboard, which a line under its header says (ide.md 2). The dock has
+    /// such a line for its current group, but follows no widget of egui, and leaves the headers of the left and the right area
+    /// to the window: the window draws the line of every area.
+    fn keyboard_of(&mut self, ui: &egui::Ui, pane: &Pane, has_it: bool) {
+        let keyed = self.keyed.get_or_insert(None);
+        if has_it {
+            *keyed = Some(pane.clone());
+        }
+        if self.ide.keyboard.as_ref() == Some(pane) {
+            let room = ui.max_rect();
+            let line = egui::Rect::from_min_size(room.min, egui::vec2(room.width(), 1.0));
+            ui.painter().rect_filled(line, 0.0, kit_shell::theme::Tokens::of(ui.ctx()).accent);
+        }
+    }
+
+    /// Gives the keyboard to the tab shown, when Enter or a double click in `Project` opened it: to its view, or to the toggle
+    /// of its view when nothing in the view takes the keys.
+    fn give_keys(&mut self, ui: &egui::Ui, tab: &Opened, at: KeysAt, toggle: Option<egui::Id>) {
+        if self.ide.keys_to.as_ref() != Some(tab) || at == KeysAt::Later {
+            return;
+        }
+        self.ide.keys_to = None;
+        let id = match at {
+            KeysAt::View(id) => Some(id),
             _ => {
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.body_inside(ui, pane));
+                self.ide.keys_on = toggle;
+                toggle
             }
+        };
+        if let Some(id) = id {
+            ui.memory_mut(|memory| memory.request_focus(id));
         }
     }
 
@@ -5777,16 +5880,24 @@ impl Content<'_> {
         let view = self.view;
         let focused = if matches!(pane, Pane::Run | Pane::Problems) { self.ide.followed(view) } else { self.ide.target(view) };
         let asked = match pane {
-            Pane::Project => panels::project(
-                ui,
-                view,
-                self.ide.project.as_deref(),
-                focused.function.as_deref(),
-                self.ide.settings.preview_tabs,
-                &self.ide.callables,
-                &mut self.ide.new_function,
-                &mut self.ide.renaming,
-            ),
+            Pane::Project => {
+                let given = project::Given {
+                    view,
+                    project: self.ide.project.as_deref(),
+                    focused: focused.function.as_deref(),
+                    preview_tabs: self.ide.settings.preview_tabs,
+                    callables: &self.ide.callables,
+                    new: &mut self.ide.new_function,
+                    renaming: &mut self.ide.renaming,
+                };
+                let asked = self.ide.project_tree.show(ui, given);
+                // Another line is on: the tab opened before is no more where the keyboard goes.
+                if std::mem::take(&mut self.ide.project_tree.moved) || !asked.is_empty() {
+                    self.ide.keys_to = None;
+                }
+                self.asked.extend(asked);
+                None
+            }
             Pane::Palette => {
                 self.palette(ui, focused.function.as_deref());
                 None
@@ -5839,8 +5950,9 @@ impl Content<'_> {
     }
 
     /// The toolbar of the tab of a function (ide.md 3): its views as icons, then what acts on the diagram; in a detached
-    /// window, `Dock` and its side panels too (decisions of the owner, 2026-11-16).
-    fn toolbar(&mut self, ui: &mut egui::Ui, function: &str, detached: bool) -> Option<panels::Asked> {
+    /// window, `Dock` and its side panels too (decisions of the owner, 2026-11-16). With what it asks, the toggle of the view
+    /// shown.
+    fn toolbar(&mut self, ui: &mut egui::Ui, function: &str, detached: bool) -> (Option<panels::Asked>, Option<egui::Id>) {
         let view = self.view;
         let live = view.window_of(function).is_some();
         let tab = tab_of(view, function);
@@ -5848,6 +5960,7 @@ impl Content<'_> {
         let zoom = self.ide.drawn.get(function).map(|drawn| drawn.canvas.viewport().0);
         let tokens = kit_shell::theme::Tokens::of(ui.ctx());
         let mut asked = None;
+        let mut lit_toggle = None;
         toolbar_row(ui, |ui| {
             // The views are a mode, one at a time: a group of their own, apart from the actions that follow.
             egui::Frame::new()
@@ -5865,12 +5978,20 @@ impl Content<'_> {
                         // Each view the tab shows is lit; a split with `Text`, or the panel beside the diagram, is the toggle
                         // of its split.
                         let lit = !text_split && !panel_split && (tab.view == shown.id || tab.split == Some(shown.id));
-                        if icon::toggle(ui, shown.icon, lit, true, hover_of(keys::set_view(shown.id.as_str(), None), None)).clicked() {
+                        let toggle = icon::toggle(ui, shown.icon, lit, true, hover_of(keys::set_view(shown.id.as_str(), None), None));
+                        if lit {
+                            lit_toggle = Some(toggle.id);
+                        }
+                        if toggle.clicked() {
                             let params = json!({ "function": function, "view": shown.id.as_str() });
                             asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                         }
                     }
-                    if icon::toggle(ui, Icon::Split, text_split, true, hover_of(keys::set_view("text", Some("diagram")), None)).clicked() {
+                    let toggle = icon::toggle(ui, Icon::Split, text_split, true, hover_of(keys::set_view("text", Some("diagram")), None));
+                    if text_split {
+                        lit_toggle = Some(toggle.id);
+                    }
+                    if toggle.clicked() {
                         let params = if text_split {
                             json!({ "function": function, "view": "diagram" })
                         } else {
@@ -5879,7 +6000,11 @@ impl Content<'_> {
                         asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                     }
                     // The panel beside the diagram (#626).
-                    if icon::toggle(ui, Icon::PanelSplit, panel_split, true, hover_of(keys::set_view("panel", Some("diagram")), None)).clicked() {
+                    let toggle = icon::toggle(ui, Icon::PanelSplit, panel_split, true, hover_of(keys::set_view("panel", Some("diagram")), None));
+                    if panel_split {
+                        lit_toggle = Some(toggle.id);
+                    }
+                    if toggle.clicked() {
                         let params = if panel_split {
                             json!({ "function": function, "view": "diagram" })
                         } else {
@@ -5954,30 +6079,36 @@ impl Content<'_> {
                 asked = Some(panels::Asked::Command("view.detach".to_owned(), json!({ "function": function })));
             }
         });
-        asked
+        (asked, lit_toggle)
     }
 
     /// The tab of a type (ide.md 3): its toolbar, with its one view and where its window is, and its text. A press in the
     /// tab of a type that is not shown shows it, as in the tab of a function.
     fn type_tab(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
-        let asked = self.type_toolbar(ui, file, detached);
-        if view_of_type(self.view, file) == ViewKind::Type {
+        let (asked, toggle) = self.type_toolbar(ui, file, detached);
+        let at = if view_of_type(self.view, file) == ViewKind::Type {
             self.type_form(ui, file);
+            KeysAt::Nowhere
         } else {
             let theme = self.ide.theme();
-            self.text(ui, None, file, theme);
-        }
+            self.text(ui, None, file, theme)
+        };
         let shown = self.view.main.type_file.as_deref() == Some(file);
+        if !detached && shown {
+            self.give_keys(ui, &Opened::Type(file.to_owned()), at, toggle);
+        }
         if !detached && !shown && ui.ui_contains_pointer() && ui.input(|input| input.pointer.primary_pressed()) {
             return asked.or(Some(panels::Asked::ShowFile { file: file.to_owned(), preview: false }));
         }
         asked
     }
 
-    /// The toolbar of the tab of a type: its views, `Type` and `Text` (`view.set_view`), then `Open in a window` or `Dock`.
-    fn type_toolbar(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
+    /// The toolbar of the tab of a type: its views, `Type` and `Text` (`view.set_view`), then `Open in a window` or `Dock`. With
+    /// what it asks, the toggle of the view shown.
+    fn type_toolbar(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> (Option<panels::Asked>, Option<egui::Id>) {
         let tokens = kit_shell::theme::Tokens::of(ui.ctx());
         let mut asked = None;
+        let mut lit_toggle = None;
         toolbar_row(ui, |ui| {
             egui::Frame::new()
                 .fill(tokens.sunken)
@@ -5988,9 +6119,11 @@ impl Content<'_> {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let now = view_of_type(self.view, file);
                     for shown in self.ide.kinds.views(file) {
-                        if icon::toggle(ui, shown.icon, shown.id == now, true, hover_of(keys::set_view(shown.id.as_str(), None), None)).clicked()
-                            && shown.id != now
-                        {
+                        let toggle = icon::toggle(ui, shown.icon, shown.id == now, true, hover_of(keys::set_view(shown.id.as_str(), None), None));
+                        if shown.id == now {
+                            lit_toggle = Some(toggle.id);
+                        }
+                        if toggle.clicked() && shown.id != now {
                             let params = json!({ "file": file, "view": shown.id.as_str() });
                             asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
                         }
@@ -6002,7 +6135,7 @@ impl Content<'_> {
                 asked = Some(panels::Asked::Command(id.to_owned(), json!({ "file": file })));
             }
         });
-        asked
+        (asked, lit_toggle)
     }
 
     /// The view `Type` of the tab of a type (ide.md 3): its form, made from the text that the view `Text` reads of its file.
@@ -6048,8 +6181,11 @@ impl Content<'_> {
     /// The tab of a function among the tabs of the project: its toolbar, and the view or the two of a split.
     fn function(&mut self, ui: &mut egui::Ui, function: &str) -> Option<panels::Asked> {
         let shown = self.view.main.function.as_deref() == Some(function);
-        let asked = self.toolbar(ui, function, false);
-        self.views(ui, function, false);
+        let (asked, toggle) = self.toolbar(ui, function, false);
+        let at = self.views(ui, function, false);
+        if shown {
+            self.give_keys(ui, &Opened::Function(function.to_owned()), at, toggle);
+        }
         if !shown && ui.ui_contains_pointer() && ui.input(|input| input.pointer.primary_pressed()) {
             return asked.or(Some(panels::Asked::Show { function: function.to_owned(), preview: false }));
         }
@@ -6059,7 +6195,7 @@ impl Content<'_> {
     /// A detached window (ide.md 9): the toolbar of its function, its canvas, its inspector beside it and the palette of
     /// functions on the other side when the user shows them.
     fn detached(&mut self, ui: &mut egui::Ui, function: &str) {
-        let asked = self.toolbar(ui, function, true);
+        let (asked, _) = self.toolbar(ui, function, true);
         self.asked.extend(asked);
         let view = self.view;
         if self.ide.prefs.detached_inspector
@@ -6077,11 +6213,13 @@ impl Content<'_> {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.palette(ui, Some(function)));
             });
         }
-        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| self.views(ui, function, true));
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            self.views(ui, function, true);
+        });
     }
 
-    /// The view of a tab, or the two of a split.
-    fn views(&mut self, ui: &mut egui::Ui, function: &str, detached: bool) {
+    /// The view of a tab, or the two of a split, and what takes the keyboard in it: the first of a split that has something.
+    fn views(&mut self, ui: &mut egui::Ui, function: &str, detached: bool) -> KeysAt {
         let view = self.view;
         let file = file_of_tab(view, function).map(str::to_owned);
         let theme = self.ide.theme();
@@ -6098,11 +6236,15 @@ impl Content<'_> {
                 let shown = self.ide.divider_shown(function, tab);
                 let rect = ui.available_rect_before_wrap();
                 let [left, grip, right] = split::places(rect, shown.divider);
+                let mut at = KeysAt::Nowhere;
                 for (place, kind) in [(left, first), (right, second)] {
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                    let of_view = ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
                         ui.set_clip_rect(place.intersect(ui.clip_rect()));
-                        self.one_view(ui, function, kind, file.as_deref(), theme);
+                        self.one_view(ui, function, kind, file.as_deref(), theme)
                     });
+                    if at == KeysAt::Nowhere {
+                        at = of_view.inner;
+                    }
                 }
                 let moved = split::line(ui, egui::Id::unique(("split-divider", function, detached)), rect, grip);
                 ui.advance_cursor_after_rect(rect);
@@ -6127,12 +6269,14 @@ impl Content<'_> {
                         self.ide.divider_held = Some((function, tab, Some(published)));
                     }
                 }
+                at
             }
             Tab { view: kind, split: None, .. } => self.one_view(ui, function, kind, file.as_deref(), theme),
         }
     }
 
-    fn one_view(&mut self, ui: &mut egui::Ui, function: &str, kind: ViewKind, file: Option<&str>, theme: Theme) {
+    /// A view of a tab, and what takes the keyboard in it.
+    fn one_view(&mut self, ui: &mut egui::Ui, function: &str, kind: ViewKind, file: Option<&str>, theme: Theme) -> KeysAt {
         match kind {
             // A function has no view `Type` (`view.set_view` refuses it): its diagram.
             ViewKind::Diagram | ViewKind::Type => self.diagram(ui, function, theme),
@@ -6140,27 +6284,32 @@ impl Content<'_> {
                 Some(file) => self.text(ui, Some(function), file, theme),
                 None => {
                     ui.label(RichText::new("This function has no file").weak());
+                    KeysAt::Nowhere
                 }
             },
-            ViewKind::Block => self.block(ui, function, file, theme),
+            ViewKind::Block => {
+                self.block(ui, function, file, theme);
+                KeysAt::Nowhere
+            }
             ViewKind::Panel => self.panel(ui, function, theme),
         }
     }
 
-    fn diagram(&mut self, ui: &mut egui::Ui, function: &str, theme: Theme) {
+    fn diagram(&mut self, ui: &mut egui::Ui, function: &str, theme: Theme) -> KeysAt {
         let view = self.view;
         let window = view.window_of(function);
+        let coming = window.is_some_and(|window| !window.kept);
         // Its text does not parse: the diagram shows the file, and cannot be edited (commands.md 9.1).
         let file = file_of(view, function);
         let locked = file.as_ref().and_then(|file| self.ide.texts.get(file)).is_some_and(text::Editing::locks_diagram);
         let Some(drawn) = self.ide.drawn.get_mut(function) else {
             ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
-            return;
+            return KeysAt::awaited(coming);
         };
         if drawn.canvas.drawing().is_none() {
-            let text = if window.is_none_or(|window| window.kept) { "This function is not drawn now: see Problems" } else { "Drawing…" };
+            let text = if coming { "Drawing…" } else { "This function is not drawn now: see Problems" };
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
-            return;
+            return KeysAt::awaited(coming);
         }
         let mut shown = window.map(|window| canvas_shown(window, &self.ide.settings)).unwrap_or_default();
         // It no longer draws: its last drawing stays, dimmed and read only, under a band (ide.md 3).
@@ -6191,6 +6340,7 @@ impl Content<'_> {
         if !disabled {
             craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.response.id, keys::canvas_keys());
         }
+        let at = if disabled { KeysAt::Nowhere } else { KeysAt::View(response.response.id) };
         if let Some(gesture) = response.gesture {
             self.ide.canvas_gesture = Some(engine_gesture(gesture));
         }
@@ -6213,7 +6363,7 @@ impl Content<'_> {
             self.ide.refuse_move(view, function);
         }
         if window.is_none() || disabled {
-            return;
+            return at;
         }
         // "Unfold" or "Fold" of a construction of constants (notation 3.1): the view changes and not the file, so
         // in a function of a shipped library too.
@@ -6574,7 +6724,7 @@ impl Content<'_> {
             }
         }
         if shipped {
-            return;
+            return at;
         }
         if let Some((structure, arm)) = response.tab {
             self.asked
@@ -6587,6 +6737,7 @@ impl Content<'_> {
                 json!({ "function": function, "state": { "iterations": { looped: iteration } } }),
             ));
         }
+        at
     }
 
     /// The view `Block` (ide.md 3): the block of the drawing of the function, and the commands of the block it sends.
@@ -6620,10 +6771,10 @@ impl Content<'_> {
 
     /// The view `Panel` (ide.md 3): the front panel of the function, at its size, out of a run: its controls take no
     /// gesture.
-    fn panel(&mut self, ui: &mut egui::Ui, function: &str, theme: Theme) {
+    fn panel(&mut self, ui: &mut egui::Ui, function: &str, theme: Theme) -> KeysAt {
         let Some(drawing) = self.ide.drawn.get(function).and_then(|drawn| drawn.canvas.drawing().cloned()) else {
             ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
-            return;
+            return KeysAt::awaited(self.view.window_of(function).is_some_and(|window| !window.kept));
         };
         // The session gives the panel of the file now even when the function does not draw, on the drawing kept too (ide.md 3,
         // #611). With none, a function that does not draw says so, as the diagram does, and a bug of the tool as the view
@@ -6636,12 +6787,12 @@ impl Content<'_> {
                 (false, false) => "This function is not drawn now: see Problems",
             };
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
-            return;
+            return KeysAt::awaited(drawn && !drawing.panel_failed);
         };
         let editable = self.ide.panel_editable(self.view, function);
         if elements.is_empty() && !editable {
             ui.centered_and_justified(|ui| ui.label(RichText::new("No element on the panel.").weak()));
-            return;
+            return KeysAt::Nowhere;
         }
         let theme = if theme == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
         // The values of the last run of the function, over its starting values: those of the run going, or kept after it. Merged
@@ -6710,7 +6861,7 @@ impl Content<'_> {
             for intent in intents {
                 self.ide.panel_intent(self.host, self.view, function, intent, elements);
             }
-            return;
+            return KeysAt::View(response.id);
         }
         let pane = self.ide.panels.entry(function.to_owned()).or_default();
         let intents = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.show(ui, shown, theme, operated.is_some())).inner;
@@ -6720,10 +6871,11 @@ impl Content<'_> {
                 self.ide.set_element(self.host, &run, intent);
             }
         }
+        KeysAt::Nowhere
     }
 
     /// The view `Text` of a file: of a function, or of a type, which has no diagram.
-    fn text(&mut self, ui: &mut egui::Ui, function: Option<&str>, file: &str, theme: Theme) {
+    fn text(&mut self, ui: &mut egui::Ui, function: Option<&str>, file: &str, theme: Theme) -> KeysAt {
         let dark = theme == Theme::Dark;
         // The lines of what is selected in the diagram, tinted (notation 2.5): a node, and a wire's line that gives it
         // and the lines that read it.
@@ -6740,6 +6892,12 @@ impl Content<'_> {
             function.and_then(|function| self.ide.drawn.get(function)).and_then(|drawn| drawn.canvas.drawing()).map(|drawing| drawing.as_ref());
         let known = text::Known { callables: &self.ide.callables.list, functions: &self.view.functions, types: &self.view.types, drawing };
         let said = editing.show(ui, dark, select, &tints, &known);
+        // No field while the text is being read, and none when it could not be.
+        let at = match editing.field_id {
+            _ if editing.failure.is_some() => KeysAt::Nowhere,
+            Some(id) if !editing.loading() => KeysAt::View(id),
+            _ => KeysAt::Later,
+        };
         if let Some(asked) = said.asked {
             editing.answer(self.host, asked);
         }
@@ -6750,6 +6908,7 @@ impl Content<'_> {
             None if said.nowhere => self.ide.say("Go to definition: no definition of a value, a function or a type of the project there"),
             None => {}
         }
+        at
     }
 }
 
