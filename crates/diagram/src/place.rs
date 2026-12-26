@@ -2473,6 +2473,27 @@ fn slide_chain(
             wall = left;
         }
     }
+    // For each column, the right reach of the last free node of the chain between it and the wall: that node stops the
+    // narrowest channel before the wall, and every free node before it slides by the same amount (notation 2.1, "A
+    // partial `layout` section"). With no free node between, the node itself is the last one.
+    let mut last_free_right = vec![None; chain_of.len()];
+    let mut last_free = None;
+    for (column, on_chain) in chain_of.iter().enumerate().rev() {
+        if let Some(slot) = last_free_right.get_mut(column) {
+            *slot = last_free;
+        }
+        if let Some((local, _)) = *on_chain
+            && columns.get(local) == Some(&column)
+        {
+            if is_fixed.get(local).copied().unwrap_or(false) {
+                last_free = None;
+            } else if last_free.is_none()
+                && let Some((_, right, ..)) = reach_of(body, local, placed)
+            {
+                last_free = Some(right);
+            }
+        }
+    }
     let mut by_left: Vec<(i64, i64, i64, i64)> =
         fixed.iter().filter(|&&local| !on_axis.get(local).copied().unwrap_or(false)).filter_map(|&local| reach_of(body, local, placed)).collect();
     by_left.sort_unstable();
@@ -2505,7 +2526,8 @@ fn slide_chain(
                     .max();
                 let Some(need) = need else { break };
                 // As far as the wall lets it, down to the grid, and never back.
-                let room = walls.get(column).copied().unwrap_or(i64::MAX).saturating_sub(style::min_channel()).saturating_sub(x1);
+                let last_right = last_free_right.get(column).copied().flatten().map(|right| right.saturating_add(offset)).unwrap_or(x1);
+                let room = walls.get(column).copied().unwrap_or(i64::MAX).saturating_sub(style::min_channel()).saturating_sub(last_right);
                 let step = size::up(need).min(room - room.rem_euclid(style::grid()));
                 if step <= 0 {
                     break;

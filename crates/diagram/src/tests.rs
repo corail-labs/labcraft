@@ -7219,3 +7219,58 @@ fn a_call_knows_what_it_calls_and_what_it_opens() {
         assert!(calls.contains(&expected), "{expected:?} in {calls:?}");
     }
 }
+
+/// Notation 2.1, "A partial `layout` section": a free node of the chain that slides out from under a placed node stops before
+/// the next node of the chain that the file places, "so that the chain never runs backward". Here `out` covers the right end
+/// of `e2`; `e3`, free too, stands between `e2` and `e4`, which the file places where the automatic placement puts it.
+#[test]
+fn a_free_node_of_the_chain_that_slides_leaves_room_for_the_next_one_before_a_placed_one() {
+    let main = "labcraft 1\n\nuse core\nuse time\n\nfn main(a: f64, err: error = none) -> (out: f64, err: error) {\n    \
+                e1 = time.wait(1 ms, err: err)\n    e2 = time.wait(2 ms, err: e1)\n    e3 = time.wait(3 ms, err: e2)\n    \
+                e4 = time.wait(4 ms, err: e3)\n    out = core.neg(a)\n    err = e4\n}\n";
+    let automatic = drawing_with_layout(main, "");
+    let stands =
+        |drawing: &crate::Drawing, name: &str| drawing.in_frame(drawing.placed.iter().position(|placed| placed.name == name).unwrap()).unwrap();
+    let (width, (second, top), fourth) = (placed_named(&automatic, "e2").width, stands(&automatic, "e2"), stands(&automatic, "e4").0);
+    let layout = format!("node e4 at ({}, {})\n    node out at ({}, {})", fourth / 100, top / 100, (second + width) / 100 - 8, top / 100 + 8);
+    let drawing = drawing_with_layout(main, &layout);
+    let (e2, e3, e4) = (stands(&drawing, "e2").0, stands(&drawing, "e3").0, stands(&drawing, "e4").0);
+    assert_eq!(e2, second, "{layout}\n`e2` moved to {e2}; without entries it is at {second}; `e3` at {e3}, `e4` at {e4}; {:?}", drawing.warnings);
+    assert!(
+        e3 + width + crate::style::min_channel() <= e4,
+        "{layout}\nwidth {width}; `e3` from {e3} to {}, then the narrowest channel to `e4` at {e4}; `e2` at {e2}; without entries `e2` at {second}, `e3` at {}; {:?}",
+        e3 + width,
+        stands(&automatic, "e3").0,
+        drawing.warnings
+    );
+}
+
+/// The same chain with five free nodes between `e2` and the placed `e8`. A sum of widths leaves out the channels, so the
+/// last free node used to run past `e8`; the last free node itself must stop the narrowest channel before it.
+#[test]
+fn a_long_free_chain_still_stops_before_the_placed_node() {
+    let main = "labcraft 1\n\nuse core\nuse time\n\nfn main(a: f64, err: error = none) -> (out: f64, err: error) {\n    \
+                e1 = time.wait(1 ms, err: err)\n    e2 = time.wait(2 ms, err: e1)\n    e3 = time.wait(3 ms, err: e2)\n    \
+                e4 = time.wait(4 ms, err: e3)\n    e5 = time.wait(5 ms, err: e4)\n    e6 = time.wait(6 ms, err: e5)\n    \
+                e7 = time.wait(7 ms, err: e6)\n    e8 = time.wait(8 ms, err: e7)\n    out = core.neg(a)\n    err = e8\n}\n";
+    let automatic = drawing_with_layout(main, "");
+    let stands =
+        |drawing: &crate::Drawing, name: &str| drawing.in_frame(drawing.placed.iter().position(|placed| placed.name == name).unwrap()).unwrap();
+    let (width, (second, top), last_width, placed) =
+        (placed_named(&automatic, "e2").width, stands(&automatic, "e2"), placed_named(&automatic, "e7").width, stands(&automatic, "e8").0);
+    let layout = format!("node e8 at ({}, {})\n    node out at ({}, {})", placed / 100, top / 100, (second + width) / 100 - 8, top / 100 + 8);
+    let drawing = drawing_with_layout(main, &layout);
+    let e2 = stands(&drawing, "e2").0;
+    let last = stands(&drawing, "e7").0;
+    assert_eq!(
+        e2, second,
+        "{layout}\n`e2` moved to {e2}; without entries it is at {second}; `e7` at {last}, `e8` at {placed}; {:?}",
+        drawing.warnings
+    );
+    assert!(
+        last + last_width + crate::style::min_channel() <= placed,
+        "{layout}\n`e7` from {last} to {}, then the narrowest channel to `e8` at {placed}; `e2` at {e2}; {:?}",
+        last + last_width,
+        drawing.warnings
+    );
+}
