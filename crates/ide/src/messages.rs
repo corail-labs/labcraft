@@ -66,6 +66,8 @@ pub(crate) enum Kind {
     Run,
     /// The answer of `Save`.
     Save,
+    /// What an undo made in the window undid: the step of this number.
+    Undone(u64),
 }
 
 struct Message {
@@ -122,7 +124,15 @@ impl Messages {
     pub fn follow_step(&mut self, step: Option<u64>, own: bool) {
         // Undone or done again, the last step is one already seen, whoever made it.
         let seen = step <= self.newest;
-        if step != self.step && (own || seen) && self.pressed {
+        let undone = match self.message {
+            Some(Message { kind: Kind::Undone(undone), .. }) => Some(undone),
+            _ => None,
+        };
+        // The undo that the message says, whatever the user did before the history was read again.
+        let told = undone.is_some() && step < undone && undone <= self.step;
+        // A step made since that undo, before its answer came.
+        let past = undone.is_some() && step > undone && own;
+        if step != self.step && (own || seen) && (self.pressed || past) && !told {
             self.message = None;
         }
         self.step = step;
@@ -162,7 +172,7 @@ impl Messages {
         let segment = match message.kind {
             Kind::Refusal => segment.alert(),
             Kind::Run => segment.alert().command(REVEAL_RUN).hover("Click to show Run"),
-            Kind::Tip | Kind::Save => segment,
+            Kind::Tip | Kind::Save | Kind::Undone(_) => segment,
         };
         Some((self.said, segment))
     }
@@ -251,6 +261,26 @@ mod tests {
         press(&mut messages);
         messages.follow_step(Some(5), false);
         assert!(said(&mut messages, 0.5).is_some(), "no other step");
+    }
+
+    #[test]
+    fn what_was_undone_stays_when_its_undo_is_read_late_and_goes_at_the_next_gesture() {
+        let mut messages = Messages::default();
+        messages.follow_step(Some(2), true);
+        messages.say(Kind::Undone(2), "Undone: b · user");
+        press(&mut messages);
+        messages.follow_step(Some(1), true);
+        assert!(said(&mut messages, 0.0).is_some(), "the undo that it says");
+        messages.follow_step(Some(2), true);
+        assert!(said(&mut messages, 0.1).is_none(), "a redo");
+        messages.say(Kind::Undone(2), "Undone: b · user");
+        press(&mut messages);
+        messages.follow_step(Some(3), true);
+        assert!(said(&mut messages, 0.2).is_none(), "a new step");
+        messages.say(Kind::Undone(3), "Undone: c · user");
+        assert!(messages.show(&egui::Context::default(), 0.3).is_some_and(|(_, segment)| !segment.alert), "no orange mark");
+        messages.follow_step(Some(4), true);
+        assert!(said(&mut messages, 0.4).is_none(), "a step made before the answer of the undo came, with no key since");
     }
 
     #[test]

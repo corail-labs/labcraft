@@ -119,6 +119,144 @@ fn a_gesture_done_takes_the_refusal_away_and_the_pointer_keeps_it() {
     assert!(shown_in_bar(&harness, said).is_none(), "once it left");
 }
 
+/// What the window says of the history: the last step in the middle of the bar, the name of the button `Undo`, and the message
+/// of an undo.
+fn told(harness: &Harness<'_, State>) -> (Vec<String>, String, Option<String>) {
+    let (undone, last) = announced(harness).into_iter().partition::<Vec<_>, _>(|text| text.starts_with("Undone"));
+    let buttons = harness.query_all_by_role(Role::Button).filter_map(|node| said_by(&node));
+    let button = buttons.into_iter().find(|name| name.starts_with("Undo: ") || name == "Nothing to undo").expect("the button Undo");
+    (last, button, undone.into_iter().next())
+}
+
+/// What [`told`] gives: the last step, the hover of `Undo`, the message.
+fn says(last: &str, button: &str, undone: &str) -> (Vec<String>, String, Option<String>) {
+    let some = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+    (some(last).into_iter().collect(), button.to_owned(), some(undone))
+}
+
+fn redo(harness: &mut Harness<'_, State>) {
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    steps(harness, 2);
+    written(harness);
+}
+
+/// #1022: after an undo, the last step of the bar and the hover of `Undo` name the step that the next one undoes, and a message
+/// says what was undone. The labels are those of the two steps, `node.add` and `node.delete`.
+#[test]
+fn an_undo_names_the_step_undone_and_the_bar_the_one_before() {
+    let mut harness = harness(fake());
+    add_abs(&mut harness);
+    run_in_palette(&mut harness, "node.delete {\"file\": \"main.lcf\", \"nodes\": [\"a\"]}");
+    written(&mut harness);
+    assert_eq!(told(&harness), says("Delete nodes · user", "Undo: Delete nodes", ""), "the two steps");
+    undo(&mut harness);
+    assert_eq!(told(&harness), says("Add node · user", "Undo: Add node", "Undone: Delete nodes · user"), "the first undo");
+    assert!(shown_in_bar(&harness, "Undone: Delete nodes · user").is_some());
+    shot(&mut harness, "message-undone");
+    undo(&mut harness);
+    assert_eq!(told(&harness), says("", "Nothing to undo", "Undone: Add node · user"), "the second undo");
+    redo(&mut harness);
+    assert_eq!(told(&harness), says("Add node · user", "Undo: Add node", ""), "a redo");
+}
+
+/// Ctrl+Z then Ctrl+Y before the session answers the first: the step is done again, and nothing says that it was undone.
+#[test]
+fn a_step_done_again_at_once_is_not_said_undone() {
+    let mut harness = harness(fake());
+    add_abs(&mut harness);
+    add_abs(&mut harness);
+    undo(&mut harness);
+    let before = says("Add node · user", "Undo: Add node", "Undone: Add node · user");
+    assert_eq!(told(&harness), before);
+    for (id, key) in [("history.undo", Key::Z), ("history.redo", Key::Y)] {
+        *harness.state().host.hold.borrow_mut() = Some(id);
+        harness.key_press_modifiers(Modifiers::COMMAND, key);
+        steps(&mut harness, 1);
+    }
+    assert_eq!(harness.state().host.held.borrow().len(), 2, "both wait for their answer");
+    harness.state().host.release();
+    steps(&mut harness, 2);
+    written(&mut harness);
+    assert_eq!(told(&harness), says("Add node · user", "Undo: Add node", ""));
+}
+
+/// An undo made by an agent says nothing in the window, and the bar follows it; one of a step of an agent, made in the
+/// window, says whose the step was.
+#[test]
+fn an_undo_of_an_agent_has_no_message_and_one_of_its_step_names_it() {
+    let mut harness = harness(fake());
+    let agent = labcraft_engine::Author::Agent("claude".to_owned());
+    let by_agent = |harness: &mut Harness<'_, State>, id: &str, params: Value| {
+        harness.state().host.session.borrow_mut().execute_as(&agent, id, &params).unwrap();
+        written(harness);
+    };
+    add_abs(&mut harness);
+    let add = json!({ "file": "main.lcf", "call": "core.not" });
+    by_agent(&mut harness, "node.add", add.clone());
+    assert_eq!(told(&harness), says("Add node · claude", "Undo: Add node", ""));
+    by_agent(&mut harness, "history.undo", json!({}));
+    assert_eq!(told(&harness), says("Add node · user", "Undo: Add node", ""));
+    by_agent(&mut harness, "node.add", add);
+    undo(&mut harness);
+    assert_eq!(told(&harness), says("Add node · user", "Undo: Add node", "Undone: Add node · claude"));
+}
+
+/// Several undos that the window reads at once: it asks for more steps until it finds the last one done, and names none
+/// meanwhile. One step more, and it asks for few again.
+#[test]
+fn the_last_step_done_is_found_far_down_the_history() {
+    let mut harness = harness(fake());
+    let execute = |harness: &Harness<'_, State>, id: &str, params: Value| {
+        harness.state().host.session.borrow_mut().execute(id, &params).unwrap();
+    };
+    execute(&harness, "constant.add", json!({ "file": "main.lcf", "value": "1.0" }));
+    written(&mut harness);
+    let first = told(&harness);
+    assert_ne!(first, says("Add node · user", "Undo: Add node", ""), "a label of its own");
+    for _ in 0..9 {
+        execute(&harness, "node.add", json!({ "file": "main.lcf", "call": "core.abs" }));
+    }
+    written(&mut harness);
+    assert_eq!(told(&harness), says("Add node · user", "Undo: Add node", ""));
+    for _ in 0..9 {
+        execute(&harness, "history.undo", json!({}));
+    }
+    // A session slow to answer: each answer is read on its own.
+    *harness.state().host.hold.borrow_mut() = Some("history.list");
+    written(&mut harness);
+    harness.state().host.release();
+    steps(&mut harness, 1);
+    assert_eq!(told(&harness), says("", "Undo: the last step", ""), "not found yet");
+    *harness.state().host.hold.borrow_mut() = None;
+    harness.state().host.release();
+    steps(&mut harness, 6);
+    assert_eq!(told(&harness), first, "the tenth of the list");
+    execute(&harness, "node.add", json!({ "file": "main.lcf", "call": "core.abs" }));
+    written(&mut harness);
+    execute(&harness, "node.add", json!({ "file": "main.lcf", "call": "core.abs" }));
+    written(&mut harness);
+    let sent = harness.state().host.sent.borrow();
+    let last = sent.iter().rev().find(|(id, _)| id == "history.list").map(|(_, params)| params.clone());
+    assert_eq!(last, Some(json!({ "limit": 2 })), "not the whole history after each edit");
+}
+
+/// Everything undone, no step is looked for: the window asks for few steps, however many were undone.
+#[test]
+fn with_nothing_left_to_undo_the_window_asks_for_few_steps() {
+    let mut harness = harness(fake());
+    for _ in 0..4 {
+        add_abs(&mut harness);
+    }
+    for _ in 0..4 {
+        undo(&mut harness);
+    }
+    assert_eq!(told(&harness).1, "Nothing to undo");
+    written(&mut harness);
+    let sent = harness.state().host.sent.borrow();
+    let last = sent.iter().rev().find(|(id, _)| id == "history.list").map(|(_, params)| params.clone());
+    assert_eq!(last, Some(json!({ "limit": 2 })));
+}
+
 /// A run of `answer`, which has no input, that ends as `report` says.
 fn run_ends(harness: &mut Harness<'_, State>, report: Value) {
     let host = &harness.state().host;

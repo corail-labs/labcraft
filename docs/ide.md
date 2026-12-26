@@ -75,7 +75,7 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `▷` of `Ru
 - **Bottom: what happens.** `Problems` and `Run`, two tabs.
 - **At the two sides, the bars of icons** (below), an icon for each view.
 - **The status bar**: on the left, the file shown and whether it is written; in the middle, one thing at a time: a
-  message ("The messages", below), the gestures under the pointer, or the last step of the history and its author
+  message ("The messages", below), the gestures under the pointer, or the last step of the history that is not undone and its author
   ([commands.md](commands.md) 9.1); on the right, in the `Text` view, the line and the column (`Line 21, column 13`); then, before color by type, where a
   run of the function shown would go, as the `Run` panel chooses it (section 4): `Simulation`, `No simulation` or
   `Real hardware` ([io.md](io.md) 9), the last only when the run would reach it, in real time, and only it tinted (the
@@ -219,8 +219,9 @@ palette, the status bar, the hovers and the panels. The menus and the context me
 **The messages.** A message never moves the canvas and never pops up over it.
 
 - **The middle of the status bar** says one thing at a time, the first of: why a command or a gesture has just been
-  refused, with an orange mark, or a tip on the gesture just made, with none; the gestures that act on what is under the
-  pointer (the hints, above); the last step of the history and its author. A message stays 8 seconds, and as long as the
+  refused, with an orange mark, or, with none, a tip on the gesture just made, or the step that an undo made in a window has
+  just undone and its author (`Undone: Delete nodes · user`); the gestures that act on what is under the
+  pointer (the hints, above); the last step of the history that is not undone and its author, none when nothing is left to undo. A message stays 8 seconds, and as long as the
   pointer is over it. A new one takes its place, and so does the next gesture done or undone: what was refused is past.
 - **A run that fails** (an error, a fault, a run refused) says so there too, and in the panel `Run`; a click on the
   message shows the panel. Its 8 seconds start when the user next moves the pointer or presses a key in the window, since

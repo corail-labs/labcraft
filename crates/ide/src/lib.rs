@@ -298,13 +298,34 @@ pub struct StartList {
 }
 
 /// What the history says, for the top bar and the status bar.
-#[derive(Default)]
 struct History {
+    /// The label of the step that undo would take back.
     undo: Option<String>,
     redo: Option<String>,
+    /// That same step with its author, once the window has read it.
     last: Option<String>,
     generation: Option<u64>,
     asked: Option<Reply>,
+    /// How many steps the window asks for: those undone come first in the list, before the one that undo would take back.
+    limit: usize,
+}
+
+impl Default for History {
+    fn default() -> History {
+        History { undo: None, redo: None, last: None, generation: None, asked: None, limit: 2 }
+    }
+}
+
+impl History {
+    fn ask(&mut self, host: &dyn Host) {
+        self.asked = Some(host.send("history.list", json!({ "limit": self.limit })));
+    }
+}
+
+/// The label of a step and its author, as the status bar names it, from an answer of the session that has both.
+fn step_named(step: &Value) -> Option<String> {
+    let text = |key: &str| step.get(key).and_then(Value::as_str);
+    Some(format!("{} · {}", text("label")?, text("author")?))
 }
 
 /// A tab moved or closed by a gesture on the dock, asked of the session: the dock leaves it where the gesture put it
@@ -1828,9 +1849,18 @@ impl Ide {
             }
         }
         let mut failures = Vec::new();
+        let (mut undone, mut redone) = (None, None);
         let mut take = |id: &str, reply: &Reply| match reply.take() {
             None => true,
-            Some(Ok(_)) => false,
+            Some(Ok(result)) => {
+                let number = result.get("step").and_then(Value::as_u64);
+                match id {
+                    "history.undo" => (undone, redone) = (number.zip(step_named(&result)), None),
+                    "history.redo" => redone = number,
+                    _ => {}
+                }
+                false
+            }
             Some(Err(error)) => {
                 failures.push(format!("{id}: {}", error.message));
                 false
@@ -1976,6 +2006,13 @@ impl Ide {
         if let Some(added) = on_panel {
             self.messages.say(Kind::Tip, added);
         }
+        if let Some((number, step)) = undone {
+            self.messages.say(Kind::Undone(number), format!("Undone: {step}"));
+        }
+        // Done again before the history was read: no step is seen to change.
+        if let Some(number) = redone {
+            self.messages.take_back(Kind::Undone(number));
+        }
         for (function, element) in dropped {
             self.ask_panel_select(host, &function, vec![element.clone()]);
             self.panel_naming.insert(function, element);
@@ -2046,25 +2083,29 @@ impl Ide {
         if let Some(result) = self.history.asked.as_ref().and_then(Reply::take) {
             self.history.asked = None;
             if let Ok(value) = result {
-                let step = value.get("steps").and_then(Value::as_array).and_then(|steps| steps.first());
-                let text = |value: Option<&Value>, key: &str| value.and_then(|value| value.get(key)).and_then(Value::as_str).map(str::to_owned);
-                let label = text(step, "label");
-                let author = text(step, "author");
-                // Where the history stands: a step undone stays in the list.
+                // Where the history stands: a step undone stays in the list, before the last one done.
                 let done = value.get("undo").and_then(Value::as_u64);
-                self.messages.follow_step(done, author.as_deref() == Some("user"));
-                self.history.last = label.clone().map(|label| match &author {
-                    Some(author) => format!("{label} · {author}"),
-                    None => label,
-                });
-                self.history.undo =
-                    value.get("undo").filter(|undo| !undo.is_null()).map(|_| label.clone().unwrap_or_else(|| "the last step".to_owned()));
+                let steps = value.get("steps").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+                let at = done.and_then(|done| steps.iter().position(|step| step.get("step").and_then(Value::as_u64) == Some(done)));
+                let step = at.and_then(|at| steps.get(at));
+                let text = |key: &str| step.and_then(|step| step.get(key)).and_then(Value::as_str);
+                self.history.last = step.and_then(step_named);
+                self.history.undo = done.map(|_| text("label").unwrap_or("the last step").to_owned());
                 self.history.redo = value.get("redo").filter(|redo| !redo.is_null()).map(|_| "the step undone".to_owned());
+                if done.is_some() && at.is_none() && value.get("truncated").and_then(Value::as_bool) == Some(true) {
+                    // Further down the list: no step is named until it is found.
+                    self.history.limit = self.history.limit.saturating_mul(2);
+                    self.history.ask(host);
+                } else {
+                    self.messages.follow_step(done, text("author") == Some("user"));
+                    // Enough for the next undo.
+                    self.history.limit = at.unwrap_or(0) + 2;
+                }
             }
         }
         if self.history.asked.is_none() && self.history.generation != Some(view.generation) {
             self.history.generation = Some(view.generation);
-            self.history.asked = Some(host.send("history.list", json!({ "limit": 1 })));
+            self.history.ask(host);
         }
     }
 

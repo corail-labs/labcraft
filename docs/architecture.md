@@ -2161,7 +2161,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   are drawn as lines: a glyph that no installed face has stops egui, and the web has no fonts of the system.
 - **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which knows no window.
   `Messages` holds the message that passes, one at a time, with its kind (a refusal, a tip, a run that failed, the answer
-  of `Save`), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip
+  of `Save`, the step that an undo undid), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip
   as `Intent::Tip`. `status` of `kit-shell` draws it in the `Middle` of the bar. A problem that lasts is a `Notice`, its
   text and what it offers: those of the session come in the `Snapshot`, those that the app finds outside a session by
   `Ide::set_lasting`, which takes them away too.
