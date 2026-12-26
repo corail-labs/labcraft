@@ -1,5 +1,5 @@
 {
-  "how": "Twelve independent branches, one instrument each, no latency, the default timeout of 2 s (libs/visa/simulation.md 2; spec 8, discrete-event clock). `scpi.query_block` (libs/scpi/query_block.lcf; spec A.3) writes `DATA?`, whose answer waits as its bytes and a `\\n` (simulation.md 4, Bytes), then reads it with `visa.read_bytes`; once an error is on the wire, each native node is skipped and each read passes it on, reading nothing (spec 7.2; libs/visa/read_bytes.lcf), and `bytes.read_u8` of nothing gives 0 (spec A.2). DEV0 `#15hello`: `#`, digit 1, length 5, `hello` (base64 `aGVsbG8=`, commands.md 5), then the `\\n`: no error. DEV9 `#10`: length 0, a read of 0 bytes, then the `\\n`: empty bytes, no error. DEV1 `#0` (48 below 49) and DEV4 `#A` (65 above 57) raise `e7` (line 41); DEV3 `h` is no `#`, `e4` (line 34); DEV5 has `X` where the `\\n` goes, `e17` (line 90, the `\\\\` of the literal is one backslash, spec 14.1); for these four `ended` is false, so `visa.read` takes what is left up to its `\\n` (`hello`, `ello`, empty), with no error, and `errors.merge(wrong, none)` is `wrong`, `others` empty (spec 7.4). DEV6, an empty answer, reads `\\n` as its mark (`e4`), DEV7 `#` reads `\\n` as its digit (`e7`), DEV8 `#2a` reads `a` and `\\n` as its length digits (`e9`, line 71, `newline` true): `ended` is true, nothing more is read. Each is a `scpi.unexpected_response` of `errors.raise_if`, code 0, the literal of the library as message (spec 7.1, A.2). DEV10 `#9999999999`: digit 9, then nine 9s, 999999999 above 16777216: `e10` (line 75) is `io.too_long`, code 0, message from `string.format` with the integer in decimal (spec 5.4); no more is read, so the `\\n` still waits. DEV2 `#15hel`: length 5 but 4 bytes left, so `visa.read_bytes` waits the 2 s timeout and fails with `io.timeout`, code -1073807339, taking nothing (simulation.md 4 and 6); `visa.sim.read` gives it with its VISA code, so the arm `code -1073807339` passes it on: origin node `d1`, line 37 of read_bytes.lcf, under `block` (line 77), `s2` (block_then_identify.lcf line 11) and the line of blocks.lcf; its message is the simulator's, not asserted. That arm `_(other)` reads nothing more, so `hel\\n` still waits (spec A.3, decisions of 2026-11-29). A node is named by its first output that is not `_` (commands.md 8; cli.md 4.3, `@12` only for a line whose outputs are all `_`). Then `visa.query` of `*IDN?` answers the default `idn`, `SIM,<resource>,0,1.0` (simulation.md 2, 4 point 3); on DEV2 (at 2000 ms) and DEV10 an answer still waits, so the new command discards it and adds `-410,\"Query INTERRUPTED\"` (simulation.md 4, Answers and reads). `scpi.check_errors` sends `SYST:ERR?`: `0,\"No error\"` stops it with `none`; on DEV2 and DEV10 the first answer is the -410, read by `string.to_i32` as -410, a `scpi.instrument_error` of that code, the answer as message, origin node `one`, line 30 of check_errors.lcf, under `s4` (line 13), then `0,\"No error\"` (libs/scpi/check_errors.lcf; spec 7.4). `visa.close` passes its `err` on (libs/visa/close.lcf; spec 7.2). DEV11: `before` (received_then_read.lcf line 11, called by `received_err`, line 54) is an `io.closed` of `errors.make`, code 0; `visa.write` sends `DATA?`; `scpi.query_block` gets `before` on `err`, sends and reads nothing, and its `_(other)` arm gives `before` back; `visa.read` then reads the waiting `#15hello`. `blocks` has no `err` output, so the status is `ok` (spec 7.5, 8.2). Twelve sessions opened and closed; instruments in code point order (commands.md 7). The run ends at 2000 ms, the timeout of DEV2. Every `err` output is wired and each session goes in a line, so the check finds nothing (spec 7.5, 8.1).",
+  "how": "Twelve independent branches, one instrument each, no latency, the default timeout of 2 s (libs/visa/simulation.md 2; spec 8, discrete-event clock). `scpi.query_block` (libs/scpi/query_block.lcf; spec A.3) writes `DATA?`, whose answer waits as its bytes and a `\\n` (simulation.md 4, Bytes), then reads it with `visa.read_bytes`; once an error is on the wire, each native node is skipped and each read passes it on, reading nothing (spec 7.2; libs/visa/read_bytes.lcf), and `bytes.read_u8` of nothing gives 0 (spec A.2). DEV0 `#15hello`: `#`, digit 1, length 5, `hello` (base64 `aGVsbG8=`, commands.md 5), then the `\\n`: no error. DEV9 `#10`: length 0, a read of 0 bytes, then the `\\n`: empty bytes, no error. DEV1 `#0` (48 below 49) and DEV4 `#A` (65 above 57) raise `e7` (line 49); DEV3 `h` is no `#`, `e4` (line 42); DEV5 has `X` where the `\\n` goes, `e17` (line 98, the `\\\\` of the literal is one backslash, spec 14.1); for these four `ended` is false, so `visa.read` takes what is left up to its `\\n` (`hello`, `ello`, empty), with no error, and `errors.merge(wrong, none)` is `wrong`, `others` empty (spec 7.4). DEV6, an empty answer, reads `\\n` as its mark (`e4`), DEV7 `#` reads `\\n` as its digit (`e7`), DEV8 `#2a` reads `a` and `\\n` as its length digits (`e9`, line 79, `newline` true): `ended` is true, nothing more is read. Each is a `scpi.unexpected_response` of `errors.raise_if`, code 0, the literal of the library as message (spec 7.1, A.2). DEV10 `#9999999999`: digit 9, then nine 9s, 999999999 above 16777216: `e10` (line 83) is `io.too_long`, code 0, message from `string.format` with the integer in decimal (spec 5.4); no more is read, so the `\\n` still waits. DEV2 `#15hel`: length 5 but 4 bytes left, so `visa.read_bytes` waits the 2 s timeout and fails with `io.timeout`, code -1073807339, taking nothing (simulation.md 4 and 6); `visa.sim.read` gives it with its VISA code, so the arm `code -1073807339` passes it on: origin node `d1`, line 45 of read_bytes.lcf, under `block` (line 85), `s2` (block_then_identify.lcf line 11) and the line of blocks.lcf; its message is the simulator's, not asserted. That arm `_(other)` reads nothing more, so `hel\\n` still waits (spec A.3, decisions of 2026-11-29). A node is named by its first output that is not `_` (commands.md 8; cli.md 4.3, `@12` only for a line whose outputs are all `_`). Then `visa.query` of `*IDN?` answers the default `idn`, `SIM,<resource>,0,1.0` (simulation.md 2, 4 point 3); on DEV2 (at 2000 ms) and DEV10 an answer still waits, so the new command discards it and adds `-410,\"Query INTERRUPTED\"` (simulation.md 4, Answers and reads). `scpi.check_errors` sends `SYST:ERR?`: `0,\"No error\"` stops it with `none`; on DEV2 and DEV10 the first answer is the -410, read by `string.to_i32` as -410, a `scpi.instrument_error` of that code, the answer as message, origin node `one`, line 38 of check_errors.lcf, under `s4` (line 13), then `0,\"No error\"` (libs/scpi/check_errors.lcf; spec 7.4). `visa.close` passes its `err` on (libs/visa/close.lcf; spec 7.2). DEV11: `before` (received_then_read.lcf line 11, called by `received_err`, line 54) is an `io.closed` of `errors.make`, code 0; `visa.write` sends `DATA?`; `scpi.query_block` gets `before` on `err`, sends and reads nothing, and its `_(other)` arm gives `before` back; `visa.read` then reads the waiting `#15hello`. `blocks` has no `err` output, so the status is `ok` (spec 7.5, 8.2). Twelve sessions opened and closed; instruments in code point order (commands.md 7). The run ends at 2000 ms, the timeout of DEV2. Every `err` output is wired and each session goes in a line, so the check finds nothing (spec 7.5, 8.1).",
   "status": "ok",
   "outputs": [
     {
@@ -35,7 +35,7 @@
           "function": "scpi.query_block",
           "node": "e7",
           "file": "<labcraft>/scpi/query_block.lcf",
-          "line": 41,
+          "line": 49,
           "callers": [
             {
               "function": "block_then_identify",
@@ -74,13 +74,13 @@
           "function": "visa.read_bytes",
           "node": "d1",
           "file": "<labcraft>/visa/read_bytes.lcf",
-          "line": 37,
+          "line": 45,
           "callers": [
             {
               "function": "scpi.query_block",
               "node": "block",
               "file": "<labcraft>/scpi/query_block.lcf",
-              "line": 77
+              "line": 85
             },
             {
               "function": "block_then_identify",
@@ -115,7 +115,7 @@
           "function": "scpi.check_errors",
           "node": "one",
           "file": "<labcraft>/scpi/check_errors.lcf",
-          "line": 30,
+          "line": 38,
           "callers": [
             {
               "function": "block_then_identify",
@@ -145,7 +145,7 @@
           "function": "scpi.query_block",
           "node": "e4",
           "file": "<labcraft>/scpi/query_block.lcf",
-          "line": 34,
+          "line": 42,
           "callers": [
             {
               "function": "block_then_identify",
@@ -185,7 +185,7 @@
           "function": "scpi.query_block",
           "node": "e7",
           "file": "<labcraft>/scpi/query_block.lcf",
-          "line": 41,
+          "line": 49,
           "callers": [
             {
               "function": "block_then_identify",
@@ -225,7 +225,7 @@
           "function": "scpi.query_block",
           "node": "e17",
           "file": "<labcraft>/scpi/query_block.lcf",
-          "line": 90,
+          "line": 98,
           "callers": [
             {
               "function": "block_then_identify",
@@ -265,7 +265,7 @@
           "function": "scpi.query_block",
           "node": "e4",
           "file": "<labcraft>/scpi/query_block.lcf",
-          "line": 34,
+          "line": 42,
           "callers": [
             {
               "function": "block_then_identify",
@@ -305,7 +305,7 @@
           "function": "scpi.query_block",
           "node": "e7",
           "file": "<labcraft>/scpi/query_block.lcf",
-          "line": 41,
+          "line": 49,
           "callers": [
             {
               "function": "block_then_identify",
@@ -345,7 +345,7 @@
           "function": "scpi.query_block",
           "node": "e9",
           "file": "<labcraft>/scpi/query_block.lcf",
-          "line": 71,
+          "line": 79,
           "callers": [
             {
               "function": "block_then_identify",
@@ -407,7 +407,7 @@
           "function": "scpi.query_block",
           "node": "e10",
           "file": "<labcraft>/scpi/query_block.lcf",
-          "line": 75,
+          "line": 83,
           "callers": [
             {
               "function": "block_then_identify",
@@ -442,7 +442,7 @@
           "function": "scpi.check_errors",
           "node": "one",
           "file": "<labcraft>/scpi/check_errors.lcf",
-          "line": 30,
+          "line": 38,
           "callers": [
             {
               "function": "block_then_identify",

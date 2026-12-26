@@ -13,10 +13,16 @@ use visa.sim
 /// and writes. `visa.resource_not_found` if nothing answers to the name within `timeout`, the error of the transport
 /// in its `others`. An error received on `err` passes on, and nothing opens.
 fn open(
+    /// The resource name, such as `TCPIP0::10.0.0.5::5025::SOCKET`, `ASRL3::INSTR` or `SIM::DMM0`.
     resource: string,
+    /// How long to look for the instrument; the session keeps it as the timeout of each read and write.
     timeout: duration = 2 s,
     err: error = none,
-) -> (session: Session, err: error) {
+) -> (
+    /// The open session, to give to `visa.close` when done; `Closed` after any failure.
+    session: Session,
+    err: error,
+) {
     opened, failed = handle err {
         ok => {
             route, e1 = resolve(resource)

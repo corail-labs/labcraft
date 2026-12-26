@@ -361,8 +361,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-value="s9"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="e9"><title>{&quot;category&quot;:&quot;scpi.instrument_error&quot;,&quot;code&quot;:-113,&quot;message&quot;:&quot;-113,\&quot;Undefined header\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.check_errors&quot;,&quot;node&quot;:&quot;one&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/check_errors.lcf&quot;,&quot;line&quot;:30,&quot;caller…</title>
+<g data-value="e9"><title>{&quot;category&quot;:&quot;scpi.instrument_error&quot;,&quot;code&quot;:-113,&quot;message&quot;:&quot;-113,\&quot;Undefined header\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.check_errors&quot;,&quot;node&quot;:&quot;one&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/check_errors.lcf&quot;,&quot;line&quot;:38,&quot;caller…</title>
 </g>
-<g data-value="err"><title>{&quot;category&quot;:&quot;scpi.instrument_error&quot;,&quot;code&quot;:-113,&quot;message&quot;:&quot;-113,\&quot;Undefined header\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.check_errors&quot;,&quot;node&quot;:&quot;one&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/check_errors.lcf&quot;,&quot;line&quot;:30,&quot;caller…</title>
+<g data-value="err"><title>{&quot;category&quot;:&quot;scpi.instrument_error&quot;,&quot;code&quot;:-113,&quot;message&quot;:&quot;-113,\&quot;Undefined header\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.check_errors&quot;,&quot;node&quot;:&quot;one&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/check_errors.lcf&quot;,&quot;line&quot;:38,&quot;caller…</title>
 </g>
 </svg>

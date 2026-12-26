@@ -234,14 +234,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="639.21" y="84" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="643.21" y="95.65" font-size="10" style="fill: var(--node-title)">SIM::DMM0</text>
 </g>
-<g data-value="e3"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 1 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;call…</title>
+<g data-value="e3"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 1 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;call…</title>
 <rect x="567" y="100" width="68.21" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="571" y="111.65" font-size="10" style="fill: var(--wire-error)">io.timeout</text>
 </g>
 <g data-value="s4"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DMM0&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="e4"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 1 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;call…</title>
+<g data-value="e4"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 1 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;call…</title>
 </g>
-<g data-value="e5"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 1 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;call…</title>
+<g data-value="e5"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 1 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;call…</title>
 </g>
 </svg>

@@ -11,7 +11,17 @@ use visa.sim
 /// Its UTF-8 bytes go in one call of the transport. `visa.invalid_session` on `Closed`; `io.timeout` and `io.closed`
 /// with the codes of VISA, the error of the transport in their `others`. An error received on `err` passes on, and
 /// nothing is sent.
-fn write(session: Session, command: string, err: error = none) -> (session: Session, err: error) {
+fn write(
+    /// The session on the instrument, as `visa.open` gives it.
+    session: Session,
+    /// The command to send, such as `*RST`; a `\n` is added unless it ends with one.
+    command: string,
+    err: error = none,
+) -> (
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: Session,
+    err: error,
+) {
     sent, failed = handle err {
         ok => {
             newline = bytes.from_string("\n")

@@ -1,5 +1,5 @@
 {
-  "how": "`visa.open` of SIM::DEV0, which dev.toml defines with no latency, opens a session at 0 ms (libs/visa/simulation.md 2). `scpi.query_i32` sends `MEAS:COUNT?`, answered `abc` from `commands` (simulation.md 4, point 4), which `string.to_i32` cannot read: it fails with `string.parse` (spec A.2), code 0, since a primitive makes the error of its own (spec 7.1), and its `value` takes the default 0 (spec 7.2), so `count` is 0. The origin is the call of the primitive in the library function, the node `value`, named by its first output, line 13 of libs/scpi/query_i32.lcf, under the caller node `s2`, line 9 of `count_then_wait` (commands.md 5 and 8); nothing is merged, so `others` is empty (spec 7.4). `scpi.wait_complete` runs its body with that error on `err` (spec 7.2): `visa.query` passes it on and sends nothing (libs/visa/write.lcf and read.lcf), so `*OPC?` never reaches the instrument; `string.to_i32` is skipped and gives 0, `core.ne(0, 1)` is true, but `errors.raise_if`, whose `err` is `e1`, is skipped too and passes the same error on unchanged, its origin included, rather than a `scpi.unexpected_response` (spec 7.2). The session passes through, and `visa.close`, whose close of the transport is `always`, closes it and gives the error it received (spec 7.2; libs/visa/README.md), so nothing is left open. `err` holds the error, so the status is `error` and `error` repeats it (spec 7.5; commands.md 7). No latency, and the one read finds its answer waiting, so the run ends at 0 ms (simulation.md 4). The check finds nothing: every error output is wired and the one session goes in a line (spec 7.5, 8.1). The text of `message` is not fixed by the documents, so it is not asserted.",
+  "how": "`visa.open` of SIM::DEV0, which dev.toml defines with no latency, opens a session at 0 ms (libs/visa/simulation.md 2). `scpi.query_i32` sends `MEAS:COUNT?`, answered `abc` from `commands` (simulation.md 4, point 4), which `string.to_i32` cannot read: it fails with `string.parse` (spec A.2), code 0, since a primitive makes the error of its own (spec 7.1), and its `value` takes the default 0 (spec 7.2), so `count` is 0. The origin is the call of the primitive in the library function, the node `value`, named by its first output, line 21 of libs/scpi/query_i32.lcf, under the caller node `s2`, line 9 of `count_then_wait` (commands.md 5 and 8); nothing is merged, so `others` is empty (spec 7.4). `scpi.wait_complete` runs its body with that error on `err` (spec 7.2): `visa.query` passes it on and sends nothing (libs/visa/write.lcf and read.lcf), so `*OPC?` never reaches the instrument; `string.to_i32` is skipped and gives 0, `core.ne(0, 1)` is true, but `errors.raise_if`, whose `err` is `e1`, is skipped too and passes the same error on unchanged, its origin included, rather than a `scpi.unexpected_response` (spec 7.2). The session passes through, and `visa.close`, whose close of the transport is `always`, closes it and gives the error it received (spec 7.2; libs/visa/README.md), so nothing is left open. `err` holds the error, so the status is `error` and `error` repeats it (spec 7.5; commands.md 7). No latency, and the one read finds its answer waiting, so the run ends at 0 ms (simulation.md 4). The check finds nothing: every error output is wired and the one session goes in a line (spec 7.5, 8.1). The text of `message` is not fixed by the documents, so it is not asserted.",
   "status": "error",
   "outputs": [
     {
@@ -17,7 +17,7 @@
           "function": "scpi.query_i32",
           "node": "value",
           "file": "<labcraft>/scpi/query_i32.lcf",
-          "line": 13,
+          "line": 21,
           "callers": [
             {
               "function": "count_then_wait",
@@ -38,7 +38,7 @@
       "function": "scpi.query_i32",
       "node": "value",
       "file": "<labcraft>/scpi/query_i32.lcf",
-      "line": 13,
+      "line": 21,
       "callers": [
         {
           "function": "count_then_wait",

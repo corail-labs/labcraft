@@ -127,8 +127,8 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-value="s2"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="e2"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DEV0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;ca…</title>
+<g data-value="e2"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DEV0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;ca…</title>
 </g>
-<g data-value="err"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DEV0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;ca…</title>
+<g data-value="err"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DEV0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;ca…</title>
 </g>
 </svg>

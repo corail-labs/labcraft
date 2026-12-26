@@ -5,10 +5,18 @@ use visa
 
 /// SCPI query whose response is an integer; `string.parse` if it is not one.
 fn query_i32(
+    /// The session on the instrument, as `visa.open` gives it.
     session: visa.Session,
+    /// The query to send, such as `*ESE?`; a `\n` is added unless it ends with one.
     command: string,
     err: error = none,
-) -> (session: visa.Session, value: i32, err: error) {
+) -> (
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: visa.Session,
+    /// The response as an integer, such as 1 for `+1`; 0 after an error.
+    value: i32,
+    err: error,
+) {
     text, s, e1 = visa.query(session, command, err: err)
     value, e2 = string.to_i32(text, err: e1)
     session = s

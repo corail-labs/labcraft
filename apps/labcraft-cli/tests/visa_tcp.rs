@@ -300,7 +300,7 @@ fn a_session_made_of_a_connection_of_net_is_one_of_visa() {
 }
 
 /// Issue #373 and commands.md 7: a TCP session left open is the `net.connection` its transport opened, at the node
-/// `connection` of `<labcraft>/visa/open.lcf` (`grep -n`: line 36), called by the node `s` of the program.
+/// `connection` of `<labcraft>/visa/open.lcf` (`grep -n`: line 42), called by the node `s` of the program.
 #[test]
 fn a_tcp_session_left_open_is_a_connection_of_net() {
     let scratch = Scratch::new("left");
@@ -310,7 +310,7 @@ fn a_tcp_session_left_open_is_a_connection_of_net() {
     let open = &report["resources"]["open"][0];
     let place = (open["type"].as_str(), open["node"].as_str(), open["file"].as_str());
     assert_eq!(place, (Some("net.connection"), Some("connection"), Some("<labcraft>/visa/open.lcf")), "{report}");
-    assert_eq!(open["span"]["start"]["line"], 36, "{report}");
+    assert_eq!(open["span"]["start"]["line"], 42, "{report}");
     assert_eq!(open["callers"][0]["node"], "s", "{report}");
     drop(server);
 }

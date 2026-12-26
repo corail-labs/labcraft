@@ -253,7 +253,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="575.21" y="84" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="579.21" y="95.65" font-size="10" style="fill: var(--node-title)">SIM::DEV0</text>
 </g>
-<g data-value="e4"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DEV0: 10 bytes did not come within 2 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read_bytes&quot;,&quot;node&quot;:&quot;d1&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read_bytes.lcf&quot;,&quot;line&quot;:3…</title>
+<g data-value="e4"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DEV0: 10 bytes did not come within 2 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read_bytes&quot;,&quot;node&quot;:&quot;d1&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read_bytes.lcf&quot;,&quot;line&quot;:4…</title>
 <rect x="503" y="100" width="68.21" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="507" y="111.65" font-size="10" style="fill: var(--wire-error)">io.timeout</text>
 </g>

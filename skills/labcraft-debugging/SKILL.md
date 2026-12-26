@@ -100,7 +100,7 @@ up to your function. Here `sweep_current` (in the skill `labcraft-writing`) ran 
     "callers": [{ "file": "sweep_current.lcf", "function": "sweep_current", "line": 19, "node": "s3" }],
     "file": "<labcraft>/scpi/query_f64.lcf",
     "function": "scpi.query_f64",
-    "line": 12,
+    "line": 20,
     "node": "text"
   },
   "others": []

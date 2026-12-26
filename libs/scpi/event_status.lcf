@@ -5,9 +5,16 @@ use visa
 /// The standard event status register (`*ESR?`), which the query clears; its bits are read with
 /// `core.and`.
 fn event_status(
+    /// The session on the instrument, as `visa.open` gives it.
     session: visa.Session,
     err: error = none,
-) -> (session: visa.Session, status: i32, err: error) {
+) -> (
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: visa.Session,
+    /// The bits of the register as a number; 0 after an error, as when no bit is set.
+    status: i32,
+    err: error,
+) {
     s, value, e1 = query_i32(session, "*ESR?", err: err)
     session = s
     status = value

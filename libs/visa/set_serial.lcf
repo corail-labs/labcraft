@@ -9,16 +9,28 @@ use visa.sim
 /// `io.unsupported` on any other session, `visa.invalid_session` on `Closed`, `io.closed` with the code of VISA on a
 /// closed port. An error received on `err` passes on, and nothing changes.
 fn set_serial(
+    /// A serial session, or a simulated one whose instrument has an `ASRL` name.
     session: Session,
+    /// The rate in bits per second that the instrument is set to, above 0.
     baud: u32 = 9600,
+    /// The number of data bits in each character, from 5 to 8.
     data_bits: u8 = 8,
+    /// The parity bit of each character, as the instrument is set.
     parity: serial.Parity = serial.Parity.None,
+    /// The stop bits after each character; a Windows port refuses `Two` with 5 data bits.
     stop_bits: serial.StopBits = serial.StopBits.One,
+    /// The handshake: `Software` is XON/XOFF, `Hardware` RTS/CTS, `DtrDsr` DTR/DSR.
     flow: serial.Flow = serial.Flow.None,
+    /// The DTR line, up when `true`; `false` is refused with the `flow` `DtrDsr`.
     dtr: bool = true,
+    /// The RTS line, up when `true`; `false` is refused with the `flow` `Hardware`.
     rts: bool = true,
     err: error = none,
-) -> (session: Session, err: error) {
+) -> (
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: Session,
+    err: error,
+) {
     set, failed = handle err {
         ok => {
             s, e1 = match session {

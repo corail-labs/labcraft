@@ -864,7 +864,7 @@ fn a_program_of_visa_sim_runs_against_an_instrument_with_a_real_name() {
 
 /// A session of `visa` left open (commands.md 7, the row `resources`; decision of the owner, 2026-11-28): its entry is the
 /// node that opened the instrument, inside `visa.open`, and its `callers` lead back to the node of the program. By hand:
-/// `instrument` is the statement on line 26 of `libs/visa/open.lcf` (`grep -n`), and `s` the one on line 7 of `p/left_open.lcf`,
+/// `instrument` is the statement on line 32 of `libs/visa/open.lcf` (`grep -n`), and `s` the one on line 7 of `p/left_open.lcf`,
 /// a path as reports write it, from the folder the command runs in.
 #[test]
 fn a_resource_left_open_names_the_node_of_the_program_in_its_callers() {
@@ -881,7 +881,7 @@ fn a_resource_left_open_names_the_node_of_the_program_in_its_callers() {
     assert_eq!(open["function"], json!("visa.open"), "{report}");
     assert_eq!(open["node"], json!("instrument"), "{report}");
     assert_eq!(open["file"], json!("<labcraft>/visa/open.lcf"), "{report}");
-    assert_eq!(open["span"]["start"]["line"], json!(26), "{report}");
+    assert_eq!(open["span"]["start"]["line"], json!(32), "{report}");
     assert_eq!(open["callers"], json!([{ "function": "left_open", "node": "s", "file": "p/left_open.lcf", "line": 7 }]), "{report}");
 }
 

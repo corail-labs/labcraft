@@ -12,7 +12,17 @@ use visa.sim
 /// `io.invalid_text` for bytes that are not UTF-8, which are taken. `visa.invalid_session` on `Closed`; `io.timeout`
 /// and `io.closed` with the codes of VISA, the error of the transport in their `others`. An error received on `err`
 /// passes on, and nothing is read.
-fn read(session: Session, err: error = none) -> (text: string, session: Session, err: error) {
+fn read(
+    /// The session on the instrument, as `visa.open` gives it.
+    session: Session,
+    err: error = none,
+) -> (
+    /// The answer without its `\n` or `\r\n`; empty after an error.
+    text: string,
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: Session,
+    err: error,
+) {
     answer, kept, failed = handle err {
         ok => {
             newline = bytes.from_string("\n")

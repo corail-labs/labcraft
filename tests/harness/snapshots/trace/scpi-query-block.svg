@@ -488,7 +488,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="248.25" y="812" width="74.23" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="252.25" y="823.65" font-size="10" style="fill: var(--wire-error)">io.too_long</text>
 </g>
-<g data-value="big_queue"><title>{&quot;category&quot;:&quot;scpi.instrument_error&quot;,&quot;code&quot;:-410,&quot;message&quot;:&quot;-410,\&quot;Query INTERRUPTED\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.check_errors&quot;,&quot;node&quot;:&quot;one&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/check_errors.lcf&quot;,&quot;line&quot;:30,&quot;calle…</title>
+<g data-value="big_queue"><title>{&quot;category&quot;:&quot;scpi.instrument_error&quot;,&quot;code&quot;:-410,&quot;message&quot;:&quot;-410,\&quot;Query INTERRUPTED\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.check_errors&quot;,&quot;node&quot;:&quot;one&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/check_errors.lcf&quot;,&quot;line&quot;:38,&quot;calle…</title>
 <rect x="164" y="828" width="80.25" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="168" y="839.65" font-size="10" style="fill: var(--wire-error)">scpi.instru…</text>
 </g>
@@ -532,11 +532,11 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="164" y="868" width="62.18" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="168" y="879.65" font-size="10" style="fill: var(--wire-error)">io.closed</text>
 </g>
-<g data-value="short_err"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DEV2: 5 bytes did not come within 2 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read_bytes&quot;,&quot;node&quot;:&quot;d1&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read_bytes.lcf&quot;,&quot;line&quot;:37…</title>
+<g data-value="short_err"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DEV2: 5 bytes did not come within 2 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read_bytes&quot;,&quot;node&quot;:&quot;d1&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read_bytes.lcf&quot;,&quot;line&quot;:45…</title>
 <rect x="248.25" y="300" width="68.21" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="252.25" y="311.65" font-size="10" style="fill: var(--wire-error)">io.timeout</text>
 </g>
-<g data-value="short_queue"><title>{&quot;category&quot;:&quot;scpi.instrument_error&quot;,&quot;code&quot;:-410,&quot;message&quot;:&quot;-410,\&quot;Query INTERRUPTED\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.check_errors&quot;,&quot;node&quot;:&quot;one&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/check_errors.lcf&quot;,&quot;line&quot;:30,&quot;calle…</title>
+<g data-value="short_queue"><title>{&quot;category&quot;:&quot;scpi.instrument_error&quot;,&quot;code&quot;:-410,&quot;message&quot;:&quot;-410,\&quot;Query INTERRUPTED\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.check_errors&quot;,&quot;node&quot;:&quot;one&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/check_errors.lcf&quot;,&quot;line&quot;:38,&quot;calle…</title>
 <rect x="164" y="316" width="80.25" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="168" y="327.65" font-size="10" style="fill: var(--wire-error)">scpi.instru…</text>
 </g>

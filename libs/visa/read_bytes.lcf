@@ -11,10 +11,18 @@ use visa.sim
 /// `io.closed` with the codes of VISA, the error of the transport in their `others`. An error received on `err` passes
 /// on, and nothing is read.
 fn read_bytes(
+    /// The session on the instrument, as `visa.open` gives it.
     session: Session,
+    /// The number of bytes to read, from 0 to 16,777,216 (16 MiB).
     count: i32,
     err: error = none,
-) -> (data: bytes, session: Session, err: error) {
+) -> (
+    /// The bytes read, exactly `count` of them; empty after an error.
+    data: bytes,
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: Session,
+    err: error,
+) {
     taken, kept, failed = handle err {
         ok => {
             d, s, e1 = match session {

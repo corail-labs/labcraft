@@ -5,10 +5,18 @@ use visa
 
 /// SCPI query whose response is a number; `string.parse` if it is not one.
 fn query_f64(
+    /// The session on the instrument, as `visa.open` gives it.
     session: visa.Session,
+    /// The query to send, such as `MEAS:VOLT:DC?`; a `\n` is added unless it ends with one.
     command: string,
     err: error = none,
-) -> (session: visa.Session, value: f64, err: error) {
+) -> (
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: visa.Session,
+    /// The number in the response, in the unit that the instrument answers in; 0 after an error.
+    value: f64,
+    err: error,
+) {
     text, s, e1 = visa.query(session, command, err: err)
     value, e2 = string.to_f64(text, err: e1)
     session = s

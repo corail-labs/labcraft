@@ -1,5 +1,5 @@
 {
-  "how": "Scenario 3 (acceptance-0.7.0.md). supply_hang.toml gives `ASRL3::INSTR` no latency, `SYST:REM`, `OUTP ON` and `OUTP OFF` in `accept`, `VOLT` setting `voltage`, `MEAS:CURR?` reading `current` (initial 0.40, value 0.56, settle_ms 60000, noise 0.004, seed 1) and `faults.hang_ms` 5000 (simulation.md 2, 3, 5). Under `--sim` the real name goes to `visa.sim` (libs/visa/README.md, Where a name goes); the open takes no time, the session keeps 2 s for each read (README, Functions, Sessions), and `set_serial` on a simulated `ASRL` name changes nothing and is no command (simulation.md 4, Bytes). At 0 ms `first` is the `default:` of `voltage`, 5 V (spec 10); the log waits on `queue.dequeue` (8.3), the HMI in its `events` (6.5); `SYST:REM`, `VOLT 5.000` (`{volts:.3}`, 5.4) and `OUTP ON` are handled in the order of the session (5.3). Iteration k of the acquisition starts at 200k ms (`time.wait` of `period`, 200 ms): it writes `VOLT 5.000` (`notifier.latest` of `setpoint`, which nothing sends to), then queries `MEAS:CURR?`. For k from 0 to 24 (0 to 4800 ms) the answer is the true value at t, 0.40 + (0.56 - 0.40) x (t / 60000 ms) in nanoseconds, plus 0.004 x g, g the k-th factor of SplitMix64 from seed 1, with 6 decimals, ties to even (simulation.md 3, 4): worked out with a Python script of the oracle, whose factors are equal to those of tests/acceptance/runs/noise.py. Each of these 25 currents is enqueued, then logged. Iteration 25 starts at 5000 ms, at or after `hang_ms`: the supply does nothing with `VOLT 5.000`, whose write gives no error, nor with `MEAS:CURR?`; both are listed at 5000 ms with a `null` answer (simulation.md 4, A hung instrument; commands.md 7). The read waits the 2 s of the session and fails at 7000 ms with `io.timeout`, code -1073807339 (simulation.md 6), which the arm `code -1073807339` of `visa.read` passes on unchanged (spec 7.3): its origin is the node `d`, line 35 of `<labcraft>/visa/read.lcf`, under `answer` (line 10 of visa/query.lcf), `text` (line 12 of scpi/query_f64.lcf) and `s2`, line 83 of soak_bench.lcf (commands.md 5, 8). `string.to_f64` is skipped and gives 0.0, so `amps` is 0.0 A; `queue.enqueue` and `time.wait` are skipped and pass the error on as `e10` (7.2). `asked_to_stop`, the `notifier.latest` of `quit` after `e10`, is false, since nothing has sent to `quit` yet, but `failed` is true, so `halt` is true, and the error in the carry `e` would end the loop too (6.3). The iteration is complete: `count` is 26, and `measured` is the `next last`, `amps` of the failed query, 0.0 A; `good`, which keeps the last good current, only goes to the panel. At 7000 ms `queue.close` runs after the error and passes it on (7.2, 8.3): the log, waiting on the empty queue, gets `queue.closed` and ends with `logged` 25 and no error. `told` sends true to `quit`, ordered after `e6` by `after:`, which carries no error to it (5.3): the HMI wakes on its arm `quit(asked_to_stop)`, whose `asked_to_stop` is true, yields it with the carry `e`, `none`, and ends, `eh` `none`. `OUTP OFF`, ordered after `told`, has no error on its `err`, so it is sent: listed at 7000 ms, and the hung supply does nothing with it. `visa.close` closes the session, `e12` `none`. `errors.merge` has one error among its arguments, `closed`, so `err` is the timeout with `others` empty (7.4), the status is `error` and `error` repeats it (7.5, 8.2; commands.md 7). The message is the simulator's and is not asserted. One resource opened and closed, one queue made and closed, the run ends at 7000 ms. The check finds nothing: every `err` output is read, `told` by an order wire (7.5); the session goes in one line (8.1); the queue read without a timeout is closed (no `LC4108`); each `until` shares a node with the `next` of the carry it reads, or reads none (no `LC4107`, 6.3); no `ui.get` reads `stop` (no `LC4105`).",
+  "how": "Scenario 3 (acceptance-0.7.0.md). supply_hang.toml gives `ASRL3::INSTR` no latency, `SYST:REM`, `OUTP ON` and `OUTP OFF` in `accept`, `VOLT` setting `voltage`, `MEAS:CURR?` reading `current` (initial 0.40, value 0.56, settle_ms 60000, noise 0.004, seed 1) and `faults.hang_ms` 5000 (simulation.md 2, 3, 5). Under `--sim` the real name goes to `visa.sim` (libs/visa/README.md, Where a name goes); the open takes no time, the session keeps 2 s for each read (README, Functions, Sessions), and `set_serial` on a simulated `ASRL` name changes nothing and is no command (simulation.md 4, Bytes). At 0 ms `first` is the `default:` of `voltage`, 5 V (spec 10); the log waits on `queue.dequeue` (8.3), the HMI in its `events` (6.5); `SYST:REM`, `VOLT 5.000` (`{volts:.3}`, 5.4) and `OUTP ON` are handled in the order of the session (5.3). Iteration k of the acquisition starts at 200k ms (`time.wait` of `period`, 200 ms): it writes `VOLT 5.000` (`notifier.latest` of `setpoint`, which nothing sends to), then queries `MEAS:CURR?`. For k from 0 to 24 (0 to 4800 ms) the answer is the true value at t, 0.40 + (0.56 - 0.40) x (t / 60000 ms) in nanoseconds, plus 0.004 x g, g the k-th factor of SplitMix64 from seed 1, with 6 decimals, ties to even (simulation.md 3, 4): worked out with a Python script of the oracle, whose factors are equal to those of tests/acceptance/runs/noise.py. Each of these 25 currents is enqueued, then logged. Iteration 25 starts at 5000 ms, at or after `hang_ms`: the supply does nothing with `VOLT 5.000`, whose write gives no error, nor with `MEAS:CURR?`; both are listed at 5000 ms with a `null` answer (simulation.md 4, A hung instrument; commands.md 7). The read waits the 2 s of the session and fails at 7000 ms with `io.timeout`, code -1073807339 (simulation.md 6), which the arm `code -1073807339` of `visa.read` passes on unchanged (spec 7.3): its origin is the node `d`, line 45 of `<labcraft>/visa/read.lcf`, under `answer` (line 18 of visa/query.lcf), `text` (line 20 of scpi/query_f64.lcf) and `s2`, line 83 of soak_bench.lcf (commands.md 5, 8). `string.to_f64` is skipped and gives 0.0, so `amps` is 0.0 A; `queue.enqueue` and `time.wait` are skipped and pass the error on as `e10` (7.2). `asked_to_stop`, the `notifier.latest` of `quit` after `e10`, is false, since nothing has sent to `quit` yet, but `failed` is true, so `halt` is true, and the error in the carry `e` would end the loop too (6.3). The iteration is complete: `count` is 26, and `measured` is the `next last`, `amps` of the failed query, 0.0 A; `good`, which keeps the last good current, only goes to the panel. At 7000 ms `queue.close` runs after the error and passes it on (7.2, 8.3): the log, waiting on the empty queue, gets `queue.closed` and ends with `logged` 25 and no error. `told` sends true to `quit`, ordered after `e6` by `after:`, which carries no error to it (5.3): the HMI wakes on its arm `quit(asked_to_stop)`, whose `asked_to_stop` is true, yields it with the carry `e`, `none`, and ends, `eh` `none`. `OUTP OFF`, ordered after `told`, has no error on its `err`, so it is sent: listed at 7000 ms, and the hung supply does nothing with it. `visa.close` closes the session, `e12` `none`. `errors.merge` has one error among its arguments, `closed`, so `err` is the timeout with `others` empty (7.4), the status is `error` and `error` repeats it (7.5, 8.2; commands.md 7). The message is the simulator's and is not asserted. One resource opened and closed, one queue made and closed, the run ends at 7000 ms. The check finds nothing: every `err` output is read, `told` by an order wire (7.5); the session goes in one line (8.1); the queue read without a timeout is closed (no `LC4108`); each `until` shares a node with the `next` of the carry it reads, or reads none (no `LC4107`, 6.3); no `ui.get` reads `stop` (no `LC4105`).",
   "status": "error",
   "outputs": [
     {
@@ -27,19 +27,19 @@
           "function": "visa.read",
           "node": "d",
           "file": "<labcraft>/visa/read.lcf",
-          "line": 35,
+          "line": 45,
           "callers": [
             {
               "function": "visa.query",
               "node": "answer",
               "file": "<labcraft>/visa/query.lcf",
-              "line": 10
+              "line": 18
             },
             {
               "function": "scpi.query_f64",
               "node": "text",
               "file": "<labcraft>/scpi/query_f64.lcf",
-              "line": 12
+              "line": 20
             },
             {
               "function": "soak_bench",
@@ -60,19 +60,19 @@
       "function": "visa.read",
       "node": "d",
       "file": "<labcraft>/visa/read.lcf",
-      "line": 35,
+      "line": 45,
       "callers": [
         {
           "function": "visa.query",
           "node": "answer",
           "file": "<labcraft>/visa/query.lcf",
-          "line": 10
+          "line": 18
         },
         {
           "function": "scpi.query_f64",
           "node": "text",
           "file": "<labcraft>/scpi/query_f64.lcf",
-          "line": 12
+          "line": 20
         },
         {
           "function": "soak_bench",

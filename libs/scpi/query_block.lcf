@@ -13,10 +13,18 @@ use visa
 /// not all come within the timeout of the session are the `io.timeout` of `visa.read_bytes`, after which what came of
 /// the answer may wait in the session. With an error, no bytes.
 fn query_block(
+    /// The session on the instrument, as `visa.open` gives it.
     session: visa.Session,
+    /// The query to send, such as `TRAC:DATA?`; a `\n` is added unless it ends with one.
     command: string,
     err: error = none,
-) -> (session: visa.Session, data: bytes, err: error) {
+) -> (
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: visa.Session,
+    /// The bytes of the block, without its `#` header and its final `\n` or `\r\n`; empty after an error.
+    data: bytes,
+    err: error,
+) {
     nothing = bytes.from_string("")
     // An answer that is no block is read up to its `\n`, unless that `\n` was read already: its `#` or its first digit, or
     // one of its digits, or nothing was read for an error received on `err`. An error of that read goes in the `others` of

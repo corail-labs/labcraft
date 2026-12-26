@@ -674,7 +674,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="938" y="420" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="942" y="431.65" font-size="10" style="fill: var(--node-title)">0</text>
 </g>
-<g data-value="err_a"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;ca…</title>
+<g data-value="err_a"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;ca…</title>
 </g>
 <g data-value="n"><title>0.0</title>
 <rect x="410" y="396" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
@@ -695,9 +695,9 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="687" y="468" width="38.1" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="691" y="479.65" font-size="10" style="fill: var(--node-title)">false</text>
 </g>
-<g data-value="e1"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;ca…</title>
+<g data-value="e1"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;ca…</title>
 </g>
-<g data-value="e2"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;ca…</title>
+<g data-value="e2"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;ca…</title>
 <rect x="711" y="549.71" width="12.04" height="9.65" style="fill: var(--frame-fill-1)"/>
 <text x="783.21" y="557" font-size="10" style="fill: var(--ink-muted)">e2</text>
 <rect x="711" y="540" width="68.21" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
@@ -715,7 +715,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="687" y="412" width="14.02" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="691" y="423.65" font-size="10" style="fill: var(--node-title)">0</text>
 </g>
-<g data-value="ca"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;ca…</title>
+<g data-value="ca"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;ca…</title>
 <rect x="1039" y="540" width="68.21" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="1043" y="551.65" font-size="10" style="fill: var(--wire-error)">io.timeout</text>
 </g>
@@ -767,7 +767,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="703" y="132" width="26.06" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="707" y="143.65" font-size="10" style="fill: var(--node-title)">120</text>
 </g>
-<g data-value="err"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:35,&quot;ca…</title>
+<g data-value="err"><title>{&quot;category&quot;:&quot;io.timeout&quot;,&quot;code&quot;:-1073807339,&quot;message&quot;:&quot;SIM::DMM0: the terminator did not come within 0.5 s&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;visa.read&quot;,&quot;node&quot;:&quot;d&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/visa/read.lcf&quot;,&quot;line&quot;:45,&quot;ca…</title>
 <rect x="1111" y="484" width="68.21" height="16" rx="3" style="fill: var(--probe-fill); stroke: var(--probe-stroke); stroke-width: 1"/>
 <text x="1115" y="495.65" font-size="10" style="fill: var(--wire-error)">io.timeout</text>
 </g>

@@ -2,10 +2,18 @@ labcraft 1
 
 /// `write`, then `read`: two calls of the transport, marked `atomic`, so that it holds its session from one to the other.
 fn query(
+    /// The session on the instrument, as `visa.open` gives it.
     session: Session,
+    /// The query to send, such as `*IDN?`; a `\n` is added unless it ends with one.
     command: string,
     err: error = none,
-) -> (text: string, session: Session, err: error) {
+) -> (
+    /// The answer without its `\n` or `\r\n`; empty after an error.
+    text: string,
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: Session,
+    err: error,
+) {
     s1, e1 = write(session, command, err: err)
     answer, s2, e2 = read(s1, err: e1)
     text = answer

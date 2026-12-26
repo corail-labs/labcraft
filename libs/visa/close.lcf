@@ -7,7 +7,11 @@ use visa.sim
 /// Closes the transport of the session; on `Closed`, or on a session already closed, it succeeds and does nothing.
 /// The close of each transport is `always`: it runs even after an error, and gives the error it receives on `err`
 /// rather than its own.
-fn close(session: Session, err: error = none) -> (err: error) {
+fn close(
+    /// The session to close; one that is `Closed`, or closed already, is no error.
+    session: Session,
+    err: error = none,
+) -> (err: error) {
     closed = match session {
         Session.Closed => yield err
         Session.Tcp(connection) => {

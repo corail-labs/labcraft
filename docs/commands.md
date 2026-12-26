@@ -220,7 +220,7 @@ example, the same through `--json` and MCP:
 {
   "category": "io.timeout", "code": -1073807339,
   "message": "no answer to `MEAS:VOLT:DC?` within 2 s",
-  "origin": { "function": "scpi.query_f64", "node": "text", "file": "<labcraft>/scpi/query_f64.lcf", "line": 12,
+  "origin": { "function": "scpi.query_f64", "node": "text", "file": "<labcraft>/scpi/query_f64.lcf", "line": 20,
               "callers": [ { "function": "check_voltage", "node": "dmm2", "file": "check_voltage.lcf", "line": 15 } ] },
   "others": []
 }

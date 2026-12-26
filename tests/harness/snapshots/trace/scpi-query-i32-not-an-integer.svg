@@ -199,12 +199,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-value="s2"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="e2"><title>{&quot;category&quot;:&quot;string.parse&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;not an i32: \&quot;abc\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.query_i32&quot;,&quot;node&quot;:&quot;value&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/query_i32.lcf&quot;,&quot;line&quot;:13,&quot;callers&quot;:[{&quot;function&quot;:&quot;count…</title>
+<g data-value="e2"><title>{&quot;category&quot;:&quot;string.parse&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;not an i32: \&quot;abc\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.query_i32&quot;,&quot;node&quot;:&quot;value&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/query_i32.lcf&quot;,&quot;line&quot;:21,&quot;callers&quot;:[{&quot;function&quot;:&quot;count…</title>
 </g>
 <g data-value="s3"><title>{&quot;visa.Session.Simulated&quot;:[{&quot;opaque&quot;:&quot;visa.sim.instrument&quot;,&quot;resource&quot;:&quot;SIM::DEV0&quot;,&quot;open&quot;:true}]}</title>
 </g>
-<g data-value="e3"><title>{&quot;category&quot;:&quot;string.parse&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;not an i32: \&quot;abc\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.query_i32&quot;,&quot;node&quot;:&quot;value&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/query_i32.lcf&quot;,&quot;line&quot;:13,&quot;callers&quot;:[{&quot;function&quot;:&quot;count…</title>
+<g data-value="e3"><title>{&quot;category&quot;:&quot;string.parse&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;not an i32: \&quot;abc\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.query_i32&quot;,&quot;node&quot;:&quot;value&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/query_i32.lcf&quot;,&quot;line&quot;:21,&quot;callers&quot;:[{&quot;function&quot;:&quot;count…</title>
 </g>
-<g data-value="e4"><title>{&quot;category&quot;:&quot;string.parse&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;not an i32: \&quot;abc\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.query_i32&quot;,&quot;node&quot;:&quot;value&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/query_i32.lcf&quot;,&quot;line&quot;:13,&quot;callers&quot;:[{&quot;function&quot;:&quot;count…</title>
+<g data-value="e4"><title>{&quot;category&quot;:&quot;string.parse&quot;,&quot;code&quot;:0,&quot;message&quot;:&quot;not an i32: \&quot;abc\&quot;&quot;,&quot;origin&quot;:{&quot;function&quot;:&quot;scpi.query_i32&quot;,&quot;node&quot;:&quot;value&quot;,&quot;file&quot;:&quot;&lt;labcraft&gt;/scpi/query_i32.lcf&quot;,&quot;line&quot;:21,&quot;callers&quot;:[{&quot;function&quot;:&quot;count…</title>
 </g>
 </svg>

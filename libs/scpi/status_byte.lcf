@@ -4,9 +4,16 @@ use visa
 
 /// The status byte (`*STB?`); its bits are read with `core.and`.
 fn status_byte(
+    /// The session on the instrument, as `visa.open` gives it.
     session: visa.Session,
     err: error = none,
-) -> (session: visa.Session, status: i32, err: error) {
+) -> (
+    /// The same session, given even after an error, for the next call or `visa.close`.
+    session: visa.Session,
+    /// The bits of the status byte as a number; 0 after an error, as when no bit is set.
+    status: i32,
+    err: error,
+) {
     s, value, e1 = query_i32(session, "*STB?", err: err)
     session = s
     status = value
