@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use labcraft_engine::CommandError;
-use labcraft_engine::view::Published;
+use labcraft_engine::view::{Opened, Published};
 use serde_json::Value;
 
 use crate::messages::Notice;
@@ -58,13 +58,17 @@ impl LastStep {
 }
 
 /// The result of a command, when it comes.
-pub struct Reply(Receiver<Result<Value, CommandError>>);
+pub struct Reply {
+    result: Receiver<Result<Value, CommandError>>,
+    /// The window that asked, when it is not that of the function: the tab of a detached one, or none, that of the project.
+    asked_in: Option<Option<Opened>>,
+}
 
 impl Reply {
     /// A reply and the sender that gives it.
     pub fn channel() -> (Sender<Result<Value, CommandError>>, Reply) {
         let (sender, receiver) = mpsc::channel();
-        (sender, Reply(receiver))
+        (sender, Reply { result: receiver, asked_in: None })
     }
 
     /// A reply that is already there.
@@ -74,9 +78,24 @@ impl Reply {
         reply
     }
 
+    /// The same, asked in the window of a detached tab, or in that of the project: a refusal is said there (ide.md 2).
+    pub(crate) fn asked_in(self, window: Option<Opened>) -> Reply {
+        Reply { asked_in: Some(window), ..self }
+    }
+
+    /// The tab of the window that asked: none, that of the project, or when nothing says.
+    pub(crate) fn window(&self) -> Option<Opened> {
+        self.asked_in.clone().flatten()
+    }
+
+    /// The tab whose window says a refusal: the one that asked, else that of `function`, on whose canvas a gesture is made.
+    pub(crate) fn said_in(&self, function: &str) -> Option<Opened> {
+        self.asked_in.clone().unwrap_or_else(|| Some(Opened::Function(function.to_owned())))
+    }
+
     /// The result once it has come; a session gone before it answered is an `internal` error.
     pub fn take(&self) -> Option<Result<Value, CommandError>> {
-        match self.0.try_recv() {
+        match self.result.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(Err(CommandError::internal("the session ended before it answered"))),
@@ -86,7 +105,7 @@ impl Reply {
     /// Waits for the result, at most `timeout`: for the tests and the apps on the desktop, never on the web, where a
     /// thread cannot wait.
     pub fn wait(&self, timeout: std::time::Duration) -> Option<Result<Value, CommandError>> {
-        match self.0.recv_timeout(timeout) {
+        match self.result.recv_timeout(timeout) {
             Ok(result) => Some(result),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
             Err(mpsc::RecvTimeoutError::Disconnected) => Some(Err(CommandError::internal("the session ended before it answered"))),

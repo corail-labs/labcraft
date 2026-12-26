@@ -68,6 +68,7 @@ mod centre;
 mod clipboard;
 mod connect;
 mod console;
+mod detached;
 mod dispatch;
 mod field_list;
 mod grid;
@@ -354,6 +355,8 @@ impl Placing {
 /// The canvas of each tab of a function, and what it last took from the session.
 struct Drawn {
     canvas: Canvas,
+    /// The gestures on what the pointer was over in the last frame, for the status bar of the window that shows it (ide.md 2).
+    gestures: Option<String>,
     /// The canvas was fitted when its first drawing came, before its values: fit it again with their banner.
     fit_values: bool,
     drawing_generation: Option<u64>,
@@ -574,6 +577,19 @@ pub struct Ide {
     /// `Save` entered a field in place, this many frames ago: it answers once the field is written, and says nothing if it is
     /// refused.
     saving: Option<u8>,
+    /// The detached tab in whose window `Save` was asked: it is answered there. None, in the window of the project.
+    save_from: Option<Opened>,
+    /// The detached tab in whose window the last run was started: its failure is said there.
+    run_from: Option<Opened>,
+    /// A view was shown from a detached window: the window of the project, which has it, comes to the front.
+    project_raised: bool,
+    /// The detached tab whose window led to a view so: `Run` and `Problems` stay on it, until the user presses anywhere else
+    /// than in them, or acts in a detached window.
+    led: Option<Opened>,
+    /// Where `Run` and `Problems` were drawn in the last frame, with the strip of tabs over them.
+    followers: Vec<egui::Rect>,
+    /// The detached tab whose window had the focus when the last step came: its status bar alone announces it.
+    step_in: Option<Opened>,
     /// A field of the `Inspector` held a text typed and not written yet, in the last frame.
     inspector_typing: bool,
     /// Where the pointer was last, on the screen: quick insertion opens under it (notation 2.6).
@@ -752,6 +768,12 @@ impl Ide {
             text_focus: None,
             text_last: false,
             saving: None,
+            save_from: None,
+            run_from: None,
+            project_raised: false,
+            led: None,
+            followers: Vec::new(),
+            step_in: None,
             inspector_typing: false,
             pointer: None,
             quick: None,
@@ -1021,7 +1043,7 @@ impl Ide {
 
     /// Says that a run failed: a click on the message shows `Run`.
     fn say_run(&mut self, function: &str, why: &str) {
-        self.messages.say(Kind::Run, format!("Run {function}: {why}"));
+        self.messages.say_in(self.run_from.clone(), Kind::Run, format!("Run {function}: {why}"));
     }
 
     /// A problem of LabCraft that lasts, a line at the top of `Problems`, and on the start page without a project; none
@@ -1169,6 +1191,11 @@ impl Ide {
         kit_shell::theme::Look::named(&self.settings.look).unwrap_or_default()
     }
 
+    /// What the window shows that `Run` and `Problems` are on: the one that led to them, else the one that has focus.
+    fn followed<'a>(&self, view: &'a Published) -> &'a WindowShown {
+        window_of(view, self.led.as_ref().or(self.focus.as_ref()))
+    }
+
     /// What the window that has focus shows: its detached window, else the window of the project.
     fn target<'a>(&self, view: &'a Published) -> &'a WindowShown {
         window_of(view, self.focus.as_ref())
@@ -1295,8 +1322,13 @@ impl Ide {
         self.areas.shows(self.workspace.layout(), view)
     }
 
-    /// Shows a view, in front of the others of its area, which unfolds.
+    /// Shows a view, in front of the others of its area, which unfolds. Asked in a detached window, it brings the window of the
+    /// project, which has the views, to the front: it may be behind, or on another screen.
     fn show_view(&mut self, view: &Pane) {
+        if let Some(tab) = self.messages.here.clone() {
+            self.project_raised = true;
+            self.led = Some(tab);
+        }
         self.prefs_changed |= self.areas.show(Arc::make_mut(&mut self.workspace), view);
     }
 
@@ -1352,7 +1384,7 @@ impl Ide {
             self.agent_view.clear(&snapshot.steps);
         }
         self.follow_focus(ui.ctx());
-        self.messages.follow_input(ui.ctx());
+        self.messages.follow_input(ui.ctx(), None);
         if let Some(host) = host {
             self.take_replies(host, &view);
             self.follow_type_views(&view, ui.ctx());
@@ -1455,7 +1487,6 @@ impl Ide {
         ];
         // When the app draws the frame (Windows): a line borders the window, the top bar is its title bar.
         kit_shell::frame::border(ui.ctx());
-        let tokens = kit_shell::theme::Tokens::of(ui.ctx());
         // The areas are those of a project: the start page alone has none.
         let toggles = if host.is_some() { self.area_toggles() } else { Vec::new() };
         // The title bar of the runtime paints its surface and its padding, at its own height: the panel adds nothing around it.
@@ -1507,19 +1538,24 @@ impl Ide {
                 Answer::Close => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
-        let message = self.messages.show(ui.ctx(), self.now);
-        let (left, middle, right) = self.status(&view, message);
+        // Once for all the windows.
+        let system = WindowHost::of(ui.ctx());
+        let minimized = |tab: &Opened| {
+            let viewport = self.windows.iter().find(|(pane, _)| pane.is(tab)).map(|(_, viewport)| *viewport);
+            viewport.and_then(|viewport| system.facts(viewport)).is_some_and(|facts| facts.state == WindowState::Minimized)
+        };
+        self.messages.follow_time(ui.ctx(), self.now, |tab| self.native.contains(tab) && !minimized(tab));
         // The canvases that this frame draws say their hint again; one that is not drawn (another view) leaves none.
         for drawn in self.drawn.values_mut() {
-            drawn.canvas.clear_hint();
+            drawn.gestures = drawn.canvas.take_hint();
         }
-        let status_bar = egui::Panel::bottom("ide-status")
-            .frame(kit_shell::theme::bar_frame(&tokens).inner_margin(egui::Margin::symmetric(8, 3)))
-            .show_separator_line(false)
-            .show(ui, |ui| kit_shell::status::show(ui, &left, &middle, &right));
+        let (left, middle, right) = self.status(&view);
+        let status_bar = status_panel(ui, "ide-status", &left, &middle, &right);
         // The notice of an agent stands over the right end of the status bar.
         let notice_corner = status_bar.response.rect.right_top();
-        self.status_answered(status_bar.inner, host, &view, &mut outward);
+        if let Some(asked) = self.status_asked(status_bar.inner) {
+            self.panel_asked(asked, host, &view, &mut outward);
+        }
         match host {
             None => {
                 egui::CentralPanel::default().show(ui, |ui| {
@@ -1615,6 +1651,9 @@ impl Ide {
             self.show_agents(ui.ctx(), host, &snapshot, notice_corner, &mut outward);
         }
         self.say_gesture(ui.ctx(), host, &view);
+        if std::mem::take(&mut self.project_raised) {
+            detached::bring_project(ui.ctx());
+        }
         if self.saving.is_some() {
             // The field entered may have nothing to write, and no answer to come.
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
@@ -1690,6 +1729,11 @@ impl Ide {
         let focused = ctx.input(|input| input.viewport().focused).unwrap_or(true);
         let pressed = ctx.input(|input| input.pointer.primary_pressed().then(|| input.pointer.interact_pos()).flatten());
         if let Some(at) = pressed {
+            // A list that one of the two opened is over them, or beside.
+            let over = ctx.layer_id_at(at).is_some_and(|layer| layer.order == egui::Order::Foreground);
+            if !over && !self.followers.iter().any(|rect| rect.contains(at)) {
+                self.led = None;
+            }
             // The detached window under the press, its bar and its tab included, the one in front first: one that
             // floats in this window (the web); a window of the system takes its own focus (`Content::window_drawn`).
             self.focus = self.workspace.layout().floating.iter().rev().filter(|window| !pane::is_minimized(window)).find_map(|window| {
@@ -1789,12 +1833,13 @@ impl Ide {
             refused |= !kept && form.writing();
             kept
         });
-        for form in self.type_views.values_mut() {
+        for (file, form) in &mut self.type_views {
             for said in form.follow() {
+                let window = Some(Opened::Type(file.clone()));
                 match said {
-                    Ok(tip) => self.messages.say(Kind::Tip, tip),
+                    Ok(tip) => self.messages.say_in(window, Kind::Tip, tip),
                     Err(why) => {
-                        self.messages.say(Kind::Refusal, why);
+                        self.messages.say_in(window, Kind::Refusal, why);
                         refused = true;
                     }
                 }
@@ -1848,25 +1893,25 @@ impl Ide {
                 self.pending.push((id.to_owned(), reply));
             }
         }
-        let mut failures = Vec::new();
+        // Each with the tab whose window says it: that of the gesture, or that of the function.
+        let mut failures: Vec<(Option<Opened>, String)> = Vec::new();
         let (mut undone, mut redone) = (None, None);
-        let mut take = |id: &str, reply: &Reply| match reply.take() {
+        self.pending.retain(|(id, reply)| match reply.take() {
             None => true,
             Some(Ok(result)) => {
                 let number = result.get("step").and_then(Value::as_u64);
-                match id {
-                    "history.undo" => (undone, redone) = (number.zip(step_named(&result)), None),
+                match id.as_str() {
+                    "history.undo" => (undone, redone) = (number.zip(step_named(&result)).map(|step| (reply.window(), step)), None),
                     "history.redo" => redone = number,
                     _ => {}
                 }
                 false
             }
             Some(Err(error)) => {
-                failures.push(format!("{id}: {}", error.message));
+                failures.push((reply.window(), format!("{id}: {}", error.message)));
                 false
             }
-        };
-        self.pending.retain(|(id, reply)| take(id, reply));
+        });
         // The failures after these are those of edits.
         let said = failures.len();
         let mut moved_back = Vec::new();
@@ -1900,7 +1945,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push(format!("{}: {}", function, error.message));
+                failures.push((reply.said_in(function), format!("{function}: {}", error.message)));
                 moved_back.push(function.clone());
                 false
             }
@@ -1913,7 +1958,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push(format!("{function}: {}", error.message));
+                failures.push((reply.said_in(function), format!("{function}: {}", error.message)));
                 false
             }
         });
@@ -1955,7 +2000,7 @@ impl Ide {
                     (Some(drawn), Err(error)) => drawn.canvas.field_refused(&error.message),
                     (None, Ok(_)) => {}
                     // Its tab is closed, and the field with it.
-                    (None, Err(error)) => failures.push(format!("{function}: {}", error.message)),
+                    (None, Err(error)) => failures.push((None, format!("{function}: {}", error.message))),
                 }
                 false
             }
@@ -1972,7 +2017,7 @@ impl Ide {
             Some(Ok(result)) => {
                 match asked {
                     PanelAsked::Added => dropped.extend(added_element(&result).map(|element| (function.clone(), element))),
-                    PanelAsked::FromTheDiagram(added) => on_panel = Some(added.clone()),
+                    PanelAsked::FromTheDiagram(added) => on_panel = Some((reply.said_in(function), added.clone())),
                     PanelAsked::Renamed { .. } | PanelAsked::Other => {}
                 }
                 if result.get("step").is_some_and(Value::is_null) {
@@ -1981,7 +2026,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push(format!("{function}: {}", error.message));
+                failures.push((reply.said_in(function), format!("{function}: {}", error.message)));
                 placed_back.push(function.clone());
                 if let PanelAsked::Renamed { element, text } = asked {
                     renamed_back.push((function.clone(), element.clone(), text.clone()));
@@ -2003,11 +2048,11 @@ impl Ide {
                 panel.cancel();
             }
         }
-        if let Some(added) = on_panel {
-            self.messages.say(Kind::Tip, added);
+        if let Some((window, added)) = on_panel {
+            self.messages.say_in(window, Kind::Tip, added);
         }
-        if let Some((number, step)) = undone {
-            self.messages.say(Kind::Undone(number), format!("Undone: {step}"));
+        if let Some((window, (number, step))) = undone {
+            self.messages.say_in(window, Kind::Undone(number), format!("Undone: {step}"));
         }
         // Done again before the history was read: no step is seen to change.
         if let Some(number) = redone {
@@ -2049,7 +2094,7 @@ impl Ide {
                 if without != *selection {
                     again.push((function.clone(), without));
                 } else {
-                    failures.push(format!("view.select: {}", error.message));
+                    failures.push((reply.said_in(function), format!("view.select: {}", error.message)));
                 }
                 false
             }
@@ -2064,15 +2109,15 @@ impl Ide {
                     Some(Ok(_)) => placing.answered = true,
                     // A request refused is over: the dock follows the session again.
                     Some(Err(error)) => {
-                        failures.push(format!("{}: {}", placing.id, error.message));
+                        failures.push((placing.reply.window(), format!("{}: {}", placing.id, error.message)));
                         return false;
                     }
                 }
             }
             !(placing.answered && placing.done(view))
         });
-        for failure in failures {
-            self.say(failure);
+        for (window, failure) in failures {
+            self.messages.say_in(window, Kind::Refusal, failure);
         }
         if let Some((tab, reply)) = &self.asking_show
             && (reply.take().is_some() || view.main.tab().as_ref() == Some(tab))
@@ -2089,7 +2134,11 @@ impl Ide {
                 let at = done.and_then(|done| steps.iter().position(|step| step.get("step").and_then(Value::as_u64) == Some(done)));
                 let step = at.and_then(|at| steps.get(at));
                 let text = |key: &str| step.and_then(|step| step.get(key)).and_then(Value::as_str);
-                self.history.last = step.and_then(step_named);
+                let last = step.and_then(step_named);
+                if last != self.history.last {
+                    self.step_in = self.focus.clone().filter(|tab| self.native.contains(tab) && !self.root_focused);
+                    self.history.last = last;
+                }
                 self.history.undo = done.map(|_| text("label").unwrap_or("the last step").to_owned());
                 self.history.redo = value.get("redo").filter(|redo| !redo.is_null()).map(|_| "the step undone".to_owned());
                 if done.is_some() && at.is_none() && value.get("truncated").and_then(Value::as_bool) == Some(true) {
@@ -2196,7 +2245,7 @@ impl Ide {
             labcraft_panel::Act::Release => Value::Bool(false),
         };
         let reply = host.send("run.set_element", json!({ "run": run, "element": element, "value": value }));
-        self.settings_asked.push((element, reply));
+        self.settings_asked.push((element, reply.asked_in(self.messages.here.clone())));
     }
 
     /// Takes the answers of `run.set_element`: a refusal is said, as the window says what a command refused.
@@ -2208,12 +2257,12 @@ impl Ide {
             // The run ended before the value came: nothing to say.
             Some(Err(error)) if matches!(error.code, "run.not_running" | "run.unknown") => false,
             Some(Err(error)) => {
-                said.push(format!("{element}: {}", error.message));
+                said.push((reply.window(), format!("{element}: {}", error.message)));
                 false
             }
         });
-        for text in said {
-            self.say(text);
+        for (window, text) in said {
+            self.messages.say_in(window, Kind::Refusal, text);
         }
     }
 
@@ -2250,8 +2299,10 @@ impl Ide {
     /// by default, once the window knows the files of the project. A file the window showed, chosen or by default, that
     /// is gone by then is said so: the run never falls back to Real hardware unseen.
     fn start_run(&mut self, host: &dyn Host, function: String, given: running::Given) {
+        self.led = None;
         self.outcomes.remove(&function);
         self.messages.take_back(Kind::Run);
+        self.run_from.clone_from(&self.messages.here);
         if self.reaches_hardware && self.run_on != Some(running::RunOn::RealHardware) {
             self.simulations.ask(host);
             let shown = match self.bench(Some(&function)) {
@@ -2344,7 +2395,7 @@ impl Ide {
         let function = published.function.as_str();
         let mut asked = None;
         if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
-            self.messages.follow_input(ui.ctx());
+            self.messages.follow_input(ui.ctx(), None);
         }
         // Its keys while it has focus, in a window of the system: Run and Abort; nothing else acts from it.
         if ui.ctx().viewport_id() != egui::ViewportId::ROOT && ui.input(|input| input.viewport().focused.unwrap_or(false)) {
@@ -2488,7 +2539,7 @@ impl Ide {
 
     /// Asks the session to detach, dock or close a tab, as a gesture on the dock did.
     fn place(&mut self, host: &dyn Host, id: &'static str, tab: Opened) {
-        let reply = host.send(id, tab.params());
+        let reply = host.send(id, tab.params()).asked_in(self.messages.here.clone());
         self.placing.push(Placing { tab, id, reply, answered: false });
     }
 
@@ -2637,8 +2688,15 @@ impl Ide {
                 let mut canvas = Canvas::new();
                 canvas.set_reduced_motion(reduced);
                 canvas.set_values_shown(values_shown);
-                let drawn =
-                    Drawn { canvas, fit_values: false, drawing_generation: None, overlay_generation: None, zoom_given: None, split_seen: None };
+                let drawn = Drawn {
+                    canvas,
+                    gestures: None,
+                    fit_values: false,
+                    drawing_generation: None,
+                    overlay_generation: None,
+                    zoom_given: None,
+                    split_seen: None,
+                };
                 self.drawn.insert(function.clone(), drawn);
             }
             let Some(drawn) = self.drawn.get_mut(function) else { continue };
@@ -2791,8 +2849,8 @@ impl Ide {
                 | keys::PARALLEL
                 | keys::RENAME => item_state(shown.is_some(), None),
                 // On the canvas too, the call selected.
-                keys::DEFINITION => item_state(shown.is_some() || self.text_file(view, shown).is_some(), None),
-                keys::FORMAT => item_state(self.text_file(view, shown).is_some(), None),
+                keys::DEFINITION => item_state(shown.is_some() || self.text_file(view).is_some(), None),
+                keys::FORMAT => item_state(self.text_file(view).is_some(), None),
                 _ => item_state(project, None),
             }
         });
@@ -2857,11 +2915,13 @@ impl Ide {
         Ok(())
     }
 
-    /// The status bar, its left, its middle and its right: the file shown; the message, the gestures under the pointer or the
-    /// last step; the place of the cursor in the view `Text`, where a run would go, color by type, the zoom. Of the window
-    /// that has focus.
-    fn status(&self, view: &Published, message: Option<(u64, Segment)>) -> (Vec<Segment>, Middle, Vec<Segment>) {
+    /// The status bar of the window of the project, its left, its middle and its right: the file shown; the message, the
+    /// gestures under the pointer or the last step; the place of the cursor in the view `Text`, where a run would go, color by
+    /// type, the zoom. The file and the run are those of the window that has focus; the gestures, the cursor and the zoom too,
+    /// unless it is a window of the system, whose own bar says them (ide.md 9).
+    fn status(&self, view: &Published) -> (Vec<Segment>, Middle, Vec<Segment>) {
         let target = self.target(view);
+        let own = window_of(view, self.focus.as_ref().filter(|tab| !self.native.contains(*tab)));
         let shown = target.function.as_deref();
         let mut left = Vec::new();
         if let Some(file) = shown.and_then(|function| file_of_tab(view, function)).or(target.type_file.as_deref()) {
@@ -2871,13 +2931,8 @@ impl Ide {
                 Segment::new(format!("{file} · saved")).hover("The window writes every change to the file at once")
             });
         }
-        let middle = self.middle(shown, message);
-        let mut right = Vec::new();
-        if let Some(editing) = self.text_shown(view, shown).and_then(|file| self.texts.get(&file))
-            && let Some((line, column)) = editing.cursor()
-        {
-            right.push(Segment::new(format!("Line {line}, column {column}")).hover("Where the cursor is in the text"));
-        }
+        let middle = self.middle(own.function.as_deref(), None);
+        let mut right: Vec<Segment> = self.cursor_segment(view, own).into_iter().collect();
         if shown.is_some() {
             let operator = view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation));
             right.extend(self.bench_segment(shown, operator));
@@ -2888,48 +2943,55 @@ impl Ide {
             };
             right.push(Segment::new(text).hover(hover).command(keys::COLOR_BY_TYPE));
         }
-        if let Some(drawn) = shown.and_then(|function| self.drawn.get(function)) {
-            let (zoom, _) = drawn.canvas.viewport();
-            // A click opens the zooms (#476): `Fit`, `100 %`, then 50 % and 200 %.
-            let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
-            let menu = vec![
-                Entry::new(table::name(keys::FIT), key(keys::FIT), keys::FIT, Value::Null),
-                Entry::new("100 %", key(keys::ZOOM_ACTUAL), keys::ZOOM_ACTUAL, Value::Null),
-                Entry::new("50 %", None, keys::ZOOM, json!({ "zoom": 0.5 })),
-                Entry::new("200 %", None, keys::ZOOM, json!({ "zoom": 2.0 })),
-            ];
-            right.push(Segment::new(format!("{:.0} %", zoom * 100.0)).hover("The zoom: click for Fit, 100 %, 50 % and 200 %").menu(menu));
-        }
+        right.extend(self.zoom_segment(own));
         (left, middle, right)
     }
 
-    /// The middle of the status bar of a window that shows `function`.
-    fn middle(&self, function: Option<&str>, message: Option<(u64, Segment)>) -> Middle {
+    /// Where the cursor is in the view `Text` of a window, when it shows one.
+    fn cursor_segment(&self, view: &Published, shown: &WindowShown) -> Option<Segment> {
+        let (line, column) = self.texts.get(&self.text_shown(view, shown)?)?.cursor()?;
+        Some(Segment::new(format!("Line {line}, column {column}")).hover("Where the cursor is in the text"))
+    }
+
+    /// The zoom of the canvas of a window. A click opens the zooms (#476): `Fit`, `100 %`, then 50 % and 200 %.
+    fn zoom_segment(&self, shown: &WindowShown) -> Option<Segment> {
+        let (zoom, _) = self.viewport(shown.function.as_deref()?)?;
+        let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
+        let menu = vec![
+            Entry::new(table::name(keys::FIT), key(keys::FIT), keys::FIT, Value::Null),
+            Entry::new("100 %", key(keys::ZOOM_ACTUAL), keys::ZOOM_ACTUAL, Value::Null),
+            Entry::new("50 %", None, keys::ZOOM, json!({ "zoom": 0.5 })),
+            Entry::new("200 %", None, keys::ZOOM, json!({ "zoom": 2.0 })),
+        ];
+        Some(Segment::new(format!("{:.0} %", zoom * 100.0)).hover("The zoom: click for Fit, 100 %, 50 % and 200 %").menu(menu))
+    }
+
+    /// The middle of the status bar of a window that shows `function`: that of the detached `tab`, or that of the project.
+    fn middle(&self, function: Option<&str>, tab: Option<&Opened>) -> Middle {
         Middle {
-            message,
+            message: self.messages.shown_in(tab),
+            quiet: self.step_in.as_ref() != tab,
             // What the pointer was over on the canvas, in the last frame (ide.md 2).
             gestures: function
                 .and_then(|function| self.drawn.get(function))
-                .and_then(|drawn| drawn.canvas.hint())
+                .and_then(|drawn| drawn.gestures.as_deref())
                 .map(|hint| Segment::new(hint).hover("What the gestures do on what the pointer is over (Settings: Hints in the status bar)")),
             last: self.history.last.as_ref().map(|last| Segment::new(last.as_str()).hover("The last step of the history")),
         }
     }
 
-    /// What the user did with a status bar.
-    fn status_answered(&mut self, answer: kit_shell::status::Answer, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
+    /// What the user asked for with a status bar, that of the project or of a detached window.
+    fn status_asked(&mut self, answer: kit_shell::status::Answer) -> Option<panels::Asked> {
         if answer.held {
             self.messages.hold(self.now);
         }
-        match answer.clicked {
-            // Not a command of the program: the window brings its `Run` panel forward, as its other panels do.
-            Some((command, _)) if command == REVEAL_RUN => {
-                self.messages.take_back(Kind::Run);
-                self.panel_asked(panels::Asked::Reveal(Pane::Run), host, view, outward);
-            }
-            Some((command, params)) => self.run(CommandRef::with_params(command, params), host, view, outward),
-            None => {}
+        let (command, params) = answer.clicked?;
+        // Not a command of the program: the window brings its `Run` panel forward, as its other panels do.
+        if command == REVEAL_RUN {
+            self.messages.take_back(Kind::Run);
+            return Some(panels::Asked::Reveal(Pane::Run));
         }
+        Some(panels::Asked::Command(command, params))
     }
 
     /// The start page; `alone`, with no project, it says the problems that last too, which have no `Problems` to be in.
@@ -2975,7 +3037,7 @@ impl Ide {
         entries: &[palette::Entry],
         outward: &mut Vec<Outward>,
     ) {
-        self.native.clear();
+        self.followers.clear();
         let specs = Specs::of(self);
         if *self.specs != specs {
             self.specs = Tracked::new(specs);
@@ -2994,6 +3056,8 @@ impl Ide {
         } else {
             Vec::new()
         };
+        // Known before they are drawn: the runtime may leave one out of a pass.
+        self.native = own.iter().filter_map(Pane::tab).collect();
         // The dock draws neither those windows nor the areas folded.
         let zones = areas::Zones::read(self.workspace.layout());
         let mut unseen = self.areas.hidden(&zones);
@@ -3008,19 +3072,8 @@ impl Ide {
         let dock_shown = std::mem::take(&mut self.dock_shown);
         let workspace = Arc::clone(&self.workspace);
         let specs = std::mem::take(&mut self.specs);
-        let mut content = Content {
-            ide: self,
-            host,
-            view,
-            start,
-            entries,
-            zones,
-            asked: Vec::new(),
-            chosen: None,
-            drawing: None,
-            commands: Vec::new(),
-            palette_chosen: None,
-        };
+        let mut content =
+            Content { ide: self, host, view, start, entries, zones, asked: Vec::new(), chosen: None, commands: Vec::new(), palette_chosen: None };
         // The dock reports its gestures as actions, which the window applies below: what they change around them (the
         // centre, the session) is decided before (decision of the owner, 2026-11-16).
         // The menu of a tab has the window's own Close, which goes through the session (`panel_rows`).
@@ -3055,12 +3108,18 @@ impl Ide {
         ide.areas.whole_bodies(ui.ctx(), output.response.id, ide.workspace.layout());
         let mut windows = output.windows;
         let mut own_actions = Vec::new();
+        // What was asked for in each window: that of the project first here, and last to run.
+        let of_project = content.take_wanted(None);
+        let mut wanted = Vec::new();
         for pane in &own {
-            if let Some(viewport) = content.own_window(ui, pane, &mut own_actions) {
-                windows.push((pane.clone(), viewport));
-            }
+            content.ide.messages.here = pane.tab();
+            let viewport = content.own_window(ui, pane, &mut own_actions);
+            content.ide.messages.here = None;
+            windows.extend(viewport.map(|viewport| (pane.clone(), viewport)));
+            wanted.push(content.take_wanted(pane.tab()));
         }
-        let Content { asked, chosen, commands, palette_chosen, .. } = content;
+        wanted.push(of_project);
+        let chosen = content.chosen;
         self.window_places.retain(|pane, _| own.contains(pane));
         self.specs = specs;
         self.dock_shown = dock_shown;
@@ -3104,15 +3163,8 @@ impl Ide {
             self.ask_placing(host, view);
         }
         self.keep_place();
-        // What a detached window of the system asked for, with its focus.
-        for command in commands {
-            self.run(command, Some(host), view, outward);
-        }
-        if let Some(chosen) = palette_chosen {
-            self.chosen(chosen, Some(host), view, outward);
-        }
-        for asked in asked {
-            self.panel_asked(asked, Some(host), view, outward);
+        for wanted in wanted {
+            self.run_wanted(wanted, host, view, outward);
         }
         if let Some(chosen) = chosen {
             self.chose_on_start(chosen, Some(host), view, outward);
@@ -3322,7 +3374,7 @@ impl Ide {
                 self.focus = Some(tab);
             }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
-            panels::Asked::RunOn(on) => self.choose_bench(self.target(view).function.as_deref(), on),
+            panels::Asked::RunOn(on) => self.choose_bench(self.followed(view).function.as_deref(), on),
             panels::Asked::Reveal(pane) => self.show_view(&pane),
             panels::Asked::PickType { file, terminal, default, add } => {
                 let purpose = if add { types::Purpose::Add { default } } else { types::Purpose::Set };
@@ -3713,7 +3765,7 @@ impl Ide {
                 }
             }
             types::Closed::Picked(id, params) => {
-                let reply = host.send(id, params);
+                let reply = host.send(id, params).asked_in(self.messages.here.clone());
                 let function = list.function.clone();
                 // The definition of a new type: its answer goes to the field of "New type".
                 if id == "type.create" {
@@ -4211,17 +4263,17 @@ impl Ide {
 
     /// The file of the view `Text` that a key or a menu acts on: the one that has the keyboard, else that of the function
     /// shown when its tab shows the view `Text`.
-    fn text_file(&self, view: &Published, shown: Option<&str>) -> Option<String> {
-        self.text_focus.clone().or_else(|| self.text_shown(view, shown))
+    fn text_file(&self, view: &Published) -> Option<String> {
+        self.text_focus.clone().or_else(|| self.text_shown(view, self.target(view)))
     }
 
-    /// The file whose view `Text` the tab shown has, alone or beside another view.
-    fn text_shown(&self, view: &Published, shown: Option<&str>) -> Option<String> {
-        // The tab of a type shown, on its text.
-        if let Some(file) = self.target(view).type_file.as_ref().filter(|_| shown.is_none()) {
+    /// The file whose view `Text` a window shows, alone or beside another view.
+    fn text_shown(&self, view: &Published, shown: &WindowShown) -> Option<String> {
+        // The tab of a type, on its text.
+        if let Some(file) = shown.type_file.as_ref().filter(|_| shown.function.is_none()) {
             return Some(file.clone()).filter(|file| view_of_type(view, file) == ViewKind::Text && self.texts.contains_key(file));
         }
-        let function = shown?;
+        let function = shown.function.as_deref()?;
         let tab = tab_of(view, function);
         let texts = tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text);
         texts.then(|| file_of(view, function)).flatten().filter(|file| self.texts.contains_key(file))
@@ -4290,7 +4342,7 @@ impl Ide {
             return;
         }
         self.saving = None;
-        match self.text_file(view, self.target(view).function.as_deref()).and_then(|file| self.texts.get_mut(&file)) {
+        match self.text_file(view).and_then(|file| self.texts.get_mut(&file)) {
             Some(editing) => editing.save_asked = true,
             None => self.answer_save(),
         }
@@ -4308,7 +4360,7 @@ impl Ide {
         if self.fields_waiting() {
             self.saving = Some(0);
         } else if !self.holds_unwritten() {
-            self.messages.say(Kind::Save, "Already written: every change is, as you make it");
+            self.messages.say_in(self.save_from.clone(), Kind::Save, "Already written: every change is, as you make it");
         }
     }
 
@@ -4616,7 +4668,7 @@ impl Ide {
                 };
                 let focused = self.canvas_focus.as_ref().map(|(function, _)| function.clone());
                 let on_canvas = focused.is_some() || (!self.text_last && shown.as_ref().is_some_and(drawn));
-                let in_text = if on_canvas { None } else { self.text_file(view, shown.as_deref()) };
+                let in_text = if on_canvas { None } else { self.text_file(view) };
                 let Some(file) = in_text else {
                     // Not a selection of a diagram that no view shows.
                     let function = focused.or(shown.filter(drawn));
@@ -4637,7 +4689,7 @@ impl Ide {
             // Shift+Alt+F in the view Text (decision of the owner, 2026-11-21): `file.format` of its file, once the text
             // typed is written.
             keys::FORMAT => {
-                let (Some(host), Some(file)) = (host, self.text_file(view, shown.as_deref())) else {
+                let (Some(host), Some(file)) = (host, self.text_file(view)) else {
                     self.say("Format file: show the view Text of a function, or a type");
                     return;
                 };
@@ -4649,6 +4701,7 @@ impl Ide {
             // `Text`.
             keys::SAVE => {
                 self.messages.take_back(Kind::Save);
+                self.save_from.clone_from(&self.messages.here);
                 match self.text_focus.as_ref().and_then(|file| self.texts.get_mut(file)) {
                     // At the next frame, once its field holds what was typed in this one.
                     Some(editing) => editing.save_asked = true,
@@ -4864,7 +4917,7 @@ impl Ide {
                     .flatten()
                     .and_then(|file| view.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone()));
                 let renames = params.get("value").and_then(Value::as_str).filter(|_| id == "value.rename").map(str::to_owned);
-                let reply = host.send(&id, Value::Object(params));
+                let reply = host.send(&id, Value::Object(params)).asked_in(self.messages.here.clone());
                 match (edited, renames) {
                     (Some(function), Some(value)) => self.value_renames.push((function, reply, value)),
                     (Some(function), None) => self.edits.push((function, reply, None)),
@@ -5383,8 +5436,6 @@ struct Content<'a> {
     zones: areas::Zones,
     asked: Vec<panels::Asked>,
     chosen: Option<start::Chosen>,
-    /// The detached tab whose window of the system is being drawn: `window_drawn` closes its pass.
-    drawing: Option<Opened>,
     /// The keys of a window of the system, run once the dock is drawn, and what its palette chose.
     commands: Vec<CommandRef>,
     palette_chosen: Option<Chosen>,
@@ -5418,7 +5469,12 @@ fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
 
 impl DockPanels<Pane> for Content<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut egui::Ui, _: &mut BodyCx<'_>) {
-        self.ide.areas.drew(pane, ui.max_rect(), DockSizes::of_scope(ui).strip);
+        let strip = DockSizes::of_scope(ui).strip;
+        self.ide.areas.drew(pane, ui.max_rect(), strip);
+        if matches!(pane, Pane::Run | Pane::Problems) {
+            let body = ui.max_rect();
+            self.ide.followers.push(egui::Rect::from_min_max(body.min - egui::vec2(0.0, strip), body.max));
+        }
         self.body_with_margin(ui, pane);
     }
 
@@ -5511,6 +5567,21 @@ fn titled(pane: &Pane, dot: bool) -> String {
     if dot { format!("{} ●", pane.title()) } else { pane.title() }
 }
 
+/// A status bar, at the bottom of the window of `ui`: that of the window of the project, or of a detached one.
+fn status_panel(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    left: &[Segment],
+    middle: &Middle,
+    right: &[Segment],
+) -> egui::InnerResponse<kit_shell::status::Answer> {
+    let tokens = kit_shell::theme::Tokens::of(ui.ctx());
+    egui::Panel::bottom(egui::IdSalt::new(salt))
+        .frame(kit_shell::theme::bar_frame(&tokens).inner_margin(egui::Margin::symmetric(8, 3)))
+        .show_separator_line(false)
+        .show(ui, |ui| kit_shell::status::show(ui, left, middle, right))
+}
+
 /// The mark of LabCraft: the filled icon of the logo (ATTRIBUTION.md), on the top bar and on the bar of a detached
 /// window.
 fn brand_mark() -> egui::ImageSource<'static> {
@@ -5561,22 +5632,23 @@ impl Content<'_> {
 
     /// What a detached tab shows in its window: the function with its toolbar, or the type.
     fn detached_body(&mut self, ui: &mut egui::Ui, pane: &Pane) {
-        if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
-            self.ide.messages.follow_input(ui.ctx());
+        // In a window of the system; on the web it floats in the window of the project, whose status bar speaks for it.
+        let own = pane.tab().filter(|_| ui.ctx().viewport_id() != egui::ViewportId::ROOT);
+        if let Some(tab) = &own {
+            self.ide.messages.follow_input(ui.ctx(), Some(tab));
+            self.detached_status(ui, tab);
         }
         match pane {
             Pane::Function(function) => self.detached(ui, function),
             Pane::Type(file) => {
-                if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
-                    self.drawing = Some(Opened::Type(file.clone()));
-                    self.ide.native.insert(Opened::Type(file.clone()));
-                }
                 let asked = self.type_tab(ui, file, true);
                 self.asked.extend(asked);
             }
-            _ => return,
+            _ => {}
         }
-        self.window_drawn(ui);
+        if let Some(tab) = own {
+            self.window_drawn(ui, tab);
+        }
     }
 
     /// The window of the system of a detached tab, which the window draws rather than the dock (ide.md 9): a document
@@ -5623,10 +5695,14 @@ impl Content<'_> {
         Some(viewport)
     }
 
-    /// A detached window of the system was drawn: its keys and its command palette, with its focus.
-    fn window_drawn(&mut self, ui: &mut egui::Ui) {
-        let Some(drawn) = self.drawing.take() else { return };
+    /// The window of the system of the detached tab `drawn` was drawn: its keys and its command palette, with its focus.
+    fn window_drawn(&mut self, ui: &mut egui::Ui, drawn: Opened) {
         let ctx = ui.ctx().clone();
+        let acts = ctx
+            .input(|input| input.pointer.any_pressed() || input.events.iter().any(|event| matches!(event, egui::Event::Key { pressed: true, .. })));
+        if acts {
+            self.ide.led = None;
+        }
         // The window of a type: its keys while it has focus, which act on its tab (Ctrl+W closes it).
         let Opened::Function(function) = drawn else {
             if ctx.input(|input| input.viewport().focused.unwrap_or(false)) {
@@ -5700,7 +5776,7 @@ impl Content<'_> {
     /// What a pane shows.
     fn body_inside(&mut self, ui: &mut egui::Ui, pane: &Pane) {
         let view = self.view;
-        let focused = self.ide.target(view);
+        let focused = if matches!(pane, Pane::Run | Pane::Problems) { self.ide.followed(view) } else { self.ide.target(view) };
         let asked = match pane {
             Pane::Project => panels::project(
                 ui,
@@ -5984,11 +6060,6 @@ impl Content<'_> {
     /// A detached window (ide.md 9): the toolbar of its function, its canvas, its inspector beside it and the palette of
     /// functions on the other side when the user shows them.
     fn detached(&mut self, ui: &mut egui::Ui, function: &str) {
-        let viewport = ui.ctx().viewport_id();
-        if viewport != egui::ViewportId::ROOT {
-            self.drawing = Some(Opened::Function(function.to_owned()));
-            self.ide.native.insert(Opened::Function(function.to_owned()));
-        }
         let asked = self.toolbar(ui, function, true);
         self.asked.extend(asked);
         let view = self.view;

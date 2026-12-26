@@ -3662,9 +3662,9 @@ impl Canvas {
         self.hint.as_deref()
     }
 
-    /// The host has read the hint: a frame that does not draw the canvas leaves none (a view that is not the diagram).
-    pub fn clear_hint(&mut self) {
-        self.hint = None;
+    /// The hint, which the host takes: a frame that does not draw the canvas leaves none (a view that is not the diagram).
+    pub fn take_hint(&mut self) -> Option<String> {
+        self.hint.take()
     }
 
     /// Paints the scroll bars over the canvas (notation 2.6).

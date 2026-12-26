@@ -97,6 +97,8 @@ pub struct Middle {
     pub gestures: Option<Segment>,
     /// What was done last. Announced when it changes, not when it shows again.
     pub last: Option<Segment>,
+    /// The bar of another window announces what was done last: this one shows it, and says nothing.
+    pub quiet: bool,
 }
 
 /// What the user does with the bar.
@@ -152,6 +154,7 @@ pub fn show(ui: &mut egui::Ui, left: &[Segment], middle: &Middle, right: &[Segme
                 let gestures = middle.gestures.as_ref().filter(|_| middle.message.is_none());
                 if let Some((number, message)) = &middle.message {
                     let response = say(ui, id.with(("message", number)), message, room, centre, false);
+                    announce(ui, id.with(("message", number)));
                     *held = response.hovered();
                     if response.clicked() {
                         *clicked = message.command.clone().map(|command| (command, Value::Null));
@@ -167,7 +170,11 @@ pub fn show(ui: &mut egui::Ui, left: &[Segment], middle: &Middle, right: &[Segme
                     hover(response, gestures, wide > room.width());
                 }
                 if let Some(last) = &middle.last {
-                    say(ui, id.with("last"), last, room, centre, middle.message.is_some() || gestures.is_some());
+                    let hidden = middle.message.is_some() || gestures.is_some();
+                    say(ui, id.with("last"), last, room, centre, hidden);
+                    if !middle.quiet {
+                        announce(ui, id.with("last"));
+                    }
                 }
             });
         });
@@ -180,6 +187,11 @@ fn placed(room: Rect, centre: f32, width: f32) -> Rect {
     let width = width.min(room.width());
     let left = (centre - width / 2.0).min(room.right() - width).max(room.left());
     Rect::from_x_y_ranges(left..=left + width, room.y_range())
+}
+
+/// The readers of the screen announce the element `id` when its text changes.
+fn announce(ui: &egui::Ui, id: egui::Id) {
+    ui.ctx().accesskit_node_builder(id, |node| node.set_live(egui::accesskit::Live::Polite));
 }
 
 /// Says `segment` in `room`, on one line, cut where the room ends; with no room for a text, its mark alone, whose hover says
@@ -203,7 +215,6 @@ fn say(ui: &mut egui::Ui, id: egui::Id, segment: &Segment, room: Rect, centre: f
     let response = ui.interact(rect, id, sense);
     let role = if segment.command.is_some() { Role::Button } else { Role::Label };
     response.widget_info(|| WidgetInfo::labeled(role, true, &segment.text));
-    ui.ctx().accesskit_node_builder(id, |node| node.set_live(egui::accesskit::Live::Polite));
     if hidden {
         return response;
     }

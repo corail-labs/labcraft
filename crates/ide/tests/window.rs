@@ -1407,8 +1407,13 @@ fn right_click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
 fn screen_of(harness: &Harness<'_, State>, name: &str, label: &str) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
     use egui_kittest::kittest::NodeT as _;
     let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
-    let placed = drawing.placed.iter().find(|placed| placed.name == name).unwrap();
     let rect = harness.query_all_by_label(label).find(|node| node.accesskit_node().role() == egui::accesskit::Role::ListBoxOption).unwrap().rect();
+    screen_around(&drawing, name, rect)
+}
+
+/// From the units of a drawing to the screen, where the element `name` is at `rect`.
+fn screen_around(drawing: &labcraft_diagram::Drawing, name: &str, rect: egui::Rect) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
+    let placed = drawing.placed.iter().find(|placed| placed.name == name).unwrap();
     let scale = rect.width() / (placed.width as f32 / 100.0);
     let origin = rect.min - egui::vec2(placed.x as f32, placed.y as f32) / 100.0 * scale;
     move |at: egui::Pos2| origin + at.to_vec2() * scale
@@ -5476,6 +5481,9 @@ mod constants;
 mod constructions;
 #[path = "window/descriptions.rs"]
 mod descriptions;
+#[cfg(feature = "native-windows")]
+#[path = "window/detached.rs"]
+mod detached;
 #[path = "window/dialogs.rs"]
 mod dialogs;
 #[path = "window/fields.rs"]

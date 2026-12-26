@@ -2,13 +2,14 @@
 //! that passes, a refusal, a tip, a run that failed or the answer of `Save`, is said once, in the middle of the status
 //! bar. A problem of LabCraft that lasts is a [`Notice`], a line at the top of `Problems` until it is solved.
 //!
-//! [`Messages`] holds the message that passes and says when it goes. It knows no window: another bar shows it as that of
-//! the window of the project does.
+//! [`Messages`] holds the message that passes, the window where it is said, and when it goes. It draws nothing: the status bar
+//! of that window shows it.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kit_shell::status::Segment;
+use labcraft_engine::view::Opened;
 
 /// How long a message stays, in seconds, from its first frame, or since the pointer left it.
 const SECONDS: f64 = 8.0;
@@ -73,6 +74,8 @@ pub(crate) enum Kind {
 struct Message {
     text: String,
     kind: Kind,
+    /// The tab whose window says it; none, or a tab with no window of the system, the window of the project.
+    window: Option<Opened>,
     /// Since when its time runs; none until a frame shows it.
     since: Option<f64>,
     shown: bool,
@@ -82,9 +85,12 @@ struct Message {
 #[derive(Default)]
 pub(crate) struct Messages {
     message: Option<Message>,
+    /// The detached tab whose window of the system is drawn now, or whose requests run: what is said meanwhile is said there.
+    /// None, the window of the project.
+    pub here: Option<Opened>,
     /// How many were said: the number of the last one.
     said: u64,
-    /// The user did something in a window since the message was said: moved the pointer, or pressed.
+    /// The user did something in the window that says the message since it was said: moved the pointer, or pressed.
     moved: bool,
     /// They pressed a button or a key since then: a step written from now on is that of a later gesture.
     pressed: bool,
@@ -96,27 +102,36 @@ pub(crate) struct Messages {
 }
 
 impl Messages {
-    /// Says `text`, in the place of the message before.
+    /// Says `text` where the user acts now ([`Messages::here`]), in the place of the message before.
     pub fn say(&mut self, kind: Kind, text: impl Into<String>) {
+        self.say_in(self.here.clone(), kind, text);
+    }
+
+    /// Says `text` in the window of a tab (that of the project, unless the tab has one of the system), in the place of the message before, whichever
+    /// window said it: for an answer that comes after the gesture.
+    pub fn say_in(&mut self, window: Option<Opened>, kind: Kind, text: impl Into<String>) {
         self.said += 1;
-        self.message = Some(Message { text: text.into(), kind, since: None, shown: false });
+        self.message = Some(Message { text: text.into(), kind, window, since: None, shown: false });
         (self.moved, self.pressed) = (false, false);
     }
 
-    /// What the user did in this frame of a window of the project: called for each, before what it says.
-    pub fn follow_input(&mut self, ctx: &egui::Context) {
+    /// What the user did in this frame of the window of the detached `tab`, or of that of the project: called for each, before
+    /// what it says.
+    pub fn follow_input(&mut self, ctx: &egui::Context, tab: Option<&Opened>) {
         use egui::Event::{AccessKitActionRequest, Copy, Cut, Key, MouseWheel, Paste, PointerButton, PointerMoved, Text, Touch};
+        let (mut pressed, mut moved) = (false, false);
         ctx.input(|input| {
             for event in &input.events {
                 // The system gives Ctrl+C, Ctrl+X and Ctrl+V as what they do, with no key.
-                self.pressed |= matches!(
+                pressed |= matches!(
                     event,
                     Key { pressed: true, .. } | PointerButton { pressed: true, .. } | Text(_) | Copy | Cut | Paste(_) | AccessKitActionRequest(_)
                 );
-                self.moved |= matches!(event, PointerMoved(_) | MouseWheel { .. } | Touch { .. });
+                moved |= matches!(event, PointerMoved(_) | MouseWheel { .. } | Touch { .. });
             }
         });
-        self.moved |= self.pressed;
+        self.pressed |= pressed;
+        self.moved |= (pressed || moved) && self.message.as_ref().is_some_and(|message| message.window.as_ref() == tab);
     }
 
     /// The last step done of the history, `own` when the window made the last one. A gesture done takes the message before it away; the step
@@ -151,12 +166,14 @@ impl Messages {
         }
     }
 
-    /// The message to show at `now`, with its number, once those whose time is up are gone. Asks for the frame in which it
-    /// goes: no key nor pointer may come.
-    pub fn show(&mut self, ctx: &egui::Context, now: f64) -> Option<(u64, Segment)> {
+    /// Takes away the message whose time is up at `now`; the others show in this frame ([`Messages::shown_in`]). Once a frame,
+    /// for all the windows: `seen` says whether the user sees that of a tab. The window of the project says the message of
+    /// one that closed, or that is minimized. Asks for the frame in which it goes: no key nor pointer may come.
+    pub fn follow_time(&mut self, ctx: &egui::Context, now: f64, seen: impl Fn(&Opened) -> bool) {
         let moved = self.moved;
-        let message = self.message.as_mut()?;
+        let Some(message) = &mut self.message else { return };
         message.shown = true;
+        message.window.take_if(|tab| !seen(tab));
         if message.since.is_none() && (moved || message.kind != Kind::Run) {
             message.since = Some(now);
         }
@@ -164,10 +181,16 @@ impl Messages {
             let left = since + if message.kind == Kind::Save { SAVE_SECONDS } else { SECONDS } - now;
             if left <= 0.0 {
                 self.message = None;
-                return None;
+                return;
             }
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
         }
+    }
+
+    /// The message that the window of the detached `tab` shows (none, that of the project), with its number. One said since
+    /// [`Messages::follow_time`] waits for the next frame.
+    pub fn shown_in(&self, tab: Option<&Opened>) -> Option<(u64, Segment)> {
+        let message = self.message.as_ref().filter(|message| message.shown && message.window.as_ref() == tab)?;
         let segment = Segment::new(message.text.as_str());
         let segment = match message.kind {
             Kind::Refusal => segment.alert(),
@@ -200,8 +223,14 @@ impl Messages {
 mod tests {
     use super::*;
 
+    /// What the window of the project shows.
+    fn shown(messages: &mut Messages, now: f64) -> Option<(u64, Segment)> {
+        messages.follow_time(&egui::Context::default(), now, |_| false);
+        messages.shown_in(None)
+    }
+
     fn said(messages: &mut Messages, now: f64) -> Option<String> {
-        messages.show(&egui::Context::default(), now).map(|(_, segment)| segment.text)
+        shown(messages, now).map(|(_, segment)| segment.text)
     }
 
     /// The user presses a key in a window.
@@ -229,9 +258,9 @@ mod tests {
     fn a_new_message_takes_the_place_of_the_one_before_even_with_the_same_words() {
         let mut messages = Messages::default();
         messages.say(Kind::Refusal, "no");
-        let first = messages.show(&egui::Context::default(), 0.0).map(|(number, _)| number);
+        let first = shown(&mut messages, 0.0).map(|(number, _)| number);
         messages.say(Kind::Refusal, "no");
-        let second = messages.show(&egui::Context::default(), 7.0).map(|(number, _)| number);
+        let second = shown(&mut messages, 7.0).map(|(number, _)| number);
         assert_ne!(first, second, "announced again");
         assert!(said(&mut messages, 14.0).is_some(), "its own time");
     }
@@ -278,7 +307,7 @@ mod tests {
         messages.follow_step(Some(3), true);
         assert!(said(&mut messages, 0.2).is_none(), "a new step");
         messages.say(Kind::Undone(3), "Undone: c · user");
-        assert!(messages.show(&egui::Context::default(), 0.3).is_some_and(|(_, segment)| !segment.alert), "no orange mark");
+        assert!(shown(&mut messages, 0.3).is_some_and(|(_, segment)| !segment.alert), "no orange mark");
         messages.follow_step(Some(4), true);
         assert!(said(&mut messages, 0.4).is_none(), "a step made before the answer of the undo came, with no key since");
     }

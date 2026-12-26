@@ -2159,10 +2159,13 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   registry that is in no menu, in no setting and not in the list of those that the palette alone has; the menus outside
   the bar are lists of the test. The icons of `kit-shell`
   are drawn as lines: a glyph that no installed face has stops egui, and the web has no fonts of the system.
-- **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which knows no window.
-  `Messages` holds the message that passes, one at a time, with its kind (a refusal, a tip, a run that failed, the answer
+- **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which draws nothing.
+  `Messages` holds the message that passes, one at a time for all the windows, with the window that says it and its kind (a refusal, a tip, a run that failed, the answer
   of `Save`, the step that an undo undid), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip
-  as `Intent::Tip`. `status` of `kit-shell` draws it in the `Middle` of the bar. A problem that lasts is a `Notice`, its
+  as `Intent::Tip`. `status` of `kit-shell` draws it in the `Middle` of the bar. What is said while a detached window of the
+  system is drawn, or while what it asked for runs (`Wanted`, module `detached`), is said there (`Messages::here`); an answer that
+  comes later is said in the window that asked (`Reply::asked_in`), else in that of its function, and by the window of the project when
+  the tab has no window or a minimized one. A problem that lasts is a `Notice`, its
   text and what it offers: those of the session come in the `Snapshot`, those that the app finds outside a session by
   `Ide::set_lasting`, which takes them away too.
 - **The commands of a move.** `Intent::Move` is `node.move`; with the setting "fix every node at the first move", a

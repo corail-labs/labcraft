@@ -95,11 +95,11 @@ impl Ide {
                 Ok(Some(text)) => text,
                 // Nothing goes on the clipboard, and nothing is cut, without the text of the copy.
                 Ok(None) => {
-                    self.say(format!("{function}: the copy gave no text"));
+                    self.say_about(&function, format!("{function}: the copy gave no text"));
                     continue;
                 }
                 Err(error) => {
-                    self.say(format!("{function}: {}", error.message));
+                    self.say_about(&function, format!("{function}: {}", error.message));
                     continue;
                 }
             };
@@ -107,7 +107,7 @@ impl Ide {
             if clip != Clip::Copy
                 && let Some(why) = self.diagram_locked(view, &file, true)
             {
-                self.say(why);
+                self.say_about(&function, why);
                 continue;
             }
             match clip {
@@ -130,7 +130,7 @@ impl Ide {
         for (function, reply) in std::mem::take(&mut self.pasting) {
             match reply.take() {
                 None => self.pasting.push((function, reply)),
-                Some(Err(error)) => self.say(format!("{function}: {}", error.message)),
+                Some(Err(error)) => self.say_about(&function, format!("{function}: {}", error.message)),
                 // What was pasted is the selection, as the nodes moved by a drag are (notation 2.6).
                 Some(Ok(result)) => {
                     let nodes = pasted_nodes(&result);
@@ -149,8 +149,9 @@ impl Ide {
         let asked = self.paste_asked.as_ref()?;
         // Checked first: a frame can come long after the ask, with a Ctrl+V meant for a field.
         if self.now - asked.since > PASTE_WAIT {
+            let function = asked.function.clone();
             self.paste_asked = None;
-            self.say("Paste: the clipboard holds no text");
+            self.say_about(&function, "Paste: the clipboard holds no text");
             return None;
         }
         let text = ctx.input_mut(|input| {

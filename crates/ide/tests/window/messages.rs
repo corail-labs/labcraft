@@ -20,17 +20,22 @@ fn canvas(harness: &mut Harness<'_, State>) -> egui::Rect {
 /// What the middle of the status bar shows, by its element: a hidden one has no size.
 fn shown_in_bar(harness: &Harness<'_, State>, text: &str) -> Option<egui::Rect> {
     let bottom = harness.ctx.content_rect().bottom();
-    harness.query_all_by_label(text).map(|node| node.rect()).find(|rect| rect.width() > 0.0 && rect.center().y > bottom - 32.0)
+    harness.query_all_by_label(text).map(|node| node.rect()).find(|rect| in_bar(*rect, bottom))
+}
+
+/// Whether an element at `rect` shows in the status bar of a window whose bottom is at `bottom`.
+pub(super) fn in_bar(rect: egui::Rect, bottom: f32) -> bool {
+    rect.width() > 0.0 && rect.center().y > bottom - 32.0
 }
 
 /// The text of an element: AccessKit keeps that of a label in its value.
-fn said_by(node: &egui_kittest::Node<'_>) -> Option<String> {
+pub(super) fn said_by(node: &egui_kittest::Node<'_>) -> Option<String> {
     let node = node.accesskit_node();
     if node.role() == Role::Label { node.value() } else { node.label() }
 }
 
 /// What the middle of the bar tells the readers of the screen, hidden or not.
-fn announced(harness: &Harness<'_, State>) -> Vec<String> {
+pub(super) fn announced(harness: &Harness<'_, State>) -> Vec<String> {
     let live = harness.query_all(By::new().predicate(|node| node.live() == Live::Polite));
     live.filter_map(|node| said_by(&node)).collect()
 }

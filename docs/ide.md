@@ -223,9 +223,14 @@ palette, the status bar, the hovers and the panels. The menus and the context me
   just undone and its author (`Undone: Delete nodes · user`); the gestures that act on what is under the
   pointer (the hints, above); the last step of the history that is not undone and its author, none when nothing is left to undo. A message stays 8 seconds, and as long as the
   pointer is over it. A new one takes its place, and so does the next gesture done or undone: what was refused is past.
+  With detached windows (section 9), a message shows only in the window where the gesture was made, or in that of the
+  project once that window is closed or minimized; the last step shows in each. What LabCraft does outside the project (open
+  another one, or a file of the computer) and cannot do is said in the window of the project.
 - **A run that fails** (an error, a fault, a run refused) says so there too, and in the panel `Run`; a click on the
-  message shows the panel. Its 8 seconds start when the user next moves the pointer or presses a key in the window, since
-  they may be away. A run that is aborted says nothing there.
+  message shows the panel. Its 8 seconds start when the user next moves the pointer or presses a key in that window, since
+  they may be away. A run that is aborted says nothing there. The window where the run was started says it, and that of
+  the project for the operator window. A click in a detached window also brings the window of the project, which
+  has the panel, to the front; so does `Show in Problems` (section 3).
 - **A problem of LabCraft that lasts** is a line at the top of `Problems`, under the name LabCraft, with what it can
   offer, until it is solved: the settings of the user that cannot be read or written, and a file of `--style` that is
   refused or whose colours lack contrast (`Open the file`, in the editor of the system); a text that did not read and was
@@ -233,7 +238,7 @@ palette, the status bar, the hovers and the panels. The menus and the context me
   attach while AI is on. The settings are read again when the user comes back to LabCraft
   ([commands.md](commands.md) 9.7). With no project open, the start page says what is wrong with the settings.
 - **The readers of the screen** announce a message and the last step of the history, once each, and not the gestures
-  under the pointer.
+  under the pointer. With several windows, the one that has the focus when a step is made announces it.
 - What speaks of one view stays on that view: the band of a function that no longer draws (section 3), the line of a
   function that is read only. So do the questions of an agent and the notice of its edits (section 8).
 
@@ -850,10 +855,15 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   window opens where the last one was, at its size, maximized when it was, a second screen included. The window that
   has focus is the one the keys, the command palette and the commands that take the function shown act on (`Fit`, `Actual size`, a
   view, Ctrl+W, a trace opened by hand); Ctrl+Z still undoes the last step of the project. `Problems` and `Run` follow
-  that window; the inspector of the window of the project stays on its function. Each window shows the values of the last run of its function.
-- **Around a detached window** *(planned)*. It has no bar of icons: its two toggles, `Palette` and `Inspector`, are enough,
-  and its help is under its inspector, which F1 shows. A thin status bar at its bottom has the middle of that of the
-  window of the project (section 2, "The messages"), so that a refusal is said where the user works, and the zoom. At the
+  that window, and stay on its function when a click in it leads to them, until the user presses anywhere else in the
+  window of the project, starts a run, or goes back to a detached window; the inspector of the window of the project stays on its function. Each window shows the values of the last run of its function.
+- **The status bar of a detached window** of the system has the middle of that of the window of the project (section 2,
+  "The messages"), so that a refusal is said where the user works; then, on its right, the line and the column of the cursor
+  in the view `Text`, and the zoom of its canvas, with its menu. The file, where a run would go and the colours by type stay in the
+  status bar of the window of the project, for the function of the window that has focus. On the web, a detached tab floats
+  in the page and has no status bar: that of the page speaks for it.
+- **Around a detached window**. It has no bar of icons: its two toggles, `Palette` and `Inspector`, are enough.
+  *(planned)* Its help is under its inspector, which F1 shows. At the
   left of its own bar, `← bench`, the name of the project, brings the window of the project to the front; `Project` marks the functions
   that have a window (section 4). There is no menu `Window`.
 - **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
