@@ -576,6 +576,15 @@ impl Canvas {
             },
             _ => return false,
         };
+        self.edit_node_name(placed)
+    }
+
+    /// "Rename…" (notation 2.6): the name of the first value that the node `placed` gives; its label when it gives none.
+    pub(crate) fn edit_node_name(&mut self, placed: usize) -> bool {
+        if self.waiting() {
+            return false;
+        }
+        let Some(drawing) = self.drawing.clone() else { return false };
         let texts = texts_of(&drawing, placed);
         if let Some(value) = values_of(&drawing, placed).next().map(|port| port.value.clone()) {
             let at = texts.iter().find(|written| written.text == value).map(|written| written.rect.min);

@@ -5,6 +5,7 @@
 //! puts it where the box was on the grid of 8, and wires both inputs, the first one replacing its constant.
 
 use super::*;
+use crate::menu::Target;
 
 const TWO: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64, flag: bool) -> (y: f64, z: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(x, 2.0)\n    y = a\n    z = b\n}\n";
 
@@ -132,18 +133,9 @@ fn a_pill_dragged_to_a_second_input_makes_a_named_constant() {
 /// that "Constant…" is there (the reflex of the owner, 2026-11-29).
 #[test]
 fn a_right_click_on_a_pill_opens_the_menu_of_its_input() {
-    let ctx = context();
-    install_fonts(&ctx);
-    let mut canvas = Canvas::new();
     let drawn = drawing(TWO, &ViewState::default());
-    canvas.set_drawing(drawn.clone(), false);
-    canvas.set_viewport(1.0, Vec2::ZERO);
-    let none = Shown::default();
-    frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &none);
-    right_click(&ctx, &mut canvas, pill_of(&drawn, "a.b").center(), 0.1);
-    let port = index_of(&drawn, "a.b");
-    assert_eq!(canvas.context_port, Some(port));
-    assert_eq!(canvas.context, drawn.ports.get(port).and_then(|found| found.placed));
+    let (target, _) = menus::right_clicked(&drawn, pill_of(&drawn, "a.b").center());
+    assert_eq!(target, Target::Port(index_of(&drawn, "a.b")));
 }
 
 /// A double click anywhere on the pill of a constant opens its field, also on its far end, more than 8 units from the
@@ -178,11 +170,8 @@ fn a_pill_inside_a_structure_is_its_input_not_the_structure() {
     let (ctx, mut canvas) = canvas_of(&drawn);
     double_click(&ctx, &mut canvas, pill.center(), 0.2);
     assert_eq!(canvas.field.as_ref().map(|field| field.kind.clone()), Some(FieldKind::Constant { to: "s.b".to_owned(), arm: None, held: true }));
-    let (ctx, mut canvas) = canvas_of(&drawn);
-    right_click(&ctx, &mut canvas, pill.center(), 0.1);
-    let port = index_of(&drawn, "s.b");
-    assert_eq!(canvas.context_port, Some(port));
-    assert_eq!(canvas.context, drawn.ports.get(port).and_then(|found| found.placed));
+    let (target, _) = menus::right_clicked(&drawn, pill.center());
+    assert_eq!(target, Target::Port(index_of(&drawn, "s.b")));
 }
 
 /// Enter on a wired input in focus selects its wire, as before: the field is for the other inputs (notation 2.6).
@@ -797,7 +786,7 @@ fn attach(text: &str, line: &str) -> (Vec<String>, Vec<Intent>) {
     let at = text.lines().position(|found| found.trim() == line).map(|before| before + 1);
     let node = drawn.placed.iter().find(|node| Some(node.line as usize) == at).unwrap_or_else(|| panic!("no node `{line}`:\n{text}"));
     let boxed = node.constant.map(fields::units).unwrap();
-    let (menu, chosen) = gestures::menu_entry(&drawn, boxed.center(), "Attach to its input");
+    let (menu, chosen) = gestures::menu_entry(&drawn, boxed.center(), "Attach");
     chosen.unwrap_or_else(|| panic!("no entry on `{line}`:\n{text}\n{menu:?}"))
 }
 
@@ -910,8 +899,8 @@ fn a_constant_too_long_for_a_field_is_not_attached() {
 
 /// "Detach the constant" of the menu of a right-click at `at`: what a click on it asks for; none without that entry.
 fn detach(drawn: &Arc<Drawing>, at: Pos2) -> Option<Vec<Intent>> {
-    let (menu, chosen) = gestures::menu_entry(drawn, at, "Detach the constant");
-    assert!(menu.iter().any(|entry| entry == "Label…"), "the menu is open: {menu:?}");
+    let (menu, chosen) = gestures::menu_entry(drawn, at, "DetachConstant");
+    assert!(menu.iter().any(|entry| entry.starts_with("OfNode ")), "the menu is open: {menu:?}");
     chosen.map(|(_, intents)| intents)
 }
 
@@ -942,11 +931,11 @@ fn the_menu_detaches_nothing_where_no_drag_does() {
     let text = format!("labcraft 1\n\nuse string\n\nfn main(t: string) -> (y: string) {{\n    y = string.concat(t, \"{}\")\n}}\n", "x".repeat(5000));
     let drawn = drawing(&text, &ViewState::default());
     let at = port_of(&drawn, "y.parts.1", true);
-    assert!(gestures::menu_entry(&drawn, at, "Remove the constant").1.is_some(), "it holds a constant");
+    assert!(gestures::menu_entry(&drawn, at, "RemoveConstant").1.is_some(), "it holds a constant");
     assert_eq!(detach(&drawn, at), None, "a constant too long for a field");
     let drawn = drawing(&function("    y = match on {\n        true => yield 1.5\n        false => yield x\n    }\n"), &ViewState::default());
     let at = drawn.ports.iter().find(|port| port.name == "y" && port.arm == "true").and_then(|port| port.constant).map(fields::units).unwrap();
-    assert!(gestures::menu_entry(&drawn, at.center(), "Remove the constant").1.is_some(), "it holds a constant");
+    assert!(gestures::menu_entry(&drawn, at.center(), "RemoveConstant").1.is_some(), "it holds a constant");
     assert_eq!(detach(&drawn, at.center()), None, "a `yield`");
 }
 
@@ -1025,8 +1014,8 @@ fn a_name_that_is_an_input_and_an_output_is_read_from_the_input() {
 fn only_a_named_constant_is_attached() {
     for (body, name) in [("    y = core.add(x, 1.0)\n", "y"), ("    k = ?\n    y = core.add(x, k)\n", "k")] {
         let drawn = drawing(&function(body), &ViewState::default());
-        let (menu, chosen) = gestures::menu_entry(&drawn, centre_of(&drawn, name), "Attach to its input");
-        assert!(menu.iter().any(|entry| entry == "Label…"), "the menu is open: {menu:?}");
+        let (menu, chosen) = gestures::menu_entry(&drawn, centre_of(&drawn, name), "Attach");
+        assert!(menu.iter().any(|entry| entry == "Label"), "the menu is open: {menu:?}");
         assert!(chosen.is_none(), "{menu:?}");
     }
 }

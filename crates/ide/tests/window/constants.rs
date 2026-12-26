@@ -648,7 +648,7 @@ fn on_constant(harness: &Harness<'_, State>, by: (&str, &str), literal: &str) ->
 /// `entry` clicked in the menu of a right-click at `at`, which opened; with `shown`, a picture of that menu.
 fn from_the_menu(harness: &mut Harness<'_, State>, at: egui::Pos2, entry: &str, shown: Option<&str>) {
     click_with(harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
-    assert!(find_entry(harness, "Label…").is_some(), "the menu is open");
+    assert!(find_entry(harness, "Copy").or(find_entry(harness, "Node ")).is_some(), "the menu is open");
     if let Some(name) = shown {
         shot(harness, name);
     }

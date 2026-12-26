@@ -890,6 +890,11 @@ pub struct Port {
     /// and for a constant whose type it does not tell.
     #[cfg_attr(feature = "serde", serde(default))]
     pub literal_type: Option<String>,
+    /// For a terminal of the frame of the function: the kind of the element that "Add to the front panel" adds for it
+    /// (notation 2.6), a control for an input, an indicator for an output. Empty when no kind shows its type in that direction,
+    /// for a type that is not known, for an element parameter and for another terminal.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub on_panel: String,
 }
 
 impl Port {
@@ -1491,12 +1496,20 @@ pub struct Placed {
     /// what `block.set_terminal` writes when a terminal of its block is moved (notation 2.4). Empty otherwise.
     #[cfg_attr(feature = "serde", serde(default))]
     pub callee: String,
-    /// For a call to a function of the project, in any view, the name of that function: what a double click on the body of
-    /// the node, or "Open" of its menu, shows in a tab (notation 2.6). Empty for a primitive, a function of a library and
-    /// another node. Unlike [`Placed::callee`], its file, given in compact view only, this is the name that
-    /// `view.functions` lists.
+    /// For a call to a function of the project or of a library shipped with LabCraft, in any view, the name of that function:
+    /// what a double click on the body of the node, or "Go to definition", shows in a tab (notation 2.6). Empty for a
+    /// primitive, a function of another library and another node. Unlike [`Placed::callee`], its file, given in compact view
+    /// only, this is the name that `view.functions` lists.
     #[cfg_attr(feature = "serde", serde(default))]
     pub opens: String,
+    /// What the node is, in a word or two, for the title of its menu (notation 2.6): what a call calls, as the text writes it
+    /// (`scpi.query_f64`, `ui.get`), the keyword of a structure (`loop`), the type that a construction gives (`Limits`,
+    /// `Mode.Fast`), the name of a named constant.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub what: String,
+    /// Whether it is a call, to a primitive too.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub calls: bool,
     /// For a named constant, its value as the file writes it, escapes kept: what the field of a double-click on its pill
     /// opens with, which `constant.set` writes (notation 2.6). Empty for another node, a construction folded, and a value
     /// above `LITERAL_BYTES`.

@@ -7163,3 +7163,59 @@ fn the_tab_of_the_arm_other_says_other_once() {
     let expected = [Some("other"), Some("other"), Some("other2"), Some("other (err)"), Some("other (other1)"), Some("other (other02)"), None, None];
     assert_eq!(tabs, expected.map(|tab| tab.map(str::to_owned)));
 }
+
+/// The kind of the element that "Add to the front panel" adds for each terminal of the frame (notation 2.6), by hand from the
+/// table of spec 10: a number is a `numeric`, a text a `text_box`; a `bool` read is a `switch`, one written a `led`; an
+/// enumeration without values a `dropdown`, a `led` once written, as one with values; arrays, waveforms and structs of arrays
+/// have indicators only, and an `error` too; an opaque type, an array of texts and an element parameter have none.
+#[test]
+fn a_terminal_of_the_frame_knows_the_element_it_can_have_on_the_panel() {
+    let text = "labcraft 1\n\nfn main(x: f64[V], t: string, b: bool, m: Mode, s: Shape, a: [f64], c: Curve, e: error, l: [string], stop: element bool) -> (\n    x2: f64[V],\n    t2: string,\n    b2: bool,\n    m2: Mode,\n    s2: Shape,\n    a2: [f64],\n    g2: [f64; 2],\n    c2: Curve,\n    w2: waveform<f64[V]>,\n    e2: error,\n    l2: [string],\n) {\n    x2 = x\n}\n";
+    let mode = "labcraft 1\n\ntype Mode = enum {\n    Fast,\n    Slow,\n}\n";
+    let shape = "labcraft 1\n\ntype Shape = enum {\n    Dot,\n    Disc(f64),\n}\n";
+    let curve = "labcraft 1\n\ntype Curve = struct {\n    x: [f64],\n    y: [f64],\n}\n";
+    let (checked, names) = checked(&[("main.lcf", text), ("Mode.lct", mode), ("Shape.lct", shape), ("Curve.lct", curve)]);
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!("not drawn")
+    };
+    let kinds: Vec<(&str, &str)> =
+        drawing.ports.iter().filter(|port| port.frame && port.placed.is_none()).map(|port| (port.caption.as_str(), port.on_panel.as_str())).collect();
+    let of = |name: &str| kinds.iter().find(|(found, _)| *found == name).unwrap_or_else(|| panic!("no terminal {name}: {kinds:?}")).1;
+    let inputs = ["x", "t", "b", "m", "s", "a", "c", "e", "l", "stop"].map(of);
+    assert_eq!(inputs, ["numeric", "text_box", "switch", "dropdown", "", "", "", "", "", ""]);
+    let outputs = ["x2", "t2", "b2", "m2", "s2", "a2", "g2", "c2", "w2", "e2", "l2"].map(of);
+    assert_eq!(outputs, ["numeric", "text_box", "led", "led", "led", "chart", "chart", "graph", "chart", "error", ""]);
+}
+
+/// What the title of the submenu of a node says, and what "Go to definition" opens (notation 2.6): a function of the project
+/// or of a library shipped with LabCraft, by the name that the window lists; not a primitive, nor a function of a folder of
+/// `--lib-path`.
+#[test]
+fn a_call_knows_what_it_calls_and_what_it_opens() {
+    struct Beside;
+    impl Libraries for Beside {
+        fn find(&self, name: &str, _: Origin) -> Found {
+            let origin = match name {
+                "visa" => Origin::Shipped,
+                "bench" => Origin::Project,
+                _ => return Found::NotFound,
+            };
+            let mut library = LibrarySource::new(name.to_owned(), format!("<{name}>"), origin);
+            library.files.push(source("own.lcf", "labcraft 1\n\nfn own(x: f64) -> (y: f64) {\n    y = x\n}\n"));
+            Found::Library(library)
+        }
+    }
+    let main = "labcraft 1\n\nuse bench\nuse core\nuse visa\n\nfn main(x: f64) -> (y: f64) {\n    a = visa.own(x)\n    b = bench.own(a)\n    c = core.add(b, 1.0)\n    y = half(c)\n}\n";
+    let half = "labcraft 1\n\nfn half(x: f64) -> (y: f64) {\n    y = x\n}\n";
+    let mut names = Interner::new();
+    let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+    root.files.extend([source("main.lcf", main), source("half.lcf", half)]);
+    let checked = check(root, &Beside, &mut names, &Limits::default());
+    let Drawn::Drawing(drawing) = draw(&checked, index_of(&checked, "main.lcf"), &names, &ViewState::default(), &DiagramLimits::default()) else {
+        panic!("not drawn")
+    };
+    let calls: Vec<(&str, &str)> = drawing.placed.iter().map(|placed| (placed.what.as_str(), placed.opens.as_str())).collect();
+    for expected in [("visa.own", "visa.own"), ("bench.own", ""), ("core.add", ""), ("half", "half")] {
+        assert!(calls.contains(&expected), "{expected:?} in {calls:?}");
+    }
+}

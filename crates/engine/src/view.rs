@@ -780,6 +780,14 @@ fn using_for(
     checked.libraries.iter().any(|declared| declared.name == library).then_some((checked, names))
 }
 
+/// The shipped library of `file` (`<labcraft>/visa/open.lcf`), checked once for the session, as the window that shows it
+/// draws it; none when the file declares no function of it.
+pub(crate) fn shipped_of(session: &mut Session, file: &str) -> Option<Arc<Loaded>> {
+    let library = session.config.shipped.library_of_file(file)?.name;
+    open_shipped(session, library);
+    session.view.loaded_of(file).cloned()
+}
+
 /// Checks the shipped library `library` once for the session, when it is one, and lists its functions and its types with
 /// those of the other shipped libraries asked for (ide.md 4): what shows one of them in a tab, read only. A name that is
 /// no shipped library, or a library that does not check, lists nothing.

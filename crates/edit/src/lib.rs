@@ -859,6 +859,13 @@ pub enum Lookup {
     Unknown(Vec<String>),
 }
 
+/// A library as a copy out of one of its files names it: its name, as `use` writes it, and those of its functions and types.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnLibrary {
+    pub name: String,
+    pub declares: BTreeSet<String>,
+}
+
 /// What an operation must know of the checked program, which `engine` gives from the kept check of the session.
 pub trait Judge {
     /// What `call` names, seen from `file`: `visa.open`, `settle` (a function of the same library), `Point`, `Reading.Value`.
@@ -956,6 +963,13 @@ pub trait Judge {
     fn refused_types(&self, file: &str) -> BTreeSet<String> {
         let _ = file;
         BTreeSet::new()
+    }
+
+    /// The library of `file` when it is one shipped with LabCraft, out of the project: the nodes copied from it are pasted
+    /// where nothing of that library is around them. None for a file of the project.
+    fn shipped_library(&self, file: &str) -> Option<OwnLibrary> {
+        let _ = file;
+        None
     }
 
     /// The library that a path of a constant names, seen from `file` (commands.md 9.2): the longest of its prefixes, the

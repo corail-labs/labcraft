@@ -21,8 +21,8 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 - **One project, one session, one history**, however many windows show it (section 9).
 - **Nothing hidden.** Every gesture has its entry in a menu with its key (notation 2.6), every panel its entry in
   `View`, every command its line in the command palette.
-- **One name for one thing**. A command has one name, in the menus, the command palette, the hover of its icon and,
-  *(planned)*, the context menus, with a capital on its first word alone (`Close others`); a longer sentence goes in its
+- **One name for one thing**. A command has one name, in the menus, the command palette, the hover of its icon and
+  the context menus of the canvas, *(planned)* in the other context menus too, with a capital on its first word alone (`Close others`); a longer sentence goes in its
   hover. In a submenu whose title says the rest, the name is shorter: `match…` in `Surround with ▸`, `Surround with match…`
   in the command palette. `Delete` takes the thing itself away; `Remove …` takes something off it, and says what (`Remove the constant`).
   Two icons say more than a name: that of the theme says the one a click gives (`Light theme`), and `Undo` says what it undoes.
@@ -187,7 +187,8 @@ View
 - `Editor ▸` lists the views of the tab shown: `Type` and `Text` for a type.
 - **An entry with a state** shows it with a mark: an area shown, a view on the screen, the view of the tab, a setting that
   is on. An area with no view is greyed.
-- **`Go`**, between `View` and `Run`: `Go to definition`, and *(planned)* Back and Forward (section 3).
+- **`Go`**, between `View` and `Run`: `Go to definition` (F12), of the call selected on the canvas (notation 2.6) or of the name
+  at the cursor of the view `Text` (section 7), of the one that had the keyboard last when the tab shows both, and *(planned)* Back and Forward (section 3).
 - **`Edit`** groups what is not for everything: `Select ▸` (`Select all`, and upstream and downstream), `Surround with ▸`
   (the five structures) and `Structure ▸` (`Add arm…`, `Add carry…`, `Add clause…`, `Continue on error`, `Parallel`).
 - **`Run`** *(planned)* loses `Pause`, `Toggle a breakpoint` and `Watch a value`, which the panel `Debug` announces
@@ -526,7 +527,7 @@ which stay reproducible; the operator window runs in real time whatever it says 
 breakpoint` and `Watch a value` follow, greyed and marked Planned; *(planned)* they leave the toolbar, and the panel `Debug` announces them
 (section 6).
 Then the actions on the function shown: `Fit`, then detaching (section 9); *(planned)* in the view `Panel`, an icon opens
-the operator window (section 9). To arrange has no button: Shift+Alt+F, the menu `Edit` and, *(planned)*, the context menu
+the operator window (section 9). To arrange has no button: Shift+Alt+F, the menu `Edit` and the context menus
 of the canvas do it. In a detached window, the toggles of its own palette and inspector follow (section 9); the window of
 the project has them on its bars of icons (section 2). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
 the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where running a program is

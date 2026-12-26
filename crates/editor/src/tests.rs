@@ -22,6 +22,7 @@ mod events;
 mod gestures;
 mod hints;
 mod in_its_box;
+mod menus;
 mod open;
 mod output_stub;
 mod reframing;
@@ -295,6 +296,8 @@ fn the_glide_eases_from_the_old_place() {
             size: None,
             callee: String::new(),
             opens: String::new(),
+            what: "a".into(),
+            calls: false,
             literal: String::new(),
             constant: None,
             in_box: None,
@@ -1456,7 +1459,7 @@ fn a_fixed_node_shows_its_pin_under_the_setting() {
     assert!(lines(&with) > lines(&without), "the pin is drawn with the setting only");
     assert_eq!(
         crate::pins::tooltip(&drawn, drawn.placed.iter().position(|placed| placed.name == "b").unwrap()),
-        "Position fixed (`node b at (400, 200)` in `layout`). Right-click › Remove the fixed position"
+        "Position fixed (`node b at (400, 200)` in `layout`). Right-click › Arrange"
     );
 }
 
@@ -2335,10 +2338,12 @@ fn a_wire_out_of_a_loop_chooses_its_passage_by_the_type_of_its_input() {
 #[test]
 fn a_part_offers_the_other_kinds_of_passage() {
     use crate::parts::passages_offered;
-    assert_eq!(passages_offered("carry a", false, false), vec![("collect", true), ("last", true)]);
-    assert_eq!(passages_offered("carry a", false, true), vec![("collect", false), ("last", false)]);
-    assert_eq!(passages_offered("collect b", false, false), vec![("carry", true), ("last", true)]);
-    assert_eq!(passages_offered("last b", true, false), vec![("collect", true)]);
+    let read = |to: &str| Some(format!("The body reads the carry `a`: a `{to}` has no value of the iteration before"));
+    assert_eq!(passages_offered("carry a", false, false), vec![("collect", None), ("last", None)]);
+    assert_eq!(passages_offered("carry a", false, true), vec![("collect", read("collect")), ("last", read("last"))]);
+    assert_eq!(passages_offered("collect b", false, false), vec![("carry", None), ("last", None)]);
+    let parallel = Some("A `for parallel` takes no carry (spec 6.2)".to_owned());
+    assert_eq!(passages_offered("last b", true, false), vec![("carry", parallel), ("collect", None)]);
     assert!(passages_offered("in v", false, false).is_empty());
     let read = |text: &str| {
         let drawing = drawing(text, &ViewState::default());
@@ -3575,7 +3580,7 @@ fn a_double_click_on_the_glyph_of_a_unit_asks_for_the_list_of_the_units() {
 
 /// Notation 2.6 (decision of the owner, 2026-12-20, #741): the menu of a `core.with_unit` or a `core.unitless` has "Unit…",
 /// the list of the double-click, in place of "Type…"; "Remove the types" stays on a call that writes some. Another generic
-/// call keeps "Type…".
+/// call keeps "Type…", with "Remove the types", greyed when it writes none.
 #[test]
 fn the_menu_of_a_unit_says_unit_and_not_type() {
     let text = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64[V], u: f64, z: f64) {\n    y = core.with_unit(a, [V])\n    u = core.unitless<f64[V]>(y, [V])\n    z = core.abs(a)\n}\n";
@@ -3584,18 +3589,17 @@ fn the_menu_of_a_unit_says_unit_and_not_type() {
         let (ctx, mut canvas) = canvas_of(&drawn);
         right_click(&ctx, &mut canvas, centre_of(&drawn, node), 0.1);
         let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
-        let intents = painted_at(&shapes, "Unit…")
+        let intents = painted_at(&shapes, "Unit")
             .first()
             .map(|&at| click_with(&ctx, &mut canvas, at + Vec2::splat(4.0), 0.4, egui::Modifiers::NONE, &Shown::default()).1);
-        let entries: Vec<String> =
-            texts(&shapes).into_iter().filter(|text| ["Unit…", "Type…", "Remove the types"].contains(&text.as_str())).collect();
+        let entries: Vec<String> = texts(&shapes).into_iter().filter(|text| ["Unit", "Type", "RemoveTypes"].contains(&text.as_str())).collect();
         (entries, intents.unwrap_or_default())
     };
     let (entries, intents) = menu("y");
-    assert_eq!(entries, ["Unit…"]);
+    assert_eq!(entries, ["Unit"]);
     assert!(intents.contains(&Intent::PickUnit { node: "y".to_owned() }), "{intents:?}");
-    assert_eq!(menu("u").0, ["Unit…", "Remove the types"]);
-    assert_eq!(menu("z").0, ["Type…"]);
+    assert_eq!(menu("u").0, ["Unit", "RemoveTypes"]);
+    assert_eq!(menu("z").0, ["Type", "RemoveTypes"]);
 }
 
 #[test]

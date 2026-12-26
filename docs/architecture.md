@@ -2078,8 +2078,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   instead, so that they stay where they were dropped (#724): a node moved there, or that came into it with its place
   (`node.reframe`, `node.add` with `at`), or else went from it (#755). The glide and the figure of stability count from
   the same shift; the highlight of what an agent touched compares the waypoints of a wire from the origin of the frame
-  that holds it, which can move by itself. A right-click on a fixed node opens its
-  menu, "Remove the fixed position"; the pin is drawn by `pins.rs` under the setting "mark the fixed nodes"
+  that holds it, which can move by itself. The menu of a fixed node has "Arrange", which frees it; the pin is drawn by `pins.rs` under the setting "mark the fixed nodes"
   (`Shown::mark_fixed`). `Canvas::hold_move` and `Canvas::drop_held` let a host drive a move: the scripted drag of
   `LABCRAFT_FRAMES`.
 - **Wiring.** `Intent::Wire { from, to, replace, accept_mismatch }`, `Intent::Rewire` (the wires that
@@ -2196,6 +2195,14 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   too. `edit` reads a template through `Judge::template`, which the session gives from `check` (`template_read`), so
   that a template refused has the message of `check`; a field of the template is an input by its name (`text.u`). A
   field opens on `Port::literal`, the constant as the file writes it, escapes kept, which `diagram` gives up to 4 KiB: a longer one is edited in the view `Text`. When a field closes, the canvas takes the keyboard back.
+- **The context menus** (notation 2.6) are data before they are drawn (`editor/menu.rs`). `Canvas::under_a_right_click` says
+  what the click is on, in the order in which a click takes things (`Target`); `Canvas::open_menu` selects it; `Around`
+  builds the groups of its menu from the drawing, each `Item` an `Entry`, what it does, and why it is greyed. The canvas
+  knows no name and no key: the window gives both for each `Entry` (`Shown::words`, from `table::menu_words`), from the row of
+  the command that the entry runs, or in the table when no command has that name. An entry asks for what the gesture or the key
+  asks for, by an `Intent` that carries what it acts on, so that the menu never waits for the selection it has just asked for.
+  `Shown::read_only` greys what edits. The usual kind of an element for a type is `labcraft_types::panel::usual_kind`, which
+  `diagram` gives on each terminal of the frame (`Port::on_panel`).
 - **Copy, cut, paste, duplicate.** `ide.copy`, `ide.cut`, `ide.paste` and `ide.duplicate` (Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D,
   scope `Diagram`, menu `Edit`); the dispatcher of `craft-keymap` takes the clipboard events of egui
   (`with_clipboard_events`), and a text field keeps them. Copy is `fragment.copy`, whose text the window puts on the
@@ -2245,8 +2252,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   gives each structure on the way an output: an arm a `yield`, a loop a carry or a `collect` (`through`; a `last` too, #211). On the canvas,
   the verdict of a wire lists the loops it leaves (`Verdict::Takes::exits`), each body says whether it is a `for`, a
   `for parallel` or a `loop continue_on_error`, and a terminal of a frame names the part it stands for (`Port::part`);
-  `editor/wiring.rs` chooses the passages from the types (`passages`), and `editor/parts.rs` gives the parts in the
-  context menu of a structure and to the commands of the palette (`ide.add_arm`, `ide.add_carry`, `ide.add_clause`,
+  `editor/wiring.rs` chooses the passages from the types (`passages`), and `editor/parts.rs` gives the entries of the parts to the
+  context menu of a structure (`editor/menu.rs`) and to the commands of the palette (`ide.add_arm`, `ide.add_carry`, `ide.add_clause`,
   `ide.continue_on_error`, `ide.parallel`).
   `last` (#211): a `collect` and a `last` are one statement of the graph, `StatementKind::Gather`, whose `Gather` says
   which, so that every place that counts the outputs of a loop counts both, in the order of their lines. The IR gives a

@@ -3,6 +3,7 @@
 //! does. What is expected is worked out by hand from that rule and from commands.md 9.2, which names each of them.
 
 use super::*;
+use crate::menu::Target;
 
 /// Each arm of `y` and the parts of `z`, some with a hole, some with a constant.
 const PARTS: &str = "labcraft 1\n\nfn f(x: f64, on: bool) -> (y: f64, z: f64) {\n    y = match on {\n        true => yield ?\n        false => yield 1.5\n    }\n    z = loop carry s = 0.5, carry t: bool = ? {\n        next s = 2.5\n        next t = ?\n        until ?\n    }\n}\n";
@@ -80,8 +81,8 @@ fn enter_and_the_menu_edit_an_input_of_a_structure() {
         right_click(&ctx, &mut canvas, box_at(&drawn, name, arm).center(), 0.1);
         let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
         let entries = texts(&shapes);
-        assert_eq!(entries.iter().any(|entry| entry == "Remove the constant"), held, "{name} {arm}: {entries:?}");
-        let at = painted_at(&shapes, "Constant…").first().copied().unwrap_or_else(|| panic!("{name} {arm}: {entries:?}"));
+        assert_eq!(entries.iter().any(|entry| entry == "RemoveConstant"), held, "{name} {arm}: {entries:?}");
+        let at = painted_at(&shapes, "Constant").first().copied().unwrap_or_else(|| panic!("{name} {arm}: {entries:?}"));
         let (_, intents) = click_with(&ctx, &mut canvas, at + Vec2::splat(4.0), 0.4, egui::Modifiers::NONE, &Shown::default());
         assert_eq!(opened(&canvas, &intents), expected, "the menu of {name} {arm}");
     }
@@ -96,7 +97,7 @@ fn the_constant_of_an_arm_is_removed_with_its_arm() {
     let (ctx, mut canvas) = canvas_of(&drawn);
     right_click(&ctx, &mut canvas, at, 0.1);
     let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
-    let entry = painted_at(&shapes, "Remove the constant")[0] + Vec2::splat(4.0);
+    let entry = painted_at(&shapes, "RemoveConstant")[0] + Vec2::splat(4.0);
     let (_, intents) = click_with(&ctx, &mut canvas, entry, 0.4, egui::Modifiers::NONE, &Shown::default());
     assert!(intents.contains(&Intent::ClearConstant { to: "y".to_owned(), arm: Some("false".to_owned()) }), "{intents:?}");
     let (ctx, mut canvas) = canvas_of(&drawn);
@@ -121,13 +122,13 @@ fn the_output_keeps_its_menu_over_the_terminal_of_a_next() {
     let (ctx, mut canvas) = canvas_of(&drawn);
     right_click(&ctx, &mut canvas, wiring::centre(output), 0.1);
     let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
-    let taken = canvas.context_port.and_then(|at| drawn.ports.get(at)).map(|port| port.input);
-    assert_eq!(taken, Some(false), "the output keeps the point");
-    assert!(painted_at(&shapes, "Constant…").is_empty(), "{:?}", texts(&shapes));
+    let target = canvas.menu.as_ref().map(|menu| menu.target.clone());
+    assert!(matches!(target, Some(Target::Port(port)) if !drawn.ports[port].input), "the output keeps the point: {target:?}");
+    assert!(painted_at(&shapes, "Constant").is_empty(), "{:?}", texts(&shapes));
     let (ctx, mut canvas) = canvas_of(&drawn);
     right_click(&ctx, &mut canvas, box_at(&drawn, "z.next.s", "").center(), 0.1);
     let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
-    assert!(!painted_at(&shapes, "Constant…").is_empty(), "{:?}", texts(&shapes));
+    assert!(!painted_at(&shapes, "Constant").is_empty(), "{:?}", texts(&shapes));
 }
 
 /// In tabs, the arms lie on one another: the double-click is on the arm that shows.

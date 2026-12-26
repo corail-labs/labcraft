@@ -4,19 +4,26 @@
 
 use std::collections::HashSet;
 
-use egui::{Pos2, Ui};
+use egui::Pos2;
 use labcraft_diagram::{Drawing, Holds, Port};
 
+use crate::Intent;
 use crate::fields::FieldKind;
+use crate::menu::{Does, Entry, Item};
 use crate::wiring::centre;
 
-/// What the context menu of a structure offers, read from the drawing.
+/// Why a `for parallel` is given no carry, and none of its parts becomes one.
+const NO_CARRY_IN_PARALLEL: &str = "A `for parallel` takes no carry (spec 6.2)";
+
+/// What the menu of a structure, and of a terminal of one of its parts, offers, read from the drawing.
 pub(crate) struct PartsMenu {
     /// The structure, as a command names it.
     structure: String,
     shape: Shape,
     /// The part that the terminal right-clicked stands for (`carry x`, `in x`, `collect y`).
     pub(crate) part: Option<String>,
+    /// That part is the only `in` clause of a `for`, which goes with it alone (commands.md 6.7).
+    only_clause: bool,
     /// Whether the body reads the value of that terminal: a carry that it reads becomes no `collect` or `last`.
     pub(crate) read_inside: bool,
     /// The value whose notch was right-clicked on a loop, by the name that the body reads: "Make it a carry".
@@ -46,12 +53,6 @@ struct Inline {
     why: Option<String>,
 }
 
-/// The text of the entry of [`PartsMenu`] that makes a carry give way to its initial value (#808).
-pub(crate) const MAKE_IT_A_NOTCH: &str = "Make it a notch";
-
-/// The text of the entry of [`PartsMenu`] that changes the type of a carry (#829).
-pub(crate) const TYPE_OF_A_CARRY: &str = "Type…";
-
 enum Shape {
     /// A `match`, a `handle` or an `events`: the patterns of the arm right-clicked or shown, how many arms it has, and for
     /// an arm of an `events` that has a value or could, whether it has it, and the arm once that changes.
@@ -72,14 +73,6 @@ fn terminal_of_a_part(drawing: &Drawing, placed: usize, port: usize) -> Option<&
     let found = drawing.ports.get(port).filter(|found| found.placed == Some(placed))?;
     let here = |other: &&Port| other.placed == Some(placed) && (other.x, other.y) == (found.x, found.y) && !other.part.is_empty();
     drawing.ports.iter().find(here)
-}
-
-/// The structure whose part the terminal `port` stands for, a carry, a clause, a `collect`, a `last` or the `until` of a
-/// `for`: its menu comes before that of a wire there (notation 2.6).
-pub(crate) fn structure_of_a_part(drawing: &Drawing, port: usize) -> Option<usize> {
-    let placed = drawing.ports.get(port)?.placed?;
-    drawing.placed.get(placed).filter(|node| !node.holds.is_empty() && !node.name.is_empty())?;
-    terminal_of_a_part(drawing, placed, port).map(|_| placed)
 }
 
 /// The input of the loop `placed` where the carry whose terminal on the left edge is `left` starts: its initial value, at
@@ -174,17 +167,6 @@ pub(crate) fn why_not_inline(drawing: &Drawing, placed: usize, carry: &Port) -> 
     hidden.then(|| format!("A reader of the carry `{name}` stands where the body binds another `{outer}` (R-3): it would read that one"))
 }
 
-/// The loop whose edge has the notch `port`, where an outer value enters it; an arm has none of its own (notation 5.2).
-/// None when `under`, the node under the pointer, is another one than that loop or the structure around it: the reach of
-/// a terminal covers it at a small zoom.
-pub(crate) fn notch_of_a_loop(drawing: &Drawing, port: usize, under: Option<usize>) -> Option<usize> {
-    let placed = drawing.ports.get(port).filter(|found| found.notch)?.placed?;
-    let node = drawing.placed.get(placed)?;
-    drawing.bodies.get(*node.holds.first()?).filter(|body| body.looping)?;
-    let around = |other: usize| drawing.placed.get(other).is_some_and(|other| other.holds.contains(&node.body));
-    under.is_none_or(|other| other == placed || around(other)).then_some(placed)
-}
-
 /// The name that the body of the loop `placed` reads the value of its `notch` under: that of the value, or one that a line
 /// gives it (`a = b`, R-4), which the notch does not show. Each has a notch of its own.
 fn name_read(drawing: &Drawing, placed: usize, notch: &Port) -> Option<String> {
@@ -194,15 +176,6 @@ fn name_read(drawing: &Drawing, placed: usize, notch: &Port) -> Option<String> {
         .flat_map(|wire| wire.readers.iter().zip(&wire.entries))
         .filter(|(reader, _)| reader.1.first() == Some(&(notch.x, notch.y)))
         .find_map(|(_, entry)| entry.as_deref()?.split_once(" -> ").map(|(name, _)| name.to_owned()))
-}
-
-/// What the menu chose.
-pub(crate) enum Chosen {
-    /// "Add arm…": the list of the arms of an `events`, the field of another structure.
-    AddArm,
-    /// A field in place to open, with its text.
-    Field(FieldKind, String),
-    Intent(crate::Intent),
 }
 
 impl PartsMenu {
@@ -217,11 +190,13 @@ impl PartsMenu {
         let terminal = port.and_then(|at| terminal_of_a_part(drawing, placed, at));
         // The only `in` clause of a `for` goes with it (commands.md 6.7), as the last arm of a `match` does.
         let clauses = || drawing.ports.iter().filter(|other| other.placed == Some(placed) && other.part.starts_with("in ")).count();
-        let part = terminal.map(|found| found.part.clone()).filter(|part| !part.starts_with("in ") || clauses() > 1);
+        let part = terminal.map(|found| found.part.clone());
+        let only_clause = part.as_ref().is_some_and(|part| part.starts_with("in ")) && clauses() < 2;
         // The terminal of a carry on the left edge knows whether the body reads it, the one on the right edge does not.
         let read_inside =
             terminal.is_some_and(|found| drawing.ports.iter().any(|other| other.read && other.placed == Some(placed) && other.part == found.part));
-        let notch = port.filter(|&at| notch_of_a_loop(drawing, at, None) == Some(placed)).and_then(|at| drawing.ports.get(at));
+        // Where an outer value enters a loop; an arm has no notch of its own (notation 5.2).
+        let notch = port.and_then(|at| drawing.ports.get(at)).filter(|found| found.notch && found.placed == Some(placed) && first.looping);
         let outer = notch.and_then(|found| name_read(drawing, placed, found));
         let type_of = |found: Option<&'_ Port>| found.and_then(|found| found.ty).and_then(|ty| drawing.types.get(ty));
         // A `collect` of errors gives an `[error]`; a notch has the type that its carry will have.
@@ -254,141 +229,121 @@ impl PartsMenu {
             Some(Inline { carry, why: why_not_inline(drawing, placed, found) })
         });
         let retype = terminal.and_then(|found| retype(drawing, placed, found));
-        Some(PartsMenu { structure: node.name.clone(), shape, part, read_inside, outer, error, inline, retype })
+        Some(PartsMenu { structure: node.name.clone(), shape, part, only_clause, read_inside, outer, error, inline, retype })
     }
 
-    /// Its entries, after those of any node; what one chose.
-    pub fn ui(&self, ui: &mut Ui) -> Option<Chosen> {
-        let structure = self.structure.clone();
-        let mut chosen = None;
-        ui.separator();
+    /// The entries of the structure itself: its arms, or what a loop can be given (notation 2.6).
+    pub fn of_the_structure(&self, placed: usize) -> Vec<Item> {
+        let structure = || self.structure.clone();
+        let remove = |part: &str| Does::Intent(Intent::RemovePart { structure: structure(), part: part.to_owned() });
+        let mut items = Vec::new();
         match &self.shape {
             Shape::Arms { arm, count, value } => {
-                if ui.button("Add arm…").clicked() {
-                    chosen = Some(Chosen::AddArm);
+                items.push(Item::new(Entry::AddArm, Does::AddArm(placed)));
+                let Some(arm) = arm else { return items };
+                let patterns = FieldKind::Patterns { structure: structure(), arm: arm.clone() };
+                items.push(Item::new(Entry::EditPatterns, Does::Part(placed, patterns, arm.clone())).of(shown_arm(arm)));
+                if let Some((with, patterns)) = value.clone() {
+                    let set = Intent::SetPatterns { structure: structure(), arm: arm.clone(), patterns };
+                    items.push(Item::new(Entry::WithItsValue, Does::Intent(set)).checked(with));
                 }
-                if let Some(arm) = arm {
-                    if ui.button(format!("Edit patterns of `{}`…", shown_arm(arm))).clicked() {
-                        chosen = Some(Chosen::Field(FieldKind::Patterns { structure: structure.clone(), arm: arm.clone() }, arm.clone()));
-                    }
-                    if let Some((mut with, patterns)) = value.clone()
-                        && ui.checkbox(&mut with, "With its value").clicked()
-                    {
-                        chosen = Some(Chosen::Intent(crate::Intent::SetPatterns { structure: structure.clone(), arm: arm.clone(), patterns }));
-                    }
-                    if *count > 1 && ui.button(format!("Remove arm `{}`", shown_arm(arm))).clicked() {
-                        chosen = Some(Chosen::Intent(crate::Intent::RemovePart { structure: structure.clone(), part: arm.clone() }));
-                    }
-                }
+                let why = (*count < 2).then_some("It is the only arm: delete the structure instead");
+                items.push(Item::new(Entry::RemoveArm, remove(arm)).of(shown_arm(arm)).greyed(why));
             }
             Shape::Loop { each, parallel, continue_on_error, carries, until } => {
-                if !parallel && ui.button("Add carry…").clicked() {
-                    chosen = Some(Chosen::Field(FieldKind::AddCarry { structure: structure.clone() }, "acc = 0".to_owned()));
-                }
-                if *each && ui.button("Add clause…").clicked() {
-                    chosen = Some(Chosen::Intent(crate::Intent::AddClause { structure: structure.clone(), over: None }));
-                }
-                // The `until` of a `for` (0.7.0): added with a hole, removed; a `for parallel` has neither (notation 2.6).
-                if *each && !parallel && !until && ui.button("Add until").clicked() {
-                    chosen = Some(Chosen::Intent(crate::Intent::AddUntil { structure: structure.clone(), value: None }));
-                }
-                if *each && !parallel && *until && self.part.as_deref() != Some("until") && ui.button("Remove until").clicked() {
-                    chosen = Some(Chosen::Intent(crate::Intent::RemovePart { structure: structure.clone(), part: "until".to_owned() }));
-                }
-                if let Some(part) = &self.part
-                    && ui.button(format!("Remove {}", part_label(part))).clicked()
-                {
-                    chosen = Some(Chosen::Intent(crate::Intent::RemovePart { structure: structure.clone(), part: part.clone() }));
-                }
-                if let Some(retype) = &self.retype
-                    && ui.button(TYPE_OF_A_CARRY).clicked()
-                {
-                    let Retype { carry, no_type, now } = retype.clone();
-                    chosen = Some(Chosen::Intent(crate::Intent::PickCarryType { structure: structure.clone(), carry, no_type, now }));
-                }
-                let stops = self.error && !each && !continue_on_error;
-                if let Some(Inline { carry, why }) = &self.inline {
-                    let entry = ui.add_enabled(why.is_none(), egui::Button::new(MAKE_IT_A_NOTCH));
-                    let entry = match why {
-                        Some(why) => entry.on_disabled_hover_text(why),
-                        None => match passage_warning("carry", "notch", stops) {
-                            Some(warning) => entry.on_hover_text(warning),
-                            None => entry,
-                        },
-                    };
-                    if entry.clicked() {
-                        chosen = Some(Chosen::Intent(crate::Intent::InlineCarry { structure: structure.clone(), carry: carry.clone() }));
-                    }
-                } else if let Some(part) = &self.part
-                    && let Some(to) = passage_menu(ui, part, *parallel, self.read_inside, stops)
-                {
-                    chosen = Some(Chosen::Intent(crate::Intent::SetPassage { structure: structure.clone(), part: part.clone(), to }));
-                }
-                // The notch of an outer value (#785): the loop carries it from then on.
-                if let Some(value) = &self.outer {
-                    let entry = ui.add_enabled(!parallel, egui::Button::new("Make it a carry"));
-                    let entry = entry.on_disabled_hover_text("A `for parallel` takes no carry (spec 6.2)");
-                    let entry = match passage_warning("", "carry", self.error && !each && !continue_on_error) {
-                        Some(warning) => entry.on_hover_text(warning),
-                        None => entry,
-                    };
-                    if entry.clicked() {
-                        chosen = Some(Chosen::Intent(crate::Intent::MakeCarry { structure: structure.clone(), value: value.clone() }));
-                    }
-                }
+                let field = FieldKind::AddCarry { structure: structure() };
+                let why = parallel.then_some(NO_CARRY_IN_PARALLEL);
+                items.push(Item::new(Entry::AddCarry, Does::Part(placed, field, "acc = 0".to_owned())).greyed(why));
                 if *each {
-                    let mut on = *parallel;
-                    let entry = ui.add_enabled(!carries || *parallel, egui::Checkbox::new(&mut on, "Parallel"));
-                    let entry = entry.on_disabled_hover_text("A `for parallel` takes no carry (spec 6.2): remove its carries first");
-                    if entry.clicked() {
-                        chosen = Some(Chosen::Intent(crate::Intent::SetOption { structure: structure.clone(), option: "parallel", on }));
-                    }
-                } else {
-                    let mut on = *continue_on_error;
-                    if ui.checkbox(&mut on, "Continue on error").clicked() {
-                        chosen = Some(Chosen::Intent(crate::Intent::SetOption { structure: structure.clone(), option: "continue_on_error", on }));
-                    }
+                    items.push(Item::new(Entry::AddClause, Does::Intent(Intent::AddClause { structure: structure(), over: None })));
                 }
+                // The `until` of a `for`: added with a hole, removed.
+                if *each {
+                    items.push(if *until {
+                        Item::new(Entry::RemoveUntil, remove("until"))
+                    } else {
+                        let why = parallel.then_some("A `for parallel` takes no `until` (spec 6.2)");
+                        Item::new(Entry::AddUntil, Does::Intent(Intent::AddUntil { structure: structure(), value: None })).greyed(why)
+                    });
+                }
+                let set = |option: &'static str, on: bool| Does::Intent(Intent::SetOption { structure: structure(), option, on });
+                items.push(if *each {
+                    let why = (*carries && !parallel).then_some("A `for parallel` takes no carry (spec 6.2): remove its carries first");
+                    Item::new(Entry::Parallel, set("parallel", !parallel)).checked(*parallel).greyed(why)
+                } else {
+                    Item::new(Entry::ContinueOnError, set("continue_on_error", !continue_on_error)).checked(*continue_on_error)
+                });
             }
         }
-        if chosen.is_some() {
-            ui.close();
+        items
+    }
+
+    /// The entries of the part that the terminal right-clicked stands for, a carry, a clause, a `collect`, a `last`, the
+    /// `until`, or of the notch of a value on a loop: what it can become, its type, "Remove …".
+    pub fn of_the_part(&self) -> Vec<Item> {
+        let Shape::Loop { each, parallel, continue_on_error, .. } = &self.shape else { return Vec::new() };
+        let structure = || self.structure.clone();
+        let stops = self.error && !each && !continue_on_error;
+        let mut items = Vec::new();
+        if let Some(Inline { carry, why }) = &self.inline {
+            let inline = Intent::InlineCarry { structure: structure(), carry: carry.clone() };
+            items.push(Item::new(Entry::MakeNotch, Does::Intent(inline)).warns(passage_warning("carry", "notch", stops)).greyed(why.as_deref()));
+        } else if let Some(part) = &self.part {
+            let kind = part.split_once(' ').unwrap_or_default().0;
+            for (to, why) in passages_offered(part, *parallel, self.read_inside) {
+                let entry = match to {
+                    "carry" => Entry::MakeCarry,
+                    "collect" => Entry::MakeCollect,
+                    _ => Entry::MakeLast,
+                };
+                let set = Intent::SetPassage { structure: structure(), part: part.clone(), to };
+                items.push(Item::new(entry, Does::Intent(set)).warns(passage_warning(kind, to, stops)).greyed(why.as_deref()));
+            }
         }
-        chosen
+        // The notch of an outer value (#785): the loop carries it from then on.
+        if let Some(value) = &self.outer {
+            let make = Intent::MakeCarry { structure: structure(), value: value.clone() };
+            let why = parallel.then_some(NO_CARRY_IN_PARALLEL);
+            items.push(Item::new(Entry::MakeCarry, Does::Intent(make)).warns(passage_warning("", "carry", stops)).greyed(why));
+        }
+        if let Some(Retype { carry, no_type, now }) = self.retype.clone() {
+            items.push(Item::new(Entry::Type, Does::Intent(Intent::PickCarryType { structure: structure(), carry, no_type, now })));
+        }
+        if let Some(part) = &self.part {
+            let remove = Does::Intent(Intent::RemovePart { structure: structure(), part: part.clone() });
+            let (entry, name) = match part.split_once(' ') {
+                Some(("carry", name)) => (Entry::RemoveCarry, name),
+                Some(("in", name)) => (Entry::RemoveClause, name),
+                Some(("collect", name)) => (Entry::RemoveCollect, name),
+                Some((_, name)) => (Entry::RemoveLast, name),
+                None => (Entry::RemoveUntil, ""),
+            };
+            let why = self.only_clause.then_some("It is the only clause of the `for`: delete the `for` instead");
+            items.push(Item::new(entry, remove).of(name).greyed(why));
+        }
+        items
     }
 }
 
-/// "Make it a carry", "Make it a collect", "Make it a last" for the terminal of a part of a loop (notation 2.6): the other
-/// two kinds, none for an `in` clause. A `for parallel` takes no carry (spec 6.2); a carry that the body reads becomes
-/// neither of the others, and the tooltip says why. `stops`: the part carries an `error` in a `loop` that stops on one
-/// (spec 6.3), and the tooltip says what the change does to that. What one chose, as `structure.set_passage` takes `to`.
-fn passage_menu(ui: &mut Ui, part: &str, parallel: bool, read_inside: bool, stops: bool) -> Option<&'static str> {
-    let (kind, name) = part.split_once(' ').unwrap_or(("", ""));
-    let mut chosen = None;
-    for (to, enabled) in passages_offered(part, parallel, read_inside) {
-        let entry = ui.add_enabled(enabled, egui::Button::new(format!("Make it a {to}")));
-        let entry = entry.on_disabled_hover_text(format!("The body reads the carry `{name}`: a `{to}` has no value of the iteration before"));
-        let entry = match passage_warning(kind, to, stops) {
-            Some(warning) => entry.on_hover_text(warning),
-            None => entry,
-        };
-        if entry.clicked() {
-            chosen = Some(to);
-        }
-    }
-    chosen
-}
-
-/// The entries of [`passage_menu`] for a part: each kind it can become, and whether its entry is enabled.
-pub(crate) fn passages_offered(part: &str, parallel: bool, read_inside: bool) -> Vec<(&'static str, bool)> {
-    let Some((kind, _)) = part.split_once(' ') else { return Vec::new() };
+/// What the terminal of a part of a loop can become (notation 2.6), "Make it a carry", "Make it a collect", "Make it a last":
+/// the other two kinds, none for an `in` clause, and why an entry is greyed, if it is. A `for parallel` takes no carry (spec
+/// 6.2); a carry that the body reads becomes neither of the others.
+pub(crate) fn passages_offered(part: &str, parallel: bool, read_inside: bool) -> Vec<(&'static str, Option<String>)> {
+    let Some((kind, name)) = part.split_once(' ') else { return Vec::new() };
     if !matches!(kind, "carry" | "collect" | "last") {
         return Vec::new();
     }
     ["carry", "collect", "last"]
         .into_iter()
-        .filter(|to| *to != kind && !(*to == "carry" && parallel))
-        .map(|to| (to, !(kind == "carry" && read_inside)))
+        .filter(|to| *to != kind)
+        .map(|to| {
+            let why = if to == "carry" {
+                parallel.then(|| NO_CARRY_IN_PARALLEL.to_owned())
+            } else {
+                (kind == "carry" && read_inside).then(|| format!("The body reads the carry `{name}`: a `{to}` has no value of the iteration before"))
+            };
+            (to, why)
+        })
         .collect()
 }
 
@@ -406,17 +361,6 @@ pub(crate) fn passage_warning(kind: &str, to: &str, stops: bool) -> Option<&'sta
 fn shown_arm(patterns: &str) -> String {
     let shown = |pattern: &str| labcraft_diagram::other_of(pattern).unwrap_or_else(|| pattern.to_owned());
     patterns.split(", ").map(shown).collect::<Vec<_>>().join(", ")
-}
-
-/// A part as its entry names it: `carry x`, `clause x`, `collect y`.
-fn part_label(part: &str) -> String {
-    match part.strip_prefix("in ") {
-        Some(name) => format!("clause `{name}`"),
-        None => match part.split_once(' ') {
-            Some((kind, name)) => format!("{kind} `{name}`"),
-            None => part.to_owned(),
-        },
-    }
 }
 
 /// Where the field of a part opens, in units: on the tab of its arm, else at the corner of the structure; for a carry, on
@@ -484,43 +428,39 @@ impl crate::Canvas {
     }
 
     /// A part of the one structure selected, as its context menu gives it: a field opens, or what it asks for comes
-    /// with the next frame. Why not, for the status bar, when the selection is not a structure of that kind.
+    /// with the next frame. Why not, for the status bar: what the menu says of its entry greyed, or that the selection is not
+    /// a structure of that kind.
     pub fn ask_part(&mut self, shown: &crate::Shown, asked: PartAsked) -> Result<(), String> {
         let Some(drawing) = self.drawing.clone() else { return Err("no function is shown".to_owned()) };
         let found = self.index.find(&drawing, &shown.selection);
-        let nodes: Vec<usize> = found.nodes.iter().copied().collect();
-        let (Some(&placed), 1) = (nodes.first(), nodes.len()) else { return Err("select one structure".to_owned()) };
-        let Some(node) = drawing.placed.get(placed).filter(|node| !node.holds.is_empty() && !node.name.is_empty()) else {
-            return Err("select one structure".to_owned());
+        let arms = crate::arms_shown(&drawing, shown);
+        let parts = found.nodes.first().filter(|_| found.nodes.len() == 1).and_then(|&placed| {
+            let parts = PartsMenu::of(&drawing, placed, None, None, &|arm| arms.get(arm).copied().unwrap_or(false))?;
+            Some(parts.of_the_structure(placed))
+        });
+        let Some(parts) = parts else { return Err("select one structure".to_owned()) };
+        let (entry, other_kind) = match asked {
+            PartAsked::AddArm => (Entry::AddArm, "a loop has one body: arms are for a `match`, a `handle` or an `events`"),
+            PartAsked::AddCarry => (Entry::AddCarry, "a carry is for a `for` or a `loop`"),
+            PartAsked::AddClause => (Entry::AddClause, "an `in` clause and `parallel` are for a `for`"),
+            PartAsked::Parallel => (Entry::Parallel, "an `in` clause and `parallel` are for a `for`"),
+            PartAsked::ContinueOnError => (Entry::ContinueOnError, "`continue_on_error` is for a `loop`"),
         };
-        let Some(first) = node.holds.first().and_then(|&body| drawing.bodies.get(body)) else { return Err("select one structure".to_owned()) };
-        let structure = node.name.clone();
-        let carries = node.holds.iter().any(|&body| drawing.ports.iter().any(|port| port.body == body && port.part.starts_with("carry ")));
-        match asked {
-            PartAsked::AddArm if !first.looping => {
-                let arms = crate::arms_shown(&drawing, shown);
-                if let Some(intent) = self.add_arm(&drawing, placed, &|tab| crate::tab_shown(&drawing, &arms, tab)) {
-                    self.queued.push(intent);
-                }
+        let Some(item) = parts.into_iter().find(|item| item.entry == entry) else { return Err(other_kind.to_owned()) };
+        if let Some(why) = item.why {
+            return Err(why);
+        }
+        match item.does() {
+            Some(Does::Intent(intent)) => self.queued.push(intent),
+            Some(Does::AddArm(placed)) => {
+                let intent = self.add_arm(&drawing, placed, &|tab| crate::tab_shown(&drawing, &arms, tab));
+                self.queued.extend(intent);
             }
-            PartAsked::AddArm => return Err("a loop has one body: arms are for a `match`, a `handle` or an `events`".to_owned()),
-            PartAsked::AddCarry if first.parallel => return Err("a `for parallel` takes no carry (spec 6.2)".to_owned()),
-            PartAsked::AddCarry if first.looping => {
-                self.edit_part(placed, FieldKind::AddCarry { structure }, "acc = 0".to_owned());
+            Some(Does::Part(placed, kind, text)) => {
+                self.edit_part(placed, kind, text);
             }
-            PartAsked::AddClause if first.each => self.queued.push(crate::Intent::AddClause { structure, over: None }),
-            PartAsked::ContinueOnError if first.looping && !first.each => {
-                self.queued.push(crate::Intent::SetOption { structure, option: "continue_on_error", on: !first.continue_on_error });
-            }
-            PartAsked::Parallel if first.each && carries && !first.parallel => {
-                return Err("a `for parallel` takes no carry (spec 6.2): remove its carries first".to_owned());
-            }
-            PartAsked::Parallel if first.each => {
-                self.queued.push(crate::Intent::SetOption { structure, option: "parallel", on: !first.parallel });
-            }
-            PartAsked::AddCarry => return Err("a carry is for a `for` or a `loop`".to_owned()),
-            PartAsked::AddClause | PartAsked::Parallel => return Err("an `in` clause and `parallel` are for a `for`".to_owned()),
-            PartAsked::ContinueOnError => return Err("`continue_on_error` is for a `loop`".to_owned()),
+            // No other entry of a structure is asked for.
+            _ => {}
         }
         Ok(())
     }

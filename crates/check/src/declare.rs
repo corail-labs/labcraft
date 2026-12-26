@@ -44,6 +44,8 @@ pub struct DeclaredLibrary {
     pub type_files: HashMap<Name, u32>,
     /// In the folder given or one of its sub-libraries, rather than a dependency.
     pub checked: bool,
+    /// Shipped with LabCraft, rather than a folder of the user.
+    pub shipped: bool,
     /// What its manifest says, normalized (R-20), in its order: the native functions that run even when `err` holds an error (7.2), the
     /// opaque types that are resources (8.1), and the categories of its errors (7.1). Only a shipped library has one in M0.
     pub always: Vec<Name>,
@@ -1122,6 +1124,7 @@ impl<'a> Pass<'a> {
             functions,
             type_files,
             checked: source.checked,
+            shipped: source.origin == Origin::Shipped,
             always,
             atomic,
             resources,

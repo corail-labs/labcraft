@@ -11,12 +11,12 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_format::{Lexer, NAMELESS, TokenKind, canonicalize, read};
 use labcraft_graph::{
-    Arg, Attached, Body, Decl, File, Function, Layout, LayoutItem, LayoutKind, NodeRef, Operand, OrderRef, Rhs, Signature, Statement, StatementKind,
-    Target, TerminalRef, Use,
+    Arg, Attached, Body, Decl, File, Function, Layout, LayoutItem, LayoutKind, NodeRef, Operand, OrderRef, Path, PathAt, Rhs, Signature, Statement,
+    StatementKind, Target, TerminalRef, Use,
 };
 use labcraft_types::{Name, Report};
 
-use crate::add::{coordinate, in_range};
+use crate::add::{add_use, coordinate, in_range};
 use crate::bindings::OutputWires;
 use crate::delete::{label_readers, readers, take_out};
 use crate::layout::{Designation, Look, node_item, point_of, shown, value_of};
@@ -25,7 +25,7 @@ use crate::names::{fresh, fresh_copy, taken};
 use crate::places::{Slot, args, args_mut, bracket_name, operand, operand_mut, slots, value_places, value_slots};
 use crate::refs::{NodeName, is_node_line, node};
 use crate::scope::{self, BodyPath, Bound, Loc, Step, Value};
-use crate::{EditError, Edited, Judge, MAX_COORDINATE, Point, Renamed};
+use crate::{EditError, Edited, Judge, MAX_COORDINATE, OwnLibrary, Point, Renamed};
 
 /// The largest text of a fragment, copied or pasted *(proposed)*: above it, `file.too_large`, never cut.
 pub const MAX_FRAGMENT: usize = 4 << 20;
@@ -251,11 +251,47 @@ pub(crate) fn copy(edit: &Edit, judge: &dyn Judge, nodes: &[String]) -> Result<S
     set_layout(&mut clip, items);
     // The `use` lines that it needs: those of the file whose library the text names.
     clip.file.uses = needed(&clip, &edit.file.uses)?;
+    if let Some(own) = judge.shipped_library(&edit.path)
+        && qualify(&mut clip, edit, &own)
+    {
+        add_use(&mut clip, &own.name);
+    }
     let text = clip.render()?;
     if text.len() > MAX_FRAGMENT {
         return Err(too_large("nodes"));
     }
     Ok(text)
+}
+
+/// Names what `own`, the library of `edit`, declares by the name of that library, in the nodes `clip` copied from it: `write`
+/// is `visa.write` elsewhere. A name that is a value of the function, or one of its generic variables, is left as it is.
+/// Whether the nodes then name that library, so that they need its `use`.
+fn qualify(clip: &mut Edit, edit: &Edit, own: &OwnLibrary) -> bool {
+    let (values, generics) = (crate::whole::values_of(&edit.file), crate::whole::generics_of(&edit.file));
+    let library: Vec<Name> = own.name.split('.').map(|name| clip.intern(name)).collect();
+    let declares: HashSet<Name> = own.declares.iter().map(|name| clip.intern(name)).collect();
+    let Some((&first, rest)) = library.split_first() else { return false };
+    // A library inside it, which has its own `use`: `tool.sub.h` does not name `tool`.
+    let inside: Vec<Vec<Name>> =
+        edit.file.uses.iter().map(|used| used.path.segments().collect()).filter(|used: &Vec<Name>| used.len() > library.len()).collect();
+    let mut needs_it = false;
+    clip.file.paths_mut(None, &mut |at, path: &mut Path| {
+        let names_it = declares.contains(&path.first)
+            && match at {
+                PathAt::Callee | PathAt::Struct | PathAt::Variant => true,
+                PathAt::Type => !generics.contains(&path.first),
+                PathAt::Operand => !values.contains(&path.first),
+                PathAt::Use | PathAt::Category | PathAt::Source => false,
+            };
+        if names_it {
+            path.rest = rest.iter().copied().chain(path.segments()).collect();
+            path.first = first;
+        }
+        // A category of its errors is written with its name already (`scpi.instrument_error`).
+        let segments: Vec<Name> = path.segments().collect();
+        needs_it |= names_it || (segments.starts_with(&library) && !inside.iter().any(|used| segments.starts_with(used)));
+    });
+    needs_it
 }
 
 /// Nodes of one frame as a function of their own, `clipboard`, which `fragment.copy` and `function.extract` (commands.md

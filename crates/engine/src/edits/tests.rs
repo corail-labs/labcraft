@@ -769,7 +769,7 @@ fn wires_of(session: &mut Session, file: &str, text: &str) -> Vec<labcraft_edit:
     let memory = std::collections::BTreeMap::new();
     let judge = super::SessionJudge {
         session,
-        kept: &kept.checked,
+        kept: (&kept.checked).into(),
         memory: &memory,
         typed: Default::default(),
         drawn: Default::default(),
@@ -1022,7 +1022,7 @@ fn absolute_of(session: &mut Session, file: &str, text: &str) -> std::collection
     let memory = std::collections::BTreeMap::new();
     let judge = super::SessionJudge {
         session,
-        kept: &kept.checked,
+        kept: (&kept.checked).into(),
         memory: &memory,
         typed: Default::default(),
         drawn: Default::default(),
@@ -2554,7 +2554,7 @@ fn drawn(session: &mut Session, file: &str, text: &str) -> Arc<labcraft_diagram:
     let memory = std::collections::BTreeMap::new();
     let judge = super::SessionJudge {
         session,
-        kept: &kept.checked,
+        kept: (&kept.checked).into(),
         memory: &memory,
         typed: Default::default(),
         drawn: Default::default(),
@@ -3513,7 +3513,7 @@ fn the_session_gives_the_fields_of_a_value_and_names_those_that_fit() {
     let in_memory = std::collections::BTreeMap::new();
     let judge = super::SessionJudge {
         session: &session,
-        kept: &kept.checked,
+        kept: (&kept.checked).into(),
         memory: &in_memory,
         typed: Default::default(),
         drawn: Default::default(),

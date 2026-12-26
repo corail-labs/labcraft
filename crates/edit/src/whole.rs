@@ -237,7 +237,7 @@ pub(crate) fn set_segment(path: &mut Path, place: usize, name: Name) {
 
 /// The names of the values of the function of a file: its inputs, its outputs, and what its lines, clauses and patterns
 /// bind, in any body. A path whose first segment is one of them reads a value, not a function or a type.
-fn values_of(file: &File) -> HashSet<Name> {
+pub(crate) fn values_of(file: &File) -> HashSet<Name> {
     let Decl::Function(function) = &file.decl else { return HashSet::new() };
     let mut found: HashSet<Name> = crate::scope::values(function).into_iter().map(|value| value.name).collect();
     found.extend(function.signature.outputs.iter().map(|output| output.name));
@@ -245,7 +245,7 @@ fn values_of(file: &File) -> HashSet<Name> {
 }
 
 /// The generic variables of a file: a type of their name is the variable.
-fn generics_of(file: &File) -> HashSet<Name> {
+pub(crate) fn generics_of(file: &File) -> HashSet<Name> {
     let of = |signature: &Signature| signature.generics.iter().map(|generic| generic.name).collect::<Vec<_>>();
     match &file.decl {
         Decl::Function(function) => of(&function.signature).into_iter().collect(),

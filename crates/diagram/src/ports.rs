@@ -198,6 +198,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 typed: terminal.seldom().typed,
                 untyped_start: terminal.seldom().untyped_start,
                 literal_type: terminal.seldom().literal_type.clone(),
+                on_panel: String::new(),
             };
             // A constant never goes back onto the header of a structure.
             if !structure
@@ -259,6 +260,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 typed: false,
                 untyped_start: false,
                 literal_type: None,
+                on_panel: String::new(),
             };
             ports.push(port);
         }
@@ -310,6 +312,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 typed: false,
                 untyped_start: false,
                 literal_type: None,
+                on_panel: String::new(),
             };
             if is_latent {
                 latent.push(port);
@@ -473,6 +476,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     typed: false,
                     untyped_start: false,
                     literal_type: None,
+                    on_panel: String::new(),
                 };
                 ports.push(port);
             }

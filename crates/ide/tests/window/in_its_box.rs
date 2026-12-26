@@ -433,15 +433,16 @@ fn menu_of_input(harness: &mut Harness<'_, State>, name: &str) {
 
 /// #792 (notation 2.4, 2.6): "Make required", in the menu of an input of the function that has a default, beside
 /// "Default…", makes it required, a text as a number: `signature.set_default` with no default, one step, which undo
-/// takes back byte for byte. An input without a default has no such entry. The files expected are written by hand from
+/// takes back byte for byte. On an input without a default, the entry is greyed. The files expected are written by hand from
 /// spec 14: a required input is `name: type`.
 #[test]
 fn make_required_takes_the_default_of_an_input_of_the_function() {
+    use egui_kittest::kittest::NodeT as _;
     for (theme, input, required) in [("light", "x", TEXT_REQUIRED), ("dark", "x", TEXT_REQUIRED), ("light", "n", NUMBER_REQUIRED)] {
         let mut harness = shown(DEFAULTS, theme, "100 %");
         menu_of_input(&mut harness, "v");
         assert!(find_entry(&harness, "Default…").is_some(), "the menu of `v` is open");
-        assert!(find_entry(&harness, "Make required").is_none(), "`v` has no default");
+        assert!(menu_entry(&harness, "Make required").accesskit_node().is_disabled(), "`v` has no default");
         harness.key_press(Key::Escape);
         steps(&mut harness, 2);
         menu_of_input(&mut harness, input);

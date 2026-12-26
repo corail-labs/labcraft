@@ -27,10 +27,12 @@ fn middle(points: &[egui::Pos2], index: isize) -> egui::Pos2 {
     points[start].lerp(points[start + 1], 0.5)
 }
 
-/// A right-click at `at`, on the screen, and the frames that open its menu.
-fn right_click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
-    click_with(harness, at, egui::PointerButton::Secondary, egui::Modifiers::NONE);
-    steps(harness, 2);
+/// The whole wire selected, by two clicks on a branch after one on the empty canvas (notation 2.5).
+fn whole_wire(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+    for at in [egui::pos2(at.x, at.y + 100.0), at, at] {
+        click_at(harness, at, egui::Modifiers::NONE);
+        steps(harness, 2);
+    }
 }
 
 fn has_button(harness: &Harness<'_, State>, label: &str) -> bool {
@@ -38,9 +40,9 @@ fn has_button(harness: &Harness<'_, State>, label: &str) -> bool {
     harness.query_all_by_label(label).any(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
 }
 
-/// A right-click on the last segment of the branch to `v`, its own: "Remove this branch", and nothing of a trunk; chosen,
-/// `v` loses its wire, `a` keeps it, in one step. From the trunk out of `raw`: an entry for each reader, the one to `v`
-/// doing the same.
+/// A right-click on the last segment of the branch to `v`, its own, selects it alone, and `Delete` takes it away; with the
+/// whole wire selected before, "Remove this branch", and nothing of a trunk; chosen, `v` loses its wire, `a` keeps it, in one
+/// step. From the trunk out of `raw`: an entry for each reader, the one to `v` doing the same.
 #[test]
 fn a_branch_is_removed_from_its_own_segment_and_from_the_trunk() {
     let themes: &[&str] = if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() { &["light", "dark"] } else { &["light"] };
@@ -56,8 +58,19 @@ fn branch_removed_in(theme: &str) {
     let to_v = &paths.iter().find(|(form, _)| form == "v.x").unwrap().1;
     let to_screen = screen_of(&harness, "v", "v, core.with_unit");
     let removed = BRANCHED.replace("core.with_unit(raw, [V])", "core.with_unit(?, [V])");
-    // Its own segment.
-    right_click(&mut harness, to_screen(middle(to_v, -1)));
+    // Its own segment, alone.
+    let branch = to_screen(middle(to_v, -1));
+    right_click(&mut harness, branch);
+    assert!(!has_button(&harness, "Remove this branch"), "`Delete` does it");
+    menu_entry(&harness, "Delete").click();
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, "/p/main.lcf"), removed);
+    undo(&mut harness);
+    steps(&mut harness, 4);
+    // The whole wire selected, by two clicks there, then the same segment.
+    whole_wire(&mut harness, branch);
+    right_click(&mut harness, branch);
+    assert_eq!(selection(&harness).wires.len(), 2, "the whole wire stays selected");
     assert!(has_button(&harness, "Remove this branch"), "the menu of the branch");
     assert!(!has_button(&harness, "Remove the branch to `a`"), "no entry of the trunk on a branch");
     shot(&mut harness, &format!("branch-menu-{theme}"));
@@ -67,8 +80,8 @@ fn branch_removed_in(theme: &str) {
     undo(&mut harness);
     assert_eq!(text_of(&harness, "/p/main.lcf"), BRANCHED, "one step");
     steps(&mut harness, 4);
-    // The trunk, the first segment out of `raw`.
-    right_click(&mut harness, to_screen(middle(to_v, 0)));
+    // The trunk, the first segment out of `raw`, past its name, where a click takes the terminal.
+    right_click(&mut harness, to_screen(to_v[0].lerp(to_v[1], 0.9)));
     assert!(!has_button(&harness, "Remove this branch"), "the trunk is no branch of its own");
     assert!(has_button(&harness, "Remove the branch to `a`"));
     shot(&mut harness, &format!("trunk-menu-{theme}"));
@@ -105,8 +118,9 @@ fn more_than_five_branches_go_in_a_submenu() {
     let paths = paths_of_raw(&harness);
     assert_eq!(paths.len(), 6);
     let to_screen = screen_of(&harness, "a", "a, core.add");
-    // The first segment of the branch to `b` ends where the others leave the trunk: all six run along it.
-    right_click(&mut harness, to_screen(middle(&paths[1].1, 0)));
+    // The first segment of the branch to `b` ends where the others leave the trunk: all six run along it, past the name of
+    // `raw`, where a click takes the terminal.
+    right_click(&mut harness, to_screen(paths[1].1[0].lerp(paths[1].1[1], 0.9)));
     assert!(!has_button(&harness, "Remove the branch to `a`"), "no entry flat");
     click_role(&mut harness, "Remove a branch", egui::accesskit::Role::Button);
     steps(&mut harness, 2);
@@ -126,7 +140,9 @@ fn a_branch_routed_by_hand_goes_with_its_entry() {
     let paths = paths_of_raw(&harness);
     let to_v = &paths.iter().find(|(form, _)| form == "v.x").unwrap().1;
     let to_screen = screen_of(&harness, "v", "v, core.with_unit");
-    right_click(&mut harness, to_screen(middle(to_v, -1)));
+    let branch = to_screen(middle(to_v, -1));
+    whole_wire(&mut harness, branch);
+    right_click(&mut harness, branch);
     assert!(has_button(&harness, "Arrange this wire"));
     click_role(&mut harness, "Remove this branch", egui::accesskit::Role::Button);
     steps(&mut harness, 4);
@@ -136,7 +152,7 @@ fn a_branch_routed_by_hand_goes_with_its_entry() {
 }
 
 /// `step` read through two fields of a struct: a right-click on the stub of `.low`, past its pill, is on the branch to
-/// `over` alone (notation 2.7, "A field of a struct"): "Remove this branch" takes its argument out, the last one, which
+/// `over` alone (notation 2.7, "A field of a struct"): `Delete` takes its argument out, the last one, which
 /// moves no other (commands.md 9.1, 9.2). The lines in canonical order, by name (spec 5.2).
 #[test]
 fn the_stub_of_a_field_is_its_branch() {
@@ -152,7 +168,7 @@ fn the_stub_of_a_field_is_its_branch() {
     let stub = egui::pos2((3 * (x + width) + over.x) as f32 / 400.0, (y + height / 2) as f32 / 100.0);
     right_click(&mut harness, to_screen(stub));
     shot(&mut harness, "branch-menu-stub");
-    click_role(&mut harness, "Remove this branch", egui::accesskit::Role::Button);
+    menu_entry(&harness, "Delete").click();
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/main.lcf"), main.replace("core.gt(volts, step.low)", "core.gt(volts)"));
     undo(&mut harness);

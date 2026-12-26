@@ -5,11 +5,14 @@
 //! A command of the session that has no row here has the name and the sentence of the registry of `engine`; a command that
 //! turns a setting on and off has the title and the help of its setting.
 //!
+//! The entries of the context menus of the canvas have their names here too ([`menu_words`]).
+//!
 //! A name and a sentence are whole texts, never put together from pieces, so that a translation can give each one (#263).
 
 use std::sync::LazyLock;
 
-use craft_keymap::{CommandRef, Platform};
+use craft_keymap::{CommandRef, Keymap, Platform};
+use labcraft_editor::{Entry, Word, Words};
 use labcraft_engine::settings as keyed;
 use labcraft_engine::{registry, settings};
 
@@ -192,7 +195,9 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(EXTRACT_FUNCTION, "Make a function…", "Move the nodes selected into a new function, and call it in their place"),
         // Shift+Option+F types a character on macOS, and the field keeps it (notation 2.6).
         row(FORMAT, "Format file", "Write the text of the file in its canonical form").in_text(&["Shift+Alt+F"]).on_mac(&["Cmd+Shift+F"]),
-        row(DEFINITION, "Go to definition", "Show where the name at the cursor is defined").in_text(&["F12"]),
+        // The call selected on the canvas, or the name at the cursor of the view `Text`: the window tells which.
+        row(DEFINITION, "Go to definition", "Open the function of the call selected, or show where the name at the cursor is defined")
+            .keyed(&["F12"]),
         // The window.
         row(PALETTE, "Command palette…", "Search every command, and run it").keyed(&["Cmd+Shift+P", "F1"]),
         area(Area::Left, "Show the left area, or fold it").keyed(&["Cmd+B"]),
@@ -287,6 +292,105 @@ pub fn said(command: &CommandRef) -> (&'static str, &'static str) {
 /// The name of a command with no parameters.
 pub fn name(id: &str) -> &'static str {
     row_of(id).map(|row| row.name).or_else(|| registry::command(id).map(|command| command.label)).unwrap_or_default()
+}
+
+/// What an entry of a context menu of the canvas is called.
+enum Named {
+    /// As the command that it runs, whose key it shows.
+    Command(&'static str),
+    /// In its own words, `{}` where the name of a value, of an arm or of a part goes.
+    Own(&'static str),
+    /// In its own words, with a key that the canvas itself reads.
+    Keyed(&'static str, &'static str),
+}
+
+/// The name of each entry of the context menus of the canvas (notation 2.6).
+fn entry_name(entry: Entry) -> Named {
+    use Named::{Command, Keyed, Own};
+    match entry {
+        Entry::Constant => Keyed("Constant…", "Enter"),
+        Entry::Element => Keyed("Element…", "Enter"),
+        Entry::StartWire => Command(keys::WIRE),
+        Entry::RemoveConstant => Own("Remove the constant"),
+        Entry::RemoveValue => Own("Remove value"),
+        Entry::RemoveElement => Own("Remove the element"),
+        Entry::DetachConstant => Own("Detach the constant"),
+        Entry::TakeField => Own("Take a field"),
+        Entry::Field => Own("{}"),
+        Entry::MakeInput => Own("Make an input of the function"),
+        Entry::MakeOutput => Own("Make an output of the function"),
+        Entry::OfNode => Own("Node {}"),
+        Entry::ArrangeWire => Own("Arrange this wire"),
+        Entry::RemoveThisBranch => Own("Remove this branch"),
+        Entry::RemoveBranchTo => Own("Remove the branch to `{}`"),
+        Entry::RemoveABranch => Own("Remove a branch"),
+        Entry::BranchTo => Own("`{}`"),
+        Entry::Rename => Command(keys::RENAME),
+        Entry::Label => Own("Label…"),
+        Entry::Unit => Own("Unit…"),
+        Entry::Type => Own("Type…"),
+        Entry::RemoveTypes => Own("Remove the types"),
+        Entry::Attach => Own("Attach to its input"),
+        Entry::Unfold => Own("Unfold"),
+        Entry::Fold => Own("Fold"),
+        Entry::Arrange => Command(keys::ARRANGE),
+        Entry::RemoveSize => Own("Remove the fixed size"),
+        Entry::ResetBlock => Own("Reset the terminals of this block"),
+        Entry::SurroundWith => Own("Surround with"),
+        Entry::Match => Command(keys::SURROUND_MATCH),
+        Entry::Handle => Command(keys::SURROUND_HANDLE),
+        Entry::For => Command(keys::SURROUND_FOR),
+        Entry::Loop => Command(keys::SURROUND_LOOP),
+        Entry::Events => Command(keys::SURROUND_EVENTS),
+        Entry::Extract => Command(keys::EXTRACT_FUNCTION),
+        Entry::AddArm => Command(keys::ADD_ARM),
+        Entry::EditPatterns => Own("Edit patterns of `{}`…"),
+        Entry::WithItsValue => Own("With its value"),
+        Entry::RemoveArm => Own("Remove arm `{}`"),
+        Entry::AddCarry => Command(keys::ADD_CARRY),
+        Entry::AddClause => Command(keys::ADD_CLAUSE),
+        Entry::AddUntil => Own("Add until"),
+        Entry::RemoveUntil => Own("Remove until"),
+        Entry::MakeNotch => Own("Make it a notch"),
+        Entry::MakeCarry => Own("Make it a carry"),
+        Entry::MakeCollect => Own("Make it a collect"),
+        Entry::MakeLast => Own("Make it a last"),
+        Entry::RemoveCarry => Own("Remove carry `{}`"),
+        Entry::RemoveClause => Own("Remove clause `{}`"),
+        Entry::RemoveCollect => Own("Remove collect `{}`"),
+        Entry::RemoveLast => Own("Remove last `{}`"),
+        Entry::ContinueOnError => Command(keys::CONTINUE_ON_ERROR),
+        Entry::Parallel => Command(keys::PARALLEL),
+        Entry::Default => Own("Default…"),
+        Entry::MakeRequired => Own("Make required"),
+        Entry::OnPanel => Own("Add to the front panel"),
+        Entry::RemovePlace => Own("Remove the fixed position"),
+        Entry::AddInput => Own("Add input"),
+        Entry::AddOutput => Own("Add output"),
+        Entry::AddNode => Command(keys::QUICK_INSERT),
+        Entry::SelectAll => Command(keys::SELECT_ALL),
+        Entry::Fit => Command(keys::FIT),
+        Entry::Cut => Command(keys::CUT),
+        Entry::Copy => Command(keys::COPY),
+        Entry::Paste => Command(keys::PASTE),
+        Entry::Duplicate => Command(keys::DUPLICATE),
+        Entry::Delete => Command(keys::DELETE),
+        Entry::Definition => Command(keys::DEFINITION),
+    }
+}
+
+/// The names and the keys of the entries of the context menus of the canvas (notation 2.6): those of the command that an
+/// entry runs, by its short name in a submenu whose title says the rest, else its own.
+pub fn menu_words(keymap: &Keymap) -> Words {
+    let word = |entry: &Entry| {
+        let (name, key) = match entry_name(*entry) {
+            Named::Command(id) => (row_of(id).map_or(id, |row| row.short.unwrap_or(row.name)), keys::key_of(keymap, &CommandRef::new(id))),
+            Named::Own(name) => (name, None),
+            Named::Keyed(name, key) => (name, Some(key.to_owned())),
+        };
+        (*entry, Word { name: name.to_owned(), key })
+    };
+    Entry::ALL.iter().map(word).collect()
 }
 
 /// What the icon of something to come says: its name, and when.
@@ -385,6 +489,35 @@ mod tests {
         // The short name of a submenu is the word of the language: `match…`.
         for name in rows().iter().map(|row| row.name).chain(registry::commands().iter().map(|command| command.label)) {
             assert!(name.starts_with(char::is_uppercase), "{name}");
+        }
+    }
+
+    /// Scenario 4 of acceptance-0.9.0.md, point 5: an entry of the context menus that runs a command has its name and its key.
+    #[test]
+    fn an_entry_of_the_canvas_has_the_name_and_the_key_of_its_command() {
+        let words = menu_words(&keys::keymap(Platform::Windows));
+        for (entry, name, key) in [
+            (Entry::Rename, "Rename…", Some("F2")),
+            (Entry::StartWire, "Start a wire", Some("W")),
+            // As the menu bar writes it.
+            (Entry::Arrange, "Arrange", Some("Alt+Shift+F")),
+            (Entry::Cut, "Cut", Some("Ctrl+X")),
+            (Entry::Delete, "Delete", Some("Delete")),
+            (Entry::Definition, "Go to definition", Some("F12")),
+            (Entry::AddNode, "Add a node…", Some("Space")),
+            (Entry::Extract, "Make a function…", None),
+            // Its submenu says the rest.
+            (Entry::Match, "match…", None),
+            (Entry::Constant, "Constant…", Some("Enter")),
+            (Entry::RemoveArm, "Remove arm `{}`", None),
+        ] {
+            let word = &words[&entry];
+            assert_eq!((word.name.as_str(), word.key.as_deref()), (name, key), "{entry:?}");
+        }
+        for entry in Entry::ALL {
+            let word = &words[entry];
+            assert!(!word.name.is_empty() && !word.name.contains("ide."), "{entry:?}: {}", word.name);
+            assert!(word.name.matches("{}").count() < 2, "{entry:?}: one value at most, {}", word.name);
         }
     }
 

@@ -1021,10 +1021,13 @@ pub(crate) fn distance(port: &Port, at: Pos2) -> f32 {
 
 /// The notches of the drawing (notation 5, "Outer values"), each with the value it lets in as its caption.
 fn notches(drawing: &Drawing) -> impl Iterator<Item = &Port> {
-    let structure = |port: &Port| port.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|node| !node.holds.is_empty());
-    (drawing.ports.iter())
-        .filter(|port| port.input && !port.frame && !port.order && port.name.is_empty() && !port.caption.is_empty())
-        .filter(move |port| structure(port))
+    drawing.ports.iter().filter(|port| is_notch(drawing, port))
+}
+
+/// Whether `port` is a notch on the outer side of a structure, which no command names.
+pub(crate) fn is_notch(drawing: &Drawing, port: &Port) -> bool {
+    let structure = || port.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|node| !node.holds.is_empty());
+    port.input && !port.frame && !port.order && port.name.is_empty() && !port.caption.is_empty() && structure()
 }
 
 /// Where the notch that stood at `start` in `old` stands in `new`: that of the same value, on the same structure.

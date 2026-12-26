@@ -6,6 +6,7 @@
 //! on its name, or Alt and a drag on its dot, moves it.
 
 use super::*;
+use crate::menu::Target;
 
 /// `core.add` with its second input left out (`LC2101`): an input that holds nothing.
 const MISSING: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.add(x)\n    y = a\n}\n";
@@ -229,9 +230,12 @@ fn a_right_click_on_the_terminal_of_a_part_offers_to_remove_it() {
     let drawn = drawing(text, &ViewState::default());
     let of_the_frame: Vec<&labcraft_diagram::Port> = drawn.ports.iter().filter(|port| port.frame && port.placed.is_some()).collect();
     let menu_at = |at: Pos2| {
-        let (ctx, mut canvas) = canvas_of(&drawn);
-        right_click(&ctx, &mut canvas, at, 0.1);
-        let menu = crate::parts::PartsMenu::of(&drawn, canvas.context.unwrap(), canvas.context_arm, canvas.context_port, &|_| true).unwrap();
+        let (placed, port) = match menus::right_clicked(&drawn, at).0 {
+            Target::Port(port) => (drawn.ports[port].placed.unwrap(), Some(port)),
+            Target::Node { placed, arm: None } => (placed, None),
+            other => panic!("{other:?}"),
+        };
+        let menu = crate::parts::PartsMenu::of(&drawn, placed, None, port, &|_| true).unwrap();
         (menu.part, menu.read_inside)
     };
     for (caption, part, read) in [
@@ -254,15 +258,16 @@ fn a_right_click_on_the_terminal_of_a_part_offers_to_remove_it() {
     assert_eq!(menu_at(header), (None, false));
 }
 
-/// The only `in` clause of a `for` is not offered to remove, which `structure.remove_part` refuses (commands.md 6.7): the
-/// `for` is deleted instead.
+/// The only `in` clause of a `for` is greyed, which `structure.remove_part` refuses (commands.md 6.7): the `for` is deleted
+/// instead.
 #[test]
 fn the_only_clause_of_a_for_is_not_removed() {
     let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (all: [f64]) {\n    all = for v in xs {\n        w = core.abs(v)\n        collect w\n    }\n}\n";
     let drawn = drawing(text, &ViewState::default());
-    let port = drawn.ports.iter().position(|port| port.frame && port.part == "in v").unwrap();
-    let placed = drawn.ports[port].placed.unwrap();
-    assert_eq!(crate::parts::PartsMenu::of(&drawn, placed, None, Some(port), &|_| true).unwrap().part, None);
+    let (_, chosen) = terminal_menu(&drawn, "all", "v", "RemoveClause v");
+    let (hovered, intents) = chosen.unwrap();
+    assert!(hovered.iter().any(|said| said == "It is the only clause of the `for`: delete the `for` instead"), "{hovered:?}");
+    assert_eq!(intents, Vec::new());
 }
 
 /// A loop whose carry `n` starts from a constant and whose body has one node with an input that holds nothing.
@@ -578,7 +583,7 @@ fn a_wire_from_a_notch_keeps_its_start_in_a_new_drawing() {
 /// "Make it a carry" hovered and clicked: what the canvas paints while it is hovered, and what the click asks for; none
 /// without that entry.
 fn make_a_carry(drawn: &Arc<Drawing>, node: &str, value: &str, aside: f32) -> Option<Hovered> {
-    menu_entry(drawn, notch_of(drawn, node, value) + Vec2::new(aside, 0.0), "Make it a carry").1
+    menu_entry(drawn, notch_of(drawn, node, value) + Vec2::new(aside, 0.0), "MakeCarry").1
 }
 
 /// What an entry of a menu painted while it was hovered, and what a click on it asked for.
@@ -654,22 +659,14 @@ fn a_value_read_under_another_name_is_carried_under_that_name() {
     assert_eq!(intents, vec![Intent::MakeCarry { structure: "y".to_owned(), value: "gain".to_owned() }]);
 }
 
-/// A wire routed by hand keeps its menu where it enters a `match`, which has no carry; and a node beside the edge of a loop
-/// keeps its own at a small zoom, where the reach of the notch covers it.
+/// Where a wire routed by hand enters a `match`, which has no carry, the menu is that of the notch, as a click takes it.
 #[test]
 fn the_notch_of_a_loop_takes_no_other_menu() {
     let text = "labcraft 1\n\nuse core\n\nfn main(n: i32, k: f64) -> (y: f64) {\n    y = match n {\n        0 => yield 1.0\n        _ => {\n            t = core.abs(k)\n            yield t\n        }\n    }\n}\n\nlayout {\n    wire k -> y via (40, 200) (40, 220)\n}\n";
     let drawn = drawing(text, &ViewState::default());
-    let (ctx, mut canvas) = canvas_of(&drawn);
-    right_click(&ctx, &mut canvas, notch_of(&drawn, "y", "k"), 0.1);
-    assert!(canvas.wire_context.is_some());
-    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (y: f64) {\n    y = for x in xs {\n        t = core.add(x, k)\n        last t\n    }\n}\n";
-    let drawn = drawing(text, &ViewState::default());
-    let index = |name: &str| drawn.placed.iter().position(|node| node.name == name);
-    let notch = drawn.ports.iter().position(|port| port.notch && port.caption == "k").unwrap();
-    for (under, found) in [(None, index("y")), (index("y"), index("y")), (index("t"), None)] {
-        assert_eq!(crate::parts::notch_of_a_loop(&drawn, notch, under), found, "{under:?}");
-    }
+    let (target, menu) = menus::right_clicked(&drawn, notch_of(&drawn, "y", "k"));
+    assert!(matches!(target, Target::Port(port) if crate::wiring::is_notch(&drawn, &drawn.ports[port])), "{target:?}");
+    assert_eq!(menu[0].iter().map(|line| line.entry).collect::<Vec<_>>(), [Entry::StartWire]);
 }
 
 /// The terminal of the frame of the structure `node` captioned `caption` (`k`, `next k`), right-clicked: the texts of its
@@ -692,16 +689,16 @@ fn the_menu_of_a_carry_has_its_entries_by_side() {
     let asked = vec![Intent::InlineCarry { structure: "k2".to_owned(), carry: "k".to_owned() }];
     for text in [text, &routed] {
         let drawn = drawing(text, &ViewState::default());
-        let (menu, chosen) = terminal_menu(&drawn, "k2", "k", crate::parts::MAKE_IT_A_NOTCH);
+        let (menu, chosen) = terminal_menu(&drawn, "k2", "k", "MakeNotch");
         let (hovered, intents) = chosen.unwrap_or_else(|| panic!("no entry on the left:\n{text}\n{menu:?}"));
         assert_eq!(intents, asked, "{text}");
-        assert!(menu.iter().any(|entry| entry == "Remove carry `k`"), "{menu:?}");
-        assert!(!menu.iter().any(|entry| entry.starts_with("Make it a collect") || entry == "Arrange this wire"), "{menu:?}");
+        assert!(menu.iter().any(|entry| entry == "RemoveCarry k"), "{menu:?}");
+        assert!(!menu.iter().any(|entry| entry == "MakeCollect" || entry == "ArrangeWire"), "{menu:?}");
         assert!(!hovered.iter().any(|text| text.starts_with("This loop")), "{hovered:?}");
-        let (menu, chosen) = terminal_menu(&drawn, "k2", "next k", "Make it a last");
+        let (menu, chosen) = terminal_menu(&drawn, "k2", "next k", "MakeLast");
         assert!(chosen.is_some(), "no entry on the right:\n{text}\n{menu:?}");
-        assert!(menu.iter().any(|entry| entry == "Remove carry `k`") && menu.iter().any(|entry| entry == "Make it a collect"), "{menu:?}");
-        assert!(!menu.iter().any(|entry| entry == crate::parts::MAKE_IT_A_NOTCH), "{menu:?}");
+        assert!(menu.iter().any(|entry| entry == "RemoveCarry k") && menu.iter().any(|entry| entry == "MakeCollect"), "{menu:?}");
+        assert!(!menu.iter().any(|entry| entry == "MakeNotch"), "{menu:?}");
     }
 }
 
@@ -717,7 +714,7 @@ fn a_carry_that_cannot_be_a_notch_says_why() {
     };
     let why = |text: &str| {
         let drawn = drawing(text, &ViewState::default());
-        let (menu, chosen) = terminal_menu(&drawn, "acc", "acc", crate::parts::MAKE_IT_A_NOTCH);
+        let (menu, chosen) = terminal_menu(&drawn, "acc", "acc", "MakeNotch");
         let (hovered, intents) = chosen.unwrap_or_else(|| panic!("no entry:\n{text}\n{menu:?}"));
         let said: Vec<String> = hovered.into_iter().filter(|said| said.starts_with("The carry") || said.starts_with("A reader")).collect();
         (said, intents.is_empty())
@@ -748,7 +745,7 @@ fn a_carry_that_cannot_be_a_notch_says_why() {
 #[test]
 fn an_error_carry_made_a_notch_says_that_the_loop_no_longer_stops() {
     let text = "labcraft 1\n\nuse time\n\nfn main(e: error) -> (y: error) {\n    y = loop carry err = e {\n        e2 = time.wait(10 ms, err: err)\n        next err = e2\n        until false\n    }\n}\n";
-    let (_, chosen) = terminal_menu(&drawing(text, &ViewState::default()), "y", "err", crate::parts::MAKE_IT_A_NOTCH);
+    let (_, chosen) = terminal_menu(&drawing(text, &ViewState::default()), "y", "err", "MakeNotch");
     let (hovered, intents) = chosen.unwrap();
     assert!(hovered.iter().any(|text| text.starts_with("This loop no longer stops on the first error")), "{hovered:?}");
     assert_eq!(intents, vec![Intent::InlineCarry { structure: "y".to_owned(), carry: "err".to_owned() }]);
@@ -759,7 +756,7 @@ fn an_error_carry_made_a_notch_says_that_the_loop_no_longer_stops() {
 #[test]
 fn a_reader_of_the_output_outside_greys_nothing() {
     let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (z: f64) {\n    acc, y = for x in xs, carry acc = k {\n        next acc = x\n        last x\n    }\n    z = for k in xs {\n        u = core.add(k, acc)\n        last u\n    }\n}\n";
-    let (menu, chosen) = terminal_menu(&drawing(text, &ViewState::default()), "acc", "acc", crate::parts::MAKE_IT_A_NOTCH);
+    let (menu, chosen) = terminal_menu(&drawing(text, &ViewState::default()), "acc", "acc", "MakeNotch");
     let (_, intents) = chosen.unwrap_or_else(|| panic!("no entry: {menu:?}"));
     assert_eq!(intents, vec![Intent::InlineCarry { structure: "acc".to_owned(), carry: "acc".to_owned() }]);
 }
@@ -769,7 +766,7 @@ fn a_reader_of_the_output_outside_greys_nothing() {
 #[test]
 fn a_carry_of_a_field_is_judged_by_its_value() {
     let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], step: Step) -> (y: f64) {\n    lo, y = for x in xs, carry lo = step.low {\n        step = core.abs(x)\n        t = core.add(lo, step)\n        next lo = x\n        last t\n    }\n}\n";
-    let (menu, chosen) = terminal_menu(&drawing(text, &ViewState::default()), "lo", "lo", crate::parts::MAKE_IT_A_NOTCH);
+    let (menu, chosen) = terminal_menu(&drawing(text, &ViewState::default()), "lo", "lo", "MakeNotch");
     let (hovered, intents) = chosen.unwrap_or_else(|| panic!("no entry: {menu:?}"));
     let hidden = "A reader of the carry `lo` stands where the body binds another `step` (R-3): it would read that one";
     assert!(hovered.iter().any(|said| said == hidden), "{hovered:?}");
@@ -804,7 +801,7 @@ fn the_type_of_a_carry_is_changed_from_its_terminal() {
     for (clause, no_type) in cases {
         let drawn = drawing(&text(clause), &ViewState::default());
         for caption in ["acc", "next acc"] {
-            let (menu, chosen) = terminal_menu(&drawn, "acc", caption, crate::parts::TYPE_OF_A_CARRY);
+            let (menu, chosen) = terminal_menu(&drawn, "acc", caption, "Type");
             let (_, intents) = chosen.unwrap_or_else(|| panic!("no entry on {caption}:\n{clause}\n{menu:?}"));
             let now = if clause.contains("[f64]") { "[f64]" } else { "f64" };
             assert_eq!(intents, asked(no_type.clone(), now), "{clause}, {caption}");
@@ -812,6 +809,6 @@ fn the_type_of_a_carry_is_changed_from_its_terminal() {
     }
     // A `collect` has no type of its own to change.
     let collect = "labcraft 1\n\nfn main(xs: [f64]) -> (y: [f64]) {\n    y = for x in xs {\n        collect x\n    }\n}\n";
-    let (menu, chosen) = terminal_menu(&drawing(collect, &ViewState::default()), "y", "y", crate::parts::TYPE_OF_A_CARRY);
+    let (menu, chosen) = terminal_menu(&drawing(collect, &ViewState::default()), "y", "y", "Type");
     assert!(chosen.is_none(), "{menu:?}");
 }

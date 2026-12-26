@@ -60,7 +60,7 @@ pub enum Lasting {
 pub(crate) enum Kind {
     /// Why a command or a gesture was refused.
     Refusal,
-    /// What a gesture that was done left out or broke.
+    /// What a gesture that was done left out or broke, or what it added where the user does not look.
     Tip,
     /// A run that failed: the user may be away, so its time starts at the first thing they do in a window.
     Run,

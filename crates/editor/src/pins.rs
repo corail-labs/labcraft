@@ -92,5 +92,5 @@ pub(crate) fn under(drawing: &Drawing, frame: &Frame, grid: &Grid, unit: Pos2) -
 pub(crate) fn tooltip(drawing: &Drawing, placed: usize) -> String {
     let Some(node) = drawing.placed.get(placed) else { return String::new() };
     let (x, y) = node.at.unwrap_or_default();
-    format!("Position fixed (`node {} at ({}, {})` in `layout`). Right-click › Remove the fixed position", node.name, x / 100, y / 100)
+    format!("Position fixed (`node {} at ({}, {})` in `layout`). Right-click › Arrange", node.name, x / 100, y / 100)
 }

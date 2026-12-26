@@ -285,6 +285,7 @@ const CASES: &[Case] = &[
         seconds: SECONDS,
         codes: None,
     },
+    Case { name: "drawn-60000-inputs", folders: drawn_60000_inputs, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-value-in-every-column", folders: drawn_value_in_every_column, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-wires-over-100-columns", folders: drawn_wires_over_100_columns, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-error-read-everywhere", folders: drawn_error_read_everywhere, fmt: false, diagram: true, seconds: SECONDS, codes: None },
@@ -1454,6 +1455,12 @@ fn template_over_the_budget_of_terminals() -> Vec<Folder> {
 fn drawn_chain() -> Vec<Folder> {
     let lines: String = (1..DRAWN).map(|k| format!("    v{k} = core.add(v{}, 1.0)\n", k - 1)).collect();
     alone("f.lcf", format!("{HEAD}fn f() -> () {{\n    v0 = core.neg(1.0)\n{lines}}}\n"))
+}
+
+/// A signature as long as its file: what the drawing says of each terminal of the frame is not looked for in all of it.
+fn drawn_60000_inputs() -> Vec<Folder> {
+    let inputs: Vec<String> = (0..60_000).map(|index| format!("x{index}: f64")).collect();
+    alone("f.lcf", format!("{HEAD}fn f({}) -> (y: f64) {{\n    y = x0\n}}\n", inputs.join(", ")))
 }
 
 /// An input read in every column: one net, one drop per column.

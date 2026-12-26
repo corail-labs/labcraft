@@ -157,7 +157,7 @@ pub enum Kind<'a> {
         icon: Option<&'a Icon>,
         block: Option<Rc<Block>>,
         file: Option<String>,
-        /// The function of the project that it calls, by the name the IDE lists; empty for another call.
+        /// The function of the project, or of a shipped library, that it calls, by the name the IDE lists; empty for another call.
         opens: String,
         /// The library of the primitive that it calls, whose icon its file gives (spec A.1, A.2); none for a function.
         primitive: Option<PrimitiveLibrary>,
@@ -661,7 +661,8 @@ struct Callee<'a> {
     block: Option<Rc<Block>>,
     file: Option<String>,
     primitive: Option<PrimitiveLibrary>,
-    /// The name of a function of the folder given or of one of its sub-libraries, as the IDE lists it; empty for another.
+    /// The name of a function of the folder given, of one of its sub-libraries or of a library shipped with LabCraft, as the
+    /// IDE lists it; empty for another.
     opens: String,
     /// The position of the template of `string.format`, whose fields are its other inputs (spec 5.4); none for another.
     template: Option<usize>,
@@ -1911,7 +1912,7 @@ impl<'a> Builder<'a> {
                 found.file =
                     function.and_then(|function| function.file).and_then(|file| self.checked.files.get(file as usize)).map(|file| file.shown.clone());
                 found.opens = declared
-                    .filter(|declared| declared.checked && found.file.is_some())
+                    .filter(|declared| (declared.checked && found.file.is_some()) || (declared.shipped && function.is_some()))
                     .map(|declared| {
                         let function = self.text(name);
                         if declared.name.is_empty() { function } else { format!("{}.{function}", declared.name) }

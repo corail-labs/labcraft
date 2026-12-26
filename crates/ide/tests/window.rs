@@ -1397,6 +1397,12 @@ fn click_with(harness: &mut Harness<'_, State>, at: egui::Pos2, button: egui::Po
     steps(harness, 3);
 }
 
+/// A right click at `at`, on the screen, and the frames that open its menu.
+fn right_click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+    click_with(harness, at, egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    steps(harness, 2);
+}
+
 /// From the units of the drawing to the screen, by the box of the node `name`, which AccessKit names `label`.
 fn screen_of(harness: &Harness<'_, State>, name: &str, label: &str) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
     use egui_kittest::kittest::NodeT as _;
@@ -1591,8 +1597,12 @@ fn surround_with_from_the_context_menu_makes_each_kind() {
         harness.input_mut().events.push(egui::Event::PointerMoved(submenu));
         steps(&mut harness, 4);
         let item = harness
-            .query_all_by_label(kind)
-            .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+            .query_all_by_label_contains(kind)
+            .find(|node| {
+                let node = node.accesskit_node();
+                // The entry of a kind that asks for something first ends with "…".
+                node.role() == egui::accesskit::Role::Button && node.label().is_some_and(|label| label.trim_end_matches('…') == kind)
+            })
             .unwrap_or_else(|| panic!("no item `{kind}` under Surround with"))
             .rect()
             .center();
@@ -3035,8 +3045,8 @@ fn an_edit_of_an_agent_shows_in_its_pill_its_notice_and_its_highlight_and_the_no
 }
 
 /// A double click on the body of a call to a function of the project shows that function in a tab that stays, not in
-/// preview (notation 2.6, ide.md 3, #330); so does "Open helper" of the menu of the node. On a primitive: nothing, and
-/// no entry. The two presses come in one frame, as a quick double click does.
+/// preview (notation 2.6, ide.md 3, #330); so does "Go to definition" of the menu of the node. On a primitive: nothing, and
+/// the entry greyed. The two presses come in one frame, as a quick double click does.
 #[test]
 fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stays() {
     let main = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = helper(x)\n    y = core.add(a, 1.0)\n}\n";
@@ -3071,7 +3081,7 @@ fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stay
     ]);
     steps(&mut harness, 6);
     assert_eq!(harness.state().host.snapshot().view.opened, ["main"]);
-    // "Open helper" of the menu of the call; the primitive has no such entry.
+    // "Go to definition" of the menu of the call; greyed on the primitive.
     let secondary = egui::PointerButton::Secondary;
     let mut harness = self::harness(fake_with(&[("/p/main.lcf", main)]));
     steps(&mut harness, 4);
@@ -3082,8 +3092,7 @@ fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stay
     steps(&mut harness, 3);
     assert!(harness.query_by_label("Label…").is_some(), "the menu of the primitive is open");
     use egui_kittest::kittest::NodeT as _;
-    let opens: Vec<_> = harness.query_all_by_label_contains("Open ").filter_map(|node| node.accesskit_node().label()).collect();
-    assert!(opens.iter().all(|label| label == "Open in a window"), "no entry for a primitive, only the button of the tab bar: {opens:?}");
+    assert!(menu_entry(&harness, "Go to definition").accesskit_node().is_disabled(), "a primitive");
     harness.key_press(Key::Escape);
     steps(&mut harness, 3);
     let (on_a, _) = canvas_element(&harness, "a, helper");
@@ -3091,7 +3100,7 @@ fn a_double_click_or_open_on_a_call_shows_the_function_called_in_a_tab_that_stay
     steps(&mut harness, 1);
     harness.input_mut().events.push(button(on_a, secondary, false));
     steps(&mut harness, 3);
-    let item = harness.get_by_label("Open helper").rect().center();
+    let item = menu_entry(&harness, "Go to definition").rect().center();
     click_at(&mut harness, item, egui::Modifiers::NONE);
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.main.function.as_deref(), Some("helper"));
@@ -5459,6 +5468,8 @@ mod arms;
 mod bars;
 #[path = "window/branches.rs"]
 mod branches;
+#[path = "window/canvas_menus.rs"]
+mod canvas_menus;
 #[path = "window/constants.rs"]
 mod constants;
 #[path = "window/constructions.rs"]

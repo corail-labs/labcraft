@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use egui::{Color32, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2};
 use labcraft_diagram::style;
-use labcraft_diagram::{Choice, Drawing, Leaving, Overlay, Reframing, Series, Shape, StructureKind, TabKind, Trace};
+use labcraft_diagram::{Choice, Drawing, Leaving, Overlay, Reframing, Series, Shape, TabKind, Trace};
 
 mod arrays;
 mod blockdrag;
@@ -37,6 +37,7 @@ mod ghost;
 mod hints;
 pub mod insertion;
 mod lifting;
+mod menu;
 pub(crate) mod moving;
 mod naming;
 mod open;
@@ -55,7 +56,6 @@ pub mod sources;
 pub mod touched;
 mod values;
 pub(crate) mod view;
-mod wire_menu;
 pub(crate) mod wiring;
 
 pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch};
@@ -65,6 +65,7 @@ pub use frames::{InFrame, Seen};
 pub use framing::{NewStructure, paint_structure_mark};
 pub use ghost::{call_size, paint_call, primitive_size};
 pub use hints::{ALT, CTRL};
+pub use menu::{Entry, NO_CALL, Word, Words};
 pub use open::{Leave, OpenEnd};
 pub use parts::PartAsked;
 pub use quick::{Bends, Dragged, FrameBends, Quick, Source};
@@ -148,6 +149,10 @@ pub struct Shown {
     pub right_click_menu: bool,
     /// The setting "click on a terminal" (notation 2.7).
     pub click_terminal: ClickTerminal,
+    /// The names and the keys of the entries of the context menus (notation 2.6).
+    pub words: Arc<Words>,
+    /// Why the function is only read, when it is: the entries of the context menus that edit are greyed, and say it.
+    pub read_only: Option<&'static str>,
 }
 
 /// What a click on a terminal, a hole, a notch or the end of an open wire does: the setting "click on a terminal"
@@ -199,14 +204,28 @@ pub enum Intent {
     Select(Selection),
     /// `node.move`: these nodes of one frame, as a command names them, by `[dx, dy]` in units (notation 2.4). The canvas
     /// shows them there until the next drawing, or until the host calls [`Canvas::cancel_move`].
-    Move { nodes: Vec<String>, by: (i64, i64) },
+    Move {
+        nodes: Vec<String>,
+        by: (i64, i64),
+    },
     /// `node.reframe`: these nodes of one frame, as a command names them, into the frame `within`, the first at `at` in
     /// units of that frame (notation 2.4, "Moving nodes into another frame"). `through`: for each value that leaves a
     /// loop, by its name, how each loop it leaves takes it out, from the inside out (commands.md 6.7). The canvas shows
     /// them there until the next drawing, or until the host calls [`Canvas::cancel_move`].
-    Reframe { nodes: Vec<String>, within: InFrame, at: (i64, i64), through: Vec<(String, Vec<&'static str>)> },
-    /// `layout.arrange` on these nodes: "Remove the fixed position" (notation 2.4).
+    Reframe {
+        nodes: Vec<String>,
+        within: InFrame,
+        at: (i64, i64),
+        through: Vec<(String, Vec<&'static str>)>,
+    },
+    /// `layout.arrange` on what this selection names, or on the whole function when it is empty: "Arrange", "Arrange this
+    /// wire", "Remove the fixed position" (notation 2.4).
     Arrange(Selection),
+    /// The common group of the context menus (notation 2.6), on this selection: as the keys do on what is selected.
+    Cut(Selection),
+    Copy(Selection),
+    Duplicate(Selection),
+    Delete(Selection),
     /// `wire.connect` from an output to an input, as a command names them (commands.md 9.2): a wire dropped, or wired
     /// with Enter (notation 2.6). `replace` when the input holds something that it replaces (notation 2.4).
     /// `routes`: `wire.route` after it in one `commands.batch`, each wire as `wire.route` names it and its points in units of
@@ -236,29 +255,49 @@ pub enum Intent {
     Disconnect(labcraft_types::WireName),
     /// A segment of an open wire moved by hand (notation 2.7): `wire.route` of `value -> ?` at its end, with these points
     /// in units of the frame of its value; its end stays.
-    RouteOpen { open: OpenEnd, via: Vec<(i64, i64)> },
+    RouteOpen {
+        open: OpenEnd,
+        via: Vec<(i64, i64)>,
+    },
     /// `wire.route` for each of these wires, in one `commands.batch`: a segment moved by hand (notation 2.4).
     Route(Vec<(String, Vec<(i64, i64)>)>),
     /// `frame.resize`: the frame of the structure named, or of the function with none, to `[w, h]` in units from its
     /// origin, by its right edge, its bottom edge or its corner (notation 2.6, spec 11); with no size, "Remove the fixed
     /// size": its entry goes, and its size is automatic again (notation 2.4).
-    Resize { structure: Option<String>, size: Option<(i64, i64)> },
+    Resize {
+        structure: Option<String>,
+        size: Option<(i64, i64)>,
+    },
     /// Ctrl and a drag took the end of a wire to another terminal (notation 2.6): these `wire.disconnect`, then these
     /// `wire.connect` (`from`, `to`, `replace`, `accept_mismatch`), in one `commands.batch`; each with the arm of a
     /// `yield` that it reaches.
-    Rewire { disconnect: Vec<(String, Option<String>)>, connect: Vec<(String, String, bool, bool, Option<String>)> },
+    Rewire {
+        disconnect: Vec<(String, Option<String>)>,
+        connect: Vec<(String, String, bool, bool, Option<String>)>,
+    },
     /// Quick insertion (notation 2.6): a wire dropped on the empty canvas; the host opens the list where it says, and
     /// Space opens it too ([`Canvas::quick_insert`]).
     QuickInsert(Box<Quick>),
     /// A function of the panel `Palette` dropped on the canvas (notation 2.5): `node.add` with `at`, in units of the frame
     /// of the function, or `into` the wire it was dropped on.
     /// `within`: the frame under the drop, an arm or a loop body (commands.md 6.7).
-    Drop { call: String, at: (i64, i64), within: InFrame, into: Option<String> },
+    Drop {
+        call: String,
+        at: (i64, i64),
+        within: InFrame,
+        into: Option<String>,
+    },
     /// A structure drawn from corner to corner, or dropped from `Palette` (notation 2.7): `structure.surround` of `nodes`, or
     /// an empty one in the frame `within` when it touches none, at `at` and of `size`, in units of that frame. The canvas
     /// shows its frame until the next drawing, or until the host calls [`Canvas::cancel_move`].
-    Structure { new: NewStructure, nodes: Vec<String>, within: InFrame, at: (i64, i64), size: (i64, i64) },
-    /// "Paste" of the menu of the empty canvas (notation 2.7): `fragment.paste` at this point of the screen.
+    Structure {
+        new: NewStructure,
+        nodes: Vec<String>,
+        within: InFrame,
+        at: (i64, i64),
+        size: (i64, i64),
+    },
+    /// "Paste" of a context menu (notation 2.6): `fragment.paste` at this point of the screen.
     Paste(Pos2),
     /// What the status bar says, and a screen reader announces (notation 2.6): why a drop wrote nothing.
     Say(String),
@@ -267,81 +306,166 @@ pub enum Intent {
     /// The values of a variadic call or an array (notation 2.6), in one `commands.batch` labelled `label`: `add` holes
     /// after its last value (`input.add_value` with `to`, `e3.errs` or `k`), then each of `remove` removed, in that
     /// order (`input.remove_value`, `e3.errs.2`), the last first.
-    Values { to: String, add: usize, remove: Vec<String>, label: String },
+    Values {
+        to: String,
+        add: usize,
+        remove: Vec<String>,
+        label: String,
+    },
     /// "Surround with ▸" of the context menu of a node (notation 2.6): the host surrounds `nodes` (the node right-clicked,
     /// or the selection that holds it) with a structure of this kind (`match`, `handle`, `for`, `loop`), and first asks for
     /// its value where it needs one.
-    Surround { kind: &'static str, nodes: Vec<String> },
+    Surround {
+        kind: &'static str,
+        nodes: Vec<String>,
+    },
     /// "Make a function…" of the context menu of a node (notation 2.6): the host opens the field of its name on `nodes`
     /// (the node right-clicked, or the selection that holds it), [`Canvas::edit_extract`].
-    Extract { nodes: Vec<String> },
+    Extract {
+        nodes: Vec<String>,
+    },
     /// A field in place written (notation 2.6): the host sends its command, and calls [`Canvas::close_field`] when it is
     /// done or [`Canvas::field_refused`] with the message of a refusal.
-    Field { kind: FieldKind, text: String },
+    Field {
+        kind: FieldKind,
+        text: String,
+    },
     /// A constant written without a field (notation 2.7): a boolean changed by a double-click, a value picked in the list
     /// of its values, a default taken away by "Make required" (notation 2.4). The host sends what [`Intent::Field`] sends
     /// for `kind`, and says a refusal.
-    Write { kind: FieldKind, text: String },
+    Write {
+        kind: FieldKind,
+        text: String,
+    },
     /// A double-click on a constant whose box has an arrow, or on an input that takes such a constant, "Constant…" and
     /// Enter on it (notation 2.7): the host opens, at `at` of the screen or else at the pointer, the list of the
     /// values of the type `ty`, as the drawing writes it (`Mode`, `error`, `fn(f64) -> f64`), or of the error categories
     /// when `category`; `current` is what it holds. What is picked is written as [`Intent::Write`] writes it.
-    PickConstant { kind: FieldKind, ty: String, category: bool, current: String, at: Option<Pos2> },
+    PickConstant {
+        kind: FieldKind,
+        ty: String,
+        category: bool,
+        current: String,
+        at: Option<Pos2>,
+    },
     /// "Add arm…" of an `events`, or the `+` after its tabs (notation 2.7): the host opens under `beside`, or over it, the list
     /// of what its new arm can wait on, and sends `structure.add_arm` with the one chosen; "Type it…" is [`Canvas::type_arm`].
-    ListArms { structure: String, offers: Vec<sources::Offer>, beside: Rect },
+    ListArms {
+        structure: String,
+        offers: Vec<sources::Offer>,
+        beside: Rect,
+    },
     /// A wire of a struct ended on an input where several of its fields fit, or a click on the pill of a field (notation
     /// 2.7, "A field of a struct"): the host opens, at the pointer, the list of the `offers` that fit, "Show all" at its
     /// bottom showing the others greyed with why, `current` chosen (the field that the pill shows; empty otherwise), and
     /// sends `wire`, an [`Intent::Wire`] from the value, from the field chosen ([`paths::with_field`]).
-    ListFields { offers: Vec<labcraft_diagram::FieldFit>, wire: Box<Intent>, current: String },
+    ListFields {
+        offers: Vec<labcraft_diagram::FieldFit>,
+        wire: Box<Intent>,
+        current: String,
+    },
     /// `structure.set_patterns` of the arm `arm`, by its patterns: "With its value" of the menu of an arm of an `events`
     /// (notation 2.7).
-    SetPatterns { structure: String, arm: String, patterns: String },
+    SetPatterns {
+        structure: String,
+        arm: String,
+        patterns: String,
+    },
     /// `structure.remove_part` (notation 2.6): an arm by its patterns, `carry x`, `in x` or `collect y`.
-    RemovePart { structure: String, part: String },
+    RemovePart {
+        structure: String,
+        part: String,
+    },
     /// "Make it a carry" on the notch of `value` on a loop (notation 2.6): `structure.add_carry` with the name of the value,
     /// which starts from it.
-    MakeCarry { structure: String, value: String },
+    MakeCarry {
+        structure: String,
+        value: String,
+    },
     /// "Make it a notch" on the terminal of the carry `carry` on the left edge of a loop (notation 2.6, #808):
     /// `structure.inline_carry`, what read the carry reads its initial value.
-    InlineCarry { structure: String, carry: String },
+    InlineCarry {
+        structure: String,
+        carry: String,
+    },
     /// "Type…" on the terminal of the carry `carry` of a loop, on either edge (notation 2.6, #829): the host opens the list
     /// of types, "No type" first as `no_type` says, on `now`, the type the carry has, chosen, and writes the one chosen
     /// with `structure.set_carry_type`.
-    PickCarryType { structure: String, carry: String, no_type: NoType, now: Option<String> },
+    PickCarryType {
+        structure: String,
+        carry: String,
+        no_type: NoType,
+        now: Option<String>,
+    },
     /// `structure.set_passage` (notation 2.6): a part `carry x`, `collect y` or `last y` of a loop becomes a `to`, `carry`,
     /// `collect` or `last`, from the context menu of its terminal.
-    SetPassage { structure: String, part: String, to: &'static str },
+    SetPassage {
+        structure: String,
+        part: String,
+        to: &'static str,
+    },
     /// `structure.set_option`: `continue_on_error` of a `loop`, `parallel` of a `for`.
-    SetOption { structure: String, option: &'static str, on: bool },
+    SetOption {
+        structure: String,
+        option: &'static str,
+        on: bool,
+    },
     /// "Add clause…" of a `for`: the host opens the list of the values it can go over (notation 2.6); with `over`, a
     /// wire of an array dropped on its left edge, `structure.add_clause` at once.
-    AddClause { structure: String, over: Option<String> },
+    AddClause {
+        structure: String,
+        over: Option<String>,
+    },
     /// `structure.add_collect`, or `structure.add_last` with `last`: a wire from inside a loop dropped on its inner right
     /// edge, Alt held for a `last` (notation 2.6).
-    AddCollect { structure: String, value: String, last: bool },
+    AddCollect {
+        structure: String,
+        value: String,
+        last: bool,
+    },
     /// `structure.add_yield`: a wire from a value of an arm of a `match` or a `handle` dropped on the inner right edge of
     /// that arm, which yields it (notation 2.6, #380). `arm`: its patterns as the text writes them.
-    AddYield { structure: String, arm: String, value: String },
+    AddYield {
+        structure: String,
+        arm: String,
+        value: String,
+    },
     /// `structure.add_until` of a `for` (notation 2.6, commands.md 9.10): "Add until" of its menu, with a hole; a wire of a
     /// `bool` dropped in the corner of its inner right edge, with `value`.
-    AddUntil { structure: String, value: Option<String> },
+    AddUntil {
+        structure: String,
+        value: Option<String>,
+    },
     /// "Type…" of the menu of a call to a generic function (notation 2.6): the host opens the list of types once for each
     /// of its type `variables`, in order, then writes them with `node.set_types` of `node` (decision of the owner,
     /// 2026-12-09).
-    PickTypes { node: String, variables: Vec<String> },
+    PickTypes {
+        node: String,
+        variables: Vec<String>,
+    },
     /// A double-click on the glyph of a `core.with_unit` or a `core.unitless` (notation 2.7), or "Unit…" of its menu: the
     /// host opens the list of the units, searched as "Type…" searches them, and writes the one chosen with `node.set_unit`
     /// of `node`.
-    PickUnit { node: String },
+    PickUnit {
+        node: String,
+    },
     /// `node.set_types` of `node`: "Remove the types" of the menu of a call that writes some, with none.
-    SetTypes { node: String, types: Vec<String> },
+    SetTypes {
+        node: String,
+        types: Vec<String>,
+    },
     /// "Make an input of the function", "Make an output of the function" (notation 2.4): `signature.add` of `terminal`
     /// (`input gain`) of type `ty`, then `wire.connect` from `from` to `to`, of the arm `arm` of a `yield`, in one
     /// `commands.batch`. For an input of a structure that held a constant (notation 2.6, #831), `default` is that constant,
     /// written as the default of the new input, and the wire replaces it.
-    MakeTerminal { terminal: String, ty: String, from: String, to: String, arm: Option<String>, default: Option<String> },
+    MakeTerminal {
+        terminal: String,
+        ty: String,
+        from: String,
+        to: String,
+        arm: Option<String>,
+        default: Option<String>,
+    },
     /// A constant written on a terminal made a named constant (notation 2.7): `constant.add` of `value` named `name`, at
     /// `at` in units of the frame `within`, or where the automatic placement puts it ("Detach the constant" of the context
     /// menu, 2.6), then `wire.connect` from it to the input `first` that held it, which it replaces; for a wire from its
@@ -362,33 +486,78 @@ pub enum Intent {
     /// A named constant brought back onto its terminal (notation 2.7, "Moving"), or "Attach to its input" of the context menu
     /// (2.6): `input.set_constant` of `value` on `to`, of the arm `arm` for a `yield`, which replaces its wire, then
     /// `node.delete` of `constant`; in one `commands.batch`.
-    PutBack { constant: String, to: String, arm: Option<String>, value: String },
+    PutBack {
+        constant: String,
+        to: String,
+        arm: Option<String>,
+        value: String,
+    },
     /// The corner of a named constant that is a text or an array dragged (notation 2.7, "Size"): `node.resize` of
     /// `constant` to `size`, in units; by its left edge, after a `node.place` of it `at`, in one `commands.batch`.
-    ResizeConstant { constant: String, size: (i64, i64), at: Option<(i64, i64)> },
+    ResizeConstant {
+        constant: String,
+        size: (i64, i64),
+        at: Option<(i64, i64)>,
+    },
     /// "Remove the constant" of the context menu of an input (notation 2.6): `input.clear_constant` of `to`, of the arm
     /// `arm` for a `yield`.
-    ClearConstant { to: String, arm: Option<String> },
+    ClearConstant {
+        to: String,
+        arm: Option<String>,
+    },
     /// `input.set_element` of `to` (spec 10.1, #525): the element chosen in the list of an input that names one, or none for
     /// "Remove the element" and Delete, which leave the hole `?`.
-    SetElement { to: String, element: Option<String> },
-    /// `signature.remove`: "Remove" of the menu of a terminal of the frame of the function.
-    RemoveTerminal { terminal: String },
+    SetElement {
+        to: String,
+        element: Option<String>,
+    },
+    /// `signature.remove`: "Delete" of the menu of a terminal of the frame of the function.
+    RemoveTerminal {
+        terminal: String,
+    },
+    /// "Add to the front panel" of the menu of a terminal of the frame of the function: `panel.add` of an element of this
+    /// name and this kind, placed automatically.
+    AddToPanel {
+        name: String,
+        kind: String,
+        control: bool,
+    },
     /// `terminal.move`: a terminal of the frame of the function (`input x`) to the height `y`, in units from the origin of
     /// the frame (spec 11), by a drag along its edge or a run of Ctrl and an arrow (notation 2.4). The canvas shows it there
     /// until the next drawing, or until the host calls [`Canvas::cancel_move`].
-    MoveTerminal { terminal: String, y: i64 },
+    MoveTerminal {
+        terminal: String,
+        y: i64,
+    },
     /// "Type…" of the menu of a terminal of the frame of the function: the host opens the list of types, and
     /// `signature.set_type` with the one chosen (decision of the owner, 2026-11-19).
-    PickType { terminal: String },
+    PickType {
+        terminal: String,
+    },
     /// `block.set_terminal`: Alt and a drag moved a terminal of a block (`input x`) onto a place of a side of its block
     /// (notation 2.4), in the file of the function called.
-    BlockTerminal { file: String, terminal: String, side: &'static str, place: u32 },
+    BlockTerminal {
+        file: String,
+        terminal: String,
+        side: &'static str,
+        place: u32,
+    },
     /// `block.reset`: "Reset the terminals of this block" of the context menu of a node (notation 2.4).
-    ResetBlock { file: String },
-    /// A double click on the body of a call to a function of the project, or "Open" of the context menu of its node
-    /// (notation 2.6): the host shows that function in a tab, not in preview, or in its window when it has one.
-    Open { function: String },
+    ResetBlock {
+        file: String,
+    },
+    /// A double click on the body of a call to a function of the project or of a shipped library, or "Go to definition" of
+    /// its menu (notation 2.6): the host shows that function in a tab, not in preview, or in its window when it has one.
+    Open {
+        function: String,
+    },
+}
+
+impl Intent {
+    /// Whether it edits nothing: a function that is only read takes it too.
+    pub fn only_reads(&self) -> bool {
+        matches!(self, Intent::Select(_) | Intent::Copy(_) | Intent::Open { .. })
+    }
 }
 
 /// A gesture in progress: the canvas's own state, which the host follows, for the gesture lock (architecture 12.5).
@@ -489,8 +658,8 @@ pub struct Canvas {
     asked: Option<(String, u64)>,
     /// A move under way, or asked of the host and not drawn yet.
     moving: Option<Moving>,
-    /// The fixed node that a right-click was on, for its menu (notation 2.4).
-    context: Option<usize>,
+    /// The menu that a right click opened (notation 2.6).
+    menu: Option<menu::Menu>,
     /// A wire being drawn, or asked of the host and not drawn yet.
     wiring: Option<Wiring>,
     /// The terminal that has the focus, by its index in [`Drawing::ports`]: Enter on a node goes to its terminals
@@ -506,8 +675,6 @@ pub struct Canvas {
     /// The notch selected by a click (notation 2.6), by its index in [`Drawing::ports`]: no command names one, so the canvas
     /// holds it. Delete has nothing to remove there.
     notch_focus: Option<usize>,
-    /// The open wire that a right-click was on, for its menu.
-    open_context: Option<OpenEnd>,
     /// The settings that a drop reads, from the host ([`Shown`]).
     rules: Rules,
     /// The old wire that a new one replaces, retracting (notation 2.4): asked with the wire, started by the new drawing.
@@ -527,51 +694,18 @@ pub struct Canvas {
     sliding: Option<edge::Sliding>,
     /// A terminal of a block moved by Alt and a drag (notation 2.4).
     block_drag: Option<blockdrag::BlockDrag>,
-    /// The menu of the wire that a right-click was on: "Arrange this wire" (notation 2.4), "Remove this branch" (2.6).
-    wire_context: Option<wire_menu::WireMenu>,
     /// The room of the last frame, on the screen: where quick insertion opens.
     rect: Rect,
     /// The field in place open (notation 2.6).
     field: Option<fields::Field>,
     /// A field closed: the canvas takes the keyboard back at its next frame.
     refocus: bool,
-    /// The arm whose tab a right-click was on, by its rank, and the terminal it was on: the parts of a structure in its
-    /// menu (notation 2.6).
-    context_arm: Option<usize>,
-    context_port: Option<usize>,
-    /// The frame of the function right-clicked by its edge: its menu (notation 2.4), with "Remove the fixed size" when
-    /// `layout` fixes its size.
-    frame_context: bool,
-    /// The terminal of the frame of the function right-clicked, by its index in [`Drawing::ports`], for its menu.
-    terminal_context: Option<usize>,
-    /// The empty canvas right-clicked, on the screen, when the setting opens a menu there (notation 2.7).
-    empty_context: Option<Pos2>,
     /// A structure being drawn by its two corners, or asked of the host and not drawn yet (notation 2.7).
     framing: Option<framing::Framing>,
-    /// Where the last right-click was, in units: where a field of its menu opens.
-    context_at: Option<Pos2>,
     /// What the command palette asked of the canvas, for the next frame to give back.
     queued: Vec<Intent>,
     /// What an edit of an agent touched, highlighted for a moment (ide.md 8).
     highlight: Option<touched::Highlight>,
-}
-
-/// "Take a field ▸" (notation 2.7, "A field of a struct"), when the value has `fields`: the field chosen, from which a wire
-/// by clicks starts.
-fn take_a_field(ui: &mut egui::Ui, drawing: &Drawing, fields: &[labcraft_diagram::FieldOf]) -> Option<labcraft_diagram::FieldOf> {
-    if fields.is_empty() {
-        return None;
-    }
-    let mut taken = None;
-    ui.menu_button("Take a field", |ui| {
-        for field in fields {
-            if ui.button(paths::shown(field, drawing)).clicked() {
-                taken = Some(field.clone());
-                ui.close();
-            }
-        }
-    });
-    taken
 }
 
 /// The readers of the branch that a click at `at` takes alone, within `reach`, both in units (notation 2.5).
@@ -602,6 +736,11 @@ const WHEEL_STEP: f32 = 40.0;
 /// A wire is hit within this many units of its route *(proposed)*, or 5 points on the screen when that is more
 /// (architecture 12.4).
 const WIRE_REACH: f32 = 4.0;
+
+/// How near the pointer a wire is, in units, for a click to take it.
+pub(crate) fn wire_reach(zoom: f32) -> f32 {
+    (5.0 / zoom).max(WIRE_REACH)
+}
 /// How high the band of a structure is, in units (notation 5): what lights up when the pointer can take it, and where
 /// its grip shows. Its tabs, under the band, are not lit.
 fn band_height() -> f32 {
@@ -721,6 +860,12 @@ impl Frame {
         tab_shown(&self.drawing, &self.arms, tab)
     }
 
+    /// Where a tab is, in units.
+    fn tab_area(&self, tab: &labcraft_diagram::Tab) -> Rect {
+        let corner = Pos2::new(tab.x as f32, tab.y as f32) / 100.0 + self.offset_of(Some(tab.structure));
+        Rect::from_min_size(corner, Vec2::new(tab.width as f32, tab.height as f32) / 100.0)
+    }
+
     fn offset_of(&self, placed: Option<usize>) -> Vec2 {
         match (&self.offsets, placed) {
             (Some(offsets), Some(placed)) => offsets.get(placed).copied().unwrap_or(Vec2::ZERO),
@@ -776,13 +921,12 @@ impl Canvas {
             wheel: 0.0,
             asked: None,
             moving: None,
-            context: None,
+            menu: None,
             wiring: None,
             port_focus: None,
             focus_after: None,
             open_focus: None,
             notch_focus: None,
-            open_context: None,
             rules: Rules::default(),
             retract: None,
             rerouting: None,
@@ -792,17 +936,10 @@ impl Canvas {
             lifting: None,
             sliding: None,
             block_drag: None,
-            wire_context: None,
             rect: Rect::NOTHING,
             field: None,
             refocus: false,
-            context_arm: None,
-            context_port: None,
-            empty_context: None,
             framing: None,
-            frame_context: false,
-            terminal_context: None,
-            context_at: None,
             queued: Vec::new(),
             highlight: None,
         }
@@ -869,8 +1006,7 @@ impl Canvas {
             self.viewport.origin += Vec2::new(dx as f32, dy as f32) / 100.0;
         }
         self.framing_again(&drawing, shift.map_or(Vec2::ZERO, |(dx, dy)| Vec2::new(dx as f32, dy as f32) / 100.0));
-        self.context = None;
-        self.wire_context = None;
+        self.menu = None;
         // A size asked for is in the new drawing; a resize under way ends, its frame drawn anew. So does a terminal moved,
         // and the values of a block.
         self.resizing = None;
@@ -927,7 +1063,6 @@ impl Canvas {
             self.retract = None;
         }
         self.open_focus = self.open_focus.take().and_then(|found| open::again(&drawing, &found));
-        self.open_context = None;
         // As a terminal clicked, which is of no node selected.
         self.notch_focus = None;
         self.focus_after = None;
@@ -1458,7 +1593,9 @@ impl Canvas {
             self.show_field(frame, input);
             return;
         }
-        self.fixed_menu(response, frame, shown, input);
+        // The keys are those of the menu while one is open: Escape closes it, and the selection stays.
+        let keys_of_a_menu = self.menu.is_some();
+        self.context_menu(response, frame, shown, input);
         // A click on a tab shows its arm; on the title of a selector, opens the list of its arms. A double-click on a tab
         // opens the field of its patterns (notation 2.6).
         let mut opened = false;
@@ -1470,10 +1607,7 @@ impl Canvas {
             if !structure_shown || !with_its_arm {
                 continue;
             }
-            let unit = Rect::from_min_size(
-                Pos2::new(found.x as f32 / 100.0, found.y as f32 / 100.0) + frame.offset_of(Some(found.structure)),
-                Vec2::new(found.width as f32, found.height as f32) / 100.0,
-            );
+            let unit = frame.tab_area(found);
             if found.kind == TabKind::Tab
                 && double.is_some_and(|at| unit.contains(at))
                 && let Some(arm) = drawing.arms.get(found.arm)
@@ -1631,7 +1765,9 @@ impl Canvas {
                 || self.double_with_wire(frame, shown, at, input);
         }
         self.select_by_pointer(response, frame, shown, clicked_unit.filter(|_| !consumed), input);
-        self.select_by_keys(ui, response, frame, input);
+        if !keys_of_a_menu {
+            self.select_by_keys(ui, response, frame, input);
+        }
         // The number typed into a selector: Enter chooses that iteration, from 1 as the selector counts; Escape, or a click
         // elsewhere, closes the field.
         if let Some(typing) = &mut self.typing {
@@ -1754,7 +1890,7 @@ impl Canvas {
         }
     }
 
-    /// The function of the project that the node under `unit` calls, when `unit` is on its body: not on a terminal, whose
+    /// The function of the project or of a shipped library that the node under `unit` calls, when `unit` is on its body: not on a terminal, whose
     /// field or tooltip is its own (notation 2.6).
     fn call_body_at(&self, frame: &Frame, unit: Pos2) -> Option<String> {
         let placed = frame.hovered?;
@@ -1784,529 +1920,6 @@ impl Canvas {
             (None, None) => select::node_rect(drawing, input.placed).map_or(Pos2::ZERO, |node| node.left_bottom()),
         };
         self.naming = naming::Naming::new(drawing, found, at);
-    }
-
-    /// A right-click on a fixed node opens its menu: "Remove the fixed position"; on a wire, its menu: "Arrange this wire"
-    /// on one routed by hand (notation 2.4), "Take a field" (2.7), "Remove this branch" (2.6).
-    fn fixed_menu(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) {
-        // A wire by clicks: the list of nodes, filtered, the bends kept (notation 2.7).
-        if response.secondary_clicked() && self.wiring_by_clicks() {
-            let pointer = response.interact_pointer_pos();
-            if let Some(quick) = self.quick_insert(shown, false, pointer) {
-                input.intents.push(Intent::QuickInsert(Box::new(quick)));
-            }
-            return;
-        }
-        if response.secondary_clicked() {
-            let unit_of = |at: Pos2| (self.viewport.origin + (at - frame.rect.min) / self.viewport.zoom).to_pos2();
-            let visible = |within: Option<usize>| frame.visible(within);
-            let reach = (5.0 / self.viewport.zoom).max(WIRE_REACH);
-            // An open wire has its menu: Delete (decision of the owner, 2026-12-17).
-            let pointer = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of);
-            let port = pointer.and_then(|at| port_at(&frame.drawing, at, (6.0 / self.viewport.zoom).max(5.0), &visible));
-            self.open_context = pointer.filter(|_| port.is_none()).and_then(|at| self.open_under(frame, at)).map(|(found, _)| found.end);
-            // The notch of a value on a loop is a terminal, whose menu comes before that of its wire (notation 2.6).
-            let notched = port.and_then(|port| parts::notch_of_a_loop(&frame.drawing, port, frame.hovered));
-            // So is the terminal of a part of a structure, a carry, a clause, a `collect`, though its wire is routed by hand:
-            // from here on, `notched` is the structure whose terminal has the menu.
-            let notched = notched.or_else(|| port.and_then(|port| parts::structure_of_a_part(&frame.drawing, port)));
-            // A wire routed by hand within reach has its menu, over a node too; so has a wire of a struct, off a node: "Take
-            // a field" (notation 2.7); a branch to take away, only where a click would take the wire, not a terminal or a
-            // node (notation 2.6); otherwise the node under the pointer.
-            self.wire_context = pointer.filter(|_| notched.is_none()).and_then(|at| {
-                let group = select::wire_at(&frame.drawing, &frame.groups, at, reach, &visible)?;
-                let bare =
-                    port.is_none() && matches!(select::hit(&frame.drawing, &self.index, &frame.groups, at, reach, &visible), Some(Hit::Wire(_)));
-                let fields = frame.hovered.is_none()
-                    && wiring::source_of_group(&frame.drawing, group).is_some_and(|source| !paths::of_value(&frame.drawing, source).is_empty());
-                wire_menu::WireMenu::at(&frame.drawing, group, at, reach, bare, fields)
-            });
-            // The tab and the terminal under the pointer, for the parts of a structure (notation 2.6).
-            let at = frame.ctx.input(|input| input.pointer.interact_pos()).map(unit_of);
-            self.context_at = at;
-            // The pill of an inline constant, or a hole, stands for its input, and an input of a node, outside its box,
-            // for its node (notation 2.6, "Constant…"). Not while nodes glide, where the pills are drawn away from
-            // their place in the drawing.
-            let pill = at.filter(|_| frame.offsets.is_none()).and_then(|at| fields::box_under(&frame.drawing, at, &visible).map(|found| (found, at)));
-            let inside = pill.filter(|((_, capsule), at)| capsule.contains(*at)).map(|((port, _), _)| port);
-            // The terminal of a `yield`, a `next` or a `collect` lies under the output of its structure, which keeps the point
-            // and its menu ("Take a field ▸", "Make an output of the function"): the input has its menu on its box.
-            let target = inside.or(port).or(pill.map(|((port, _), _)| port));
-            let found = target.and_then(|port| frame.drawing.ports.get(port));
-            // The box of a constant on the edge of a body stands for its structure: that of a `next` is a node of the body.
-            let on_edge_of = inside.and(found).filter(|found| found.frame).and_then(|found| found.placed);
-            let input_of = found.filter(|found| !found.frame || fields::takes_constant(&frame.drawing, found)).and_then(|found| found.placed);
-            self.context = notched.or(on_edge_of).or(frame.hovered).or(input_of).filter(|_| self.wire_context.is_none());
-            self.terminal_context = port
-                .filter(|_| self.wire_context.is_none() && self.context.is_none())
-                .filter(|&port| frame.drawing.ports.get(port).and_then(signature::frame_terminal).is_some());
-            // The edge of the frame of the function: its resize grip, or its left or right edge (notation 2.4).
-            let on_edge = matches!(frame.grip, Some((None, _)))
-                || at.is_some_and(|at| signature::function_edge(&frame.drawing, at, (6.0 / self.viewport.zoom).max(4.0)).is_some());
-            self.frame_context = self.wire_context.is_none() && self.context.is_none() && self.terminal_context.is_none() && on_edge;
-            self.context_arm = at.and_then(|at| {
-                frame.drawing.tabs.iter().find_map(|tab| {
-                    let corner = Pos2::new(tab.x as f32, tab.y as f32) / 100.0 + frame.offset_of(Some(tab.structure));
-                    let area = Rect::from_min_size(corner, Vec2::new(tab.width as f32, tab.height as f32) / 100.0);
-                    (tab.kind == TabKind::Tab && area.contains(at)).then(|| frame.drawing.arms.get(tab.arm).map(|arm| arm.arm)).flatten()
-                })
-            });
-            self.context_port = port.filter(|_| notched.is_some()).or(target);
-            // Nothing there: the list of quick insertion, or a menu first by the setting (notation 2.7).
-            let held = self.open_context.is_some()
-                || self.wire_context.is_some()
-                || self.context.is_some()
-                || self.terminal_context.is_some()
-                || self.frame_context;
-            let empty = at.filter(|_| !held && target.is_none() && self.context_arm.is_none() && frame.grip.is_none() && frame.offsets.is_none());
-            let empty = empty.filter(|&at| select::hit(&frame.drawing, &self.index, &frame.groups, at, reach, &visible).is_none());
-            self.empty_context = None;
-            if let Some(at) = empty {
-                if shown.right_click_menu {
-                    self.empty_context = Some(self.screen_of(at));
-                } else {
-                    input.intents.push(Intent::QuickInsert(Box::new(self.quick_at(&frame.drawing, &visible, at, true))));
-                }
-            }
-        }
-        if let Some(end) = self.open_context.clone() {
-            let mut asked = false;
-            response.context_menu(|ui| {
-                if ui.add(egui::Button::new("Delete").shortcut_text("Delete")).clicked() {
-                    asked = true;
-                    ui.close();
-                }
-            });
-            if asked {
-                input.intents.push(Intent::RemoveOpen(end));
-                self.open_context = None;
-            }
-            return;
-        }
-        if let Some(at) = self.empty_context {
-            let visible = |within: Option<usize>| frame.visible(within);
-            let mut chosen = None;
-            response.context_menu(|ui| {
-                if ui.add(egui::Button::new("Add a node…").shortcut_text("Space")).clicked() {
-                    chosen = Some(Intent::QuickInsert(Box::new(self.quick_at(&frame.drawing, &visible, self.unit_at(at), false))));
-                    ui.close();
-                }
-                if ui.add(egui::Button::new("Paste").shortcut_text(format!("{CTRL}+V"))).clicked() {
-                    chosen = Some(Intent::Paste(at));
-                    ui.close();
-                }
-            });
-            if let Some(chosen) = chosen {
-                self.empty_context = None;
-                input.intents.push(chosen);
-            }
-            return;
-        }
-        if let Some(menu) = self.wire_context.clone() {
-            let source = wiring::source_of_group(&frame.drawing, menu.group);
-            let fields = source.map_or(&[][..], |source| paths::of_value(&frame.drawing, source));
-            let mut take = None;
-            if let Some(chosen) = menu.show(response, |ui| take = take_a_field(ui, &frame.drawing, fields)) {
-                input.intents.push(chosen);
-                self.wire_context = None;
-            }
-            if let (Some(field), Some(source)) = (take, source) {
-                self.take_field(&frame.drawing, source, field);
-            }
-            return;
-        }
-        if let Some(port) = self.terminal_context {
-            self.terminal_menu(response, frame, port, input);
-            return;
-        }
-        if self.frame_context {
-            let sized = frame.drawing.bodies.first().is_some_and(|body| body.size.is_some());
-            let (mut asked, mut adding) = (false, None);
-            response.context_menu(|ui| {
-                if ui.button("Add input").clicked() {
-                    adding = Some(true);
-                    ui.close();
-                }
-                if ui.button("Add output").clicked() {
-                    adding = Some(false);
-                    ui.close();
-                }
-                if sized && ui.button("Remove the fixed size").clicked() {
-                    asked = true;
-                    ui.close();
-                }
-            });
-            if asked {
-                input.intents.push(Intent::Resize { structure: None, size: None });
-                self.frame_context = false;
-            }
-            if let Some(side) = adding {
-                self.add_terminal(&frame.drawing, side);
-                self.frame_context = false;
-            }
-            return;
-        }
-        let Some(placed) = self.context else { return };
-        let (name, fixed) =
-            frame.drawing.placed.get(placed).map(|found| (found.name.clone(), found.at.is_some() && !found.name.is_empty())).unwrap_or_default();
-        let sized = frame.drawing.placed.get(placed).is_some_and(|found| found.size.is_some() && !found.name.is_empty());
-        let mut unsize = false;
-        // The block of a function of the project: its terminals can go back to their defaults (notation 2.4).
-        let callee = frame.drawing.placed.get(placed).map(|found| found.callee.clone()).unwrap_or_default();
-        let mut reset = false;
-        let opens = frame.drawing.placed.get(placed).map(|found| found.opens.clone()).unwrap_or_default();
-        let mut open = false;
-        let folded = frame.drawing.placed.get(placed).and_then(|found| found.folded);
-        let mut unfold = None;
-        // The type arguments of a call (commands.md 9.10): "Type…" on a generic one, "Remove the types" on one that writes
-        // some; a call that a command cannot name has neither. "Unit…" in place of "Type…" on a `core.with_unit` or a
-        // `core.unitless`, whose unit is what one chooses, as by a double-click (decision of the owner, 2026-12-20, #741).
-        let (generics, typed) = frame
-            .drawing
-            .placed
-            .get(placed)
-            .filter(|found| !found.name.is_empty())
-            .map(|found| (found.generics.clone(), !found.types.is_empty()))
-            .unwrap_or_default();
-        let has_unit = frame.drawing.placed.get(placed).is_some_and(|found| found.unit_glyph && !found.name.is_empty());
-        let (mut pick_types, mut pick_unit, mut untype) = (false, false, false);
-        let (mut arrange, mut label, mut surround, mut extract) = (false, false, None, false);
-        // The node right-clicked, or the selection when it holds that node.
-        let around = if name.is_empty() || shown.selection.nodes.contains(&name) { shown.selection.nodes.clone() } else { vec![name.clone()] };
-        let frames: std::collections::BTreeSet<usize> =
-            frame.drawing.placed.iter().filter(|found| !found.name.is_empty() && around.contains(&found.name)).map(|found| found.body).collect();
-        let shown_arm = |index: usize| frame.arms.get(index).copied().unwrap_or(false);
-        let (context_arm, context_port) = (self.context_arm, self.context_port);
-        let mut part = None;
-        let mut make = false;
-        let (mut constant, mut clear, mut moved) = (None, None, None);
-        let mut remove_value = false;
-        // The input that names an element there: the terminal right-clicked, or a `ui.get` or a `ui.set` (#525).
-        let at_port = context_port
-            .filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed)))
-            .and_then(|port| naming::of_port(&frame.drawing, port));
-        let element_input = at_port.or_else(|| frame.drawing.element_inputs.iter().position(|found| found.placed == placed && found.port.is_none()));
-        let clearable =
-            element_input.and_then(|at| frame.drawing.element_inputs.get(at)).is_some_and(|found| naming::clearable(&frame.drawing, found));
-        let (mut name_element, mut clear_element) = (false, false);
-        // A value of a variadic parameter or an element of an array, right-clicked (notation 2.6).
-        let value_port =
-            context_port.filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed) && found.removable));
-        // An output of the node that gives a struct: "Take a field ▸" (notation 2.7).
-        let struct_port = context_port.filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed)));
-        let fields = struct_port.map_or(&[][..], |port| paths::of_value(&frame.drawing, port));
-        let mut take = None;
-        response.context_menu(|ui| {
-            if element_input.is_some() {
-                // The keys work on a terminal in focus, not on a node of `ui`.
-                let key = |key: &'static str| if at_port.is_some() { key } else { "" };
-                if ui.add(egui::Button::new("Element…").shortcut_text(key("Enter"))).clicked() {
-                    name_element = true;
-                    ui.close();
-                }
-                if clearable && ui.add(egui::Button::new("Remove the element").shortcut_text(key("Delete"))).clicked() {
-                    clear_element = true;
-                    ui.close();
-                }
-            }
-            if value_port.is_some() && ui.add(egui::Button::new("Remove value").shortcut_text("Delete")).clicked() {
-                remove_value = true;
-                ui.close();
-            }
-            if !opens.is_empty() && ui.button(format!("Open {opens}")).clicked() {
-                open = true;
-                ui.close();
-            }
-            if ui.button("Label…").clicked() {
-                label = true;
-                ui.close();
-            }
-            if fixed && ui.button("Remove the fixed position").clicked() {
-                arrange = true;
-                ui.close();
-            }
-            if sized && ui.button("Remove the fixed size").clicked() {
-                unsize = true;
-                ui.close();
-            }
-            if !callee.is_empty() && ui.button("Reset the terminals of this block").clicked() {
-                reset = true;
-                ui.close();
-            }
-            if has_unit && ui.button("Unit…").clicked() {
-                pick_unit = true;
-                ui.close();
-            }
-            if !has_unit && !generics.is_empty() && ui.button("Type…").clicked() {
-                pick_types = true;
-                ui.close();
-            }
-            if typed && ui.button("Remove the types").clicked() {
-                untype = true;
-                ui.close();
-            }
-            ui.menu_button("Surround with", |ui| {
-                for kind in StructureKind::ALL.map(StructureKind::keyword) {
-                    if ui.button(kind).clicked() {
-                        surround = Some(kind);
-                        ui.close();
-                    }
-                }
-            });
-            // Greyed for nodes of several frames (commands.md 9.8).
-            let one_frame = frames.len() <= 1 && !around.is_empty();
-            let button = ui.add_enabled(one_frame, egui::Button::new("Make a function…"));
-            if button.on_disabled_hover_text("The nodes of a function are in one frame").clicked() {
-                extract = true;
-                ui.close();
-            }
-            take = take_a_field(ui, &frame.drawing, fields);
-            // Built while the menu shows, not on each frame of the canvas.
-            if let Some(parts) = parts::PartsMenu::of(&frame.drawing, placed, context_arm, context_port, &shown_arm) {
-                part = parts.ui(ui);
-            }
-            // A terminal of the node that holds nothing (notation 2.4), an input of a structure that takes a constant (2.6).
-            if let Some((port, (made, ty))) = context_port
-                .filter(|&port| frame.drawing.ports.get(port).is_some_and(|found| found.placed == Some(placed)))
-                .and_then(|port| signature::in_the_menu(&frame.drawing, port).map(|made| (port, made)))
-            {
-                let text = if made { "Make an input of the function" } else { "Make an output of the function" };
-                let why = if signature::cut_constant(&frame.drawing, port) {
-                    Some(fields::CUT_CONSTANT)
-                } else {
-                    ty.is_none().then_some("Its type is not known: add the terminal from the edge of the frame")
-                };
-                let button = ui.add_enabled(why.is_none(), egui::Button::new(text));
-                let button = if let Some(why) = why { button.on_disabled_hover_text(why) } else { button };
-                if button.clicked() {
-                    make = true;
-                    ui.close();
-                }
-            }
-            // An input of the node that takes a constant (notation 2.6), with its key: Enter opens the field, unless the
-            // input is wired, where Enter selects its wire.
-            if let Some((port, found)) = context_port
-                .and_then(|port| Some((port, frame.drawing.ports.get(port)?)))
-                .filter(|(_, found)| found.placed == Some(placed) && fields::takes_constant(&frame.drawing, found))
-            {
-                if fields::opens_field(&frame.drawing, found) {
-                    let mut button = egui::Button::new("Constant…");
-                    if found.holds != labcraft_diagram::Holds::Wire {
-                        button = button.shortcut_text("Enter");
-                    }
-                    if ui.add(button).clicked() {
-                        constant = Some(port);
-                        ui.close();
-                    }
-                }
-                // Also on a constant too long for a field.
-                // On a value of a variadic parameter or an element of an array, Delete removes the value itself.
-                let key = if value_port.is_some() { "" } else { "Delete" };
-                if matches!(found.holds, labcraft_diagram::Holds::Constant(_))
-                    && ui.add(egui::Button::new("Remove the constant").shortcut_text(key)).clicked()
-                {
-                    clear = Some((found.name.clone(), fields::arm_of(found)));
-                    ui.close();
-                }
-                if let Some(detached) = lifting::detached(&frame.drawing, port)
-                    && ui.button("Detach the constant").clicked()
-                {
-                    moved = Some(detached);
-                    ui.close();
-                }
-            }
-            if let Some(attached) = lifting::attached(&frame.drawing, placed) {
-                let why = attached.as_ref().err().cloned();
-                let button = ui.add_enabled(why.is_none(), egui::Button::new("Attach to its input"));
-                let button = if let Some(why) = why { button.on_disabled_hover_text(why) } else { button };
-                if button.clicked() {
-                    moved = attached.ok();
-                    ui.close();
-                }
-            }
-            // A construction of constants, folded or drawn as its block (notation 3.1).
-            if let Some(folded) = folded
-                && ui.button(if folded { "Unfold" } else { "Fold" }).clicked()
-            {
-                unfold = Some(folded);
-                ui.close();
-            }
-        });
-        if let (Some(field), Some(port)) = (take, struct_port) {
-            self.take_field(&frame.drawing, port, field);
-        }
-        if let Some(found) = element_input.filter(|_| name_element || clear_element) {
-            if clear_element && let Some(to) = frame.drawing.element_inputs.get(found).map(|found| found.to.clone()) {
-                input.intents.push(Intent::SetElement { to, element: None });
-            }
-            if name_element {
-                self.open_naming(&frame.drawing, found, None);
-            }
-            self.context = None;
-        }
-        if remove_value && let Some((name, label)) = value_port.and_then(|port| values::remove_one(&frame.drawing, port)) {
-            input.intents.push(Intent::Values { to: String::new(), add: 0, remove: vec![name], label });
-            self.context = None;
-        }
-        if make && let Some(intent) = context_port.and_then(|port| signature::make(&frame.drawing, port)) {
-            input.intents.push(intent);
-            self.context = None;
-        }
-        if let Some(port) = constant {
-            self.edit_input(frame, port, &mut input.intents);
-            self.context = None;
-        }
-        if let Some((to, arm)) = clear {
-            input.intents.push(Intent::ClearConstant { to, arm });
-            self.context = None;
-        }
-        if let Some(moved) = moved {
-            input.intents.push(moved);
-            self.context = None;
-        }
-        match part {
-            Some(parts::Chosen::AddArm) => {
-                input.intents.extend(self.add_arm(&frame.drawing, placed, &|tab| frame.tab_shown(tab)));
-                self.context = None;
-            }
-            Some(parts::Chosen::Field(kind, text)) => {
-                self.edit_part(placed, kind, text);
-                self.context = None;
-            }
-            Some(parts::Chosen::Intent(intent)) => {
-                input.intents.push(intent);
-                self.context = None;
-            }
-            None => {}
-        }
-        if let Some(kind) = surround {
-            input.intents.push(Intent::Surround { kind, nodes: around.clone() });
-            self.context = None;
-        }
-        if extract {
-            input.intents.push(Intent::Extract { nodes: around });
-            self.context = None;
-        }
-        if unsize {
-            input.intents.push(Intent::Resize { structure: Some(name.clone()), size: None });
-            self.context = None;
-        }
-        if open {
-            input.intents.push(Intent::Open { function: opens });
-            self.context = None;
-        }
-        if reset {
-            input.intents.push(Intent::ResetBlock { file: callee });
-            self.context = None;
-        }
-        if let Some(unfold) = unfold {
-            input.unfold = frame.drawing.placed.get(placed).map(|found| (found.key.clone(), unfold));
-            self.context = None;
-        }
-        if pick_types {
-            input.intents.push(Intent::PickTypes { node: name.clone(), variables: generics });
-            self.context = None;
-        }
-        if pick_unit {
-            input.intents.push(Intent::PickUnit { node: name.clone() });
-            self.context = None;
-        }
-        if untype {
-            input.intents.push(Intent::SetTypes { node: name.clone(), types: Vec::new() });
-            self.context = None;
-        }
-        if arrange {
-            input.intents.push(Intent::Arrange(Selection { nodes: vec![name], ..Selection::default() }));
-            self.context = None;
-        }
-        if label {
-            self.edit_label(placed);
-            self.context = None;
-        }
-    }
-
-    /// The menu of a terminal of the frame of the function (notation 2.4): "Rename", "Type…", "Default…" for an input,
-    /// "Make required" for an input that has a default (#792), "Remove", and "Add input", "Add output".
-    fn terminal_menu(&mut self, response: &Response, frame: &Frame, port: usize, input: &mut Input) {
-        let Some(found) = frame.drawing.ports.get(port) else { return };
-        let Some(terminal) = signature::frame_terminal(found) else { return };
-        let is_input = !found.input;
-        let fixed = found.fixed;
-        let caption = found.caption.clone();
-        let optional = is_input && !signature::default_at(&frame.drawing, port).is_empty();
-        let mut chosen: Option<&'static str> = None;
-        let fields = paths::of_value(&frame.drawing, port);
-        let mut take = None;
-        response.context_menu(|ui| {
-            take = take_a_field(ui, &frame.drawing, fields);
-            if fixed && ui.button("Remove the fixed position").clicked() {
-                chosen = Some("unfix");
-                ui.close();
-            }
-            let entries = [("rename", true), ("type", true), ("default", is_input), ("required", optional), ("remove", true)];
-            for (entry, shown) in entries {
-                let label = match entry {
-                    "rename" => "Rename",
-                    "type" => "Type…",
-                    "default" => "Default…",
-                    "required" => "Make required",
-                    _ => "Remove",
-                };
-                if shown && ui.button(label).clicked() {
-                    chosen = Some(entry);
-                    ui.close();
-                }
-            }
-            ui.separator();
-            if ui.button("Add input").clicked() {
-                chosen = Some("add input");
-                ui.close();
-            }
-            if ui.button("Add output").clicked() {
-                chosen = Some("add output");
-                ui.close();
-            }
-        });
-        if let Some(field) = take {
-            self.take_field(&frame.drawing, port, field);
-        }
-        let Some(chosen) = chosen else { return };
-        self.terminal_context = None;
-        let at = signature::field_by(&frame.drawing, port);
-        match chosen {
-            "rename" => {
-                self.edit_terminal(FieldKind::TerminalName { terminal }, caption, at);
-            }
-            "type" => input.intents.push(Intent::PickType { terminal }),
-            "default" => {
-                let default = signature::default_at(&frame.drawing, port);
-                if signature::default_is_cut(&default) {
-                    input.intents.push(Intent::Say(signature::CUT_DEFAULT.to_owned()));
-                } else {
-                    self.edit_default(&frame.drawing, port, FieldKind::TerminalDefault { terminal }, default, at);
-                }
-            }
-            // Whatever the type of its default, a text too, which its field emptied makes `""` (#778, #792).
-            "required" => input.intents.push(Intent::Write { kind: FieldKind::TerminalDefault { terminal }, text: String::new() }),
-            "remove" => input.intents.push(Intent::RemoveTerminal { terminal }),
-            "unfix" => input.intents.push(Intent::Arrange(Selection { terminals: vec![terminal], ..Selection::default() })),
-            "add input" => self.add_terminal(&frame.drawing, true),
-            _ => self.add_terminal(&frame.drawing, false),
-        }
-    }
-
-    /// The field `field` of the value of `port` taken from a context menu (notation 2.7, "A field of a struct"): a wire by
-    /// clicks from it, where the menu was opened; the menu closes.
-    fn take_field(&mut self, drawing: &Drawing, port: usize, field: labcraft_diagram::FieldOf) {
-        self.wiring = Wiring::field(drawing, port, field, self.context_at.unwrap_or_default());
-        (self.context, self.wire_context, self.terminal_context) = (None, None, None);
-    }
-
-    /// "Add input", "Add output" (notation 2.4): the field of a new terminal, on its edge, where the menu was opened.
-    fn add_terminal(&mut self, drawing: &Drawing, input: bool) {
-        let y = self.context_at.map_or(0.0, |at| at.y);
-        let at = signature::edge_field_at(drawing, input, y);
-        self.edit_terminal(FieldKind::AddTerminal { input }, String::new(), at);
     }
 
     /// A click selects what it is on, Shift or Ctrl with it adds or takes out; a drag on the empty canvas draws a

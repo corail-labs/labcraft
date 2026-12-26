@@ -91,8 +91,8 @@ pub const QUICK_INSERT: &str = "ide.quick_insert";
 pub const DELETE: &str = "ide.delete";
 /// F2 (notation 2.6): the name of the node selected in a field in place, or its label.
 pub const RENAME: &str = "ide.rename";
-/// F12 in the view `Text`, and Ctrl+click there: where the name at the cursor is defined (decision of the owner,
-/// 2026-11-21).
+/// F12: on the canvas, the function of the call selected (notation 2.6); in the view `Text`, and by Ctrl+click there, where the
+/// name at the cursor is defined (ide.md 7).
 pub const DEFINITION: &str = "ide.go_to_definition";
 /// Shift+Alt+F in the view `Text`: "Format file", `file.format` of its file (decision of the owner, 2026-11-21).
 /// Cmd+Shift+F on macOS.

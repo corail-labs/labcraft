@@ -686,6 +686,15 @@ fn shapes(
                 Kind::Call { glyph: None, opens, .. } => opens.clone(),
                 _ => String::new(),
             },
+            what: match &node.kind {
+                Kind::Call { qualified, .. } => qualified.clone(),
+                Kind::Ui { operation, .. } => format!("ui.{operation}"),
+                Kind::Construction { ty, .. } => ty.clone(),
+                Kind::Variant { ty, variant, .. } => format!("{ty}.{variant}"),
+                Kind::Constant { name, .. } => name.clone(),
+                Kind::Structure(structure) => structure.kind.keyword().to_owned(),
+            },
+            calls: matches!(node.kind, Kind::Call { .. } | Kind::Ui { .. }),
             literal: match &node.kind {
                 Kind::Constant { literal: Some(literal), .. } => literal.clone(),
                 _ => String::new(),

@@ -14,7 +14,7 @@ use labcraft_diagram::{DiagramLimits, Drawn, style};
 use labcraft_edit::{
     Callable, EditError, Files, Input, Judge, Kind, Literal, Lookup, Op, Passage, Point, StructureKind, StructureOption, Terminal, Through, Within,
 };
-use labcraft_types::{Diagnostic, Interner, Severity, Ty, WireName};
+use labcraft_types::{Diagnostic, Interner, Report, Severity, Ty, WireName};
 use serde_json::{Map, Value, json};
 
 mod mask;
@@ -22,6 +22,7 @@ mod members;
 pub(crate) use mask::set_mask;
 pub(crate) use members::uses;
 
+use crate::drawings::Loaded;
 use crate::error::CommandError;
 use crate::files::{bytes_of, text_of};
 use crate::folders::FoldersChecked;
@@ -192,9 +193,13 @@ fn refuse_no_type(path: &Path, shown: &str) -> Result<(), CommandError> {
 fn target(session: &Session, text: &str) -> Result<Target, CommandError> {
     let (path, shown) = paths::existing_in_project(&*session.ws, &session.root, text, "file", Wanted::File)?;
     if !path.extension().is_some_and(|extension| extension == "lcf") {
-        return Err(CommandError::of("path.invalid", "file", format!("`{shown}` is not a function file: an editing command takes a `.lcf`")));
+        return Err(no_function_file(&shown));
     }
     Ok(Target { path, shown })
+}
+
+fn no_function_file(shown: &str) -> CommandError {
+    CommandError::of("path.invalid", "file", format!("`{shown}` is not a function file: an editing command takes a `.lcf`"))
 }
 
 fn read_text(session: &Session, target: &Target) -> Result<String, CommandError> {
@@ -782,11 +787,31 @@ type Pictured = (String, String, Option<Arc<labcraft_diagram::Drawing>>);
 /// is the one on the disk.
 type Typed = (String, String, Option<Arc<FoldersChecked>>);
 
+/// A check that a judge reads: that of the root, or that of a shipped library, which its window keeps.
+#[derive(Clone, Copy)]
+struct Kept<'a> {
+    checked: Option<(&'a Checked, &'a Interner)>,
+    report: &'a Report,
+}
+
+impl<'a> From<&'a FoldersChecked> for Kept<'a> {
+    fn from(kept: &'a FoldersChecked) -> Kept<'a> {
+        Kept { checked: kept.checked.first().map(|(checked, names)| (checked, names)), report: &kept.report }
+    }
+}
+
+impl<'a> From<&'a Loaded> for Kept<'a> {
+    fn from(loaded: &'a Loaded) -> Kept<'a> {
+        Kept { checked: loaded.checked.as_ref().map(|checked| (checked, &loaded.names)), report: &loaded.report }
+    }
+}
+
 /// What `edit` asks of the program, from the check of the session (architecture 12.3).
 struct SessionJudge<'a> {
     session: &'a Session,
-    /// The check of the root before the command, with the texts of a batch when it changed another file (`Texts::judged`).
-    kept: &'a FoldersChecked,
+    /// The check of the root before the command, with the texts of a batch when it changed another file (`Texts::judged`);
+    /// for a file of a shipped library, the check of that library.
+    kept: Kept<'a>,
     /// The texts of a batch not written yet.
     memory: &'a BTreeMap<PathBuf, Vec<u8>>,
     /// The last check that `value_type` made of a text that is not the one on the disk, with that file and text: a
@@ -820,8 +845,15 @@ fn holds(checked: &Checked, names: &Interner, library: &str, path: &str) -> bool
 }
 
 impl SessionJudge<'_> {
-    fn checked(&self) -> Option<&(Checked, Interner)> {
-        self.kept.checked.first()
+    fn checked(&self) -> Option<(&Checked, &Interner)> {
+        self.kept.checked
+    }
+
+    /// Whether `kept` is the check of these texts, those of `file` among them: each is the one on the disk. A file of a
+    /// shipped library never changes.
+    fn keeps(&self, file: &str, files: &BTreeMap<PathBuf, Vec<u8>>) -> bool {
+        crate::shipped::is_shipped_file(file)
+            || files.iter().all(|(path, bytes)| bytes_now(self.session, path).ok().flatten().as_deref() == Some(bytes.as_slice()))
     }
 
     /// Whether `library` (`serial`, `a.b`) is a library that the project knows, seen from `file`: none when it is not;
@@ -831,7 +863,7 @@ impl SessionJudge<'_> {
     /// kept whatever it is.
     fn library_holds(&self, file: &str, library: &str, path: &str, of_a_value: bool) -> Option<bool> {
         let answer =
-            |(checked, names): &(Checked, Interner)| library_named(checked, library).map(|_| !of_a_value || holds(checked, names, library, path));
+            |(checked, names): (&Checked, &Interner)| library_named(checked, library).map(|_| !of_a_value || holds(checked, names, library, path));
         if let Some(found) = self.checked().and_then(answer) {
             return Some(found);
         }
@@ -851,7 +883,7 @@ impl SessionJudge<'_> {
                     .any(|root| ws.metadata(&root.join(&folder)).is_ok_and(|found| found.kind == crate::workspace::Kind::Folder));
             if may_be { self.with_use(file, library) } else { None }
         });
-        kept.as_ref()?.checked.first().and_then(answer)
+        Kept::from(kept.as_ref()?).checked.and_then(answer)
     }
 }
 
@@ -1063,7 +1095,7 @@ impl Judge for SessionJudge<'_> {
         // The ids of the places are those of the texts that the check read: those of a batch are not all in the kept one.
         let as_on_disk = self.memory.iter().all(|(path, bytes)| bytes_now(self.session, path).ok().flatten().as_deref() == Some(bytes.as_slice()));
         let fresh = (!as_on_disk).then(|| self.check_with(self.memory));
-        let (checked, names) = fresh.as_ref().unwrap_or(self.kept).checked.first().ok_or(None)?;
+        let (checked, names) = fresh.as_ref().map_or(self.kept, Kept::from).checked.ok_or(None)?;
         members::places(checked, names, file, member)
     }
 
@@ -1090,6 +1122,14 @@ impl Judge for SessionJudge<'_> {
         library.map(|library| library.refused_types(names)).unwrap_or_default()
     }
 
+    fn shipped_library(&self, file: &str) -> Option<labcraft_edit::OwnLibrary> {
+        let (checked, names) = self.checked().filter(|_| crate::shipped::is_shipped_file(file))?;
+        let found = checked.files.iter().find(|found| found.shown == file)?;
+        let library = checked.libraries.get(found.library as usize)?;
+        let declares = library.functions.keys().chain(library.types.keys()).map(|name| names.resolve(*name).to_owned()).collect();
+        Some(labcraft_edit::OwnLibrary { name: library.name.clone(), declares })
+    }
+
     fn library_of_path(&self, file: &str, path: &str, of_a_value: bool) -> Option<String> {
         // The prefixes of the path, the longest first, the whole path left out: `a.b`, then `a`, for `a.b.T.V`. The first
         // that names a library is the library; for the first name of a value, only when the rest of the path is found
@@ -1105,12 +1145,11 @@ impl Judge for SessionJudge<'_> {
     }
 
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
-        let session = self.session;
         let mut files = self.memory.clone();
-        files.insert(session.root.join(file), text.as_bytes().to_vec());
+        files.insert(self.session.root.join(file), text.as_bytes().to_vec());
         // The kept check says it when every text in memory is the one on the disk: the text before a command.
-        let as_on_disk = files.iter().all(|(path, bytes)| bytes_now(session, path).ok().flatten().as_deref() == Some(bytes.as_slice()));
-        let report = if as_on_disk { self.kept.report.diagnostics().to_vec() } else { self.check_with(&files).report.diagnostics().to_vec() };
+        let report =
+            if self.keeps(file, &files) { self.kept.report.diagnostics().to_vec() } else { self.check_with(&files).report.diagnostics().to_vec() };
         report.into_iter().filter(|diagnostic| diagnostic.severity() == Severity::Error && diagnostic.file == file).collect()
     }
 
@@ -1229,21 +1268,15 @@ impl SessionJudge<'_> {
         let checked = match known {
             Some(checked) => checked,
             None => {
-                let session = self.session;
                 let mut files = self.memory.clone();
-                files.insert(session.root.join(file), text.as_bytes().to_vec());
-                let as_on_disk = files.iter().all(|(path, bytes)| bytes_now(session, path).ok().flatten().as_deref() == Some(bytes.as_slice()));
-                let checked = (!as_on_disk).then(|| Arc::new(self.check_with(&files)));
+                files.insert(self.session.root.join(file), text.as_bytes().to_vec());
+                let checked = (!self.keeps(file, &files)).then(|| Arc::new(self.check_with(&files)));
                 *typed = Some((file.to_owned(), text.to_owned(), checked.clone()));
                 checked
             }
         };
         drop(typed);
-        let kept = match &checked {
-            Some(fresh) => &**fresh,
-            None => self.kept,
-        };
-        let (checked, names) = kept.checked.first()?;
+        let (checked, names) = checked.as_deref().map_or(self.kept, Kept::from).checked?;
         let index = checked.files.iter().position(|found| found.shown == file)?;
         Some(ask(checked, names, index))
     }
@@ -1267,15 +1300,8 @@ impl SessionJudge<'_> {
         let session = self.session;
         let mut files = self.memory.clone();
         files.insert(session.root.join(file), text.as_bytes().to_vec());
-        let as_on_disk = files.iter().all(|(path, bytes)| bytes_now(session, path).ok().flatten().as_deref() == Some(bytes.as_slice()));
-        let fresh;
-        let kept = if as_on_disk {
-            self.kept
-        } else {
-            fresh = self.check_with(&files);
-            &fresh
-        };
-        let (checked, names) = kept.checked.first()?;
+        let fresh = (!self.keeps(file, &files)).then(|| self.check_with(&files));
+        let (checked, names) = fresh.as_ref().map_or(self.kept, Kept::from).checked?;
         let index = checked.files.iter().position(|found| found.shown == file)?;
         let (state, style) = session.view.state_of(file);
         let work = || style::scope(&style, || labcraft_diagram::draw(checked, index, names, &state, &DiagramLimits::default()));
@@ -1445,30 +1471,35 @@ pub(crate) fn selectable(
     reading(session, file, |files, shown, judge, limits| labcraft_edit::selectable(files, shown, &named, judge, limits))
 }
 
-/// What reads the file `file` of the project with the judge of the kept check of the root, writing nothing: `view.select`,
-/// `fragment.copy` and the labels that a batch gives first. `read` takes the file as `edit` reads it, its name as shown, the judge and the limits.
+/// What reads the file `file` with the judge of the check that has it, writing nothing: `view.select`, `fragment.copy` and the
+/// labels that a batch gives first. A file of the project, or of a shipped library, which the window shows read only. `read`
+/// takes the file as `edit` reads it, its name as shown, the judge and the limits.
 fn reading<T>(
     session: &mut Session,
     file: &str,
     read: impl FnOnce(&Files, &str, &SessionJudge, &labcraft_types::Limits) -> Result<T, EditError>,
 ) -> Result<T, CommandError> {
-    let target = target(session, file)?;
-    let text = read_text(session, &target)?;
-    let root = session.root.clone();
-    session.checked(&root)?;
-    let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
-    let memory = BTreeMap::new();
-    let judge = SessionJudge {
-        session,
-        kept: &kept.checked,
-        memory: &memory,
-        typed: Default::default(),
-        drawn: Default::default(),
-        with_use_known: Default::default(),
+    let loaded;
+    let (shown, text, kept) = if crate::shipped::is_shipped_file(file) {
+        let place = paths::judge(&*session.ws, &session.root, file, "file", Wanted::File, true)?;
+        let (bytes, shown) = bytes_of(session, &place, "file")?;
+        loaded = crate::view::shipped_of(session, file).ok_or_else(|| no_function_file(&shown))?;
+        (shown.clone(), text_of(bytes, "file", &shown)?, Kept::from(&*loaded))
+    } else {
+        let target = target(session, file)?;
+        let text = read_text(session, &target)?;
+        let root = session.root.clone();
+        session.checked(&root)?;
+        let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
+        (target.shown, text, Kept::from(&kept.checked))
     };
+    let session = &*session;
+    let memory = BTreeMap::new();
+    let judge =
+        SessionJudge { session, kept, memory: &memory, typed: Default::default(), drawn: Default::default(), with_use_known: Default::default() };
     let mut files = Files::new();
-    files.insert(&target.shown, &text);
-    read(&files, &target.shown, &judge, &session.config.limits).map_err(command_error)
+    files.insert(&shown, &text);
+    read(&files, &shown, &judge, &session.config.limits).map_err(command_error)
 }
 
 /// `fragment.copy`: the nodes as the text of a function `clipboard` (commands.md 6.7). It writes nothing, and is not a
@@ -1507,7 +1538,7 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
         let checked = judged.as_deref().unwrap_or(&root.checked);
         let judge = SessionJudge {
             session,
-            kept: checked,
+            kept: checked.into(),
             memory: &memory,
             typed: Default::default(),
             drawn: Default::default(),
@@ -1586,7 +1617,7 @@ pub(crate) fn create_function(session: &mut Session, author: &Author, command: &
         let memory = BTreeMap::new();
         SessionJudge {
             session,
-            kept: &kept.checked,
+            kept: (&kept.checked).into(),
             memory: &memory,
             typed: Default::default(),
             drawn: Default::default(),
@@ -1658,7 +1689,7 @@ pub(crate) fn extract_function(session: &mut Session, author: &Author, command: 
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
         let judge = SessionJudge {
             session,
-            kept: &kept.checked,
+            kept: (&kept.checked).into(),
             memory: &memory,
             typed: Default::default(),
             drawn: Default::default(),
@@ -1730,7 +1761,7 @@ pub(crate) fn rename_declaration(session: &mut Session, author: &Author, command
         let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
         let judge = SessionJudge {
             session,
-            kept: &kept.checked,
+            kept: (&kept.checked).into(),
             memory: &memory,
             typed: Default::default(),
             drawn: Default::default(),

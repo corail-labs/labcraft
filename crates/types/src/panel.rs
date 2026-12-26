@@ -443,6 +443,22 @@ pub fn kinds() -> impl Iterator<Item = &'static Kind> {
     KINDS.iter()
 }
 
+/// The kinds tried, in order, for a control and for an indicator whose kind nobody chose ([`usual_kind`]): a `bool` is a `switch`,
+/// which keeps its value, rather than a `button`, and is shown by a `led`, as any enumeration is; an array is a `chart`.
+const USUAL_CONTROLS: &[&str] = &["numeric", "text_box", "switch", "dropdown"];
+const USUAL_INDICATORS: &[&str] = &["numeric", "text_box", "led", "error", "chart", "graph"];
+
+/// The kind that an element of the type `ty` gets when nobody chose one ("Add to the front panel", `docs/diagram-editing.md`,
+/// 2.6): none for a type that no kind shows in this direction, and for a type that is not known. `definition` as in
+/// [`Kind::shows_type`].
+pub fn usual_kind(table: &TypeTable, ty: TyId, control: bool, definition: &mut dyn FnMut(TyId) -> TyId) -> Option<&'static Kind> {
+    if table.has_error(ty) {
+        return None;
+    }
+    let tried = if control { USUAL_CONTROLS } else { USUAL_INDICATORS };
+    tried.iter().filter_map(|name| kind(name)).find(|kind| kind.shows_type(table, ty, definition))
+}
+
 /// The names of the kinds, in the order of the table, as a message lists them.
 pub fn names() -> impl Iterator<Item = &'static str> {
     KINDS.iter().map(|kind| kind.name)

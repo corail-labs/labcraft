@@ -53,6 +53,25 @@ pub(crate) fn fill(checked: &Checked, file: &CheckedFile, function: &Function, g
         });
     }
     if let Some(own) = declared.and_then(|library| library.functions.get(&function.name)) {
+        // The element that "Add to the front panel" adds for each terminal of the frame (notation 2.6).
+        // The types by the name of their terminal, and the kind of each type once: a signature may be as long as its file.
+        let mut follow = |ty: TyId| definition(&checked.types, &checked.libraries, ty);
+        let mut types: HashMap<(&str, bool), TyId> = HashMap::new();
+        for param in own.params.iter().filter(|param| !param.element) {
+            types.entry((names.resolve(param.name), true)).or_insert(param.ty);
+        }
+        for output in &own.outputs {
+            types.entry((names.resolve(output.name), false)).or_insert(output.ty);
+        }
+        let mut usual: HashMap<(TyId, bool), &'static str> = HashMap::new();
+        for port in drawing.ports.iter_mut().filter(|port| port.frame && port.placed.is_none()) {
+            let control = !port.input;
+            let Some(&ty) = types.get(&(port.caption.as_str(), control)) else { continue };
+            let kind = usual
+                .entry((ty, control))
+                .or_insert_with(|| panel::usual_kind(&checked.types, ty, control, &mut follow).map(|kind| kind.name).unwrap_or_default());
+            port.on_panel = (*kind).to_owned();
+        }
         for param in own.params.iter().filter(|param| param.element) {
             let shown = Nameable {
                 name: names.resolve(param.name).to_owned(),

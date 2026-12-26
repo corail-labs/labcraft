@@ -1919,7 +1919,7 @@ pub(super) fn catalog() -> Vec<Command> {
                 "fragment.copy",
                 "Copy fragment",
                 "Return nodes as text, in canonical form; writes nothing",
-                "Returns `{ \"text\": … }`, the nodes as the text of a function `clipboard`, in canonical form, with the `use` they need, the wires between them and their `layout` entries counted from the top-left corner of the selection. An input wired from outside is left out, or gets a hole. Writes nothing, and is not a step of history. Nodes of several frames are `params.invalid`. A text above 4 MiB is `file.too_large`, never cut.",
+                "Returns `{ \"text\": … }`, the nodes as the text of a function `clipboard`, in canonical form, with the `use` they need, the wires between them and their `layout` entries counted from the top-left corner of the selection. An input wired from outside is left out, or gets a hole. Writes nothing, and is not a step of history. `file` can be one of a shipped library, `<labcraft>/scpi/query_f64.lcf`, which no command edits. Nodes of several frames are `params.invalid`. A text above 4 MiB is `file.too_large`, never cut.",
                 object(&[("file", string(FILE)), ("nodes", names("The nodes to copy."))], &["file", "nodes"]),
                 EDIT_ERRORS,
                 &[],

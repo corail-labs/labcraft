@@ -62,7 +62,7 @@ fn dragged_from(ui: &egui::Ui, response: egui::Response, kind: &'static Kind, co
 }
 
 /// The word of a direction, as the file and the commands write it.
-fn direction_word(control: bool) -> &'static str {
+pub fn direction_word(control: bool) -> &'static str {
     if control { "control" } else { "indicator" }
 }
 

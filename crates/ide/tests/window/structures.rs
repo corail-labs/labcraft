@@ -58,10 +58,6 @@ fn redrawn(harness: &mut Harness<'_, State>) {
     steps(harness, 40);
 }
 
-fn right_click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
-    click_with(harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
-}
-
 fn key(harness: &mut Harness<'_, State>, key: Key) {
     harness.key_press(key);
     steps(harness, 3);

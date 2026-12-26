@@ -426,6 +426,8 @@ pub struct Ide {
     catalog_generation: u64,
     platform: Platform,
     keymap: Keymap,
+    /// The names and the keys of the context menus of the canvases, made from the keymap when it changes.
+    menu_words: Arc<labcraft_editor::Words>,
     dispatcher: dispatch::Dispatcher,
     palette: Palette,
     /// The detached tab whose window the command palette opened in; none for the window of the project.
@@ -545,6 +547,9 @@ pub struct Ide {
     waiting: Option<String>,
     /// The file whose view `Text` has the keyboard: its keys act on it (F12, Shift+Alt+F, Ctrl+S).
     text_focus: Option<String>,
+    /// Whether a view `Text`, rather than a canvas, had the keyboard last: a menu or the command palette takes it, and F12 is
+    /// then for the view that had it.
+    text_last: bool,
     /// `Save` entered a field in place, this many frames ago: it answers once the field is written, and says nothing if it is
     /// refused.
     saving: Option<u8>,
@@ -614,6 +619,7 @@ impl Ide {
     /// The window, with the settings of the user.
     pub fn new(ctx: &egui::Context, mut prefs: Prefs) -> Ide {
         let platform = craft_keymap::egui::platform(ctx);
+        let keymap = keys::keymap(platform);
         let (workspace, mut folded) = areas::restored(prefs.layout.as_ref());
         folded.extend(&prefs.folded);
         let workspace = Arc::new(workspace);
@@ -661,7 +667,8 @@ impl Ide {
             command_states: Tracked::default(),
             catalog_generation: 0,
             platform,
-            keymap: keys::keymap(platform),
+            menu_words: Arc::new(table::menu_words(&keymap)),
+            keymap,
             // Ctrl+C, Ctrl+X and Ctrl+V reach the keymap, which runs them on the canvas alone (notation 2.6); a text field
             // keeps them.
             dispatcher: dispatch::Dispatcher::default(),
@@ -722,6 +729,7 @@ impl Ide {
             gesture_said: None,
             waiting: None,
             text_focus: None,
+            text_last: false,
             saving: None,
             inspector_typing: false,
             pointer: None,
@@ -1216,6 +1224,7 @@ impl Ide {
             .values()
             .find(|editing| editing.field_id.is_some_and(|id| ctx.memory(|memory| memory.has_focus(id))))
             .map(|editing| editing.file.clone());
+        self.text_last = self.text_focus.is_some() || (self.text_last && self.canvas_focus.is_none());
         let panel = match (&self.canvas_focus, &self.text_focus) {
             (Some(_), _) => Some(keys::DIAGRAM_SCOPE),
             // The view `Panel` takes the keys of the canvas, and keeps those that edit it (`Ide::panel_key`).
@@ -1297,6 +1306,7 @@ impl Ide {
         if platform != self.platform {
             self.platform = platform;
             self.keymap = keys::keymap(platform);
+            self.menu_words = Arc::new(table::menu_words(&self.keymap));
         }
         self.now = ui.input(|input| input.time);
         self.pointer = ui.ctx().pointer_latest_pos();
@@ -1918,15 +1928,16 @@ impl Ide {
         // open; a move or a resize refused, or that changed nothing, goes back; a name refused opens its field again, with
         // the text typed.
         let mut dropped = Vec::new();
+        let mut on_panel = None;
         let mut placed_back = Vec::new();
         let mut renamed_back = Vec::new();
         self.panel_edits.retain(|(function, reply, asked)| match reply.take() {
             None => true,
             Some(Ok(result)) => {
-                if *asked == PanelAsked::Added
-                    && let Some(element) = added_element(&result)
-                {
-                    dropped.push((function.clone(), element));
+                match asked {
+                    PanelAsked::Added => dropped.extend(added_element(&result).map(|element| (function.clone(), element))),
+                    PanelAsked::FromTheDiagram(added) => on_panel = Some(added.clone()),
+                    PanelAsked::Renamed { .. } | PanelAsked::Other => {}
                 }
                 if result.get("step").is_some_and(Value::is_null) {
                     placed_back.push(function.clone());
@@ -1955,6 +1966,9 @@ impl Ide {
             if let Some(panel) = self.panels.get_mut(&function) {
                 panel.cancel();
             }
+        }
+        if let Some(added) = on_panel {
+            self.messages.say(Kind::Tip, added);
         }
         for (function, element) in dropped {
             self.ask_panel_select(host, &function, vec![element.clone()]);
@@ -2729,7 +2743,9 @@ impl Ide {
                 | keys::CONTINUE_ON_ERROR
                 | keys::PARALLEL
                 | keys::RENAME => item_state(shown.is_some(), None),
-                keys::DEFINITION | keys::FORMAT => item_state(self.text_file(view, shown).is_some(), None),
+                // On the canvas too, the call selected.
+                keys::DEFINITION => item_state(shown.is_some() || self.text_file(view, shown).is_some(), None),
+                keys::FORMAT => item_state(self.text_file(view, shown).is_some(), None),
                 _ => item_state(project, None),
             }
         });
@@ -3926,13 +3942,50 @@ impl Ide {
         }
     }
 
+    /// What the session holds selected on the canvas of `function`, none when no window shows it.
+    fn selection_of(&self, view: &Published, function: &str) -> Option<Selection> {
+        Some(canvas_shown(view.window_of(function)?, &self.settings).selection)
+    }
+
+    /// "Arrange" (notation 2.4): `layout.arrange` on `selection`, or on the whole function when nothing is selected.
+    fn arrange(&mut self, host: &dyn Host, view: &Published, function: &str, selection: &Selection) {
+        let Some(file) = file_of(view, function) else { return };
+        let mut params = Map::new();
+        params.insert("file".to_owned(), json!(file));
+        let lists = [
+            ("nodes", selection.nodes.is_empty(), json!(selection.nodes)),
+            ("wires", selection.wires.is_empty(), json!(selection.wires)),
+            ("terminals", selection.terminals.is_empty(), json!(selection.terminals)),
+        ];
+        for (name, empty, list) in lists {
+            if !empty {
+                params.insert(name.to_owned(), list);
+            }
+        }
+        let reply = host.send("layout.arrange", Value::Object(params));
+        self.edits.push((function.to_owned(), reply, None));
+    }
+
+    /// What shows the function that a call calls, in a tab, not in preview (ide.md 3), or in its window (ide.md 9): one of
+    /// the project, or of a shipped library, read only. Else why none does.
+    fn opening(&self, view: &Published, function: String) -> Result<panels::Asked, String> {
+        // The list names a function by its file: one whose file has another name (`LC2023`) has no tab. The session lists
+        // those of a shipped library once one is shown.
+        let listed = view.functions.iter().any(|listed| listed.function == function);
+        let of_the_project =
+            || !function.contains('.') || self.callables.list.iter().any(|callable| callable.name == function && !callable.shipped());
+        if !listed && of_the_project() {
+            return Err(format!("`{function}` has no tab: no file of the project is named after it"));
+        }
+        Ok(panels::Asked::Show { function, preview: false })
+    }
+
     /// Delete on the canvas of `function` (notation 2.6): `node.delete` for the nodes selected, `wire.disconnect` for the
     /// wires selected and for those of the terminals selected or in focus, one step. A wire of a node deleted goes with
-    /// it, and is not named again.
-    fn delete(&mut self, host: &dyn Host, view: &Published, function: &str) {
+    /// it, and is not named again. `given`: what a context menu acts on, in place of the selection that the session holds.
+    fn delete(&mut self, host: &dyn Host, view: &Published, function: &str, given: Option<Selection>) {
         let Some(file) = file_of(view, function) else { return };
-        let Some(window) = view.window_of(function) else { return };
-        let selection = canvas_shown(window, &self.settings).selection;
+        let Some(selection) = given.or_else(|| self.selection_of(view, function)) else { return };
         let Some(drawn) = self.drawn.get(function) else { return };
         // The open wire selected goes (notation 2.7).
         if selection.is_empty()
@@ -4065,6 +4118,24 @@ impl Ide {
         let Some((id, params)) = panel_edit::command_of(&intent, &file, elements) else { return };
         let reply = host.send(&id, params);
         self.panel_edits.push((function.to_owned(), reply, asked));
+    }
+
+    /// "Add to the front panel" of the terminal `name` of the frame of `function` (notation 2.6): an element of its name, of
+    /// the kind `kind`, placed automatically. The diagram stays shown, and the status bar says what was added.
+    fn add_to_panel(&mut self, host: &dyn Host, view: &Published, function: &str, name: String, kind: &str, control: bool) {
+        let Some(file) = file_of(view, function) else { return };
+        if let Some(why) = self.diagram_locked(view, &file, true) {
+            self.say(why);
+            return;
+        }
+        let direction = panel_edit::direction_word(control);
+        let reply = host.send("panel.add", json!({ "file": file, "kind": kind, "direction": direction, "name": name }));
+        let added = if control {
+            format!("Added to the front panel: control `{name}: {kind}`")
+        } else {
+            format!("Added to the front panel: indicator `{name}: {kind}`")
+        };
+        self.panel_edits.push((function.to_owned(), reply, PanelAsked::FromTheDiagram(added)));
     }
 
     /// The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3): Delete removes the elements selected,
@@ -4436,7 +4507,7 @@ impl Ide {
                 {
                     return;
                 }
-                self.delete(host, view, &function);
+                self.delete(host, view, &function, None);
             }
             // Copy, cut and duplicate (notation 2.6): the nodes selected on the canvas that has the keyboard.
             keys::SURROUND_MATCH | keys::SURROUND_HANDLE | keys::SURROUND_FOR | keys::SURROUND_LOOP | keys::SURROUND_EVENTS => {
@@ -4469,7 +4540,8 @@ impl Ide {
                     keys::DUPLICATE => clipboard::Clip::Duplicate,
                     _ => clipboard::Clip::Copy,
                 };
-                self.copy(host, view, &function, clip);
+                let Some(selection) = self.selection_of(view, &function) else { return };
+                self.copy(host, view, &function, selection, clip);
             }
             // Paste (notation 2.6): Ctrl+V brings its text; a menu asks egui for the text of the clipboard first.
             keys::PASTE => {
@@ -4488,10 +4560,26 @@ impl Ide {
                     None => self.ask_paste(function, None),
                 }
             }
-            // F12 (decision of the owner, 2026-11-21): where the name at the cursor of the view Text is defined.
+            // F12: the function that the call selected calls, on the canvas that has the keyboard, or had it last; else where the
+            // name at the cursor of the view Text is defined.
             keys::DEFINITION => {
-                let Some(file) = self.text_file(view, shown.as_deref()) else {
-                    self.say("Go to definition: put the cursor on a name in the view Text");
+                let drawn = |function: &String| {
+                    let tab = tab_of(view, function);
+                    tab.view == ViewKind::Diagram || tab.split == Some(ViewKind::Diagram)
+                };
+                let focused = self.canvas_focus.as_ref().map(|(function, _)| function.clone());
+                let on_canvas = focused.is_some() || (!self.text_last && shown.as_ref().is_some_and(drawn));
+                let in_text = if on_canvas { None } else { self.text_file(view, shown.as_deref()) };
+                let Some(file) = in_text else {
+                    // Not a selection of a diagram that no view shows.
+                    let function = focused.or(shown.filter(drawn));
+                    let selection = function.as_deref().and_then(|function| self.selection_of(view, function)).unwrap_or_default();
+                    let canvas = function.and_then(|function| self.drawn.get(&function)).map(|drawn| &drawn.canvas);
+                    let called = canvas.map_or(Err(labcraft_editor::NO_CALL), |canvas| canvas.definition_of(&selection));
+                    match called.map_err(str::to_owned).and_then(|called| self.opening(view, called)) {
+                        Ok(asked) => self.panel_asked(asked, host, view, outward),
+                        Err(why) => self.say(why),
+                    }
                     return;
                 };
                 // The view asks its service at its next frame, where it knows the project and the drawing.
@@ -4537,24 +4625,8 @@ impl Ide {
             keys::ARRANGE => {
                 let function = self.canvas_focus.as_ref().map(|(function, _)| function.clone()).or(shown);
                 let (Some(host), Some(function)) = (host, function) else { return };
-                let Some(file) = file_of(view, &function) else { return };
-                let mut params = Map::new();
-                params.insert("file".to_owned(), json!(file));
-                if let Some(window) = view.window_of(&function) {
-                    let selection = canvas_shown(window, &self.settings).selection;
-                    let lists = [
-                        ("nodes", selection.nodes.is_empty(), json!(selection.nodes)),
-                        ("wires", selection.wires.is_empty(), json!(selection.wires)),
-                        ("terminals", selection.terminals.is_empty(), json!(selection.terminals)),
-                    ];
-                    for (name, empty, list) in lists {
-                        if !empty {
-                            params.insert(name.to_owned(), list);
-                        }
-                    }
-                }
-                let reply = host.send("layout.arrange", Value::Object(params));
-                self.edits.push((function, reply, None));
+                let selection = self.selection_of(view, &function).unwrap_or_default();
+                self.arrange(host, view, &function, &selection);
             }
             keys::SELECT_ALL | keys::SELECT_UPSTREAM | keys::SELECT_DOWNSTREAM | keys::SELECT_ALL_UPSTREAM | keys::SELECT_ALL_DOWNSTREAM => {
                 let step = match id.as_str() {
@@ -5084,6 +5156,8 @@ fn canvas_shown(window: &WindowShown, settings: &Values) -> Shown {
             keyed::ClickTerminal::Wire => labcraft_editor::ClickTerminal::Wire,
             keyed::ClickTerminal::Select => labcraft_editor::ClickTerminal::Select,
         },
+        // What the context menus read: the window gives it to the canvas that it shows (`Content::diagram`).
+        ..Shown::default()
     }
 }
 
@@ -5137,6 +5211,8 @@ fn without_lines(selection: &Selection) -> Selection {
 enum PanelAsked {
     /// `panel.add`: the field of the name of the element opens.
     Added,
+    /// `panel.add` from the menu of a terminal of the diagram: what the status bar says once it is done.
+    FromTheDiagram(String),
     /// `panel.rename` of the field of a name: refused, the field opens again with the text typed.
     Renamed { element: String, text: String },
     /// Any other: a refusal is said.
@@ -5973,6 +6049,8 @@ impl Content<'_> {
         let kept = window.is_some_and(|window| window.kept);
         // A function of a shipped library is read only, and says so (ide.md 3 and 4).
         let shipped = view.is_shipped(function);
+        shown.words = self.ide.menu_words.clone();
+        shown.read_only = shipped.then_some(SHIPPED_READ_ONLY);
         // Either way the drawing is not the file: no gesture edits it.
         let read_only = locked || kept || shipped;
         // No gesture edits it, so the status bar names none.
@@ -5983,8 +6061,8 @@ impl Content<'_> {
         if shipped {
             ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
         }
-        // A function of a shipped library is read to be understood: its canvas pans, zooms and selects, and nothing of
-        // what it asks that would edit is sent.
+        // A function of a shipped library is read to be understood: its canvas pans, zooms and selects, its context menus copy
+        // a node and open the function of a call, and nothing of what it asks that would edit is sent.
         let disabled = locked || kept;
         let response =
             if disabled { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
@@ -6027,16 +6105,9 @@ impl Content<'_> {
                 json!({ "function": function, "state": { "unfolded": { construction: unfolded } } }),
             ));
         }
-        if shipped {
-            for intent in response.intents {
-                if let Intent::Select(selection) = intent {
-                    self.ide.ask_select(self.host, function, selection);
-                }
-            }
-            return;
-        }
-        // A gesture asks for a selection: the session holds it (`view.select`), and the canvas shows what it holds.
-        for intent in response.intents {
+        // A gesture asks for a selection: the session holds it (`view.select`), and the canvas shows what it holds. In a
+        // function of a shipped library, what edits is dropped.
+        for intent in response.intents.into_iter().filter(|intent| !shipped || intent.only_reads()) {
             match intent {
                 Intent::Select(selection) => self.ide.ask_select(self.host, function, selection),
                 Intent::Move { nodes, by } => self.ide.ask_move(self.host, view, function, &nodes, by),
@@ -6049,20 +6120,14 @@ impl Content<'_> {
                     }
                     self.ide.ask_reframe(self.host, view, function, params);
                 }
-                // "Remove the fixed position", "Arrange this wire" (notation 2.4).
-                Intent::Arrange(selection) => {
-                    if let Some(file) = file_of(view, function) {
-                        let params = if !selection.terminals.is_empty() {
-                            json!({ "file": file, "terminals": selection.terminals })
-                        } else if selection.wires.is_empty() {
-                            json!({ "file": file, "nodes": selection.nodes })
-                        } else {
-                            json!({ "file": file, "wires": selection.wires })
-                        };
-                        let reply = self.host.send("layout.arrange", params);
-                        self.ide.edits.push((function.to_owned(), reply, None));
-                    }
-                }
+                // "Arrange", "Remove the fixed position", "Arrange this wire" (notation 2.4).
+                Intent::Arrange(selection) => self.ide.arrange(self.host, view, function, &selection),
+                // The common group of a context menu (notation 2.6), on what the click selected.
+                Intent::Cut(selection) => self.ide.copy(self.host, view, function, selection, clipboard::Clip::Cut),
+                Intent::Copy(selection) => self.ide.copy(self.host, view, function, selection, clipboard::Clip::Copy),
+                Intent::Duplicate(selection) => self.ide.copy(self.host, view, function, selection, clipboard::Clip::Duplicate),
+                Intent::Delete(selection) => self.ide.delete(self.host, view, function, Some(selection)),
+                Intent::AddToPanel { name, kind, control } => self.ide.add_to_panel(self.host, view, function, name, &kind, control),
                 wire @ Intent::Wire { .. } => self.ide.send_wire(self.host, view, function, wire),
                 // A field of a struct from a list, at the pointer (notation 2.7).
                 Intent::ListFields { offers, wire, current } => {
@@ -6333,15 +6398,11 @@ impl Content<'_> {
                     let params = json!({ "file": file, "terminal": terminal, "side": side, "place": place });
                     self.ide.send_block(self.host, view, function, &file, "block.set_terminal", params);
                 }
-                // A function of the project, shown in a tab, not in preview (ide.md 3), or in its window (ide.md 9).
-                Intent::Open { function } => {
-                    // The list names a function by its file: one whose file has another name (`LC2023`) has no tab.
-                    if view.functions.iter().any(|listed| listed.function == function) {
-                        self.asked.push(panels::Asked::Show { function, preview: false });
-                    } else {
-                        self.ide.say(format!("`{function}` has no tab: no file of the project is named after it"));
-                    }
-                }
+                // "Go to definition", a double-click on a call (notation 2.6).
+                Intent::Open { function } => match self.ide.opening(view, function) {
+                    Ok(asked) => self.asked.push(asked),
+                    Err(why) => self.ide.say(why),
+                },
                 Intent::ResetBlock { file } => {
                     self.ide.send_block(self.host, view, function, &file, "block.reset", json!({ "file": file }));
                 }
@@ -6393,6 +6454,9 @@ impl Content<'_> {
                     None => drawn_canvas_refused(self.ide, function),
                 },
             }
+        }
+        if shipped {
+            return;
         }
         if let Some((structure, arm)) = response.tab {
             self.asked

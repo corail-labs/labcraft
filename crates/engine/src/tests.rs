@@ -887,6 +887,38 @@ fn functions_list_gives_the_file_of_each_entry() {
     assert_eq!(file_of("core.add"), Value::Null, "a primitive has no file");
 }
 
+/// A node of a function of a shipped library is copied, though nothing there is edited: the `use` that it needs comes with
+/// it, and its input wired from outside is a hole. Worked out by hand from commands.md 6.7.
+#[test]
+fn a_node_of_a_shipped_library_is_copied_and_not_deleted() {
+    let mut session = session_with_tool();
+    let params = |node: &str| json!({ "file": "<labcraft>/tool/f.lcf", "nodes": [node] });
+    let copied = ok(&mut session, "fragment.copy", params("y"));
+    let fragment = "labcraft 1\n\nuse tool.sub\n\nfn clipboard() -> () {\n    y = tool.sub.h(?)\n}\n\nlayout {\n    node y at (0, 0)\n}\n";
+    assert_eq!(copied, json!({ "text": fragment }));
+    // What the library declares is named bare in its files, and by the library elsewhere. The last argument, wired from
+    // outside, is left out (9.1).
+    let copied = ok(&mut session, "fragment.copy", params("z"));
+    let fragment = "labcraft 1\n\nuse tool\n\nfn clipboard() -> () {\n    z = tool.g()\n}\n\nlayout {\n    node z at (0, 0)\n}\n";
+    assert_eq!(copied, json!({ "text": fragment }));
+    assert_eq!(session.execute("node.delete", &params("y")).unwrap_err().code, "path.outside_project");
+    let missing = json!({ "file": "<labcraft>/tool/none.lcf", "nodes": ["y"] });
+    assert_eq!(session.execute("fragment.copy", &missing).unwrap_err().code, "path.not_found");
+}
+
+/// A node of a function of a shipped library is selected in the window that shows it, as its canvas and `Inspector` read it
+/// (ide.md 4); a name that it does not have is refused, as in a file of the project.
+#[test]
+fn a_node_of_a_shipped_function_is_selected() {
+    let mut session = session_with_tool();
+    session.with_window();
+    ok(&mut session, "view.show_function", json!({ "function": "tool.f" }));
+    assert_eq!(ok(&mut session, "view.select", json!({ "function": "tool.f", "nodes": ["y"] })), json!({ "selected": 1 }));
+    assert_eq!(session.view().main.selection.nodes, ["y"]);
+    let refused = session.execute("view.select", &json!({ "function": "tool.f", "nodes": ["none"] })).unwrap_err();
+    assert_eq!(refused.parameter.as_deref(), Some("nodes"), "{refused:?}");
+}
+
 /// #697: a function or a type of a shipped library that the folder does not use opens in its tab, the function drawn from
 /// its file, read only: a command that edits it is refused, and it stays when the folder is read again.
 #[test]

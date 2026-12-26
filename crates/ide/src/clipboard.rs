@@ -39,12 +39,12 @@ const PASTE_WAIT: f64 = 1.0;
 const DUPLICATE_OFFSET: i64 = 16;
 
 impl Ide {
-    /// Copy, cut or duplicate the nodes selected on the canvas of `function`: `fragment.copy` first, whose answer the
-    /// window follows (`take_clips`).
-    pub(crate) fn copy(&mut self, host: &dyn Host, view: &Published, function: &str, clip: Clip) {
-        let Some(file) = file_of(view, function) else { return };
-        let Some(window) = view.window_of(function) else { return };
-        let selection = canvas_shown(window, &self.settings).selection;
+    /// Copy, cut or duplicate the nodes of `selection` on the canvas of `function`: `fragment.copy` first, whose answer the
+    /// window follows (`take_clips`). A function of a shipped library is copied from, and nothing else.
+    pub(crate) fn copy(&mut self, host: &dyn Host, view: &Published, function: &str, selection: Selection, clip: Clip) {
+        let shipped = || view.shipped.iter().find(|listed| listed.function == function).map(|listed| listed.file.clone());
+        let file = file_of(view, function).or_else(|| shipped().filter(|_| clip == Clip::Copy));
+        let Some(file) = file else { return };
         if selection.nodes.is_empty() {
             self.say("Copy, cut and duplicate take the nodes selected: select one or more nodes");
             return;
