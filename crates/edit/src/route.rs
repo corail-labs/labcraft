@@ -262,11 +262,55 @@ pub(crate) fn texts_of(edit: &Edit, from: &TerminalRef, to: &TerminalRef) -> Tex
 
 /// The wire drawn that an entry designates, read as spec 11 reads it, its nodes read in `edit`: none when it designates
 /// none, or several.
-fn designated<'a>(edit: &Edit, nodes: &Nodes, of_value: &ByValue<'a>, (value, node, input): &Texts) -> Option<&'a WireDrawn> {
+pub(crate) fn designated<'a>(edit: &Edit, nodes: &Nodes, of_value: &ByValue<'a>, (value, node, input): &Texts) -> Option<&'a WireDrawn> {
     let drawn = of_value.get(value.as_str()).map_or(&[][..], Vec::as_slice);
     match named(edit, nodes, drawn, value, node, input.as_deref(), Writer::Entry).as_slice() {
         [one] => Some(*one),
         _ => None,
+    }
+}
+
+/// The indexes of the `wire …` entries of `layout` that designate the wire into the node at `loc`, read before a command
+/// gives that node a label. A name that several lines have leaves no entry designating one of them on its own; the wire
+/// of the entry, named by `@N` in the drawing, tells which.
+pub(crate) fn entries_into(edit: &Edit, judge: &dyn Judge, function: &Function, loc: &Loc) -> Vec<usize> {
+    let drawn = judge.wires(&edit.path, &edit.original);
+    if drawn.is_empty() {
+        return Vec::new();
+    }
+    let of_value = by_value(&drawn);
+    let nodes = Nodes::default();
+    let mut found = Vec::new();
+    for (index, item) in edit.file.layout.iter().flat_map(|layout| &layout.items).enumerate() {
+        let LayoutKind::Wire { from, to, .. } = &item.kind else { continue };
+        let Some(wire) = designated(edit, &nodes, &of_value, &texts_of(edit, from, to)) else { continue };
+        if ends_at(edit, function, &wire.name, loc) {
+            found.push(index);
+        }
+    }
+    found
+}
+
+/// Whether the wire drawn, `value -> node`, ends at the node at `loc`: by the line that `@N` names, or by a name that only
+/// that node bears.
+fn ends_at(edit: &Edit, function: &Function, wire: &str, loc: &Loc) -> bool {
+    let Some((_, node, _)) = parts(wire) else { return false };
+    let name = NodeName::parse(node);
+    match name.line {
+        Some(line) => edit.lines.get(loc).copied() == Some(line),
+        None => refs::designates(edit, function, &name, loc),
+    }
+}
+
+/// Make the entries at `indexes` name their node by `label`, the one that the command gave it.
+pub(crate) fn relabel_wire_entries(edit: &mut Edit, indexes: &[usize], label: Name) {
+    for &index in indexes {
+        if let Some(item) = edit.file.layout.as_mut().and_then(|layout| layout.items.get_mut(index))
+            && let LayoutKind::Wire { to, .. } = &mut item.kind
+        {
+            to.node.is_label = true;
+            to.node.name = label;
+        }
     }
 }
 

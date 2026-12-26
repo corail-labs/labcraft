@@ -760,6 +760,40 @@ fn a_name_of_two_nodes_names_none_and_an_entry_of_two_wires_stays() {
     }
 }
 
+/// Each arm has a node `t`, and only that of the first reads `w`: one wire matches `wire w -> t.a` (spec 11). A command gives that node
+/// a label, by which alone `layout` names it from then on, so its entry has to follow, or the new route takes its place: the file stays
+/// without a warning. The two commands are what the window sends when the node is placed and when a segment of its wire is dragged.
+#[test]
+fn the_route_into_a_node_that_shares_its_name_follows_the_label_of_a_command() {
+    let moved = json!({ "id": "node.place", "params": { "file": "f.lcf", "node": "@9", "at": [120, 80] } });
+    let dragged = json!({ "id": "wire.route", "params": { "file": "f.lcf", "wire": "w -> @9.a", "via": [[160, 40]] } });
+    let mut wrong = Vec::new();
+    for (name, command, route) in [("moved", moved, "(160, 24)"), ("dragged", dragged, "(160, 40)")] {
+        let (mut session, memory) = session();
+        memory.put(
+            "/p/f.lcf",
+            "labcraft 1\n\nuse core\n\nfn f(x: f64, c: bool) -> (y: f64) {\n    y = match c {\n        true => {\n            w = core.abs(x)\n            \
+             t = core.add(w, 1)\n            yield t\n        }\n        false => {\n            t = core.neg(x)\n            yield t\n        }\n    }\n}\n\n\
+             layout {\n    wire w -> t.a via (160, 24)\n}\n",
+        );
+        let said = |session: &mut Session| -> Vec<Value> {
+            let report = ok(session, "library.check", json!({}));
+            report["diagnostics"].as_array().into_iter().flatten().filter(|found| found["file"] == "f.lcf").cloned().collect()
+        };
+        assert_eq!(said(&mut session), Vec::<Value>::new());
+        ok(&mut session, "commands.batch", json!({ "commands": [command] }));
+        let after = text(&memory, "/p/f.lcf");
+        let wires: Vec<&str> = after.lines().filter(|line| line.starts_with("    wire ")).collect();
+        let left = said(&mut session);
+        let kept = matches!(wires.as_slice(), [one] if one.starts_with("    wire w -> #t") && one.ends_with(route));
+        if !kept || !left.is_empty() {
+            let left: Vec<&Value> = left.iter().map(|found| &found["message"]).collect();
+            wrong.push(format!("{name}: {wires:?}, {left:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The wires of `file` with `text` in its place, as the window would draw them: what `edit` asks the session.
 fn wires_of(session: &mut Session, file: &str, text: &str) -> Vec<labcraft_edit::WireDrawn> {
     use labcraft_edit::Judge;

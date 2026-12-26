@@ -87,13 +87,22 @@ pub(crate) fn designate(edit: &mut Edit, judge: &dyn Judge, loc: &Loc, labelled:
     if let Some(found) = designation(edit, function, loc) {
         return Ok(found);
     }
-    let line_name = scope::statement(function, loc).and_then(scope::line_name).filter(|name| {
+    let own_name = scope::statement(function, loc).and_then(scope::line_name);
+    let line_name = own_name.filter(|name| {
         let parsed = NodeName { text: edit.text(*name).to_owned(), is_label: false, line: None };
         refs::designates(edit, function, &parsed, loc)
     });
+    // A name that several lines have: no entry can say that it means this node by the name alone, so find those whose
+    // wire the drawing tells is the one into this node, before the label takes the name away.
+    let wire_entries = match (line_name, own_name) {
+        (None, Some(_)) => crate::route::entries_into(edit, judge, function, loc),
+        _ => Vec::new(),
+    };
     let found = designate_new(edit, loc, labelled)?;
     if let Some(line_name) = line_name {
         crate::rename::by_label(edit, judge, loc, line_name, found.name);
+    } else if !wire_entries.is_empty() {
+        crate::route::relabel_wire_entries(edit, &wire_entries, found.name);
     }
     Ok(found)
 }
