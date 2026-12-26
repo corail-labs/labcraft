@@ -193,13 +193,18 @@ pub fn paint_at_end(ui: &egui::Ui, key: &str, rect: egui::Rect, most: f32) -> f3
     width
 }
 
-/// Shows a line of gestures (`Alt+drag: branch · click: select`), the modifiers held with their caps; as plain text where
-/// there is not the room.
+/// Shows a line of gestures (`Alt+drag: branch · click: select`), the modifiers held with their caps; as plain text, cut,
+/// where there is not the room.
 pub fn gestures(ui: &mut egui::Ui, line: &str) -> Response {
     match draw(ui, &of_gestures(line), line) {
         Some(response) => response,
-        None => ui.label(egui::RichText::new(line).small()),
+        None => ui.add(egui::Label::new(egui::RichText::new(line).small()).truncate().show_tooltip_when_elided(false)),
     }
+}
+
+/// The width that [`gestures`] takes for a line where there is the room.
+pub fn gestures_width(ui: &egui::Ui, line: &str) -> f32 {
+    width_of(&lay_out(ui, &of_gestures(line)))
 }
 
 /// Shows what keys do, each a key and what it does (`Enter`, `insert`).

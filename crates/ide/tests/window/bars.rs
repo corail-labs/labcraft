@@ -267,12 +267,16 @@ fn with_no_project_the_layout_does_not_change() {
     harness.state_mut().closed = true;
     steps(&mut harness, 4);
     let (command, alt, shift) = (Modifiers::COMMAND, Modifiers::COMMAND | Modifiers::ALT, Modifiers::COMMAND | Modifiers::SHIFT);
-    for (modifiers, key) in [(command, Key::B), (command, Key::J), (alt, Key::B), (shift, Key::E), (shift, Key::M)] {
+    let (area, panel) = ("view.toggle_area", "view.toggle_panel");
+    for (modifiers, key, refused) in
+        [(command, Key::B, area), (command, Key::J, area), (alt, Key::B, area), (shift, Key::E, panel), (shift, Key::M, panel)]
+    {
         press(&mut harness, modifiers, key);
+        // The status bar says the last refusal alone.
+        let said = |command: &str| harness.query_all_by_label(&format!("{command}: open a project first")).count();
+        let other = if refused == area { panel } else { area };
+        assert_eq!((said(refused), said(other)), (1, 0), "{key:?}");
     }
-    // The window keeps the last three refusals on the screen: those of the last three keys.
-    let said = |harness: &Harness<'_, State>, command: &str| harness.query_all_by_label(&format!("{command}: open a project first")).count();
-    assert_eq!((said(&harness, "view.toggle_area"), said(&harness, "view.toggle_panel")), (1, 2));
     for row in ["view.toggle_icon {\"panel\": \"run\"}", "view.move_panel {\"panel\": \"run\", \"area\": \"left\"}", "view.reset_bar {}"] {
         run_in_palette(&mut harness, row);
     }

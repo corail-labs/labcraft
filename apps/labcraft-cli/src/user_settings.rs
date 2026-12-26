@@ -23,7 +23,8 @@ pub fn path() -> Option<PathBuf> {
 pub fn read() -> (Map<String, Value>, Option<String>) {
     let Some(path) = path() else { return (Map::new(), None) };
     let text = match std::fs::metadata(&path) {
-        Err(_) => return (Map::new(), None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (Map::new(), None),
+        Err(error) => return (Map::new(), Some(format!("`{}` cannot be read: {error}", path.display()))),
         Ok(metadata) if metadata.len() > MAX => return (Map::new(), Some(format!("`{}` holds over {MAX} bytes", path.display()))),
         Ok(_) => match std::fs::read_to_string(&path) {
             Ok(text) => text,
@@ -34,6 +35,25 @@ pub fn read() -> (Map<String, Value>, Option<String>) {
         Ok(keys) => (keys, None),
         Err(why) => (Map::new(), Some(format!("`{}` does not read as TOML ({why}): its settings are not used", path.display()))),
     }
+}
+
+/// The keys of a file read again, `file`, with what the window changed meanwhile, from `before` to `after`: the file wins
+/// for every other key, and for every other entry of a key that is a table (`ai.policies`).
+pub fn merged(file: &Map<String, Value>, before: &Map<String, Value>, after: &Map<String, Value>) -> Map<String, Value> {
+    let mut keys = file.clone();
+    for (key, value) in after {
+        if before.get(key) != Some(value) {
+            let none = Map::new();
+            let entries = |keys: &Map<String, Value>| keys.get(key).and_then(Value::as_object).cloned();
+            let value = match (entries(file), value) {
+                (Some(there), Value::Object(value)) => Value::Object(merged(&there, &entries(before).unwrap_or(none), value)),
+                _ => value.clone(),
+            };
+            keys.insert(key.clone(), value);
+        }
+    }
+    keys.retain(|key, _| after.contains_key(key) || !before.contains_key(key));
+    keys
 }
 
 /// Writes the keys that went from `before` to `after`, the rest of the file as it is now: what another process wrote
@@ -70,4 +90,36 @@ pub fn give_read(session: &mut labcraft_engine::Session, (keys, problem): (Map<S
     session.draw_without_user_settings();
     session.on_user_settings(Box::new(write));
     problem
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn keys(value: Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap_or_default()
+    }
+
+    /// commands.md 9.7: the file repaired wins, but for what the window changed since it read or wrote it last.
+    #[test]
+    fn a_file_read_again_wins_but_for_what_the_window_changed_meanwhile() {
+        let file = keys(json!({ "a": 1, "b": 2, "c": 3, "only.in.file": true }));
+        // It never read: the window started from its defaults, with nothing.
+        assert_eq!(merged(&file, &Map::new(), &Map::new()), file);
+        assert_eq!(
+            merged(&file, &Map::new(), &keys(json!({ "b": 20, "d": 4 }))),
+            keys(json!({ "a": 1, "b": 20, "c": 3, "d": 4, "only.in.file": true }))
+        );
+        // It read once: `a` is as it was, which the file changed; `b` changed here; `c` was put back to its default here.
+        let before = keys(json!({ "a": 0, "b": 0, "c": 0 }));
+        assert_eq!(merged(&file, &before, &keys(json!({ "a": 0, "b": 5 }))), keys(json!({ "a": 1, "b": 5, "only.in.file": true })));
+        // A table is merged entry by entry: a policy kept here meanwhile leaves those of the file.
+        let policies = |of: Value| keys(json!({ "ai.policies": of }));
+        let file = policies(json!({ "one": { "/a": "ask" }, "two": { "/a": "all" } }));
+        let window = policies(json!({ "one": { "/b": "edits" } }));
+        let expected = policies(json!({ "one": { "/a": "ask", "/b": "edits" }, "two": { "/a": "all" } }));
+        assert_eq!(merged(&file, &Map::new(), &window), expected);
+    }
 }

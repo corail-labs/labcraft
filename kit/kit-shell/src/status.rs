@@ -1,8 +1,12 @@
-//! The status bar (ide.md 2): short segments on the left (the file shown, the last step), and on the right (where a run
-//! would go, the colour by type, the zoom). A segment may be tinted with the warning colour of the theme. A segment with a command runs it when clicked; one with a menu opens it.
+//! The status bar (ide.md 2): short segments on the left (the file shown) and on the right (where a run would go, the
+//! colour by type, the zoom), and between them the middle, which says one thing at a time (a message, the gestures under
+//! the pointer, the last step). A segment may be tinted with the warning colour of the theme. A segment with a command runs it when clicked; one with a menu opens it.
 
-use egui::RichText;
+use egui::text::{LayoutJob, TextWrapping};
+use egui::{Rect, Response, RichText, Role, Sense, TextStyle, Vec2, WidgetInfo};
 use serde_json::Value;
+
+use crate::icon::{self, Icon};
 
 /// A segment of the bar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -17,8 +21,8 @@ pub struct Segment {
     pub opens: bool,
     /// In the status bar, a click opens these entries, in place of running `command`.
     pub menu: Vec<Entry>,
-    /// The text is a line of gestures: the modifiers held have their caps (`Alt+drag: branch`; the status bar only).
-    pub gestures: bool,
+    /// In the middle of the status bar, a mark in the warning colour before the text: a refusal.
+    pub alert: bool,
     /// In the top bar, a dot in the accent colour after the text: something new to see (a newer version, ide.md 2).
     pub dot: bool,
 }
@@ -71,9 +75,9 @@ impl Segment {
         self
     }
 
-    /// The text is a line of gestures (the status bar).
-    pub fn gestures(mut self) -> Segment {
-        self.gestures = true;
+    /// A mark in the warning colour before the text (the middle of the status bar).
+    pub fn alert(mut self) -> Segment {
+        self.alert = true;
         self
     }
 
@@ -84,10 +88,40 @@ impl Segment {
     }
 }
 
-/// Shows the bar in `ui`, a bottom panel; the command of the segment or of the entry clicked, with its parameters
-/// (`null` for a segment).
-pub fn show(ui: &mut egui::Ui, left: &[Segment], right: &[Segment]) -> Option<(String, Value)> {
-    let mut clicked = None;
+/// The middle of the bar, which shows one thing at a time: the first that there is, in the order of the fields.
+#[derive(Clone, Debug, Default)]
+pub struct Middle {
+    /// What was just said, and its number: another number is another message, announced even with the same words.
+    pub message: Option<(u64, Segment)>,
+    /// A line of gestures: the modifiers held have their caps (`Alt+drag: branch`). Not announced.
+    pub gestures: Option<Segment>,
+    /// What was done last. Announced when it changes, not when it shows again.
+    pub last: Option<Segment>,
+}
+
+/// What the user does with the bar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answer {
+    /// The command of the segment or of the entry clicked, with its parameters (`null` for a segment).
+    pub clicked: Option<(String, Value)>,
+    /// The pointer is over the message.
+    pub held: bool,
+}
+
+/// The least room in which the middle shows something.
+const LEAST: f32 = 32.0;
+/// The side of the mark of a refusal, and the space after it.
+const MARK: f32 = 14.0;
+const MARK_GAP: f32 = 5.0;
+
+/// Shows the bar in `ui`, a bottom panel. The middle takes the room that the two sides leave, and is cut there.
+pub fn show(ui: &mut egui::Ui, left: &[Segment], middle: &Middle, right: &[Segment]) -> Answer {
+    let mut answer = Answer::default();
+    let clicked = &mut answer.clicked;
+    let held = &mut answer.held;
+    // The same whatever the sides hold: an element that changes, not another one.
+    let id = ui.scope_id();
+    let centre = ui.max_rect().center().x;
     ui.horizontal(|ui| {
         // As high with nothing to say as with a segment to click: what is above does not move.
         ui.set_min_height(ui.spacing().interact_size.y);
@@ -95,18 +129,114 @@ pub fn show(ui: &mut egui::Ui, left: &[Segment], right: &[Segment]) -> Option<(S
             if at > 0 {
                 ui.separator();
             }
-            clicked = clicked.take().or_else(|| one(ui, segment));
+            *clicked = clicked.take().or_else(|| one(ui, segment));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             for (at, segment) in right.iter().rev().enumerate() {
                 if at > 0 {
                     ui.separator();
                 }
-                clicked = clicked.take().or_else(|| one(ui, segment));
+                *clicked = clicked.take().or_else(|| one(ui, segment));
             }
+            let speaks = middle.message.is_some() || middle.gestures.is_some() || middle.last.is_some();
+            if speaks && !right.is_empty() && ui.available_width() > LEAST {
+                ui.separator();
+            }
+            let room = ui.available_rect_before_wrap();
+            let builder = egui::UiBuilder::new().max_rect(room).layout(egui::Layout::left_to_right(egui::Align::Center));
+            ui.scope_builder(builder, |ui| {
+                if speaks && !left.is_empty() && ui.available_width() > LEAST {
+                    ui.separator();
+                }
+                let room = ui.available_rect_before_wrap();
+                let gestures = middle.gestures.as_ref().filter(|_| middle.message.is_none());
+                if let Some((number, message)) = &middle.message {
+                    let response = say(ui, id.with(("message", number)), message, room, centre, false);
+                    *held = response.hovered();
+                    if response.clicked() {
+                        *clicked = message.command.clone().map(|command| (command, Value::Null));
+                    }
+                }
+                if let Some(gestures) = gestures
+                    && room.width() > LEAST
+                {
+                    let wide = crate::key::gestures_width(ui, &gestures.text);
+                    let place = placed(room, centre, wide);
+                    let builder = egui::UiBuilder::new().max_rect(place).layout(egui::Layout::left_to_right(egui::Align::Center));
+                    let response = ui.scope_builder(builder, |ui| crate::key::gestures(ui, &gestures.text)).inner;
+                    hover(response, gestures, wide > room.width());
+                }
+                if let Some(last) = &middle.last {
+                    say(ui, id.with("last"), last, room, centre, middle.message.is_some() || gestures.is_some());
+                }
+            });
         });
     });
-    clicked
+    answer
+}
+
+/// Where something `width` wide goes in `room`: at the centre of the bar where it can.
+fn placed(room: Rect, centre: f32, width: f32) -> Rect {
+    let width = width.min(room.width());
+    let left = (centre - width / 2.0).min(room.right() - width).max(room.left());
+    Rect::from_x_y_ranges(left..=left + width, room.y_range())
+}
+
+/// Says `segment` in `room`, on one line, cut where the room ends; with no room for a text, its mark alone, whose hover says
+/// it. `hidden`, or with no room at all, it is only there for the readers of the screen, so that it is not announced again
+/// when it shows again.
+fn say(ui: &mut egui::Ui, id: egui::Id, segment: &Segment, room: Rect, centre: f32, hidden: bool) -> Response {
+    let text = segment.text.replace(['\r', '\n'], " ");
+    let mark = if segment.alert { MARK + MARK_GAP } else { 0.0 };
+    let mark_alone = segment.alert && room.width() <= LEAST;
+    let hidden = hidden || room.width() <= if mark_alone { MARK } else { LEAST };
+    let colour = ui.visuals().text_color();
+    let mut job = LayoutJob::simple_singleline(text, TextStyle::Small.resolve(ui.style()), colour);
+    job.wrap = TextWrapping::truncate_at_width((room.width() - mark).max(0.0));
+    let galley = ui.painter().layout_job(job);
+    let rect = if hidden {
+        Rect::from_min_size(room.left_center(), Vec2::ZERO)
+    } else {
+        placed(room, centre, if mark_alone { MARK } else { galley.size().x + mark })
+    };
+    let sense = if segment.command.is_some() && !hidden { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect, id, sense);
+    let role = if segment.command.is_some() { Role::Button } else { Role::Label };
+    response.widget_info(|| WidgetInfo::labeled(role, true, &segment.text));
+    ui.ctx().accesskit_node_builder(id, |node| node.set_live(egui::accesskit::Live::Polite));
+    if hidden {
+        return response;
+    }
+    if segment.alert {
+        let place = Rect::from_center_size(egui::pos2(rect.left() + MARK / 2.0, rect.center().y), Vec2::splat(MARK));
+        icon::paint(ui, place, Icon::Problems, ui.visuals().warn_fg_color);
+    }
+    if mark_alone {
+        return hover(response, segment, true);
+    }
+    let elided = galley.elided;
+    let at = egui::pos2(rect.left() + mark, rect.center().y - galley.size().y / 2.0);
+    if segment.command.is_some() && (response.hovered() || response.has_focus()) {
+        let line = at.y + galley.size().y;
+        ui.painter().hline(at.x..=at.x + galley.size().x, line, egui::Stroke::new(1.0, colour));
+    }
+    ui.painter().galley(at, galley, colour);
+    hover(response, segment, elided)
+}
+
+/// What the hover of a part of the middle says: its whole text when the bar cuts it, then its own sentence.
+fn hover(response: Response, segment: &Segment, cut: bool) -> Response {
+    if !cut && segment.hover.is_none() {
+        return response;
+    }
+    response.on_hover_ui(|ui| {
+        if cut {
+            ui.label(segment.text.as_str());
+        }
+        if let Some(hover) = &segment.hover {
+            ui.label(hover.as_str());
+        }
+    })
 }
 
 fn one(ui: &mut egui::Ui, segment: &Segment) -> Option<(String, Value)> {
@@ -114,13 +244,8 @@ fn one(ui: &mut egui::Ui, segment: &Segment) -> Option<(String, Value)> {
     if segment.warn {
         text = text.color(ui.visuals().warn_fg_color);
     }
-    let mut response = if segment.command.is_some() || !segment.menu.is_empty() {
-        ui.add(egui::Button::new(text).frame(false))
-    } else if segment.gestures {
-        crate::key::gestures(ui, &segment.text)
-    } else {
-        ui.label(text)
-    };
+    let mut response =
+        if segment.command.is_some() || !segment.menu.is_empty() { ui.add(egui::Button::new(text).frame(false)) } else { ui.label(text) };
     if let Some(hover) = &segment.hover {
         response = response.on_hover_text(hover.as_str());
     }

@@ -167,6 +167,8 @@ pub enum Heard {
 pub struct Outcome {
     /// In a few words, then its outputs, one a line.
     pub said: String,
+    /// Those few words when it failed: an error, a fault, or a refusal. None for a run that ended well or was aborted.
+    pub failed: Option<String>,
     /// It ran (it was not refused) and wrote no trace, since `Record values` was off: a trace on the disk is of an
     /// earlier run.
     pub unrecorded: bool,
@@ -252,6 +254,7 @@ impl Running {
             return match texts.take() {
                 Some(texts) => Heard::Ended(Outcome {
                     said: outcome(&report, &self.function, &texts),
+                    failed: failed(&report, &self.function),
                     unrecorded: ran && !self.record,
                     console: std::mem::take(&mut self.console),
                 }),
@@ -310,17 +313,47 @@ impl Running {
     }
 }
 
+fn text(value: &Value, key: &str) -> String {
+    value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
+}
+
+/// Why a run of `function` failed, from its report: an error, a fault or a refusal; none when it ended well or was aborted.
+fn failed(report: &Value, function: &str) -> Option<String> {
+    let status = report.get("status").and_then(Value::as_str).unwrap_or_default();
+    (!matches!(status, "ok" | "aborted")).then(|| ended(report, function))
+}
+
 /// How a run of `function` ended, in a few words, from its report (commands.md 7), and `texts`, the text of each of its
 /// outputs that the session kept (cli.md 6.7).
 pub fn outcome(report: &Value, function: &str, texts: &[Option<String>]) -> String {
-    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let said = ended(report, function);
+    // Its outputs, one a line, each in the text that the session kept for it, which is the one `labcraft-cli run`
+    // writes: the panel and the command line agree by construction (cli.md 6.7; review of #493). Where there is no text,
+    // a session that runs nothing (D-22), or the report cut the value whole, its JSON form, as the command line shows it.
+    let outputs = report.get("outputs").and_then(Value::as_array).into_iter().flatten().enumerate().map(|(index, output)| {
+        let value = output.get("value").cloned().unwrap_or_default();
+        let shown = match texts.get(index).cloned().flatten() {
+            Some(text) if value.get("$cut").is_none() => text,
+            _ => value.to_string(),
+        };
+        let mut line = format!("{} = {}", text(output, "name"), shown);
+        if line.chars().count() > 120 {
+            line = line.chars().take(119).collect::<String>() + "…";
+        }
+        line
+    });
+    std::iter::once(said).chain(outputs).collect::<Vec<_>>().join("\n")
+}
+
+/// How a run of `function` ended, in a few words.
+fn ended(report: &Value, function: &str) -> String {
     let took = report
         .get("clock")
         .and_then(|clock| clock.get("real_ms"))
         .and_then(Value::as_f64)
         .map(|ms| if ms < 1_000.0 { format!(" in {ms:.0} ms") } else { format!(" in {:.1} s", ms / 1_000.0) })
         .unwrap_or_default();
-    let said = match report.get("status").and_then(Value::as_str).unwrap_or_default() {
+    match report.get("status").and_then(Value::as_str).unwrap_or_default() {
         "ok" => format!("Ended{took}"),
         "aborted" => format!("Aborted{took}"),
         "error" => {
@@ -347,23 +380,7 @@ pub fn outcome(report: &Value, function: &str, texts: &[Option<String>]) -> Stri
             if said.trim().is_empty() { "Not run".to_owned() } else { format!("Not run: {}", said.trim()) }
         }
         other => format!("Ended: {other}"),
-    };
-    // Its outputs, one a line, each in the text that the session kept for it, which is the one `labcraft-cli run`
-    // writes: the panel and the command line agree by construction (cli.md 6.7; review of #493). Where there is no text,
-    // a session that runs nothing (D-22), or the report cut the value whole, its JSON form, as the command line shows it.
-    let outputs = report.get("outputs").and_then(Value::as_array).into_iter().flatten().enumerate().map(|(index, output)| {
-        let value = output.get("value").cloned().unwrap_or_default();
-        let shown = match texts.get(index).cloned().flatten() {
-            Some(text) if value.get("$cut").is_none() => text,
-            _ => value.to_string(),
-        };
-        let mut line = format!("{} = {}", text(output, "name"), shown);
-        if line.chars().count() > 120 {
-            line = line.chars().take(119).collect::<String>() + "…";
-        }
-        line
-    });
-    std::iter::once(said).chain(outputs).collect::<Vec<_>>().join("\n")
+    }
 }
 
 #[cfg(test)]
@@ -477,7 +494,7 @@ mod tests {
         assert_eq!(running.follow(&host, 0.0), Heard::Ended(Outcome { said: "Ended".to_owned(), unrecorded: true, ..Outcome::default() }));
         // Refused, it did not run: no trace is not for want of `Record values`. A refused run has no id to ask texts of.
         let host = Scripted::new(vec![Ok(json!({ "status": "refused" }))]);
-        let refused = Outcome { said: "Not run".to_owned(), unrecorded: false, ..Outcome::default() };
+        let refused = Outcome { said: "Not run".to_owned(), failed: Some("Not run".to_owned()), unrecorded: false, ..Outcome::default() };
         let mut running = Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
         assert_eq!(running.follow(&host, 0.0), Heard::Ended(refused));

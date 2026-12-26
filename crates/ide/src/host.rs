@@ -8,6 +8,8 @@ use labcraft_engine::CommandError;
 use labcraft_engine::view::Published;
 use serde_json::Value;
 
+use crate::messages::Notice;
+
 /// What the window reads of the session: the snapshot of the view (architecture 12.5), and what the app says of the
 /// project around it.
 #[derive(Clone, Debug, Default)]
@@ -15,8 +17,9 @@ pub struct Snapshot {
     pub view: Arc<Published>,
     /// The project open, as the app shows it: its folder.
     pub project: Option<String>,
-    /// What the app must say: a folder that cannot be watched, a file of `--style` that does not read.
-    pub notices: Vec<String>,
+    /// The problems of LabCraft that last, each a line of `Problems` until the app no longer gives it (ide.md 2): a folder
+    /// that cannot be watched, a file of `--style` that does not read.
+    pub notices: Vec<Notice>,
     /// Which session of the app this is: another one, even of a project of the same name, is a new project for the
     /// window. The desktop opens one project per window, and gives 0.
     pub session: u64,

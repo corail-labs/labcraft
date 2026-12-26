@@ -192,9 +192,10 @@ impl TypeView {
         }
     }
 
-    /// Once a frame, shown or not: the answers that came. What the status bar is to say, and whether a command was refused.
-    pub fn follow(&mut self) -> (Vec<String>, bool) {
-        let (mut said, mut refused) = (Vec::new(), false);
+    /// Once a frame, shown or not: the answers that came. What the status bar is to say, in order: what a
+    /// command that was done broke, or why one was refused.
+    pub fn follow(&mut self) -> Vec<Result<String, String>> {
+        let mut said = Vec::new();
         let uses = &mut self.uses;
         self.asking.retain(|(member, reply)| match reply.take() {
             None => true,
@@ -214,17 +215,16 @@ impl TypeView {
             None => true,
             Some(Ok(_)) => {
                 if let Sent::Removed { member, uses, more } = sent {
-                    said.push(removed(member, *uses, *more));
+                    said.push(Ok(removed(member, *uses, *more)));
                 }
                 false
             }
             Some(Err(error)) => {
-                said.push(error.message);
-                refused = true;
+                said.push(Err(error.message));
                 false
             }
         });
-        (said, refused)
+        said
     }
 
     /// Whether it waits for an answer.

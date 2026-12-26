@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use egui::RichText;
 use kit_shell::icon::{self, Icon};
+use kit_shell::icon_bar::Badge;
 use kit_shell::inspector::{self, Field, Section};
 use labcraft_diagram::{CallBlock, Drawing, Overlay, StructureKind};
 use labcraft_editor::insertion::{self, Catalog, EntryKind};
@@ -22,6 +23,7 @@ use serde_json::{Value, json};
 use crate::console::{Console, RunTab};
 use crate::grid;
 use crate::host::{Host, Reply};
+use crate::messages::{Notice, Offer};
 use crate::running::RunOn;
 
 /// What a panel asks the window for.
@@ -37,6 +39,10 @@ pub enum Asked {
     /// Show this function, and in its view `Text` this place of its file, lines and columns from 1: a click in
     /// `Problems`.
     ShowAt { function: String, file: String, line: u32, column: u32 },
+    /// Show the function or the type of this file on its view `Text`, which offers back the text kept of it.
+    ShowText { file: String },
+    /// `Open the file` of a line of LabCraft in `Problems`: this file of the disk.
+    OpenFile(std::path::PathBuf),
     /// A command of the session.
     Command(String, Value),
     /// An action of the window (`ide.*`).
@@ -1544,12 +1550,57 @@ pub struct Unparsed<'a> {
     pub line: Option<u32>,
 }
 
-/// `Problems`: the diagnostics of the project, by file, error first, with the error of a text typed that does not parse
-/// before those of its file; a click shows the function, and in its view `Text` the place.
-pub fn problems(ui: &mut egui::Ui, published: &Published, shown: &Shown, filter: &mut ProblemsFilter, unparsed: &[Unparsed<'_>]) -> Option<Asked> {
+/// The badge of `Problems` (ide.md 2): the errors of the project and the problems of LabCraft, in the warning colour when
+/// there is no error; none when there is nothing to count.
+pub fn badge(errors: u64, lasting: usize) -> Option<Badge> {
+    let lasting = u64::try_from(lasting).unwrap_or(u64::MAX);
+    let said = match (errors, lasting) {
+        (0, 0) => return None,
+        (_, 0) => counted(errors, "error"),
+        (0, _) => counted(lasting, "LabCraft problem"),
+        _ => format!("{}, {}", counted(errors, "error"), counted(lasting, "LabCraft problem")),
+    };
+    Some(Badge { count: errors.saturating_add(lasting), warn: errors == 0, said })
+}
+
+/// The problems of LabCraft itself, at the top of `Problems` whatever its filters (ide.md 4): each with what it offers.
+fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice]) -> Option<Asked> {
+    let mut asked = None;
+    ui.label(RichText::new("LabCraft").strong().small());
+    for notice in lasting {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(&notice.text).color(ui.visuals().warn_fg_color));
+            match &notice.offer {
+                Some(Offer::OpenFile(path)) if ui.button("Open the file").on_hover_text(path.display().to_string()).clicked() => {
+                    asked = Some(Asked::OpenFile(path.clone()));
+                }
+                Some(Offer::ShowText(file)) if ui.button("Show the text").clicked() => asked = Some(Asked::ShowText { file: file.clone() }),
+                _ => {}
+            }
+        });
+    }
+    asked
+}
+
+/// `Problems`: the problems of LabCraft that last, then the diagnostics of the project, by file, error first, with the
+/// error of a text typed that does not parse before those of its file; a click shows the function, and in its view `Text`
+/// the place.
+pub fn problems(
+    ui: &mut egui::Ui,
+    published: &Published,
+    shown: &Shown,
+    filter: &mut ProblemsFilter,
+    lasting: &[Notice],
+    unparsed: &[Unparsed<'_>],
+) -> Option<Asked> {
     let mut asked = None;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("{}, {}", counted(published.errors, "error"), counted(published.warnings, "warning"))).strong());
+        let (errors, warnings) = (counted(published.errors, "error"), counted(published.warnings, "warning"));
+        let count = match lasting.len() {
+            0 => format!("{errors}, {warnings}"),
+            lasting => format!("{errors}, {warnings}, {}", counted(lasting as u64, "LabCraft problem")),
+        };
+        ui.label(RichText::new(count).strong());
         ui.checkbox(&mut filter.errors_only, "Errors only");
         ui.checkbox(&mut filter.shown_only, "Function shown only");
     });
@@ -1564,6 +1615,9 @@ pub fn problems(ui: &mut egui::Ui, published: &Published, shown: &Shown, filter:
     let function_of = |file: &str| published.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone());
     let diagnostics: &[labcraft_types::Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        if !lasting.is_empty() {
+            asked = of_labcraft(ui, lasting);
+        }
         let mut by_file: BTreeMap<&str, Vec<&labcraft_types::Diagnostic>> = BTreeMap::new();
         let typed: Vec<&Unparsed<'_>> = unparsed.iter().filter(|text| !filter.shown_only || shown_file == Some(text.file)).collect();
         for text in &typed {
@@ -1612,7 +1666,7 @@ pub fn problems(ui: &mut egui::Ui, published: &Published, shown: &Shown, filter:
                 }
             }
         }
-        if diagnostics.is_empty() && typed.is_empty() {
+        if diagnostics.is_empty() && typed.is_empty() && lasting.is_empty() {
             ui.label(RichText::new("No problem").weak());
         }
     });
@@ -1796,6 +1850,16 @@ pub fn trace_status(trace: &TracePart) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ide.md 2: the badge of `Problems` counts both, and is in the warning colour while the project has no error.
+    #[test]
+    fn the_badge_of_problems_warns_when_only_labcraft_has_problems() {
+        let of = |errors, lasting| badge(errors, lasting).map(|badge| (badge.count, badge.warn, badge.said));
+        assert_eq!(of(0, 0), None);
+        assert_eq!(of(2, 0), Some((2, false, "2 errors".to_owned())));
+        assert_eq!(of(0, 1), Some((1, true, "1 LabCraft problem".to_owned())));
+        assert_eq!(of(1, 2), Some((3, false, "1 error, 2 LabCraft problems".to_owned())));
+    }
 
     fn listed(function: &str, file: &str) -> Listed {
         Listed {

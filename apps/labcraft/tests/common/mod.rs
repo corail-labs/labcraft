@@ -32,6 +32,11 @@ impl Drop for Folder {
     }
 }
 
+/// The problems that last, one after the other.
+pub fn said(snapshot: &labcraft_ide::Snapshot) -> String {
+    snapshot.notices.iter().map(|notice| notice.text.as_str()).collect::<Vec<_>>().join("; ")
+}
+
 /// The session of a project on its thread, opened on `function`, or on its first one.
 pub fn spawn(folder: &Path, new: bool, function: Option<String>) -> Handle {
     let opening = Opening {

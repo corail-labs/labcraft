@@ -1146,7 +1146,7 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   shown in tabs, a structure or a construction unfolded, a node in standard view, the iteration chosen of a loop, the selection last as
   long as the session.
 - `--style FILE`: draw with the values of the notation in `FILE` (visual-notation, 10), a file of TOML, read again
-  each time it is saved; when it does not exist, the window writes the defaults into it. A value unknown or out of its range leaves the values before, and the window says why; colours below the
+  each time it is saved; when it does not exist, the window writes the defaults into it. A value unknown or out of its range leaves the values before, and `Problems` says why, with `Open the file`; colours below the
   contrasts of visual-notation 8 are taken, and said. It is a tool to tune the notation, not a preference: nothing
   else reads the file, and every export draws with the defaults.
 - `--help` and `--version` print and exit with 0. On Windows `labcraft` is a program of the window, which opens no

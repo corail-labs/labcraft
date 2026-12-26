@@ -11,7 +11,7 @@ use craft_ui_contract::runtime::env::{Env, Label};
 use craft_ui_panels::docking::PanelDrag;
 use egui::Rect;
 use kit_shell::icon::Icon;
-use kit_shell::icon_bar::{self, Badge, Item};
+use kit_shell::icon_bar::{self, Item};
 use kit_shell::panel_header;
 use kit_shell::theme::Tokens;
 use kit_shell::top_bar::AreaToggle;
@@ -101,8 +101,7 @@ impl Ide {
     /// The icons of the views of `area`, in the order of the views; at the bottom of a bar, the first is the lowest.
     fn items(&self, zones: &Zones, area: Area, view: &Published) -> Vec<(Pane, Item)> {
         let item = |pane: &Pane| {
-            let badge =
-                (*pane == Pane::Problems && view.errors > 0).then(|| Badge { count: view.errors, said: panels::counted(view.errors, "error") });
+            let badge = (*pane == Pane::Problems).then(|| panels::badge(view.errors, self.lasting.len())).flatten();
             let item = Item {
                 icon: icon_of(pane),
                 name: pane.title(),

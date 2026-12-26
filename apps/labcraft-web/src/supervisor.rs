@@ -332,7 +332,7 @@ impl Supervisor {
                 }
                 // The settings of the user are the session's once it holds them: a worker that starts again takes them.
                 if let Ok(settings) = serde_json::from_str::<Value>(&answer.seen.settings)
-                    && settings.get("given") == Some(&Value::Bool(true))
+                    && settings.get("given").and_then(Value::as_u64).is_some_and(|given| given > 0)
                     && let Some(user) = settings.get("user")
                 {
                     self.user_settings = user.to_string();
@@ -639,7 +639,7 @@ impl Supervisor {
         Snapshot {
             view: self.published.clone(),
             project: self.folder_name().map(str::to_owned),
-            notices: self.notices(),
+            notices: self.notices().into_iter().map(Into::into).collect(),
             session: self.counts.opened,
             waiting: None,
             steps: Default::default(),
@@ -729,7 +729,7 @@ fn stores_of(json: &str) -> labcraft_engine::settings::Stores {
         _ => serde_json::Map::new(),
     };
     let (user, project) = (map("user"), map("project"));
-    labcraft_engine::settings::Stores { user, project, given: settings.get("given") == Some(&Value::Bool(true)) }
+    labcraft_engine::settings::Stores { user, project, given: settings.get("given").and_then(Value::as_u64).unwrap_or_default() }
 }
 
 #[cfg(test)]

@@ -59,6 +59,8 @@ pub struct Bends {
     /// By frame, from the value down to its reader: the structure that the wire goes into from that frame, none in the
     /// frame of the reader, and the points, in units of that frame.
     pub frames: Vec<FrameBends>,
+    /// How many the file cannot keep where the wire goes: said once the insertion is done.
+    pub left_out: usize,
 }
 
 /// The bends of a wire in one frame: the structure that it goes into from there, none in the frame of its reader, and
@@ -187,10 +189,7 @@ impl Canvas {
                 let (source, reader) = if port.input { (body, port.body) } else { (port.body, body) };
                 let value = if port.input { String::new() } else { port.value.clone() };
                 let (frames, left_out) = wiring.frames(&drawing, source, reader);
-                if left_out > 0 {
-                    self.queued.push(crate::Intent::Say(crate::bends_left_out(left_out)));
-                }
-                Bends { value, frames }
+                Bends { value, frames, left_out }
             });
             return Some(Quick { at: Some(at), within, screen: to_screen(unit), source, paste: false, bends, open, leave });
         }

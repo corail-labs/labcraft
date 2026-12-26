@@ -177,7 +177,7 @@ impl Session {
     /// web, the command line. Those it does not know, or whose value is wrong, are left out.
     pub fn set_user_settings(&mut self, keys: &serde_json::Map<String, Value>) {
         self.settings.stores.user = crate::settings::valid_keys(keys);
-        self.settings.stores.given = true;
+        self.settings.stores.given += 1;
         crate::view::settings_changed(self);
         self.view.settle();
     }

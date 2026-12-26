@@ -262,6 +262,8 @@ pub enum Intent {
     Paste(Pos2),
     /// What the status bar says, and a screen reader announces (notation 2.6): why a drop wrote nothing.
     Say(String),
+    /// The same, of a gesture that is done: what it left out.
+    Tip(String),
     /// The values of a variadic call or an array (notation 2.6), in one `commands.batch` labelled `label`: `add` holes
     /// after its last value (`input.add_value` with `to`, `e3.errs` or `k`), then each of `remove` removed, in that
     /// order (`input.remove_value`, `e3.errs.2`), the last first.
@@ -3026,10 +3028,12 @@ impl Canvas {
                 || signature::makeable(drawing, from).is_some_and(|(side, _)| signature::function_edge(drawing, at, reach) == Some(side)));
         if on_edge {
             // A part that the edge adds has a name that the command gives: no route names the wire yet.
-            let left_out = wiring.bends.len();
+            let (left_out, before) = (wiring.bends.len(), input.intents.len());
             self.drop_wire(drawing, rules, input, &visible);
-            if left_out > 0 {
-                input.intents.push(Intent::Say(bends_left_out(left_out)));
+            // Only of a wire made: a refusal stays the last word.
+            let made = input.intents.get(before..).is_some_and(|intents| intents.iter().any(|intent| !matches!(intent, Intent::Say(_))));
+            if left_out > 0 && made {
+                input.intents.push(Intent::Tip(bends_left_out(left_out)));
             }
         } else if on_something {
             input.intents.push(Intent::Say("A bend goes on the empty canvas: a click on a terminal ends the wire".to_owned()));
@@ -3069,7 +3073,7 @@ impl Canvas {
             Ok((leave, _)) if leave.moved.as_ref().is_some_and(|moved| moved.at == leave.at) => self.wiring = None,
             Ok((leave, left_out)) => {
                 if left_out > 0 {
-                    input.intents.push(Intent::Say(bends_left_out(left_out)));
+                    input.intents.push(Intent::Tip(bends_left_out(left_out)));
                 }
                 input.intents.push(Intent::Leave(leave));
                 wiring.state = wiring::State::Asked;
@@ -3157,7 +3161,7 @@ impl Canvas {
                 let left_out = wiring.routes(drawing, over, &through).1;
                 let Some(intent) = wiring.intent(drawing, over, replace, accept_mismatch, through) else { return };
                 if left_out > 0 {
-                    input.intents.push(Intent::Say(bends_left_out(left_out)));
+                    input.intents.push(Intent::Tip(bends_left_out(left_out)));
                 }
                 // The old wire retracts, visibly (notation 2.4).
                 let target = if drawing.ports.get(over).is_some_and(|port| port.input) { Some(over) } else { Some(wiring.from) };
@@ -4670,7 +4674,7 @@ fn paint_latent_order(
 }
 
 /// What the status bar says of bends that a wire cannot keep (decision of the owner, 2026-12-17).
-pub(crate) fn bends_left_out(count: usize) -> String {
+pub fn bends_left_out(count: usize) -> String {
     let bends = if count == 1 { "1 bend".to_owned() } else { format!("{count} bends") };
     format!("{bends} left out: the file cannot keep them where the wire goes")
 }

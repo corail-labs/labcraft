@@ -2010,7 +2010,8 @@ fuzzing looks for (12.10).
   writes them back at each change (`Session::on_user_settings`) and does not draw with them
   (`Session::draw_without_user_settings`), and a window reads them in what the session publishes
   (`Published::settings`), keeps them with its own settings, and its app writes them. A session whose keys the host
-  has not given (`Stores::given`, a worker started again) gets them from the window.
+  has not given (`Stores::given` at 0, a worker started again) gets them from the window. `given` counts the times: the
+  window does not follow what a session published before it took the last keys that it was given.
 - **The state of the view** is `engine::view::View`, the only one; what the window
   reads is a snapshot, `Arc<Published>`, made from it after each command that changed it, and kept nowhere else. It
   holds the selection of each window and the gesture in progress, which `view.get_state` returns (ide.md 8). The
@@ -2134,10 +2135,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   thread and a channel on the desktop, a worker on the web (10.8). So the window is written once.
 - **The host and the layout.** `Host` has three methods: `send(id, params) -> Reply`, a reply that the window takes
   when it comes, never waiting for it; `snapshot() -> Snapshot`, the `Arc<Published>` of the session with the folder
-  of the project and the notices of the app; `set_zoom(function, zoom)`, the zoom of the canvas of a function with a
+  of the project and the problems of LabCraft that last (`Notice`); `set_zoom(function, zoom)`, the zoom of the canvas of a function with a
   tab, which is no command (each window has its canvas). What only
   an app does, the window asks for as `Outward`: a new project, a folder to open, a recent project, an example, a
-  link, a trace anywhere on the disk, a check for a newer version (ide.md 2), which the desktop app makes on a thread
+  link, a trace anywhere on the disk, a file to open in the editor of the system, a check for a newer version (ide.md 2), which the desktop app makes on a thread
   of its own and gives back with `Ide::update_found`. The layout is a `Workspace<Pane>` of `craft-behavior`, kept in the settings of the
   user without the tabs of functions, which are the session's (`opened`): the window follows them each frame. The
   module `areas` of `ide` alone knows the shape of its tree, the three areas around the centre (ide.md 2): it builds the
@@ -2159,6 +2160,12 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   registry that is in no menu, in no setting and not in the list of those that the palette alone has; the menus outside
   the bar are lists of the test. The icons of `kit-shell`
   are drawn as lines: a glyph that no installed face has stops egui, and the web has no fonts of the system.
+- **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which knows no window.
+  `Messages` holds the message that passes, one at a time, with its kind (a refusal, a tip, a run that failed, the answer
+  of `Save`), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip
+  as `Intent::Tip`. `status` of `kit-shell` draws it in the `Middle` of the bar. A problem that lasts is a `Notice`, its
+  text and what it offers: those of the session come in the `Snapshot`, those that the app finds outside a session by
+  `Ide::set_lasting`, which takes them away too.
 - **The commands of a move.** `Intent::Move` is `node.move`; with the setting "fix every node at the first move", a
   `commands.batch` of a `node.place` of every other free node where the drawing puts it, then the `node.move`, one
   step. `Intent::Arrange` and `ide.arrange` (Shift+Alt+F, on the canvas that has

@@ -91,7 +91,7 @@ fn a_change_beside_a_busy_log() -> Duration {
     let folder = Folder::new(&[("main.lcf", ONE)]);
     let missing = folder.0.join("no-such-library");
     let session = spawn(&folder.0, vec![missing.clone()], None);
-    let notice = session.snapshot().notices.join("; ");
+    let notice = common::said(&session.snapshot());
     // Only the missing path is looked at every second: one path in the notice.
     assert!(notice.contains("no-such-library") && notice.matches('`').count() == 2, "{notice}");
     std::thread::sleep(Duration::from_millis(300));

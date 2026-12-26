@@ -38,7 +38,7 @@ use labcraft::updates::Checker;
 use labcraft_diagram::style;
 use labcraft_editor::Canvas;
 use labcraft_engine::settings as keyed;
-use labcraft_ide::{Host, Ide, Outward, Reply, StartList};
+use labcraft_ide::{Host, Ide, Lasting, Notice, Outward, Reply, StartList};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -108,9 +108,16 @@ impl Prefs {
 
 #[cfg(test)]
 mod tests {
-    use super::{PANICKED, Prefs, bug_said, ended, keyed};
+    use super::{PANICKED, Prefs, bug_said, comes_back, ended, keyed};
     use serde_json::{Map, json};
     use std::process::ExitCode;
+
+    #[test]
+    fn a_window_comes_back_once_each_time_it_takes_the_focus() {
+        let mut had = true;
+        let frames = [true, false, false, true, true, false, true];
+        assert_eq!(frames.map(|focused| comes_back(&mut had, focused)), [false, false, false, true, false, false, true]);
+    }
 
     /// #701: the box of a bug that stopped the program says what the panic said and where to report it, the issues of
     /// the repository.
@@ -357,6 +364,11 @@ struct App {
     /// The keys of the user as `settings.toml` held them when read, then as this window last wrote them: a write
     /// changes only those that differ, and keeps those another process wrote.
     kept: Map<String, Value>,
+    /// `settings.toml` does not read, or cannot be written: read again each time a window of LabCraft takes the focus.
+    settings_fail: bool,
+    /// A window of LabCraft had the focus at the last frame, and the user came back to it since the settings were read.
+    focused: bool,
+    back: bool,
     dialogs: Dialogs<Ask>,
     start: StartList,
     /// Whether each recent project is still there, looked at off the thread of the window.
@@ -404,6 +416,9 @@ impl App {
             opening: None,
             prefs,
             kept,
+            settings_fail: false,
+            focused: true,
+            back: false,
             dialogs,
             start: StartList { recent: Vec::new(), examples: labcraft_ide::catalog::folders(false), problem: None, in_memory: false },
             found: None,
@@ -417,9 +432,7 @@ impl App {
         app.ide.set_connects_agents(true);
         app.ide.set_reaches_hardware(true);
         app.ide.set_checks_updates(true);
-        if let Some(problem) = problem {
-            app.say_on_start(problem);
-        }
+        app.settings_problem(problem);
         if fields || viewer {
             app.save_window();
         }
@@ -558,9 +571,13 @@ impl App {
         });
         match spawned {
             Ok(_) => self.channel_opening = Some(receiver),
-            Err(error) if self.ide.ai_enabled() => self.ide.say(format!("No AI agent can attach to this window: {error}")),
-            Err(_) => {}
+            Err(error) => self.no_agent(&error.to_string()),
         }
+    }
+
+    /// No agent can attach while the project is open: said as long as AI is on (ide.md 8).
+    fn no_agent(&mut self, why: &str) {
+        self.ide.set_lasting(Lasting::Agents, Some(format!("No AI agent can attach to this window: {why}").into()));
     }
 
     /// The channel once open; the switch of AI, the agents attached and the questions about them to the window, when
@@ -573,9 +590,7 @@ impl App {
                     self.channel = channel;
                     self.keep_policies();
                 }
-                // Nothing of AI while it is off.
-                Err(why) if self.ide.ai_enabled() => self.ide.say(format!("No AI agent can attach to this window: {why}")),
-                Err(_) => {}
+                Err(why) => self.no_agent(&why),
             }
         }
         let Some(channel) = &self.channel else { return };
@@ -656,6 +671,11 @@ impl App {
             }
             Outward::OpenExample(at) => self.dialogs.ask(FileDialog::folder().title("Choose an empty folder for the copy"), Ask::Example(at)),
             Outward::OpenLink(link) => ctx.open_url(egui::OpenUrl::new_tab(link)),
+            Outward::OpenFile(path) => {
+                if let Err(why) = craft_platform::open::open_file(&path) {
+                    self.ide.say(format!("`{}` could not be opened: {why}", path.display()));
+                }
+            }
             Outward::OpenTrace(function) => {
                 self.dialogs.ask(FileDialog::open().title("Open a trace").filter("Trace", &["jsonl"]), Ask::Trace(function))
             }
@@ -785,29 +805,86 @@ impl App {
         }
     }
 
-    /// The settings of the window, kept; the theme of `--theme` is for this window only (cli.md 8): the one saved stays,
-    /// unless the user changed the theme here.
-    fn save_window(&mut self) {
-        let mut window = self.ide.prefs();
-        let mut keys = std::mem::take(&mut window.settings);
-        if let Some(theme) = self.options.theme
-            && keys.get(keyed::THEME) == Some(&json!(theme_name(theme)))
-        {
+    /// The theme of `--theme`, which is for this window only (cli.md 8), while `keys` have it: until the user changes it here.
+    fn theme_given(&self, keys: &Map<String, Value>) -> Option<Value> {
+        self.options.theme.map(|theme| json!(theme_name(theme))).filter(|given| keys.get(keyed::THEME) == Some(given))
+    }
+
+    /// `keys` of the window, as they are to be kept: with the theme saved in place of that of `--theme`.
+    fn to_keep(&self, mut keys: Map<String, Value>) -> Map<String, Value> {
+        if self.theme_given(&keys).is_some() {
             match self.kept.get(keyed::THEME) {
                 Some(saved) => keys.insert(keyed::THEME.to_owned(), saved.clone()),
                 None => keys.remove(keyed::THEME),
             };
         }
+        keys
+    }
+
+    /// What is wrong with `settings.toml`, said until it is solved (ide.md 2), or that nothing is.
+    fn settings_problem(&mut self, problem: Option<String>) {
+        self.settings_fail = problem.is_some();
+        let notice = problem.map(|text| match labcraft_cli::user_settings::path() {
+            Some(path) => Notice::open_file(text, path),
+            None => text.into(),
+        });
+        self.ide.set_lasting(Lasting::Settings, notice);
+    }
+
+    /// `settings.toml` had a problem: read again (commands.md 9.7). Once it reads, its keys are those of the window, with
+    /// what the user changed here meanwhile, which [`App::save_window`] writes to it. Whether it reads.
+    fn settings_again(&mut self) -> bool {
+        let (file, problem) = labcraft_cli::user_settings::read();
+        if problem.is_some() {
+            self.settings_problem(problem);
+            return false;
+        }
+        let window = self.ide.prefs().settings;
+        let given = self.theme_given(&window);
+        let mut keys = labcraft_cli::user_settings::merged(&file, &self.kept, &self.to_keep(window.clone()));
+        self.kept = file;
+        if let Some(theme) = given {
+            keys.insert(keyed::THEME.to_owned(), theme);
+        }
+        // A file that reads but is not written comes here at each save: most change nothing.
+        if keys != window {
+            self.ide.set_user_settings(keys, self.project.as_ref().map(|project| project as &dyn Host));
+        }
+        self.settings_problem(None);
+        true
+    }
+
+    /// The user comes back to LabCraft, from the editor of the system for instance: a problem of the settings may be solved.
+    /// Not while a project opens: its session holds the keys of before, and takes those read only once it is there.
+    fn follow_settings_file(&mut self) {
+        if self.opening.is_none() && std::mem::take(&mut self.back) && self.settings_fail && self.settings_again() {
+            self.save_window();
+            self.keep_policies();
+        }
+    }
+
+    /// The settings of the window, kept.
+    fn save_window(&mut self) {
+        let reads = !self.settings_fail || (self.opening.is_none() && self.settings_again());
+        let mut window = self.ide.prefs();
+        let keys = self.to_keep(std::mem::take(&mut window.settings));
         if self.kept != keys {
-            match labcraft_cli::user_settings::write(&self.kept, &keys) {
-                Ok(()) => self.kept = keys,
-                Err(error) => {
-                    self.say_on_start(error.message);
-                    // The fields of an earlier LabCraft stay in its file until they are in `settings.toml`.
-                    if !self.prefs.get().window.fields_taken {
-                        return;
+            let written = reads
+                && match labcraft_cli::user_settings::write(&self.kept, &keys) {
+                    Ok(()) => {
+                        self.kept = keys;
+                        true
                     }
-                }
+                    Err(error) => {
+                        // Broken since it was read: what is wrong with it, as at the start.
+                        let unread = (error.code == "file.unparsed").then(|| labcraft_cli::user_settings::read().1).flatten();
+                        self.settings_problem(Some(unread.unwrap_or(error.message)));
+                        false
+                    }
+                };
+            // The fields of an earlier LabCraft stay in its file until they are in `settings.toml`.
+            if !written && !self.prefs.get().window.fields_taken {
+                return;
             }
         }
         self.prefs.update(|prefs| {
@@ -825,9 +902,18 @@ impl App {
     }
 }
 
+/// Whether a window of LabCraft takes the focus in this frame, `had` it in the last one.
+fn comes_back(had: &mut bool, focused: bool) -> bool {
+    let before = std::mem::replace(had, focused);
+    focused && !before
+}
+
 impl eframe::App for App {
-    fn raw_input_hook(&mut self, ctx: &egui::Context, _: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         self.ide.before_input(ctx);
+        // Here, and not in `ui`, which eframe does not call while the window is minimized.
+        let focused = input.viewports.values().any(|viewport| viewport.focused == Some(true));
+        self.back |= comes_back(&mut self.focused, focused);
     }
 
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -892,6 +978,7 @@ impl eframe::App for App {
             ctx.request_repaint_after(due);
         }
         self.ask_about_agents();
+        self.follow_settings_file();
         let host = self.project.as_ref().map(|project| project as &dyn Host);
         let outward = self.ide.show(ui, host, &self.start);
         // An answer given in this frame reaches the agent now.

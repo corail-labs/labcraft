@@ -34,10 +34,12 @@ pub struct Item {
     pub badge: Option<Badge>,
 }
 
-/// A number on an icon, in red, and what it counts, for the readers of the screen (`3 errors`).
+/// A number on an icon, and what it counts, for the readers of the screen (`3 errors`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Badge {
     pub count: u64,
+    /// In the warning colour, not in red: nothing that it counts is an error.
+    pub warn: bool,
     pub said: String,
 }
 
@@ -96,11 +98,12 @@ fn one(ui: &mut egui::Ui, item: &Item, rect: Rect) -> Response {
     let tokens = Tokens::of(ui.ctx());
     button(ui, &response, rect, item.icon, item.shown, &tokens);
     if let Some(badge) = &item.badge {
-        let galley = ui.painter().layout_no_wrap(badge.text(), egui::FontId::proportional(10.0), tokens.on_danger);
+        let (ground, ink) = if badge.warn { (tokens.warn, tokens.on_warn) } else { (tokens.danger, tokens.on_danger) };
+        let galley = ui.painter().layout_no_wrap(badge.text(), egui::FontId::proportional(10.0), ink);
         let size = Vec2::new((galley.size().x + 8.0).max(15.0), 15.0);
         let place = Rect::from_min_size(rect.max + Vec2::splat(3.0) - size, size);
-        ui.painter().rect_filled(place, 7.5, tokens.danger);
-        ui.painter().galley(place.center() - galley.size() / 2.0, galley, tokens.on_danger);
+        ui.painter().rect_filled(place, 7.5, ground);
+        ui.painter().galley(place.center() - galley.size() / 2.0, galley, ink);
     }
     let said = match &item.badge {
         Some(badge) => format!("{}, {}", item.name, badge.said),

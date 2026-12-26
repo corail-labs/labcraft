@@ -74,8 +74,9 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `▷` of `Ru
 - **Right: what is selected.** `Inspector` (section 4).
 - **Bottom: what happens.** `Problems` and `Run`, two tabs.
 - **At the two sides, the bars of icons** (below), an icon for each view.
-- **The status bar**: the file shown and whether it is written; the last step of the history and its author
-  ([commands.md](commands.md) 9.1); on the right, in the `Text` view, the line and the column *(planned)*; then, before color by type, where a
+- **The status bar**: on the left, the file shown and whether it is written; in the middle, one thing at a time: a
+  message ("The messages", below), the gestures under the pointer, or the last step of the history and its author
+  ([commands.md](commands.md) 9.1); on the right, in the `Text` view, the line and the column (`Line 21, column 13`); then, before color by type, where a
   run of the function shown would go, as the `Run` panel chooses it (section 4): `Simulation`, `No simulation` or
   `Real hardware` ([io.md](io.md) 9), the last only when the run would reach it, in real time, and only it tinted (the
   warning color of the theme); while an operator window is open (section 9), which runs in real time whatever the toggle
@@ -87,16 +88,17 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `▷` of `Ru
   (notation 4.3); the zoom, which a click opens on its menu: `Fit` (Ctrl+0), then `100 %` (Ctrl+1), 50 % and 200 %,
   each around the centre of the view (notation 7), on the canvas of the window that has focus. Like Ctrl+wheel, they
   move the view only: no command of the program, no step of undo.
-  `Save` (Ctrl+S, Cmd+S on macOS, and the command palette) writes no file and makes no step of undo: right after the
-  file shown, the status bar answers `Already written: every change is, as you make it` *(proposed)*, for 4 seconds
-  *(proposed)*. A field in place that is open (notation 2.6), on the diagram, on the panel, for a name in `Project` or
+  The middle takes the room that the two sides leave, in the centre of the bar where it can: a text too long for it is
+  cut, on one line, and its hover gives the whole of it; a refusal with no room for its text keeps its orange mark.
+  `Save` (Ctrl+S, Cmd+S on macOS, and the command palette) writes no file and makes no step of undo: the middle of the
+  status bar answers `Already written: every change is, as you make it` *(proposed)*, for 4 seconds *(proposed)*. A field in place that is open (notation 2.6), on the diagram, on the panel, for a name in `Project` or
   in the view `Type`, is entered first, as Enter enters it, or Ctrl+Enter one of several lines, and the status bar
   answers once it is written. It does not answer while a field holds what is not in the files (a name refused, a text of
   the `Inspector` that its field has not written yet), nor while a new terminal waits for its type.
   In the view `Text`, a text typed that still waits for its pause ([commands.md](commands.md) 9.1) is written at once
   instead, as when the view loses the focus, and the status bar does not answer; a text that does not read keeps its
   banner. The web page has no `Save`: the browser takes Ctrl+S, and `Download` saves the project (section 12).
-  With the pointer over a node, a wire or a terminal of the canvas, the status bar also names the gestures that act on
+  With the pointer over a node, a wire or a terminal of the canvas, the middle of the status bar names the gestures that act on
   it, as `drag: move a segment · Alt+drag: branch · click: select · Shift+click: add · Ctrl+click: add` over a wire. With a modifier held, it keeps the gestures of that
   modifier, and the cursor takes the shape of what a drag would do: a cross for a branch, a hand for the end of a wire.
   A row shows only where its target in the table of gestures holds: `Ctrl+drag` on a wired terminal, `Alt+drag` on a
@@ -139,8 +141,8 @@ floating one included; one that was hidden stands behind the others, and an area
   the upper half of the bar on the left is the left area's, its lower half the bottom one's. A bar stays, even with no
   icon. *(planned)* `Build` joins the top of the bar on the left and `Agent` the bar on the right (section 6), and the
   help goes where the `Inspector` goes.
-- **The badge of `Problems`** counts the errors of the project, in red, and none shows when there is none. *(planned)* It
-  counts the problems of LabCraft itself too (section 4), orange when LabCraft alone has one.
+- **The badge of `Problems`** counts the errors of the project and the problems of LabCraft itself (section 4), and none
+  shows when there is none. It is red, and orange when LabCraft alone has a problem.
 - **Choosing the icons.** After the views of a bar, “…”, and a right click on the bar, open the list of its views,
   checked, to choose those that keep their icon (`view.toggle_icon`), and `Reset the bar`, which gives every icon back and
   moves nothing (`view.reset_bar`). A view taken off the bar stays in `View`, with its key, and in the command palette:
@@ -209,15 +211,23 @@ On the web, a key that the browser keeps for itself leaves the icon, the toggle 
 Where the window shows a key, each of its keys has its own cap (`Ctrl` + `Shift` + `P`): in the field of the command
 palette, the status bar, the hovers and the panels. The menus and the context menus keep it as a text.
 
-**The messages** *(planned)*. A message never moves the canvas and never pops up over it. Today a refusal, a failed run
-and a problem of LabCraft show in a band under the top bar, which goes.
+**The messages.** A message never moves the canvas and never pops up over it.
 
 - **The middle of the status bar** says one thing at a time, the first of: why a command or a gesture has just been
-  refused, or a tip on the gesture just made, for a few seconds; the gestures that act on what is under the pointer (the
-  hints, above); the last step of the history and its author.
-- **A run that fails** says so there too, and in the panel `Run`; a click on the message shows the panel.
-- **A problem of LabCraft that lasts**, such as settings that cannot be read, is a line at the top of `Problems`, under
-  the name LabCraft, with what it can offer (`Open the file`), until it is solved.
+  refused, with an orange mark, or a tip on the gesture just made, with none; the gestures that act on what is under the
+  pointer (the hints, above); the last step of the history and its author. A message stays 8 seconds, and as long as the
+  pointer is over it. A new one takes its place, and so does the next gesture done or undone: what was refused is past.
+- **A run that fails** (an error, a fault, a run refused) says so there too, and in the panel `Run`; a click on the
+  message shows the panel. Its 8 seconds start when the user next moves the pointer or presses a key in the window, since
+  they may be away. A run that is aborted says nothing there.
+- **A problem of LabCraft that lasts** is a line at the top of `Problems`, under the name LabCraft, with what it can
+  offer, until it is solved: the settings of the user that cannot be read or written, and a file of `--style` that is
+  refused or whose colours lack contrast (`Open the file`, in the editor of the system); a text that did not read and was
+  kept (`Show the text`, on the view `Text` that offers it back); a folder that cannot be watched, or no agent that can
+  attach while AI is on. The settings are read again when the user comes back to LabCraft
+  ([commands.md](commands.md) 9.7). With no project open, the start page says what is wrong with the settings.
+- **The readers of the screen** announce a message and the last step of the history, once each, and not the gestures
+  under the pointer.
 - What speaks of one view stays on that view: the band of a function that no longer draws (section 3), the line of a
   function that is read only. So do the questions of an agent and the notice of its edits (section 8).
 
@@ -640,9 +650,9 @@ not read opens on `Text`.
   A link at its end opens the page of the site on the same subject. The text comes with LabCraft: without a network, the
   link alone is missing.
 - **`Problems`**: the diagnostics of the project, by file, error first; a click opens the function and selects the
-  node, or the line in the `Text` view. A filter by severity, and one for the function shown. *(planned)* The problems of
-  LabCraft itself come first (section 2, "The messages"); a right click on a line has `Copy`, which copies its code, its
-  place and its message.
+  node, or the line in the `Text` view. A filter by severity, and one for the function shown. The problems of
+  LabCraft itself come first (section 2, "The messages"), whatever the filters, and the header counts them. *(planned)* A
+  right click on a line has `Copy`, which copies its code, its place and its message.
 - **`Run`**: the run of the function shown, its status, its report and its trace, and the choice of the bench alone (#578; the clock is the toggle of the toolbar, section 3):
   a simulation file of the project or of `<labcraft>/`, or **Real hardware**, which runs without a simulation file.
   Until the user chooses, the first simulation file of the project, or Real hardware when it has none, so that a

@@ -43,6 +43,11 @@ struct Fake {
     held: RefCell<Vec<(std::sync::mpsc::Sender<Answer>, Answer)>>,
     /// `project.describe` fails, as a project that does not describe itself.
     describe_fails: std::cell::Cell<bool>,
+    /// The problems that last which the session gives.
+    notices: RefCell<Vec<labcraft_ide::Notice>>,
+    /// The keys of the user given while `slow_settings`, which the session takes at [`Fake::take_settings`].
+    slow_settings: std::cell::Cell<bool>,
+    settings_given: RefCell<Vec<serde_json::Map<String, Value>>>,
 }
 
 impl Fake {
@@ -50,6 +55,16 @@ impl Fake {
     fn release(&self) {
         for (sender, result) in self.held.borrow_mut().drain(..) {
             let _ = sender.send(result);
+        }
+    }
+}
+
+impl Fake {
+    /// The session takes the keys of the user given while it was slow.
+    fn take_settings(&self) {
+        self.slow_settings.set(false);
+        for keys in self.settings_given.borrow_mut().drain(..) {
+            self.session.borrow_mut().set_user_settings(&keys);
         }
     }
 }
@@ -80,7 +95,14 @@ impl Host for Fake {
     fn snapshot(&self) -> Snapshot {
         let session = self.session.borrow();
         let steps = Arc::new(session.steps_done().map(labcraft_ide::LastStep::of).collect());
-        Snapshot { view: session.view().clone(), project: Some("/p".to_owned()), notices: Vec::new(), session: 0, waiting: None, steps }
+        Snapshot {
+            view: session.view().clone(),
+            project: Some("/p".to_owned()),
+            notices: self.notices.borrow().clone(),
+            session: 0,
+            waiting: None,
+            steps,
+        }
     }
 
     fn set_zoom(&self, function: &str, zoom: f32) {
@@ -88,7 +110,11 @@ impl Host for Fake {
     }
 
     fn set_user_settings(&self, keys: &serde_json::Map<String, Value>) {
-        self.session.borrow_mut().set_user_settings(keys);
+        if self.slow_settings.get() {
+            self.settings_given.borrow_mut().push(keys.clone());
+        } else {
+            self.session.borrow_mut().set_user_settings(keys);
+        }
     }
 
     fn set_gesture(&self, gesture: Option<labcraft_engine::Gesture>) {
@@ -150,6 +176,9 @@ fn fake_in(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>, shipp
         hold: RefCell::default(),
         held: RefCell::default(),
         describe_fails: std::cell::Cell::default(),
+        notices: RefCell::default(),
+        slow_settings: std::cell::Cell::default(),
+        settings_given: RefCell::default(),
     }
 }
 
@@ -2222,7 +2251,7 @@ fn the_keys_of_the_user_reach_the_session() {
     let mut harness = harness_with(fake(), prefs_with("editor.drag_pans", json!(true)));
     steps(&mut harness, 4);
     let settings = harness.state().host.snapshot().view.settings.clone();
-    assert!(settings.given);
+    assert!(settings.given > 0);
     assert_eq!(settings.user.get("editor.drag_pans"), Some(&json!(true)));
 }
 
@@ -2312,7 +2341,7 @@ fn ctrl_s_on_a_diagram_answers_that_all_is_written_and_writes_nothing() {
     // No key and no pointer comes: the window itself asks for the frame that takes the answer away. Something else asks for
     // frames too, so the test looks at who asks, not at the delay.
     let causes = harness.ctx.repaint_causes();
-    assert!(causes.iter().any(|cause| std::path::Path::new(cause.file).ends_with("ide/src/lib.rs")), "asked by {causes:?}");
+    assert!(causes.iter().any(|cause| std::path::Path::new(cause.file).ends_with("ide/src/messages.rs")), "asked by {causes:?}");
     // 10 s later.
     steps(&mut harness, 40);
     assert!(!already_written(&harness), "the answer goes");
@@ -2518,7 +2547,7 @@ fn a_text_that_does_not_parse_is_kept_and_locks_the_diagram() {
     }
     steps(&mut harness, 5);
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), None);
-    // The banner of the view goes; the notice of the refused command stays until dismissed.
+    // The banner of the view goes; the refused command has said why in the status bar.
     assert!(harness.query_by_label_contains("The file keeps the last text that read").is_none());
 }
 
@@ -2561,12 +2590,13 @@ fn a_recovered_text_is_offered_back() {
     fake.memory.put("/p/.labcraft/recovery/main.lcf", format!("{MAIN}fn ("));
     let mut harness = harness(fake);
     steps(&mut harness, 2);
-    assert!(harness.query_by_label_contains("A text that did not read was kept for `main.lcf`").is_some());
+    assert!(harness.query_by_label_contains("A text of `main.lcf` that did not read was kept").is_some());
     harness.state().host.session.borrow_mut().execute("view.set_view", &json!({ "function": "main", "view": "text" })).unwrap();
     steps(&mut harness, 3);
     harness.get_by_label("Take it back").click();
     steps(&mut harness, 5);
     assert!(harness.query_by_label_contains("The text does not read").is_some());
+    assert!(harness.query_by_label_contains("A text of `main.lcf` that did not read was kept").is_none(), "taken back");
     assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN));
 }
 
@@ -5441,6 +5471,8 @@ mod in_its_box;
 mod locked;
 #[path = "window/menus.rs"]
 mod menus;
+#[path = "window/messages.rs"]
+mod messages;
 #[path = "window/open.rs"]
 mod open;
 #[path = "window/save.rs"]

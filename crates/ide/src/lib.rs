@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft_behavior::dock::{Action, Floating, PanelState, Permissions, Workspace};
@@ -42,7 +43,7 @@ use kit_shell::key::Hover;
 use kit_shell::kinds::{self, Kinds};
 use kit_shell::palette::{self, Chosen, Palette};
 use kit_shell::start::{self, Example, Recent};
-use kit_shell::status::{Entry, Segment};
+use kit_shell::status::{Entry, Middle, Segment};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
 use kit_shell::workspaces::Asked as WorkspaceAsked;
 use kit_shell::{Card, Planned};
@@ -52,6 +53,7 @@ use labcraft_engine::view::{
     Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
     window::{file_of_opened, file_of_tab, tab_of, view_of_type},
 };
+use messages::{Kind, REVEAL_RUN};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -73,6 +75,7 @@ pub mod host;
 mod insert;
 pub mod keys;
 mod list;
+mod messages;
 mod operator;
 pub mod pane;
 mod panel_edit;
@@ -94,6 +97,7 @@ mod values;
 
 pub use console::{Console, RunTab};
 pub use host::{Host, LastStep, Reply, Snapshot, Texts};
+pub use messages::{Lasting, Notice, Offer};
 pub use pane::Pane;
 pub use running::{Heard, Outcome, RunOn, Running, default_bench};
 
@@ -244,12 +248,6 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The mark of a newer version in the top bar: no command of the program, the window opens its dialog.
 const UPDATE_MARK: &str = "status.update_mark";
 
-/// The segment of the status bar that shows the `Run` panel: no command of the program, the window answers it.
-const REVEAL_RUN: &str = "status.reveal_run";
-
-/// How long the status bar says that nothing was left for `Save` to write, in seconds *(proposed)* (ide.md 2).
-const SAVED_SECONDS: f64 = 4.0;
-
 /// How many frames a field in place has to show itself once `Save` enters it: a detached window takes its keys after it is
 /// drawn, and a field takes the keyboard in its first frame.
 const FRAMES_TO_ENTER: u8 = 3;
@@ -271,6 +269,8 @@ pub enum Outward {
     OpenExample(usize),
     /// Open this address in the browser.
     OpenLink(String),
+    /// `Open the file` of a line of LabCraft in `Problems` (ide.md 2): this file of the disk, in the editor of the system.
+    OpenFile(PathBuf),
     /// Ask for a trace file, anywhere on the disk, and show its values over the function of the window that has focus,
     /// named here; none for the window of the project.
     OpenTrace(Option<String>),
@@ -352,6 +352,9 @@ pub struct Ide {
     settings: Values,
     /// The settings of the session last read.
     settings_seen: Option<Arc<Stores>>,
+    /// How many times the session will have been given the keys of the user (`Stores::given`): what it published before it
+    /// took the last ones is not followed.
+    settings_due: u64,
     /// The keys of the user that `settings` was computed from on the start page.
     settings_kept: Option<Map<String, Value>>,
     settings_dialog: settings_dialog::Dialog,
@@ -509,7 +512,10 @@ pub struct Ide {
     /// A `core.with_unit` or a `core.unitless` inserted, by function and name: the list of the units opens below it once
     /// the drawing holds it (notation 2.7).
     units: Vec<(String, String)>,
-    failures: Vec<String>,
+    /// What the window says: the message that passes, and the problems that last (ide.md 2, "The messages").
+    messages: messages::Messages,
+    /// The lines of LabCraft at the top of `Problems`, in this frame.
+    lasting: Vec<Notice>,
     /// Where the canvas of the function shown in the window of the project was painted last.
     canvas_rect: Option<egui::Rect>,
     /// The selections asked of the session (`view.select`), with what they asked: one refused for a name by its line is
@@ -539,8 +545,6 @@ pub struct Ide {
     waiting: Option<String>,
     /// The file whose view `Text` has the keyboard: its keys act on it (F12, Shift+Alt+F, Ctrl+S).
     text_focus: Option<String>,
-    /// When `Save` found nothing to write: the status bar says so for [`SAVED_SECONDS`].
-    saved_at: Option<f64>,
     /// `Save` entered a field in place, this many frames ago: it answers once the field is written, and says nothing if it is
     /// refused.
     saving: Option<u8>,
@@ -622,6 +626,7 @@ impl Ide {
             installed_look: settings.look.clone(),
             settings,
             settings_seen: None,
+            settings_due: 0,
             settings_kept: None,
             settings_dialog: settings_dialog::Dialog::default(),
             agent_questions: agents::Questions::default(),
@@ -704,7 +709,8 @@ impl Ide {
             paste_asked: None,
             templates: Vec::new(),
             units: Vec::new(),
-            failures: Vec::new(),
+            messages: messages::Messages::default(),
+            lasting: Vec::new(),
             canvas_rect: None,
             canvas_focus: None,
             divider_held: None,
@@ -716,7 +722,6 @@ impl Ide {
             gesture_said: None,
             waiting: None,
             text_focus: None,
-            saved_at: None,
             saving: None,
             inspector_typing: false,
             pointer: None,
@@ -979,11 +984,51 @@ impl Ide {
         self.settings.ai
     }
 
-    /// Says a problem that the app met, as a failure of a command is said.
+    /// Says why a command or a gesture was refused, or a failure that the app met: once, in the status bar (ide.md 2). A
+    /// problem that lasts is for [`Ide::set_lasting`].
     pub fn say(&mut self, problem: impl Into<String>) {
-        self.failures.push(problem.into());
-        let excess = self.failures.len().saturating_sub(3);
-        self.failures.drain(..excess);
+        self.messages.say(Kind::Refusal, problem);
+    }
+
+    /// Says that a run failed: a click on the message shows `Run`.
+    fn say_run(&mut self, function: &str, why: &str) {
+        self.messages.say(Kind::Run, format!("Run {function}: {why}"));
+    }
+
+    /// A problem of LabCraft that lasts, a line at the top of `Problems`, and on the start page without a project; none
+    /// once it is solved.
+    pub fn set_lasting(&mut self, what: Lasting, notice: Option<Notice>) {
+        self.messages.set_lasting(what, notice);
+    }
+
+    /// The keys of the store of the user as they are now, read again by the app (commands.md 9.7).
+    pub fn set_user_settings(&mut self, keys: Map<String, Value>, host: Option<&dyn Host>) {
+        self.prefs.settings = keys;
+        if let Some(host) = host {
+            self.give_settings(host, host.snapshot().view.settings.given);
+        }
+    }
+
+    /// Gives the session the keys of the user, `given` times given them until now.
+    fn give_settings(&mut self, host: &dyn Host, given: u64) {
+        host.set_user_settings(&self.prefs.settings);
+        // A session that was given none is a new one: its count starts again.
+        self.settings_due = if given == 0 { 1 } else { self.settings_due.max(given) + 1 };
+    }
+
+    /// The problems of LabCraft that last (ide.md 2): those of the app, those that the snapshot gives, and the texts that
+    /// did not read, kept until the view `Text` takes them back or discards them.
+    fn lasting_now(&self, view: &Published, notices: &[Notice]) -> Vec<Notice> {
+        // The view `Text` of a file that is gone cannot offer it back.
+        let there = |file: &str| view.functions.iter().any(|listed| listed.file == file) || view.types.iter().any(|listed| listed.file == file);
+        let kept = self.texts.values().filter(|editing| editing.recovered.is_some()).map(|editing| editing.file.as_str());
+        let mut kept: Vec<&str> = kept.filter(|file| there(file)).collect();
+        kept.sort_unstable();
+        let texts = kept.into_iter().map(|file| Notice {
+            text: format!("A text of `{file}` that did not read was kept: its view Text offers it back"),
+            offer: Some(Offer::ShowText(file.to_owned())),
+        });
+        self.messages.lasting(self.settings.ai).chain(notices).cloned().chain(texts).collect()
     }
 
     /// What the settings give, from the session with a project, else from those the window keeps: the canvases follow
@@ -994,9 +1039,12 @@ impl Ide {
                 if self.settings_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, &view.settings)) {
                     return;
                 }
+                if view.settings.given > 0 && view.settings.given < self.settings_due {
+                    return;
+                }
                 self.settings_seen = Some(view.settings.clone());
                 self.settings_kept = None;
-                if view.settings.given {
+                if view.settings.given > 0 {
                     if view.settings.user != self.prefs.settings {
                         self.prefs.settings.clone_from(&view.settings.user);
                         self.prefs_changed = true;
@@ -1004,7 +1052,7 @@ impl Ide {
                     view.settings.values()
                 } else {
                     // A session that does not hold the keys of the user yet, a new one or a worker started again: given.
-                    host.set_user_settings(&self.prefs.settings);
+                    self.give_settings(host, 0);
                     self.window_stores(view).values()
                 }
             }
@@ -1070,7 +1118,7 @@ impl Ide {
             return;
         }
         let stores = match host {
-            Some(_) if view.settings.given => Stores::clone(&view.settings),
+            Some(_) if view.settings.given > 0 => Stores::clone(&view.settings),
             _ => self.window_stores(view),
         };
         let mut libraries: Vec<String> =
@@ -1267,6 +1315,7 @@ impl Ide {
             self.agent_view.clear(&snapshot.steps);
         }
         self.follow_focus(ui.ctx());
+        self.messages.follow_input(ui.ctx());
         if let Some(host) = host {
             self.take_replies(host, &view);
             self.follow_type_views(&view, ui.ctx());
@@ -1296,11 +1345,11 @@ impl Ide {
             {
                 match chosen {
                     Some(running::RunOn::File(file)) if !self.simulations.files.contains(&file) => {
-                        self.say(format!("Run {function}: the simulation file `{file}` is gone; choose what it runs on in Run"));
+                        self.say_run(&function, &format!("the simulation file `{file}` is gone; choose what it runs on in Run"));
                     }
                     // Never on the hardware for want of knowing whether the project has a simulation file.
                     None if !self.simulations.known => {
-                        self.say(format!("Run {function}: the simulation files of the project are not known; choose what it runs on in Run"));
+                        self.say_run(&function, "the simulation files of the project are not known; choose what it runs on in Run");
                     }
                     _ => {
                         let on = self.bench(Some(&function));
@@ -1309,6 +1358,7 @@ impl Ide {
                 }
             }
         }
+        self.lasting = self.lasting_now(&view, &snapshot.notices);
         // The keys first, so that a key the keymap takes reaches no widget. A run of Ctrl and the arrows ends before what
         // a key does (notation 2.6).
         // A press of the pointer ends it too: on the top bar, Undo would come before the move.
@@ -1420,31 +1470,8 @@ impl Ide {
                 Answer::Close => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
-        let notices: Vec<String> = snapshot.notices.iter().chain(self.failures.iter()).cloned().collect();
-        if !notices.is_empty() {
-            let mut dismissed = false;
-            egui::Panel::top("ide-notices").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        for notice in &notices {
-                            ui.colored_label(ui.visuals().warn_fg_color, notice);
-                        }
-                    });
-                    if !self.failures.is_empty() && kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, "Dismiss").clicked() {
-                        dismissed = true;
-                    }
-                });
-            });
-            if dismissed {
-                self.failures.clear();
-            }
-        }
-        self.saved_at = self.saved_at.filter(|at| self.now - at < SAVED_SECONDS);
-        if let Some(at) = self.saved_at {
-            // No key nor pointer may come: the answer of `Save` goes when its time is up.
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((at + SAVED_SECONDS - self.now).max(0.0)));
-        }
-        let status = self.status(&view);
+        let message = self.messages.show(ui.ctx(), self.now);
+        let (left, middle, right) = self.status(&view, message);
         // The canvases that this frame draws say their hint again; one that is not drawn (another view) leaves none.
         for drawn in self.drawn.values_mut() {
             drawn.canvas.clear_hint();
@@ -1452,19 +1479,14 @@ impl Ide {
         let status_bar = egui::Panel::bottom("ide-status")
             .frame(kit_shell::theme::bar_frame(&tokens).inner_margin(egui::Margin::symmetric(8, 3)))
             .show_separator_line(false)
-            .show(ui, |ui| kit_shell::status::show(ui, &status.0, &status.1));
+            .show(ui, |ui| kit_shell::status::show(ui, &left, &middle, &right));
         // The notice of an agent stands over the right end of the status bar.
         let notice_corner = status_bar.response.rect.right_top();
-        match status_bar.inner {
-            // Not a command of the program: the window brings its `Run` panel forward, as its other panels do.
-            Some((command, _)) if command == REVEAL_RUN => self.panel_asked(panels::Asked::Reveal(Pane::Run), host, &view, &mut outward),
-            Some((command, params)) => self.run(CommandRef::with_params(command, params), host, &view, &mut outward),
-            None => {}
-        }
+        self.status_answered(status_bar.inner, host, &view, &mut outward);
         match host {
             None => {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    if let Some(chosen) = self.start_page(ui, start) {
+                    if let Some(chosen) = self.start_page(ui, start, true) {
                         self.chose_on_start(chosen, None, &view, &mut outward);
                     }
                 });
@@ -1559,6 +1581,10 @@ impl Ide {
         if self.saving.is_some() {
             // The field entered may have nothing to write, and no answer to come.
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        if self.messages.waits() || !outward.is_empty() {
+            // Said after the status bar was drawn, by the canvas for instance, or by the app once it has done what is asked.
+            ui.ctx().request_repaint();
         }
         outward
     }
@@ -1693,17 +1719,12 @@ impl Ide {
         }
         if let Some(result) = self.recovery.as_ref().and_then(Reply::take) {
             self.recovery = None;
-            let mut kept = Vec::new();
             for found in result.ok().as_ref().and_then(|found| found.get("texts")).and_then(Value::as_array).into_iter().flatten() {
                 let (Some(path), Some(text)) = (found.get("path").and_then(Value::as_str), found.get("text").and_then(Value::as_str)) else {
                     continue;
                 };
                 let editing = self.texts.entry(path.to_owned()).or_insert_with(|| text::Editing::new(path));
                 editing.recovered = Some(text.to_owned());
-                kept.push(format!("`{path}`"));
-            }
-            if !kept.is_empty() {
-                self.say(format!("A text that did not read was kept for {}: its view Text offers it back", kept.join(", ")));
             }
         }
         let mut waiting = false;
@@ -1731,18 +1752,20 @@ impl Ide {
             refused |= !kept && form.writing();
             kept
         });
-        let mut said = Vec::new();
         for form in self.type_views.values_mut() {
-            let (messages, refusal) = form.follow();
-            said.extend(messages);
-            refused |= refusal;
+            for said in form.follow() {
+                match said {
+                    Ok(tip) => self.messages.say(Kind::Tip, tip),
+                    Err(why) => {
+                        self.messages.say(Kind::Refusal, why);
+                        refused = true;
+                    }
+                }
+            }
             waiting |= form.waiting();
         }
         if refused {
             self.drop_save();
-        }
-        for message in said {
-            self.say(message);
         }
         if waiting {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -2007,6 +2030,9 @@ impl Ide {
                 let text = |value: Option<&Value>, key: &str| value.and_then(|value| value.get(key)).and_then(Value::as_str).map(str::to_owned);
                 let label = text(step, "label");
                 let author = text(step, "author");
+                // Where the history stands: a step undone stays in the list.
+                let done = value.get("undo").and_then(Value::as_u64);
+                self.messages.follow_step(done, author.as_deref() == Some("user"));
                 self.history.last = label.clone().map(|label| match &author {
                     Some(author) => format!("{label} · {author}"),
                     None => label,
@@ -2041,14 +2067,17 @@ impl Ide {
             running::Heard::Going => {}
             running::Heard::Ended(outcome) => {
                 self.running = None;
+                if let Some(why) = &outcome.failed {
+                    self.say_run(&function, why);
+                }
                 self.outcomes.insert(function, outcome);
             }
             running::Heard::Failed(message) => {
                 // The lines heard before stay in the tab `Console`.
                 let console = self.running.take().map(running::Running::into_console).unwrap_or_default();
                 let outcome = running::Outcome { said: format!("Failed: {message}"), console, ..running::Outcome::default() };
-                self.outcomes.insert(function.clone(), outcome);
-                self.say(format!("Run {function}: {message}"));
+                self.say_run(&function, &message);
+                self.outcomes.insert(function, outcome);
             }
         }
     }
@@ -2161,6 +2190,7 @@ impl Ide {
     /// is gone by then is said so: the run never falls back to Real hardware unseen.
     fn start_run(&mut self, host: &dyn Host, function: String, given: running::Given) {
         self.outcomes.remove(&function);
+        self.messages.take_back(Kind::Run);
         if self.reaches_hardware && self.run_on != Some(running::RunOn::RealHardware) {
             self.simulations.ask(host);
             let shown = match self.bench(Some(&function)) {
@@ -2252,6 +2282,9 @@ impl Ide {
     ) -> Option<panels::Asked> {
         let function = published.function.as_str();
         let mut asked = None;
+        if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+            self.messages.follow_input(ui.ctx());
+        }
         // Its keys while it has focus, in a window of the system: Run and Abort; nothing else acts from it.
         if ui.ctx().viewport_id() != egui::ViewportId::ROOT && ui.input(|input| input.viewport().focused.unwrap_or(false)) {
             for command in self.key_hits(ui.ctx()) {
@@ -2761,9 +2794,10 @@ impl Ide {
         Ok(())
     }
 
-    /// The status bar: the file shown, the last step; where a run would go, the gestures under the pointer, color by
-    /// type, the zoom. Of the window that has focus.
-    fn status(&self, view: &Published) -> (Vec<Segment>, Vec<Segment>) {
+    /// The status bar, its left, its middle and its right: the file shown; the message, the gestures under the pointer or the
+    /// last step; the place of the cursor in the view `Text`, where a run would go, color by type, the zoom. Of the window
+    /// that has focus.
+    fn status(&self, view: &Published, message: Option<(u64, Segment)>) -> (Vec<Segment>, Middle, Vec<Segment>) {
         let target = self.target(view);
         let shown = target.function.as_deref();
         let mut left = Vec::new();
@@ -2774,13 +2808,13 @@ impl Ide {
                 Segment::new(format!("{file} · saved")).hover("The window writes every change to the file at once")
             });
         }
-        if self.saved_at.is_some() {
-            left.push(Segment::new("Already written: every change is, as you make it"));
-        }
-        if let Some(last) = &self.history.last {
-            left.push(Segment::new(last.clone()).hover("The last step of the history"));
-        }
+        let middle = self.middle(shown, message);
         let mut right = Vec::new();
+        if let Some(editing) = self.text_shown(view, shown).and_then(|file| self.texts.get(&file))
+            && let Some((line, column)) = editing.cursor()
+        {
+            right.push(Segment::new(format!("Line {line}, column {column}")).hover("Where the cursor is in the text"));
+        }
         if shown.is_some() {
             let operator = view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation));
             right.extend(self.bench_segment(shown, operator));
@@ -2790,13 +2824,6 @@ impl Ide {
                 ("Types in one ink", "Wires in one ink: click for the colour of their type (View › Color wires by type)")
             };
             right.push(Segment::new(text).hover(hover).command(keys::COLOR_BY_TYPE));
-        }
-        // What the pointer was over on the canvas, in the last frame (ide.md 2).
-        if let Some(hint) = shown.and_then(|function| self.drawn.get(function)).and_then(|drawn| drawn.canvas.hint()) {
-            right.insert(
-                0,
-                Segment::new(hint).gestures().hover("What the gestures do on what the pointer is over (Settings: Hints in the status bar)"),
-            );
         }
         if let Some(drawn) = shown.and_then(|function| self.drawn.get(function)) {
             let (zoom, _) = drawn.canvas.viewport();
@@ -2810,10 +2837,42 @@ impl Ide {
             ];
             right.push(Segment::new(format!("{:.0} %", zoom * 100.0)).hover("The zoom: click for Fit, 100 %, 50 % and 200 %").menu(menu));
         }
-        (left, right)
+        (left, middle, right)
     }
 
-    fn start_page(&self, ui: &mut egui::Ui, start: &StartList) -> Option<start::Chosen> {
+    /// The middle of the status bar of a window that shows `function`.
+    fn middle(&self, function: Option<&str>, message: Option<(u64, Segment)>) -> Middle {
+        Middle {
+            message,
+            // What the pointer was over on the canvas, in the last frame (ide.md 2).
+            gestures: function
+                .and_then(|function| self.drawn.get(function))
+                .and_then(|drawn| drawn.canvas.hint())
+                .map(|hint| Segment::new(hint).hover("What the gestures do on what the pointer is over (Settings: Hints in the status bar)")),
+            last: self.history.last.as_ref().map(|last| Segment::new(last.as_str()).hover("The last step of the history")),
+        }
+    }
+
+    /// What the user did with a status bar.
+    fn status_answered(&mut self, answer: kit_shell::status::Answer, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
+        if answer.held {
+            self.messages.hold(self.now);
+        }
+        match answer.clicked {
+            // Not a command of the program: the window brings its `Run` panel forward, as its other panels do.
+            Some((command, _)) if command == REVEAL_RUN => {
+                self.messages.take_back(Kind::Run);
+                self.panel_asked(panels::Asked::Reveal(Pane::Run), host, view, outward);
+            }
+            Some((command, params)) => self.run(CommandRef::with_params(command, params), host, view, outward),
+            None => {}
+        }
+    }
+
+    /// The start page; `alone`, with no project, it says the problems that last too, which have no `Problems` to be in.
+    fn start_page(&self, ui: &mut egui::Ui, start: &StartList, alone: bool) -> Option<start::Chosen> {
+        let lasting = self.messages.lasting(self.settings.ai).filter(|_| alone).map(|notice| notice.text.as_str());
+        let problems = start.problem.as_deref().into_iter().chain(lasting).collect::<Vec<_>>().join("\n");
         let actions = start_actions(&self.keymap, self.offers_agents());
         start::show(
             ui,
@@ -2823,7 +2882,7 @@ impl Ide {
                 actions: &actions,
                 recent: (!start.in_memory).then_some(start.recent.as_slice()),
                 examples: &start.examples,
-                problem: start.problem.as_deref(),
+                problem: Some(problems.as_str()).filter(|problems| !problems.is_empty()),
             },
         )
     }
@@ -3179,6 +3238,14 @@ impl Ide {
                     self.run(CommandRef::with_params("view.set_view", params), host, view, outward);
                 }
             }
+            // A text kept: its tab, on the view Text, whose banner takes it back.
+            panels::Asked::ShowText { file } => {
+                if let Some(host) = host {
+                    self.show_file(host, &file);
+                }
+                self.run(CommandRef::with_params("view.set_view", json!({ "file": file, "view": "text" })), host, view, outward);
+            }
+            panels::Asked::OpenFile(path) => outward.push(Outward::OpenFile(path)),
             panels::Asked::Command(id, params) => self.run(CommandRef::with_params(id, params), host, view, outward),
             // Shown, then moved into a window of its own: the session takes the two in order (ide.md 4).
             panels::Asked::OpenInWindow(tab) => {
@@ -3826,6 +3893,7 @@ impl Ide {
                 let picked = insert::Picked::Entry(entry.clone());
                 let Some((id, params)) = insert::command(&list.file, &list.quick, &picked, &catalog, Vec::new()) else { return };
                 self.untyped = Some(insert::Untyped { function: list.function.clone(), id, params, call: entry.call.clone() });
+                self.say_left_out(&list.quick);
                 self.open_type_list(&list.function, list.file.clone(), types::Purpose::Insert { call: entry.call.clone() }, Some(list.quick.screen));
             }
             insert::Closed::Picked(picked) => {
@@ -3843,10 +3911,18 @@ impl Ide {
                     insert::Picked::Constant(_) | insert::Picked::Structure(_) => None,
                 };
                 self.edits.push((list.function.clone(), reply, call));
+                self.say_left_out(&list.quick);
             }
         }
         if let Some(canvas) = list.canvas {
             ctx.memory_mut(|memory| memory.request_focus(canvas));
+        }
+    }
+
+    /// The bends of the wire that an insertion cannot keep, once it is chosen.
+    fn say_left_out(&mut self, quick: &labcraft_editor::Quick) {
+        if let Some(left_out) = quick.bends.as_ref().map(|bends| bends.left_out).filter(|left_out| *left_out > 0) {
+            self.messages.say(Kind::Tip, labcraft_editor::bends_left_out(left_out));
         }
     }
 
@@ -4018,9 +4094,11 @@ impl Ide {
     /// The file of the view `Text` that a key or a menu acts on: the one that has the keyboard, else that of the function
     /// shown when its tab shows the view `Text`.
     fn text_file(&self, view: &Published, shown: Option<&str>) -> Option<String> {
-        if let Some(file) = &self.text_focus {
-            return Some(file.clone());
-        }
+        self.text_focus.clone().or_else(|| self.text_shown(view, shown))
+    }
+
+    /// The file whose view `Text` the tab shown has, alone or beside another view.
+    fn text_shown(&self, view: &Published, shown: Option<&str>) -> Option<String> {
         // The tab of a type shown, on its text.
         if let Some(file) = self.target(view).type_file.as_ref().filter(|_| shown.is_none()) {
             return Some(file.clone()).filter(|file| view_of_type(view, file) == ViewKind::Text && self.texts.contains_key(file));
@@ -4112,7 +4190,7 @@ impl Ide {
         if self.fields_waiting() {
             self.saving = Some(0);
         } else if !self.holds_unwritten() {
-            self.saved_at = Some(self.now);
+            self.messages.say(Kind::Save, "Already written: every change is, as you make it");
         }
     }
 
@@ -4435,7 +4513,7 @@ impl Ide {
             // Every change is written already, but what a field in place holds, entered first, and a text typed in the view
             // `Text`.
             keys::SAVE => {
-                self.saved_at = None;
+                self.messages.take_back(Kind::Save);
                 match self.text_focus.as_ref().and_then(|file| self.texts.get_mut(file)) {
                     // At the next frame, once its field holds what was typed in this one.
                     Some(editing) => editing.save_asked = true,
@@ -5359,6 +5437,9 @@ impl Content<'_> {
 
     /// What a detached tab shows in its window: the function with its toolbar, or the type.
     fn detached_body(&mut self, ui: &mut egui::Ui, pane: &Pane) {
+        if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+            self.ide.messages.follow_input(ui.ctx());
+        }
         match pane {
             Pane::Function(function) => self.detached(ui, function),
             Pane::Type(file) => {
@@ -5522,7 +5603,7 @@ impl Content<'_> {
                     .values()
                     .filter_map(|editing| editing.unparsed().map(|(message, line)| panels::Unparsed { file: &editing.file, message, line }))
                     .collect();
-                panels::problems(ui, view, focused, &mut self.ide.problems, &unparsed)
+                panels::problems(ui, view, focused, &mut self.ide.problems, &self.ide.lasting, &unparsed)
             }
             Pane::Run => {
                 let said = self.ide.run_said(focused.function.as_deref(), ui.input(|input| input.time));
@@ -5545,7 +5626,7 @@ impl Content<'_> {
                 asked
             }
             Pane::Start => {
-                if let Some(chosen) = self.ide.start_page(ui, self.start) {
+                if let Some(chosen) = self.ide.start_page(ui, self.start, false) {
                     self.chosen = Some(chosen);
                 }
                 None
@@ -6090,6 +6171,7 @@ impl Content<'_> {
                     }
                 }
                 Intent::Say(text) => self.ide.say(text),
+                Intent::Tip(text) => self.ide.messages.say(Kind::Tip, text),
                 // The arms of an `events` from a list (notation 2.7).
                 Intent::ListArms { structure, offers, beside } => {
                     let canvas = self.ide.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);

@@ -1123,6 +1123,10 @@ saying so.
   the user; a key in neither has its default. The session reads both when it opens; a store changed by another
   process meanwhile is read at the next opening. A write changes only its key, in the file as it is then: what another
   process wrote there stays.
+- **A `settings.toml` that cannot be read or written** is a problem of LabCraft that lasts (ide.md 2). The desktop window
+  reads it again each time the user comes back to LabCraft, and before it writes a setting, until it reads and is
+  written. Then the file gives its keys to the window, and the settings that the user changed in the window meanwhile are
+  written over them, entry by entry where the key is a table (`ai.policies`).
 - **A key is `group.name`**, and in a file, the key `name` of the table `[group]`: `[editor]` then `drag_pans = true`.
   What else a file holds (comments, keys LabCraft does not know) stays as written. A key of the table below whose
   value has the wrong type, or that a project may not hold, is ignored where it is written. A project's file that does

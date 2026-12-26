@@ -63,6 +63,8 @@ pub struct Tokens {
     /// Text on the danger.
     pub on_danger: Color32,
     pub warn: Color32,
+    /// Text on the warning colour.
+    pub on_warn: Color32,
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -90,6 +92,7 @@ impl Tokens {
                 danger: rgb(0xf0645a),
                 on_danger: rgb(0x2a0705),
                 warn: rgb(0xe0a23a),
+                on_warn: rgb(0x241600),
             },
             (Look::Studio, false) => Tokens {
                 dark,
@@ -108,6 +111,7 @@ impl Tokens {
                 danger: rgb(0xc8382e),
                 on_danger: rgb(0xffffff),
                 warn: rgb(0xa86a00),
+                on_warn: rgb(0x000000),
             },
             (Look::Lab, true) => Tokens {
                 dark,
@@ -126,6 +130,7 @@ impl Tokens {
                 danger: rgb(0xf0645a),
                 on_danger: rgb(0x2a0705),
                 warn: rgb(0xe0a23a),
+                on_warn: rgb(0x241600),
             },
             (Look::Lab, false) => Tokens {
                 dark,
@@ -144,6 +149,7 @@ impl Tokens {
                 danger: rgb(0xc8382e),
                 on_danger: rgb(0xffffff),
                 warn: rgb(0xa86a00),
+                on_warn: rgb(0x000000),
             },
         }
     }

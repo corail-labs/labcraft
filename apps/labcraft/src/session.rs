@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use labcraft_cli::disk::Disk;
 use labcraft_diagram::style::Style;
 use labcraft_engine::{Config, gesture};
-use labcraft_ide::{Host, Reply, Snapshot};
+use labcraft_ide::{Host, Notice, Reply, Snapshot};
 use labcraft_types::Limits;
 use serde_json::{Value, json};
 
@@ -139,10 +139,17 @@ impl Session {
             // The whole path, even for `labcraft .`: the root line of `Project` is named after its last folder (#362).
             project: Some(labcraft_cli::setup::plain(&std::path::absolute(&self.folder).unwrap_or_else(|_| self.folder.clone()))),
             session: 0,
-            notices: self.notices.iter().chain(self.style_notice.iter()).cloned().collect(),
+            notices: self.notices(),
             waiting: self.waiting.clone(),
             steps: Arc::new(self.engine.steps_done().take(labcraft_ide::host::RECENT_STEPS).map(labcraft_ide::host::LastStep::of).collect()),
         }
+    }
+
+    /// The problems that last (ide.md 2): a folder that is not watched, and what is wrong with the file of `--style`.
+    fn notices(&self) -> Vec<Notice> {
+        let folder = self.notices.iter().cloned().map(Notice::from);
+        let style = self.style_path.iter().zip(&self.style_notice).map(|(path, notice)| Notice::open_file(notice, path.clone()));
+        folder.chain(style).collect()
     }
 
     /// Opens the folder: what `view.open` returns. `main`: the project is new, and `main.lcf` is written first.

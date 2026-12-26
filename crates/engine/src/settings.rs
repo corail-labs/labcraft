@@ -446,15 +446,15 @@ impl From {
 pub struct Stores {
     pub user: Map<String, Value>,
     pub project: Map<String, Value>,
-    /// The host gave the keys of the user ([`Session::set_user_settings`]): until it does, `user` is not theirs, and the
-    /// window gives them.
-    pub given: bool,
+    /// How many times the host gave the keys of the user ([`Session::set_user_settings`]). At 0, `user` is not theirs,
+    /// and the window gives them; it knows from the count whether the session has taken the keys it gave last.
+    pub given: u64,
 }
 
 impl Stores {
     /// The keys of the user alone, as a window without a session holds them.
     pub fn of_user(keys: &Map<String, Value>) -> Stores {
-        Stores { user: valid_keys(keys), project: Map::new(), given: true }
+        Stores { user: valid_keys(keys), project: Map::new(), given: 1 }
     }
 }
 
@@ -875,7 +875,7 @@ pub(crate) struct Held {
 
 impl Held {
     pub(crate) fn read(ws: &dyn Workspace, root: &Path) -> Held {
-        Held { stores: Stores { user: Map::new(), project: ProjectFile::read(ws, root), given: false }, keep: None, drawn: None }
+        Held { stores: Stores { user: Map::new(), project: ProjectFile::read(ws, root), given: 0 }, keep: None, drawn: None }
     }
 
     /// The stores that the view follows.

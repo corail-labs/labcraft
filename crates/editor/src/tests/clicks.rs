@@ -161,5 +161,38 @@ fn a_bend_in_a_frame_that_the_wire_does_not_cross_is_left_out_and_said() {
     tap(&ctx, &mut canvas, Pos2::new(frame.2 as f32 / 100.0 - 40.0, frame.3 as f32 / 100.0 - 32.0), 2.0, &shown);
     let intents = tap(&ctx, &mut canvas, port_of(&drawing, "z.x", true), 3.0, &shown);
     assert!(intents.contains(&wired("x", "z.x", true, Vec::new())), "{intents:?}");
-    assert!(intents.contains(&Intent::Say("1 bend left out: the file cannot keep them where the wire goes".to_owned())), "{intents:?}");
+    assert!(intents.contains(&Intent::Tip("1 bend left out: the file cannot keep them where the wire goes".to_owned())), "{intents:?}");
+}
+
+/// A wire with a bend ended on the edge of the function (notation 2.6): made, the bend is said left out; refused, since the
+/// type of its value is not known, the refusal is the last word, the only one that the status bar shows (ide.md 2).
+#[test]
+fn a_wire_refused_on_the_edge_says_why_and_not_the_bends_left_out() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    b = core.neg(x)\n    y = x\n}\n";
+    for typed in [true, false] {
+        let shown = on_wire();
+        let ctx = context();
+        install_fonts(&ctx);
+        let mut drawn = Drawing::clone(&drawing(text, &ViewState::default()));
+        let free = drawn.ports.iter().position(|port| !port.input && port.placed.is_some() && port.group.is_none()).expect("the output `b`");
+        if !typed {
+            drawn.ports[free].ty = None;
+        }
+        let start = Pos2::new(drawn.ports[free].x as f32, drawn.ports[free].y as f32) / 100.0;
+        let drawing = Arc::new(drawn);
+        let mut canvas = Canvas::new();
+        canvas.set_drawing(drawing.clone(), false);
+        canvas.set_viewport(1.0, Vec2::ZERO);
+        frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &shown);
+        let low = on_grid(&drawing, (8, below(&drawing)));
+        // Low on the right edge, clear of the terminal of `y`.
+        let frame = drawing.bodies[0].frame;
+        let edge = Pos2::new((frame.0 + frame.2) as f32, (frame.1 + frame.3 - 200) as f32) / 100.0;
+        tap(&ctx, &mut canvas, start, 1.0, &shown);
+        tap(&ctx, &mut canvas, Pos2::new(low.x, start.y + 16.0), 2.0, &shown);
+        let intents = tap(&ctx, &mut canvas, edge, 3.0, &shown);
+        let tips = intents.iter().filter(|intent| matches!(intent, Intent::Tip(_))).count();
+        let refusals = intents.iter().filter(|intent| matches!(intent, Intent::Say(_))).count();
+        assert_eq!((tips, refusals), if typed { (1, 0) } else { (0, 1) }, "typed: {typed}, {edge:?}, {intents:?}");
+    }
 }

@@ -351,6 +351,8 @@ impl Page {
             // The page keeps no project of its own: what was opened is gone with it.
             Outward::OpenRecent(_) => {}
             Outward::OpenLink(link) => ctx.open_url(egui::OpenUrl::new_tab(link)),
+            // No problem of the page has a file of the disk.
+            Outward::OpenFile(_) => {}
             Outward::OpenTrace(_) => {
                 self.say("A trace comes from a run, which the web page cannot make: runs need the desktop app (D-22)".to_owned())
             }

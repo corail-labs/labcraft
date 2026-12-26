@@ -621,6 +621,17 @@ impl Editing {
         marked.map_or_else(|| kit_text::offset_of(&self.code.field, at), |mark| mark.range.start)
     }
 
+    /// Where the cursor is, its line and its column in characters, from 1, as `check` counts them; none while the text is read.
+    pub fn cursor(&self) -> Option<(usize, usize)> {
+        if self.loading() || self.failure.is_some() {
+            return None;
+        }
+        let field = &self.code.field;
+        let (line, column) = field.line_column(field.selection().head);
+        let marked = line == 0 && field.char_at(0) == Some('\u{FEFF}');
+        Some((line + 1, if marked { column.max(1) } else { column + 1 }))
+    }
+
     /// The error of the text typed, which does not parse: for `Problems`.
     pub fn unparsed(&self) -> Option<(&str, Option<u32>)> {
         match &self.status {

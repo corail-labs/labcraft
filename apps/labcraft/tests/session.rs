@@ -254,21 +254,24 @@ fn a_file_of_values_starts_as_the_defaults_and_draws_again_with_what_it_says() {
     std::fs::write(&path, "[canvas]\nmargin = 1000\n").unwrap();
     let generation = session.snapshot().view.main.drawing_generation;
     session.style_changed();
-    let notice = session.snapshot().notices.join("; ");
+    let notice = common::said(&session.snapshot());
     assert!(notice.contains("`canvas.margin`: 1000 is not between 0 and 64; the values before stay"), "{notice}");
     assert_eq!(session.snapshot().view.main.drawing_generation, generation);
     assert_eq!(session.snapshot().view.main.drawing.as_ref().unwrap().style.numbers.margin, 3200);
     // Taken, and said: an error wire as light as the canvas.
     std::fs::write(&path, "[colors.light]\n\"wire.error\" = \"#F7F7F5\"\n").unwrap();
     session.style_changed();
-    let notice = session.snapshot().notices.join("; ");
+    let notice = common::said(&session.snapshot());
     assert!(notice.contains("colours below the contrasts of notation 8: `wire.error` on `canvas.fill` (light): 1.00:1"), "{notice}");
     assert!(notice.contains("more"), "{notice}");
     assert_eq!(session.snapshot().view.main.drawing.as_ref().unwrap().style.numbers.margin, 800 * 2);
     // A file gone: said, the values stay.
     std::fs::remove_file(&path).unwrap();
     session.style_changed();
-    assert!(session.snapshot().notices.join("; ").ends_with("the values before stay"));
+    assert!(common::said(&session.snapshot()).ends_with("the values before stay"));
+    // Its line of `Problems` opens the file.
+    let notices = session.snapshot().notices;
+    assert_eq!(notices.iter().map(|notice| notice.offer.clone()).collect::<Vec<_>>(), [Some(labcraft_ide::Offer::OpenFile(path.clone()))]);
     // A drawing kept while its file is broken is painted with the values it was drawn with.
     std::fs::write(folder.0.join("main.lcf"), BROKEN).unwrap();
     session.files_changed();
