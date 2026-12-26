@@ -350,6 +350,7 @@ impl Renaming {
 /// An entry of `functions.list`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Callable {
+    /// With its library, as a call from another one writes it: `visa.open`, or `settle` for the project itself.
     pub name: String,
     pub library: String,
     /// `function` or `type`.
@@ -611,6 +612,20 @@ impl Callables {
     /// (`read - Copy.lcf`) declares a function of the same name.
     fn of_file(&self, file: &str) -> Option<&Callable> {
         self.list.iter().find(|callable| callable.kind == "function" && callable.file.as_deref() == Some(file))
+    }
+
+    /// The entry of the function that the call `placed` calls, or of the type that `title` names (ide.md 4). A call names a function
+    /// of its own library alone (spec 4), so the drawing says which one it is; one that it does not is a primitive, or a
+    /// function that the list has not, never one of the same name at the root. A library of the project of the name of a
+    /// shipped one replaces it (cli.md 3), and the list has both: a call in a shipped file (`shipped`) is of the shipped one.
+    fn called(&self, placed: &labcraft_diagram::Placed, title: &str, shipped: bool) -> Option<&Callable> {
+        let (name, primitive) = match (placed.calls, placed.opens.as_str()) {
+            (false, _) => (title, false),
+            (true, "") => (placed.what.as_str(), true),
+            (true, opens) => (opens, false),
+        };
+        let named = || self.list.iter().filter(|callable| callable.name == name && (!primitive || callable.file.is_none()));
+        named().find(|callable| callable.shipped() == shipped).or_else(|| named().next())
     }
 }
 
@@ -1138,10 +1153,7 @@ fn of_node(
     };
     let calls =
         drawing.groups.iter().find(|group| group.placed == Some(placed_at) && group.is_node()).map(|group| group.title.as_str()).unwrap_or_default();
-    let callable = callables.list.iter().find(|callable| {
-        let full = if callable.library.is_empty() { callable.name.clone() } else { format!("{}.{}", callable.library, callable.name) };
-        !calls.is_empty() && full == calls
-    });
+    let callable = callables.called(placed, calls, own.is_some_and(Callable::shipped));
     let mut fields = name_fields(drawing, placed_at, name, own);
     if !calls.is_empty() {
         fields.push(Field::code("Calls", calls));

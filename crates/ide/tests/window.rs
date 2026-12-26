@@ -5474,6 +5474,8 @@ mod arms;
 mod bars;
 #[path = "window/branches.rs"]
 mod branches;
+#[path = "window/called.rs"]
+mod called;
 #[path = "window/canvas_menus.rs"]
 mod canvas_menus;
 #[path = "window/constants.rs"]
