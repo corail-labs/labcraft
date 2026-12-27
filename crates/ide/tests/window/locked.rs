@@ -346,7 +346,7 @@ fn refuses_the_run(element: &str, arrow: Key, ends: impl Fn(&mut Harness<'_, Sta
 
 /// Another key ends the run (notation 2.6), here in the frame where the diagram locks.
 fn another_key(harness: &mut Harness<'_, State>) {
-    press(harness, Key::F1, Modifiers::NONE);
+    press(harness, Key::P, Modifiers::COMMAND | Modifiers::SHIFT);
     steps(harness, 3);
 }
 

@@ -37,12 +37,17 @@ pub fn help_page(id: &str) -> Option<&'static HelpPage> {
 }
 
 impl HelpPage {
-    /// Its address for the LabCraft of `version`: the page as it was at the tag of a release, so that it says what this
-    /// LabCraft does; that of `main` for a development version.
+    /// Its address for the LabCraft of `version`.
     pub fn address(&self, version: &str) -> String {
-        let at = if version.contains('-') { "main".to_owned() } else { format!("v{version}") };
-        format!("{REPOSITORY}/blob/{at}/docs/help/{}", self.file)
+        page(version, &format!("docs/help/{}", self.file))
     }
+}
+
+/// The address of a file of the repository for the LabCraft of `version`: the file as it was at the tag of a release, so that
+/// it says what this LabCraft does; that of `main` for a development version.
+pub fn page(version: &str, file: &str) -> String {
+    let at = if version.contains('-') { "main".to_owned() } else { format!("v{version}") };
+    format!("{REPOSITORY}/blob/{at}/{file}")
 }
 
 /// The help pages, as the start page lists them.

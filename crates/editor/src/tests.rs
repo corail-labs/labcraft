@@ -24,6 +24,7 @@ mod hints;
 mod in_its_box;
 mod lit;
 mod menus;
+mod named;
 mod open;
 mod output_stub;
 mod quick;

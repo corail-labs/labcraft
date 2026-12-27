@@ -57,7 +57,7 @@ pub enum Asked {
     /// An action of the window (`ide.*`).
     Window(&'static str),
     /// This address, in the browser.
-    Link(&'static str),
+    Link(String),
     /// This panel shown and brought forward: "Show in Problems" of the band of a drawing kept (ide.md 3).
     Reveal(crate::pane::Pane),
     /// Show `Run`, on this function: a click on the message that says its run.
@@ -481,8 +481,8 @@ struct Blocks {
     drawn: HashMap<String, Option<Drawing>>,
     /// The calls answered for `drawn_for`.
     fresh: HashSet<String>,
-    /// The calls of a batch that failed for `drawn_for`: asked again at the next frame that comes, never at one asked
-    /// for them, so that a session that keeps failing is not asked at every frame.
+    /// The calls of a batch that failed for `drawn_for`: asked again once it changes, so that a session that keeps failing, as
+    /// on a file that does not read, is not asked at every frame.
     failed: HashSet<String>,
     /// The calls whose cells the palette showed at its last frame, each once, in the order shown.
     wanted: Vec<String>,
@@ -529,9 +529,16 @@ impl Blocks {
             }
             self.asked = None;
         }
-        let calls: Vec<String> = wanted.into_iter().filter(|call| !self.fresh.contains(call)).take(BATCH).collect();
+        let calls: Vec<String> = wanted.into_iter().filter(|call| !self.fresh.contains(call) && !self.failed.contains(call)).take(BATCH).collect();
         if !calls.is_empty() {
             self.asked = Some((host.send("functions.block", json!({ "names": calls, "file": file })), calls, now));
+        }
+    }
+
+    /// The drawing of `call` is wanted at this frame.
+    fn want(&mut self, call: &str) {
+        if !self.wanted.iter().any(|wanted| wanted == call) {
+            self.wanted.push(call.to_owned());
         }
     }
 
@@ -638,12 +645,33 @@ impl Callables {
                 ui.painter().rect(side, 2.0, theme.color("node.fill"), stroke, egui::StrokeKind::Inside);
             }
         }
-        if entry.kind == EntryKind::Function && !blocks.wanted.contains(&entry.call) {
-            blocks.wanted.push(entry.call.clone());
+        if entry.kind == EntryKind::Function {
+            blocks.want(&entry.call);
         }
         if blocks.waiting() {
             ui.ctx().request_repaint();
         }
+    }
+
+    /// Asks for the drawing of the block of `call`, as its call draws it in `file`, for [`Callables::block_of`].
+    pub fn want_block(&mut self, ctx: &egui::Context, call: &str, file: &str) {
+        let blocks = &mut self.blocks;
+        blocks.file.get_or_insert_with(|| file.to_owned());
+        blocks.want(call);
+        if blocks.waiting() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// The drawing of the block of `call`: none until it comes, and none in it for a call that gives no block, or that the
+    /// session refused.
+    pub fn block_of(&self, call: &str) -> Option<Option<&Drawing>> {
+        self.blocks.drawn.get(call).map(Option::as_ref).or_else(|| self.blocks.failed.contains(call).then_some(None))
+    }
+
+    /// Whether the list has come, with every function in it.
+    pub fn is_whole(&self) -> bool {
+        !self.list.is_empty() && !self.truncated
     }
 
     /// The size of the block of `entry`, in units: until its drawing comes, that of a primitive, as a cell of the grid holds.
@@ -854,8 +882,8 @@ fn cell(
             }
         }
     });
-    if function && ui.is_rect_visible(response.rect) && !blocks.wanted.contains(&name) {
-        blocks.wanted.push(name);
+    if function && ui.is_rect_visible(response.rect) {
+        blocks.want(&name);
     }
     response
 }

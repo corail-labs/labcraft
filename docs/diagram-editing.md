@@ -282,7 +282,7 @@ in progress writes nothing (2.4).
   another, or with a key that the system keeps, is named in the settings and in the command palette, never dropped in
   silence.
 - **Nothing is hidden.** Every gesture has an entry in a menu (the context menu, or the menu of the window), and the
-  entry shows its key. The **command palette** (Ctrl+Shift+P, or F1; *(planned)* F1 shows the help instead,
+  entry shows its key. The **command palette** (Ctrl+Shift+P; F1 shows the help,
   [ide.md](ide.md) 4) lists every command of the IDE, with its key, searched as quick insertion searches.
 - **A gesture that does more than asked can be turned off**, each one apart: autopatch, inserting into a wire,
   replacing on a drop (2.4). A gesture keeps its meaning from one version to the next; a change of meaning is a new
@@ -432,7 +432,8 @@ there ([ide.md](ide.md) 3 and 4).
 | Key | Does |
 |---|---|
 | Space | Quick insertion (below) |
-| Ctrl+Shift+P, F1 | The command palette; *(planned)* F1 shows the help of what has the focus instead ([ide.md](ide.md) 4) |
+| Ctrl+Shift+P | The command palette |
+| F1 | The help of what is selected, with the keyboard; again, the keyboard back on the canvas ([ide.md](ide.md) 4) |
 | Delete, Backspace | Deletes the selection: `node.delete` for nodes, `wire.disconnect` for wires, `input.clear_constant` for a constant on its terminal, one step. On a terminal, it removes what the terminal holds (its wires, those of its value in the structures that it enters too, its constant; the element that the argument of an element parameter names, which leaves the hole `?`, `input.set_element`, #525); on a value of a variadic parameter or an element of an array (but the only one) in focus, the value itself, with its wire or its constant (`input.remove_value`, #419); an input or an output of the function itself is removed only by `Delete` in its context menu (`signature.remove`) |
 | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D | Copy, cut, paste, duplicate (below) |
 | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo; redo ([commands.md](commands.md), 9.1) |
@@ -453,8 +454,8 @@ there ([ide.md](ide.md) 3 and 4).
 Shift+[ and Shift+] were set aside for upstream and downstream: on an AZERTY keyboard, `[` and `]` need AltGr.
 In a browser, some of these keys (Ctrl+Shift+P in Firefox, Alt+Left and
 Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of the browser, Ctrl+D for a bookmark,
-Ctrl+1 for the first tab, Ctrl+S to save the page, Alt and a letter) belong to the browser, and F1 is there for the
-palette (*(planned)*, the field of the top bar), the arrows of the top bar for Back and Forward ([ide.md](ide.md) 3), the menu of the zoom for 100 %, `Download` for a copy of the
+Ctrl+1 for the first tab, Ctrl+S to save the page, Alt and a letter) belong to the browser, and the field of the top
+bar is there for the palette, the arrows of the top bar for Back and Forward ([ide.md](ide.md) 3), the menu of the zoom for 100 %, `Download` for a copy of the
 project.
 
 **A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing.

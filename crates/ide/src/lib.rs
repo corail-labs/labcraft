@@ -39,6 +39,7 @@ use craft_ui_patterns::patterns::dock::DockArea;
 use craft_ui_widgets::menu::PanelRow;
 use egui::{FontId, RichText};
 use kit_shell::card::{Card, Note};
+use kit_shell::foot;
 use kit_shell::icon::{self, Icon};
 use kit_shell::key::Hover;
 use kit_shell::kinds::{self, Kinds};
@@ -74,6 +75,7 @@ mod detached;
 mod dispatch;
 mod field_list;
 mod grid;
+mod help;
 pub mod host;
 mod insert;
 mod inspect;
@@ -149,6 +151,12 @@ pub struct Prefs {
     /// The titles of the sections of the `Inspector` folded, whatever is selected (ide.md 4).
     #[serde(deserialize_with = "or_default", skip_serializing_if = "BTreeSet::is_empty")]
     pub folded_sections: BTreeSet<String>,
+    /// The help under the `Inspector` is folded, in every window (ide.md 4).
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "is_default")]
+    pub help_folded: bool,
+    /// The part of the room of the `Inspector` and of the help that the help takes; none, the lower half.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub help_part: Option<f32>,
     /// The insertions of this user, the most recent first, which order quick insertion (notation 2.6): kept on their
     /// machine, with their settings.
     pub recent: Vec<String>,
@@ -207,6 +215,8 @@ impl Default for Prefs {
             panel_palette_list: false,
             palette_list: false,
             folded_sections: BTreeSet::new(),
+            help_folded: false,
+            help_part: None,
             recent: Vec::new(),
             fields: Fields::default(),
             fields_taken: false,
@@ -512,6 +522,7 @@ pub struct Ide {
     callables: panels::Callables,
     /// The node that the `Inspector` showed last, by function.
     inspected: HashMap<String, inspect::Inspected>,
+    help: foot::Keyboard,
     problems: panels::ProblemsFilter,
     /// The field of "New function" in `Project`, and the answer it waits for (ide.md 4).
     new_function: panels::NewFunction,
@@ -775,6 +786,7 @@ impl Ide {
             recovery_asked: false,
             callables: panels::Callables::default(),
             inspected: HashMap::new(),
+            help: foot::Keyboard::default(),
             problems: panels::ProblemsFilter::default(),
             new_function: panels::NewFunction::default(),
             project_tree: project::Tree::default(),
@@ -1356,11 +1368,7 @@ impl Ide {
         // Neither a line of `Project` nor the toggle of a view takes text.
         self.keys_on = self.keys_on.filter(|id| ctx.memory(|memory| memory.has_focus(*id)));
         let typing = self.typing(ctx);
-        self.text_focus = self
-            .texts
-            .values()
-            .find(|editing| editing.field_id.is_some_and(|id| ctx.memory(|memory| memory.has_focus(id))))
-            .map(|editing| editing.file.clone());
+        self.text_focus = self.text_in_focus(ctx).map(str::to_owned);
         self.text_last = self.text_focus.is_some() || (self.text_last && self.canvas_focus.is_none());
         let panel = match (&self.canvas_focus, &self.text_focus) {
             (Some(_), _) => Some(keys::DIAGRAM_SCOPE),
@@ -1391,7 +1399,13 @@ impl Ide {
                 ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Delete));
             }
         }
-        let accept = |command: &CommandRef| !dialog || matches!(command.id.as_str(), keys::PALETTE | keys::STOP);
+        // The palette in front keeps the keyboard from the help, which is behind it.
+        let palette = self.palette.is_open();
+        let accept = |command: &CommandRef| match command.id.as_str() {
+            keys::PALETTE | keys::STOP => true,
+            keys::HELP => !dialog && !palette,
+            _ => !dialog,
+        };
         let hits = ctx.input_mut(|input| self.dispatcher.dispatch(input, &self.keymap, &Active { panel, contexts: &[], typing }, &accept));
         let by_mouse = if dialog { None } else { mouse_jump(ctx) };
         // Ctrl+V brings the text of the clipboard with it.
@@ -1400,6 +1414,12 @@ impl Ide {
             _ => hit.command,
         });
         asked.into_iter().chain(commands).chain(by_mouse.map(CommandRef::new)).collect()
+    }
+
+    /// The file of the view `Text` that has the keyboard in the viewport of `ctx`.
+    fn text_in_focus(&self, ctx: &egui::Context) -> Option<&str> {
+        let has_it = |editing: &&text::Editing| editing.field_id.is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)));
+        self.texts.values().find(has_it).map(|editing| editing.file.as_str())
     }
 
     /// Whether a text field has the keyboard.
@@ -1897,6 +1917,28 @@ impl Ide {
             self.focus = None;
         }
         self.root_focused = focused;
+    }
+
+    /// Whether the user sees the help of the window that has the focus.
+    fn help_shown(&self, view: &Published) -> bool {
+        let inspector = if self.focused(view).is_some() { self.prefs.detached_inspector } else { self.view_shown(&Pane::Inspector) };
+        inspector && !self.prefs.help_folded
+    }
+
+    /// Shows the help of the window that has the focus, with the `Inspector` that it is under: whether that window has one.
+    fn show_help(&mut self, view: &Published) -> bool {
+        if self.focused(view).is_some() {
+            self.prefs.detached_inspector = true;
+        } else {
+            // From the window of a type, which has no `Inspector`, the window of the project comes to the front.
+            self.show_view(&Pane::Inspector);
+            if !self.areas.has_view(&Pane::Inspector) {
+                return false;
+            }
+        }
+        self.prefs.help_folded = false;
+        self.prefs_changed = true;
+        true
     }
 
     fn open_palette(&mut self, view: &Published) {
@@ -3040,6 +3082,7 @@ impl Ide {
                 keys::STOP => item_state(self.running.as_ref().is_some_and(|running| !running.stopping()), None),
                 // The entry of `Run` that shows a panel, whatever it is.
                 "view.toggle_panel" if command.params.get("on").is_some() => item_state(project, None),
+                keys::TOGGLE_HELP => item_state(project, Some(self.help_shown(view))),
                 "view.toggle_panel" => {
                     let visible = param("panel").and_then(|name| Pane::panel(&name)).is_some_and(|pane| self.view_shown(&pane));
                     item_state(project, Some(visible))
@@ -3796,7 +3839,7 @@ impl Ide {
                 self.focus = Some(tab);
             }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
-            panels::Asked::Link(address) => outward.push(Outward::OpenLink(address.to_owned())),
+            panels::Asked::Link(address) => outward.push(Outward::OpenLink(address)),
             panels::Asked::RunOn(on) => self.choose_bench(self.followed(view).function.as_deref(), on),
             panels::Asked::Reveal(pane) => self.show_view(&pane),
             panels::Asked::RevealRun(function) => {
@@ -4982,6 +5025,12 @@ impl Ide {
             keys::DOWNLOAD if host.is_none() => self.say("Download: open a project first"),
             keys::DOWNLOAD => outward.push(Outward::Download),
             keys::PALETTE => self.open_palette(view),
+            keys::HELP if host.is_none() => self.say("Help: open a project first"),
+            keys::HELP => {
+                if self.show_help(view) {
+                    self.help.ask(help::panel_id(self.focused(view).as_deref()), self.now);
+                }
+            }
             keys::HOME => {
                 if host.is_some() {
                     if !self.workspace.layout().contains(&Pane::Start) {
@@ -5324,7 +5373,9 @@ impl Ide {
             }
             // With no project the window is the start page, with no area nor bar: nothing would show what changes. The layout of
             // ide.md 2 is known without seeing it: `view.reset_layout` runs there too, the way out of a layout gone wrong.
-            "view.toggle_panel" | "view.move_panel" | "view.toggle_area" | "view.toggle_icon" | "view.reset_bar" if host.is_none() => {
+            "view.toggle_panel" | "view.move_panel" | "view.toggle_area" | "view.toggle_icon" | "view.reset_bar" | keys::TOGGLE_HELP
+                if host.is_none() =>
+            {
                 self.say(format!("{id}: open a project first"));
             }
             // The layout is the user's: the window keeps it, the session never sees it.
@@ -5339,6 +5390,13 @@ impl Ide {
                 }
                 let on = params.get("on").and_then(Value::as_bool);
                 self.prefs_changed |= self.areas.set_shown(Arc::make_mut(&mut self.workspace), &pane, on);
+            }
+            keys::TOGGLE_HELP => {
+                if params.get("on").and_then(Value::as_bool).unwrap_or(!self.help_shown(view)) {
+                    self.show_help(view);
+                } else {
+                    self.prefs_changed |= !std::mem::replace(&mut self.prefs.help_folded, true);
+                }
             }
             "view.move_panel" => {
                 let named = |name: &str| params.get(name).and_then(Value::as_str);
@@ -5385,6 +5443,7 @@ impl Ide {
             "view.reset_layout" => {
                 let front = view.main.tab().map(|tab| Pane::of(&tab));
                 self.areas.reset(Arc::make_mut(&mut self.workspace), front.as_ref(), view.in_windows);
+                (self.prefs.help_folded, self.prefs.help_part) = (false, None);
                 self.prefs_changed = true;
                 if let Some(host) = host.filter(|_| !view.in_windows) {
                     // Asked by the dock: it leaves them where it put them until the session answers.
@@ -5663,6 +5722,14 @@ fn kinds() -> Kinds<ViewKind> {
     kinds.add("lcf", views_of(&Opened::Function(String::new())).iter().map(view).collect());
     kinds.add("lct", views_of(&Opened::Type(String::new())).iter().map(view).collect());
     kinds
+}
+
+/// The file that the block of a call is drawn in, for `Palette` and the help beside `function`: its own when the check read it,
+/// not that of a drawing kept nor of a shipped function, else another file of the project.
+fn drawn_in<'a>(view: &'a Published, function: Option<&str>) -> Option<&'a str> {
+    let kept = function.and_then(|function| view.window_of(function)).is_some_and(|shown| shown.kept);
+    let own = function.filter(|_| !kept).and_then(|function| view.functions.iter().find(|listed| listed.function == function));
+    own.or_else(|| view.functions.iter().find(|listed| listed.drawable)).map(|listed| listed.file.as_str())
 }
 
 /// The file of a function, as the session lists it.
@@ -6057,6 +6124,9 @@ enum Definition {
 /// pixel of a tab at its sides, so it is 5 there.
 const TOOLBAR_MARGIN: egui::Margin = egui::Margin::symmetric(5, 4);
 
+/// The margin around the `Inspector` and the help under it, which goes down to the edge of their panel.
+const INSPECTOR_MARGIN: egui::Margin = egui::Margin { left: 10, right: 10, top: 8, bottom: 0 };
+
 /// What the elements of a panel with the values of a run were merged from: the run, the answers of `run.panel` taken of it,
 /// and the drawing, held so that its address is never that of another.
 type MergedFrom = (String, u64, Arc<labcraft_diagram::Drawing>);
@@ -6257,6 +6327,7 @@ impl Content<'_> {
                 Pane::Function(_) | Pane::Type(_) => return self.body_inside(ui, pane),
                 // Its lines are lit from edge to edge.
                 Pane::Project => egui::Margin::symmetric(4, 6),
+                Pane::Inspector => INSPECTOR_MARGIN,
                 _ => egui::Margin::symmetric(10, 8),
             };
             egui::Frame::new().inner_margin(margin).show(ui, |ui| self.body_inside(ui, pane));
@@ -6440,7 +6511,7 @@ impl Content<'_> {
         } else {
             let file = function.and_then(|function| file_of(self.view, function));
             // With no function shown, the blocks of the grid are drawn in a file of the project.
-            let drawn_in = file.as_deref().or_else(|| self.view.functions.first().map(|listed| listed.file.as_str()));
+            let drawn_in = drawn_in(self.view, function);
             let before = self.ide.prefs.palette_list;
             let theme = self.ide.theme();
             let shows = panels::Shows { file: file.as_deref(), drawn_in, theme, list: &mut self.ide.prefs.palette_list };
@@ -6490,8 +6561,7 @@ impl Content<'_> {
             }
             Pane::Inspector => {
                 let editable = view.main.function.as_deref().is_some_and(|function| self.ide.panel_editable(view, function));
-                let asked = self.inspector(ui, &view.main, editable);
-                self.asked.extend(asked);
+                self.inspector_and_help(ui, &view.main, editable, None);
                 None
             }
             Pane::Problems => {
@@ -6787,6 +6857,65 @@ impl Content<'_> {
         asked
     }
 
+    /// `Inspector` and the help at its foot (ide.md 4), of the window `shown`: that of the project, or the detached one of the
+    /// function `detached`.
+    fn inspector_and_help(&mut self, ui: &mut egui::Ui, shown: &WindowShown, editable_panel: bool, detached: Option<&str>) {
+        let view = self.view;
+        let ide = &mut *self.ide;
+        let subject = help::Subject::of(view, shown, &ide.callables);
+        let (about, wanted) = (subject.about(), matches!(subject, help::Subject::Node(callable) if callable.kind == "function"));
+        let key = keys::key_of(&ide.keymap, &CommandRef::new(keys::HELP));
+        let part = ide.prefs.help_part.filter(|part| part.is_finite()).unwrap_or(foot::HALF);
+        let id = help::panel_id(detached);
+        let panel = foot::Foot {
+            title: help::TITLE,
+            about: &about,
+            key: key.as_deref(),
+            folded: ide.prefs.help_folded,
+            part,
+            id,
+            margin: f32::from(INSPECTOR_MARGIN.left),
+        };
+        let places = foot::show(ui, &panel);
+        let before = (ide.prefs.help_folded, ide.prefs.help_part);
+        match places.answer {
+            Some(foot::Answer::Turned) => ide.prefs.help_folded = !ide.prefs.help_folded,
+            Some(foot::Answer::Sized(part)) => ide.prefs.help_part = Some(part),
+            None => {}
+        }
+        ide.prefs_changed |= before != (ide.prefs.help_folded, ide.prefs.help_part);
+
+        let mut above = ui.new_child(egui::UiBuilder::new().max_rect(places.above));
+        above.shrink_clip_rect(places.above.expand2(egui::vec2(f32::from(INSPECTOR_MARGIN.left), 0.0)));
+        let asked = self.inspector(&mut above, shown, editable_panel);
+        self.asked.extend(asked);
+
+        let Some(room) = places.body else { return };
+        let ide = &mut *self.ide;
+        let typing = ide.text_in_focus(ui.ctx()).is_some();
+        ide.help.follow(ui, id, ide.now, typing);
+        let mut block = None;
+        if wanted {
+            match drawn_in(view, shown.function.as_deref()) {
+                Some(file) => {
+                    ide.callables.want_block(ui.ctx(), &about, file);
+                    block = ide.callables.block_of(&about);
+                }
+                // No file of the project reads: no block comes.
+                None => block = Some(None),
+            }
+        }
+        let subject = help::Subject::of(view, shown, &ide.callables);
+        let given = help::Given { block, keymap: &ide.keymap, theme: ide.theme() };
+        let mut asked = None;
+        foot::body(ui, &panel, room, |ui| asked = help::show(ui, &subject, &given));
+        if ui.memory(|memory| memory.has_focus(id)) {
+            // It takes no text: the window keeps its keys.
+            ide.keys_on = Some(id);
+        }
+        self.asked.extend(asked);
+    }
+
     /// `Inspector`, of the window `shown`: the sections that the user folds stay folded for every window, and are kept.
     fn inspector(&mut self, ui: &mut egui::Ui, shown: &WindowShown, editable_panel: bool) -> Vec<panels::Asked> {
         let folded = &mut self.ide.prefs.folded_sections;
@@ -6810,10 +6939,9 @@ impl Content<'_> {
             && let Some(shown) = view.window_of(function)
         {
             egui::Panel::right(("ide-detached-inspector", function)).resizable(true).default_size(260.0).show(ui, |ui| {
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                egui::Frame::new().inner_margin(INSPECTOR_MARGIN).show(ui, |ui| {
                     let editable = self.ide.panel_editable(view, function);
-                    let asked = self.inspector(ui, shown, editable);
-                    self.asked.extend(asked);
+                    self.inspector_and_help(ui, shown, editable, Some(function));
                 });
             });
         }

@@ -1944,6 +1944,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
         ("view.move_panel", json!({ "panel": "run", "area": "left" })),
         ("view.toggle_area", json!({ "area": "left" })),
         ("view.toggle_icon", json!({ "panel": "run" })),
+        ("view.toggle_help", json!({})),
         ("view.reset_bar", json!({})),
         ("view.reset_layout", json!({})),
     ] {

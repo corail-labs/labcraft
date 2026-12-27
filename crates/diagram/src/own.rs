@@ -165,6 +165,12 @@ fn drawn_alone(graph: &crate::graph::Graph<'_>, names: &Interner, view: &ViewSta
     Some(drawing)
 }
 
+/// The corners, the top left one then the bottom right one, of what a call drawn alone draws: without the margin of one place that
+/// [`drawn_alone`] leaves around it.
+pub fn drawn_area(alone: &Drawing) -> [(i64, i64); 2] {
+    [(PLACE_PITCH, PLACE_PITCH), (alone.width - PLACE_PITCH, alone.height - PLACE_PITCH)]
+}
+
 /// One call drawn alone for the ghost of a function dragged from the palette (notation 2.5), and what going into a wire
 /// changes of it: what `functions.block` gives (commands.md 6.1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

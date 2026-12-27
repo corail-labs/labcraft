@@ -190,7 +190,7 @@ fn the_inspector_gives_a_field_to_each_value_and_none_to_an_output_of_the_functi
     let (at, _) = canvas_element(&harness, "y, core.add");
     click_at(&mut harness, at, Modifiers::NONE);
     steps(&mut harness, 2);
-    assert!(harness.query_by_label("core.add").is_some(), "the inspector shows `y`");
+    assert!(harness.query_all_by_label("core.add").next().is_some(), "the inspector shows `y`");
     assert!(name_field(&harness, "y").is_none());
 }
 

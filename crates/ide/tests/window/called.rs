@@ -1,5 +1,5 @@
-//! What the `Inspector` says of the function that a node calls (ide.md 4, #1036): its signature, and its documentation where
-//! it has one. Each text expected is written by hand from the file of the function, its name as `functions.list` gives it
+//! What the help says of the function that a node calls (ide.md 4, #1036): its inputs and its outputs, and its documentation
+//! where it has one. Each text expected is written by hand from the file of the function, its name as `functions.list` gives it
 //! (commands.md 6.1); that of `core.mul` from spec appendix A.1.
 
 use super::*;
@@ -27,20 +27,21 @@ fn select(harness: &mut Harness<'_, State>, node: &str) {
 
 /// A node that calls a function of `core`, one of a folder, one of a shipped library and one of the root.
 #[test]
-fn the_inspector_of_a_node_says_what_the_function_called_is() {
+fn the_help_of_a_node_says_what_the_function_called_is() {
     let mut harness = bench();
     let called = [
-        ("a, core.mul", "fn core.mul<A: Number, B: Number>(a: A, b: B) -> (result: A·B)", None),
-        ("b, driver.scale", "fn driver.scale(volts: f64) -> (scaled: f64)", Some("Scales a voltage.\nTwice.")),
-        ("c, tool.probe", "fn tool.probe(x: f64) -> (y: f64)", Some("Gives its input.")),
-        ("y, read", "fn read(raw: f64) -> (level: f64)", Some("Reads at the root.")),
+        ("a, core.mul", ["a", "A: Number", "b", "B: Number", "result", "A·B"].as_slice(), None),
+        ("b, driver.scale", &["volts", "f64", "scaled"], Some("Scales a voltage.\nTwice.")),
+        ("c, tool.probe", &["x", "f64", "y"], Some("Gives its input.")),
+        ("y, read", &["raw", "f64", "level"], Some("Reads at the root.")),
     ];
-    for (node, signature, doc) in called {
+    for (node, terminals, doc) in called {
         select(&mut harness, node);
         shot(&mut harness, &format!("inspector-node-{}", node.split(',').next().unwrap_or_default()));
-        assert!(harness.query_by_label(signature).is_some(), "the signature of `{node}`");
-        assert_eq!(harness.query_by_label("Documentation").is_some(), doc.is_some(), "the documentation of `{node}`");
-        assert!(doc.is_none_or(|doc| harness.query_by_label(doc).is_some()), "the documentation of `{node}`");
+        for text in terminals.iter().copied().chain(doc) {
+            assert!(help_says(&harness, text), "`{text}` of `{node}`");
+        }
+        assert!(!help_says(&harness, "It has no documentation yet."), "`{node}`: a primitive has none to write");
     }
 }
 
@@ -52,9 +53,10 @@ fn a_call_inside_a_folder_is_of_the_function_of_that_folder() {
     harness.state().host.send("view.show_function", json!({ "function": "driver.scale" })).take().unwrap().unwrap();
     steps(&mut harness, 6);
     select(&mut harness, "scaled, read");
-    assert!(harness.query_by_label("fn driver.read(volts: f64, gain: f64 = 2.0) -> (level: f64)").is_some());
-    assert!(harness.query_by_label("Reads the driver.").is_some());
-    assert!(harness.query_by_label("Reads at the root.").is_none());
+    for text in ["driver.read", "Reads the driver.", "volts", "gain", "f64 = 2.0"] {
+        assert!(help_says(&harness, text), "{text}");
+    }
+    assert!(!help_says(&harness, "Reads at the root."));
 }
 
 /// A folder `tool` of the project replaces the shipped library `tool` (cli.md 3): a call from the project is of its function,
@@ -72,11 +74,9 @@ fn a_library_of_the_project_in_place_of_a_shipped_one_gives_its_own_function() {
     let mut harness = harness(fake_in(&[("/p/main.lcf", main), ("/p/tool/probe.lcf", own)], Arc::new(Still), shipped));
     steps(&mut harness, 6);
     select(&mut harness, "y, tool.probe");
-    assert!(harness.query_by_label("fn tool.probe(volts: f64) -> (y: f64)").is_some());
-    assert!(harness.query_by_label("Probes the bench.").is_some());
+    assert!(help_says(&harness, "volts") && help_says(&harness, "Probes the bench."));
     harness.state().host.send("view.show_file", json!({ "file": "<labcraft>/tool/twice.lcf" })).take().unwrap().unwrap();
     steps(&mut harness, 6);
     select(&mut harness, "y, probe");
-    assert!(harness.query_by_label("fn tool.probe(x: f64) -> (y: f64)").is_some());
-    assert!(harness.query_by_label("Gives its input.").is_some());
+    assert!(help_says(&harness, "x") && help_says(&harness, "Gives its input."));
 }

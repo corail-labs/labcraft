@@ -8,7 +8,7 @@
 //! another.
 
 use super::dialogs::{
-    ASKED, another_window_has_the_focus, close_question, on_a_button, press, question, says, the_window_has_the_focus_again, typed,
+    ASKED, another_window_has_the_focus, close_question, on_a_button, open_palette, press, question, says, the_window_has_the_focus_again, typed,
 };
 use super::*;
 use egui::accesskit::Role;
@@ -300,7 +300,7 @@ fn a_value_typed_is_forgotten_when_its_run_ends_behind_a_question() {
 #[test]
 fn the_palette_over_a_control_sends_its_value() {
     let mut harness = gain_typed();
-    press(&mut harness, &[Key::F1]);
+    open_palette(&mut harness);
     assert!(palette_open(&harness), "CONTROL: the palette is open");
     assert_eq!(gains(&harness), [json!(5)]);
 }
@@ -343,7 +343,7 @@ fn the_size_of_a_block_is_not_written() {
 fn enter_behind_a_question_runs_no_row_of_the_palette() {
     let mut harness = harness(fake());
     let files: Files<'_> = &[("/p/main.lcf", Some(MAIN))];
-    harness.key_press(Key::F1);
+    palette_key(&mut harness);
     steps(&mut harness, 3);
     let command = "input.set_constant {\"file\": \"main.lcf\", \"to\": \"y.b\", \"value\": \"2.0\", \"replace\": true}";
     typed(&mut harness, command);
@@ -360,7 +360,7 @@ fn enter_behind_a_question_runs_no_row_of_the_palette() {
 /// the area, folds the left one.
 fn palette_on_toggle_area() -> Harness<'static, State> {
     let mut harness = harness(fake());
-    press(&mut harness, &[Key::F1]);
+    open_palette(&mut harness);
     typed(&mut harness, "view.toggle_area");
     assert!(folded(&harness).is_empty(), "CONTROL: no area is folded");
     harness
@@ -406,13 +406,13 @@ fn the_palette_over_a_question_runs_its_row() {
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN.replace("core.add(a, 1.0)", "core.add(a, 2.0)"));
 }
 
-/// F1 with the palette already open under the question opens it again, in front, with the keyboard.
+/// Its key with the palette already open under the question opens it again, in front, with the keyboard.
 #[test]
-fn f1_brings_the_palette_in_front_of_a_question() {
+fn its_key_brings_the_palette_in_front_of_a_question() {
     let mut harness = harness(fake());
-    press(&mut harness, &[Key::F1]);
+    open_palette(&mut harness);
     question_comes(&mut harness, &[]);
-    press(&mut harness, &[Key::F1]);
+    open_palette(&mut harness);
     assert!(palette_field(&harness).is_focused(), "the search has the keyboard");
     typed(&mut harness, "input.set_constant {\"file\": \"main.lcf\", \"to\": \"y.b\", \"value\": \"2.0\", \"replace\": true}");
     press(&mut harness, &[Key::Enter]);
@@ -449,7 +449,7 @@ fn the_answer_to_a_question_inserts_no_node_that_waits_for_its_type() {
 
 /// The palette opened over what covers `covered`, and a click on a row of it, which folds the left area.
 fn click_in_the_palette(harness: &mut Harness<'static, State>, covered: egui::Rect) {
-    press(harness, &[Key::F1]);
+    open_palette(harness);
     typed(harness, "view.toggle_area");
     let row = menu_row(harness, "Left area").expect("CONTROL: the row of the left area, under the top bar");
     assert!(!covered.contains(row), "CONTROL: the row is clear of what is open behind the palette");
@@ -741,6 +741,7 @@ fn all_selected(harness: &mut Harness<'_, State>, at: egui::Pos2) {
 /// The field `label` of the `Inspector`, for the element `x` of [`PANELLED`].
 fn of_the_element(label: &str) -> Harness<'static, State> {
     let mut harness = panel_shown();
+    fold_help(&mut harness);
     let x = element_rect(&harness, "x");
     click(&mut harness, x.center());
     let field = inspector_field(&harness, label);
@@ -1894,7 +1895,7 @@ fn a_name_refused_under_the_palette_leaves_it_the_keyboard() {
         let field = outside_named(name);
         let mut harness = (field.open)();
         typed(&mut harness, refused);
-        press(&mut harness, &[Key::F1]);
+        open_palette(&mut harness);
         steps(&mut harness, 4);
         assert!(palette_open(&harness), "CONTROL, {name}: the palette is open");
         if !palette_field(&harness).is_focused() || !holds(&harness, refused) || sent(&harness, field.command) != 1 {
@@ -1925,7 +1926,7 @@ fn a_name_refused_under_the_palette_leaves_it_the_keyboard() {
 fn a_definition_opened_under_the_palette_leaves_it_the_keyboard() {
     let mut harness = new_in_project("New type");
     typed(&mut harness, "Plan");
-    press(&mut harness, &[Key::F1]);
+    open_palette(&mut harness);
     steps(&mut harness, 4);
     assert!(says(&harness, "type Plan ="), "CONTROL: the definition is open");
     assert!(palette_field(&harness).is_focused(), "the search has the keyboard");
@@ -2003,7 +2004,7 @@ fn the_palette_over_a_field_out_of_the_canvas_writes_it() {
     let mut wrong = Vec::new();
     for field in outside().into_iter().filter(|field| field.command != "type.create") {
         let mut harness = field.with_text();
-        press(&mut harness, &[Key::F1]);
+        open_palette(&mut harness);
         steps(&mut harness, 4);
         assert!(palette_open(&harness), "CONTROL, {}: the palette is open", field.name);
         wrong.extend(field.wrong(&harness, field.typed));
