@@ -465,7 +465,7 @@ fn the_top_bar_follows_what_its_segments_say() {
     use labcraft_ide::agents::{Connected, Policy};
     use labcraft_ide::updates::{Found, Release};
     let version = labcraft_ide::VERSION;
-    for width in [680.0, 700.0, 900.0] {
+    for width in [680.0, 700.0, 990.0] {
         let mut harness = harness_framed(fake(), Prefs::default(), Some(windows_frame()));
         harness.set_size(egui::vec2(width, 700.0));
         steps(&mut harness, 6);
@@ -483,7 +483,7 @@ fn the_top_bar_follows_what_its_segments_say() {
         harness.state_mut().ide.set_agents(Vec::new());
         steps(&mut harness, 6);
         assert_eq!(shown(&harness), before, "{width}: the same bar once the agent is gone");
-        if width == 900.0 {
+        if width == 990.0 {
             assert!(harness.query_by_label(version).is_none(), "the version left");
             harness.state_mut().ide.set_checks_updates(true);
             let page = "https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned();

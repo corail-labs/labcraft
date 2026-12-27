@@ -567,6 +567,7 @@ impl Supervisor {
             type_views: seen.type_views.iter().filter_map(|(file, kind)| Some((file.clone(), ViewKind::parse(kind)?))).collect(),
             settings: Arc::new(stores_of(&seen.settings)),
             preview: seen.preview.clone(),
+            jumps: seen.jumps.clone(),
             // The page is one window of the browser (ide.md 9).
             in_windows: false,
             operator: seen.operator.as_ref().map(|operator| view::Operator {

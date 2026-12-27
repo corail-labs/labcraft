@@ -5,6 +5,7 @@ use craft_keymap::{CommandRef, Keymap};
 use kit_shell::palette::{Entry, Param, State};
 use kit_shell::start;
 use labcraft_engine::registry;
+use labcraft_engine::view::jumps::Way;
 use serde_json::Value;
 
 use crate::keys::{self, Offers};
@@ -211,6 +212,10 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             State::Disabled(NO_PROJECT.to_owned())
         } else if offers.in_windows && matches!(command.id, "view.dock" | "view.dock_all") {
             State::Disabled(DOCKED_BY_THE_MODE.to_owned())
+        } else if command.id == keys::BACK && !offers.back {
+            State::Disabled(Way::Back.nowhere().to_owned())
+        } else if command.id == keys::FORWARD && !offers.forward {
+            State::Disabled(Way::Forward.nowhere().to_owned())
         } else {
             State::Enabled
         };
@@ -244,6 +249,8 @@ mod tests {
         updates: true,
         tab_shown: true,
         type_shown: false,
+        back: true,
+        forward: true,
     };
 
     #[test]

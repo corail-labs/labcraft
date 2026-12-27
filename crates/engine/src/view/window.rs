@@ -26,6 +26,8 @@ pub const WINDOW_ONLY: &[&str] = &[
     "view.close_to_the_right",
     "view.close_all",
     "view.move_tab",
+    "view.back",
+    "view.forward",
     "view.detach",
     "view.dock",
     "view.dock_all",
@@ -238,6 +240,11 @@ impl Selection {
         self.nodes.is_empty() && self.wires.is_empty() && self.terminals.is_empty() && self.elements.is_empty()
     }
 
+    /// The selection as a window holds it: one of nothing names no function.
+    pub(super) fn or_none(self) -> Selection {
+        if self.is_empty() { Selection::default() } else { self }
+    }
+
     /// How many items it holds, all lists together.
     pub fn len(&self) -> usize {
         self.nodes.len() + self.wires.len() + self.terminals.len() + self.elements.len()
@@ -389,7 +396,7 @@ fn tab_of_file(view: &View, file: &str) -> Result<Opened, CommandError> {
 }
 
 /// Whether the tab is open, among the tabs of the window of the project or in a window of its own.
-fn is_open(view: &View, tab: &Opened) -> bool {
+pub(super) fn is_open(view: &View, tab: &Opened) -> bool {
     view.now.opened.contains(tab) || view.detached_at_tab(tab).is_some()
 }
 
@@ -553,6 +560,7 @@ pub fn detach(session: &mut Session, params: &Params) -> Result<Value, CommandEr
     };
     view.now.opened.remove(at);
     // A tab in its own window is kept: it is no longer a preview.
+    super::jumps::leave(view, &tab);
     keep(view, &tab);
     let shown = view.main.shown.tab().as_ref() == Some(&tab);
     let window = if shown { std::mem::take(&mut view.main) } else { window_for(view, &tab) };
@@ -807,7 +815,7 @@ pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandEr
         elements: lists.next().unwrap_or_default(),
     };
     let Some(window) = view.window_mut(&which) else { return Err(CommandError::internal("the window of the function went away")) };
-    window.shown.selection = if selection.is_empty() { Selection::default() } else { selection };
+    window.shown.selection = selection.or_none();
     let count = window.shown.selection.len();
     view.publish();
     Ok(json!({ "selected": count }))

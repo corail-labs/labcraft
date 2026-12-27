@@ -150,6 +150,9 @@ fn limit(description: &str) -> Value {
 
 const PATH_RULES: &str = "Paths are relative to the root of the project, written with `/`; a shipped library reads as `<labcraft>/visa/open.lcf`.";
 
+/// `jump` of `view.show_function` and `view.show_file`.
+const JUMP: &str = "For the window: the user goes there from another tab, to which `view.back` then goes back. It names the tab left, `{ \"function\" }` or `{ \"file\" }`; `{}` is that of the window of the project. Without it, the tab is shown as by a click on its title. What an agent shows is never a jump.";
+
 const CHECK_ERRORS: &[&str] = &["params.unknown", "params.missing", "params.invalid", "internal"];
 const FILE_ERRORS: &[&str] = &[
     "params.unknown",
@@ -697,6 +700,7 @@ fn catalog() -> Vec<Command> {
                         "preview",
                         json!({ "type": "boolean", "description": "Open its tab as a preview, which the next preview replaces.", "default": false }),
                     ),
+                    ("jump", json!({ "type": "object", "description": JUMP })),
                 ],
                 &["function"],
             ),
@@ -727,6 +731,7 @@ fn catalog() -> Vec<Command> {
                         "preview",
                         json!({ "type": "boolean", "description": "Open its tab as a preview, which the next preview replaces.", "default": false }),
                     ),
+                    ("jump", json!({ "type": "object", "description": JUMP })),
                 ],
                 &["file"],
             ),

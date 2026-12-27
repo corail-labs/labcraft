@@ -48,6 +48,7 @@ use kit_shell::status::{Entry, Middle, Segment};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
 use labcraft_editor::{Canvas, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::settings::{self as keyed, Stores, Values};
+use labcraft_engine::view::jumps::{self, Way};
 use labcraft_engine::view::{
     Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
     window::{file_of_opened, file_of_tab, tab_of, view_of_type},
@@ -586,9 +587,11 @@ pub struct Ide {
     canvas_focus: Option<(String, egui::Id)>,
     /// The pane of the dock that has the keyboard: a line under its header says so (ide.md 2).
     keyboard: Option<Pane>,
-    /// The tab opened from `Project` by Enter or a double click: it takes the keyboard once it shows, unless the keyboard left
-    /// `Project` or went to another line before.
-    keys_to: Option<Opened>,
+    /// The tab opened from `Project` by Enter or a double click, or by Back or Forward: it takes the keyboard once it shows,
+    /// unless the keyboard left the pane given with it or went to another line of `Project` before.
+    keys_to: Option<(Opened, Option<Pane>)>,
+    /// The last selection given back by Back or Forward that its canvas brought into view ([`view::jumps::Jumps::landed`]).
+    landed: Option<u64>,
     /// The toggle that took it in place of a view that takes no key: no text field either.
     keys_on: Option<egui::Id>,
     /// The line of a split that the window moved and the session has not published yet (ide.md 3): the function, the
@@ -808,6 +811,7 @@ impl Ide {
             canvas_focus: None,
             keyboard: None,
             keys_to: None,
+            landed: None,
             keys_on: None,
             divider_held: None,
             panel_focus: None,
@@ -1344,8 +1348,7 @@ impl Ide {
         }
         // Neither a line of `Project` nor the toggle of a view takes text.
         self.keys_on = self.keys_on.filter(|id| ctx.memory(|memory| memory.has_focus(*id)));
-        let no_text = self.canvas_focus.is_some() || self.panel_focus.is_some() || self.keys_on.is_some() || self.project_tree.has_keyboard(ctx);
-        let typing = ctx.egui_wants_keyboard_input() && !no_text;
+        let typing = self.typing(ctx);
         self.text_focus = self
             .texts
             .values()
@@ -1383,12 +1386,40 @@ impl Ide {
         }
         let accept = |command: &CommandRef| !dialog || matches!(command.id.as_str(), keys::PALETTE | keys::STOP);
         let hits = ctx.input_mut(|input| self.dispatcher.dispatch(input, &self.keymap, &Active { panel, contexts: &[], typing }, &accept));
+        let by_mouse = if dialog { None } else { mouse_jump(ctx) };
         // Ctrl+V brings the text of the clipboard with it.
         let commands = hits.into_iter().map(|hit| match hit.pasted {
             Some(text) if hit.command.id == keys::PASTE => CommandRef::with_params(keys::PASTE, json!({ "text": text })),
             _ => hit.command,
         });
-        asked.into_iter().chain(commands).collect()
+        asked.into_iter().chain(commands).chain(by_mouse.map(CommandRef::new)).collect()
+    }
+
+    /// Whether a text field has the keyboard.
+    fn typing(&self, ctx: &egui::Context) -> bool {
+        let no_text = self.canvas_focus.is_some() || self.panel_focus.is_some() || self.keys_on.is_some() || self.project_tree.has_keyboard(ctx);
+        ctx.egui_wants_keyboard_input() && !no_text
+    }
+
+    /// A field open in the viewport of `ctx` when these commands take the user back or forward is left as by a click elsewhere: it
+    /// enters its text while its function still shows. With nowhere to go, it stays open.
+    fn leave_field(&mut self, ctx: &egui::Context, commands: &[CommandRef], view: &Published) {
+        let goes = |command: &CommandRef| {
+            let way = match command.id.as_str() {
+                keys::BACK => Way::Back,
+                keys::FORWARD => Way::Forward,
+                _ => return false,
+            };
+            !self.jumping() && view.jumps.next(way, self.standing(view).as_ref()).is_some()
+        };
+        if commands.iter().any(goes)
+            && self.typing(ctx)
+            && let Some(field) = ctx.memory(|memory| memory.focused())
+        {
+            ctx.memory_mut(|memory| memory.surrender_focus(field));
+            // No view has the keyboard until the place gone to takes it (`keys_to`).
+            self.keyboard = None;
+        }
     }
 
     /// Changes the layout of the dock as the window asks: all of it is allowed, where a gesture is not ([`areas::Rules`]).
@@ -1529,7 +1560,9 @@ impl Ide {
         if on_line.is_some() {
             hits.retain(|command| command.id != keys::RUN);
         }
+        // The menu of the system asks here, and runs its own entry on a key that it shows.
         hits.append(&mut self.asked);
+        self.leave_field(ui.ctx(), &hits, &view);
         if (!hits.is_empty() || ui.input(|input| input.pointer.any_pressed()))
             && let Some(host) = host
         {
@@ -1558,7 +1591,7 @@ impl Ide {
             catalog::palette_entries(
                 &self.keymap,
                 host.is_some(),
-                &self.offers(window_of(&view, self.palette_in.as_ref().or_else(|| self.working()))),
+                &self.offers(window_of(&view, self.palette_in.as_ref().or_else(|| self.working())), &view),
             )
         } else {
             Vec::new()
@@ -1594,6 +1627,9 @@ impl Ide {
         ];
         // When the app draws the frame (Windows): a line borders the window, the top bar is its title bar.
         kit_shell::frame::border(ui.ctx());
+        let back = self.jump_said(Way::Back, &view);
+        let forward = self.jump_said(Way::Forward, &view);
+        let [back_key, forward_key] = [keys::BACK, keys::FORWARD].map(|id| keys::key_of(&self.keymap, &CommandRef::new(id)));
         // The areas are those of a project: the start page alone has none.
         let toggles = if host.is_some() { self.area_toggles() } else { Vec::new() };
         // The title bar of the runtime paints its surface and its padding, at its own height: the panel adds nothing around it.
@@ -1610,6 +1646,8 @@ impl Ide {
                     menus: &self.menu_bar,
                     undo: (self.history.undo.is_some(), self.history.undo.clone()),
                     redo: (self.history.redo.is_some(), self.history.redo.clone()),
+                    back: (back.0, Hover::new("Back", back_key.as_deref()).says(&back.1)),
+                    forward: (forward.0, Hover::new("Forward", forward_key.as_deref()).says(&forward.1)),
                     project: folder.as_deref().or(snapshot.project.as_deref()),
                     palette_key: palette_key.as_deref(),
                     right: &right,
@@ -1625,6 +1663,8 @@ impl Ide {
                 Answer::Home => self.run(CommandRef::new(keys::HOME), host, &view, &mut outward),
                 Answer::Undo => self.run(CommandRef::new("history.undo"), host, &view, &mut outward),
                 Answer::Redo => self.run(CommandRef::new("history.redo"), host, &view, &mut outward),
+                Answer::Back => self.run(CommandRef::new(keys::BACK), host, &view, &mut outward),
+                Answer::Forward => self.run(CommandRef::new(keys::FORWARD), host, &view, &mut outward),
                 Answer::OpenPalette => self.open_palette(&view),
                 Answer::Area(at) => {
                     if let Some((_, area, _)) = areas::AREAS.get(at) {
@@ -1781,12 +1821,13 @@ impl Ide {
         let undoable = snapshot.steps.first().map(|step| step.number) == self.agent_view.notice.as_ref().map(|notice| notice.step);
         match self.agent_view.show_notice(ctx, self.now, undoable, notice_corner) {
             Some(agent_view::Clicked::Show(function)) => {
+                let tab = Opened::Function(function.clone());
                 if view.is_detached(&function) {
-                    self.raise = Some(detached::Raise { tab: Opened::Function(function.clone()), keys: true, since: self.now });
+                    self.raise = Some(detached::Raise { tab: tab.clone(), keys: true, since: self.now });
+                    self.jump_to_window(&tab, false, host, &view);
                 } else if view.main.function.as_deref() != Some(function.as_str()) {
-                    let tab = Opened::Function(function.clone());
                     self.opening.asked(tab.clone(), true);
-                    let reply = host.send(tab.show_command(), tab.params());
+                    let reply = host.send(tab.show_command(), self.jump_params(&tab, false, &view));
                     self.asking_show = Some((tab, reply));
                 }
                 if let Some(touched) = self.agent_view.notice.as_ref().and_then(|notice| notice.touched.clone()) {
@@ -1868,8 +1909,10 @@ impl Ide {
         if self.project == snapshot.project && self.session == snapshot.session && !again {
             return;
         }
-        // A new session knows of no gesture.
+        // A new session knows of no gesture, and counts the places gone back to from 0 again.
         self.gesture_said = None;
+        self.landed = None;
+        self.keys_to = None;
         self.drop_save();
         self.project.clone_from(&snapshot.project);
         self.session = snapshot.session;
@@ -2024,7 +2067,7 @@ impl Ide {
             self.open_created = None;
             self.opening.asked(tab.clone(), true);
             let id = tab.show_command();
-            let reply = host.send(id, show_params(&tab, false));
+            let reply = host.send(id, self.jump_params(&tab, false, view));
             self.pending.push((id.to_owned(), reply));
         }
         // Each with the tab whose window says it: that of the gesture, or that of the function.
@@ -2914,7 +2957,8 @@ impl Ide {
     }
 
     /// What the window has to offer now, for its menus and its command palette, over the tab that `shown` shows.
-    fn offers(&self, shown: &WindowShown) -> keys::Offers {
+    fn offers(&self, shown: &WindowShown, view: &Published) -> keys::Offers {
+        let from = shown.tab().or_else(|| self.standing(view));
         keys::Offers {
             ai: self.settings.ai,
             agents: self.offers_agents(),
@@ -2925,13 +2969,15 @@ impl Ide {
             updates: self.checks_updates,
             tab_shown: shown.function.is_some() || shown.type_file.is_some(),
             type_shown: shown.function.is_none() && shown.type_file.is_some(),
+            back: view.jumps.next(Way::Back, from.as_ref()).is_some(),
+            forward: view.jumps.next(Way::Forward, from.as_ref()).is_some(),
         }
     }
 
     /// The menus, laid out for the platform, with their keys and their states: those of the function shown act on the
     /// window that has focus.
     fn menus(&self, view: &Published, project: bool) -> Tracked<MenuBar> {
-        let offers = self.offers(self.target(view));
+        let offers = self.offers(self.target(view), view);
         let mut menus = keys::menus(&offers);
         // The menu of the system runs its own entry on a key that it shows: there, it shows none (see `show_view_keys`).
         if Target::current() != Target::Mac {
@@ -2994,6 +3040,8 @@ impl Ide {
                 keys::VALUES => item_state(project, Some(self.settings.values_shown)),
                 "history.undo" => item_state(self.history.undo.is_some(), None),
                 "history.redo" => item_state(self.history.redo.is_some(), None),
+                keys::BACK => item_state(offers.back, None),
+                keys::FORWARD => item_state(offers.forward, None),
                 // The tab of a type shown closes too.
                 "view.close_function" => item_state(offers.tab_shown, None),
                 // On the tabs of the window of the project (ide.md 3).
@@ -3283,9 +3331,11 @@ impl Ide {
             None => ("Dock", Arc::clone(&self.workspace)),
         };
         let specs = std::mem::take(&mut self.specs);
-        if self.keyboard != Some(Pane::Project) {
-            self.keys_to = None;
-        }
+        // The tab that had it may be behind already, while the text of the one that shows is read.
+        self.keys_to.take_if(|(_, from)| {
+            let behind = self.keyboard.is_none() && from.as_ref().is_some_and(Pane::is_tab);
+            self.keyboard != *from && !behind
+        });
         let mut content = Content {
             ide: self,
             host,
@@ -3540,12 +3590,97 @@ impl Ide {
         }
     }
 
+    /// Where the user is: the tab of the detached window that asked, else the one that the window with focus shows, else, while
+    /// that of the project shows none, the one of the window where they work.
+    fn standing(&self, view: &Published) -> Option<Opened> {
+        let working = || self.opening.worked.clone().filter(|tab| view.is_tab_detached(tab));
+        self.messages.here.clone().or_else(|| self.target(view).tab()).or_else(working)
+    }
+
+    /// The parameters that show a tab, a jump from where the user is.
+    fn jump_params(&self, tab: &Opened, preview: bool, view: &Published) -> Value {
+        let mut params = show_params(tab, preview);
+        if let Some(object) = params.as_object_mut() {
+            object.insert("jump".to_owned(), jumps::from(self.standing(view).as_ref()));
+        }
+        params
+    }
+
+    /// Tells the session of a jump to a tab in a window of its own, which the window brings to the front by itself.
+    fn jump_to_window(&mut self, tab: &Opened, preview: bool, host: &dyn Host, view: &Published) {
+        self.send_show(tab, self.jump_params(tab, preview, view), host);
+    }
+
+    fn send_show(&mut self, tab: &Opened, params: Value, host: &dyn Host) {
+        let id = tab.show_command();
+        let reply = host.send(id, params).asked_in(self.messages.here.clone());
+        self.pending.push((id.to_owned(), reply));
+    }
+
+    /// The user goes to a tab in a window of its own: its window comes to the front, and the session knows of the jump.
+    fn go_to_window(&mut self, tab: Opened, preview: bool, host: Option<&dyn Host>, view: &Published) {
+        if let Some(host) = host {
+            self.jump_to_window(&tab, preview, host, view);
+        }
+        self.show_window_of(tab, preview, view);
+    }
+
+    /// Whether Back or Forward has somewhere to go now, and what its arrow says: where, or why nowhere.
+    fn jump_said(&self, way: Way, view: &Published) -> (bool, String) {
+        let Some(tab) = view.jumps.next(way, self.standing(view).as_ref()) else { return (false, way.nowhere().to_owned()) };
+        let name = match tab {
+            Opened::Function(function) => function,
+            Opened::Type(file) => {
+                view.types.iter().chain(&view.shipped_types).find(|listed| listed.file == *file).map_or(file, |listed| &listed.name)
+            }
+        };
+        (true, format!("To `{name}`"))
+    }
+
+    /// Whether the session has not answered the last Back or Forward: where it goes is where the next one starts, so that it is
+    /// waited for.
+    fn jumping(&self) -> bool {
+        self.pending.iter().any(|(asked, _)| matches!(asked.as_str(), keys::BACK | keys::FORWARD))
+    }
+
+    /// `Back` and `Forward` (ide.md 3): the place comes to the front with the keyboard, in the window that shows it.
+    fn jump(&mut self, way: Way, host: Option<&dyn Host>, view: &Published) {
+        let Some(host) = host else {
+            self.say("Open a project first");
+            return;
+        };
+        let id = match way {
+            Way::Back => keys::BACK,
+            Way::Forward => keys::FORWARD,
+        };
+        if self.jumping() {
+            return;
+        }
+        let left = self.standing(view);
+        let Some(tab) = view.jumps.next(way, left.as_ref()).cloned() else {
+            self.say(way.nowhere());
+            return;
+        };
+        self.opening.asked(tab.clone(), true);
+        self.keys_to = Some((tab.clone(), self.keyboard.clone()));
+        self.led = None;
+        if view.is_tab_detached(&tab) {
+            self.show_window_of(tab, false, view);
+        } else if !view.in_windows {
+            self.brought = None;
+            self.project_raised |= self.messages.here.is_some();
+            self.focus = None;
+        }
+        let reply = host.send(id, jumps::from(left.as_ref())).asked_in(self.messages.here.clone());
+        self.pending.push((id.to_owned(), reply));
+    }
+
     fn panel_asked(&mut self, asked: panels::Asked, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
         match asked {
             panels::Asked::Show { function, preview } => {
                 // A detached function comes to the front in its window.
                 if view.is_detached(&function) {
-                    self.show_window_of(Opened::Function(function), preview, view);
+                    self.go_to_window(Opened::Function(function), preview, host, view);
                     return;
                 }
                 // Asked again, it comes to the front again, even when it is the function shown.
@@ -3553,9 +3688,15 @@ impl Ide {
                 let params = if preview { json!({ "function": function, "preview": true }) } else { json!({ "function": function }) };
                 self.run(CommandRef::with_params("view.show_function", params), host, view, outward);
             }
+            panels::Asked::Front(tab) => {
+                let Some(host) = host else { return };
+                self.brought = None;
+                self.opening.asked(tab.clone(), true);
+                self.send_show(&tab, tab.params(), host);
+            }
             panels::Asked::Enter(tab) => {
                 // A detached one too: a window that floats in that of the project would leave it on the line, and Delete with it.
-                self.keys_to = Some(tab.clone());
+                self.keys_to = Some((tab.clone(), Some(Pane::Project)));
                 self.panel_asked(panels::Asked::show(&tab, false), host, view, outward);
             }
             // A place of a file: in its view Text, when its tab shows one.
@@ -3573,7 +3714,7 @@ impl Ide {
                 let tab = Opened::Type(file);
                 // A detached type comes to the front in its window.
                 if view.is_tab_detached(&tab) {
-                    self.show_window_of(tab, preview, view);
+                    self.go_to_window(tab, preview, host, view);
                     return;
                 }
                 // Asked again, it comes to the front again, even when it is the tab shown.
@@ -3617,7 +3758,7 @@ impl Ide {
             // Shown, then moved into a window of its own: the session takes the two in order (ide.md 4).
             panels::Asked::OpenInWindow(tab) => {
                 if view.is_tab_detached(&tab) {
-                    self.show_window_of(tab, false, view);
+                    self.go_to_window(tab, false, host, view);
                     return;
                 }
                 self.brought = None;
@@ -3781,15 +3922,31 @@ impl Ide {
     /// no function and no type of the project is said.
     pub fn show_file(&mut self, host: &dyn Host, file: &str) {
         let view = host.snapshot().view;
-        let mut outward = Vec::new();
+        if let Some(tab) = self.tab_asked(file, &view) {
+            self.panel_asked(panels::Asked::show(&tab, false), Some(host), &view, &mut Vec::new());
+        }
+    }
+
+    /// As [`Ide::show_file`], for the file that a project opens on: the user was nowhere before it, so that it is no jump (ide.md 3).
+    pub fn open_on(&mut self, host: &dyn Host, file: &str) {
+        let view = host.snapshot().view;
+        let Some(tab) = self.tab_asked(file, &view) else { return };
+        if view.is_tab_detached(&tab) {
+            self.show_window_of(tab, false, &view);
+        } else {
+            self.panel_asked(panels::Asked::Front(tab), Some(host), &view, &mut Vec::new());
+        }
+    }
+
+    /// The tab of `file`, or it is said that the project has none.
+    fn tab_asked(&mut self, file: &str, view: &Published) -> Option<Opened> {
         match function_of_file(file) {
-            Some(function) if view.functions.iter().any(|listed| listed.function == function) => {
-                self.panel_asked(panels::Asked::Show { function, preview: false }, Some(host), &view, &mut outward);
+            Some(function) if view.functions.iter().any(|listed| listed.function == function) => Some(Opened::Function(function)),
+            _ if view.types.iter().any(|listed| listed.file == file) => Some(Opened::Type(file.to_owned())),
+            _ => {
+                self.say(format!("`{file}` is no function and no type of the project"));
+                None
             }
-            _ if view.types.iter().any(|listed| listed.file == file) => {
-                self.panel_asked(panels::Asked::ShowFile { file: file.to_owned(), preview: false }, Some(host), &view, &mut outward);
-            }
-            _ => self.say(format!("`{file}` is no function and no type of the project")),
         }
     }
 
@@ -4975,6 +5132,8 @@ impl Ide {
                     Err(why) => self.say(why),
                 }
             }
+            keys::BACK => self.jump(Way::Back, host, view),
+            keys::FORWARD => self.jump(Way::Forward, host, view),
             // Shift+Alt+F in the view Text (decision of the owner, 2026-11-21): `file.format` of its file, once the text
             // typed is written.
             keys::FORMAT => {
@@ -5218,6 +5377,10 @@ impl Ide {
                     .flatten()
                     .and_then(|file| view.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone()));
                 let renames = params.get("value").and_then(Value::as_str).filter(|_| id == "value.rename").map(str::to_owned);
+                // What the window shows because the user asked is a jump, from where they are (ide.md 3).
+                if matches!(id.as_str(), "view.show_function" | "view.show_file") && !params.contains_key("jump") {
+                    params.insert("jump".to_owned(), jumps::from(self.standing(view).as_ref()));
+                }
                 self.opening.asks(&id, &params, view);
                 let reply = host.send(&id, Value::Object(params)).asked_in(self.messages.here.clone());
                 match (edited, renames) {
@@ -5456,6 +5619,18 @@ fn panel_batch_file(id: &str, params: &Map<String, Value>) -> Option<String> {
     });
     let first = files.next()??;
     files.all(|file| file == Some(first)).then(|| first.to_owned())
+}
+
+/// Back or Forward, by the button of the side of the mouse pressed (ide.md 3): not in a page, where the browser goes to
+/// another page with it.
+fn mouse_jump(ctx: &egui::Context) -> Option<&'static str> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    ctx.input(|input| {
+        let pressed = |button| input.pointer.button_pressed(button);
+        if pressed(egui::PointerButton::Extra1) { Some(keys::BACK) } else { pressed(egui::PointerButton::Extra2).then_some(keys::FORWARD) }
+    })
 }
 
 /// Its parameters, the tab in preview or not (ide.md 3).
@@ -6009,7 +6184,7 @@ impl Content<'_> {
     /// Gives the keyboard to the tab shown, or to a detached one, when Enter or a double click in `Project` opened it: to its view, or to the toggle
     /// of its view when nothing in the view takes the keys.
     fn give_keys(&mut self, ui: &egui::Ui, tab: &Opened, at: KeysAt, toggle: Option<egui::Id>) {
-        if self.ide.keys_to.as_ref() != Some(tab) || at == KeysAt::Later {
+        if self.ide.keys_to.as_ref().is_none_or(|(to, _)| to != tab) || at == KeysAt::Later {
             return;
         }
         self.ide.keys_to = None;
@@ -6106,7 +6281,10 @@ impl Content<'_> {
         let Opened::Function(function) = drawn else {
             if ctx.input(|input| input.viewport().focused.unwrap_or(false)) {
                 self.ide.focus = Some(drawn);
-                self.commands.extend(self.ide.key_hits(&ctx).into_iter().filter(|command| command.id != keys::PALETTE));
+                let mut hits = self.ide.key_hits(&ctx);
+                hits.retain(|command| command.id != keys::PALETTE);
+                self.ide.leave_field(&ctx, &hits, self.view);
+                self.commands.append(&mut hits);
             }
             return;
         };
@@ -6115,7 +6293,9 @@ impl Content<'_> {
             self.ide.focus = Some(Opened::Function(function.clone()));
             // Where quick insertion falls is read in the frame of this window.
             self.ide.pointer = ctx.pointer_latest_pos();
-            for command in self.ide.key_hits(&ctx) {
+            let hits = self.ide.key_hits(&ctx);
+            self.ide.leave_field(&ctx, &hits, self.view);
+            for command in hits {
                 if command.id == keys::PALETTE {
                     self.ide.open_palette(self.view);
                 } else {
@@ -6402,7 +6582,7 @@ impl Content<'_> {
             self.give_keys(ui, &Opened::Type(file.to_owned()), at, toggle);
         }
         if !detached && !shown && ui.ui_contains_pointer() && ui.input(|input| input.pointer.primary_pressed()) {
-            return asked.or(Some(panels::Asked::ShowFile { file: file.to_owned(), preview: false }));
+            return asked.or(Some(panels::Asked::Front(Opened::Type(file.to_owned()))));
         }
         asked
     }
@@ -6495,7 +6675,7 @@ impl Content<'_> {
             self.give_keys(ui, &Opened::Function(function.to_owned()), at, toggle);
         }
         if !shown && ui.ui_contains_pointer() && ui.input(|input| input.pointer.primary_pressed()) {
-            return asked.or(Some(panels::Asked::Show { function: function.to_owned(), preview: false }));
+            return asked.or(Some(panels::Asked::Front(Opened::Function(function.to_owned()))));
         }
         asked
     }
@@ -6636,6 +6816,11 @@ impl Content<'_> {
         let shipped = view.is_shipped(function);
         shown.words = self.ide.menu_words.clone();
         shown.read_only = shipped.then_some(SHIPPED_READ_ONLY);
+        if let Some((count, _)) = view.jumps.landed.as_ref().filter(|(_, landed)| landed == function)
+            && self.ide.landed.replace(*count) != Some(*count)
+        {
+            drawn.canvas.reveal_selection();
+        }
         // Either way the drawing is not the file: no gesture edits it.
         let read_only = locked || kept || shipped;
         // No gesture edits it, so the status bar names none.

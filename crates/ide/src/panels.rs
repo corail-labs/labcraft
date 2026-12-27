@@ -33,6 +33,8 @@ pub enum Asked {
     Show { function: String, preview: bool },
     /// Show the type of this file in its tab, in the view the tab has (ide.md 3), in preview or not as `Show`.
     ShowFile { file: String, preview: bool },
+    /// Bring this tab to the front: a press in it, seen beside the one shown. No jump: the user was there.
+    Front(Opened),
     /// Show this tab, kept, and give it the keyboard: Enter or a double click on its line in `Project` (ide.md 4).
     Enter(Opened),
     /// Show the type of this file in its tab, on its view `Text`, and this place of its text, lines and columns from 1: a

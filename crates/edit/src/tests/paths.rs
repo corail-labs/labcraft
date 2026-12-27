@@ -10,7 +10,7 @@ use labcraft_check::{Content, LibrarySource, Origin, SourceFile, check};
 use labcraft_types::{Bound, Diagnostic, Interner, Limits, Severity, WireName};
 
 use super::{FILE, Nothing, Table, arranging, text};
-use crate::{Callable, EditError, Edited, FieldList, FieldShape, Files, Input, Judge, Kind, Lookup, Named, Op, apply, selectable};
+use crate::{Callable, EditError, Edited, FieldList, FieldShape, Files, Input, Judge, Kind, Lookup, Named, Op, apply, selectable, still_selectable};
 
 const STEP: &str =
     "labcraft 1\n\ntype Step = struct {\n    name: string,\n    route: string,\n    voltage: f64[V],\n    low: f64[V],\n    high: f64[V],\n}\n";
@@ -642,4 +642,26 @@ fn the_place_of_a_bound_is_refused_with_the_name_of_its_wire() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Commands.md 6.7: the selection that `view.back` gives back keeps what the function still has. 1,000 nodes and 1,000 wires that are
+/// gone from a function of 20,000 nodes: no nearest name is looked for.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn a_selection_given_back_drops_what_is_gone_in_a_short_time() {
+    const N: usize = 20_000;
+    let lines: String = (1..N).map(|i| format!("    n{i} = core.add(n{}, 1.0)\n", i - 1)).collect();
+    let source = text(&format!("use core\n\nfn f(x: f64) -> (y: f64) {{\n    n0 = core.add(x, 1.0)\n{lines}    y = core.add(n0, 1.0)\n}}\n"));
+    let mut files = Files::new();
+    files.insert(FILE, &source);
+    let nodes: Vec<String> = (0..1000).map(|i| format!("gone{i}")).chain(["n7".to_owned()]).collect();
+    let wires: Vec<WireName> = (0..1000).map(|i| format!("n{i} -> gone{i}.a")).chain(["n0 -> y.a".to_owned()]).map(WireName::new).collect();
+    let started = std::time::Instant::now();
+    let kept = still_selectable(&files, FILE, &Named { nodes: &nodes, wires: &wires, ..Named::default() }, &of_ends(), &Limits::default());
+    let elapsed = started.elapsed();
+    let kept = kept.unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(kept.nodes, ["n7"]);
+    assert_eq!(kept.wires, [WireName::new("n0 -> y.a".to_owned())]);
+    // 0.1 s; 25 s with the nearest names.
+    assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
 }

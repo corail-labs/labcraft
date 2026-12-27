@@ -30,9 +30,9 @@ impl Selection {
 pub enum Step {
     /// Every node of the frame that holds the focus (Ctrl+A).
     All,
-    /// What feeds the selection, one level (Alt+Left), or every level (Shift+Alt+Left).
+    /// What feeds the selection, one level (Shift+Alt+Left), or every level (Ctrl+Shift+Alt+Left).
     Upstream { every: bool },
-    /// What the selection feeds, one level (Alt+Right), or every level (Shift+Alt+Right).
+    /// What the selection feeds, one level (Shift+Alt+Right), or every level (Ctrl+Shift+Alt+Right).
     Downstream { every: bool },
 }
 
@@ -594,6 +594,26 @@ pub(crate) fn focus_rect(drawing: &Drawing, found: &Found) -> Option<Rect> {
         Hit::Terminal(at) => drawing.hints.get(at).map(hint_rect),
         Hit::Wire(_) => None,
     }
+}
+
+/// The areas that a selection has on the drawing, in units: each node, each terminal, each segment of the wires or of their
+/// branches selected.
+pub(crate) fn areas(drawing: &Drawing, found: &Found) -> Vec<Rect> {
+    let nodes = found.nodes.iter().filter_map(|&placed| node_rect(drawing, placed));
+    let terminals = found.terminals.iter().filter_map(|&at| drawing.hints.get(at).map(hint_rect));
+    let mut areas: Vec<Rect> = nodes.chain(terminals).collect();
+    let point = |&(x, y): &(i64, i64)| Pos2::new(x as f32, y as f32) / 100.0;
+    for group in &found.groups {
+        let Some(wire) = drawing.groups.get(*group).and_then(|group| group.wire.as_ref()) else { continue };
+        let taken = found.branches.get(group);
+        for (_, (_, points)) in wire.readers.iter().enumerate().filter(|(reader, _)| taken.is_none_or(|taken| taken.contains(reader))) {
+            areas.extend(points.windows(2).filter_map(|pair| match pair {
+                [a, b] => Some(Rect::from_two_pos(point(a), point(b))),
+                _ => None,
+            }));
+        }
+    }
+    areas
 }
 
 /// Escape: up one level, a node inside a structure to that structure; otherwise nothing (notation 2.6).

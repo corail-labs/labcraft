@@ -1,5 +1,5 @@
 //! The top bar (ide.md 2): the mark and the name of the IDE, a house that opens the start page, the menus, undo and
-//! redo; in the middle, the name of the project and the field that opens the command palette, an icon in a narrow
+//! redo, back and forward; in the middle, the name of the project and the field that opens the command palette, an icon in a narrow
 //! window; on the right, segments (the agent, the settings, the help, the version), the toggles of the areas, buttons of the
 //! window's interface (the theme) and, where the desktop draws no frame, the buttons of the window. In a window with no room
 //! for all of it, the parts of `Part` leave whole, in their order. A window as narrow as a column has its own bar, of rows
@@ -33,6 +33,9 @@ pub struct Bar<'a> {
     /// Whether undo and redo can run, and what they would undo or redo.
     pub undo: (bool, Option<String>),
     pub redo: (bool, Option<String>),
+    /// Whether Back and Forward have somewhere to go, and what their arrows say on hover.
+    pub back: (bool, Hover<'a>),
+    pub forward: (bool, Hover<'a>),
     /// The project open, none on the start page.
     pub project: Option<&'a str>,
     /// The key of the command palette, shown in its field.
@@ -79,6 +82,8 @@ pub enum Answer {
     Home,
     Undo,
     Redo,
+    Back,
+    Forward,
     OpenPalette,
     /// The command of a segment or a tool of the right.
     Segment(String),
@@ -104,6 +109,8 @@ enum Part {
     Greyed,
     /// The segments with a dot: something new to see.
     Marked,
+    /// Back and Forward.
+    Jumps,
     /// Undo and redo.
     History,
     Areas,
@@ -244,8 +251,8 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
 }
 
 /// Shows the bar of a window as narrow as a column, in rows: the mark, the name of the project, which `says` in whole on
-/// hover, and the buttons of the window; the menus, then undo and redo where they have room, else before the next; the field of the palette, then the tools; and, when
-/// there are some, the segments of [`Bar::right`]. It has no house and no toggles of the areas.
+/// hover, and the buttons of the window; the menus, then undo and redo where they have room, else before the next; the arrows of Back and Forward, the field of the
+/// palette, then the tools; and, when there are some, the segments of [`Bar::right`]. It has no house and no toggles of the areas.
 pub fn column(ui: &mut egui::Ui, bar: &Bar, says: &str) -> Vec<Answer> {
     let mut answers = Vec::new();
     let output = TitleBar::new()
@@ -285,6 +292,7 @@ pub fn column(ui: &mut egui::Ui, bar: &Bar, says: &str) -> Vec<Answer> {
         if under {
             history(ui, bar, &mut answers);
         }
+        jumps(ui, bar, &mut answers);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             answers.extend(bar.tools.iter().filter_map(|tool| self::tool(ui, tool)));
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(0.0), FIELD_HEIGHT), egui::Sense::hover());
@@ -314,18 +322,28 @@ fn history(ui: &mut egui::Ui, bar: &Bar, answers: &mut Vec<Answer>) {
     }
 }
 
+/// Back and Forward.
+fn jumps(ui: &mut egui::Ui, bar: &Bar, answers: &mut Vec<Answer>) {
+    if icon::button(ui, Icon::Back, bar.back.0, bar.back.1).clicked() {
+        answers.push(Answer::Back);
+    }
+    if icon::button(ui, Icon::Forward, bar.forward.0, bar.forward.1).clicked() {
+        answers.push(Answer::Forward);
+    }
+}
+
 /// The mark of the IDE, 16 points square, named `NAME logo` for the readers of the screen.
 pub(crate) fn mark(ui: &mut egui::Ui, mark: &egui::ImageSource<'_>, name: &str) {
     ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(16.0)).alt_text(format!("{name} logo")));
 }
 
-/// The start of the bar: the mark, the name, the house, the menus, undo and redo; then, in the room left
-/// before the end of the bar, the field of the palette.
+/// The start of the bar: the mark, the name, the house, the menus, undo and redo, Back and Forward; then, in
+/// the room left before the end of the bar, the field of the palette.
 fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
     let mut answers = Vec::new();
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
-        drawn.begin(&[Part::Name, Part::Home, Part::History]);
+        drawn.begin(&[Part::Name, Part::Home, Part::History, Part::Jumps]);
         let from = ui.cursor().left();
         // The search as an icon comes before any part leaves.
         let whole = drawn.fit.gone == 0;
@@ -344,6 +362,10 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
         ui.separator();
         drawn.part(ui, Part::History, |ui| {
             history(ui, bar, &mut answers);
+            ui.separator();
+        });
+        drawn.part(ui, Part::Jumps, |ui| {
+            jumps(ui, bar, &mut answers);
             ui.separator();
         });
         drawn.leading = ui.cursor().left() - from;

@@ -647,6 +647,8 @@ pub struct Canvas {
     series: HashMap<usize, Option<Arc<Series>>>,
     /// The selection of the host found on the drawing, and the selection it was found for.
     found: Found,
+    /// The host asked for the selection to come into view ([`Canvas::reveal_selection`]).
+    revealing: bool,
     found_for: Option<Selection>,
     /// The selection asked for last, until the host's changes: what Shift, Ctrl or a rectangle adds to, so that a second
     /// click before the host answers keeps the first.
@@ -927,6 +929,7 @@ impl Canvas {
             run: None,
             series: HashMap::new(),
             found: Found::default(),
+            revealing: false,
             found_for: None,
             asked_found: None,
             pinned: None,
@@ -1153,6 +1156,11 @@ impl Canvas {
         self.viewport.asked = None;
     }
 
+    /// Brings the selection into view at the next frame, when nothing of it is seen: the view moves, the zoom stays.
+    pub fn reveal_selection(&mut self) {
+        self.revealing = true;
+    }
+
     /// `zoom` (1 for 100 %) around the centre of the canvas, at the next frame (notation 7): the point at the centre stays
     /// there. A fit asked before it is done first.
     pub fn zoom_to(&mut self, zoom: f32) {
@@ -1314,7 +1322,7 @@ impl Canvas {
         Some(Intent::Move { nodes: names, by })
     }
 
-    /// The selection that a key of notation 2.6 asks for (Ctrl+A, Alt+Left, Alt+Right…), from the selection of `shown`;
+    /// The selection that a key of notation 2.6 asks for (Ctrl+A, Shift+Alt+Left, Shift+Alt+Right…), from the selection of `shown`;
     /// none without a drawing. The host binds the keys (`craft-keymap`) and makes it `view.select`.
     pub fn step_selection(&self, step: Step, shown: &Shown) -> Option<Selection> {
         let drawing = self.drawing.as_ref()?;
@@ -1482,6 +1490,18 @@ impl Canvas {
         let over_bar =
             self.viewport.fitted && self.bars.read_input(ui, response.id, rect, bounds, view, now, (shown.scroll_bars_always, self.reduced_motion));
         self.viewport.read_input(&ctx, response, rect, &drawing, room, under_wheel.is_some() || array_wheel, (pan, over_bar));
+        if self.viewport.fitted && std::mem::take(&mut self.revealing) {
+            let seen = self.viewport.seen(rect.size());
+            let selected = select::areas(&drawing, &self.found);
+            if let Some(&first) = selected.first()
+                && !selected.iter().any(|area| seen.intersects(*area))
+            {
+                // The middle of a selection larger than the view may be empty: its first part then.
+                let whole = selected.iter().copied().fold(first, Rect::union);
+                let fits = whole.width() <= seen.width() && whole.height() <= seen.height();
+                self.viewport.centre_on(if fits { whole } else { first }, rect.size());
+            }
+        }
         // A frame when the zoom has settled, to lay its texts out again at the zoom itself.
         if let Some(left) = self.viewport.settles_in(now) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
@@ -2930,12 +2950,9 @@ impl Canvas {
         if input.intents.len() > asked
             && let Some(Intent::Select(selection)) = input.intents.last()
             && let Some(area) = select::focus_rect(drawing, &self.index.find(drawing, selection))
+            && !self.viewport.seen(frame.rect.size()).contains_rect(area)
         {
-            let zoom = self.viewport.zoom;
-            let seen = Rect::from_min_size(self.viewport.origin.to_pos2(), frame.rect.size() / zoom);
-            if !seen.contains_rect(area) {
-                self.viewport.origin = (area.center() - seen.size() / 2.0).to_vec2();
-            }
+            self.viewport.centre_on(area, frame.rect.size());
         }
     }
 
@@ -2945,7 +2962,7 @@ impl Canvas {
         if self.wiring_keys(ui, input, drawing, visible) || self.port_keys(ui, frame, input) {
             return;
         }
-        // Exactly these modifiers: Alt or Shift with an arrow is a key of the host (Alt+Left, notation 2.6).
+        // Exactly these modifiers: Alt or Shift with an arrow is a key of the host (Shift+Alt+Left, notation 2.6).
         let pressed = |key: egui::Key, modifiers: egui::Modifiers| {
             ui.input_mut(|input| {
                 let at = input.events.iter().position(|event| {

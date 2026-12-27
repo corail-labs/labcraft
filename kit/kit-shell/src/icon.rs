@@ -14,8 +14,10 @@ use crate::key::Hover;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Home,
-    /// An arrow pointing left: back to the window that this one comes from.
+    /// An arrow pointing left: back to the window that this one comes from, or to where the last jump started.
     Back,
+    /// An arrow pointing right: to where Back left.
+    Forward,
     Undo,
     Redo,
     Close,
@@ -233,6 +235,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("activity", include_bytes!("../../../assets/icons/lucide/activity.svg")),
     ("app-window", include_bytes!("../../../assets/icons/lucide/app-window.svg")),
     ("arrow-left", include_bytes!("../../../assets/icons/lucide/arrow-left.svg")),
+    ("arrow-right", include_bytes!("../../../assets/icons/lucide/arrow-right.svg")),
     ("bot", include_bytes!("../../../assets/icons/lucide/bot.svg")),
     ("box", include_bytes!("../../../assets/icons/lucide/box.svg")),
     ("bug", include_bytes!("../../../assets/icons/lucide/bug.svg")),
@@ -289,6 +292,7 @@ impl Icon {
         match self {
             Icon::Home => "house",
             Icon::Back => "arrow-left",
+            Icon::Forward => "arrow-right",
             Icon::Undo => "undo-2",
             Icon::Redo => "redo-2",
             Icon::Close => "x",

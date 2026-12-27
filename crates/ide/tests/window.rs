@@ -5530,6 +5530,8 @@ mod add_input;
 mod areas;
 #[path = "window/arms.rs"]
 mod arms;
+#[path = "window/back_forward.rs"]
+mod back_forward;
 #[path = "window/bars.rs"]
 mod bars;
 #[path = "window/behind_question.rs"]

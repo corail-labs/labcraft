@@ -159,11 +159,12 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(DELETE, "Delete", "Delete the selection").on_canvas(&["Delete", "Backspace"]),
         row(RENAME, "Rename…", "Rename the node selected, or give it a label").on_canvas(&["F2"]),
         row(SELECT_ALL, "Select all", "Select every node of the frame").on_canvas(&["Cmd+A"]),
-        row(SELECT_UPSTREAM, "Select upstream", "Add to the selection what feeds it").on_canvas(&["Alt+Left"]),
-        row(SELECT_DOWNSTREAM, "Select downstream", "Add to the selection what it feeds").on_canvas(&["Alt+Right"]),
-        row(SELECT_ALL_UPSTREAM, "Select everything upstream", "Add to the selection what feeds it, at every level").on_canvas(&["Shift+Alt+Left"]),
+        row(SELECT_UPSTREAM, "Select upstream", "Add to the selection what feeds it").on_canvas(&["Shift+Alt+Left"]),
+        row(SELECT_DOWNSTREAM, "Select downstream", "Add to the selection what it feeds").on_canvas(&["Shift+Alt+Right"]),
+        row(SELECT_ALL_UPSTREAM, "Select everything upstream", "Add to the selection what feeds it, at every level")
+            .on_canvas(&["Cmd+Shift+Alt+Left"]),
         row(SELECT_ALL_DOWNSTREAM, "Select everything downstream", "Add to the selection what it feeds, at every level")
-            .on_canvas(&["Shift+Alt+Right"]),
+            .on_canvas(&["Cmd+Shift+Alt+Right"]),
         row(QUICK_INSERT, "Add a node…", "Search a function, a structure or a constant, and place it").on_canvas(&["Space"]),
         row(WIRE, "Start a wire", "Start a wire from the terminal in focus").on_canvas(&["W"]),
         row(ARRANGE, "Arrange", "Place the selection automatically, or the whole function when nothing is selected").on_canvas(&["Shift+Alt+F"]),
@@ -180,6 +181,9 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(EXTRACT_FUNCTION, "Make a function…", "Move the nodes selected into a new function, and call it in their place"),
         // Shift+Option+F types a character on macOS, and the field keeps it (notation 2.6).
         row(FORMAT, "Format file", "Write the text of the file in its canonical form").in_text(&["Shift+Alt+F"]).on_mac(&["Cmd+Shift+F"]),
+        // Alt+Left and Alt+Right move by a word in a text of a Mac, and are the browser's on the web.
+        session(BACK).keyed_on_desktop(&["Alt+Left"]).on_mac(&["Ctrl+-"]),
+        session(FORWARD).keyed_on_desktop(&["Alt+Right"]).on_mac(&["Ctrl+Shift+-"]),
         // The call selected on the canvas, or the name at the cursor of the view `Text`: the window tells which.
         row(DEFINITION, "Go to definition", "Open the function of the call selected, or show where the name at the cursor is defined")
             .keyed(&["F12"]),
@@ -439,6 +443,8 @@ mod tests {
             updates: true,
             tab_shown: true,
             type_shown,
+            back: true,
+            forward: true,
         })
     }
 

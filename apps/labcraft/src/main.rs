@@ -546,7 +546,7 @@ impl App {
                 }
                 // The file of the command line (cli.md 8), or the first of the examples (ide.md 10).
                 if let Some(file) = &pending.file {
-                    self.ide.show_file(&pending.handle, file);
+                    self.ide.open_on(&pending.handle, file);
                 }
                 self.project = Some(pending.handle);
                 self.folder = Some(pending.folder);

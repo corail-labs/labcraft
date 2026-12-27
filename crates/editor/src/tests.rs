@@ -534,6 +534,35 @@ fn the_first_frame_fits_the_drawing_at_100_percent_at_most() {
     assert!((origin + (Vec2::new(1340.0, 560.0) / zoom - size) / 2.0).length() < 0.01, "{origin:?}");
 }
 
+/// A selection given back comes into view when nothing of it is seen, a wire alone too; else the view stays.
+#[test]
+fn the_selection_comes_into_view_only_when_nothing_of_it_is_seen() {
+    let text =
+        "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    y = core.neg(b)\n}\n";
+    let nodes = Selection { nodes: vec!["a".to_owned()], ..Selection::default() };
+    let wires = Selection { wires: vec![labcraft_types::WireName::new("a -> b.a".to_owned())], ..Selection::default() };
+    for selection in [nodes, wires] {
+        let ctx = context();
+        let mut canvas = Canvas::new();
+        let drawn = drawing(text, &ViewState::default());
+        canvas.set_drawing(drawn.clone(), true);
+        let shown = Shown { selection, ..Shown::default() };
+        frame(&ctx, &mut canvas, &shown, input(0.0));
+        let areas = crate::select::areas(&drawn, &canvas.found);
+        assert!(!areas.is_empty(), "{:?}", shown.selection);
+        let sees = |canvas: &Canvas| areas.iter().any(|area| canvas.viewport.seen(Vec2::new(1340.0, 560.0)).intersects(*area));
+        let (_, whole) = canvas.viewport();
+        canvas.reveal_selection();
+        frame(&ctx, &mut canvas, &shown, input(1.0));
+        assert_eq!(canvas.viewport().1, whole, "{:?} is seen", shown.selection);
+        canvas.viewport.origin += Vec2::new(5000.0, 5000.0);
+        assert!(!sees(&canvas));
+        canvas.reveal_selection();
+        frame(&ctx, &mut canvas, &shown, input(2.0));
+        assert!(sees(&canvas), "{:?}", shown.selection);
+    }
+}
+
 /// A path of an icon: its curves in points, closed where it closes.
 #[test]
 fn a_path_is_flattened_into_its_subpaths() {

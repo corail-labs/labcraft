@@ -52,9 +52,19 @@ fn entries(harness: &Harness<'_, State>) -> Vec<(String, bool)> {
     found.into_iter().map(|(_, label, enabled)| (label, enabled)).collect()
 }
 
-fn choose_entry(harness: &mut Harness<'_, State>, name: &str) {
+pub(super) fn choose_entry(harness: &mut Harness<'_, State>, name: &str) {
     let at = menu_entry(harness, name).rect().center();
     click_at(harness, at, Modifiers::NONE);
+    steps(harness, 5);
+}
+
+/// `Open in a window` on the line `name`.
+pub(super) fn open_in_a_window(harness: &mut Harness<'_, State>, name: &str) {
+    open_menu(harness, name);
+    // The button of the toolbar has the same name: the entry is the one over the others of the menu.
+    let left = menu_entry(harness, "Delete Delete").rect().left();
+    let at = harness.query_all_by_label("Open in a window").map(|node| node.rect()).find(|rect| (rect.left() - left).abs() < 1.0);
+    click_at(harness, at.expect("the entry").center(), Modifiers::NONE);
     steps(harness, 5);
 }
 
@@ -382,12 +392,7 @@ fn a_function_in_its_window_is_marked_and_a_double_click_brings_it() {
 #[test]
 fn the_other_entries_of_the_menu() {
     let mut harness = bench();
-    open_menu(&mut harness, "level");
-    // The button of the toolbar has the same name: the entry is the one over the others of the menu.
-    let left = menu_entry(&harness, "Delete Delete").rect().left();
-    let at = harness.query_all_by_label("Open in a window").map(|node| node.rect()).find(|rect| (rect.left() - left).abs() < 1.0);
-    click_at(&mut harness, at.expect("the entry").center(), Modifiers::NONE);
-    steps(&mut harness, 5);
+    open_in_a_window(&mut harness, "level");
     assert!(harness.state().host.snapshot().view.is_detached("psu.level"));
     open_menu(&mut harness, "set_voltage");
     choose_entry(&mut harness, "Rename…");

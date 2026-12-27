@@ -2058,7 +2058,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   them.
 - **Selecting.** One intent, `Intent::Select(Selection)`: a click, Shift or Ctrl with a click, a rectangle
   on the empty canvas (or Shift and a drag, with the setting "drag on the empty canvas pans"), and on the canvas that has the focus Tab, the arrows, Enter and Escape, which it
-  reads itself; Ctrl+A and Alt+Left or Alt+Right are keys of `ide` in the scope `Diagram` of its keymap, which asks the
+  reads itself; Ctrl+A and Shift+Alt+Left or Shift+Alt+Right are keys of `ide` in the scope `Diagram` of its keymap, which asks the
   canvas for the selection (`Canvas::step_selection`). A rectangle adds to the selection with Ctrl, or with Shift when
   the setting is off; Tab and the arrows pass a node that no command names (its line unknown), and the canvas scrolls
   to keep the focus in view. The selection is named as the commands name it, `ide` makes it
@@ -2149,6 +2149,14 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   of `format` and the check of the session, the canvas of `editor`, and what turns intents and keys into commands of
   `engine`. It talks to a session through a trait, `Host`, that sends a command and gives the last `Published`: a
   thread and a channel on the desktop, a worker on the web (10.8). So the window is written once.
+- **Back and Forward** (ide.md 3). The session has the history (`engine::view::jumps`), beside the tabs, so that a rename, a
+  function gone and a tab closed reach it as they reach the tabs. A place is a tab, its views and its selection. The
+  window says what is a jump: `jump` on `view.show_function` and `view.show_file` names the tab where the user is
+  (`Ide::standing`), even for a tab in a window of its own, which it brings to the front by itself. The session holds one
+  history for all the windows, and publishes only the tabs of the places (`Published::jumps`). `Jumps::next` says where to
+  go from a tab, to the arrows, to the menu and to the command alike. The window knows from it which window to bring to
+  the front before the reply comes. A selection given back is counted (`Jumps::landed`): its canvas, once it draws,
+  moves only when none of it is seen (`Canvas::reveal_selection`).
 - **The host and the layout.** `Host` has three methods: `send(id, params) -> Reply`, a reply that the window takes
   when it comes, never waiting for it; `snapshot() -> Snapshot`, the `Arc<Published>` of the session with the folder
   of the project and the problems of LabCraft that last (`Notice`); `set_zoom(function, zoom)`, the zoom of the canvas of a function with a

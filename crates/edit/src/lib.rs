@@ -72,7 +72,7 @@ pub use frame::Within;
 pub use members::{members_of, unknown_member, uses_unknown};
 pub use names::{of_function_output, of_type, writes_name};
 pub use route::MAX_VIA;
-pub use select::{Named, selectable};
+pub use select::{Kept, Named, selectable, still_selectable};
 pub use signature::doc_of;
 pub use signature::{Terminal, new_function};
 pub use surround::{element_of, match_arms};

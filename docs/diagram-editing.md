@@ -432,7 +432,8 @@ there ([ide.md](ide.md) 3 and 4).
 | Ctrl+0; Ctrl+1 | `Fit`: the whole function in the view, at 100 % at most; `Actual size`: 100 %, around the centre of the view; in the window that has focus, as the menu of the zoom of the status bar ([ide.md](ide.md) 2) |
 | Shift+Alt+F | Arrange (2.4): the selection, or the whole function when nothing is selected, as Format Document in VS Code |
 | F12 | `Go to definition`: opens the function that the call selected calls, or that of the terminal in focus, as a double-click on its body; the status bar says why when nothing opens |
-| Shift+Alt+Left, Shift+Alt+Right | *(planned)* Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; Ctrl+Shift+Alt with them, every level. Built on Alt+Left and Alt+Right, Shift with them for every level, until Back and Forward take Alt+Left and Alt+Right ([ide.md](ide.md) 3). Shift+Alt changes meaning, from every level to one: an exception to the rule above, so that Alt+arrows mean Back and Forward as in the IDEs its users know (#445) |
+| Shift+Alt+Left, Shift+Alt+Right | Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; with Ctrl too, every level. An exception to the rule above, so that Alt+Left and Alt+Right are Back and Forward, as in the IDEs its users know (#445) |
+| Alt+Left, Alt+Right; on macOS, Ctrl+- and Ctrl+Shift+- | Back and Forward: to the function where the last jump started, with its selection, and to where Back left ([ide.md](ide.md) 3) |
 | Ctrl+P | The palette of the project: functions, types and files; `>` commands, `@` nodes, `:` a line ([ide.md](ide.md) 5) *(planned)* |
 | Ctrl+Tab, Ctrl+Shift+Tab | The tabs in the order of their use, Control on macOS too ([ide.md](ide.md) 3) *(planned)* |
 | F8, Shift+F8 | Moves the focus to the next or the previous diagnostic, on what it names (2.5) |
@@ -444,7 +445,7 @@ Shift+[ and Shift+] were set aside for upstream and downstream: on an AZERTY key
 In a browser, some of these keys (Ctrl+Shift+P in Firefox, Alt+Left and
 Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of the browser, Ctrl+D for a bookmark,
 Ctrl+1 for the first tab, Ctrl+S to save the page, Alt and a letter) belong to the browser, and F1 is there for the
-palette (*(planned)*, the field of the top bar), the arrows of the top bar for Back and Forward (planned, [ide.md](ide.md) 3), the menu of the zoom for 100 %, `Download` for a copy of the
+palette (*(planned)*, the field of the top bar), the arrows of the top bar for Back and Forward ([ide.md](ide.md) 3), the menu of the zoom for 100 %, `Download` for a copy of the
 project.
 
 **A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing.

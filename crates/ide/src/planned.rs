@@ -141,7 +141,7 @@ impl Ide {
     /// Draws the panel to come of `pane`.
     pub(crate) fn planned_panel(&mut self, ui: &mut egui::Ui, pane: &Pane, view: &Published) -> Option<panels::Asked> {
         let shown = PLANNED.iter().find(|planned| planned.pane == *pane)?;
-        let offers = self.offers(self.target(view));
+        let offers = self.offers(self.target(view), view);
         let commands: Vec<(Does, CommandRef)> =
             shown.ways.iter().map(|does| (*does, does.command())).filter(|(_, command)| offers.has(command)).collect();
         let items = self.menu_bar.items();

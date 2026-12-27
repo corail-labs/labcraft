@@ -600,3 +600,30 @@ fn a_function_that_an_agent_shows_does_not_take_the_keyboard() {
     frames(&mut harness, &mut desktop, 2);
     assert_eq!(desktop.focused, [ViewportId::ROOT]);
 }
+
+/// Back and Forward in the column (ide.md 9, "Its top"): the arrows stand before the field of the command palette, over nothing;
+/// a function opened from `Project` is a jump from the window where the user works, and Back brings that one to the front.
+#[test]
+fn back_and_forward_go_between_the_windows() {
+    let (mut harness, mut desktop) = in_windows();
+    let button = |harness: &Harness<'_, State>, name: &str| with_role(harness, name, Role::Button).unwrap_or_else(|| panic!("no {name}")).rect();
+    for width in [280.0, 340.0] {
+        put(&mut harness, &desktop, Rect::from_min_size(WHOLE.min, vec2(width, 800.0)));
+        frames(&mut harness, &mut desktop, 4);
+        let (back, forward, field) = (button(&harness, "Back"), button(&harness, "Forward"), button(&harness, "Search or run a command"));
+        assert!(back.right() <= forward.left() && forward.right() <= field.left() && field.width() >= 40.0, "{back:?} {forward:?} {field:?}");
+        assert!(back.y_range().contains(field.center().y), "one row");
+    }
+    focus(&mut harness, Some("main"));
+    to_project(&mut harness, "main");
+    click_line(&mut harness, &mut desktop, "helper", 2);
+    let went_to = |harness: &mut Harness<'_, State>, desktop: &mut Desktop, arrow: &str, function: &str| {
+        desktop.focused.clear();
+        let at = button(harness, arrow).center();
+        click_at(harness, desktop, at, 1);
+        assert!(desktop.focused.contains(&viewport_of(function)), "{arrow} brings `{function}`: {:?}", desktop.focused);
+    };
+    went_to(&mut harness, &mut desktop, "Back", "main");
+    went_to(&mut harness, &mut desktop, "Forward", "helper");
+    assert_eq!(windows(&harness).len(), 3, "no window opened or closed");
+}

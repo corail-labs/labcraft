@@ -23,12 +23,14 @@ use serde_json::{Map, Value, json};
 
 use crate::drawings::{self, Function, Loaded, TracePart};
 use crate::error::CommandError;
+use crate::history::Author;
 use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::session::Session;
 use crate::walk::slashed;
 use crate::workspace::Workspace;
 
+pub mod jumps;
 pub mod window;
 
 pub use window::{Opened, Selection, Tab, ViewKind, views_of};
@@ -186,6 +188,8 @@ pub struct Published {
     pub settings: Arc<crate::settings::Stores>,
     /// The operator window, when it is open (ide.md 9; `view.operator_window`).
     pub operator: Option<Operator>,
+    /// Where Back and Forward go (ide.md 3). Set in the snapshot only: the session holds the places.
+    pub jumps: jumps::Jumps,
 }
 
 /// The operator window of the project (ide.md 9): a window of the run, of one function, whatever its tabs.
@@ -320,6 +324,8 @@ pub struct View {
     now: Published,
     /// What the window reads: a snapshot of `now` and of the windows, made by each publication and kept nowhere else.
     snapshot: Arc<Published>,
+    /// The jumps from a function to another (`view.back`, `view.forward`).
+    jumps: jumps::History,
     /// `now` was published since the snapshot was made.
     due: bool,
     /// The count of the drawings and the overlays of all the windows.
@@ -449,7 +455,7 @@ impl View {
         std::iter::once(Which::Main).chain(self.detached_functions().map(|function| Which::Detached(function.to_owned()))).collect()
     }
 
-    /// The next count of a drawing or an overlay.
+    /// The next count of a drawing, an overlay or a place gone back to.
     fn count(&mut self) -> u64 {
         self.counted = self.counted.wrapping_add(1);
         self.counted
@@ -467,6 +473,7 @@ impl View {
             self.snapshot = Arc::new(Published {
                 main: self.main.shown.clone(),
                 detached: self.detached.iter().map(|window| window.shown.clone()).collect(),
+                jumps: self.jumps.published(&self.now),
                 ..self.now.clone()
             });
         }
@@ -490,6 +497,7 @@ impl View {
                 follow(function);
             }
         }
+        self.jumps.renamed(&Opened::Function(old.clone()), &Opened::Function(new.clone()));
         if let Some(tab) = self.now.tabs.remove(&old) {
             self.now.tabs.insert(new.clone(), tab);
         }
@@ -534,6 +542,7 @@ impl View {
     /// (ide.md 4), before the folder is read again.
     fn type_renamed(&mut self, file: &str, new_file: &str) {
         let mut followed = false;
+        self.jumps.renamed(&Opened::Type(file.to_owned()), &Opened::Type(new_file.to_owned()));
         for opened in self.now.opened.iter_mut().chain(self.now.preview.as_mut()) {
             if opened.is_type(file) {
                 *opened = Opened::Type(new_file.to_owned());
@@ -608,6 +617,7 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     view.detached.clear();
     view.now.opened.clear();
     view.now.operator = None;
+    view.jumps = jumps::History::default();
     window::forget_closed(view);
     load(session);
     // The operator window of the function that the project names opens with it (commands.md 9.9); a name that is no
@@ -635,7 +645,7 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
 }
 
 /// `view.show_function`: a function in a window of its own is shown there, and opens no tab.
-pub fn show_function(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+pub fn show_function(session: &mut Session, author: &Author, params: &Params) -> Result<Value, CommandError> {
     let name = params.text("function")?;
     read_again_if_stale(session);
     // A function of the folder first: a shipped library is checked only for one of its own.
@@ -646,6 +656,10 @@ pub fn show_function(session: &mut Session, params: &Params) -> Result<Value, Co
     }
     let view = &mut session.view;
     known(view, name)?;
+    // What an agent shows is no jump of the user.
+    if !author.is_agent() {
+        jumps::shows(view, &Opened::Function(name.to_owned()), params);
+    }
     Ok(show_a_function(view, name, params.bool("preview")))
 }
 
@@ -663,7 +677,7 @@ fn show_a_function(view: &mut View, name: &str, preview: bool) -> Value {
 /// `view.show_file`: shows the function or the type of a file of the folder in its tab, as `view.show_function` shows a
 /// function; a tab in a window of its own stays there. Returns what it shows: for a function, its entry of `diagrams` in
 /// `labcraft-diagram/1`; for a type, `{ "type", "file" }`.
-pub fn show_file(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
+pub fn show_file(session: &mut Session, author: &Author, params: &Params) -> Result<Value, CommandError> {
     let file = params.text("file")?;
     read_again_if_stale(session);
     if let Some(library) = session.config.shipped.library_of_file(file) {
@@ -673,23 +687,32 @@ pub fn show_file(session: &mut Session, params: &Params) -> Result<Value, Comman
     let view = &mut session.view;
     let tab = window::named(view, params)?;
     let preview = params.bool("preview");
+    if !author.is_agent() {
+        jumps::shows(view, &tab, params);
+    }
     match &tab {
         Opened::Function(name) => Ok(show_a_function(view, name, preview)),
         Opened::Type(file) => {
             let name = view.now.types.iter().chain(&view.now.shipped_types).find(|listed| listed.file == *file).map(|listed| listed.name.clone());
             let answer = json!({ "type": name, "file": file });
-            // Its view is fixed as it opens: a file that starts or stops reading while it is open keeps the view it shows.
-            if !view.now.type_views.contains_key(file.as_str()) {
-                let kind = window::view_of_type(&view.now, file);
-                view.now.type_views.insert(file.clone(), kind);
-            }
-            if !window::show_in_window(view, &tab) {
-                window::place_tab(view, &tab, preview);
-                choose_tab(view, &tab);
-                draw(view, &Which::Main, false);
-            }
+            show_a_type(view, file, preview);
             Ok(answer)
         }
+    }
+}
+
+/// Shows the type of a file of the folder in its tab, or in its window when it has one of its own.
+fn show_a_type(view: &mut View, file: &str, preview: bool) {
+    let tab = Opened::Type(file.to_owned());
+    // Its view is fixed as it opens: a file that starts or stops reading while it is open keeps the view it shows.
+    if !view.now.type_views.contains_key(file) {
+        let kind = window::view_of_type(&view.now, file);
+        view.now.type_views.insert(file.to_owned(), kind);
+    }
+    if !window::show_in_window(view, &tab) {
+        window::place_tab(view, &tab, preview);
+        choose_tab(view, &tab);
+        draw(view, &Which::Main, false);
     }
 }
 
@@ -1704,22 +1727,28 @@ fn panel_names<'a>(view: &'a View, file: &str) -> Option<std::collections::HashS
 /// on that line in the new drawing; otherwise its line names another node now, or none, and it leaves the selection with
 /// the wires that reach it (decision of the owner, 2026-11-17).
 fn keep_lines(selection: &mut window::Selection, before: Option<&Drawing>, after: Option<&Drawing>) {
-    // `@N` is the node that starts on line N, whatever its name in the drawing.
-    let key_of = |drawing: Option<&Drawing>, name: &str| {
-        let line = name.strip_prefix('@')?.parse::<u32>().ok()?;
-        drawing?.placed.iter().find(|placed| placed.line == line).map(|placed| placed.key.clone())
-    };
+    keep_keys(selection, |name| key_of_line(before, name), after);
+}
+
+/// [`keep_lines`], from the key that each line named had.
+fn keep_keys(selection: &mut window::Selection, before: impl Fn(&str) -> Option<String>, after: Option<&Drawing>) {
     let stays = |name: &str| {
-        let key = key_of(before, name);
-        key.is_some() && key == key_of(after, name)
+        let key = before(name);
+        key.is_some() && key == key_of_line(after, name)
     };
     selection.nodes.retain(|name| !name.starts_with('@') || stays(name));
-    selection.wires.retain(|wire| {
-        wire.wire
-            .split(|letter: char| !(letter.is_alphanumeric() || letter == '@' || letter == '_'))
-            .filter(|piece| piece.starts_with('@'))
-            .all(stays)
-    });
+    selection.wires.retain(|wire| lines_of(&wire.wire).all(stays));
+}
+
+/// The key of the node that starts on line N of a drawing, `@N`, whatever its name there.
+fn key_of_line(drawing: Option<&Drawing>, name: &str) -> Option<String> {
+    let line = name.strip_prefix('@')?.parse::<u32>().ok()?;
+    drawing?.placed.iter().find(|placed| placed.line == line).map(|placed| placed.key.clone())
+}
+
+/// The nodes that the name of a wire names by their lines.
+fn lines_of(wire: &str) -> impl Iterator<Item = &str> {
+    wire.split(|letter: char| !(letter.is_alphanumeric() || letter == '@' || letter == '_')).filter(|piece| piece.starts_with('@'))
 }
 
 /// An entry of `diagrams` in `labcraft-diagram/1` (`docs/cli.md`, 7.5), without the path of an SVG.

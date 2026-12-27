@@ -41,6 +41,16 @@ impl Default for Viewport {
 }
 
 impl Viewport {
+    /// The part of the drawing that a canvas of this size shows, in units.
+    pub fn seen(&self, size: Vec2) -> Rect {
+        Rect::from_min_size(self.origin.to_pos2(), size / self.zoom)
+    }
+
+    /// Moves the view so that the middle of `area`, in units, is in the middle of a canvas of this size.
+    pub fn centre_on(&mut self, area: Rect, size: Vec2) {
+        self.origin = (area.center() - size / self.zoom / 2.0).to_vec2();
+    }
+
     /// Pans and zooms as the pointer says; fits the drawing the first time, with `above` units over it, and as wide as
     /// `width` when that is more: the banner of the values of a run (notation 6.1).
     /// `wheel_taken`: the wheel turns an iteration selector, and does not scroll (notation 6.1); it still zooms with Ctrl.

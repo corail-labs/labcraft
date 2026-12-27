@@ -932,6 +932,17 @@ pub(crate) fn find(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &s
     find_in_arm(edit, judge, function, wire, None)
 }
 
+/// Whether the file has the name of what `wire` reaches at all: without it, [`find`] finds nothing, and looks through every node for the
+/// nearest names of its error.
+pub(crate) fn end_is_named(edit: &Edit, wire: &str) -> bool {
+    let Ok((_, to)) = split_wire(wire) else { return false };
+    match InputName::parse(&to, "wire") {
+        Ok(InputName::Node(name, _)) => name.line.is_some() || edit.names.find(&name.text).is_some(),
+        Ok(InputName::Output(_)) => true,
+        Err(_) => false,
+    }
+}
+
 /// The arm that `arm` names among the arms of the structure that `wire` reaches, as the text writes its patterns: none
 /// when that end is no structure with arms, or when none of its arms is named so.
 pub(crate) fn arm_written(edit: &Edit, function: &Function, wire: &str, arm: &str) -> Option<String> {

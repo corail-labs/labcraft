@@ -89,6 +89,9 @@ pub const RENAME: &str = "ide.rename";
 /// F12: on the canvas, the function of the call selected (notation 2.6); in the view `Text`, and by Ctrl+click there, where the
 /// name at the cursor is defined (ide.md 7).
 pub const DEFINITION: &str = "ide.go_to_definition";
+/// Back and Forward (ide.md 3).
+pub const BACK: &str = "view.back";
+pub const FORWARD: &str = "view.forward";
 /// Shift+Alt+F in the view `Text`: "Format file", `file.format` of its file (decision of the owner, 2026-11-21).
 /// Cmd+Shift+F on macOS.
 pub const FORMAT: &str = "ide.format_file";
@@ -381,6 +384,9 @@ pub struct Offers {
     pub tab_shown: bool,
     /// The tab shown is that of a type, which has views of its own (ide.md 3).
     pub type_shown: bool,
+    /// Back and Forward have somewhere to go from there (ide.md 3).
+    pub back: bool,
+    pub forward: bool,
 }
 
 impl Offers {
@@ -496,7 +502,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
         Menu::new("File", groups(offers, file)).role(MenuRole::File),
         Menu::new("Edit", groups(offers, edit)).role(MenuRole::Edit),
         Menu::new("View", groups(offers, view)).role(MenuRole::View),
-        Menu::new("Go", groups(offers, vec![entries(&[DEFINITION])])),
+        Menu::new("Go", groups(offers, vec![entries(&[BACK, FORWARD]), entries(&[DEFINITION])])),
         Menu::new("Run", groups(offers, run)),
         Menu::new("Help", groups(offers, help)).role(MenuRole::Help),
     ])
@@ -518,6 +524,8 @@ mod tests {
         updates: true,
         tab_shown: true,
         type_shown: false,
+        back: true,
+        forward: true,
     };
 
     #[test]
@@ -591,7 +599,8 @@ mod tests {
             &["Cmd+Y", "Cmd+Shift+Z"],
             &["Cmd+0", "Cmd+1"],
             &["Cmd+A"],
-            &["Alt+Left", "Alt+Right", "Shift+Alt+Left", "Shift+Alt+Right"],
+            &["Alt+Left", "Alt+Right", "Ctrl+-", "Ctrl+Shift+-"],
+            &["Shift+Alt+Left", "Shift+Alt+Right", "Cmd+Shift+Alt+Left", "Cmd+Shift+Alt+Right"],
             &["W", "Space", "Delete", "Backspace", "Shift+Alt+F", "F12"],
             &["Cmd+C", "Cmd+X", "Cmd+V", "Cmd+D"],
             &["Cmd+Shift+F"],
@@ -732,7 +741,7 @@ mod tests {
         }
     }
 
-    /// The submenus of `Edit` (ide.md 2): what is not for everything; `Go` has the definition.
+    /// The submenus of `Edit` (ide.md 2): what is not for everything; `Go` has what goes to another function.
     #[test]
     fn edit_groups_what_is_not_for_everything() {
         let edit = paths(&DESKTOP, "Edit");
@@ -741,7 +750,7 @@ mod tests {
             assert!(edit.iter().any(|found| found == path), "{path}: {edit:?}");
         }
         assert!(!edit.iter().any(|found| found.contains("definition") || found.contains("palette")), "{edit:?}");
-        assert_eq!(paths(&DESKTOP, "Go"), ["Go to definition"]);
+        assert_eq!(paths(&DESKTOP, "Go"), ["Back", "Forward", "-", "Go to definition"]);
         let titles: Vec<String> = menus(&DESKTOP).menus.into_iter().map(|menu| menu.title).collect();
         assert_eq!(titles, ["File", "Edit", "View", "Go", "Run", "Help"]);
     }

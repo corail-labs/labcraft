@@ -54,7 +54,7 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
 `◧ ⬓ ◨` fold the three areas, and `⧉` is “Every function in its window” (section 9).
 
 - **The top bar is the title bar**: the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Go`, `Run`, `Help`; undo and redo;
-  in the middle, the name of the project and the field that opens the command palette
+  the arrows of Back and Forward (section 3); in the middle, the name of the project and the field that opens the command palette
   (section 5); on the right, the state of the agent (section 8), the version (with the mark of a newer version,
   below), the settings, the buttons of the
   interface (three toggles that show or fold the left, the bottom and the right area, a sun or a moon that switches to
@@ -154,12 +154,11 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   `Git` (section 4) *(planned)* comes with it.
 - **The colour** of the top bar, of the two bars and of the status bar is the background of the window, with no line under it nor at the edge
   of the bars: only the panels stand out of the background. It is a token of the look, in each look and theme.
-  *(planned)* The top bar gains two arrows, Back and Forward (section 3), before the field of the command palette.
 - **A narrow window.** Under 1,000 pixels of width, the areas fold and the field of the command palette becomes an icon.
   An area called back opens beside the canvas, never over it, one at a time: showing another folds the first. Wider
   again, the window shows the areas that were shown before, whatever was called back.
 - **A top bar with no room for all of it** never covers itself. The field becomes an icon, then these leave
-  one after the other: the version, the name of the IDE, `⧉`, undo and redo, the three toggles, the agent, the house. The
+  one after the other: the version, the name of the IDE, `⧉`, Back and Forward, undo and redo, the three toggles, the agent, the house. The
   version with the mark of a newer one leaves after `⧉` only. Each has
   another way: a menu, a key or the command palette. The logo, the menus, the search, the theme, the settings and the
   buttons of the window stay, with some empty bar to move the window.
@@ -221,8 +220,8 @@ View
 - `Editor ▸` lists the views of the tab shown: `Type` and `Text` for a type.
 - **An entry with a state** shows it with a mark: an area shown, a view on the screen, the view of the tab, a setting that
   is on. An area with no view is greyed.
-- **`Go`**, between `View` and `Run`: `Go to definition` (F12), of the call selected on the canvas (notation 2.6) or of the name
-  at the cursor of the view `Text` (section 7), of the one that had the keyboard last when the tab shows both, and *(planned)* Back and Forward (section 3).
+- **`Go`**, between `View` and `Run`: `Back` and `Forward` (section 3), and `Go to definition` (F12), of the call selected on the canvas (notation 2.6) or of the name
+  at the cursor of the view `Text` (section 7), of the one that had the keyboard last when the tab shows both.
 - **`Edit`** groups what is not for everything: `Select ▸` (`Select all`, and upstream and downstream), `Surround with ▸`
   (the five structures) and `Structure ▸` (`Add arm…`, `Add carry…`, `Add clause…`, `Continue on error`, `Parallel`).
 - **`Run`** has `Run` and `Abort`, what a run does (`Record values`, `Real time`), the traces, `Real hardware`, and `Build`,
@@ -377,20 +376,33 @@ function has its window (section 9).
   library, the arms of that structure, the nodes of that frame; one chosen opens or is selected, as a click in
   `Project` or on the canvas does. With nothing selected, the line ends at the function; with several nodes or a wire,
   at the frame that holds them. The tab of a type has the library and the type.
-- **Back and Forward** (planned) (Alt+Left, Alt+Right, and the arrows of the top bar, section 2) go through the jumps that took
-  the user from a function to another, and the function and the selection where each started: a double click on a
-  call, "Go to definition" (F12, section 7), a function chosen with Ctrl+P (section 5), a click in `Problems`, a
-  function chosen from the list of a breadcrumb. A click on the title of a tab, Ctrl+Tab, or a node chosen in the same
-  function, is not a jump. A jump back to a tab that was closed opens its function again; the history follows a
-  rename, as the tabs do, and skips a function that no longer exists. It is kept for the session, never written. On
-  the web, where the browser keeps these keys, the arrows of the top bar and the menu `Go` remain. On the canvas, these keys extend
-  the selection upstream and downstream today: Shift+Alt+Left and Shift+Alt+Right will (notation 2.6).
+- **Back and Forward** go through the jumps that took the user from a function or a type to another, each with what was
+  selected where it started. Back is Alt+Left and Forward Alt+Right, Ctrl+- and Ctrl+Shift+- on macOS, in every view and in
+  a field; the arrows of the top bar, the menu `Go` and the two buttons of the side of a mouse do the same. A browser keeps
+  Alt+Left, Alt+Right and these buttons for itself: there, the arrows and the menu do it.
+  - **A jump** is what opens another function or another type because the user asked for it: a double click on a call,
+    `Go to definition` (section 7), a click in `Problems` or on the message of a run, a double click, Enter, `Run` or
+    `Open in a window` on a line of `Project`, a new function or a new type, the command palette, `Show` on the notice of an
+    agent, `labcraft FILE` while the project is open, but not the file that the project opens on; and *(planned)* Ctrl+P
+    (section 5) and the list of a breadcrumb. A click on the title of a tab, Ctrl+Tab, or a node chosen in the same function,
+    is not a jump. A single click in `Project` counts once the user keeps what it shows, or goes on from it. Back from there goes
+    to where they were before it, even after several previews in a row.
+  - **Back** shows the function or the type where the last jump started, with the selection it had, less what is gone or
+    has another name. A tab still open is as the user left it, and its diagram moves only when nothing of the selection is
+    seen. A tab that was closed opens again, on the views it had. Never the tab already shown: after a click on the title of
+    another tab, Back goes to where the last jump started, and Forward to the tab left.
+  - **Forward** goes to where Back left. A new jump leaves it nowhere to go.
+  - The history follows a rename, as the tabs do. A function that no longer exists is passed over, and is found again once its
+    deletion is undone. It has the last 100 places each way *(proposed)*, is kept for the session, and is never written.
+  - With nowhere to go, the arrow and the entry are greyed, and the hover of the arrow says why; else it names where it goes.
+  - What an agent shows is no jump, and an agent does not go back or forward (section 8).
+  - A field in place that is open when the user goes enters its text, as on a click elsewhere (notation 2.6).
 - **Keys are shown for the platform**: ⇧⌘P on macOS, Ctrl+Shift+P elsewhere, in the menus, the command palette and
   the tooltips, from the one description of the keys (`craft-keymap`; notation 2.6, Cmd for Ctrl and Option for Alt).
 
 Close the tab is `view.close_function`, Close others `view.close_others`, Close to the right `view.close_to_the_right`, Close
-all `view.close_all` ([commands.md](commands.md) 6.7). Back, Forward and the choice of a part of the breadcrumbs are
-added to 6.7 as commands when they are built.
+all `view.close_all` ([commands.md](commands.md) 6.7). Back is `view.back` and Forward `view.forward`. The choice of a
+part of the breadcrumbs is added to 6.7 as a command when it is built.
 
 **The × of a tab** (#278): a tab of a function or of a type has a × that closes it, as Ctrl+W does; a middle click on
 its title closes it too. So does that of the start page. A view of an area has none: `View` folds its area (section 2).
@@ -966,7 +978,7 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
     window are kept, each as the user left it. The rule of a narrow window (section 2) does not hold for the column, whatever
     its width.
   - **Its top** has rows: the name of the project, whose hover gives the whole path, and the buttons of the window; the menus,
-    with undo and redo; the field of the command palette, *(planned)* Back and Forward before it, and the buttons of the
+    with undo and redo; the field of the command palette, Back and Forward before it, and the buttons of the
     interface. An agent attached and a newer version, when there are, have a row under them. The house and the
     three toggles of the areas are not there. Its status bar says how many windows are open, then, where it has the room and no message needs
     it, the file of the function where the user works, and where a run of it would go.
@@ -977,11 +989,12 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
     `Reset panels` resets the bars and the areas, and leaves the windows.
   - On the web, which has one window of the browser, and on a desktop that does not say where windows are (Wayland), the
     entry and the button are greyed and say so, and the setting changes nothing.
+- **Back and Forward** (section 3) have one history, that of the project, for all its windows: a jump
+  made in a detached window opens the function as a double click does, and Back brings the window it came from to the
+  front, or opens the function in the window of the project when that one is closed.
 - **With several windows** *(planned)* (#445): the agent stays with
   the window of the project (sections 2 and 8); each window, the window of the project included, has its own inspector,
-  for its own selection. The history of Back and Forward (section 3) is the project's, one for all its windows: a jump
-  made in a detached window opens the function as a double click does, and Back brings the window it came from to the
-  front, or the window of the project when that one is closed.
+  for its own selection.
 - **`Panel` beside `Diagram`** (#445): the front panel of a function
   and its diagram, side by side, are a split of its tab, as `Text` and `Diagram` are (section 3), in a tab or in
   a detached window. Two windows to edit one function come only if users ask for them again.

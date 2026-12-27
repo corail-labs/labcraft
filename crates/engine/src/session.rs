@@ -22,6 +22,7 @@ use crate::params::{self, Params};
 use crate::registry::{self, Command};
 use crate::runs::{Clock, Patient, Runs, Waiter};
 use crate::shipped::Shipped;
+use crate::view::jumps::Way;
 use crate::view::window::{self, Closing};
 use crate::workspace::Workspace;
 use crate::{catalog, files, functions, project, simulations};
@@ -483,8 +484,8 @@ impl Session {
             "simulation.describe" => simulations::describe(self, params),
             "diagram.svg" => crate::drawings::svg_command(self, params),
             "view.open" => crate::view::open(self, params),
-            "view.show_function" => crate::view::show_function(self, params),
-            "view.show_file" => crate::view::show_file(self, params),
+            "view.show_function" => crate::view::show_function(self, author, params),
+            "view.show_file" => crate::view::show_file(self, author, params),
             "view.set_standard_view" => crate::view::set_standard_view(self, params),
             "settings.get" => crate::settings::get(self, params, author.is_agent()),
             "settings.set" => crate::settings::set(self, params),
@@ -497,6 +498,8 @@ impl Session {
             "view.move_tab" => window::move_tab(self, params),
             "view.set_view" => crate::view::window::set_view(self, params),
             "view.select" => crate::view::window::select(self, params),
+            "view.back" => crate::view::jumps::go(self, params, Way::Back),
+            "view.forward" => crate::view::jumps::go(self, params, Way::Forward),
             "view.detach" => crate::view::window::detach(self, params),
             "view.dock" => crate::view::window::dock(self, params),
             "view.dock_all" => crate::view::window::dock_all(self),

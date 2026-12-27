@@ -1480,6 +1480,20 @@ pub(crate) fn selectable(
     reading(session, file, |files, shown, judge, limits| labcraft_edit::selectable(files, shown, &named, judge, limits))
 }
 
+/// The names of a selection that the function of `file` still has, for a selection given back (`view.back`): the others leave
+/// it. A file that does not read keeps its last drawing, and the selection whole.
+pub(crate) fn still_selectable(session: &mut Session, file: &str, selection: &mut crate::view::Selection) {
+    if selection.is_empty() {
+        return;
+    }
+    let crate::view::Selection { nodes, wires, terminals, elements, .. } = &*selection;
+    let named = labcraft_edit::Named { nodes, wires, terminals, elements };
+    let kept = reading(session, file, |files, shown, judge, limits| labcraft_edit::still_selectable(files, shown, &named, judge, limits));
+    if let Ok(labcraft_edit::Kept { nodes, wires, terminals, elements }) = kept {
+        *selection = crate::view::Selection { function: std::mem::take(&mut selection.function), nodes, wires, terminals, elements };
+    }
+}
+
 /// What reads the file `file` with the judge of the check that has it, writing nothing: `view.select`, `fragment.copy` and the
 /// labels that a batch gives first. A file of the project, or of a shipped library, which the window shows read only. `read`
 /// takes the file as `edit` reads it, its name as shown, the judge and the limits.

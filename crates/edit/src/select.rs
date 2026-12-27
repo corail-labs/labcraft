@@ -7,7 +7,7 @@ use labcraft_graph::Function;
 use labcraft_types::{Limits, WireName};
 
 use crate::model::Edit;
-use crate::refs::{NodeName, nearest, node};
+use crate::refs::{NodeName, find_nodes, nearest, node};
 use crate::{EditError, Files, Judge, wire};
 
 /// The names of a selection, each list as the command gives it.
@@ -27,32 +27,15 @@ pub struct Named<'a> {
 /// `params.invalid`. Gives back the wires as the drawing names them: the arm as the text writes its patterns, and none
 /// when the name alone finds the wire.
 pub fn selectable(files: &Files, path: &str, named: &Named<'_>, judge: &dyn Judge, limits: &Limits) -> Result<Vec<WireName>, EditError> {
-    let Some(text) = files.get(path) else {
-        return Err(EditError::new("path.not_found", format!("`{path}` is not a file of the project")).of("file"));
-    };
     let Named { nodes, wires, terminals, elements } = *named;
-    let edit = Edit::read(path, text, limits)?;
+    let edit = read(files, path, limits)?;
     let function = edit.body_function()?;
     for name in nodes {
-        let parsed = NodeName::parse(name.trim());
-        if parsed.text.is_empty() {
-            return Err(EditError::invalid("nodes", "a node is named by its label (`#close`) or the name of its line"));
-        }
-        node(&edit, function, &parsed, "nodes")?;
+        node_named(&edit, function, name)?;
     }
     let mut written = Vec::with_capacity(wires.len());
     for name in wires {
-        let found = wire::find_in_arm(&edit, judge, function, &name.wire, name.arm.as_deref()).map_err(|error| match error.parameter {
-            Some(_) => error.of("wires"),
-            None => error,
-        })?;
-        let arm = match &name.arm {
-            Some(arm) if wire::find(&edit, judge, function, &name.wire).ok() != Some(found) => {
-                Some(wire::arm_written(&edit, function, &name.wire, arm).unwrap_or_else(|| arm.clone()))
-            }
-            _ => None,
-        };
-        written.push(WireName { wire: name.wire.clone(), arm });
+        written.push(wire_named(&edit, judge, function, name)?);
     }
     for name in terminals {
         terminal(&edit, function, name)?;
@@ -61,6 +44,61 @@ pub fn selectable(files: &Files, path: &str, named: &Named<'_>, judge: &dyn Judg
         crate::panel::exists(&edit, name)?;
     }
     Ok(written)
+}
+
+/// The names of a selection that [`selectable`] still takes, each list without the others: for a selection given back
+/// (`view.back`).
+#[derive(Clone, Debug, Default)]
+pub struct Kept {
+    pub nodes: Vec<String>,
+    pub wires: Vec<WireName>,
+    pub terminals: Vec<String>,
+    pub elements: Vec<String>,
+}
+
+/// What the function of `path` still has of these names. An error is about the file. A node or a wire that is gone is passed over
+/// without the error of [`selectable`], whose nearest names cost as much as the function has nodes, for each one.
+pub fn still_selectable(files: &Files, path: &str, named: &Named<'_>, judge: &dyn Judge, limits: &Limits) -> Result<Kept, EditError> {
+    let edit = read(files, path, limits)?;
+    let function = edit.body_function()?;
+    let has_wire = |name: &&WireName| wire::end_is_named(&edit, &name.wire) && wire_named(&edit, judge, function, name).is_ok();
+    let texts = |names: &[String], has: &dyn Fn(&str) -> bool| names.iter().filter(|name| has(name)).cloned().collect();
+    Ok(Kept {
+        nodes: texts(named.nodes, &|name| find_nodes(&edit, function, &NodeName::parse(name.trim())).len() == 1),
+        wires: named.wires.iter().filter(has_wire).cloned().collect(),
+        terminals: texts(named.terminals, &|name| terminal(&edit, function, name).is_ok()),
+        elements: texts(named.elements, &|name| crate::panel::exists(&edit, name).is_ok()),
+    })
+}
+
+fn read(files: &Files, path: &str, limits: &Limits) -> Result<Edit, EditError> {
+    let Some(text) = files.get(path) else {
+        return Err(EditError::new("path.not_found", format!("`{path}` is not a file of the project")).of("file"));
+    };
+    Edit::read(path, text, limits)
+}
+
+fn node_named(edit: &Edit, function: &Function, name: &str) -> Result<(), EditError> {
+    let parsed = NodeName::parse(name.trim());
+    if parsed.text.is_empty() {
+        return Err(EditError::invalid("nodes", "a node is named by its label (`#close`) or the name of its line"));
+    }
+    node(edit, function, &parsed, "nodes").map(|_| ())
+}
+
+/// The wire as the drawing names it.
+fn wire_named(edit: &Edit, judge: &dyn Judge, function: &Function, name: &WireName) -> Result<WireName, EditError> {
+    let found = wire::find_in_arm(edit, judge, function, &name.wire, name.arm.as_deref()).map_err(|error| match error.parameter {
+        Some(_) => error.of("wires"),
+        None => error,
+    })?;
+    let arm = match &name.arm {
+        Some(arm) if wire::find(edit, judge, function, &name.wire).ok() != Some(found) => {
+            Some(wire::arm_written(edit, function, &name.wire, arm).unwrap_or_else(|| arm.clone()))
+        }
+        _ => None,
+    };
+    Ok(WireName { wire: name.wire.clone(), arm })
 }
 
 /// `input x` or `output x`, a terminal of the frame of the function.

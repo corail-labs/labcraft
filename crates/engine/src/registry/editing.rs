@@ -259,6 +259,20 @@ const EXTRACT_ERRORS: &[&str] = &[
 pub(super) const SETTINGS_ERRORS: &[&str] =
     &["command.not_enabled", "params.unknown", "params.missing", "params.invalid", "file.unparsed", "file.unwritable", "internal"];
 
+/// `view.back` and `view.forward`.
+const JUMP_ERRORS: &[&str] = &["command.not_enabled", "agent.not_allowed", "params.unknown", "params.invalid", "history.empty", "internal"];
+
+/// The tab that `view.back` and `view.forward` leave.
+fn tab_left() -> super::Params {
+    object(
+        &[
+            ("function", string("The function left, shown in a window; by default, the tab that the window of the project shows.")),
+            ("file", string("The `.lcf` or the `.lct` of the tab left, in place of `function`.")),
+        ],
+        &[],
+    )
+}
+
 const WINDOW_ERRORS: &[&str] =
     &["command.not_enabled", "agent.not_allowed", "params.unknown", "params.missing", "params.invalid", "edit.unknown", "internal"];
 
@@ -2112,6 +2126,22 @@ pub(super) fn catalog() -> Vec<Command> {
                 &["to"],
             ),
             WINDOW_ERRORS,
+        ),
+        window(
+            "view.back",
+            "Back",
+            "Show the function that the last jump left, with its selection",
+            "Goes back to where the last jump started (`jump` of `view.show_function` and `view.show_file`): shows that function or that type, in its tab, opened again if it was closed, or in its window, with the selection that it had, less what is gone. It never stays on the tab left, and passes over a function that no longer exists. `function` or `file` names the tab left, shown in a window; by default, that of the window of the project. Returns the tab shown, `{ \"function\" }` or `{ \"file\" }`; `history.empty` when there is none.",
+            tab_left(),
+            JUMP_ERRORS,
+        ),
+        window(
+            "view.forward",
+            "Forward",
+            "Show the function that Back left, with its selection",
+            "Goes where `view.back` left, the same way; a new jump leaves nothing to go forward to. Returns the tab shown, `{ \"function\" }` or `{ \"file\" }`; `history.empty` when there is none.",
+            tab_left(),
+            JUMP_ERRORS,
         ),
         window(
             "view.detach",
