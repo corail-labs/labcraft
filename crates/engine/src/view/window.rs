@@ -260,7 +260,7 @@ pub(super) fn forget_closed(view: &mut View) {
     let detached_types: Vec<String> = view.detached.iter().filter_map(|window| window.shown.type_file.clone()).collect();
     now.type_views.retain(|file, _| opened.iter().any(|opened| opened.is_type(file)) || detached_types.contains(file));
     view.zooms.retain(|function, _| open(function));
-    if now.preview.as_ref().is_some_and(|preview| !opened.contains(preview) && !view.detached.iter().any(|window| window.shown.shows(preview))) {
+    if now.preview.as_ref().is_some_and(|preview| !opened.contains(preview)) {
         now.preview = None;
     }
     if !opened.iter().any(|opened| opened.is_function(&view.main.shown.selection.function)) {
@@ -290,9 +290,9 @@ pub(super) fn place_tab(view: &mut View, tab: &Opened, preview: bool) {
     view.now.preview = Some(tab.clone());
 }
 
-/// A tab stays: it is no longer the one in preview. Whether it was.
-fn keep(view: &mut View, tab: &Opened) -> bool {
-    view.now.preview.take_if(|preview| preview == tab).is_some()
+/// A tab stays: it is no longer the one in preview.
+fn keep(view: &mut View, tab: &Opened) {
+    view.now.preview.take_if(|preview| preview == tab);
 }
 
 /// In the workspace `panel`, a tab opens on the panel of its function (ide.md 6).
@@ -303,44 +303,26 @@ pub(super) fn first_view(view: &mut View, function: &str) {
 }
 
 /// Shows a tab in the window of its own that it has, or that it opens in while every function has its window (ide.md 9);
-/// whether it is there: a tab of the window of the project stays a tab until it is closed.
-pub(super) fn show_in_window(view: &mut View, tab: &Opened, preview: bool) -> bool {
+/// whether it is there: a tab of the window of the project stays a tab until it is closed. A window is never a preview.
+pub(super) fn show_in_window(view: &mut View, tab: &Opened) -> bool {
     if view.detached_at_tab(tab).is_some() {
-        if !preview && keep(view, tab) {
-            view.publish();
-        }
         return true;
     }
     if !view.now.in_windows || view.now.opened.contains(tab) {
         return false;
     }
-    open_in_window(view, tab, preview);
-    true
-}
-
-/// Opens a tab in a window of its own (ide.md 9). A preview takes the window of the preview before it, in its place.
-fn open_in_window(view: &mut View, tab: &Opened, preview: bool) {
-    let mut window = window_for(view, tab);
-    let shared = view.now.preview.as_ref().filter(|_| preview).and_then(|before| view.detached_at_tab(before));
-    match shared.and_then(|at| view.detached.get_mut(at)) {
-        Some(before) => {
-            window.shown.window = before.shown.window;
-            *before = window;
-        }
-        None => push_window(view, window),
-    }
-    if preview {
-        view.now.preview = Some(tab.clone());
-    }
+    let window = window_for(view, tab);
+    push_window(view, window);
     if let Opened::Function(name) = tab {
         first_view(view, name);
     }
     forget_closed(view);
     draw_detached(view, tab);
+    true
 }
 
 /// Every tab of the window of the project goes to a window of its own, in their order, the one shown last: the mode was
-/// turned on (ide.md 9). The preview stays one.
+/// turned on (ide.md 9). None is a preview any more.
 pub(super) fn open_windows(view: &mut View) {
     let shown = view.main.shown.tab();
     let main = std::mem::take(&mut view.main);
@@ -670,8 +652,6 @@ pub fn dock(session: &mut Session, params: &Params) -> Result<Value, CommandErro
             format!("`{}` is not in a window of its own: `view.detach` moves it there", tab.name()),
         ));
     };
-    // Asked for by hand, it is kept: the window of the previews was its own.
-    keep(view, &tab);
     view.now.opened.push(tab);
     view.main = window;
     forget_closed(view);
@@ -699,8 +679,7 @@ pub fn dock_all(session: &mut Session) -> Result<Value, CommandError> {
 }
 
 /// Every detached window is a tab again, after those of the window of the project, in their order. That window shows the tab
-/// that it showed; with none, the one where the user works, else that of the last window, with what its window showed. The
-/// preview stays one.
+/// that it showed; with none, the one where the user works, else that of the last window, with what its window showed.
 pub(super) fn dock_windows(view: &mut View) {
     let mut windows = std::mem::take(&mut view.detached);
     view.now.opened.extend(windows.iter().filter_map(|window| window.shown.tab()));

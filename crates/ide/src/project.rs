@@ -632,11 +632,11 @@ impl Tree {
         if let Some(tab) = tab {
             if response.double_clicked() {
                 asked.push(Asked::Enter(tab));
-            } else if response.clicked() && !detached {
+            } else if response.clicked() && !detached && !view.in_windows {
                 asked.push(Asked::show(&tab, given.preview_tabs));
-            } else if response.clicked() && view.in_windows && (given.click_raises_window || view.preview.as_ref() == Some(&tab)) {
-                // Its window comes to the front as that of a preview does: without the keyboard, which would take Delete with it
-                // (ide.md 9). While functions open in tabs, a window stays where it is.
+            } else if response.clicked() && detached && view.in_windows && given.click_raises_window {
+                // Its window comes to the front without the keyboard, which would take Delete with it (ide.md 9). While functions
+                // open in tabs, a window stays where it is. While each has its window, a click opens none: it chooses the line.
                 asked.push(Asked::show(&tab, true));
             }
         } else if response.clicked() {

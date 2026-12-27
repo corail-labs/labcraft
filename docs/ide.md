@@ -345,7 +345,8 @@ the latest) and the operator window (section 9: an operator sees their panel and
 
 A tab shows one function, or one type (below). A double click on a call, on a file of `Project`, or `Open` in the command palette opens it.
 A single click on a file opens it as a **preview**: its title in italics, replaced by the next preview, kept when the
-user edits it or double-clicks its title. Preview tabs are a setting of the user, on by default.
+user edits it or double-clicks its title. Preview tabs are a setting of the user, on by default. There is none while every
+function has its window (section 9).
 
 **Closing tabs and moving between them** (#445):
 
@@ -649,8 +650,8 @@ not read opens on `Text`.
     line that has the keyboard or had it last, else at the root;
   - a function or a type open in a window of its own has a mark at the end of its line, the icon of a window. A click takes
     the line and leaves that window where it is; a double click, or Enter, brings it to the front (section 9). While
-    every function has its window, a click brings it to the front too, and the keyboard stays on the line; with the setting
-    `view.click_raises_window` off, only that of the preview comes.
+    every function has its window, a click brings it to the front too, and the keyboard stays on the line, unless the setting
+    `view.click_raises_window` is off; a click on what has no window only takes the line.
 
   *(planned)* A filter field on top, as `Palette` has, keeps the lines whose name holds what is typed and the folders that hold one
   (#445).
@@ -942,12 +943,12 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   each thing.
   - It is a setting of the user, `view.functions_in_windows` ([commands.md](commands.md) 9.7), off by default; its button
     is in the top bar, since it changes the interface and not one function, and its entry in `View > Appearance`.
-  - **On**, every tab becomes a window, and so does each function or type opened after. The previews (section 3) share one
-    window, which the next preview takes, where it is; it comes to the front and leaves the keyboard in `Project`, and a double
-    click gives it the keyboard and keeps the function. A single click in `Project` on a function that has a window of its own
-    brings that one to the front the same way (a moment later when it is over the line, for the second click of a double click), unless the setting `view.click_raises_window` is off: the click then only chooses the
-    line. A function that an agent shows has its window too, which does not take
-    the keyboard. LabCraft opened with the mode on shows the first function in its window.
+  - **On**, every tab becomes a window, and so does each function or type opened after. There is no preview (section 3): a
+    single click in `Project` on what has no window only takes its line, and a double click, or Enter, opens it in its window, with
+    the keyboard. A single click on what has its window brings it to the front and leaves the keyboard in `Project` (a moment later
+    when it is over the line, for the second click of a double click), unless the setting `view.click_raises_window` is off. A
+    function that an agent shows has its window too, which does not take the keyboard. LabCraft opened with the mode on shows the
+    first function in its window.
   - **The column.** With no tab left, the window of the project has no centre and no `Inspector`: it becomes a narrow column,
     the bar of icons on its left, with `Project` or the view chosen; `Run` and `Problems` are at its bottom, folded until they
     are asked for, at the height that the user gives them; its top does not fold. The menus and the keys that take the function

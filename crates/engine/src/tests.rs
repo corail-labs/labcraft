@@ -2284,36 +2284,30 @@ fn every_function_opens_in_its_window_while_the_setting_is_on() {
     assert!(view.in_windows && view.opened.is_empty() && view.main.tab().is_none() && drawn(&session));
     assert_eq!(windows(&session), ["c", "d", "b"]);
     assert!(Arc::ptr_eq(session.view().window_of("b").unwrap().drawing.as_ref().unwrap(), &drawing));
-    // The next preview takes the window of the one before, a type too; shown without `preview`, it is kept.
-    assert_eq!(session.view().preview, Some(tab("d")));
-    let numbers = |session: &Session| -> Vec<u64> { session.view().detached.iter().map(|window| window.window).collect() };
-    let before = numbers(&session);
-    assert!(before.iter().all(|number| *number != 0 && before.iter().filter(|other| *other == number).count() == 1), "{before:?}");
-    ok(&mut session, "view.show_function", json!({ "function": "double", "preview": true }));
-    assert_eq!(numbers(&session), before, "each window is the one it was");
-    assert_eq!((windows(&session), drawn(&session)), (vec!["c".to_owned(), "double".to_owned(), "b".to_owned()], true));
-    ok(&mut session, "view.show_file", json!({ "file": "Volts.lct", "preview": true }));
-    assert_eq!(windows(&session), ["c", "Volts.lct", "b"]);
-    ok(&mut session, "view.show_file", json!({ "file": "Volts.lct" }));
+    // None is a preview any more, and `preview` changes nothing: each function has a window that stays, a type too.
     assert_eq!(session.view().preview, None);
     let shown = ok(&mut session, "view.show_function", json!({ "function": "double", "preview": true }));
     assert_eq!(shown["function"], "double", "its entry of `diagrams`");
-    assert_eq!(windows(&session), ["c", "Volts.lct", "b", "double"]);
-    // Closed, the preview is none, and the next one has a window of its own.
-    ok(&mut session, "view.close_function", json!({ "function": "double" }));
-    assert_eq!(session.view().preview, None);
+    ok(&mut session, "view.show_file", json!({ "file": "Volts.lct", "preview": true }));
+    assert_eq!((windows(&session).join(" "), drawn(&session), session.view().preview.clone()), ("c d b double Volts.lct".to_owned(), true, None));
+    // Each has a number of its own.
+    let numbers: Vec<u64> = session.view().detached.iter().map(|window| window.window).collect();
+    assert!(numbers.iter().all(|number| *number != 0 && numbers.iter().filter(|other| *other == number).count() == 1), "{numbers:?}");
+    for function in ["d", "double"] {
+        ok(&mut session, "view.close_function", json!({ "function": function }));
+    }
     // While it is on, none is docked alone, nor all of them.
     for (id, params) in [("view.dock", json!({ "function": "b" })), ("view.dock_all", json!({}))] {
         assert_eq!(error(&mut session, id, params).code, "command.not_enabled", "{id}");
     }
-    assert_eq!((session.view().opened.len(), windows(&session)), (0, vec!["c".to_owned(), "Volts.lct".to_owned(), "b".to_owned()]));
-    // Off: every window is a tab again, in their order, the last one shown with its drawing, the preview still one.
-    ok(&mut session, "view.show_function", json!({ "function": "d", "preview": true }));
+    assert_eq!((session.view().opened.len(), windows(&session).join(" ")), (0, "c b Volts.lct".to_owned()));
+    // Off: every window is a tab again, in their order, the last one shown with its drawing.
+    ok(&mut session, "view.show_function", json!({ "function": "d" }));
     let drawing = session.view().window_of("d").unwrap().drawing.clone().unwrap();
     set(&mut session, false);
     let names = |session: &Session| session.view().opened.iter().map(|tab| tab.name().to_owned()).collect::<Vec<_>>();
-    assert_eq!((names(&session).join(" "), windows(&session).len()), ("c Volts.lct b d".to_owned(), 0));
-    assert_eq!((session.view().main.tab(), session.view().preview.clone()), (Some(tab("d")), Some(tab("d"))));
+    assert_eq!((names(&session).join(" "), windows(&session).len()), ("c b Volts.lct d".to_owned(), 0));
+    assert_eq!(session.view().main.tab(), Some(tab("d")));
     assert!(Arc::ptr_eq(session.view().main.drawing.as_ref().unwrap(), &drawing));
     // The window says where the user works: that one is shown, with what its window showed.
     set(&mut session, true);
@@ -2323,7 +2317,7 @@ fn every_function_opens_in_its_window_while_the_setting_is_on() {
     session.set_working(Some(tab("b")));
     set(&mut session, false);
     assert_eq!((session.view().main.tab(), session.view().main.selection.clone()), (Some(tab("b")), selected));
-    ok(&mut session, "view.show_function", json!({ "function": "d", "preview": true }));
+    ok(&mut session, "view.show_function", json!({ "function": "d" }));
     // `view.dock_all` does the same without the mode; the tab shown stays shown.
     for function in ["b", "c"] {
         ok(&mut session, "view.detach", json!({ "function": function }));

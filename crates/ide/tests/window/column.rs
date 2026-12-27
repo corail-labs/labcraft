@@ -195,10 +195,10 @@ fn the_mode_gives_each_tab_its_window_and_makes_a_column() {
     assert!((problems.top() - moved.top() - 100.0).abs() < 8.0, "{} then {}", problems.top(), moved.top());
 }
 
-/// The previews share one window, which comes without the keyboard; a double click gives it, and keeps the function. The window
+/// A click on a function chooses its line and opens nothing; a double click opens it in its window, with the keyboard. The window
 /// of the project is a column all along: a function opened is never a tab, even for a frame.
 #[test]
-fn a_click_shows_a_preview_in_one_window_and_a_double_click_goes_to_it() {
+fn a_click_opens_no_window_and_a_double_click_does() {
     let (mut harness, mut desktop) = in_windows();
     for function in ["main", "broken", "helper"] {
         harness.state().host.session.borrow_mut().execute("view.close_function", &json!({ "function": function })).unwrap();
@@ -209,20 +209,15 @@ fn a_click_shows_a_preview_in_one_window_and_a_double_click_goes_to_it() {
     desktop.widths.clear();
     desktop.focused.clear();
     click_line(&mut harness, &mut desktop, "main", 1);
-    assert_eq!(windows(&harness), ["main"]);
-    let shared = viewport_of("main");
-    assert!(!desktop.focused.contains(&shared), "the keyboard stays in `Project`");
-    told(&mut harness);
-    click_line(&mut harness, &mut desktop, "helper", 1);
-    assert_eq!((windows(&harness), viewport_of("helper")), (vec!["helper".to_owned()], shared), "the same window");
-    // It is over the line: it lets a second click come before it covers it.
-    frames(&mut harness, &mut desktop, 4);
-    assert!(desktop.raised && !desktop.focused.contains(&shared));
+    assert_eq!((windows(&harness).len(), desktop.focused.len()), (0, 0));
+    let line = |harness: &Harness<'_, State>| with_role(harness, "main", Role::TreeItem).is_some_and(|node| node.is_focused());
+    assert!(line(&harness), "the line has the keyboard, for F5, F2 and Delete");
     // egui counts a third click after the two before: a pause, then the double click.
     frames(&mut harness, &mut desktop, 8);
     click_line(&mut harness, &mut desktop, "helper", 2);
-    assert!(desktop.focused.contains(&shared));
-    assert_eq!(harness.state().host.snapshot().view.preview, None, "kept");
+    // The window opens, then takes the keyboard.
+    frames(&mut harness, &mut desktop, 4);
+    assert_eq!((windows(&harness), desktop.focused.last().copied()), (vec!["helper".to_owned()], Some(viewport_of("helper"))));
     // Its canvas has the keyboard: Space there opens quick insertion.
     focus(&mut harness, Some("helper"));
     let space = |pressed| egui::Event::Key { key: Key::Space, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
@@ -234,8 +229,8 @@ fn a_click_shows_a_preview_in_one_window_and_a_double_click_goes_to_it() {
     frames(&mut harness, &mut desktop, 3);
     focus(&mut harness, None);
     frames(&mut harness, &mut desktop, 8);
-    click_line(&mut harness, &mut desktop, "main", 1);
-    assert_eq!(windows(&harness), ["helper", "main"]);
+    click_line(&mut harness, &mut desktop, "main", 2);
+    assert_eq!(windows(&harness), ["helper", "main"], "each has its own");
     assert!(desktop.widths.iter().all(|width| *width == 340.0), "{:?}", desktop.widths);
 }
 
@@ -358,27 +353,18 @@ fn a_project_opens_with_the_mode_on() {
     assert_eq!((place_of(&mut harness).width(), kept.width, kept.whole), (300.0, Some(300.0), Some(1200.0)));
 }
 
-/// A click on a function that has a window of its own, kept, brings it to the front without the keyboard, whatever `Preview tabs`
-/// says; with `view.click_raises_window` off, it only chooses the line. That of the previews comes either way.
+/// A click on a function that has a window of its own brings it to the front without the keyboard, whatever `Preview tabs` says;
+/// with `view.click_raises_window` off, it only chooses the line.
 #[test]
-fn a_click_brings_a_kept_window_to_the_front_unless_the_setting_is_off() {
+fn a_click_brings_a_window_to_the_front_unless_the_setting_is_off() {
     use labcraft_engine::settings::{CLICK_RAISES_WINDOW, PREVIEW_TABS};
     for (key, on, raised) in [(CLICK_RAISES_WINDOW, true, true), (PREVIEW_TABS, false, true), (CLICK_RAISES_WINDOW, false, false)] {
         let (mut harness, mut desktop) = three_tabs(prefs_with(key, json!(on)));
         turn(&mut harness, &mut desktop);
-        assert_eq!(harness.state().host.snapshot().view.preview, None, "all kept");
         to_project(&mut harness, "helper");
         (desktop.raised, desktop.focused) = (false, Vec::new());
         click_line(&mut harness, &mut desktop, "main", 1);
         assert_eq!((desktop.raised, desktop.focused.len(), windows(&harness).len()), (raised, 0, 3), "{key}: {on}");
-        // The function of a preview, in the window of the previews.
-        harness.state().host.session.borrow_mut().execute("view.close_function", &json!({ "function": "main" })).unwrap();
-        harness.state().host.session.borrow_mut().execute("view.show_function", &json!({ "function": "main", "preview": true })).unwrap();
-        frames(&mut harness, &mut desktop, 8);
-        told(&mut harness);
-        (desktop.raised, desktop.focused) = (false, Vec::new());
-        click_line(&mut harness, &mut desktop, "main", 1);
-        assert_eq!((desktop.raised, desktop.focused.len()), (true, 0), "{key}: {on}, a preview");
     }
 }
 
@@ -455,21 +441,19 @@ fn a_function_renamed_is_still_the_one_where_the_user_works() {
     assert_eq!(harness.state().outward, [Outward::OpenTrace(Some("first".to_owned()))]);
 }
 
-/// The start page gives way to a preview that takes the window of the one before it: the window is a column again.
+/// The start page gives way to a function opened from `Project`: the window is a column again.
 #[test]
-fn a_preview_closes_the_start_page() {
+fn a_function_opened_closes_the_start_page() {
     let (mut harness, mut desktop) = in_windows();
     for function in ["main", "helper"] {
         harness.state().host.session.borrow_mut().execute("view.close_function", &json!({ "function": function })).unwrap();
     }
     frames(&mut harness, &mut desktop, 3);
     to_project(&mut harness, "broken");
-    click_line(&mut harness, &mut desktop, "main", 1);
-    told(&mut harness);
     harness.state_mut().ide.ask("ide.home");
     frames(&mut harness, &mut desktop, 8);
     assert!(harness.state().ide.layout().contains(&Pane::Start) && place_of(&mut harness).width() == 1280.0);
-    click_line(&mut harness, &mut desktop, "helper", 1);
+    click_line(&mut harness, &mut desktop, "helper", 2);
     frames(&mut harness, &mut desktop, 6);
     assert_eq!(windows(&harness), ["broken", "helper"]);
     assert!(!harness.state().ide.layout().contains(&Pane::Start));
@@ -576,26 +560,6 @@ fn over_the_full_screen_the_focus_leaves_a_detached_tab() {
     harness.input_mut().events.push(button(false));
     steps(&mut harness, 3);
     assert_eq!(focused(&harness), None);
-}
-
-/// An agent shows a function in preview and keeps it, all before the next frame: it is in the window of the preview before it.
-#[test]
-fn a_preview_kept_at_once_still_takes_the_window_of_the_one_before() {
-    let (mut harness, mut desktop) = in_windows();
-    let show = |harness: &Harness<'_, State>, function: &str, preview: bool| {
-        let params = json!({ "function": function, "preview": preview });
-        harness.state().host.session.borrow_mut().execute("view.show_function", &params).unwrap();
-    };
-    for function in ["main", "helper"] {
-        harness.state().host.session.borrow_mut().execute("view.close_function", &json!({ "function": function })).unwrap();
-    }
-    show(&harness, "main", true);
-    frames(&mut harness, &mut desktop, 3);
-    let shared = viewport_of("main");
-    show(&harness, "helper", true);
-    show(&harness, "helper", false);
-    frames(&mut harness, &mut desktop, 3);
-    assert_eq!((windows(&harness), viewport_of("helper")), (vec!["broken".to_owned(), "helper".to_owned()], shared));
 }
 
 /// The column has no `Inspector`, and its top does not fold: what asks for one of them is told why, and changes nothing of the

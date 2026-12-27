@@ -145,7 +145,13 @@ pub const KEYS: &[Key] = &[
     key(CHANNEL_COLOR, "Channel color", "The colour of the wires of a queue or a notifier, in place of the theme's.", Kind::Colour, false),
     key(STANDARD_EVERYWHERE, "Standard view everywhere", "Every node in standard view, its terminals named.", Kind::Bool(false), false),
     key(VALUES_SHOWN, "Values on the wires", "The values of the last run on the wires.", Kind::Bool(true), false),
-    key(PREVIEW_TABS, "Preview tabs", "A single click on a file opens it as a preview.", Kind::Bool(true), false),
+    key(
+        PREVIEW_TABS,
+        "Preview tabs",
+        "A single click on a file opens it as a preview, unless every function has its window.",
+        Kind::Bool(true),
+        false,
+    ),
     key(
         FUNCTIONS_IN_WINDOWS,
         "Every function in its window",

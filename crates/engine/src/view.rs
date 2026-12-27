@@ -83,7 +83,7 @@ pub struct ListedType {
 /// function.
 #[derive(Clone, Debug, Default)]
 pub struct Shown {
-    /// Which detached window it is: the same number while a preview takes the place of another in it. 0 in the window of the
+    /// Which detached window it is: the same number when its function is renamed. 0 in the window of the
     /// project, and where the viewer does not say.
     pub window: u64,
     /// None in the window of the project when no tab is open or its tab shown is a type; in a detached window, none
@@ -176,7 +176,7 @@ pub struct Published {
     /// The view chosen for the tab of each type open, by its file (`view.set_view`): `window::view_of_type` gives the
     /// view of one that has none.
     pub type_views: HashMap<String, window::ViewKind>,
-    /// The tab that is a preview, replaced by the next one (ide.md 3), its window with it when it has one of its own.
+    /// The tab that is a preview, replaced by the next one (ide.md 3): never one with a window of its own.
     pub preview: Option<Opened>,
     /// Every function and every type opens in a window of its own (ide.md 9): the setting `view.functions_in_windows`, where
     /// the window can open windows of the system.
@@ -625,7 +625,7 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     let functions = &view.now.functions;
     let asked = view.open_on.take().filter(|asked| functions.iter().any(|listed| listed.function == *asked));
     if let Some(first) = asked.or_else(|| functions.first().map(|listed| listed.function.clone()))
-        && !window::show_in_window(view, &Opened::Function(first.clone()), false)
+        && !window::show_in_window(view, &Opened::Function(first.clone()))
     {
         choose(view, &first);
     }
@@ -654,7 +654,7 @@ pub fn show_function(session: &mut Session, params: &Params) -> Result<Value, Co
 /// Shows a function of the folder in its tab, or in its window when it has one of its own; its entry of `diagrams`.
 fn show_a_function(view: &mut View, name: &str, preview: bool) -> Value {
     let tab = Opened::Function(name.to_owned());
-    if window::show_in_window(view, &tab, preview) {
+    if window::show_in_window(view, &tab) {
         return view.window(&Which::Detached(name.to_owned())).map(|window| window.entry.clone()).unwrap_or_default();
     }
     window::place_tab(view, &tab, preview);
@@ -685,7 +685,7 @@ pub fn show_file(session: &mut Session, params: &Params) -> Result<Value, Comman
                 let kind = window::view_of_type(&view.now, file);
                 view.now.type_views.insert(file.clone(), kind);
             }
-            if !window::show_in_window(view, &tab, preview) {
+            if !window::show_in_window(view, &tab) {
                 window::place_tab(view, &tab, preview);
                 choose_tab(view, &tab);
                 draw(view, &Which::Main, false);

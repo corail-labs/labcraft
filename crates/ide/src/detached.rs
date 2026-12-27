@@ -12,7 +12,7 @@ use kit_shell::palette::Chosen;
 use labcraft_engine::view::{Opened, Published, Shown};
 
 use crate::messages::Kind;
-use crate::{Content, Host, Ide, Outward, Pane, pane, panels, project, show_params};
+use crate::{Content, Host, Ide, Outward, Pane, pane, panels, project};
 
 /// Whether LabCraft can open each function in a window of the system (ide.md 9): the desktop, where it says where windows are;
 /// not a web page.
@@ -45,7 +45,7 @@ pub(crate) struct Raise {
 /// How the windows of the detached tabs open.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Opening {
-    /// The tab that the user asked to show; its window takes the keyboard, but for a preview. One that an agent shows is not
+    /// The tab that the user asked to show, whose window takes the keyboard or not. One that an agent shows is not
     /// here.
     asked: Option<Raise>,
     /// The file that the user asked to show, and whether its window takes the keyboard, while the session does not list it: one
@@ -227,21 +227,20 @@ impl Content<'_> {
 }
 
 impl Ide {
-    /// A window that the session gave to another tab, as the next preview takes that of the one before, stays where it is
-    /// (ide.md 9): the tab takes the place of the other there.
-    pub(crate) fn share_windows(&mut self, view: &Published) {
+    /// A window whose function or type was renamed stays where it is (ide.md 4): the new name takes the place of the other there.
+    pub(crate) fn follow_renamed(&mut self, view: &Published) {
         let changed = |shown: &Shown| {
             let (before, tab) = (self.opening.showed.get(&shown.window)?, shown.tab()?);
             (*before != tab).then(|| (before.clone(), tab))
         };
         let changed: Vec<(Opened, Opened)> = view.detached.iter().filter_map(changed).collect();
         for (before, tab) in changed {
-            self.share_window(&before, tab, view);
+            self.renamed_window(&before, &tab, view);
         }
     }
 
-    fn share_window(&mut self, before: &Opened, tab: Opened, view: &Published) {
-        let (pane, left) = (Pane::of(&tab), Pane::of(before));
+    fn renamed_window(&mut self, before: &Opened, tab: &Opened, view: &Published) {
+        let (pane, left) = (Pane::of(tab), Pane::of(before));
         if !pane::is_floating(self.workspace.layout(), &left) || view.has_tab(before) {
             return;
         }
@@ -265,11 +264,6 @@ impl Ide {
                 *at = Some(tab.clone());
             }
         }
-        let asked = self.opening.asked_for(&tab);
-        if asked.is_some() {
-            self.close_start(view);
-        }
-        self.raise = Some(Raise { tab, keys: asked == Some(true), since: self.now });
     }
 
     /// The start page gives way to a window of its own as to a tab, while every function has one: the window of the project has
@@ -296,12 +290,9 @@ impl Ide {
         self.close_start(view);
     }
 
-    /// A tab with a window of its own is asked for: its window comes to the front, with the keyboard, but for a preview while
-    /// every function has its window. The tab in preview asked for to stay is no longer one.
-    pub(crate) fn show_window_of(&mut self, tab: Opened, preview: bool, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
-        if !preview && view.preview.as_ref() == Some(&tab) {
-            self.run(CommandRef::with_params(tab.show_command(), show_params(&tab, false)), host, view, outward);
-        }
+    /// A tab with a window of its own is asked for: its window comes to the front, with the keyboard, but after a single click
+    /// (`preview`) while every function has its window.
+    pub(crate) fn show_window_of(&mut self, tab: Opened, preview: bool, view: &Published) {
         self.opening.worked = Some(tab.clone());
         let keys = !(preview && view.in_windows);
         if keys {

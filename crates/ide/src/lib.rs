@@ -2682,7 +2682,7 @@ impl Ide {
             }
         }
         self.opening.listed(view);
-        self.share_windows(view);
+        self.follow_renamed(view);
         for tab in view.opened.iter().chain(&detached) {
             let pane = Pane::of(tab);
             // A tab the user just closed stays closed while the session closes it.
@@ -3514,7 +3514,7 @@ impl Ide {
             panels::Asked::Show { function, preview } => {
                 // A detached function comes to the front in its window.
                 if view.is_detached(&function) {
-                    self.show_window_of(Opened::Function(function), preview, host, view, outward);
+                    self.show_window_of(Opened::Function(function), preview, view);
                     return;
                 }
                 // Asked again, it comes to the front again, even when it is the function shown.
@@ -3542,7 +3542,7 @@ impl Ide {
                 let tab = Opened::Type(file);
                 // A detached type comes to the front in its window.
                 if view.is_tab_detached(&tab) {
-                    self.show_window_of(tab, preview, host, view, outward);
+                    self.show_window_of(tab, preview, view);
                     return;
                 }
                 // Asked again, it comes to the front again, even when it is the tab shown.
@@ -3586,7 +3586,7 @@ impl Ide {
             // Shown, then moved into a window of its own: the session takes the two in order (ide.md 4).
             panels::Asked::OpenInWindow(tab) => {
                 if view.is_tab_detached(&tab) {
-                    self.show_window_of(tab, false, host, view, outward);
+                    self.show_window_of(tab, false, view);
                     return;
                 }
                 self.brought = None;
@@ -6004,7 +6004,7 @@ impl Content<'_> {
         let title = titled(pane, dot);
         let project = self.ide.project_name();
         let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, back: project.as_deref(), place };
-        // Named by its place in the layout, not by its tab: the window of the previews stays when another preview takes it.
+        // Named by its place in the layout, not by its tab: the window stays when its function is renamed.
         let id = pane::floating_window(self.ide.workspace.layout(), pane)?.id;
         let shown = kit_shell::document::show(ui, ("detached", id), &document, |ui| self.detached_body(ui, pane));
         self.ide.project_raised |= shown.back;
