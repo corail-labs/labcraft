@@ -4223,6 +4223,7 @@ impl Ide {
     /// list of types offers them after those of the language: `Mode` in its own library, `visa.Session` in any other.
     fn project_types(&self, file: &str) -> Vec<String> {
         let library = structures::library_of(file);
+        let replaced = |name: &str| !name.is_empty() && self.callables.list.iter().any(|other| !other.shipped() && other.library == name);
         let written = |callable: &panels::Callable| {
             if callable.library == library { labcraft_editor::own_name(&callable.name).to_owned() } else { panels::call_of(callable) }
         };
@@ -4230,7 +4231,12 @@ impl Ide {
             .list
             .iter()
             // Nothing can use the root: its types are for its own files.
-            .filter(|callable| callable.kind == "type" && (library.is_empty() || !callable.library.is_empty()))
+            // A folder of the project with the name of a shipped library replaces it (cli.md 3).
+            .filter(|callable| {
+                callable.kind == "type"
+                    && (library.is_empty() || !callable.library.is_empty())
+                    && !(callable.shipped() && replaced(&callable.library))
+            })
             .map(written)
             .collect()
     }

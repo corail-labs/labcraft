@@ -223,3 +223,22 @@ fn a_type_of_a_shipped_library_shows_read_only() {
     click(&mut harness, "Type of x: f64");
     assert!(!says(&harness, "A new type for x"), "no list of types");
 }
+
+/// A folder of the project with the name of a shipped library replaces it (cli.md 3, #1152):
+/// the list of types does not offer the replaced shipped library's types.
+#[test]
+fn a_type_of_a_shipped_library_that_a_folder_replaces_is_not_offered() {
+    let mut unreplaced = harness(fake_shipped(&[("/p/Step.lct", STEP)]));
+    show(&mut unreplaced, "Step.lct");
+    click(&mut unreplaced, "Type of low: f64[V]");
+    unreplaced.input_mut().events.push(egui::Event::Text("unit".to_owned()));
+    steps(&mut unreplaced, 2);
+    assert!(says(&unreplaced, "tool"), "without the folder, the shipped type should be offered");
+
+    let mut replaced = harness(fake_shipped(&[("/p/Step.lct", STEP), ("/p/tool/scale.lcf", "labcraft 1\n\nfn scale(x: f64) -> () {}\n")]));
+    show(&mut replaced, "Step.lct");
+    click(&mut replaced, "Type of low: f64[V]");
+    replaced.input_mut().events.push(egui::Event::Text("unit".to_owned()));
+    steps(&mut replaced, 2);
+    assert!(!says(&replaced, "tool.Unit") && !says(&replaced, "tool.tool.Unit"), "the replaced shipped library's type must not be offered");
+}
