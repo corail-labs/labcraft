@@ -1319,7 +1319,8 @@ impl<'a> Writer<'a> {
         self.comment_lines(&icon.comments.before, 0);
         self.push("icon ");
         self.name(icon.grid);
-        // A square grid is written with one number (spec 5.2).
+        // A square grid is written with one number (spec 5.2), in a model as it was read too, which the fuzz target
+        // `round_trip` writes.
         if let Some(height) = icon.height
             && self.names.resolve(height) != self.names.resolve(icon.grid)
         {

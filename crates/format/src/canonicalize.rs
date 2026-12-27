@@ -33,6 +33,12 @@ pub fn canonicalize(mut file: File, map: &SourceMap, names: &mut Interner, repor
     canonicalize_layout(&mut file, ordered, map, names, report);
     canonicalize_terminals(&mut file, names);
     canonicalize_outline(&mut file, names);
+    // A square grid is one side (spec 5.2): the model is what reading the text back gives.
+    if let Some(icon) = &mut file.icon
+        && icon.height == Some(icon.grid)
+    {
+        icon.height = None;
+    }
     if file.panel.as_ref().is_some_and(|panel| panel.items.is_empty() && panel.end.is_empty() && nothing_attached(&panel.comments)) {
         file.panel = None;
     }

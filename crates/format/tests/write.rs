@@ -1,8 +1,8 @@
 //! Canonical form, rule by rule (spec 5.2): what `fmt` makes of a file, line order and layout of the text.
 
-use labcraft_format::{Unorderable, canonical_order, canonical_orders, format, read, waits_in_cycles, write_line};
-use labcraft_graph::{Body, Decl, Function, Id, Rhs, StatementKind};
-use labcraft_types::{Code, Interner, Limits};
+use labcraft_format::{Unorderable, canonical_order, canonical_orders, canonicalize, format, read, waits_in_cycles, write_line};
+use labcraft_graph::{Body, Decl, File, Function, Id, Rhs, StatementKind};
+use labcraft_types::{Code, Interner, Limits, Report};
 
 struct Formatted {
     text: String,
@@ -770,6 +770,20 @@ fn a_square_grid_of_an_icon_is_written_with_one_number() {
     assert_canonical(&with_nodes("icon 32 32 {}\n"), &with_nodes("icon 32 {}\n"));
     assert_canonical(&with_nodes("icon 48   32 {\n}\n"), &with_nodes("icon 48 32 {}\n"));
     assert_stays(&with_nodes("icon 32 032 {}\n"));
+}
+
+/// The model too, so that what is written reads back to it (the fuzz target `round_trip`, #1093).
+#[test]
+fn a_square_grid_is_one_side_in_the_canonical_model() {
+    let mut names = Interner::new();
+    let mut model = |icon: &str| -> File {
+        let reading = read(with_nodes(icon).as_bytes(), &mut names, &Limits::default());
+        let file = reading.file.unwrap_or_else(|| panic!("{icon:?}: {:?}", reading.report.diagnostics()));
+        canonicalize(file, &reading.source_map, &mut names, &mut Report::new(10))
+    };
+    assert_eq!(model("icon 32 32 {}\n"), model("icon 32 {}\n"));
+    let height = model("icon 48 32 {}\n").icon.and_then(|icon| icon.height);
+    assert_eq!(height.map(|height| names.resolve(height)), Some("32"));
 }
 
 #[test]
