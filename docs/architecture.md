@@ -2369,7 +2369,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   the program again on that folder, with the same `--lib-path` and `--style`. `New project` makes the folder, refuses
   one that is not empty (`path.exists`) and writes `main.lcf` (`labcraft 1`, then `fn main() -> () {}`) by
   `file.write`; the examples of the start page are the program files and the simulation files of `examples/` and
-  `docs/rfc/`, built into the app and copied into a folder the user chooses. One table, `catalog::EXAMPLES` of `ide`, says
+  `docs/rfc/`, built into the app and copied into the documents of the user, off the thread of the window
+  (`labcraft::examples::own_copy`): the copy is made beside its place, then renamed, so that one cut in the middle is never
+  taken for a whole one; where that fails, into a folder the user chooses. One table, `catalog::EXAMPLES` of `ide`, says
   the file and the simulation file of each example; the page, the web, the bench of the window (`running::default_bench`)
   and the test that runs them read it. The app writes `.labcraft/examples` in a copy of the examples, as the page holds it in its own, and tells the
   window that a project which has it is one (`Ide::set_examples`). The settings of the user hold the

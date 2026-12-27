@@ -1006,18 +1006,19 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
 
 ## 10. Start, new and open
 
-- **The start page** opens when the IDE starts with no folder, and from the house of the top bar: the recent projects
-  (12 at most, a project that is no longer there marked "not found", the check made off the window
-  thread), `New project`, `Open folder`, the examples, and the settings, the keys and `Connect an AI agent`.
-- **The first minute** *(planned)*. The start page is for someone who has never seen LabCraft:
-  - on its left, `New project…` and `Open folder…`, then, small, `Connect an AI agent…` and `Settings…`;
-  - the recent projects first, when there are any;
-  - `Learn`: three help pages, each one screen long, which open in the browser: *Install and run an example*, *Draw your
-    first program*, *Give it a panel and run it*;
+- **The start page** opens when the IDE starts with no folder, and from the house of the top bar. It is for someone who has
+  never seen LabCraft:
+  - on its left, the version, `New project…` and `Open folder…`, then, small, `Connect an AI agent…` and `Settings…`;
+  - the recent projects first, when there are any: 12 at most, a project that is no longer there marked "not found", the
+    check made off the window thread;
+  - *(planned)* `Learn`: three help pages, each one screen long, which open in the browser: *Install and run an example*,
+    *Draw your first program*, *Give it a panel and run it*;
   - `Examples`: the list under their link, by level, each with one sentence: **First steps**, with no instrument
     (`projectile`); **One instrument**, simulated (`read_voltage`, `check_voltage`); **A whole bench**, simulated
     (`two_benches`, `soak_bench`, `run_station`); **Real devices** (`first_bench`), which runs on its simulated ones too.
     The programs of the RFCs come last, a link.
+
+  In a narrow room, such as the centre between two wide areas, its right goes under its left: nothing is cut.
 - **`New project`** asks for a folder, makes it with a function `main` (`main.lcf`, `fn main() -> () {}`), and opens
   it with `main` shown. The root of a project needs no manifest (spec 1).
 - **`Open folder`** opens any folder of `.lcf` files: the project is the folder (mcp.md 1).
@@ -1027,17 +1028,20 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   ([cli.md](cli.md) 8).
 - **The seven examples** (`projectile`, `read_voltage`, `check_voltage`, `two_benches`, `soak_bench`, `run_station` and
   `first_bench`) are one project, the folder `examples/`, so one link, `The examples`, opens them all, on the first; the
-  start page names the seven under it, as text, each with its sentence on hover. `The programs of the RFCs` is a second
-  link.
+  start page names the seven under it, as text. `The programs of the RFCs` is a second link.
 - **Each of the seven runs with F5**: nothing to type, nothing to choose first. In a copy of the examples, however it is
   opened (the start page, the recent projects, a window of its own), the window knows the simulation file of each, and
   its runs go on it until the user chooses a bench in `Run` (section 4); when the file is gone, the window says so. A file
   of the copy, `.labcraft/examples`, says that it is one, in the zip of `Download` too: without it, the project is like
   any other. The web runs none ([architecture.md](architecture.md) 12.9).
-- **The examples** open as a copy, in a folder the user chooses, never the files shipped with LabCraft; on the web, in
-  memory (section 12). The copy holds the simulation files of the folder too. *(planned)* No folder is asked: the copy goes into `LabCraft` in the documents of the user, in a
-  folder that names the version (`examples 0.9.0`), and the status bar says where. Opened again, the same copy opens, with
-  what the user changed in it: it is never written over. Another version makes a folder of its own.
+- **The examples** open as a copy, never the files shipped with LabCraft; on the web, in memory (section 12). The copy
+  holds the simulation files of the folder too. No folder is asked: the copy goes into `LabCraft` in the documents of the
+  user, in a folder that names the version (`examples 0.9.0`, and `rfc 0.9.0` for the programs of the RFCs), and the
+  status bar says where. Opened again, the same copy opens, with what the user changed in it: it is never written over.
+  Renamed or deleted, the next opening makes a new one. A window that shows the copy already comes to the front. Another version makes a folder of its own; a development version
+  has one too (`examples 0.9.0-dev`), kept while its examples change. Where the copy cannot be made there (no folder of
+  documents, one that cannot be written, a folder of that name that is no copy), the window says why and asks for a folder.
+  LabCraft closed in the middle of a copy leaves a folder `….unfinished-…` beside it, which can be deleted.
 
 ## 11. Pieces for other IDEs
 

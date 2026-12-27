@@ -316,7 +316,7 @@ pub struct StartList {
     pub examples: Vec<Example>,
     /// A project that did not open, said on the page.
     pub problem: Option<String>,
-    /// The projects are held in memory, as on the web (ide.md 12): an example opens as it is, and none is recent.
+    /// The projects are held in memory, as on the web (ide.md 12): an example opens as it is.
     pub in_memory: bool,
 }
 
@@ -1089,6 +1089,11 @@ impl Ide {
     /// problem that lasts is for [`Ide::set_lasting`].
     pub fn say(&mut self, problem: impl Into<String>) {
         self.messages.say(Kind::Refusal, problem);
+    }
+
+    /// Says something done where the user does not look, such as where a copy was made.
+    pub fn tell(&mut self, done: impl Into<String>) {
+        self.messages.say(Kind::Tip, done);
     }
 
     /// Says that a run failed: a click on the message shows `Run`.
@@ -3171,14 +3176,16 @@ impl Ide {
     fn start_page(&self, ui: &mut egui::Ui, start: &StartList, alone: bool) -> Option<start::Chosen> {
         let lasting = self.messages.lasting(self.settings.ai).filter(|_| alone).map(|notice| notice.text.as_str());
         let problems = start.problem.as_deref().into_iter().chain(lasting).collect::<Vec<_>>().join("\n");
-        let actions = start_actions(&self.keymap, self.offers_agents());
+        let StartActions { main, more } = start_actions(&self.keymap, self.offers_agents());
         start::show(
             ui,
             &start::Page {
+                mark: Some(brand_mark()),
                 title: "LabCraft",
-                line: "A graphical dataflow language, open and cross-platform",
-                actions: &actions,
-                recent: (!start.in_memory).then_some(start.recent.as_slice()),
+                line: VERSION,
+                actions: &main,
+                more: &more,
+                recent: &start.recent,
                 examples: &start.examples,
                 problem: Some(problems.as_str()).filter(|problems| !problems.is_empty()),
             },
@@ -3186,17 +3193,17 @@ impl Ide {
     }
 
     fn chose_on_start(&mut self, chosen: start::Chosen, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
-        match chosen {
-            start::Chosen::Action(at) => {
-                if let Some(action) = start_actions(&self.keymap, self.offers_agents()).get(at) {
-                    match &action.state {
-                        palette::State::Planned(planned) => self.card.open(planned.clone()),
-                        _ => self.run(CommandRef::new(action.id.clone()), host, view, outward),
-                    }
-                }
-            }
-            start::Chosen::Recent(at) => outward.push(Outward::OpenRecent(at)),
-            start::Chosen::Example(at) => outward.push(Outward::OpenExample(at)),
+        let StartActions { main, more } = start_actions(&self.keymap, self.offers_agents());
+        let action = match chosen {
+            start::Chosen::Action(at) => main.get(at),
+            start::Chosen::More(at) => more.get(at),
+            start::Chosen::Recent(at) => return outward.push(Outward::OpenRecent(at)),
+            start::Chosen::Example(at) => return outward.push(Outward::OpenExample(at)),
+        };
+        match action {
+            Some(palette::Entry { state: palette::State::Planned(planned), .. }) => self.card.open(planned.clone()),
+            Some(action) => self.run(CommandRef::new(action.id.clone()), host, view, outward),
+            None => {}
         }
     }
 
@@ -5636,15 +5643,18 @@ fn run_hover<'a>(can_run: &'a Result<(), String>, key: Option<&'a str>) -> Hover
     }
 }
 
-/// The actions of the start page (ide.md 10); `Connect an AI agent` where the window shows something of AI.
-fn start_actions(keymap: &Keymap, agents: bool) -> Vec<palette::Entry> {
+/// The actions of the start page (ide.md 10): what opens a project, then the others, small.
+struct StartActions {
+    main: Vec<palette::Entry>,
+    more: Vec<palette::Entry>,
+}
+
+/// `Connect an AI agent` where the window shows something of AI.
+fn start_actions(keymap: &Keymap, agents: bool) -> StartActions {
     let key = |id: &str| keys::key_of(keymap, &CommandRef::new(id));
     let entry = |id: &str| palette::Entry { key: key(id), ..palette::Entry::new(id, table::name(id)) };
-    let mut actions = vec![entry("project.new"), entry("project.open"), entry(keys::SETTINGS)];
-    if agents {
-        actions.push(entry(keys::CONNECT_AGENT));
-    }
-    actions
+    let more = agents.then_some(keys::CONNECT_AGENT).into_iter().chain([keys::SETTINGS]);
+    StartActions { main: vec![entry("project.new"), entry("project.open")], more: more.map(entry).collect() }
 }
 
 /// A file that `Project` asked to delete.

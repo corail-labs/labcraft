@@ -18,7 +18,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 
@@ -38,6 +38,7 @@ use labcraft::updates::Checker;
 use labcraft_diagram::style;
 use labcraft_editor::Canvas;
 use labcraft_engine::settings as keyed;
+use labcraft_ide::catalog::{FOLDERS, Folder};
 use labcraft_ide::{Host, Ide, Lasting, Notice, Outward, Reply, StartList};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -334,7 +335,7 @@ fn shown_by_its_window(folder: &Path, file: &str) -> bool {
 enum Ask {
     Open,
     New,
-    Example(usize),
+    Example(&'static Folder),
     /// A trace for the window that shows this function (the window that had focus), or for the window of the project.
     Trace(Option<String>),
 }
@@ -346,6 +347,23 @@ struct Pending {
     file: Option<String>,
     handle: Handle,
     reply: Reply,
+    /// Where the copy of the examples is, said once it is open.
+    said: Option<String>,
+}
+
+/// A copy of the examples, there now.
+struct Copied {
+    copy: examples::OwnCopy,
+    /// The file it opens on.
+    file: Option<String>,
+    /// A window shows it already, and was asked to come to the front.
+    shown: bool,
+}
+
+/// A copy of the examples looked for, or made, off the thread of the window: the documents can be on a slow disk.
+struct Copying {
+    example: &'static Folder,
+    copy: Receiver<Result<Copied, String>>,
 }
 
 struct App {
@@ -360,6 +378,8 @@ struct App {
     agent_asking: bool,
     /// The session of the project the window shows.
     project: Option<Handle>,
+    /// The folder of [`App::project`].
+    folder: Option<PathBuf>,
     opening: Option<Pending>,
     prefs: SettingsStore<Prefs>,
     /// The keys of the user as `settings.toml` held them when read, then as this window last wrote them: a write
@@ -374,6 +394,8 @@ struct App {
     start: StartList,
     /// Whether each recent project is still there, looked at off the thread of the window.
     found: Option<Receiver<Vec<bool>>>,
+    /// The copy of the examples being looked for or made.
+    copying: Option<Copying>,
     /// `Connect an AI agent` (ide.md 8), writing off the thread of the window: its lines, once written.
     connecting: Option<Receiver<Vec<String>>>,
     /// `LABCRAFT_FRAMES`: the time of each frame, and the motion it is measured over.
@@ -414,6 +436,7 @@ impl App {
             channel_opening: None,
             agent_asking: false,
             project: None,
+            folder: None,
             opening: None,
             prefs,
             kept,
@@ -423,6 +446,7 @@ impl App {
             dialogs,
             start: StartList { recent: Vec::new(), examples: labcraft_ide::catalog::folders(false), problem: None, in_memory: false },
             found: None,
+            copying: None,
             connecting: None,
             timing: std::env::var_os(frames::VARIABLE).is_some().then(Timing::new),
             shows: Vec::new(),
@@ -440,18 +464,21 @@ impl App {
         app.recent_changed(ctx);
         if let Some(folder) = app.options.folder.clone() {
             let file = app.options.file.take();
-            app.open(ctx, &folder, false, file);
+            app.open(ctx, &folder, false, file, None);
         }
         app
     }
 
     /// Opens a project, on `file` when it is given: in this window when it shows the start page, in a window of its own
-    /// otherwise (ide.md 9).
-    fn open(&mut self, ctx: &egui::Context, folder: &Path, new: bool, file: Option<String>) {
+    /// otherwise (ide.md 9). `said` is what the status bar says once it is open.
+    fn open(&mut self, ctx: &egui::Context, folder: &Path, new: bool, file: Option<String>, said: Option<String>) {
         if self.project.is_some() || self.opening.is_some() {
             if new && let Err(error) = session::write_first_function(folder, self.options.lib_paths.clone()) {
                 self.ide.say(error.message);
                 return;
+            }
+            if let Some(said) = said {
+                self.ide.tell(said);
             }
             self.another_window(folder, file.as_deref());
             return;
@@ -470,7 +497,7 @@ impl App {
         match Handle::spawn(opening, Box::new(move || wake.request_repaint())) {
             Ok((handle, reply)) => {
                 self.start.problem = None;
-                self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply });
+                self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply, said });
             }
             Err(error) => self.start.problem = Some(format!("{}: {error}", folder.display())),
         }
@@ -509,12 +536,20 @@ impl App {
                     pending.folder.file_name().map_or(folder.clone(), |name| name.to_string_lossy().into_owned())
                 )));
                 self.open_channel(ctx, &pending.folder, &pending.handle);
-                self.ide.set_examples(examples::is_copy(&pending.folder));
+                let examples = examples::is_copy(&pending.folder);
+                self.ide.set_examples(examples);
+                // A copy of the examples opened in a window of its own says where it is too: the user looks there. Before the file,
+                // which can be refused: that is what they must read.
+                let there = FOLDERS.first().filter(|_| examples).map(|example| where_is(example, &pending.folder, false));
+                if let Some(said) = pending.said.or(there) {
+                    self.ide.tell(said);
+                }
                 // The file of the command line (cli.md 8), or the first of the examples (ide.md 10).
                 if let Some(file) = &pending.file {
                     self.ide.show_file(&pending.handle, file);
                 }
                 self.project = Some(pending.handle);
+                self.folder = Some(pending.folder);
                 self.prefs.update(|prefs| {
                     prefs.recent.retain(|recent| *recent != folder);
                     prefs.recent.insert(0, folder);
@@ -668,10 +703,14 @@ impl App {
             Outward::OpenFolder(None) => self.dialogs.ask(FileDialog::folder().title("Open a folder of LabCraft files"), Ask::Open),
             Outward::OpenRecent(at) => {
                 if let Some(recent) = self.start.recent.get(at).map(|recent| PathBuf::from(&recent.path)) {
-                    self.open(ctx, &recent, false, None);
+                    self.open(ctx, &recent, false, None, None);
                 }
             }
-            Outward::OpenExample(at) => self.dialogs.ask(FileDialog::folder().title("Choose an empty folder for the copy"), Ask::Example(at)),
+            Outward::OpenExample(at) => {
+                if let Some(example) = FOLDERS.get(at) {
+                    self.copy_example(ctx, example);
+                }
+            }
             Outward::OpenLink(link) => ctx.open_url(egui::OpenUrl::new_tab(link)),
             Outward::OpenFile(path) => {
                 if let Err(why) = craft_platform::open::open_file(&path) {
@@ -774,6 +813,68 @@ impl App {
         }
     }
 
+    /// Looks for the copy of a folder of examples in the documents of the user, and makes it the first time (ide.md 10).
+    fn copy_example(&mut self, ctx: &egui::Context, example: &'static Folder) {
+        // Clicked twice: one copy.
+        if self.copying.is_some() {
+            return;
+        }
+        let (sender, copy) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new().name("labcraft-examples".to_owned()).spawn(move || {
+            let copied = examples::own_copy(example, dirs::document_dir().as_deref()).map(|copy| {
+                let file = examples::first(example, &copy.folder);
+                // One project per window (cli.md 8): the same copy opens each time.
+                let shown = !copy.made && file.as_deref().is_some_and(|file| shown_by_its_window(&copy.folder, file));
+                Copied { copy, file, shown }
+            });
+            let _ = sender.send(copied);
+            wake.request_repaint();
+        });
+        match spawned {
+            Ok(_) => self.copying = Some(Copying { example, copy }),
+            Err(error) => self.choose_for_copy(example, format!("{}: {error}", example.name)),
+        }
+    }
+
+    /// The copy of the examples has its answer: it opens on its first example, or the user chooses where it goes.
+    fn copied(&mut self, ctx: &egui::Context) {
+        let Some(copying) = &self.copying else { return };
+        let example = copying.example;
+        let copy = match copying.copy.try_recv() {
+            Ok(copy) => copy,
+            Err(TryRecvError::Empty) => return,
+            // The thread ended without a word: a bug, said rather than waited for.
+            Err(TryRecvError::Disconnected) => Err("The copy stopped (a bug of LabCraft): choose an empty folder for it".to_owned()),
+        };
+        self.copying = None;
+        match copy {
+            Ok(Copied { copy, file, shown }) => {
+                // Clicked twice: the project of the first click is opening here, or open.
+                if self.opening.as_ref().is_some_and(|pending| pending.folder == copy.folder) {
+                    return;
+                }
+                let here = self.project.as_ref().filter(|_| self.folder.as_ref() == Some(&copy.folder));
+                let said = where_is(example, &copy.folder, copy.made);
+                if shown || here.is_some() {
+                    self.ide.tell(said);
+                    if let (Some(project), Some(file)) = (here, &file) {
+                        self.ide.show_file(project, file);
+                    }
+                } else {
+                    self.open(ctx, &copy.folder, false, file, Some(said));
+                }
+            }
+            Err(why) => self.choose_for_copy(example, why),
+        }
+    }
+
+    /// No copy could be made in the documents: says why, and asks for a folder.
+    fn choose_for_copy(&mut self, example: &'static Folder, why: String) {
+        self.say_on_start(why);
+        self.dialogs.ask(FileDialog::folder().title("Choose an empty folder for the copy"), Ask::Example(example));
+    }
+
     fn answered(&mut self, ctx: &egui::Context, ask: Ask, answer: Answer) {
         let path = match answer {
             Answer::Paths(paths) => match paths.into_iter().next() {
@@ -787,18 +888,15 @@ impl App {
             _ => return,
         };
         match ask {
-            Ask::Open => self.open(ctx, &path, false, None),
+            Ask::Open => self.open(ctx, &path, false, None, None),
             Ask::New => match session::make_new_folder(&path) {
-                Ok(()) => self.open(ctx, &path, true, None),
+                Ok(()) => self.open(ctx, &path, true, None, None),
                 Err(error) => self.say_on_start(error.message),
             },
-            Ask::Example(at) => {
-                let Some(example) = labcraft_ide::catalog::FOLDERS.get(at) else { return };
-                match examples::copy(example, &path) {
-                    Ok(()) => self.open(ctx, &path, false, example.holds.first().map(|first| first.file.to_owned())),
-                    Err(error) => self.say_on_start(error.message),
-                }
-            }
+            Ask::Example(example) => match examples::copy(example, &path) {
+                Ok(()) => self.open(ctx, &path, false, examples::first(example, &path), None),
+                Err(error) => self.say_on_start(error.message),
+            },
             Ask::Trace(function) => {
                 if let Some(project) = &self.project {
                     project.open_trace(function, &path);
@@ -904,6 +1002,12 @@ impl App {
     }
 }
 
+/// Where the copy of `example` is, `made` now or before, for the status bar.
+fn where_is(example: &Folder, folder: &Path, made: bool) -> String {
+    let (name, folder) = (example.name, folder.display());
+    if made { format!("{name}: copied into {folder}") } else { format!("{name}: your copy, in {folder}") }
+}
+
 /// Whether a window of LabCraft takes the focus in this frame, `had` it in the last one.
 fn comes_back(had: &mut bool, focused: bool) -> bool {
     let before = std::mem::replace(had, focused);
@@ -938,6 +1042,7 @@ impl eframe::App for App {
                 let _ = writeln!(std::io::stderr(), "labcraft: drawn by {said}");
             }
         }
+        self.copied(&ctx);
         self.opened(&ctx);
         self.show_asked();
         if let Some(found) = self.found.as_ref().and_then(|found| found.try_recv().ok()) {

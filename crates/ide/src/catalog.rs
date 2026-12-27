@@ -42,12 +42,34 @@ pub struct Folder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Example {
     pub name: &'static str,
-    /// What it does, in one sentence.
+    pub level: Level,
+    /// What it does, in one sentence, beside what its level says.
     pub line: &'static str,
     /// The file of the function to run, from the folder of the examples, with `/`.
     pub file: &'static str,
     /// The simulation file its runs go on, as `project.describe` names it; none for a program with no instrument.
     pub simulation: Option<&'static str>,
+}
+
+/// How far an example goes (ide.md 10), from the simplest: the start page lists the examples by level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    FirstSteps,
+    OneInstrument,
+    WholeBench,
+    RealDevices,
+}
+
+impl Level {
+    /// Its name, and what it needs.
+    fn said(self) -> (&'static str, &'static str) {
+        match self {
+            Level::FirstSteps => ("First steps", "no instrument"),
+            Level::OneInstrument => ("One instrument", "simulated"),
+            Level::WholeBench => ("A whole bench", "simulated"),
+            Level::RealDevices => ("Real devices", "or simulated ones"),
+        }
+    }
 }
 
 impl Example {
@@ -71,40 +93,46 @@ pub const FOLDERS: &[Folder] = &[
 /// The examples, from the simplest: the start page lists them, the window runs each on the bench this table says
 /// ([`simulation_of`]), and the test that runs them reads the same one.
 pub const EXAMPLES: &[Example] = &[
-    Example { name: "projectile", line: "Computes the flight of a ball, with no instrument", file: "projectile.lcf", simulation: None },
+    Example { name: "projectile", level: Level::FirstSteps, line: "Computes the flight of a ball", file: "projectile.lcf", simulation: None },
     Example {
         name: "read_voltage",
-        line: "Reads the voltage of a simulated multimeter",
+        level: Level::OneInstrument,
+        line: "Reads the voltage of a multimeter",
         file: "read_voltage.lcf",
         simulation: Some("<labcraft>/visa/sim/dmm-230V.toml"),
     },
     Example {
         name: "check_voltage",
-        line: "Reads the voltage of a simulated multimeter and checks it against its limits",
+        level: Level::OneInstrument,
+        line: "Checks the voltage of a multimeter against its limits",
         file: "check_voltage.lcf",
         simulation: Some("<labcraft>/visa/sim/dmm-230V.toml"),
     },
     Example {
         name: "two_benches",
-        line: "Measures with two simulated multimeters at the same time",
+        level: Level::WholeBench,
+        line: "Measures with two multimeters at the same time",
         file: "two_benches.lcf",
         simulation: Some("<labcraft>/visa/sim/two-dmm.toml"),
     },
     Example {
         name: "soak_bench",
-        line: "Watches the current of a simulated power supply on a front panel, until its Stop",
+        level: Level::WholeBench,
+        line: "Watches the current of a power supply on a front panel, until its Stop",
         file: "soak_bench/soak_bench.lcf",
         simulation: Some("soak_bench/supply.toml"),
     },
     Example {
         name: "run_station",
-        line: "Tests a product step by step on a simulated bench: a multimeter, a power supply and relays",
+        level: Level::WholeBench,
+        line: "Tests a product step by step: a multimeter, a power supply and relays",
         file: "run_station.lcf",
         simulation: Some("<labcraft>/visa/sim/bench.toml"),
     },
     Example {
         name: "first_bench",
-        line: "Reads a Modbus server and a power supply on a serial port, simulated here, and written for real ones",
+        level: Level::RealDevices,
+        line: "Reads a Modbus server and a power supply on a serial port",
         file: "first_bench.lcf",
         simulation: Some("first_bench.toml"),
     },
@@ -115,16 +143,24 @@ pub fn simulation_of(function: &str) -> Option<&'static str> {
     EXAMPLES.iter().find(|example| example.function().as_deref() == Some(function))?.simulation
 }
 
-/// [`FOLDERS`], as the start page shows them; `in_memory`, on the web, where nothing is copied.
+/// [`FOLDERS`], as the start page shows them; `in_memory`, on the web, where nothing is copied and nothing runs.
 pub fn folders(in_memory: bool) -> Vec<start::Example> {
-    let opened = if in_memory { "opened in this page, in memory" } else { "copied into a folder you choose" };
+    let opened = if in_memory { "opened in this page, in memory" } else { "copied into your documents" };
+    let ready = if in_memory { "" } else { ", ready to run" };
     let shown = |folder: &Folder| start::Example {
         name: folder.name.to_owned(),
         line: format!("{}, {opened}", folder.line),
-        note: format!("One project, {opened}. It holds:"),
-        holds: folder.holds.iter().map(|held| start::Held { name: held.name.to_owned(), line: held.line.to_owned() }).collect(),
+        note: if folder.holds.is_empty() { String::new() } else { format!("one project, {opened}{ready}") },
+        levels: folder.holds.chunk_by(|one, next| one.level == next.level).filter_map(level).collect(),
     };
     FOLDERS.iter().map(shown).collect()
+}
+
+/// Examples of one level, as the start page lists them.
+fn level(examples: &[Example]) -> Option<start::Level> {
+    let (name, line) = examples.first()?.level.said();
+    let holds = examples.iter().map(|held| start::Held { name: held.name.to_owned(), line: held.line.to_owned() }).collect();
+    Some(start::Level { name: name.to_owned(), line: line.to_owned(), holds })
 }
 
 /// The workspaces of ide.md 6.

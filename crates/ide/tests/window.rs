@@ -907,29 +907,6 @@ fn the_start_page_stays_in_front_of_the_function_shown() {
     shot(&mut harness, "home");
 }
 
-/// The examples of the start page (ide.md 10): one link opens the folder whole, and what it holds is text under it, which
-/// a click does not open; the programs of the RFCs are a second link.
-#[test]
-fn one_link_opens_the_examples_and_lists_them() {
-    use egui::accesskit::Role::Link;
-    let mut harness = harness(fake());
-    harness.state_mut().start.examples = labcraft_ide::catalog::folders(false);
-    run_in_palette(&mut harness, "ide.home {}");
-    for example in labcraft_ide::catalog::EXAMPLES {
-        assert!(harness.query_by_role_and_label(Link, example.name).is_none(), "{} is no link", example.name);
-        harness.get_by_label(example.name).click();
-        steps(&mut harness, 2);
-    }
-    assert!(harness.state().outward.is_empty(), "{:?}", harness.state().outward);
-    assert!(harness.query_by_label_contains("copied into a folder you choose").is_some());
-    shot(&mut harness, "home-examples");
-    harness.get_by_role_and_label(Link, "The examples").click();
-    steps(&mut harness, 2);
-    harness.get_by_role_and_label(Link, "The programs of the RFCs").click();
-    steps(&mut harness, 2);
-    assert_eq!(harness.state().outward, [Outward::OpenExample(0), Outward::OpenExample(1)]);
-}
-
 #[test]
 fn the_palette_gives_the_folder_typed_to_the_app() {
     let mut harness = harness(fake());
@@ -5544,6 +5521,8 @@ mod project_lines;
 mod project_menu;
 #[path = "window/save.rs"]
 mod save;
+#[path = "window/start_page.rs"]
+mod start_page;
 #[path = "window/structures.rs"]
 mod structures;
 #[path = "window/types.rs"]
