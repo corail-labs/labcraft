@@ -450,7 +450,8 @@ PowerShell on every `.ps1` of `packaging/`, through
 built to download, section 11.5). A last job, `checks`, passes only when the five passed, or were skipped for prose (below). It runs
 even when one of them failed or was cancelled, since GitHub counts a skipped required check as passed, and it is
 the only check GitHub requires on `main`. Each job but `stack` and `windows-stack` keeps a cache of its own, which only `main` saves and pull
-requests restore. Past the 10 GB that GitHub keeps for a repository, it removes the caches used least recently,
+requests restore. `test` and `windows` build without the line tables of `[profile.dev]`, which makes them faster: a
+backtrace there has no line, but a panic still says where it is. Past the 10 GB that GitHub keeps for a repository, it removes the caches used least recently,
 which are the older ones. `rust-toolchain.toml` pins the version of Rust,
 for CI and for every machine: a new stable must not empty the caches or bring new lints of clippy by itself, so
 it changes in a pull request of its own.

@@ -116,6 +116,9 @@ jobs:
       - name: Tests
         run: cargo xtask test
         env:
+          # No line tables: our crates and their test binaries build and link faster. A panic still says its file and line;
+          # a backtrace loses its own. On the step, not on the job, where rust-cache would put it in its key.
+          CARGO_PROFILE_DEV_DEBUG: "0"
           LABCRAFT_PANEL_SNAPSHOTS: "1"
       # What a snapshot rendered when it differs from its reference, or has none yet, for a person to look at.
       - if: failure()
@@ -268,6 +271,9 @@ jobs:
       # run. Every run goes to the end, and the step fails when one did.
       - name: Command line and viewer tests
         shell: bash
+        env:
+          # As for `test`.
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           crates=(--locked -p labcraft-cli -p labcraft-libs -p labcraft)
           failed=0
