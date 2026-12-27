@@ -6942,10 +6942,11 @@ fn item_state(enabled: bool, checked: Option<bool>) -> ItemState {
     ItemState::default().enabled(enabled).checked(checked)
 }
 
-/// The title of a pane: a tab that an agent edited while it was not shown has a dot (ide.md 8), on its tab and on the
-/// bar of its window.
-fn titled(pane: &Pane, dot: bool) -> String {
-    if dot { format!("{} ●", pane.title()) } else { pane.title() }
+/// The title of a pane: a tab in preview says it before the dot of an agent edit that was not shown (ide.md 3 and 8):
+/// `station ◇` on its tab, and `station ◇ ●` beside the dot of an agent.
+fn titled(pane: &Pane, dot: bool, mark: &str) -> String {
+    let title = format!("{}{mark}", pane.title());
+    if dot { format!("{title} ●") } else { title }
 }
 
 /// A status bar, at the bottom of the window of `ui`: that of the window of the project, or of a detached one.
@@ -6980,6 +6981,8 @@ struct Specs {
     dots: Vec<Pane>,
     /// The lines in `Console`, which its tab counts.
     lines: usize,
+    /// The tab that is a preview, replaced by the next one (ide.md 3).
+    preview: Option<Pane>,
 }
 
 impl Specs {
@@ -6987,7 +6990,7 @@ impl Specs {
         let dots = ide.agent_view.dots.iter().map(|function| Pane::Function(function.clone())).collect();
         let layout = ide.workspace.layout();
         let lines = ide.console_of(ide.followed(view).function.as_deref()).lines.len();
-        Specs { rules: ide.areas.rules(layout), floating: pane::floating(layout), dots, lines }
+        Specs { rules: ide.areas.rules(layout), floating: pane::floating(layout), dots, lines, preview: view.preview.as_ref().map(Pane::of) }
     }
 }
 
@@ -6995,7 +6998,7 @@ impl PanelSpecs<Pane> for Specs {
     fn spec(&self, pane: &Pane) -> PanelSpec {
         let title = match pane {
             Pane::Console if self.lines > 0 => format!("{} ({})", pane.title(), self.lines),
-            _ => titled(pane, self.dots.contains(pane)),
+            _ => titled(pane, self.dots.contains(pane), if self.preview.as_ref() == Some(pane) { " ◇" } else { "" }),
         };
         PanelSpec::new(title).host_body()
     }
@@ -7103,7 +7106,7 @@ impl Content<'_> {
             Some(native::restore(&ctx, &window))
         };
         let dot = pane.function().is_some_and(|function| self.ide.agent_view.dots.contains(function));
-        let title = titled(pane, dot);
+        let title = titled(pane, dot, "");
         let project = self.ide.project_name();
         let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, back: project.as_deref(), place };
         // Named by its place in the layout, not by its tab: the window stays when its function is renamed.
@@ -8765,6 +8768,22 @@ mod prefs_tests {
         assert_eq!(serde_json::Value::Object(light.settings), kept, "they can be a choice of the user, over what the system asks for");
         let written = serde_json::to_value(&prefs).unwrap();
         assert!(written.get("dark").is_none() && written.get("fields_taken") == Some(&json!(true)), "{written}");
+    }
+}
+
+#[cfg(test)]
+mod titled_tests {
+    use super::{Pane, titled};
+
+    /// ide.md 3 and 8 (#1097), worked out by hand from the rule: a tab in preview says `◇` before the dot of an agent
+    /// that edited it while it was not shown.
+    #[test]
+    fn a_preview_says_so_before_the_dot_of_an_agent() {
+        let station = Pane::Function("station".to_owned());
+        assert_eq!(titled(&station, false, ""), "station", "a tab that stays, untouched by an agent");
+        assert_eq!(titled(&station, true, ""), "station ●", "the dot of an agent");
+        assert_eq!(titled(&station, false, " ◇"), "station ◇", "a preview on its tab");
+        assert_eq!(titled(&station, true, " ◇"), "station ◇ ●", "the preview, then the dot");
     }
 }
 

@@ -473,6 +473,36 @@ fn a_click_in_project_shows_the_function_in_preview_and_the_next_preview_takes_i
     shot(&mut harness, "preview");
 }
 
+/// ide.md 3 (#1097): the tab of a preview says `helper ◇`; the sign goes when the tab is kept. A function in preview
+/// that an agent edited keeps its `●` after the sign, `helper ◇ ●`.
+#[test]
+fn a_preview_says_its_diamond_on_its_tab_before_the_dot_of_an_agent() {
+    use labcraft_ide::agents::{Connected, Policy};
+    let mut harness = harness(fake());
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\", \"preview\": true}");
+    steps(&mut harness, 4);
+    assert!(harness.query_all_by_label("helper ◇").count() >= 1, "the tab of the preview has its diamond");
+    // The next tab shown leaves the preview open and not shown, and an agent edits it: the dot comes after the sign.
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"main\"}");
+    steps(&mut harness, 4);
+    let claude = Connected { id: 1, client: "claude".to_owned(), signed: "claude".to_owned(), project: "/p".to_owned(), policy: Some(Policy::Edits) };
+    harness.state_mut().ide.set_agents(vec![claude]);
+    {
+        let agent = labcraft_engine::Author::Agent("claude".to_owned());
+        let mut session = harness.state().host.session.borrow_mut();
+        session.execute_as(&agent, "node.add", &json!({ "file": "helper.lcf", "call": "core.not" })).unwrap();
+    }
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(&mut harness, 4);
+    assert!(harness.query_all_by_label("helper ◇ ●").count() >= 1, "the sign of the preview, then the dot of the agent");
+    // A double click keeps the tab: the sign goes; the dot of an agent goes too, as the tab is shown (ide.md 8).
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
+    steps(&mut harness, 4);
+    assert_eq!(harness.query_all_by_label("helper ◇ ●").count(), 0, "the sign goes when the tab is kept");
+    assert_eq!(harness.query_all_by_label("helper ◇").count(), 0, "no diamond on a tab that stays");
+    assert!(harness.query_all_by_label("helper").count() >= 2, "the tab of the kept one says its name, as the line of `Project` does");
+}
+
 /// `labcraft FILE` (cli.md 8): the function of the file in a tab that stays, as a double click opens it, even after a
 /// preview; a type in its tab too (#360); a file that is no function and no type of the project is said.
 #[test]
@@ -1057,7 +1087,12 @@ fn tab_centre(harness: &Harness<'_, State>, title: &str) -> egui::Pos2 {
 }
 
 fn tab<'h>(harness: &'h Harness<'_, State>, title: &'h str) -> Option<egui_kittest::Node<'h>> {
-    with_role(harness, title, egui::accesskit::Role::Tab)
+    use egui_kittest::kittest::NodeT as _;
+    // A tab in preview says so after its name (`station ◇`, ide.md 3): the tab of `title` is either one.
+    harness.query_all_by_role(egui::accesskit::Role::Tab).find(|node| {
+        let label = node.accesskit_node().label().unwrap_or_default();
+        label == title || label.strip_prefix(title).is_some_and(|rest| rest.starts_with(' '))
+    })
 }
 
 /// The header of a view of the left or the right area (ide.md 2).
@@ -1155,11 +1190,10 @@ fn a_tab_closes_by_its_cross_a_middle_click_and_its_menu() {
 
 /// The titles of the tabs of functions on the strip, left to right.
 fn strip(harness: &Harness<'_, State>, functions: &[&str]) -> Vec<String> {
-    use egui_kittest::kittest::NodeT as _;
     let mut tabs: Vec<(f32, String)> = functions
         .iter()
         .filter_map(|title| {
-            let tab = harness.query_all_by_label(title).find(|node| node.accesskit_node().role() == egui::accesskit::Role::Tab)?;
+            let tab = tab(harness, title)?;
             Some((tab.rect().center().x, (*title).to_owned()))
         })
         .collect();
@@ -1173,10 +1207,14 @@ fn shown_tab(harness: &Harness<'_, State>) -> String {
     harness
         .query_all_by_role(egui::accesskit::Role::Tab)
         .find(|node| {
+            let label = node.accesskit_node().label().unwrap_or_default();
             node.accesskit_node().is_selected() == Some(true)
-                && ["main", "helper", "broken", "other"].contains(&node.accesskit_node().label().as_deref().unwrap_or(""))
+                && ["main", "helper", "broken", "other"]
+                    .iter()
+                    .any(|name| label == *name || label.strip_prefix(name).is_some_and(|rest| rest.starts_with(' ')))
         })
         .and_then(|node| node.accesskit_node().label())
+        .and_then(|label| label.split(' ').next().map(str::to_owned))
         .unwrap_or_default()
 }
 

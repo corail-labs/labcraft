@@ -383,8 +383,9 @@ the latest) and the operator window (section 9: an operator sees their panel and
 ## 3. The tabs of a function
 
 A tab shows one function, or one type (below). A double click on a call, on a file of `Project`, or `Open` in the command palette opens it.
-A single click on a file opens it as a **preview**: its title in italics, replaced by the next preview, kept when the
-user edits it or double-clicks its title. Preview tabs are a setting of the user, on by default. There is none while every
+A single click on a file opens it as a **preview**: its title says so, `station ◇`, replaced by the next preview, kept when the
+user edits it or double-clicks its title. The sign goes when the preview is kept, and a tab that an agent edited keeps its `●`
+after it (`station ◇ ●`). Preview tabs are a setting of the user, on by default. There is none while every
 function has its window (section 9).
 
 **Closing tabs and moving between them** (#445):
