@@ -12,7 +12,7 @@ fn checked(harness: &Harness<'_, State>, label: &str) -> bool {
 }
 
 /// Clicks each title of `path`, from the bar down.
-fn open(harness: &mut Harness<'_, State>, path: &[&str]) {
+pub(super) fn open(harness: &mut Harness<'_, State>, path: &[&str]) {
     for label in path {
         let rect = menu_item(harness, label).unwrap_or_else(|| panic!("no row {label} in {path:?}")).rect();
         click_at(harness, egui::pos2(rect.min.x + 12.0, rect.center().y), Modifiers::NONE);
@@ -30,12 +30,28 @@ fn each_menu_opens_on_its_rows() {
         (&["Edit", "Select"], &["Select all"]),
         (&["Edit", "Surround with"], &["match…"]),
         (&["Edit", "Structure"], &["Add arm…", "Continue on error", "Parallel"]),
-        (&["View"], &["Command palette…", "Appearance", "Editor", "Canvas", "Project", "Palette", "Inspector", "Problems"]),
+        (
+            &["View"],
+            &[
+                "Command palette…",
+                "Appearance",
+                "Editor",
+                "Canvas",
+                "Project",
+                "Palette",
+                "Search",
+                "Inspector",
+                "Problems",
+                "Build",
+                "Debug",
+                "Agent",
+            ],
+        ),
         (&["View", "Appearance"], &["Left area", "Bottom area", "Right area", "Dark theme", "Reset panels"]),
         (&["View", "Editor"], &["Diagram", "Text", "Block", "Panel", "Text beside the diagram", "Panel beside the diagram"]),
         (&["View", "Canvas"], &["Values on the wires", "Color wires by type"]),
         (&["Go"], &["Go to definition"]),
-        (&["Run"], &["Abort"]),
+        (&["Run"], &["Abort", "Build"]),
     ];
     for theme in themes {
         for (path, expected) in menus {
@@ -69,6 +85,7 @@ fn the_rows_of_the_areas_say_which_ones_show() {
 #[test]
 fn the_row_of_an_area_with_no_view_is_greyed() {
     let mut harness = harness(fake());
+    agent_to_the_left(&mut harness);
     run_in_palette(&mut harness, "view.move_panel {\"panel\": \"inspector\", \"area\": \"left\"}");
     open(&mut harness, &["View", "Appearance"]);
     let greyed = |label: &str| menu_item(&harness, label).expect(label).accesskit_node().is_disabled();

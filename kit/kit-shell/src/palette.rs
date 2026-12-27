@@ -2,14 +2,13 @@
 //! searches ([`crate::fuzzy`]); Enter runs the one chosen, and a command that needs parameters opens them in a small
 //! form. Typed as an id followed by a JSON object, `node.add {"call": "core.ge"}`, it runs that command with those
 //! parameters, and a badge says whether the object is valid before Enter. A command that cannot run now is listed,
-//! greyed, with the reason; a planned one too, and choosing it opens its card ([`crate::Planned`]).
+//! greyed, with the reason.
 //!
 //! The palette knows no command: the host gives the list each time it opens it, and runs what comes back.
 
 use egui::{Color32, Key, RichText};
 use serde_json::{Map, Value};
 
-use crate::Planned;
 use crate::behind::in_front;
 use crate::fuzzy;
 
@@ -55,8 +54,6 @@ pub enum State {
     Enabled,
     /// Why not.
     Disabled(String),
-    /// It comes with a milestone to come.
-    Planned(Planned),
 }
 
 /// A parameter of a command.
@@ -68,13 +65,11 @@ pub struct Param {
     pub text: bool,
 }
 
-/// What the user chose.
+/// The command that the user chose, with its parameters.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Chosen {
-    /// Run this command with these parameters.
-    Run { id: String, params: Value },
-    /// Show the card of a planned entry.
-    Planned(Planned),
+pub struct Chosen {
+    pub id: String,
+    pub params: Value,
 }
 
 /// The form of a command's parameters.
@@ -126,9 +121,6 @@ pub fn read_query(query: &str) -> Typed<'_> {
 pub fn judge(entry: &Entry, params: &Map<String, Value>) -> Result<(), String> {
     if let State::Disabled(why) = &entry.state {
         return Err(why.clone());
-    }
-    if let State::Planned(planned) = &entry.state {
-        return Err(format!("planned: {}", planned.milestone));
     }
     if let Some(unknown) = params.keys().find(|name| !entry.params.iter().any(|param| param.name == **name)) {
         let known: Vec<&str> = entry.params.iter().map(|param| param.name.as_str()).collect();
@@ -289,13 +281,12 @@ impl Palette {
         let entry = rows.get(at).and_then(|&index| entries.get(index).map(|entry| (index, entry)));
         let (index, entry) = entry?;
         match (&entry.state, typed) {
-            (State::Planned(planned), _) => Some(Chosen::Planned(planned.clone())),
             (State::Disabled(_), _) => None,
             (State::Enabled, Typed::Call(_, Ok(map))) if clicked.is_none() => {
-                judge(entry, &map).ok().map(|()| Chosen::Run { id: entry.id.clone(), params: Value::Object(map) })
+                judge(entry, &map).ok().map(|()| Chosen { id: entry.id.clone(), params: Value::Object(map) })
             }
             (State::Enabled, Typed::Call(..)) if clicked.is_none() => None,
-            (State::Enabled, _) if entry.params.is_empty() => Some(Chosen::Run { id: entry.id.clone(), params: Value::Object(entry.given.clone()) }),
+            (State::Enabled, _) if entry.params.is_empty() => Some(Chosen { id: entry.id.clone(), params: Value::Object(entry.given.clone()) }),
             (State::Enabled, _) => {
                 self.form = Some(Form { entry: index, values: vec![String::new(); entry.params.len()], problem: None });
                 self.focus = true;
@@ -338,7 +329,7 @@ impl Palette {
         }
         if run {
             match form_params(entry, &form.values) {
-                Ok(map) => return Some(Chosen::Run { id: entry.id.clone(), params: Value::Object(map) }),
+                Ok(map) => return Some(Chosen { id: entry.id.clone(), params: Value::Object(map) }),
                 Err(problem) => form.problem = Some(problem),
             }
         }
@@ -356,7 +347,6 @@ fn row(ui: &mut egui::Ui, entry: &Entry, selected: bool) -> egui::Response {
     let (note, color): (Option<String>, Option<Color32>) = match &entry.state {
         State::Enabled => (None, None),
         State::Disabled(why) => (Some(why.clone()), Some(weak)),
-        State::Planned(planned) => (Some(format!("Planned, {}", planned.milestone)), Some(weak)),
     };
     let response = ui
         .horizontal(|ui| {

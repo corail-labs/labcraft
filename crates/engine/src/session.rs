@@ -496,7 +496,6 @@ impl Session {
             "view.close_all" => window::close_tabs(self, params, Closing::All),
             "view.move_tab" => window::move_tab(self, params),
             "view.set_view" => crate::view::window::set_view(self, params),
-            "view.set_workspace" => crate::view::window::set_workspace(self, params),
             "view.select" => crate::view::window::select(self, params),
             "view.detach" => crate::view::window::detach(self, params),
             "view.dock" => crate::view::window::dock(self, params),

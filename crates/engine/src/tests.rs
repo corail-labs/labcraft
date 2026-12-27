@@ -1954,7 +1954,7 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     let state = ok(&mut session, "view.get_state", json!({}));
     assert_eq!(
         state,
-        json!({ "workspace": "edit", "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null, "divider": null }],
+        json!({ "windows": [{ "tabs": [{ "kind": "function", "function": "b", "file": "b.lcf", "view": "diagram", "split": null, "divider": null }],
                 "shown": 0, "selection": { "nodes": [], "wires": [], "terminals": [], "elements": [] }, "zoom": null }], "operator": null, "gesture": null, "truncated": false })
     );
     // A preview takes the place of the preview before it; shown without `preview`, it stays.
@@ -2026,11 +2026,9 @@ fn the_commands_of_the_window_keep_the_tabs_their_views_and_the_selection() {
     assert_eq!(ok(&mut session, "view.close_function", json!({ "function": "double" })), json!({ "shown": null }));
     assert!(session.view().main.drawing.is_none());
     assert_eq!(error(&mut session, "view.close_function", json!({ "function": "double" })).code, "params.invalid");
-    // `edit` is the workspace of M1, `panel` that of 0.6.0; the others are planned.
-    assert_eq!(ok(&mut session, "view.set_workspace", json!({ "workspace": "edit" })), json!({ "before": "edit" }));
-    let planned = error(&mut session, "view.set_workspace", json!({ "workspace": "debug" }));
-    assert!(planned.code == "command.not_enabled" && planned.message.contains("M5"), "{}", planned.message);
-    assert_eq!(error(&mut session, "view.set_workspace", json!({ "workspace": "draw" })).code, "params.invalid");
+    // The window has no modes (ide.md 6): no command sets one, and its state names none.
+    assert_eq!(error(&mut session, "view.set_workspace", json!({ "workspace": "edit" })).code, "command.unknown");
+    assert_eq!(ok(&mut session, "view.get_state", json!({})).get("workspace"), None);
 }
 
 /// After the review of 1a (decisions of the owner, 2026-11-16): an agent only reads the window, the selection names what
@@ -2050,7 +2048,6 @@ fn the_window_refuses_an_agent_and_a_selection_of_nothing() {
         ("view.select", json!({ "function": "double", "nodes": ["y"] })),
         ("view.set_view", json!({ "function": "double", "view": "text" })),
         ("view.close_function", json!({ "function": "double" })),
-        ("view.set_workspace", json!({ "workspace": "edit" })),
         // Those the window runs itself too: an agent never changes its own policy, nor disconnects another (#298).
         ("agents.disconnect", json!({ "agent": "cursor" })),
         ("agents.set_policy", json!({ "policy": "all", "keep": true })),
@@ -2549,10 +2546,9 @@ fn the_gitignore_of_labcraft_gets_the_lines_it_lacks() {
     }
 }
 
-/// The view `Panel` (ide.md 3, 6): its elements come with the drawing of a tab that shows it, and the workspace `panel`
-/// opens a tab on the panel, beside the diagram.
+/// The view `Panel` (ide.md 3): its elements come with the drawing of a tab that shows it.
 #[test]
-fn the_view_panel_gets_the_elements_and_the_workspace_panel_opens_on_it() {
+fn the_view_panel_gets_the_elements_of_its_function() {
     let memory = Memory::new();
     memory.put(
         "/p/a.lcf",
@@ -2582,15 +2578,6 @@ fn the_view_panel_gets_the_elements_and_the_workspace_panel_opens_on_it() {
     ok(&mut session, "view.show_function", json!({ "function": "b" }));
     ok(&mut session, "view.set_view", json!({ "function": "b", "view": "panel" }));
     assert_eq!(panel(&session), Some(Vec::new()));
-    ok(&mut session, "view.set_view", json!({ "function": "b", "view": "diagram" }));
-    ok(&mut session, "view.close_function", json!({ "function": "b" }));
-    // In the workspace `panel`, a tab that opens shows the panel beside the diagram; one already open keeps its view.
-    assert_eq!(ok(&mut session, "view.set_workspace", json!({ "workspace": "panel" })), json!({ "before": "edit" }));
-    ok(&mut session, "view.show_function", json!({ "function": "b" }));
-    let state = ok(&mut session, "view.get_state", json!({}));
-    let tabs = &state["windows"][0]["tabs"];
-    assert_eq!((&tabs[1]["function"], &tabs[1]["view"], &tabs[1]["split"]), (&json!("b"), &json!("panel"), &json!("diagram")));
-    assert_eq!(state["workspace"], "panel");
 }
 
 /// ide.md 3 (decision of the owner, 2026-12-07, #611): a function that does not draw has the panel its file declares; once it

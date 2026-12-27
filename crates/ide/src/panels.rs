@@ -52,6 +52,8 @@ pub enum Asked {
     OnDrawing { function: String, id: String, params: Value },
     /// An action of the window (`ide.*`).
     Window(&'static str),
+    /// This address, in the browser.
+    Link(&'static str),
     /// This panel shown and brought forward: "Show in Problems" of the band of a drawing kept (ide.md 3).
     Reveal(crate::pane::Pane),
     /// Show `Run`, on this function: a click on the message that says its run.

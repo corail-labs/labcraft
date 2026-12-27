@@ -1,5 +1,5 @@
-//! The top bar (ide.md 2): the mark and the name of the IDE, a house that opens the start page, the menus, undo and redo, the
-//! workspaces; in the middle, the name of the project and the field that opens the command palette, an icon in a narrow
+//! The top bar (ide.md 2): the mark and the name of the IDE, a house that opens the start page, the menus, undo and
+//! redo; in the middle, the name of the project and the field that opens the command palette, an icon in a narrow
 //! window; on the right, segments (the agent, the settings, the help, the version), the toggles of the areas, buttons of the
 //! window's interface (the theme) and, where the desktop draws no frame, the buttons of the window. In a window with no room
 //! for all of it, the parts of `Part` leave whole, in their order. A window as narrow as a column has its own bar, of rows
@@ -20,7 +20,6 @@ use egui::{RichText, Vec2};
 use crate::icon::{self, Icon};
 use crate::key::Hover;
 use crate::status::Segment;
-use crate::workspaces::{self, Asked, Workspace};
 
 /// What the bar shows.
 pub struct Bar<'a> {
@@ -34,14 +33,12 @@ pub struct Bar<'a> {
     /// Whether undo and redo can run, and what they would undo or redo.
     pub undo: (bool, Option<String>),
     pub redo: (bool, Option<String>),
-    pub workspaces: &'a [Workspace],
-    pub workspace: &'a str,
     /// The project open, none on the start page.
     pub project: Option<&'a str>,
     /// The key of the command palette, shown in its field.
     pub palette_key: Option<&'a str>,
     /// The segments of the right. Where the bar has no room, one that opens a menu is among the last parts to leave, one with
-    /// a dot leaves after the workspaces, and the others are the first.
+    /// a dot leaves after the tools greyed, and the others are the first.
     pub right: &'a [Segment],
     /// The toggles of the areas of the window, in their order, before the buttons; none on the start page.
     pub areas: &'a [AreaToggle],
@@ -82,7 +79,6 @@ pub enum Answer {
     Home,
     Undo,
     Redo,
-    Workspace(Asked),
     OpenPalette,
     /// The command of a segment or a tool of the right.
     Segment(String),
@@ -106,7 +102,6 @@ enum Part {
     Name,
     /// The tools greyed.
     Greyed,
-    Workspaces,
     /// The segments with a dot: something new to see.
     Marked,
     /// Undo and redo.
@@ -137,7 +132,7 @@ impl Part {
 struct Fit {
     /// How many parts are gone, in the order of [`Part`].
     gone: usize,
-    /// The width of each part when it was last drawn, the workspaces as a selector.
+    /// The width of each part when it was last drawn.
     widths: [f32; PARTS],
     /// The width of the end of the bar when it was last drawn.
     trailing: f32,
@@ -191,13 +186,6 @@ impl Drawn {
         body(ui);
         if let Some(width) = self.fit.widths.get_mut(part as usize) {
             *width += ui.cursor().left() - from;
-        }
-    }
-
-    /// Counts a part narrower than it was drawn.
-    fn narrower(&mut self, part: Part, by: f32) {
-        if let Some(width) = self.fit.widths.get_mut(part as usize) {
-            *width -= by;
         }
     }
 
@@ -257,7 +245,7 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
 
 /// Shows the bar of a window as narrow as a column, in rows: the mark, the name of the project, which `says` in whole on
 /// hover, and the buttons of the window; the menus, then undo and redo where they have room, else before the next; the field of the palette, then the tools; and, when
-/// there are some, the segments of [`Bar::right`]. It has no house, no workspaces and no toggles of the areas.
+/// there are some, the segments of [`Bar::right`]. It has no house and no toggles of the areas.
 pub fn column(ui: &mut egui::Ui, bar: &Bar, says: &str) -> Vec<Answer> {
     let mut answers = Vec::new();
     let output = TitleBar::new()
@@ -331,15 +319,15 @@ pub(crate) fn mark(ui: &mut egui::Ui, mark: &egui::ImageSource<'_>, name: &str) 
     ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(16.0)).alt_text(format!("{name} logo")));
 }
 
-/// The start of the bar: the mark, the name, the house, the menus, undo and redo, the workspaces; then, in the room
-/// left before the end of the bar, the field of the palette.
+/// The start of the bar: the mark, the name, the house, the menus, undo and redo; then, in the room left
+/// before the end of the bar, the field of the palette.
 fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
     let mut answers = Vec::new();
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
-        drawn.begin(&[Part::Name, Part::Home, Part::History, Part::Workspaces]);
+        drawn.begin(&[Part::Name, Part::Home, Part::History]);
         let from = ui.cursor().left();
-        // The workspaces as a selector and the search as an icon come before any part leaves.
+        // The search as an icon comes before any part leaves.
         let whole = drawn.fit.gone == 0;
         if let Some(shown) = &bar.mark {
             mark(ui, shown, bar.name);
@@ -358,23 +346,7 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
             history(ui, bar, &mut answers);
             ui.separator();
         });
-        // How much wider the buttons of the workspaces are than their selector.
-        let mut wider = 0.0;
-        drawn.part(ui, Part::Workspaces, |ui| {
-            // The buttons of the workspaces when they leave the middle its room, the selector otherwise.
-            let left = ui.available_width() - workspaces::buttons_width(ui, bar.workspaces) - ui.spacing().item_spacing.x;
-            let from = ui.cursor().left();
-            let asked = if whole && left >= MIDDLE_ROOM {
-                let asked = workspaces::buttons(ui, bar.workspaces, bar.workspace);
-                wider = ui.cursor().left() - from - ui.spacing().item_spacing.x - workspaces::SELECTOR;
-                asked
-            } else {
-                workspaces::selector(ui, bar.workspaces, bar.workspace)
-            };
-            answers.extend(asked.map(Answer::Workspace));
-        });
-        drawn.narrower(Part::Workspaces, wider);
-        drawn.leading = ui.cursor().left() - from - wider;
+        drawn.leading = ui.cursor().left() - from;
         // The middle: the project, and the field of the palette.
         // Centred on the window as in VS Code, and narrow enough to leave empty bar on both sides to move the window.
         let hover = Hover::new(SEARCH, bar.palette_key);
@@ -526,9 +498,6 @@ const FIELD_HEIGHT: f32 = 22.0;
 const COLUMN_MARGIN: egui::Margin = egui::Margin::symmetric(6, 2);
 /// The empty bar kept on each side of the field, to move the window.
 const DRAG_ROOM: f32 = 48.0;
-/// What the middle of the bar needs before the workspaces show as buttons: the field at its narrowest with its room on
-/// both sides. The end of the bar (segments, tools, buttons of the window) has its own room.
-const MIDDLE_ROOM: f32 = FIELD_MIN_WIDTH + 2.0 * DRAG_ROOM;
 
 #[cfg(test)]
 mod tests {

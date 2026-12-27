@@ -129,7 +129,6 @@ pub struct Seen {
     #[serde(default)]
     pub type_views: Vec<(String, String)>,
     pub preview: Option<Opened>,
-    pub workspace: String,
     /// The operator window, when it is open (ide.md 9): on the page, a floating panel, with `Run` greyed.
     pub operator: Option<SeenOperator>,
     /// The functions of the shipped libraries that a tab asked for, read only (ide.md 4): few, so sent with each answer.

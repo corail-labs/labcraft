@@ -18,7 +18,7 @@ use std::sync::mpsc::Sender;
 
 use labcraft_diagram::Drawing;
 use labcraft_engine::CommandError;
-use labcraft_engine::view::{self, Published, Selection, Shown, Tab, ViewKind, WorkspaceId};
+use labcraft_engine::view::{self, Published, Selection, Shown, Tab, ViewKind};
 use labcraft_ide::{Host, Reply, Snapshot};
 use labcraft_types::{Code, Diagnostic, Position, Report, Span};
 use serde_json::Value;
@@ -524,7 +524,6 @@ impl Supervisor {
                 Some((function.clone(), tab))
             })
             .collect();
-        let workspace = view::window::WORKSPACES.iter().find(|(id, _)| *id == seen.workspace).map(|(id, _)| WorkspaceId(id)).unwrap_or_default();
         let listed = |listed: &crate::protocol::Listed| view::Listed {
             function: listed.function.clone(),
             file: listed.file.clone(),
@@ -570,7 +569,6 @@ impl Supervisor {
             preview: seen.preview.clone(),
             // The page is one window of the browser (ide.md 9).
             in_windows: false,
-            workspace,
             operator: seen.operator.as_ref().map(|operator| view::Operator {
                 function: operator.function.clone(),
                 // The panel the page has, unless the worker sent a new one.

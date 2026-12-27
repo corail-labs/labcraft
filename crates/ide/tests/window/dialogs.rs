@@ -71,8 +71,8 @@ fn updates(harness: &mut Harness<'_, State>) {
     harness.state_mut().ide.ask("ide.check_updates");
 }
 
-fn planned(harness: &mut Harness<'_, State>) {
-    harness.query_by_label_contains("Workspace Debug: planned, M5").expect("the button of the workspace Debug").click();
+fn about(harness: &mut Harness<'_, State>) {
+    harness.state_mut().ide.ask("ide.about");
 }
 
 /// A dialog: its name in the messages, what opens it, what only it shows, and the button that closes it, else Escape.
@@ -84,7 +84,7 @@ const DIALOGS: [Dialog; 6] = [
     ("the question of consent", consent, "claude wants to reach real hardware", Some("Refuse")),
     ("Connect an AI agent", connect, "The MCP clients of this computer get the server", Some("Close")),
     ("the update dialog", updates, "Checking…", Some("Close")),
-    ("the card of a planned entry", planned, "See M5 on the web", Some("Close")),
+    ("the card About", about, "See it on the web", Some("Close")),
 ];
 
 /// Closes the dialog in front by its button `close`, else by Escape.
@@ -955,7 +955,7 @@ fn enter_and_a_click_elsewhere_write_a_field() {
 /// dialog writes nothing, then or some frames later, and the field has the keyboard again, its cursor where it was.
 #[test]
 fn a_field_goes_on_once_a_dialog_is_closed() {
-    let clicked = |dialog: &str| matches!(dialog, "Settings" | "the card of a planned entry");
+    let clicked = |dialog: &str| dialog == "Settings";
     let by_escape: Dialog = ("the question of consent, closed by Escape", consent, "claude wants to reach real hardware", None);
     for (dialog, open, shows, close) in DIALOGS.into_iter().filter(|(dialog, ..)| !clicked(dialog)).chain([by_escape]) {
         for (end, value) in ENDS {

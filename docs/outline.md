@@ -90,8 +90,8 @@ editor cannot place it step by step. Its grammar (spec 14) says so from its spec
     on, and a banner says so; a wait resumes with the time it has left;
   - an Abort is allowed during a pause.
 - The breakpoints and the probes live in the view state of the user, like the view of a tab (spec 11, ide.md 3): never in
-  the `.lcf` nor in the settings (commands.md 9.1), as in VS Code. Do not call this state "workspace": the window
-  has workspaces of another kind until they leave it (ide.md 6).
+  the `.lcf` nor in the settings (commands.md 9.1), as in VS Code. Do not call this state "workspace", a name
+  that the docking has for the layout of the window.
 - They follow a node that is renamed, by a command or in the text, as its `layout` line does (spec 11).
 
 **Out.** Editing during a pause (no hot reload), remote debug (horizon 2).
@@ -120,5 +120,5 @@ No design of M6 and later, nor of the plugins: only what must be decided before 
 
 For all of them: the runtime depends neither on the IDE nor on egui (layers of `xtask layers`), which is true today.
 
-The big features to come are visible in the IDE, at the place where they will be and marked Planned, each linking to its
-theme in the roadmap or its issue (ide.md 6).
+The big features to come are visible in the IDE, each as a panel at the place where it will be, marked Planned, with a
+link to its issue (ide.md 6).

@@ -371,7 +371,7 @@ fn editing(
 }
 
 /// The panels of the window that a command names.
-const PANELS: [&str; 5] = ["project", "palette", "inspector", "problems", "run"];
+const PANELS: [&str; 9] = ["project", "palette", "search", "build", "inspector", "agent", "problems", "run", "debug"];
 
 #[allow(clippy::too_many_lines)]
 pub(super) fn catalog() -> Vec<Command> {
@@ -2001,12 +2001,12 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         Command {
             direct: true,
-            result: "`{ \"workspace\", \"windows\", \"gesture\", \"truncated\" }`: the tabs, the selection and the zoom of each window, and the gesture of the user",
+            result: "`{ \"windows\", \"operator\", \"gesture\", \"truncated\" }`: the tabs, the selection and the zoom of each window, and the gesture of the user",
             ..window(
                 "view.get_state",
                 "Get view state",
                 "Return the tabs, the selection and the zoom of the windows, and the gesture of the user",
-                "Returns `{ \"workspace\": \"edit\", \"windows\": [{ \"tabs\", \"shown\", \"selection\", \"zoom\" }], \"gesture\", \"truncated\": false }`: for each window of the project, its tabs (the function, its file, its view and the second view of a split), the index of the tab shown, the selection of the tab shown as the editing commands name it, and the zoom; the gesture of the user in progress (`rectangle`, `move`, `wire`, `route`, `resize`, `field`) or `null`: meanwhile an editing command of an agent waits for its end, at most 30 s, then is `gesture.busy`. It is the one command of the window that an attached agent may call.",
+                "Returns `{ \"windows\": [{ \"tabs\", \"shown\", \"selection\", \"zoom\" }], \"gesture\", \"truncated\": false }`: for each window of the project, its tabs (the function, its file, its view and the second view of a split), the index of the tab shown, the selection of the tab shown as the editing commands name it, and the zoom; the gesture of the user in progress (`rectangle`, `move`, `wire`, `route`, `resize`, `field`) or `null`: meanwhile an editing command of an agent waits for its end, at most 30 s, then is `gesture.busy`. It is the one command of the window that an attached agent may call.",
                 object(&[], &[]),
                 WINDOW_ERRORS,
             )
@@ -2163,7 +2163,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.toggle_panel",
             "Toggle panel",
             "Show a panel of the window, or fold its area",
-            "Shows `project`, `palette`, `inspector`, `problems` or `run`, in front of the other panels of its area, which unfolds; a panel on the screen already folds its area. With `on`, the one or the other.",
+            "Shows `project`, `palette`, `search`, `build`, `inspector`, `agent`, `problems`, `run` or `debug`, in front of the other panels of its area, which unfolds; a panel on the screen already folds its area. With `on`, the one or the other.",
             object(
                 &[
                     ("panel", json!({ "type": "string", "description": "The panel.", "enum": PANELS })),
@@ -2177,7 +2177,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.move_panel",
             "Move panel",
             "Move a panel to another area of the window",
-            "Moves `project`, `palette`, `inspector`, `problems` or `run` to the left, the bottom or the right area, and shows it there, as its last tab.",
+            "Moves `project`, `palette`, `search`, `build`, `inspector`, `agent`, `problems`, `run` or `debug` to the left, the bottom or the right area, and shows it there, as its last tab.",
             object(
                 &[
                     ("panel", json!({ "type": "string", "description": "The panel.", "enum": PANELS })),
@@ -2205,7 +2205,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.toggle_icon",
             "Toggle icon",
             "Take the icon of a panel off its bar, or put it back",
-            "Takes the icon of `project`, `palette`, `inspector`, `problems` or `run` off its bar, or puts it back. With `on`, the one or the other. A panel with no icon stays in the menu `View` and in the command palette; its icon, and its tab in the bottom area, show only while it is on the screen.",
+            "Takes the icon of a panel, named as in `view.toggle_panel`, off its bar, or puts it back; `debug` has none in the bottom area. With `on`, the one or the other. A panel with no icon stays in the menu `View` and in the command palette; its icon, and its tab in the bottom area, show only while it is on the screen.",
             object(
                 &[
                     ("panel", json!({ "type": "string", "description": "The panel.", "enum": PANELS })),
@@ -2229,14 +2229,6 @@ pub(super) fn catalog() -> Vec<Command> {
             "Put the panels back and dock every detached tab",
             "Puts the panels back in the areas where the IDE puts them by default, with their icons on the bars, unfolds the areas, and docks every detached tab; with the setting `view.functions_in_windows`, the windows stay.",
             object(&[], &[]),
-            WINDOW_ERRORS,
-        ),
-        window(
-            "view.set_workspace",
-            "Set workspace",
-            "Change the workspace of the window",
-            "Changes the workspace of the window. A planned workspace is `command.not_enabled`, and the message gives its milestone.",
-            object(&[("workspace", string("The workspace: `edit`."))], &["workspace"]),
             WINDOW_ERRORS,
         ),
         // The agents attached, as the pill shows them (ide.md 8; #298): the user's, never an agent's.

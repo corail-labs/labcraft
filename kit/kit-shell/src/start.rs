@@ -120,7 +120,7 @@ pub fn show(ui: &mut egui::Ui, page: &Page) -> Option<Chosen> {
 }
 
 /// A column of a line, `width` wide whatever it holds.
-fn cell(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn cell(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui)) {
     let spacing = ui.ctx().global_style().spacing.item_spacing;
     ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
         ui.spacing_mut().item_spacing = spacing;
@@ -155,14 +155,6 @@ fn side(ui: &mut egui::Ui, page: &Page, chosen: &mut Option<Chosen>) {
     }
 }
 
-/// The name of an action, with its milestone when it is planned.
-fn name_of(action: &Entry) -> String {
-    match &action.state {
-        State::Planned(planned) => format!("{}  ·  Planned, {}", action.label, planned.milestone),
-        State::Enabled | State::Disabled(_) => action.label.clone(),
-    }
-}
-
 /// Whether the user clicked on `response`, that of `action`, which can be chosen; says why when it cannot.
 fn taken(response: egui::Response, action: &Entry) -> bool {
     match &action.state {
@@ -170,7 +162,7 @@ fn taken(response: egui::Response, action: &Entry) -> bool {
             response.on_hover_text(why).on_disabled_hover_text(why);
             false
         }
-        State::Enabled | State::Planned(_) => response.clicked(),
+        State::Enabled => response.clicked(),
     }
 }
 
@@ -178,7 +170,7 @@ fn taken(response: egui::Response, action: &Entry) -> bool {
 fn button(ui: &mut egui::Ui, action: &Entry, first: bool) -> bool {
     let tokens = Tokens::of(ui.ctx());
     let enabled = !matches!(action.state, State::Disabled(_));
-    let mut text = RichText::new(name_of(action));
+    let mut text = RichText::new(action.label.as_str());
     if first {
         text = text.color(tokens.on_accent);
     }
@@ -200,7 +192,7 @@ fn button(ui: &mut egui::Ui, action: &Entry, first: bool) -> bool {
 
 /// An action as a link, its key on hover.
 fn link(ui: &mut egui::Ui, action: &Entry) -> bool {
-    let text = RichText::new(name_of(action));
+    let text = RichText::new(action.label.as_str());
     let text = if matches!(action.state, State::Enabled) { text } else { text.weak() };
     let response = ui.link(text);
     taken(Hover::of_key(action.key.as_deref()).on(response), action)

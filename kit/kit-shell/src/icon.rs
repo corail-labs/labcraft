@@ -59,16 +59,18 @@ pub enum Icon {
     Menu,
     /// A magnifying glass.
     Search,
+    /// A box: the panel of the builds.
+    Build,
+    /// A bug: the panel of the debugger.
+    Debug,
+    /// The head of a robot: the panel of the AI agent.
+    Agent,
+    /// A frame with an arrow leaving it: a link that opens in the browser.
+    Browser,
     /// A triangle pointing right: run the function.
     Run,
     /// A square: stop the run.
     Stop,
-    /// Two bars: pause the run.
-    Pause,
-    /// A disc: a breakpoint on a node.
-    Breakpoint,
-    /// An eye: watch a value.
-    Watch,
     /// A line of a signal: record the values of a run.
     Record,
     /// A clock: the clock of a run, real or simulated.
@@ -217,23 +219,6 @@ pub fn button_text(ui: &mut egui::Ui, icon: Icon, text: &str, most: f32, hover: 
     hover.on(response)
 }
 
-/// The button of an entry to come (ide.md 6): greyed as a button that is not enabled, yet a click opens the card that
-/// says what it will be.
-pub fn planned(ui: &mut egui::Ui, icon: Icon, hover: &str) -> Response {
-    let size = Vec2::splat(ui.spacing().interact_size.y);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact(&response);
-        if response.hovered() {
-            ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
-        }
-        let colour = ui.visuals().weak_text_color().gamma_multiply(0.6);
-        paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, colour);
-    }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hover));
-    response.on_hover_text(hover)
-}
-
 /// An icon before the label of a line (a tree of files): 14 points, in `colour`, the height of a line.
 pub fn leading(ui: &mut egui::Ui, icon: Icon, colour: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(16.0, ui.spacing().interact_size.y), Sense::hover());
@@ -248,15 +233,16 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("activity", include_bytes!("../../../assets/icons/lucide/activity.svg")),
     ("app-window", include_bytes!("../../../assets/icons/lucide/app-window.svg")),
     ("arrow-left", include_bytes!("../../../assets/icons/lucide/arrow-left.svg")),
+    ("bot", include_bytes!("../../../assets/icons/lucide/bot.svg")),
+    ("box", include_bytes!("../../../assets/icons/lucide/box.svg")),
+    ("bug", include_bytes!("../../../assets/icons/lucide/bug.svg")),
     ("circle-alert", include_bytes!("../../../assets/icons/lucide/circle-alert.svg")),
-    ("circle-dot", include_bytes!("../../../assets/icons/lucide/circle-dot.svg")),
     ("circle-play", include_bytes!("../../../assets/icons/lucide/circle-play.svg")),
     ("clock", include_bytes!("../../../assets/icons/lucide/clock.svg")),
     ("columns-2", include_bytes!("../../../assets/icons/lucide/columns-2.svg")),
     ("columns-2-knob", include_bytes!("../../../assets/icons/lucide/columns-2-knob.svg")),
     ("ellipsis", include_bytes!("../../../assets/icons/lucide/ellipsis.svg")),
     ("ellipsis-vertical", include_bytes!("../../../assets/icons/lucide/ellipsis-vertical.svg")),
-    ("eye", include_bytes!("../../../assets/icons/lucide/eye.svg")),
     ("file-code", include_bytes!("../../../assets/icons/lucide/file-code.svg")),
     ("folder", include_bytes!("../../../assets/icons/lucide/folder.svg")),
     ("gauge", include_bytes!("../../../assets/icons/lucide/gauge.svg")),
@@ -267,7 +253,6 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("panel-bottom", include_bytes!("../../../assets/icons/lucide/panel-bottom.svg")),
     ("panel-left", include_bytes!("../../../assets/icons/lucide/panel-left.svg")),
     ("panel-right", include_bytes!("../../../assets/icons/lucide/panel-right.svg")),
-    ("pause", include_bytes!("../../../assets/icons/lucide/pause.svg")),
     ("play", include_bytes!("../../../assets/icons/lucide/play.svg")),
     ("plus", include_bytes!("../../../assets/icons/lucide/plus.svg")),
     ("redo-2", include_bytes!("../../../assets/icons/lucide/redo-2.svg")),
@@ -328,11 +313,12 @@ impl Icon {
             Icon::More => "ellipsis",
             Icon::Menu => "ellipsis-vertical",
             Icon::Search => "search",
+            Icon::Build => "box",
+            Icon::Debug => "bug",
+            Icon::Agent => "bot",
+            Icon::Browser => "square-arrow-out-up-right",
             Icon::Run => "play",
             Icon::Stop => "square",
-            Icon::Pause => "pause",
-            Icon::Breakpoint => "circle-dot",
-            Icon::Watch => "eye",
             Icon::Record => "activity",
             Icon::Clock => "clock",
             Icon::DetachedMode => "app-window",
@@ -369,6 +355,11 @@ fn icons() -> &'static Icons {
 fn source(name: &str) -> Option<egui::ImageSource<'static>> {
     let (uri, bytes) = icons().get(name).or_else(|| icons().get("x"))?;
     Some(egui::ImageSource::Bytes { uri: (*uri).into(), bytes: egui::load::Bytes::Shared(Arc::clone(bytes)) })
+}
+
+/// The image of `icon`, white, for a widget that draws and tints it itself.
+pub(crate) fn image(icon: Icon) -> Option<egui::Image<'static>> {
+    source(icon.lucide()).map(egui::Image::new)
 }
 
 /// Installs the loader of the SVG files of the icons on the context: once, before the first icon is drawn.

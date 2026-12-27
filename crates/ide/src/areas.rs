@@ -9,6 +9,7 @@
 //! ([`Areas::set_column`]): the left area over the bottom one, whatever the layout says, which stays as it is.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use craft_behavior::CancelReason;
 use craft_behavior::dock::{
@@ -41,6 +42,17 @@ pub const AREAS: &[(Area, &str, &str)] = &[
 pub(crate) fn names() -> String {
     AREAS.iter().map(|(_, name, _)| *name).collect::<Vec<_>>().join(", ")
 }
+
+/// Whether a view has an icon on the bar of `area`: `Debug` has none at the bottom, where its tab is always beside that of `Run`
+/// (ide.md 2).
+pub(crate) fn has_icon(view: &Pane, area: Area) -> bool {
+    !(*view == Pane::Debug && area == Area::Bottom)
+}
+
+/// Why the window has no `Agent` (ide.md 8).
+const AGENT_WITHOUT_AI: &str = "Agent: AI is off in Settings";
+/// Why the column does not show the `Inspector` (ide.md 9).
+const INSPECTOR_IN_WINDOWS: &str = "Inspector: each function has it in its own window";
 
 /// The most groups of tabs that the centre is split in (ide.md 2).
 const CENTRE_GROUPS: usize = 2;
@@ -78,10 +90,10 @@ impl Area {
     /// The area where the layout of ide.md 2 puts a view.
     pub(crate) fn home(view: &Pane) -> Area {
         match view {
-            Pane::Inspector => Area::Right,
-            Pane::Problems | Pane::Run => Area::Bottom,
+            Pane::Inspector | Pane::Agent => Area::Right,
+            Pane::Problems | Pane::Run | Pane::Debug => Area::Bottom,
             // The last four are of the centre: no area is theirs.
-            Pane::Project | Pane::Palette | Pane::Start | Pane::Centre | Pane::Function(_) | Pane::Type(_) => Area::Left,
+            Pane::Project | Pane::Palette | Pane::Search | Pane::Build | Pane::Start | Pane::Centre | Pane::Function(_) | Pane::Type(_) => Area::Left,
         }
     }
 }
@@ -155,6 +167,11 @@ impl Zones {
     /// The area that holds a view.
     pub fn area_of(&self, view: &Pane) -> Option<Area> {
         AREAS.iter().map(|(area, _, _)| *area).find(|area| self.zone(*area).views.contains(view))
+    }
+
+    /// Whether a view has an icon where it is ([`has_icon`]).
+    pub(crate) fn has_icon(&self, view: &Pane) -> bool {
+        self.area_of(view).is_none_or(|area| has_icon(view, area))
     }
 
     /// Reads the areas of any layout, one of LabCraft 0.8 included: what is beside the centre is in the area of that side,
@@ -285,12 +302,13 @@ pub fn default_workspace() -> Workspace<Pane> {
 
 /// The layout kept by the settings, one of LabCraft 0.8 included, made areas: each view is in its area, none lost and none
 /// twice, the centre is empty (the session holds the tabs), and nothing floats. A view that 0.8 had hidden comes back
-/// behind the others, and the areas returned are those whose views were all hidden: they open folded.
+/// behind the others, and one that the layout does not know yet behind them all, in an area as wide as `sizes` says when it held
+/// no view. The areas returned are those that showed no view: they open folded.
 ///
 /// A layout that does not validate is the default one. So is one written before LabCraft 0.5.0 (a version before
 /// `Workspace::VERSION`): the settings of that release could write a part of the layout twice (a split and a group of tabs
 /// at one place), which reads back with every panel hidden.
-pub(crate) fn restored(saved: Option<&Workspace<Pane>>) -> (Workspace<Pane>, BTreeSet<Area>) {
+pub(crate) fn restored(saved: Option<&Workspace<Pane>>, sizes: &BTreeMap<Area, f32>) -> (Workspace<Pane>, BTreeSet<Area>) {
     let sound = |saved: &&Workspace<Pane>| saved.version() >= Workspace::<Pane>::VERSION && saved.validate().is_ok();
     let Some(saved) = saved.filter(sound) else { return (default_workspace(), BTreeSet::new()) };
     let was_hidden = |view: &Pane| saved.hidden().iter().any(|(hidden, _)| hidden == view);
@@ -301,27 +319,32 @@ pub(crate) fn restored(saved: Option<&Workspace<Pane>>) -> (Workspace<Pane>, BTr
         let _ = whole.set_visible(view.clone(), true, None, false, BY_COMMAND);
     }
     let mut zones = Zones::read(whole.layout());
-    for (view, _, _) in PANELS {
-        if zones.area_of(view).is_none() {
-            zones.push(Area::home(view), view.clone());
+    let new: Vec<&Pane> = PANELS.iter().map(|(view, _, _)| view).filter(|view| zones.area_of(view).is_none()).collect();
+    for view in &new {
+        let zone = zones.zone_mut(Area::home(view));
+        if zone.views.is_empty()
+            && let Some(size) = sizes.get(&Area::home(view)).filter(|size| size.is_finite() && **size > 0.0)
+        {
+            zone.size = *size;
         }
+        zone.views.push((*view).clone());
     }
     zones.centre = None;
     let mut folded = BTreeSet::new();
     for (area, _, _) in AREAS {
         let zone = zones.zone_mut(*area);
-        zone.views.sort_by_key(was_hidden);
+        zone.views.sort_by_key(|view| (new.contains(&view), was_hidden(view)));
         let active = shown_by.zone(*area).active.clone().filter(|view| zone.views.contains(view));
         zone.active = active.or_else(|| zone.views.first().cloned());
-        if zone.views.first().is_some_and(was_hidden) {
+        if zone.views.first().is_some_and(|view| new.contains(&view) || was_hidden(view)) {
             folded.insert(*area);
         }
     }
     (Workspace::new(zones.layout()), folded)
 }
 
-/// The layout as the settings keep it: the areas around the start page, which LabCraft 0.8 reads too. The tabs and the
-/// windows of the functions are the session's.
+/// The layout as the settings keep it: the areas around the start page. The tabs and the windows of the functions are the
+/// session's.
 pub fn to_save(workspace: &Workspace<Pane>) -> Workspace<Pane> {
     let zones = Zones { centre: Some(Node::tabs(vec![Pane::Start], 0)), ..Zones::read(workspace.layout()) };
     Workspace::new(zones.layout())
@@ -413,6 +436,8 @@ pub(crate) struct Areas {
     off: Vec<Pane>,
     /// The size of each area when it last held a view: an area that a view comes back to has it again.
     sizes: BTreeMap<Area, f32>,
+    /// The window shows nothing of AI: it has no `Agent`, which keeps its place in the layout.
+    without_ai: bool,
     mode: Mode,
     /// The pane whose tab, whose window, whose icon or whose header is dragged now.
     dragged: Option<Pane>,
@@ -422,8 +447,10 @@ pub(crate) struct Areas {
 
 impl Areas {
     /// From the settings of the user: the areas folded, the views off the bars, and the sizes of the areas with no view.
-    pub fn new(folded: BTreeSet<Area>, off: &[Pane], sizes: &BTreeMap<Area, f32>) -> Areas {
-        let off = PANELS.iter().map(|(view, _, _)| view).filter(|view| off.contains(view)).cloned().collect();
+    pub fn new(folded: BTreeSet<Area>, off: &[Pane], sizes: &BTreeMap<Area, f32>, layout: &Layout<Pane>) -> Areas {
+        let zones = Zones::read(layout);
+        let had = |view: &&Pane| off.contains(view) && zones.has_icon(view);
+        let off = PANELS.iter().map(|(view, _, _)| view).filter(had).cloned().collect();
         let sizes = sizes.iter().filter(|(_, size)| size.is_finite() && **size > 0.0).map(|(area, size)| (*area, *size)).collect();
         Areas { folded, off, sizes, ..Areas::default() }
     }
@@ -444,6 +471,25 @@ impl Areas {
         self.sizes.iter().filter(|(area, _)| zones.zone(**area).views.is_empty()).map(|(area, size)| (*area, *size)).collect()
     }
 
+    /// Takes, at each frame, whether the window shows AI: without it, an area that showed `Agent` shows another view, and folds
+    /// when no other has its icon. Whether that changed something.
+    pub fn set_ai(&mut self, workspace: &mut Arc<Workspace<Pane>>, on: bool) -> bool {
+        self.without_ai = !on;
+        if on {
+            return false;
+        }
+        let zones = Zones::read(workspace.layout());
+        let Some(area) = zones.area_of(&Pane::Agent).filter(|area| zones.zone(*area).active.as_ref() == Some(&Pane::Agent)) else { return false };
+        let zone = zones.zone(area);
+        // Alone in its area, it stays: the area has nothing to show and is not drawn.
+        let Some(other) = zone.views.iter().find(|view| **view != Pane::Agent) else { return false };
+        let workspace = Arc::make_mut(workspace);
+        // The area that folds shows it no longer either.
+        let _ = workspace.apply(Action::activate(other.clone()), false, BY_COMMAND);
+        self.show_kept(workspace, zone, area);
+        true
+    }
+
     /// Notes the size of each area, before what may take its last view away, and returns the areas for [`Areas::settle`].
     pub fn note_sizes(&mut self, layout: &Layout<Pane>) -> Zones {
         let zones = Zones::read(layout);
@@ -456,18 +502,24 @@ impl Areas {
     /// dock takes the neighbour, whose icon may be off.
     pub fn settle(&mut self, workspace: &mut Workspace<Pane>, before: &Zones) {
         let zones = Zones::read(workspace.layout());
+        self.off.retain(|view| zones.has_icon(view));
         for (area, _, _) in AREAS {
             let zone = zones.zone(*area);
             let left = before.zone(*area).active.as_ref().is_some_and(|view| !zone.views.contains(view));
-            if left && zone.active.as_ref().is_some_and(|shown| !self.keeps(shown)) {
+            if left && zone.active.as_ref().is_some_and(|shown| !self.offers(shown)) {
                 self.show_kept(workspace, zone, *area);
             }
         }
     }
 
+    /// Whether an area may show a view that nobody asked for: one that the window has, whose icon is not off.
+    fn offers(&self, view: &Pane) -> bool {
+        self.keeps(view) && self.gone(view).is_none()
+    }
+
     /// Makes an area show the first of its views that has its icon, or fold when none has.
     fn show_kept(&mut self, workspace: &mut Workspace<Pane>, zone: &Zone, area: Area) {
-        if let Some(kept) = zone.views.iter().find(|view| self.keeps(view)) {
+        if let Some(kept) = zone.views.iter().find(|view| self.offers(view)) {
             let _ = workspace.apply(Action::activate(kept.clone()), false, BY_COMMAND);
         } else {
             self.fold(area);
@@ -508,23 +560,38 @@ impl Areas {
         !(self.is_column() && area == Area::Left)
     }
 
-    /// Whether the areas have this view: `Inspector` is not in the column, each function has it in its window.
+    /// Whether the areas have this view.
     pub fn has_view(&self, view: &Pane) -> bool {
-        !(self.is_column() && *view == Pane::Inspector)
+        self.why_not(view).is_none()
     }
 
-    /// The areas as the window shows them: those of the layout; in the column, the views of the left and of the right area at
-    /// its top.
+    /// Why the areas do not have this view, when they do not: `Inspector` is not in the column, where each function has it in its
+    /// window, and `Agent` is nowhere without AI.
+    pub fn why_not(&self, view: &Pane) -> Option<&'static str> {
+        match view {
+            Pane::Inspector if self.is_column() => Some(INSPECTOR_IN_WINDOWS),
+            _ => self.gone(view),
+        }
+    }
+
+    /// Why the window has nothing of this view, nor its icon to choose, when it does not have it: `Agent` without AI.
+    pub fn gone(&self, view: &Pane) -> Option<&'static str> {
+        (self.without_ai && *view == Pane::Agent).then_some(AGENT_WITHOUT_AI)
+    }
+
+    /// The areas as the window shows them: those of the layout, without the views that the window does not have; in the column,
+    /// the views of the left and of the right area at its top.
     pub fn zones(&self, layout: &Layout<Pane>) -> Zones {
         let mut zones = Zones::read(layout);
-        let Mode::Column(column) = &self.mode else { return zones };
-        let right = std::mem::take(&mut zones.right.views);
-        zones.right.active = None;
-        zones.left.views.extend(right);
-        if column.top.is_some() {
-            zones.left.active.clone_from(&column.top);
+        if let Mode::Column(column) = &self.mode {
+            let right = std::mem::take(&mut zones.right.views);
+            zones.right.active = None;
+            zones.left.views.extend(right);
+            if column.top.is_some() {
+                zones.left.active.clone_from(&column.top);
+            }
         }
-        for zone in [&mut zones.left, &mut zones.bottom] {
+        for zone in [&mut zones.left, &mut zones.bottom, &mut zones.right] {
             zone.views.retain(|view| self.has_view(view));
             zone.active = zone.active.take().filter(|view| zone.views.contains(view)).or_else(|| zone.views.first().cloned());
         }
@@ -571,7 +638,8 @@ impl Areas {
         Some(if on.unwrap_or(self.is_folded(area)) { self.unfold(area) } else { self.fold(area) })
     }
 
-    /// Whether the bar keeps the icon of a view. Without it, the view has its icon, and its tab, only while it is shown.
+    /// Whether the bar keeps the icon of a view. Without it, the view has its icon, and its tab, only while it is shown. A view
+    /// that comes where it has no icon ([`has_icon`]) is kept.
     pub fn keeps(&self, view: &Pane) -> bool {
         !self.off.contains(view)
     }
@@ -580,7 +648,8 @@ impl Areas {
     /// view shows another that has its icon, or folds. Whether that changed something.
     pub fn keep(&mut self, workspace: &mut Workspace<Pane>, view: &Pane, on: Option<bool>) -> bool {
         let kept = self.keeps(view);
-        if on.unwrap_or(!kept) == kept {
+        let zones = Zones::read(workspace.layout());
+        if !zones.has_icon(view) || on.unwrap_or(!kept) == kept {
             return false;
         }
         if !kept {
@@ -591,7 +660,6 @@ impl Areas {
         if let Mode::Column(column) = &mut self.mode {
             column.top.take_if(|top| top == view);
         }
-        let zones = Zones::read(workspace.layout());
         if let Some(area) = zones.area_of(view)
             && zones.zone(area).active.as_ref() == Some(view)
         {
@@ -635,10 +703,10 @@ impl Areas {
         zones.area_of(view).is_some_and(|area| !self.is_folded(area) && zones.zone(area).active.as_ref() == Some(view))
     }
 
-    /// The views that the dock does not draw: those of the areas folded, and those of the others that are off their bar, but
-    /// the one shown, so that they have no tab.
+    /// The views that the dock does not draw: those that the window does not have, those of the areas folded, and those of the
+    /// others that are off their bar, but the one shown, so that they have no tab.
     pub fn hidden(&self, zones: &Zones) -> Vec<Pane> {
-        let mut hidden = Vec::new();
+        let mut hidden: Vec<Pane> = PANELS.iter().map(|(view, _, _)| view).filter(|view| !self.has_view(view)).cloned().collect();
         for (area, _, _) in AREAS {
             let zone = zones.zone(*area);
             let folded = self.is_folded(*area);
@@ -810,20 +878,27 @@ mod tests {
     /// The layout that LabCraft 0.8 made by default, after these changes of its dock.
     fn of_0_8(actions: Vec<Action<Pane>>) -> Workspace<Pane> {
         let mut saved = to_save(&default_workspace());
+        // It had no panel to come (ide.md 6).
+        let new = [Pane::Search, Pane::Build, Pane::Debug, Pane::Agent];
+        for view in &new {
+            saved.apply(Action::close(view.clone()), false, BY_COMMAND).unwrap();
+        }
+        saved.forget_hidden(|view| new.contains(view));
         for action in actions {
             saved.apply(action, false, BY_COMMAND).unwrap();
         }
         saved
     }
 
-    /// Each layout, and by hand from ide.md 2: the views of the left, the bottom and the right area, and the areas folded.
+    /// Each layout, and by hand from ide.md 2: the views of the left, the bottom and the right area, and the areas folded. The
+    /// panels to come are the last of their area, and an area that held no view opens folded.
     #[test]
     fn a_layout_of_0_8_keeps_every_view_once_in_its_area() {
-        use Pane::{Inspector, Palette, Problems, Project, Run};
+        use Pane::{Agent, Build, Debug, Inspector, Palette, Problems, Project, Run, Search};
         let rect = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(300.0, 300.0));
         let close = |panes: &[Pane]| panes.iter().cloned().map(Action::close).collect::<Vec<_>>();
         let beside = |pane, anchor, side| vec![Action::move_beside(pane, anchor, DockPlacement::Split(side))];
-        let (left, bottom, right) = (vec![Project, Palette], vec![Problems, Run], vec![Inspector]);
+        let (left, bottom, right) = (vec![Project, Palette, Search, Build], vec![Problems, Run, Debug], vec![Inspector, Agent]);
         type Case = (&'static str, Vec<Action<Pane>>, [Vec<Pane>; 3], Vec<Area>);
         let cases: Vec<Case> = vec![
             ("the default", vec![], [left.clone(), bottom.clone(), right.clone()], vec![]),
@@ -831,8 +906,8 @@ mod tests {
             (
                 "Inspector under Project",
                 beside(Inspector, Project, DockSide::Bottom),
-                [vec![Project, Palette, Inspector], bottom.clone(), vec![]],
-                vec![],
+                [vec![Project, Palette, Inspector, Search, Build], bottom.clone(), vec![Agent]],
+                vec![Area::Right],
             ),
             ("Run beside Problems", beside(Run, Problems, DockSide::End), [left.clone(), bottom.clone(), right.clone()], vec![]),
             (
@@ -844,7 +919,7 @@ mod tests {
             (
                 "Palette on the right of the canvas",
                 beside(Palette, Pane::Start, DockSide::End),
-                [vec![Project], bottom.clone(), vec![Inspector, Palette]],
+                [vec![Project, Search, Build], bottom.clone(), vec![Inspector, Palette, Agent]],
                 vec![],
             ),
             (
@@ -856,11 +931,11 @@ mod tests {
             (
                 "Inspector in a column at the left edge",
                 vec![Action::move_panel(Inspector, Target::new_dock(DockEdge::Start))],
-                [vec![Inspector, Project, Palette], bottom.clone(), vec![]],
-                vec![],
+                [vec![Inspector, Project, Palette, Search, Build], bottom.clone(), vec![Agent]],
+                vec![Area::Right],
             ),
             ("Problems and Run hidden", close(&[Problems, Run]), [left.clone(), bottom.clone(), right.clone()], vec![Area::Bottom]),
-            ("Project hidden", close(&[Project]), [vec![Palette, Project], bottom.clone(), right.clone()], vec![]),
+            ("Project hidden", close(&[Project]), [vec![Palette, Project, Search, Build], bottom.clone(), right.clone()], vec![]),
             (
                 "every panel hidden",
                 close(&[Problems, Run, Project, Palette, Inspector]),
@@ -870,8 +945,8 @@ mod tests {
             (
                 "Inspector moved to the left, then hidden",
                 [beside(Inspector, Project, DockSide::Bottom), close(&[Inspector])].concat(),
-                [vec![Project, Palette, Inspector], bottom.clone(), vec![]],
-                vec![],
+                [vec![Project, Palette, Inspector, Search, Build], bottom.clone(), vec![Agent]],
+                vec![Area::Right],
             ),
             // What closed the last tab could take the centre away (#891): no side of it is left to read.
             ("no centre", close(&[Pane::Start]), [left.clone(), bottom.clone(), right.clone()], vec![]),
@@ -879,13 +954,16 @@ mod tests {
         for (name, actions, areas, folded) in cases {
             // Through the text of the settings, as it is read.
             let text = serde_json::to_string(&of_0_8(actions)).unwrap();
-            let (workspace, now_folded) = restored(serde_json::from_str(&text).ok().as_ref());
+            let (workspace, now_folded) = restored(serde_json::from_str(&text).ok().as_ref(), &BTreeMap::from([(Area::Right, 360.0)]));
             sound(workspace.layout()).unwrap_or_else(|why| panic!("{name}: {why}"));
             let zones = Zones::read(workspace.layout());
+            // The width kept for the right area is that of one that held no view.
+            let width = if zones.right.views == [Agent] { 360.0 } else { 280.0 };
+            assert_eq!(zones.right.size, width, "{name}");
             assert_eq!([zones.left.views, zones.bottom.views, zones.right.views], areas, "{name}");
-            assert_eq!(now_folded.into_iter().collect::<Vec<_>>(), folded, "{name}");
+            assert_eq!(now_folded.iter().copied().collect::<Vec<_>>(), folded, "{name}");
             // What this version keeps reads back the same.
-            let (again, _) = restored(Some(&to_save(&workspace)));
+            let (again, _) = restored(Some(&to_save(&workspace)), &BTreeMap::new());
             assert_eq!(again.layout(), workspace.layout(), "{name}");
         }
     }
@@ -894,7 +972,7 @@ mod tests {
     fn a_saved_layout_that_does_not_read_is_the_default() {
         let default = || (default_workspace().layout().clone(), BTreeSet::new());
         let read = |saved: Option<Workspace<Pane>>| {
-            let (workspace, folded) = restored(saved.as_ref());
+            let (workspace, folded) = restored(saved.as_ref(), &BTreeMap::new());
             (workspace.layout().clone(), folded)
         };
         let broken = Workspace::new(Layout::new(Some(Node::tabs(vec![Pane::Project, Pane::Project], 0)), Vec::new()));
@@ -909,12 +987,12 @@ mod tests {
         text["version"] = serde_json::json!(2);
         let old: Workspace<Pane> = serde_json::from_value(text).unwrap();
         assert_eq!(old.version(), 2);
-        let (workspace, folded) = restored(Some(&old));
+        let (workspace, folded) = restored(Some(&old), &BTreeMap::new());
         assert_eq!((workspace.layout(), folded), (default_workspace().layout(), BTreeSet::new()));
     }
 
     #[test]
-    fn the_layout_kept_holds_no_tab_and_nothing_that_0_8_does_not_read() {
+    fn the_layout_kept_holds_no_tab() {
         let mut workspace = default_workspace();
         let main = Pane::Function("main".to_owned());
         apply(&mut workspace, Action::open(main.clone(), Some(Pane::Centre)), BY_COMMAND).unwrap();

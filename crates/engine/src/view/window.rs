@@ -35,7 +35,6 @@ pub const WINDOW_ONLY: &[&str] = &[
     "view.toggle_icon",
     "view.reset_bar",
     "view.reset_layout",
-    "view.set_workspace",
     "agents.disconnect",
     "agents.set_policy",
     "agents.answer_consent",
@@ -295,13 +294,6 @@ fn keep(view: &mut View, tab: &Opened) {
     view.now.preview.take_if(|preview| preview == tab);
 }
 
-/// In the workspace `panel`, a tab opens on the panel of its function (ide.md 6).
-pub(super) fn first_view(view: &mut View, function: &str) {
-    if view.now.workspace.0 == "panel" {
-        view.now.tabs.entry(function.to_owned()).or_insert(PANEL_TAB);
-    }
-}
-
 /// Shows a tab in the window of its own that it has, or that it opens in while every function has its window (ide.md 9);
 /// whether it is there: a tab of the window of the project stays a tab until it is closed. A window is never a preview.
 pub(super) fn show_in_window(view: &mut View, tab: &Opened) -> bool {
@@ -313,9 +305,6 @@ pub(super) fn show_in_window(view: &mut View, tab: &Opened) -> bool {
     }
     let window = window_for(view, tab);
     push_window(view, window);
-    if let Opened::Function(name) = tab {
-        first_view(view, name);
-    }
     forget_closed(view);
     draw_detached(view, tab);
     true
@@ -417,22 +406,6 @@ pub fn file_of_opened<'a>(published: &'a Published, tab: &'a Opened) -> Option<&
         Opened::Type(file) => Some(file),
     }
 }
-
-/// The workspace of the window (ide.md 6), one of [`WORKSPACES`]: `edit` until one is chosen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WorkspaceId(pub &'static str);
-
-impl Default for WorkspaceId {
-    fn default() -> WorkspaceId {
-        WorkspaceId("edit")
-    }
-}
-
-/// The workspaces of ide.md 6: `edit` since M1, `panel` since 0.6.0, the others planned.
-pub const WORKSPACES: &[(&str, Option<&str>)] = &[("edit", None), ("panel", None), ("debug", Some("M5")), ("build", Some("M6"))];
-
-/// How a tab opened in the workspace `panel` shows its function: its panel, beside its diagram (ide.md 6).
-pub const PANEL_TAB: Tab = Tab { view: ViewKind::Panel, split: Some(ViewKind::Diagram), divider: HALVES };
 
 /// The tabs of the window of the project lost the one at `at`, which it showed: the next tab is shown, else the one
 /// before it, else none.
@@ -782,28 +755,6 @@ fn set_type_view(view: &mut View, file: &str, kind: ViewKind, split: bool) -> Re
     Ok(json!({ "before": { "view": before.as_str(), "split": null, "divider": null } }))
 }
 
-/// `view.set_workspace`: `edit`, or `panel`, in which a tab opens on the panel of its function (ide.md 6).
-pub fn set_workspace(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
-    let asked = params.text("workspace")?;
-    match WORKSPACES.iter().find(|(id, _)| *id == asked) {
-        Some((id, None)) => {
-            let view = &mut session.view;
-            let before = std::mem::replace(&mut view.now.workspace, WorkspaceId(id));
-            if before.0 != *id {
-                view.publish();
-            }
-            Ok(json!({ "before": before.0 }))
-        }
-        Some((id, Some(milestone))) => {
-            Err(CommandError::new("command.not_enabled", format!("the workspace `{id}` is planned, and comes with {milestone}")))
-        }
-        None => {
-            let ids: Vec<&str> = WORKSPACES.iter().map(|(id, _)| *id).collect();
-            Err(CommandError::of("params.invalid", "workspace", format!("unknown workspace `{asked}`")).expecting(&ids))
-        }
-    }
-}
-
 /// `view.select`: the selection of the window that shows the function.
 pub fn select(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let name = params.text("function")?;
@@ -901,5 +852,5 @@ pub fn get_state(session: &Session) -> Value {
     }
     let gesture = view.gesture.map(crate::Gesture::as_str);
     let operator = now.operator.as_ref().map(|operator| &operator.function);
-    json!({ "workspace": now.workspace.0, "windows": windows, "operator": operator, "gesture": gesture, "truncated": false })
+    json!({ "windows": windows, "operator": operator, "gesture": gesture, "truncated": false })
 }

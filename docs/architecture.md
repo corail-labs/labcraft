@@ -2131,7 +2131,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   language service (diagnostics, completions, hover, definitions, in the types of `lsp-types`), with no UI toolkit
   (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the bars of icons, the
   header of a panel, the line of a list or of a tree and what the arrows do from it (`lines`), a key drawn as caps
-  (`key`), the workspaces with its planned entries, the start page, the command palette and its JSON form, the
+  (`key`), the panel of a feature to come, its sketch included (`planned`), a card (`card`), the start page, the command palette and its JSON form, the
   inspector as a list of fields, what a text field keeps behind a dialog (`behind`), the window of one document (`document`), the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui
   and `craft-ui`. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached tab is a
   floating window of the dock, which keeps its place; with the feature `native-windows` of `ide`, which the desktop app
@@ -2143,7 +2143,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   layout of the column is made at each frame from the areas, so that the one the user has stays as it is. The frame of the window and its title bar from the Craft runtime (`craft-ui-shell`: `ShellRegion::window()` and
   `TitleBar`), what `craft-window` decides of it on each desktop, menus from `craft-menu`.
 - **`ide`** is the window of LabCraft on these pieces: the views of a tab (`Diagram`, `Text`, `Block`, `Split`), the
-  panels (`Project`, `Palette`, `Inspector`, `Problems`, `Run`), the language service of `kit-text` made of the lexer
+  panels (`Project`, `Palette`, `Inspector`, `Problems`, `Run`, and those to come, a list of data in `planned`), the language service of `kit-text` made of the lexer
   of `format` and the check of the session, the canvas of `editor`, and what turns intents and keys into commands of
   `engine`. It talks to a session through a trait, `Host`, that sends a command and gives the last `Published`: a
   thread and a channel on the desktop, a worker on the web (10.8). So the window is written once.
@@ -2166,7 +2166,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   a `ViewDrag`, which the bars and the areas take, as the dock takes its own tabs. The
   start page is a tab of its own, the house of the top bar brings it back, and it gives way to the first function
   opened in its place. The actions that only the window has are named `ide.*` (the command palette, the start page,
-  fit, the theme, reduced motion, the values on the wires, a trace to open, the cards of what is planned): the menus,
+  fit, the theme, reduced motion, the values on the wires, a trace to open): the menus,
   the keys and the palette run them as they run commands, and the session never sees them. **One table**, `table` of
   `ide`, gives each command its name, its sentence and its default keys; a command of the session with no row there has
   those of the registry, and one that turns a setting on and off the title and the help of the setting. The menus, the
@@ -2459,7 +2459,7 @@ window and not of the program.
 | L4 | `ir` | `Static::Element` for an element parameter: the element of the caller, given at the call ([ir.md](ir.md)) |
 | L4 | `edit` | The operations of the `panel.*` commands on the text |
 | L5 | `runtime` | The modes of a `button` read from the table, not from the name of the kind; the history of a `chart` kept by the run; an element parameter that reads and writes the element of the frame of the caller; the panel of the top-level call kept for the window (13.3) |
-| L6 | `engine` | `run.panel`, the `panel.*` commands, `view.operator_window`, the view `Panel` and its workspace, the setting `panel.operator_window`, the real time of a run whose panel is operated (ide.md 3) |
+| L6 | `engine` | `run.panel`, the `panel.*` commands, `view.operator_window`, the view `Panel`, the setting `panel.operator_window`, the real time of a run whose panel is operated (ide.md 3) |
 | L7 | **`panel`** | Draws and edits a panel, as `editor` draws and edits a diagram: from the panel that `engine` gives, to the display list of each element, its egui painting, its AccessKit node, and the intents of the gestures. No dependency on `engine`, so that the executable of M6 draws a panel with it (D-13, D-15) |
 | L8 | `ide` | The view `Panel` in a tab and in a split, the `Palette` of the kinds, the inspector of an element, the operator window; `Running` reads `run.panel` |
 | apps | `labcraft`, `labcraft-web` | The operator window on the desktop; the view `Panel` on the web, with no value of a run |
@@ -2550,11 +2550,11 @@ As `editor` takes the shapes of `diagram` and gives intents (12.6), `panel` take
 
 ### 13.5 The window
 
-`ViewKind::Panel` is beside `Diagram`, `Text` and `Block` in `engine::view::window`, and the workspace `panel` is available in its
-list. The `Palette` of the view lists the table of the kinds; the inspector of an element builds its fields from
-the arguments of its kind, so that a kind added to the table needs no code in `ide`. The operator window is a window of
-the system as a detached one is (12.7, #463), with a layout of its own: the bar, `Run`, `Abort`, the panel; it shows
-the run of the session, whatever the tab shown in the window of the project.
+`ViewKind::Panel` is beside `Diagram`, `Text` and `Block` in `engine::view::window`. The `Palette` of the view lists the
+table of the kinds; the inspector of an element builds its fields from the arguments of its kind, so that a kind added
+to the table needs no code in `ide`. The operator window is a window of the system as a detached one is (12.7, #463),
+with a layout of its own: the bar, `Run`, `Abort`, the panel; it shows the run of the session, whatever the tab shown in
+the window of the project.
 
 ### 13.6 Tests
 

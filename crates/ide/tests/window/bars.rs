@@ -17,7 +17,7 @@ fn bar(harness: &Harness<'_, State>, side: Area) -> egui::Rect {
 }
 
 /// The buttons of the two bars from top to bottom, "…" left out: the name of each, and whether it says that its view is shown.
-fn icons(harness: &Harness<'_, State>, side: Area) -> Vec<(String, bool)> {
+pub(super) fn icons(harness: &Harness<'_, State>, side: Area) -> Vec<(String, bool)> {
     let bar = bar(harness, side);
     let mut found: Vec<(f32, String, bool)> = harness
         .query_all_by_role(Role::Button)
@@ -33,11 +33,11 @@ fn icons(harness: &Harness<'_, State>, side: Area) -> Vec<(String, bool)> {
 }
 
 /// What the bar of a side should have.
-fn listed(expected: &[(&str, bool)]) -> Vec<(String, bool)> {
+pub(super) fn listed(expected: &[(&str, bool)]) -> Vec<(String, bool)> {
     expected.iter().map(|(name, shown)| ((*name).to_owned(), *shown)).collect()
 }
 
-fn icon(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
+pub(super) fn icon(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
     let bars = [bar(harness, Area::Left), bar(harness, Area::Right)];
     harness
         .query_all_by_role(Role::Button)
@@ -50,13 +50,13 @@ fn icon(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
         .center()
 }
 
-fn click_icon(harness: &mut Harness<'_, State>, name: &str) {
+pub(super) fn click_icon(harness: &mut Harness<'_, State>, name: &str) {
     let at = icon(harness, name);
     click_at(harness, at, Modifiers::NONE);
     steps(harness, 3);
 }
 
-fn press(harness: &mut Harness<'_, State>, modifiers: Modifiers, key: Key) {
+pub(super) fn press(harness: &mut Harness<'_, State>, modifiers: Modifiers, key: Key) {
     harness.key_press_modifiers(modifiers, key);
     steps(harness, 4);
 }
@@ -77,8 +77,11 @@ fn each_view_has_its_icon_which_says_whether_it_is_shown() {
         let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
         harness.set_size(egui::vec2(1400.0, 860.0));
         steps(&mut harness, 4);
-        assert_eq!(icons(&harness, Area::Left), listed(&[("Project", true), ("Palette", false), ("Run", false), ("Problems, 1 error", true)]));
-        assert_eq!(icons(&harness, Area::Right), listed(&[("Inspector", true)]));
+        assert_eq!(
+            icons(&harness, Area::Left),
+            listed(&[("Project", true), ("Palette", false), ("Search", false), ("Build", false), ("Run", false), ("Problems, 1 error", true)])
+        );
+        assert_eq!(icons(&harness, Area::Right), listed(&[("Inspector", true), ("Agent", false)]));
         for bar in ["Left bar", "Right bar"] {
             assert!(harness.query_by_label(bar).is_some(), "{bar} is named");
         }
@@ -88,7 +91,10 @@ fn each_view_has_its_icon_which_says_whether_it_is_shown() {
             click_icon(&mut harness, name);
         }
         assert_eq!(folded(&harness), [Area::Left, Area::Bottom, Area::Right]);
-        assert_eq!(icons(&harness, Area::Left), listed(&[("Project", false), ("Palette", false), ("Run", false), ("Problems, 1 error", false)]));
+        assert_eq!(
+            icons(&harness, Area::Left),
+            listed(&[("Project", false), ("Palette", false), ("Search", false), ("Build", false), ("Run", false), ("Problems, 1 error", false)])
+        );
         shot(&mut harness, &format!("bars-folded-{theme}"));
     }
 }
@@ -125,10 +131,18 @@ fn the_header_of_a_view_moves_it_and_folds_its_area() {
     steps(&mut harness, 3);
     assert_eq!(zones(&harness).area_of(&Pane::Inspector), Some(Area::Bottom));
     assert!(has_tab(&harness, "Inspector"), "the bottom area keeps its tabs");
-    assert_eq!(icons(&harness, Area::Right), [], "its icon follows it, and the bar stays");
+    assert_eq!(icons(&harness, Area::Right), listed(&[("Agent", true)]), "its icon follows it, and the area shows the next view");
     assert_eq!(
         icons(&harness, Area::Left),
-        listed(&[("Project", true), ("Palette", false), ("Inspector", true), ("Run", false), ("Problems, 1 error", false)])
+        listed(&[
+            ("Project", true),
+            ("Palette", false),
+            ("Search", false),
+            ("Build", false),
+            ("Inspector", true),
+            ("Run", false),
+            ("Problems, 1 error", false)
+        ])
     );
     click_role(&mut harness, "Menu of Project", Role::Button);
     let fold = harness.get_by_label("Fold").rect().center();
@@ -141,6 +155,7 @@ fn the_header_of_a_view_moves_it_and_folds_its_area() {
 #[test]
 fn a_view_is_dragged_by_its_icon_its_header_or_its_tab() {
     let mut harness = harness(fake());
+    agent_to_the_left(&mut harness);
     let (icon_at, bottom) = (icon(&harness, "Palette"), egui::pos2(620.0, 690.0));
     drag_to(&mut harness, icon_at, bottom);
     shot(&mut harness, "bars-drag-icon");
@@ -164,7 +179,7 @@ fn a_view_is_dragged_by_its_icon_its_header_or_its_tab() {
     let from = icon(&harness, "Project");
     drop_at(&mut harness, from, on_bar);
     assert_eq!(zones(&harness).right.views, [Pane::Run, Pane::Project]);
-    assert_eq!(zones(&harness).left.views, []);
+    assert_eq!(zones(&harness).left.views, [Pane::Search, Pane::Build, Pane::Agent]);
     // Dropped where it is, or on the centre, a view stays.
     let before = zones(&harness);
     for to in [on_bar, egui::pos2(620.0, 300.0)] {
@@ -182,6 +197,7 @@ fn an_area_left_empty_keeps_its_size() {
     drag(&mut harness, divider, divider - egui::vec2(80.0, 0.0), None);
     let wide = zones(&harness).right.size;
     assert!((wide - 360.0).abs() < 6.0, "280 and the 80 of the drag: {wide}");
+    agent_to_the_left(&mut harness);
     run_in_palette(&mut harness, "view.move_panel {\"panel\": \"inspector\", \"area\": \"left\"}");
     let mut harness = restarted(&harness);
     run_in_palette(&mut harness, "view.move_panel {\"panel\": \"inspector\", \"area\": \"right\"}");
@@ -203,7 +219,7 @@ fn an_icon_off_its_bar_comes_back_while_its_view_is_shown() {
         steps(harness, 3);
     };
     choose(&mut harness, "Run");
-    let without = listed(&[("Project", true), ("Palette", false), ("Problems, 1 error", true)]);
+    let without = listed(&[("Project", true), ("Palette", false), ("Search", false), ("Build", false), ("Problems, 1 error", true)]);
     assert_eq!(icons(&harness, Area::Left), without);
     assert!(!has_tab(&harness, "Run") && has_tab(&harness, "Problems"));
     let mut harness = restarted(&harness);
@@ -211,7 +227,10 @@ fn an_icon_off_its_bar_comes_back_while_its_view_is_shown() {
     // Shown by a command: its icon and its tab are there as long as it is shown.
     run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"run\"}");
     assert!(has_tab(&harness, "Run"));
-    assert_eq!(icons(&harness, Area::Left), listed(&[("Project", true), ("Palette", false), ("Run", true), ("Problems, 1 error", false)]));
+    assert_eq!(
+        icons(&harness, Area::Left),
+        listed(&[("Project", true), ("Palette", false), ("Search", false), ("Build", false), ("Run", true), ("Problems, 1 error", false)])
+    );
     click_icon(&mut harness, "Problems");
     assert_eq!(icons(&harness, Area::Left), without);
     assert!(!has_tab(&harness, "Run"));
@@ -219,11 +238,17 @@ fn an_icon_off_its_bar_comes_back_while_its_view_is_shown() {
     run_in_palette(&mut harness, "view.toggle_icon {\"panel\": \"project\"}");
     assert!(header(&harness, "Palette").is_some());
     // The last one: its area folds.
-    run_in_palette(&mut harness, "view.toggle_icon {\"panel\": \"palette\"}");
+    for panel in ["search", "build", "palette"] {
+        assert!(folded(&harness).is_empty());
+        run_in_palette(&mut harness, &format!("view.toggle_icon {{\"panel\": \"{panel}\"}}"));
+    }
     assert_eq!(folded(&harness), [Area::Left]);
     assert_eq!(icons(&harness, Area::Left), listed(&[("Problems, 1 error", true)]));
     choose(&mut harness, "Reset the bar");
-    assert_eq!(icons(&harness, Area::Left), listed(&[("Project", false), ("Palette", false), ("Run", false), ("Problems, 1 error", true)]));
+    assert_eq!(
+        icons(&harness, Area::Left),
+        listed(&[("Project", false), ("Palette", false), ("Search", false), ("Build", false), ("Run", false), ("Problems, 1 error", true)])
+    );
     assert_eq!(folded(&harness), [Area::Left], "no area moves");
 }
 
@@ -234,6 +259,9 @@ fn an_area_that_its_view_leaves_shows_one_that_has_its_icon() {
     let without_run = || {
         let mut harness = harness(fake());
         run_in_palette(&mut harness, "view.toggle_icon {\"panel\": \"run\"}");
+        for panel in ["agent", "debug"] {
+            run_in_palette(&mut harness, &format!("view.move_panel {{\"panel\": \"{panel}\", \"area\": \"left\"}}"));
+        }
         run_in_palette(&mut harness, "view.move_panel {\"panel\": \"inspector\", \"area\": \"bottom\"}");
         assert_eq!(zones(&harness).bottom.views, [Pane::Problems, Pane::Run, Pane::Inspector]);
         harness
@@ -247,7 +275,7 @@ fn an_area_that_its_view_leaves_shows_one_that_has_its_icon() {
     }
     let mut harness = without_run();
     let from = tab_centre(&harness, "Inspector");
-    let to = header(&harness, "Project").expect("the header").rect().center() + egui::vec2(0.0, 200.0);
+    let to = header(&harness, "Debug").expect("the header").rect().center() + egui::vec2(0.0, 200.0);
     drop_at(&mut harness, from, to);
     assert_eq!(zones(&harness).area_of(&Pane::Inspector), Some(Area::Left));
     assert_eq!(zones(&harness).bottom.active, Some(Pane::Problems), "by a drag of the dock");
@@ -303,6 +331,7 @@ fn the_toggles_of_the_top_bar_fold_the_areas() {
         click_role(&mut harness, name, Role::Button);
         assert!(folded(&harness).is_empty());
     }
+    agent_to_the_left(&mut harness);
     run_in_palette(&mut harness, "view.move_panel {\"panel\": \"inspector\", \"area\": \"left\"}");
     assert_eq!(state(&harness, "Right area"), (true, false));
     let at = harness.get_by_label("Right area").rect().center();
@@ -351,7 +380,10 @@ fn a_narrow_window_shows_one_area_at_a_time() {
         harness.set_size(egui::vec2(900.0, 700.0));
         steps(&mut harness, 4);
         assert!(search(&harness) < 40.0, "an icon");
-        assert_eq!(icons(&harness, Area::Left), listed(&[("Project", false), ("Palette", false), ("Run", false), ("Problems, 1 error", false)]));
+        assert_eq!(
+            icons(&harness, Area::Left),
+            listed(&[("Project", false), ("Palette", false), ("Search", false), ("Build", false), ("Run", false), ("Problems, 1 error", false)])
+        );
         shot(&mut harness, &format!("bars-narrow-{theme}"));
         click_icon(&mut harness, "Project");
         assert!(header(&harness, "Project").is_some());
@@ -427,7 +459,7 @@ fn the_top_bar_never_covers_itself() {
 }
 
 /// What the segments say decides what fits, as it is now: a long text gone, the bar is the one it was before it. The version
-/// leaves first, with or without an agent beside it, and its mark of a newer one after the workspaces only (ide.md 2).
+/// leaves first, with or without an agent beside it, and its mark of a newer one after it (ide.md 2).
 #[test]
 fn the_top_bar_follows_what_its_segments_say() {
     use labcraft_ide::agents::{Connected, Policy};
@@ -459,7 +491,7 @@ fn the_top_bar_follows_what_its_segments_say() {
             harness.state_mut().ide.update_found(Found::Newer(release), false);
             steps(&mut harness, 6);
             assert!(harness.query_by_label(&format!("{version}, LabCraft 9.1.0 is out")).is_some(), "its mark did not");
-            assert!(harness.query_by_label("Workspace: Edit").is_none() && harness.query_by_label("Nothing to undo").is_some());
+            assert!(harness.query_by_label("Nothing to undo").is_some());
         }
     }
     // With no agent to show, the version is not the last to leave.

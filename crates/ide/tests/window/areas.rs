@@ -9,7 +9,8 @@ use labcraft_ide::areas::{Area, Zones, sound};
 
 use super::*;
 
-const VIEWS: [Pane; 5] = [Pane::Project, Pane::Palette, Pane::Inspector, Pane::Problems, Pane::Run];
+const VIEWS: [Pane; 9] =
+    [Pane::Project, Pane::Palette, Pane::Search, Pane::Build, Pane::Inspector, Pane::Agent, Pane::Problems, Pane::Run, Pane::Debug];
 
 fn views(harness: &Harness<'_, State>, area: Area) -> Vec<Pane> {
     zones(harness).zone(area).views.clone()
@@ -50,6 +51,10 @@ fn no_drop_takes_a_view_out_of_the_areas_nor_a_function_into_one() {
     for source in ["Inspector", "Project", "Run", "main"] {
         for (at, modifiers) in (0..30).map(|at| (at, if at % 2 == 0 { Modifiers::NONE } else { Modifiers::COMMAND })) {
             let to = egui::pos2(40.0 + 240.0 * (at % 6) as f32, 60.0 + 170.0 * (at / 6) as f32);
+            if source != "main" {
+                // In front of the views of the area where the drop before left it.
+                run_in_palette(&mut harness, &format!("view.toggle_panel {{\"panel\": \"{}\", \"on\": true}}", source.to_lowercase()));
+            }
             let before = zones(&harness);
             let from = grip_centre(&harness, source);
             drag_to(&mut harness, from, to);
@@ -108,8 +113,8 @@ fn a_function_released_out_of_the_window_is_detached() {
     assert!(is_empty(&harness), "the centre stays, empty");
 }
 
-/// A view dragged to another area stays there, after a restart too; the area it leaves goes when it was its last view,
-/// and the menu of its title brings it back (`view.move_panel`).
+/// A view dragged to another area stays there, after a restart too; the area it leaves shows its next view, and the menu of
+/// its title brings it back (`view.move_panel`).
 #[test]
 fn a_view_moves_to_another_area_and_back() {
     let mut harness = harness(fake());
@@ -119,10 +124,11 @@ fn a_view_moves_to_another_area_and_back() {
     shot(&mut harness, "areas-drag");
     release_at(&mut harness, to);
     // As its last view.
-    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Palette, Pane::Inspector]);
-    assert_eq!(views(&harness, Area::Right), []);
+    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Palette, Pane::Search, Pane::Build, Pane::Inspector]);
+    assert_eq!(views(&harness, Area::Right), [Pane::Agent]);
+    assert!(header(&harness, "Agent").is_some());
     let mut harness = restarted(&harness);
-    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Palette, Pane::Inspector]);
+    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Palette, Pane::Search, Pane::Build, Pane::Inspector]);
     let at = grip_centre(&harness, "Inspector");
     click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
     for gone in ["Float", "Float Tab Group", "Move Panel To"] {
@@ -135,13 +141,13 @@ fn a_view_moves_to_another_area_and_back() {
     let right = menu_row(&harness, "Right area").expect("the row of the right area");
     click_at(&mut harness, right, Modifiers::NONE);
     steps(&mut harness, 3);
-    assert_eq!(views(&harness, Area::Right), [Pane::Inspector]);
+    assert_eq!(views(&harness, Area::Right), [Pane::Agent, Pane::Inspector]);
     assert!(grip_centre(&harness, "Inspector").x > 900.0, "on the right");
     // To an area folded: it unfolds, so that the view is not lost from sight.
     toggle(&mut harness, "problems");
     assert!(!has_tab(&harness, "Problems"));
     run_in_palette(&mut harness, "view.move_panel {\"panel\": \"palette\", \"area\": \"bottom\"}");
-    assert_eq!(views(&harness, Area::Bottom), [Pane::Problems, Pane::Run, Pane::Palette]);
+    assert_eq!(views(&harness, Area::Bottom), [Pane::Problems, Pane::Run, Pane::Debug, Pane::Palette]);
     assert_eq!(harness.state().ide.layout().panel_state(&Pane::Palette), PanelState::Front);
     assert!(has_tab(&harness, "Problems") && tab_centre(&harness, "Palette").y > 500.0);
     sound(harness.state().ide.layout()).unwrap();
@@ -273,6 +279,7 @@ fn a_view_moved_to_an_empty_area_leaves_the_windows() {
     for function in ["helper", "main"] {
         run_in_palette(&mut harness, &format!("view.detach {{\"function\": \"{function}\"}}"));
     }
+    agent_to_the_left(&mut harness);
     toggle(&mut harness, "inspector");
     let kept = |harness: &Harness<'_, State>| {
         let windows = harness.state().ide.layout().floating.iter().map(|window| (window.id, window.rect)).collect::<Vec<_>>();
@@ -391,6 +398,12 @@ fn reset_layout_gives_the_areas_back() {
 #[test]
 fn a_layout_of_0_8_opens_in_the_areas() {
     let mut saved = labcraft_ide::areas::to_save(&labcraft_ide::areas::default_workspace());
+    // 0.8.0 had no panel to come (ide.md 6).
+    let new = [Pane::Search, Pane::Build, Pane::Debug, Pane::Agent];
+    for view in &new {
+        saved.apply(Action::close(view.clone()), false, |_| Permissions::ALL).unwrap();
+    }
+    saved.forget_hidden(|view| new.contains(view));
     let rect = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(300.0, 300.0));
     for action in [
         Action::float(Pane::Palette, rect),
@@ -404,8 +417,9 @@ fn a_layout_of_0_8_opens_in_the_areas() {
     let text = json!({ "layout": saved, "fields_taken": true }).to_string();
     let mut harness = harness_with(fake(), serde_json::from_str(&text).unwrap());
     sound(harness.state().ide.layout()).unwrap();
-    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Inspector, Pane::Palette]);
-    assert_eq!(views(&harness, Area::Right), []);
+    assert_eq!(views(&harness, Area::Left), [Pane::Project, Pane::Inspector, Pane::Palette, Pane::Search, Pane::Build]);
+    assert_eq!(views(&harness, Area::Right), [Pane::Agent]);
+    assert!(header(&harness, "Agent").is_none(), "the only view of an area that was empty: the area is folded");
     assert!(!has_tab(&harness, "Problems") && !has_tab(&harness, "Run"), "hidden in 0.8.0: the area is folded");
     shot(&mut harness, "areas-converted");
     toggle(&mut harness, "run");

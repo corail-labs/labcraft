@@ -17,7 +17,6 @@ use labcraft_engine::settings as keyed;
 use labcraft_engine::{registry, settings};
 
 use crate::areas::Area;
-use crate::catalog::ROADMAP;
 use crate::keys;
 use crate::pane::PANELS;
 
@@ -49,8 +48,6 @@ pub struct Row {
     pub setting: Option<&'static str>,
     /// It is a row of the command palette. The entry of a view in the menus is not: the palette has the one that shows it.
     pub in_palette: bool,
-    /// When it comes, if it is not built yet: a milestone or an issue, and the address that says more.
-    pub planned: Option<(&'static str, &'static str)>,
 }
 
 impl Row {
@@ -103,26 +100,10 @@ impl Row {
         self.in_palette = false;
         self
     }
-
-    fn planned(mut self, milestone: &'static str, link: &'static str) -> Row {
-        self.planned = Some((milestone, link));
-        self
-    }
 }
 
 fn row(command: impl Into<CommandRef>, name: &'static str, says: &'static str) -> Row {
-    Row {
-        command: command.into(),
-        name,
-        short: None,
-        says,
-        acts: Acts::Everywhere,
-        keys: &[],
-        mac: None,
-        setting: None,
-        in_palette: true,
-        planned: None,
-    }
+    Row { command: command.into(), name, short: None, says, acts: Acts::Everywhere, keys: &[], mac: None, setting: None, in_palette: true }
 }
 
 /// A command of the session, by the name of the registry, for its keys.
@@ -142,6 +123,10 @@ fn view_says(name: &str) -> &'static str {
     match name {
         "project" => "Show the functions and the types of the project",
         "palette" => "Show the functions and the structures to place",
+        "search" => "Planned: find a name, a constant or a use in the whole project",
+        "build" => "Planned: make a program that starts without LabCraft",
+        "debug" => "Planned: stop a run at a node, then go on step by step",
+        "agent" => "Planned: talk with an AI agent here, in the window",
         "inspector" => "Show what is selected, and change it",
         "problems" => "Show the errors and the warnings of the project",
         "run" => "Show the runs, their results and the console",
@@ -238,11 +223,6 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(STOP, "Abort", "End the run now").keyed_on_desktop(&["Shift+F5"]),
         row(REAL_HARDWARE, "Real hardware", "Run on the real instruments and devices, or on the simulation again"),
         row(OPEN_TRACE, "Open a trace…", "Show the values that a trace file holds"),
-        row(PLANNED_PAUSE, "Pause", "Pausing a run between two nodes, and going on").planned("M5", ROADMAP),
-        row(PLANNED_BREAKPOINT, "Toggle a breakpoint", "A breakpoint on a node: the run pauses before it, step by step from there")
-            .planned("M5", ROADMAP),
-        row(PLANNED_WATCH, "Watch a value", "Watching a value on a wire while the function runs").planned("M5", ROADMAP),
-        row(PLANNED_BUILD, "Build", "A standalone executable, a library with a C ABI or a .NET facade, from the project").planned("M6", ROADMAP),
         // Help.
         row(CONNECT_AGENT, "Connect an AI agent…", "Add LabCraft to the MCP clients of this computer"),
         row(CHECK_UPDATES, "Check for updates", "Ask GitHub for a newer release"),
@@ -259,6 +239,8 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         table.push(match *name {
             "project" => shows.keyed(&["Cmd+Shift+E"]),
             "problems" => shows.keyed(&["Cmd+Shift+M"]),
+            // On macOS, `Format file` has it in the view `Text`.
+            "search" => shows.keyed(&["Cmd+Shift+F"]),
             _ => shows,
         });
     }
@@ -393,12 +375,6 @@ pub fn menu_words(keymap: &Keymap) -> Words {
     Entry::ALL.iter().map(word).collect()
 }
 
-/// What the icon of something to come says: its name, and when.
-pub fn planned(id: &str) -> String {
-    let when = row_of(id).and_then(|row| row.planned).map_or("", |(when, _)| when);
-    format!("{}: planned, {when}", name(id))
-}
-
 /// The commands of the menu of the tab of a function or of a type (ide.md 3).
 pub const TAB_MENU: &[&str] = &["view.detach", "view.dock", "view.close_function", "view.close_others", "view.close_to_the_right", "view.close_all"];
 
@@ -443,7 +419,7 @@ mod tests {
         ("type", "add_member rename_member set_member move_member remove_member set_alias set_doc uses"),
         ("fragment", "copy paste"),
         ("settings", "get set"),
-        ("view", "open show_function show_file set_state get_state select move_tab close_operator_window set_workspace"),
+        ("view", "open show_function show_file set_state get_state select move_tab close_operator_window"),
         ("agents", "disconnect set_policy answer_consent answer_project"),
         ("text", "save recovered discard"),
     ];
@@ -454,6 +430,7 @@ mod tests {
 
     fn all_offers() -> [Offers; 2] {
         [false, true].map(|type_shown| Offers {
+            ai: true,
             agents: true,
             in_memory: true,
             windows: true,

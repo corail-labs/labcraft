@@ -235,7 +235,7 @@ fn open() -> ExitCode {
                 .frame(decision)
                 .system(system)
                 .app_id("labcraft")
-                // The links the window opens (a release page, the cards of what is planned) go to the browser of the system.
+                // The links the window opens (a release page, the issue of a panel to come) go to the browser of the system.
                 .open_links(craft_platform::open::open_external);
             craft_ui_shell::shell::embed::install(&creation.egui_ctx, install, &fonts())?;
             Ok(Box::new(App::new(&creation.egui_ctx, options)))

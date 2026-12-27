@@ -38,6 +38,7 @@ use craft_ui_panels::docking::{
 use craft_ui_patterns::patterns::dock::DockArea;
 use craft_ui_widgets::menu::PanelRow;
 use egui::{FontId, RichText};
+use kit_shell::card::{Card, Note};
 use kit_shell::icon::{self, Icon};
 use kit_shell::key::Hover;
 use kit_shell::kinds::{self, Kinds};
@@ -45,8 +46,6 @@ use kit_shell::palette::{self, Chosen, Palette};
 use kit_shell::start::{self, Example, Recent};
 use kit_shell::status::{Entry, Middle, Segment};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
-use kit_shell::workspaces::Asked as WorkspaceAsked;
-use kit_shell::{Card, Planned};
 use labcraft_editor::{Canvas, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::settings::{self as keyed, Stores, Values};
 use labcraft_engine::view::{
@@ -86,6 +85,7 @@ pub mod panel_values;
 mod panels;
 mod picks;
 mod pill;
+mod planned;
 mod project;
 mod running;
 pub mod service;
@@ -273,8 +273,8 @@ const FRAMES_TO_ENTER: u8 = 3;
 /// Where a detached window opens when no window was detached before.
 const FIRST_PLACE: [f32; 4] = [120.0, 90.0, 960.0, 640.0];
 
-/// Why the column does not show the `Inspector` (ide.md 9).
-const INSPECTOR_IN_WINDOWS: &str = "Inspector: each function has it in its own window";
+/// Why `Debug` has no icon to take off (ide.md 2).
+const DEBUG_AT_THE_BOTTOM: &str = "Debug: it has no icon at the bottom, where its tab is always there";
 /// Why the left area does not fold in the column (ide.md 9).
 const LEFT_IN_COLUMN: &str = "Left area: it stays while every function has its window";
 
@@ -700,10 +700,10 @@ impl Ide {
     pub fn new(ctx: &egui::Context, mut prefs: Prefs) -> Ide {
         let platform = craft_keymap::egui::platform(ctx);
         let keymap = keys::keymap(platform);
-        let (workspace, mut folded) = areas::restored(prefs.layout.as_ref());
+        let (workspace, mut folded) = areas::restored(prefs.layout.as_ref(), &prefs.empty_areas);
         folded.extend(&prefs.folded);
         let workspace = Arc::new(workspace);
-        let areas = areas::Areas::new(folded, &prefs.icons_off, &prefs.empty_areas);
+        let areas = areas::Areas::new(folded, &prefs.icons_off, &prefs.empty_areas, workspace.layout());
         let prefs_changed = prefs.take_fields();
         let settings = Stores::of_user(&prefs.settings).values();
         ctx.set_theme(if settings.dark { egui::Theme::Dark } else { egui::Theme::Light });
@@ -1402,8 +1402,8 @@ impl Ide {
             self.project_raised = true;
             self.led = Some(tab);
         }
-        if !self.areas.has_view(view) {
-            self.say(INSPECTOR_IN_WINDOWS);
+        if let Some(why) = self.areas.why_not(view) {
+            self.say(why);
             return;
         }
         self.prefs_changed |= self.areas.show(Arc::make_mut(&mut self.workspace), view);
@@ -1452,6 +1452,7 @@ impl Ide {
         self.opens_windows = opens_windows(ui.ctx());
         self.new_project(&snapshot);
         self.areas.fit(ui.ctx().content_rect().width());
+        self.prefs_changed |= self.areas.set_ai(&mut self.workspace, self.settings.ai);
         let view = snapshot.view.clone();
         self.canvas_gesture = None;
         self.waiting.clone_from(&snapshot.waiting);
@@ -1556,7 +1557,6 @@ impl Ide {
         } else {
             Vec::new()
         };
-        let workspaces = catalog::workspaces();
         let palette_key = keys::key_of(&self.keymap, &CommandRef::new(keys::PALETTE));
         let mut right: Vec<Segment> =
             if self.agents_shown(host) { vec![pill::segment(&self.agent_view.connected, self.waiting.as_deref())] } else { Vec::new() };
@@ -1604,8 +1604,6 @@ impl Ide {
                     menus: &self.menu_bar,
                     undo: (self.history.undo.is_some(), self.history.undo.clone()),
                     redo: (self.history.redo.is_some(), self.history.redo.clone()),
-                    workspaces: &workspaces,
-                    workspace: "edit",
                     project: folder.as_deref().or(snapshot.project.as_deref()),
                     palette_key: palette_key.as_deref(),
                     right: &right,
@@ -1621,10 +1619,6 @@ impl Ide {
                 Answer::Home => self.run(CommandRef::new(keys::HOME), host, &view, &mut outward),
                 Answer::Undo => self.run(CommandRef::new("history.undo"), host, &view, &mut outward),
                 Answer::Redo => self.run(CommandRef::new("history.redo"), host, &view, &mut outward),
-                Answer::Workspace(WorkspaceAsked::Choose(id)) => {
-                    self.run(CommandRef::with_params("view.set_workspace", json!({ "workspace": id })), host, &view, &mut outward);
-                }
-                Answer::Workspace(WorkspaceAsked::Planned(planned)) => self.card.open(planned),
                 Answer::OpenPalette => self.open_palette(&view),
                 Answer::Area(at) => {
                     if let Some((_, area, _)) = areas::AREAS.get(at) {
@@ -1857,10 +1851,7 @@ impl Ide {
     }
 
     fn chosen(&mut self, chosen: Chosen, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
-        match chosen {
-            Chosen::Run { id, params } => self.run(CommandRef::with_params(id, params), host, view, outward),
-            Chosen::Planned(planned) => self.card.open(planned),
-        }
+        self.run(CommandRef::with_params(chosen.id, chosen.params), host, view, outward);
     }
 
     /// A new project: what the window kept of the one before goes.
@@ -2917,6 +2908,7 @@ impl Ide {
     /// What the window has to offer now, for its menus and its command palette, over the tab that `shown` shows.
     fn offers(&self, shown: &WindowShown) -> keys::Offers {
         keys::Offers {
+            ai: self.settings.ai,
             agents: self.offers_agents(),
             in_memory: self.in_memory,
             windows: self.opens_windows,
@@ -2939,6 +2931,9 @@ impl Ide {
         }
         let mut bar = Tracked::new(craft_menu::layout(&menus, Target::current(), &LayoutOptions::new("LabCraft")).bar);
         craft_menu::apply_keymap(&mut bar, &self.keymap);
+        if Target::current() == Target::Mac {
+            bar.edit(keys::hide_the_format_key);
+        }
         let shown = self.target(view).function.as_deref();
         let type_shown = self.target(view).type_file.as_deref().filter(|_| offers.type_shown);
         let tab = shown.map(|function| tab_of(view, function)).unwrap_or_default();
@@ -2960,7 +2955,6 @@ impl Ide {
                 keys::CONNECT_AGENT => item_state(!self.connect.is_open(), None),
                 keys::CHECK_UPDATES => item_state(!self.updates.is_checking(), None),
                 keys::REAL_HARDWARE => item_state(true, Some(self.bench(shown) == running::RunOn::RealHardware)),
-                keys::PLANNED_PAUSE | keys::PLANNED_BREAKPOINT | keys::PLANNED_WATCH | keys::PLANNED_BUILD => item_state(true, None),
                 keys::FUNCTIONS_IN_WINDOWS => item_state(self.opens_windows, Some(self.functions_in_windows())),
                 "view.dock_all" => item_state(project && !view.in_windows && !view.detached.is_empty(), None),
                 keys::RECORD => item_state(true, Some(self.settings.record_values)),
@@ -2968,6 +2962,8 @@ impl Ide {
                 keys::SETTINGS => item_state(true, None),
                 keys::RUN => item_state(self.can_run(view, shown).is_ok(), None),
                 keys::STOP => item_state(self.running.as_ref().is_some_and(|running| !running.stopping()), None),
+                // The entry of `Run` that shows a panel, whatever it is.
+                "view.toggle_panel" if command.params.get("on").is_some() => item_state(project, None),
                 "view.toggle_panel" => {
                     let visible = param("panel").and_then(|name| Pane::panel(&name)).is_some_and(|pane| self.view_shown(&pane));
                     item_state(project, Some(visible))
@@ -3222,10 +3218,8 @@ impl Ide {
             start::Chosen::Recent(at) => return outward.push(Outward::OpenRecent(at)),
             start::Chosen::Example(at) => return outward.push(Outward::OpenExample(at)),
         };
-        match action {
-            Some(palette::Entry { state: palette::State::Planned(planned), .. }) => self.card.open(planned.clone()),
-            Some(action) => self.run(CommandRef::new(action.id.clone()), host, view, outward),
-            None => {}
+        if let Some(action) = action {
+            self.run(CommandRef::new(action.id.clone()), host, view, outward);
         }
     }
 
@@ -3624,6 +3618,7 @@ impl Ide {
                 self.focus = Some(tab);
             }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
+            panels::Asked::Link(address) => outward.push(Outward::OpenLink(address.to_owned())),
             panels::Asked::RunOn(on) => self.choose_bench(self.followed(view).function.as_deref(), on),
             panels::Asked::Reveal(pane) => self.show_view(&pane),
             panels::Asked::RevealRun(function) => {
@@ -4349,6 +4344,27 @@ impl Ide {
         Ok(panels::Asked::Show { function, preview: false })
     }
 
+    /// What `Go to definition` does now, or why nothing: the call selected on the canvas that has the keyboard, or had it last;
+    /// else the name at the cursor of the view `Text`.
+    fn definition(&self, view: &Published) -> Result<Definition, String> {
+        let shown = self.target(view).function.clone();
+        let drawn = |function: &String| {
+            let tab = tab_of(view, function);
+            tab.view == ViewKind::Diagram || tab.split == Some(ViewKind::Diagram)
+        };
+        let focused = self.canvas_focus.as_ref().map(|(function, _)| function.clone());
+        let on_canvas = focused.is_some() || (!self.text_last && shown.as_ref().is_some_and(drawn));
+        if let Some(file) = self.text_file(view).filter(|_| !on_canvas) {
+            return Ok(Definition::InText(file));
+        }
+        // Not a selection of a diagram that no view shows.
+        let function = focused.or(shown.filter(drawn));
+        let selection = function.as_deref().and_then(|function| self.selection_of(view, function)).unwrap_or_default();
+        let canvas = function.and_then(|function| self.drawn.get(&function)).map(|drawn| &drawn.canvas);
+        let called = canvas.map_or(Err(labcraft_editor::NO_CALL), |canvas| canvas.definition_of(&selection))?;
+        self.opening(view, called).map(Definition::Opens)
+    }
+
     /// Delete on the canvas of `function` (notation 2.6): `node.delete` for the nodes selected, `wire.disconnect` for the
     /// wires selected and for those of the terminals selected or in focus, one step. A wire of a node deleted goes with
     /// it, and is not named again. `given`: what a context menu acts on, in place of the selection that the session holds.
@@ -4801,11 +4817,10 @@ impl Ide {
                 Some(running) => running.stop(),
                 None => self.say("Abort: no run going"),
             },
-            keys::ABOUT => self.card.open(Planned {
+            keys::ABOUT => self.card.open(Note {
                 label: format!("LabCraft {VERSION}"),
                 line: "A graphical dataflow language and IDE, in Rust. MIT OR Apache-2.0.".to_owned(),
-                milestone: String::new(),
-                link: Some(catalog::REPOSITORY.to_owned()),
+                link: catalog::REPOSITORY.to_owned(),
             }),
             keys::DARK => {
                 let theme = if self.settings.dark { "light" } else { "dark" };
@@ -4936,28 +4951,15 @@ impl Ide {
             // F12: the function that the call selected calls, on the canvas that has the keyboard, or had it last; else where the
             // name at the cursor of the view Text is defined.
             keys::DEFINITION => {
-                let drawn = |function: &String| {
-                    let tab = tab_of(view, function);
-                    tab.view == ViewKind::Diagram || tab.split == Some(ViewKind::Diagram)
-                };
-                let focused = self.canvas_focus.as_ref().map(|(function, _)| function.clone());
-                let on_canvas = focused.is_some() || (!self.text_last && shown.as_ref().is_some_and(drawn));
-                let in_text = if on_canvas { None } else { self.text_file(view) };
-                let Some(file) = in_text else {
-                    // Not a selection of a diagram that no view shows.
-                    let function = focused.or(shown.filter(drawn));
-                    let selection = function.as_deref().and_then(|function| self.selection_of(view, function)).unwrap_or_default();
-                    let canvas = function.and_then(|function| self.drawn.get(&function)).map(|drawn| &drawn.canvas);
-                    let called = canvas.map_or(Err(labcraft_editor::NO_CALL), |canvas| canvas.definition_of(&selection));
-                    match called.map_err(str::to_owned).and_then(|called| self.opening(view, called)) {
-                        Ok(asked) => self.panel_asked(asked, host, view, outward),
-                        Err(why) => self.say(why),
+                match self.definition(view) {
+                    Ok(Definition::Opens(asked)) => self.panel_asked(asked, host, view, outward),
+                    // The view asks its service at its next frame, where it knows the project and the drawing.
+                    Ok(Definition::InText(file)) => {
+                        if let Some(editing) = self.texts.get_mut(&file) {
+                            editing.go_to_definition = true;
+                        }
                     }
-                    return;
-                };
-                // The view asks its service at its next frame, where it knows the project and the drawing.
-                if let Some(editing) = self.texts.get_mut(&file) {
-                    editing.go_to_definition = true;
+                    Err(why) => self.say(why),
                 }
             }
             // Shift+Alt+F in the view Text (decision of the owner, 2026-11-21): `file.format` of its file, once the text
@@ -5021,11 +5023,6 @@ impl Ide {
             keys::DETACHED_PALETTE => {
                 self.prefs.detached_palette = !self.prefs.detached_palette;
                 self.prefs_changed = true;
-            }
-            id if id.starts_with("ide.planned.") => {
-                if let Some(planned) = catalog::planned(id) {
-                    self.card.open(planned);
-                }
             }
             // The agents attached are the app's (ide.md 8; #298): the window asks it, as from the pill.
             agents::DISCONNECT => match self.agent_named(params.get("agent").and_then(Value::as_str)) {
@@ -5100,8 +5097,8 @@ impl Ide {
                     self.say(format!("view.toggle_panel: `panel` is one of {}", pane::names()));
                     return;
                 };
-                if !self.areas.has_view(&pane) {
-                    self.say(INSPECTOR_IN_WINDOWS);
+                if let Some(why) = self.areas.why_not(&pane) {
+                    self.say(why);
                     return;
                 }
                 let on = params.get("on").and_then(Value::as_bool);
@@ -5113,8 +5110,8 @@ impl Ide {
                     self.say(format!("view.move_panel: `panel` is one of {}, and `area` one of {}", pane::names(), areas::names()));
                     return;
                 };
-                if !self.areas.has_view(&pane) {
-                    self.say(INSPECTOR_IN_WINDOWS);
+                if let Some(why) = self.areas.why_not(&pane) {
+                    self.say(why);
                     return;
                 }
                 self.prefs_changed |= self.areas.move_to(Arc::make_mut(&mut self.workspace), &pane, area);
@@ -5139,6 +5136,11 @@ impl Ide {
                     self.say(format!("view.toggle_icon: `panel` is one of {}", pane::names()));
                     return;
                 };
+                let has_icon = areas::Zones::read(self.workspace.layout()).has_icon(&pane);
+                if let Some(why) = self.areas.gone(&pane).or((!has_icon).then_some(DEBUG_AT_THE_BOTTOM)) {
+                    self.say(why);
+                    return;
+                }
                 let on = params.get("on").and_then(Value::as_bool);
                 self.prefs_changed |= self.areas.keep(Arc::make_mut(&mut self.workspace), &pane, on);
             }
@@ -5765,6 +5767,14 @@ impl KeysAt {
     }
 }
 
+/// What `Go to definition` does ([`Ide::definition`]).
+enum Definition {
+    /// The function of the call selected shows.
+    Opens(panels::Asked),
+    /// The view `Text` of this file goes where the name at its cursor is defined.
+    InText(String),
+}
+
 /// The margin around the buttons of the toolbar of a tab: 4 seen on every side. The line of the dock covers the first
 /// pixel of a tab at its sides, so it is 5 there.
 const TOOLBAR_MARGIN: egui::Margin = egui::Margin::symmetric(5, 4);
@@ -6220,6 +6230,7 @@ impl Content<'_> {
                 self.ide.run_tab = tab;
                 asked
             }
+            Pane::Search | Pane::Build | Pane::Debug | Pane::Agent => self.ide.planned_panel(ui, pane, view),
             Pane::Start => {
                 if let Some(chosen) = self.ide.start_page(ui, self.start, false) {
                     self.chosen = Some(chosen);
@@ -6299,8 +6310,7 @@ impl Content<'_> {
                     }
                 });
             ui.separator();
-            // The run of the function (decisions of the owner, 2026-11-16): Run and Abort; pause, breakpoint and watch to
-            // come, each opening its card.
+            // The run of the function: Run and Abort.
             let key = |id: &str| keys::key_of(&self.ide.keymap, &CommandRef::new(id));
             let can_run = self.ide.can_run(view, Some(function));
             let run_key = key(keys::RUN);
@@ -6336,11 +6346,6 @@ impl Content<'_> {
             let clock_text = if real_time { clock } else { "Simulated" };
             if icon::toggle_text(ui, Icon::Clock, clock_text, clock, real_time, true, Hover::new(clock, None).says(clock_hover)).clicked() {
                 asked = Some(panels::Asked::Window(keys::REAL_TIME));
-            }
-            for (icon, id) in [(Icon::Pause, keys::PLANNED_PAUSE), (Icon::Breakpoint, keys::PLANNED_BREAKPOINT), (Icon::Watch, keys::PLANNED_WATCH)] {
-                if icon::planned(ui, icon, &table::planned(id)).clicked() {
-                    asked = Some(panels::Asked::Window(id));
-                }
             }
             ui.separator();
             // The actions on the diagram (the zoom is in the status bar): Fit, then the window; arrange and the tools

@@ -42,11 +42,6 @@ pub const DETACHED_INSPECTOR: &str = "ide.detached_inspector";
 pub const DETACHED_PALETTE: &str = "ide.detached_palette";
 /// Runs on real hardware: no simulation file, in real time (ide.md 4; io.md 9), as the `Run` panel chooses it.
 pub const REAL_HARDWARE: &str = "ide.real_hardware";
-/// The entries to come, each with its card (ide.md 6).
-pub const PLANNED_PAUSE: &str = "ide.planned.pause";
-pub const PLANNED_BREAKPOINT: &str = "ide.planned.breakpoint";
-pub const PLANNED_WATCH: &str = "ide.planned.watch";
-pub const PLANNED_BUILD: &str = "ide.planned.build";
 /// Run the function shown, and stop its run (decisions of the owner, 2026-11-16): `run.start` and `run.abort`, which
 /// the window follows to the end of the run.
 pub const RUN: &str = "ide.run";
@@ -353,10 +348,24 @@ pub(crate) fn show_view_keys(bar: &mut MenuBar, keymap: &Keymap) {
     }
 }
 
+/// Takes the key of `Format file` off its entry, for the menu of macOS: the system runs the entry on a key that it shows, wherever
+/// the keyboard is, and out of the view `Text` the same key shows `Search`.
+pub(crate) fn hide_the_format_key(bar: &mut MenuBar) {
+    for node in bar.menus.iter_mut().flat_map(|menu| &mut menu.children) {
+        if let Node::Item(item) = node
+            && item.command.id == FORMAT
+        {
+            item.shortcut = None;
+        }
+    }
+}
+
 /// What this window has to offer, which decides what its menus and its command palette hold.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offers {
-    /// It shows something of AI (ide.md 8).
+    /// AI is on (ide.md 8): it has the panel `Agent`.
+    pub ai: bool,
+    /// It connects agents, with AI on (ide.md 8): not on the web.
     pub agents: bool,
     /// The project is held in memory, as on the web (ide.md 12).
     pub in_memory: bool,
@@ -384,6 +393,7 @@ impl Offers {
     pub fn has(&self, command: &CommandRef) -> bool {
         match command.id.as_str() {
             CONNECT_AGENT => self.agents,
+            "view.toggle_panel" => self.ai || command.params.get("panel").and_then(serde_json::Value::as_str) != Some("agent"),
             REAL_HARDWARE => self.hardware,
             CHECK_UPDATES => self.updates,
             "view.set_view" => {
@@ -404,12 +414,7 @@ fn entry(command: impl Into<CommandRef>) -> Node {
         let (name, says) = table::said(&command);
         return Node::Item(Item::new(command, name).tooltip(says));
     };
-    // What is to come says when, until its panel or its issue takes its place (ide.md 6).
-    let label = match row.planned {
-        Some((when, _)) => format!("{}  ·  Planned, {when}", row.name),
-        None => row.short.unwrap_or(row.name).to_owned(),
-    };
-    Node::Item(Item::new(command, label).tooltip(row.says))
+    Node::Item(Item::new(command, row.short.unwrap_or(row.name)).tooltip(row.says))
 }
 
 /// The entries of a menu, in groups with a line between them; those that this window does not have are left out, and so is
@@ -475,15 +480,16 @@ pub fn menus(offers: &Offers) -> MenuBar {
             submenu("Editor", vec![views, vec![entry(set_view("text", Some("diagram"))), entry(set_view("panel", Some("diagram")))]]),
             submenu("Canvas", vec![entries(&[VALUES, COLOR_BY_TYPE, "view.set_standard_view"]), entries(&[FIT, ZOOM_ACTUAL])]),
         ],
-        panels(&["project", "palette", "inspector"]),
+        panels(&["project", "palette", "search", "inspector"]),
         panels(&["run", "problems"]),
+        panels(&["build", "debug", "agent"]),
         entries(&["view.operator_window"]),
     ];
     let run = vec![
-        entries(&[RUN, STOP, PLANNED_PAUSE, RECORD, REAL_TIME]),
+        entries(&[RUN, STOP, RECORD, REAL_TIME]),
         entries(&["view.open_trace", OPEN_TRACE]),
-        entries(&[PLANNED_BREAKPOINT, PLANNED_WATCH]),
-        entries(&[REAL_HARDWARE, PLANNED_BUILD]),
+        // It shows the panel, and never folds it as `View` does.
+        vec![entry(REAL_HARDWARE), entry(show_panel("build"))],
     ];
     let help = vec![entries(&[CONNECT_AGENT]), entries(&[CHECK_UPDATES, ABOUT])];
     MenuBar::new(vec![
@@ -498,9 +504,12 @@ pub fn menus(offers: &Offers) -> MenuBar {
 
 #[cfg(test)]
 mod tests {
+    use craft_ui_contract::contract::Tracked;
+
     use super::*;
 
     const DESKTOP: Offers = Offers {
+        ai: true,
         agents: false,
         in_memory: false,
         windows: true,
@@ -604,9 +613,20 @@ mod tests {
         assert_eq!(chords(&mac), [chord("Cmd+Shift+F")]);
         // The glyphs in the order of Apple, Shift then Command, as ⇧⌘P in ide.md 3.
         assert_eq!(key_of(&mac, &format).as_deref(), Some("⇧⌘F"));
-        let in_text = mac.catalog().iter().filter(|def| def.scope.is_app() || def.scope.as_str() == TEXT_SCOPE);
-        let holders = in_text.filter(|def| def.defaults.iter().any(|binding| binding.trigger.chord() == Some(chord("Cmd+Shift+F"))));
-        assert_eq!(holders.map(|def| def.command.id.as_str()).collect::<Vec<_>>(), [FORMAT], "no other command takes it in the view `Text`");
+        // The view `Text` that has the keyboard formats; anywhere else, the same keys show `Search`.
+        let run =
+            |panel: Option<&'static str>| mac.lookup(&chord("Cmd+Shift+F"), false, &craft_keymap::Active { panel, contexts: &[], typing: false });
+        assert_eq!(run(Some(TEXT_SCOPE)), craft_keymap::Lookup::Run(CommandRef::new(FORMAT)));
+        for elsewhere in [None, Some(DIAGRAM_SCOPE)] {
+            assert_eq!(run(elsewhere), craft_keymap::Lookup::Run(show_panel("search")), "{elsewhere:?}");
+        }
+        // The menu of the system would run its entry on the key that it shows, wherever the keyboard is.
+        let mut bar = Tracked::new(menus(&DESKTOP));
+        craft_menu::apply_keymap(&mut bar, &mac);
+        let shown = |bar: &Tracked<MenuBar>| bar.items().into_iter().find(|item| item.command.id == FORMAT).expect("its entry").shortcut;
+        assert_eq!(shown(&bar), Some(chord("Cmd+Shift+F")));
+        bar.edit(hide_the_format_key);
+        assert_eq!(shown(&bar), None);
         for platform in [Platform::Windows, Platform::Linux] {
             assert_eq!(chords(&keymap(platform)), [chord("Shift+Alt+F")], "{platform:?}");
         }
@@ -650,7 +670,7 @@ mod tests {
         out
     }
 
-    /// The menu `View` as ide.md 2 draws it, without what is not built.
+    /// The menu `View` as ide.md 2 draws it.
     #[test]
     fn view_has_what_one_turns_on_and_off_while_working() {
         let view = paths(&DESKTOP, "View");
@@ -683,10 +703,15 @@ mod tests {
             "-",
             "Project",
             "Palette",
+            "Search",
             "Inspector",
             "-",
             "Run",
             "Problems",
+            "-",
+            "Build",
+            "Debug",
+            "Agent",
             "-",
             "Operator window",
         ];
@@ -694,6 +719,17 @@ mod tests {
         let of_a_type: Vec<String> =
             paths(&Offers { type_shown: true, ..DESKTOP }, "View").into_iter().filter(|path| path.starts_with("Editor")).collect();
         assert_eq!(of_a_type, ["Editor > Type", "Editor > Text"]);
+    }
+
+    /// `Run` shows the panel of the builds and has nothing greyed because it is to come; without AI, no menu has `Agent`.
+    #[test]
+    fn run_has_build_and_agent_goes_with_ai() {
+        let run = ["Run", "Abort", "Record values", "Real time", "-", "Values of the last run", "Open a trace…", "-", "Real hardware", "Build"];
+        assert_eq!(paths(&DESKTOP, "Run"), run);
+        let without = Offers { ai: false, ..DESKTOP };
+        for menu in menus(&without).menus {
+            assert!(!paths(&without, &menu.title).iter().any(|path| path.contains("Agent")), "{}", menu.title);
+        }
     }
 
     /// The submenus of `Edit` (ide.md 2): what is not for everything; `Go` has the definition.

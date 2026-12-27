@@ -31,7 +31,7 @@ use crate::workspace::Workspace;
 
 pub mod window;
 
-pub use window::{Opened, Selection, Tab, ViewKind, WorkspaceId, views_of};
+pub use window::{Opened, Selection, Tab, ViewKind, views_of};
 
 /// The view state of a function that its file does not hold (notation 2.1), kept for the session only, by its file,
 /// across changes of the file, by the keys of its nodes (decided at the start of step 6).
@@ -181,8 +181,6 @@ pub struct Published {
     /// Every function and every type opens in a window of its own (ide.md 9): the setting `view.functions_in_windows`, where
     /// the window can open windows of the system.
     pub in_windows: bool,
-    /// The workspace of the window (`view.set_workspace`).
-    pub workspace: window::WorkspaceId,
     /// The settings of the user and of the project (commands.md 9.7): the window reads what they give, and the host
     /// keeps those of the user.
     pub settings: Arc<crate::settings::Stores>,
@@ -1412,7 +1410,6 @@ fn choose(view: &mut View, name: &str) {
     main.file = file;
     if !view.now.opened.iter().any(|opened| opened.is_function(name)) {
         view.now.opened.push(Opened::Function(name.to_owned()));
-        window::first_view(view, name);
     }
 }
 

@@ -260,7 +260,6 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
         tabs,
         type_views: type_views(view),
         preview: view.preview.clone(),
-        workspace: view.workspace.0.to_owned(),
         operator: view.operator.as_ref().map(|operator| {
             let with_panel = operator_sent.replace(operator.generation) != Some(operator.generation);
             SeenOperator {

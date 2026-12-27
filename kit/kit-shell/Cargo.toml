@@ -1,6 +1,6 @@
 [package]
 name = "kit-shell"
-description = "The shell of the window of an IDE, for any IDE: top bar, workspaces, start page, command palette, inspector, settings, status bar"
+description = "The shell of the window of an IDE, for any IDE: top bar, panel of something to come, start page, command palette, inspector, settings, status bar"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -372,7 +372,7 @@ fn shot(harness: &mut Harness<'_, State>, name: &str) {
 #[test]
 fn a_project_opens_with_its_panels_and_the_function_shown_in_its_tab() {
     let mut harness = harness(fake());
-    for panel in ["Project", "Palette", "Inspector", "Problems", "Run"] {
+    for panel in ["Project", "Palette", "Search", "Build", "Inspector", "Agent", "Problems", "Run", "Debug"] {
         assert!(harness.query_all_by_label(panel).count() >= 1, "no `{panel}`");
     }
     // `main` has its tab, which took the place of the start page.
@@ -1029,6 +1029,11 @@ fn zones(harness: &Harness<'_, State>) -> labcraft_ide::areas::Zones {
     labcraft_ide::areas::Zones::read(harness.state().ide.layout())
 }
 
+/// Moves `Agent` to the left area: the right one has no other view than the `Inspector` then.
+fn agent_to_the_left(harness: &mut Harness<'_, State>) {
+    run_in_palette(harness, "view.move_panel {\"panel\": \"agent\", \"area\": \"left\"}");
+}
+
 /// The areas folded, as the settings keep them.
 fn folded(harness: &Harness<'_, State>) -> Vec<labcraft_ide::areas::Area> {
     harness.state().ide.prefs().folded.into_iter().collect()
@@ -1252,18 +1257,6 @@ fn answer() -> (y: f64) {
 fn click_role(harness: &mut Harness<'_, State>, label: &str, role: egui::accesskit::Role) {
     with_role(harness, label, role).unwrap_or_else(|| panic!("no {role:?} named {label}")).click();
     steps(harness, 3);
-}
-
-#[test]
-fn a_planned_workspace_opens_its_card() {
-    let mut harness = harness(fake());
-    steps(&mut harness, 4);
-    // The line of the workspace is on its button (its hover) and, once clicked, in its card.
-    let line = "Probes, breakpoints, step by step";
-    assert_eq!(harness.query_all_by_label_contains(line).count(), 1);
-    harness.query_by_label_contains("Workspace Debug: planned, M5").expect("the button of the workspace Debug").click();
-    steps(&mut harness, 3);
-    assert_eq!(harness.query_all_by_label_contains(line).count(), 2);
 }
 
 #[test]
@@ -3224,13 +3217,11 @@ fn real_hardware_is_the_bench_with_no_simulation_file() {
         from_palette(&mut harness, "ide.real_hardware");
         assert_eq!(harness.state().ide.bench(None), labcraft_ide::RunOn::RealHardware);
     }
-    // No longer planned: no card.
     let keymap = labcraft_ide::keys::keymap(craft_keymap::Platform::Windows);
     let desktop = labcraft_ide::keys::Offers { agents: true, hardware: true, updates: true, ..labcraft_ide::keys::Offers::default() };
     let entries = labcraft_ide::catalog::palette_entries(&keymap, true, &desktop);
     let web = labcraft_ide::catalog::palette_entries(&keymap, true, &labcraft_ide::keys::Offers { hardware: false, updates: false, ..desktop });
     assert!(web.iter().all(|entry| entry.id != "ide.real_hardware"), "not where the host has no native library");
-    assert!(entries.iter().all(|entry| entry.id != "ide.planned.instruments"));
     let real = entries.iter().find(|entry| entry.id == "ide.real_hardware").expect("an entry of the palette");
     assert_eq!(real.state, kit_shell::palette::State::Enabled);
 }
@@ -5546,6 +5537,8 @@ mod menus;
 mod messages;
 #[path = "window/open.rs"]
 mod open;
+#[path = "window/planned.rs"]
+mod planned;
 #[path = "window/project_lines.rs"]
 mod project_lines;
 #[path = "window/project_menu.rs"]

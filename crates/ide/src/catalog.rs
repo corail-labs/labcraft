@@ -1,11 +1,9 @@
-//! The entries that the window ships as data (ide.md 6): the workspaces, the entries to come with their cards, and the
-//! commands of the command palette, made from the registry of `engine` and the actions of the window.
+//! The entries that the window ships as data: the examples of the start page (ide.md 10), and the commands of the command
+//! palette (ide.md 5), made from the registry of `engine` and the actions of the window.
 
 use craft_keymap::{CommandRef, Keymap};
-use kit_shell::Planned;
 use kit_shell::palette::{Entry, Param, State};
 use kit_shell::start;
-use kit_shell::workspaces::{Availability, Workspace};
 use labcraft_engine::registry;
 use serde_json::Value;
 
@@ -14,9 +12,6 @@ use crate::table;
 
 /// The repository of LabCraft, which the About card links to.
 pub const REPOSITORY: &str = "https://github.com/corail-labs/labcraft";
-
-/// The roadmap, where the milestones to come are said, with no date.
-pub const ROADMAP: &str = "https://github.com/corail-labs/labcraft/blob/main/docs/roadmap.md";
 
 /// The folder of the examples, built into the app.
 pub const EXAMPLES_FOLDER: &str = "examples";
@@ -163,44 +158,6 @@ fn level(examples: &[Example]) -> Option<start::Level> {
     Some(start::Level { name: name.to_owned(), line: line.to_owned(), holds })
 }
 
-/// The workspaces of ide.md 6.
-pub fn workspaces() -> Vec<Workspace> {
-    let planned = |milestone: &str| Availability::Planned { milestone: milestone.to_owned(), link: Some(ROADMAP.to_owned()) };
-    vec![
-        Workspace {
-            id: "edit".to_owned(),
-            label: "Edit".to_owned(),
-            line: "Draw, wire and run functions; text and block side by side".to_owned(),
-            state: Availability::Available,
-        },
-        Workspace {
-            id: "panel".to_owned(),
-            label: "Panel".to_owned(),
-            line: "The front panel: controls and indicators of a function, beside its diagram".to_owned(),
-            state: Availability::Available,
-        },
-        Workspace {
-            id: "debug".to_owned(),
-            label: "Debug".to_owned(),
-            line: "Probes, breakpoints, step by step on the diagram".to_owned(),
-            state: planned("M5"),
-        },
-        Workspace {
-            id: "build".to_owned(),
-            label: "Build".to_owned(),
-            line: "A standalone executable, a library with a C ABI, a .NET facade".to_owned(),
-            state: planned("M6"),
-        },
-    ]
-}
-
-/// The card of an entry of the window to come, by its id.
-pub fn planned(id: &str) -> Option<Planned> {
-    let row = table::row_of(id)?;
-    let (milestone, link) = row.planned?;
-    Some(Planned { label: row.name.to_owned(), line: row.says.to_owned(), milestone: milestone.to_owned(), link: Some(link.to_owned()) })
-}
-
 /// Why `project.download` does not run in a window whose project is on the disk: only a project held in memory, as on
 /// the web, is downloaded (ide.md 12).
 pub const DOWNLOAD_ON_DISK: &str = "web page only: here the files are on the disk";
@@ -214,8 +171,8 @@ pub const DOCKED_BY_THE_MODE: &str = "Every function has its window: turn that o
 
 /// The commands of the command palette: every command of the registry, and the rows of the table (`crate::table`) that are
 /// not one of them, each with its name, its key and its sentence. Without a project, only what opens one can run. Those that
-/// the window does not have are left out ([`Offers::has`]), and so are the commands about the agents where it shows nothing
-/// of AI (ide.md 8). With the project on the disk, `project.download` does not run ([`DOWNLOAD_ON_DISK`]).
+/// the window does not have are left out ([`Offers::has`]), and so are the commands about the agents where it connects none
+/// (ide.md 8), and those of the registry that are not built. With the project on the disk, `project.download` does not run ([`DOWNLOAD_ON_DISK`]).
 pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<Entry> {
     const NO_PROJECT: &str = "Open a project first";
     let opens = |id: &str| matches!(id, "project.new" | "project.open");
@@ -233,9 +190,7 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
         let id = row.command.id.as_str();
         let of_a_project =
             row.params().is_some() || matches!(id, keys::FIT | keys::ZOOM_ACTUAL | keys::VALUES | keys::OPEN_TRACE | keys::RUN | keys::STOP);
-        let state = if let Some(planned) = planned(id) {
-            State::Planned(planned)
-        } else if !project && of_a_project {
+        let state = if !project && of_a_project {
             State::Disabled(NO_PROJECT.to_owned())
         } else if id == keys::FUNCTIONS_IN_WINDOWS && !offers.windows {
             State::Disabled(NO_WINDOWS.to_owned())
@@ -248,19 +203,16 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
         };
         entries.push(Entry { given: row.params().cloned().unwrap_or_default(), ..named(&row.command, (row.name, row.says), state) });
     }
-    for command in registry::commands().iter().filter(|command| offers.agents || !command.id.starts_with("agents.")) {
-        let on_disk = command.id == keys::DOWNLOAD && !offers.in_memory;
-        let state = match command.planned {
-            Some(planned) => State::Planned(Planned {
-                label: command.label.to_owned(),
-                line: command.summary.to_owned(),
-                milestone: planned.to_owned(),
-                link: Some(ROADMAP.to_owned()),
-            }),
-            None if on_disk => State::Disabled(DOWNLOAD_ON_DISK.to_owned()),
-            None if !project && !opens(command.id) => State::Disabled(NO_PROJECT.to_owned()),
-            None if offers.in_windows && matches!(command.id, "view.dock" | "view.dock_all") => State::Disabled(DOCKED_BY_THE_MODE.to_owned()),
-            None => State::Enabled,
+    let built = |command: &&registry::Command| command.planned.is_none() && (offers.agents || !command.id.starts_with("agents."));
+    for command in registry::commands().iter().filter(built) {
+        let state = if command.id == keys::DOWNLOAD && !offers.in_memory {
+            State::Disabled(DOWNLOAD_ON_DISK.to_owned())
+        } else if !project && !opens(command.id) {
+            State::Disabled(NO_PROJECT.to_owned())
+        } else if offers.in_windows && matches!(command.id, "view.dock" | "view.dock_all") {
+            State::Disabled(DOCKED_BY_THE_MODE.to_owned())
+        } else {
+            State::Enabled
         };
         let params = command
             .params
@@ -283,6 +235,7 @@ mod tests {
     use super::*;
 
     const DESKTOP: Offers = Offers {
+        ai: true,
         agents: true,
         in_memory: false,
         windows: true,
@@ -368,12 +321,5 @@ mod tests {
         assert_eq!(download(true, true), Some(State::Enabled));
         assert_eq!(download(false, true), Some(State::Disabled("Open a project first".to_owned())));
         assert_eq!(download(true, false), Some(State::Disabled(DOWNLOAD_ON_DISK.to_owned())));
-    }
-
-    #[test]
-    fn a_planned_workspace_has_its_card() {
-        let workspaces = workspaces();
-        assert!(workspaces.iter().find(|workspace| workspace.id == "edit").unwrap().planned().is_none());
-        assert_eq!(workspaces.iter().find(|workspace| workspace.id == "debug").unwrap().planned().unwrap().milestone, "M5");
     }
 }

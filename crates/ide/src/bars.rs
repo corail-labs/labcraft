@@ -17,14 +17,18 @@ use kit_shell::theme::Tokens;
 use kit_shell::top_bar::AreaToggle;
 use labcraft_engine::view::Published;
 
-use crate::areas::{AREAS, Area, Areas, ViewDrag, Zones};
+use crate::areas::{self, AREAS, Area, Areas, ViewDrag, Zones};
 use crate::pane::Pane;
 use crate::{Ide, keys, panels, table};
 
-fn icon_of(view: &Pane) -> Icon {
+pub(crate) fn icon_of(view: &Pane) -> Icon {
     match view {
         Pane::Project => Icon::Folder,
         Pane::Palette => Icon::Palette,
+        Pane::Search => Icon::Search,
+        Pane::Build => Icon::Build,
+        Pane::Debug => Icon::Debug,
+        Pane::Agent => Icon::Agent,
         Pane::Inspector => Icon::Inspector,
         Pane::Problems => Icon::Problems,
         Pane::Run => Icon::Runs,
@@ -114,7 +118,7 @@ impl Ide {
             };
             (pane.clone(), item)
         };
-        let mut items: Vec<_> = zones.zone(area).views.iter().map(item).collect();
+        let mut items: Vec<_> = zones.zone(area).views.iter().filter(|pane| areas::has_icon(pane, area)).map(item).collect();
         if area == Area::Bottom {
             items.reverse();
         }

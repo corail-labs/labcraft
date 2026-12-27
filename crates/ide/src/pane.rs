@@ -12,6 +12,11 @@ use serde::{Deserialize, Serialize};
 pub enum Pane {
     Project,
     Palette,
+    /// The four to come (ide.md 6): what each shows is in `crate::planned`.
+    Search,
+    Build,
+    Debug,
+    Agent,
     Inspector,
     Problems,
     Run,
@@ -26,13 +31,18 @@ pub enum Pane {
     Type(String),
 }
 
-/// The views, which `View` shows and folds (`view.toggle_panel`), by the names of commands.md 6.7.
+/// The views, which `View` shows and folds (`view.toggle_panel`), by the names of commands.md 6.7. Those of an area are in its
+/// order in the layout of ide.md 2.
 pub const PANELS: &[(Pane, &str, &str)] = &[
     (Pane::Project, "project", "Project"),
     (Pane::Palette, "palette", "Palette"),
+    (Pane::Search, "search", "Search"),
+    (Pane::Build, "build", "Build"),
     (Pane::Inspector, "inspector", "Inspector"),
+    (Pane::Agent, "agent", "Agent"),
     (Pane::Problems, "problems", "Problems"),
     (Pane::Run, "run", "Run"),
+    (Pane::Debug, "debug", "Debug"),
 ];
 
 impl Pane {
