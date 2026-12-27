@@ -173,12 +173,13 @@ fn a_match_tab_in_a_shipped_function_switches_branch_without_editing() {
     steps(&mut harness, 6);
     harness.state().host.sent.borrow_mut().clear();
     let (second, _) = arms::tabs(&harness);
+    assert_eq!(harness.query_all_by_label("other, core.add").count(), 0, "the first branch is shown");
     click_at(&mut harness, second, Modifiers::NONE);
     steps(&mut harness, 6);
     let sent: Vec<String> = harness.state().host.sent.borrow().iter().map(|(id, _)| id.clone()).collect();
     assert!(sent.iter().any(|id| id == "view.set_state"), "expected view.set_state, got {sent:?}");
     assert!(sent.iter().all(|id| id == "view.set_state" || id == "history.list"), "unexpected command sent: {sent:?}");
-    assert!(harness.state().host.session.borrow().view().main.drawing.as_ref().unwrap().placed.iter().any(|n| n.name == "other"), "the second branch is shown");
+    assert_eq!(harness.query_all_by_label("other, core.add").count(), 1, "the second branch is shown");
 }
 
 /// A session with one shipped library, `tool`, whose function `probe` has one node, and `main`, which calls it.
