@@ -153,7 +153,7 @@ jobs:
       # A runner has no display and no graphics card: Xvfb is the one, lavapipe (Vulkan in software) the other.
       - name: A virtual display, to try the window
         if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libvulkan1 xvfb
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 xvfb
       # What a user types in the folder of the archive, on a copy of it, so that the trace of the run is not shipped:
       # the examples check, check_voltage runs against a simulated multimeter, first_bench against its own simulation
       # file, the viewer starts and prints its version, then opens its window.
