@@ -10,6 +10,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use craft_ui_contract::contract::{Props as _, ShowContainer as _};
+use craft_ui_contract::runtime::env::Env;
 use craft_ui_shell::shell::{DocumentWindow, Title, TitleBar};
 
 use crate::icon::{self, Icon};
@@ -54,9 +55,18 @@ pub fn show(ui: &mut egui::Ui, salt: impl Hash + Debug, document: &Document<'_>,
     let (mut close, mut back) = (false, false);
     let shown = window
         .show(ui, |ui, _| {
+            // The runtime also measures the content, unseen, in the main window, which has another room: egui would keep the sizes of
+            // the panels drawn there, and the window would show them for one frame. The window has the size it was given.
+            if ui.is_sizing_pass() {
+                ui.expand_to_include_rect(ui.max_rect());
+                return;
+            }
             let most = back_width(ui.available_width());
+            // Its height from the first frame on, when egui has none to go by yet.
+            let height = Env::of(ui).tokens.size.bar.title;
             close |= egui::Panel::top(egui::IdSalt::new(("document-bar", &salt)))
                 .frame(egui::Frame::new())
+                .min_size(height)
                 .show_separator_line(false)
                 .show(ui, |ui| {
                     TitleBar::new()
@@ -108,5 +118,26 @@ mod tests {
         let (wide, narrow) = (button(960.0), button(360.0));
         assert!((150.0..=194.0).contains(&wide), "the name is cut at 160 points: {wide}");
         assert!(narrow > 34.0 && narrow <= 94.0, "at a sixth of the bar: {narrow}");
+    }
+
+    /// The runtime measures the content of a window in the main window, where it has another room: egui would keep the sizes of
+    /// the panels drawn there, and the window would show them for one frame.
+    #[test]
+    fn what_the_window_shows_is_never_drawn_to_be_measured() {
+        let ctx = egui::Context::default();
+        let mut drawn = Vec::new();
+        for _ in 0..3 {
+            let place = egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(400.0, 300.0));
+            let mark = egui::ImageSource::Uri("none".into());
+            let document = Document { mark, name: "ide", title: "main", back: Some("project"), place: Some(place) };
+            let input =
+                egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0))), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                show(ui, "one", &document, |ui| drawn.push(ui.is_sizing_pass()));
+            });
+            output.textures_delta.clear();
+        }
+        assert!(!drawn.is_empty(), "the window is drawn");
+        assert!(!drawn.contains(&true), "drawn in a measuring pass: {drawn:?}");
     }
 }

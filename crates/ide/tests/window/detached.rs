@@ -52,6 +52,8 @@ pub(super) struct Child {
     pub(super) id: Option<ViewportId>,
     pub(super) events: Vec<Event>,
     pub(super) elements: Vec<Element>,
+    /// Where the mark of its bar was in each of its passes: the window of the project may draw it more than once in a frame.
+    marks: Vec<Rect>,
 }
 
 thread_local! {
@@ -121,7 +123,11 @@ pub(super) fn open_windows(ctx: &egui::Context) {
         let asked = output.viewport_output.into_iter().flat_map(|(id, output)| output.commands.into_iter().map(move |command| (id, command)));
         ASKED.with_borrow_mut(|commands| commands.extend(asked));
         let drawn = output.platform_output.accesskit_update.take().map(elements).unwrap_or_default();
-        CHILDREN.with_borrow_mut(|children| children.entry(title).or_default().elements = drawn);
+        CHILDREN.with_borrow_mut(|children| {
+            let child = children.entry(title).or_default();
+            child.marks.extend(drawn.iter().find(|element| element.text.as_deref() == Some("labcraft logo")).map(|mark| mark.rect));
+            child.elements = drawn;
+        });
     });
 }
 
@@ -234,6 +240,26 @@ fn a_size_typed_in_a_detached_window_stays_until_it_is_entered() {
     send(&mut harness, "helper", enter(false));
     steps(&mut harness, 4);
     assert!(text_of(&harness, "/p/helper.lcf").contains("    top 7\n"), "{}", text_of(&harness, "/p/helper.lcf"));
+}
+
+/// The bar of a window keeps its height, and the mark in it its place, each time it is drawn: from the first one, and while the
+/// focus goes from one window to another, through no window at all, as the system does it.
+#[test]
+fn the_mark_in_the_bar_of_a_window_never_moves() {
+    let mut harness = detached();
+    harness.state().host.session.borrow_mut().execute("view.detach", &json!({ "function": "main" })).unwrap();
+    steps(&mut harness, 4);
+    for focused in ["none", "main", "none", "helper"] {
+        focus(&mut harness, Some(focused));
+        steps(&mut harness, 2);
+    }
+    CHILDREN.with_borrow(|children| {
+        assert_eq!(children.keys().collect::<Vec<_>>(), ["helper", "main"]);
+        for (title, child) in children {
+            assert!(child.marks.len() >= 16, "the mark is in the bar of {title} each time: {:?}", child.marks);
+            assert!(child.marks.iter().all(|mark| *mark == child.marks[child.marks.len() - 1]), "{title}: {:?}", child.marks);
+        }
+    });
 }
 
 /// Where the wire of `s` starts and the input `a` of `y`, which takes an `f64`, from the place of the node on the screen.
