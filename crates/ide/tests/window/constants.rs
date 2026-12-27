@@ -332,7 +332,7 @@ fn box_of_k(harness: &Harness<'_, State>) -> (egui::Rect, f32) {
 
 /// The wheel turned at `at`, `dy` points (down for less than nothing), with `modifiers`, then the frames that its smoothing
 /// spreads it over.
-fn wheel_at(harness: &mut Harness<'_, State>, at: egui::Pos2, dy: f32, modifiers: Modifiers) {
+pub(super) fn wheel_at(harness: &mut Harness<'_, State>, at: egui::Pos2, dy: f32, modifiers: Modifiers) {
     harness.input_mut().events.extend([
         egui::Event::ModifiersChanged(modifiers),
         egui::Event::PointerMoved(at),

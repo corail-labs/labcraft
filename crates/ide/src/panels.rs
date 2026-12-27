@@ -1040,7 +1040,16 @@ pub fn run(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPane
     });
     ui.separator();
     match tab {
-        RunTab::Run => run_body(ui, shown, values_shown, panel),
+        // A place of its own for each function, and not that of `Console`.
+        RunTab::Run => {
+            egui::ScrollArea::vertical()
+                .id_salt(("ide-run", &shown.function))
+                .auto_shrink([false, false])
+                // As low as the panel: 64 points at least otherwise, whose end passes the bottom of a low panel.
+                .min_scrolled_height(0.0)
+                .show(ui, |ui| run_body(ui, shown, values_shown, panel))
+                .inner
+        }
         RunTab::Console => {
             console(ui, shown.function.is_some(), panel.said.is_some(), panel.console);
             None

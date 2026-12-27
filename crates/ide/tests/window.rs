@@ -3790,6 +3790,39 @@ fn the_console_tab_shows_the_lines_of_the_run_with_their_times_and_a_new_run_emp
     }
 }
 
+/// ide.md 4, issue 609: the tab `Run` scrolls. In a window 600 high, a run with twelve outputs, a line each, passes the bottom of
+/// the panel; the wheel brings the last line of the panel, `Open a trace…`, above the status bar, and the first one back; so
+/// too in a panel 60 lower, which leaves about 40 under its tabs.
+#[test]
+fn the_panel_run_scrolls_to_its_last_line() {
+    let mut harness = bench_harness(false, "light");
+    harness.set_size(egui::vec2(1280.0, 600.0));
+    steps(&mut harness, 3);
+    click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+    steps(&mut harness, 3);
+    let outputs: Vec<Value> = (1..=12).map(|index| json!({ "name": format!("o{index}"), "value": index })).collect();
+    let report = json!({ "status": "ok", "run": "r1", "function": "answer", "clock": { "real_ms": 9.0 }, "outputs": outputs });
+    *harness.state().host.scripted.borrow_mut() = [report].into_iter().collect();
+    harness.key_press(Key::F5);
+    steps(&mut harness, 6);
+    let first = harness.get_by_label("Run on").rect();
+    let last = |harness: &Harness<'_, State>| harness.get_by_label("Open a trace…").rect();
+    let status = harness.get_by_label("answer.lcf · saved").rect().top();
+    assert!(first.bottom() < status && last(&harness).top() > status, "{first:?}, {:?}, {status}", last(&harness));
+    constants::wheel_at(&mut harness, first.center(), -1000.0, Modifiers::NONE);
+    shot(&mut harness, "run-scrolled");
+    assert!(last(&harness).bottom() < status, "{:?}, {status}", last(&harness));
+    constants::wheel_at(&mut harness, first.center(), 1000.0, Modifiers::NONE);
+    assert_eq!(harness.get_by_label("Run on").rect(), first);
+    let divider = egui::pos2(first.center().x, tab_centre(&harness, "Problems").y - 16.0);
+    drag(&mut harness, divider, divider + egui::vec2(0.0, 60.0), None);
+    let low = harness.get_by_label("Run on").rect();
+    assert!((low.top() - first.top() - 60.0).abs() < 4.0, "the panel is lower: {low:?}, {first:?}");
+    constants::wheel_at(&mut harness, low.center(), -1000.0, Modifiers::NONE);
+    shot(&mut harness, "run-scrolled-low");
+    assert!(last(&harness).bottom() < status, "{:?}, {status}", last(&harness));
+}
+
 /// A double click anywhere on the pill of a constant opens its field in the window (#351, the owner's reflex,
 /// 2026-11-29): on its text (24 points left of the terminal of `a.b`), on the end of its capsule past the text (12
 /// points), and on the terminal. At 100 %, the pill of `1.5` ends 8 units left of its terminal (notation 3.2) and its
