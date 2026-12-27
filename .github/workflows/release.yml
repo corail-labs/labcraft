@@ -150,7 +150,8 @@ jobs:
             cp "$file" "$out/$file"
           done
           cp libs/visa/sim/*.toml "$out/sim/"
-      # A runner has no display and no graphics card: Xvfb is the one, lavapipe (Vulkan in software) the other.
+      # The Linux runner has no display and no graphics card: Xvfb is the one, lavapipe (Vulkan in software) the other.
+      # libxkbcommon-x11, the keyboard under X11, is not on its image; a desktop has it.
       - name: A virtual display, to try the window
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 xvfb
@@ -171,7 +172,7 @@ jobs:
           "./labcraft$EXE" --version
           # The window of the archive, on an example: `--version` returns before any window opens. With LABCRAFT_FRAMES,
           # stderr says which adapter draws, then, about 15 s later, how the motion over the function went (cli.md 8). The
-          # figures of the frames are not judged: a runner has no graphics card. A profile of its own, in try/.
+          # figures of the frames are not judged: most runners draw in software. A profile of its own, in try/.
           export LABCRAFT_CONFIG_DIR="$PWD/.window/config" LABCRAFT_ATTACH_DIR="$PWD/.window/attach"
           export LABCRAFT_NO_UPDATE_CHECK=1
           mkdir .window
@@ -194,6 +195,7 @@ jobs:
           done
           cat .window/stderr.txt
           if ! grep -qE "$drawn" .window/stderr.txt; then
+            cat .window/xvfb.txt 2> /dev/null || true
             echo "::error::the window of the archive did not draw examples/first_bench.lcf"
             exit 1
           fi
