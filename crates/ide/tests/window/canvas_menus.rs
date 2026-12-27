@@ -149,6 +149,38 @@ fn arrange_from_the_empty_canvas_takes_the_whole_function() {
     assert_eq!(text_of(&harness, "/p/main.lcf"), THREE);
 }
 
+/// A session with one shipped library, `tool`, whose function `pick` has a `match` named `seen` and a node named `quit`.
+fn with_a_shipped_match() -> Fake {
+    let shipped = Shipped::new(vec![labcraft_engine::ShippedLibrary {
+        name: "tool",
+        manifest: "name = \"tool\"\n",
+        files: vec![labcraft_engine::ShippedFile {
+            name: "pick.lcf",
+            bytes: b"labcraft 1\n\nuse core\n\nfn pick(x: f64, on: bool) -> (seen: f64) {\n    quit = core.abs(x)\n    seen = match on {\n        true => yield quit\n        false => {\n            other = core.add(x, 1.0)\n            yield other\n        }\n    }\n}\n",
+        }],
+        simulations: Vec::new(),
+    }]);
+    let main = "labcraft 1\n\nuse core\nuse tool\n\nfn main(x: f64, on: bool) -> (y: f64) {\n    a = tool.pick(x, on)\n    y = core.add(a, 1.0)\n}\n";
+    fake_in(&[("/p/main.lcf", main)], Arc::new(Still), shipped)
+}
+
+/// In a function of a shipped library, clicking the second tab of a `match` sends `view.set_state`, shows the other branch,
+/// and sends no editing command (`history.list` is allowed).
+#[test]
+fn a_match_tab_in_a_shipped_function_switches_branch_without_editing() {
+    let mut harness = harness(with_a_shipped_match());
+    harness.state().host.send("view.show_function", json!({ "function": "tool.pick" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    harness.state().host.sent.borrow_mut().clear();
+    let (second, _) = arms::tabs(&harness);
+    click_at(&mut harness, second, Modifiers::NONE);
+    steps(&mut harness, 6);
+    let sent: Vec<String> = harness.state().host.sent.borrow().iter().map(|(id, _)| id.clone()).collect();
+    assert!(sent.iter().any(|id| id == "view.set_state"), "expected view.set_state, got {sent:?}");
+    assert!(sent.iter().all(|id| id == "view.set_state" || id == "history.list"), "unexpected command sent: {sent:?}");
+    assert!(harness.state().host.session.borrow().view().main.drawing.as_ref().unwrap().placed.iter().any(|n| n.name == "other"), "the second branch is shown");
+}
+
 /// A session with one shipped library, `tool`, whose function `probe` has one node, and `main`, which calls it.
 fn with_a_shipped_call() -> Fake {
     let shipped = Shipped::new(vec![labcraft_engine::ShippedLibrary {
