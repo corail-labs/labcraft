@@ -14,7 +14,8 @@ fn field_on(drawing: &Drawing, name: &str) -> Field {
     let port = drawing.ports.iter().find(|port| port.name == name && port.input).unwrap_or_else(|| panic!("no input {name}"));
     let (x, y, width, height) = port.constant.unwrap_or_else(|| panic!("no box on {name}"));
     let centre = Pos2::new((x + width / 2) as f32, (y + height / 2) as f32) / 100.0;
-    let (kind, literal, at, _, boxed) = fields::input_under(drawing, port.placed.unwrap(), centre, Vec2::ZERO, &|_| true).unwrap();
+    let (kind, literal, at, _, boxed) =
+        fields::input_under(drawing, port.placed.unwrap(), centre, Vec2::ZERO, fields::INPUT_REACH, &|_| true).unwrap();
     let ty = port.ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default();
     Field::constant(kind, &literal, &ty, at, port.placed, boxed)
 }
@@ -114,7 +115,8 @@ fn a_hole_and_a_dot_open_a_box_where_the_constant_will_be() {
     // The dot of the default `""` of `message`.
     let port = drawn.ports.iter().find(|port| port.name == "b.message" && port.input).unwrap();
     let centre = Pos2::new(port.x as f32, port.y as f32) / 100.0;
-    let (kind, literal, at, _, boxed) = fields::input_under(&drawn, port.placed.unwrap(), centre, Vec2::ZERO, &|_| true).unwrap();
+    let (kind, literal, at, _, boxed) =
+        fields::input_under(&drawn, port.placed.unwrap(), centre, Vec2::ZERO, fields::INPUT_REACH, &|_| true).unwrap();
     let dot = Field::constant(kind, &literal, "string", at, port.placed, boxed);
     assert!(dot.quotes);
     assert_eq!(dot.text, "");
@@ -175,7 +177,7 @@ fn a_template_opens_in_its_box() {
     let unnamed = drawn.ports.iter().find(|port| port.placed == t && port.input && port.name != "t.template" && !port.never.is_empty());
     let unnamed = unnamed.expect("an argument that no wire reaches");
     let centre = unnamed.constant.map(fields::units).expect("the box of `2.0`").center();
-    let opened = fields::input_under(&drawn, unnamed.placed.unwrap(), centre, Vec2::ZERO, &|_| true);
+    let opened = fields::input_under(&drawn, unnamed.placed.unwrap(), centre, Vec2::ZERO, fields::INPUT_REACH, &|_| true);
     assert!(!opened.is_some_and(|(kind, ..)| matches!(kind, FieldKind::Template { .. })), "`2.0` is no template");
     assert_eq!(fields::template_under(&drawn, centre, &|_| true), None);
 }

@@ -292,6 +292,16 @@ in progress writes nothing (2.4).
   types, and so does Option on macOS: this is why "Format file", Shift+Alt+F in the `Text` panel, is Cmd+Shift+F there.
   The keys below act when the canvas has the focus.
 
+**What a press takes on a node.** A terminal, and the free end of an open wire, takes what is within 6 points of the screen of its centre, 5 units at
+the least. Below
+`zoom.names` (75 %, [7](visual-notation.md)), inside the body of a node, it is taken by its dot alone: the rest of the body
+takes the node, so that a click selects it and a drag moves it. Below `zoom.coarse` (40 %), where the node is a plain
+rectangle that draws no dot, all of the rectangle takes the node. Outside the body, a terminal keeps its reach at every
+zoom, so that a wire can start and end there, and a wire under way ends on a terminal from inside the body too. What lights
+up before the click, the tooltip, the hint of the status bar, the drag, the double-click and the right click follow the
+same rule. It is that of a node: a structure keeps the reach of its terminals, since what its frames hold is not the
+structure.
+
 **With the pointer.**
 
 | Gesture | On | Does |
@@ -855,8 +865,9 @@ so that no wire starts unasked; the setting "click on a terminal" on `wire` star
   wire under way. On an output, or on an input that a wire feeds, it is the two clicks: the wire starts, whether or not
   the terminal was selected before.
 - **A branch.** Alt and a click on a wire start one, as Alt and a drag do.
-- **The first `after:` of a node** (#349). The order terminal of a node shows on hover of the node, and on
-  every node that can take it while a wire is drawn, in `ink.muted`, where an `after:` has it ([3.1](visual-notation.md), [3.2](visual-notation.md)). A wire ended
+- **The first `after:` of a node** (#349). The order terminal of a node shows when the pointer is near the place where
+  it stands (within 6 units in the body of the node, so that it does not show from the middle of a small one, and within
+  9 points of the screen, 7.5 units at the least, around it), and on every node that can take it while a wire is drawn, in `ink.muted`, where an `after:` has it ([3.1](visual-notation.md), [3.2](visual-notation.md)). A wire ended
   there writes `after:` (`wire.connect` to `node.after`), whatever the type of its value.
 
 **An open wire.** A double-click on the empty canvas, a wire started from an output, leaves the wire there, its bends

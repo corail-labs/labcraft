@@ -392,6 +392,9 @@ fn box_of_default(port: &Port) -> Option<Boxed> {
     Some(boxed(units(port.constant?), Some(port.in_box?)))
 }
 
+/// How near the terminal of an input a double-click reaches it, in units.
+pub(crate) const INPUT_REACH: f32 = 6.0;
+
 /// An input of a node under `unit` that a field edits, with the text it opens with as the file writes it, where, its
 /// port, by its index in [`Drawing::ports`], and the box it is edited in (notation 2.6): a constant or a hole, by the
 /// box of that input (two boxes may show the same text), else the dot of a default, a hole or an input that holds
@@ -402,6 +405,7 @@ pub(crate) fn input_under(
     placed: usize,
     unit: Pos2,
     offset: Vec2,
+    reach: f32,
     visible: &dyn Fn(Option<usize>) -> bool,
 ) -> Option<(FieldKind, String, Pos2, usize, Option<Boxed>)> {
     let mut near: Option<(f32, FieldKind, String, Pos2, usize, Option<Boxed>)> = None;
@@ -420,7 +424,7 @@ pub(crate) fn input_under(
             Some(rect) if rect.expand(2.0).contains(unit) => 0.0,
             _ => point.distance(unit),
         };
-        if distance > 6.0 || near.as_ref().is_some_and(|(best, ..)| *best <= distance) {
+        if distance > reach || near.as_ref().is_some_and(|(best, ..)| *best <= distance) {
             continue;
         }
         let at = pill.map_or(point - BESIDE, |rect| rect.min) - offset;
@@ -809,7 +813,10 @@ impl Canvas {
         let texts = texts_of(&drawing, placed);
         let under = |text: &str| texts.iter().find(|written| written.text == text && written.rect.translate(offset).expand(2.0).contains(unit));
         // An input: a pill of a constant, a dot of a default, a hole; the template of a `string.format`.
-        if let Some((kind, text, at, port, boxed)) = input_under(&drawing, placed, unit, offset, &visible) {
+        // Below `zoom.names`, in the box of its node, a terminal is reached by its dot or its box alone (notation 2.6).
+        let input = crate::reach_on_a_node(&drawing, &self.index, unit, self.viewport.zoom, &visible, INPUT_REACH)
+            .and_then(|reach| input_under(&drawing, placed, unit, offset, reach, &visible));
+        if let Some((kind, text, at, port, boxed)) = input {
             let shaped = drawing.ports.get(port).map(|port| (port.opening, type_of(&drawing, port.ty)));
             self.open_constant(kind, text, at, Some(placed), shaped, boxed, intents);
             return true;

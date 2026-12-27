@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use egui::{Color32, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2};
 use labcraft_diagram::style;
-use labcraft_diagram::{Choice, Drawing, Leaving, Overlay, Reframing, Series, Shape, TabKind, Trace};
+use labcraft_diagram::{Choice, Detail, Drawing, Leaving, Overlay, Reframing, Series, Shape, TabKind, Trace};
 
 mod arrays;
 mod blockdrag;
@@ -1692,7 +1692,8 @@ impl Canvas {
         // list of the elements (notation 2.6, #525).
         if let Some(unit) = double.filter(|_| !opened && patterns.is_none() && !self.field_open()) {
             let offset_of = |placed: usize| frame.offset_of(Some(placed));
-            if let Some(found) = naming::input_at(drawing, unit, &offset_of, &visible) {
+            let reach = reach_on_a_node(drawing, &self.index, unit, zoom, &visible, naming::REACH);
+            if let Some(found) = naming::input_at(drawing, unit, reach, &offset_of, &visible) {
                 let placed = drawing.element_inputs.get(found).map(|input| input.placed);
                 self.open_naming(drawing, found, Some(unit - frame.offset_of(placed)));
                 opened = self.naming.is_some();
@@ -1924,7 +1925,7 @@ impl Canvas {
         let function = frame.drawing.placed.get(placed).map(|found| &found.opens).filter(|opens| !opens.is_empty())?;
         // The reach of a terminal as a press or a right-click finds it, at this zoom.
         let visible = |within: Option<usize>| frame.visible(within);
-        let on_terminal = port_at(&frame.drawing, unit, (6.0 / self.viewport.zoom).max(5.0), &visible).is_some();
+        let on_terminal = port_pressed(&frame.drawing, &self.index, unit, self.viewport.zoom, &visible).is_some();
         (!on_terminal).then(|| function.clone())
     }
 
@@ -1933,7 +1934,7 @@ impl Canvas {
     fn unit_glyph_at(&self, frame: &Frame, unit: Pos2) -> Option<String> {
         let placed = frame.drawing.placed.get(frame.hovered?).filter(|found| found.unit_glyph && !found.name.is_empty())?;
         let visible = |within: Option<usize>| frame.visible(within);
-        let on_terminal = port_at(&frame.drawing, unit, (6.0 / self.viewport.zoom).max(5.0), &visible).is_some();
+        let on_terminal = port_pressed(&frame.drawing, &self.index, unit, self.viewport.zoom, &visible).is_some();
         (!on_terminal).then(|| placed.name.clone())
     }
 
@@ -1995,7 +1996,8 @@ impl Canvas {
             return;
         }
         if response.drag_started_by(PointerButton::Primary) && frame.offsets.is_none() {
-            let from = ctx.input(|input| input.pointer.press_origin()).map(unit_of);
+            // All of a plain rectangle takes its node: the drag goes to the move, past what is not drawn there.
+            let from = ctx.input(|input| input.pointer.press_origin()).map(unit_of).filter(|&from| !self.on_a_plain_rectangle(frame, from));
             // The corner of a text or an array enlarges it, its left edge changes its width, and the dot right of a
             // constant written on a terminal draws a wire to a second input, before the terminal near them and the node
             // they are on (notation 2.7).
@@ -2031,8 +2033,8 @@ impl Canvas {
             // A drag of the end of an open wire moves it, or wires it on a terminal that takes it (notation 2.7; decision of
             // the owner, 2026-12-17). A terminal there goes first.
             if let Some(from) = from.filter(|_| !modifiers.alt && !modifiers.command)
-                && port_at(drawing, from, (6.0 / zoom).max(5.0), &visible).is_none()
-                && let Some((found, true)) = open::find(drawing, &frame.groups, from, (open_end_reach(zoom), 0.0), &visible)
+                && port_pressed(drawing, &self.index, from, zoom, &visible).is_none()
+                && let Some((found, true)) = open::find(drawing, &frame.groups, from, (self.open_end_reach(frame, from), 0.0), &visible)
                 && let Some(taken) = Wiring::open(drawing, &found, from, wiring::State::Dragging)
             {
                 self.wiring = Some(taken);
@@ -2048,7 +2050,7 @@ impl Canvas {
             // terminal goes first.
             let pill = from.filter(|_| !modifiers.alt && !modifiers.command).and_then(|from| fields::pill_under(drawing, from, &visible));
             let inside = pill.filter(|(_, capsule)| from.is_some_and(|from| capsule.contains(from)));
-            let port = from.filter(|_| inside.is_none()).and_then(|from| port_at(drawing, from, (6.0 / zoom).max(5.0), &visible));
+            let port = from.filter(|_| inside.is_none()).and_then(|from| port_pressed(drawing, &self.index, from, zoom, &visible));
             // The same setting as for a wire (notation 2.6): Shift and Alt when Alt alone is the desktop's.
             let moves_terminal = shown.alt_routes(modifiers);
             // A terminal of the frame of the function moves along its edge by its name, the pill of its default, or Alt on
@@ -2547,7 +2549,7 @@ impl Canvas {
     fn notch_under(&self, frame: &Frame, at: Pos2) -> Option<(usize, usize)> {
         let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
         let visible = |within: Option<usize>| frame.visible(within);
-        if terminal_near(drawing, at, zoom, &visible).is_some() {
+        if terminal_pressed(drawing, &self.index, at, zoom, &visible).is_some() {
             return None;
         }
         let (value, notch) = wiring::notch_near(drawing, at, (6.0 / zoom).max(5.0), &visible)?;
@@ -2557,13 +2559,21 @@ impl Canvas {
         drawing.ports.iter().position(|port| std::ptr::eq(port, notch)).map(|notch| (value, notch))
     }
 
+    /// How near the free end of an open wire a press at `at` must be to take it, in units: as near as a terminal (notation
+    /// 2.6, 2.7); under zero where nothing takes it.
+    fn open_end_reach(&self, frame: &Frame, at: Pos2) -> f32 {
+        let zoom = self.viewport.zoom;
+        let visible = |within: Option<usize>| frame.visible(within);
+        reach_on_a_node(&frame.drawing, &self.index, at, zoom, &visible, port_reach(zoom)).unwrap_or(-1.0)
+    }
+
     /// The open wire under `at` as a press takes it (notation 2.7): its end as a terminal, before a node it lies on; its
     /// line as another wire, after a node (2.6).
     fn open_under(&self, frame: &Frame, at: Pos2) -> Option<(open::Open, bool)> {
         let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
         let visible = |within: Option<usize>| frame.visible(within);
         let reach = (5.0 / zoom).max(WIRE_REACH);
-        let found = open::find(drawing, &frame.groups, at, (open_end_reach(zoom), reach), &visible)?;
+        let found = open::find(drawing, &frame.groups, at, (self.open_end_reach(frame, at), reach), &visible)?;
         let on_node = matches!(self.hit_at(frame, at), Some(Hit::Node(_)));
         (found.1 || !on_node).then_some(found)
     }
@@ -2617,7 +2627,7 @@ impl Canvas {
     fn just_started(&self, frame: &Frame, at: Pos2) -> bool {
         let Some(wiring) = self.wiring.as_ref().filter(|wiring| !wiring.bent) else { return false };
         match &wiring.open {
-            Some(open) => open::end_on_canvas(&frame.drawing, open).distance(at) <= open_end_reach(self.viewport.zoom),
+            Some(open) => open::end_on_canvas(&frame.drawing, open).distance(at) <= port_reach(self.viewport.zoom),
             None => self.on_start(frame, at),
         }
     }
@@ -3622,9 +3632,10 @@ impl Canvas {
             Some(lifting::Handle::Dot(..)) => return Some(hints::Over::of(hints::Target::Dot)),
             None => {}
         }
-        let pill = (!held.alt && !held.command).then(|| fields::pill_under(drawing, at, &visible)).flatten();
+        let plain = self.on_a_plain_rectangle(frame, at);
+        let pill = (!held.alt && !held.command && !plain).then(|| fields::pill_under(drawing, at, &visible)).flatten();
         let inside = pill.filter(|(_, capsule)| capsule.contains(at));
-        let port = inside.is_none().then(|| port_at(drawing, at, (6.0 / zoom).max(5.0), &visible)).flatten();
+        let port = inside.is_none().then(|| port_pressed(drawing, &self.index, at, zoom, &visible)).flatten();
         let of_the_function = |port: usize| drawing.ports.get(port).is_some_and(|found| found.frame && found.placed.is_none());
         let by_label = inside.is_none() && !held.command && port.is_none_or(of_the_function);
         if by_label && let Some(port) = signature::terminal_by_label(drawing, at) {
@@ -3938,7 +3949,7 @@ impl Canvas {
             }
             frame.ctx.set_cursor_icon(pull.cursor());
         }
-        let hovered = frame.at.and_then(|at| {
+        let hovered = frame.at.filter(|&at| !self.on_a_plain_rectangle(frame, at)).and_then(|at| {
             fields::pill_under(drawing, at, &visible).or(match handle {
                 Some(lifting::Handle::Dot(port, area)) => Some((port, area)),
                 _ => None,
@@ -3958,20 +3969,22 @@ impl Canvas {
         let over_plus = frame.at.and_then(|at| lifting::plus_under(drawing, at, &|placed| self.grid.shown(placed, &visible)));
         for placed in frame.hovered.into_iter().chain(selected.iter().copied()).chain(over_plus.map(|(placed, _)| placed)) {
             let Some(found) = drawing.placed.get(placed) else { continue };
-            if let Some(area) = found.constant.map(fields::units).filter(|_| found.box_size.is_some()) {
+            // Only what a press takes: nothing that a plain rectangle holds.
+            let taken = |at: Pos2| !self.on_a_plain_rectangle(frame, at);
+            if let Some(area) = found.constant.map(fields::units).filter(|area| found.box_size.is_some() && taken(area.center())) {
                 paint_corner(painter, screen(area), zoom, muted);
             }
             // The `+` of an enlarged array, as the `+` after the tabs.
-            if let Some(array) = &found.array {
+            if let Some(array) = found.array.as_ref().filter(|array| taken(fields::units(array.plus).center())) {
                 paint_plus(painter, screen(fields::units(array.plus)), zoom, theme);
             }
         }
     }
 
     /// The corner or the dot of a constant under `at`, in units, as a press takes them (notation 2.7); none with Alt or Ctrl
-    /// held, which a terminal takes.
+    /// held, which a terminal takes, nor on a plain rectangle, which draws none.
     fn handle_at(&self, frame: &Frame, at: Pos2, held: egui::Modifiers) -> Option<lifting::Handle> {
-        if held.alt || held.command {
+        if held.alt || held.command || self.on_a_plain_rectangle(frame, at) {
             return None;
         }
         let visible = |within: Option<usize>| frame.visible(within);
@@ -4023,11 +4036,14 @@ impl Canvas {
                 frame.ctx.request_repaint();
             }
         }
-        // The `after:` that a node does not have yet shows on hover of the node (notation 2.7).
+        // The `after:` that a node does not have yet shows near its place (notation 2.7).
         let muted = egui::Stroke::new((1.5 * zoom).max(1.0), theme.color("ink.muted"));
+        // A structure holds its own header and edges, not the place above a node inside it.
+        let node = frame.hovered.filter(|&at| drawing.placed.get(at).is_some_and(|found| found.holds.is_empty()));
         if self.wiring.is_none()
-            && let Some(hovered) = frame.hovered
-            && let Some(port) = drawing.latent_order_of(hovered).and_then(|at| drawing.ports.get(at))
+            && !self.draws_structure()
+            && let Some(at) = frame.at
+            && let Some(port) = latent_order_near(drawing, at, zoom, node, &|within| frame.visible(within))
         {
             paint_latent_order(painter, drawing, port, zoom, muted, &screen);
         }
@@ -4285,7 +4301,7 @@ fn grip_under(
     zoom: f32,
     visible: &dyn Fn(Option<usize>) -> bool,
 ) -> Option<(sizing::Target, Grip)> {
-    if port_at(drawing, at, (6.0 / zoom).max(5.0), visible).is_some()
+    if port_pressed(drawing, index, at, zoom, visible).is_some()
         || select::wire_at(drawing, groups, at, (5.0 / zoom).max(WIRE_REACH), visible).is_some()
     {
         return None;
@@ -4305,9 +4321,32 @@ fn values_edge_under(
     // The edge first, through the index: the scans of the terminals and the wires only near one. Their reach stops short
     // of the edge, so that the last value, a place above it, never hides it when zoomed out.
     let placed = values::edge_at(drawing, index, at, visible)?;
+    // All of a plain rectangle takes its node (notation 2.6).
+    if !Detail::Label.shown_at(zoom) && in_a_node(drawing, index, at, visible) {
+        return None;
+    }
     let clear =
         port_at(drawing, at, 5.0, visible).is_none() && select::wire_at(drawing, groups, at, (5.0 / zoom).clamp(WIRE_REACH, 5.0), visible).is_none();
     clear.then_some(placed)
+}
+
+/// The `after:` that a node does not have yet whose place is near `at`, in units (notation 2.7): within one and a half
+/// times the reach of a terminal; in the box of its node, within a terminal's width, so that it does not show from the
+/// symbol at the middle. None in the box of another node than its own, `hovered`.
+fn latent_order_near<'d>(
+    drawing: &'d Drawing,
+    at: Pos2,
+    zoom: f32,
+    hovered: Option<usize>,
+    visible: &dyn Fn(Option<usize>) -> bool,
+) -> Option<&'d labcraft_diagram::Port> {
+    let near = |port: &&labcraft_diagram::Port, reach: f32| visible(port.within) && wiring::centre(port).distance(at) <= reach;
+    if let Some(hovered) = hovered {
+        let port = drawing.latent_order_of(hovered).and_then(|port| drawing.ports.get(port))?;
+        return Some(port).filter(|port| near(port, style::terminal() as f32 / 100.0));
+    }
+    let latent = drawing.ports.iter().skip(drawing.real_ports().len()).filter(|port| near(port, 1.5 * port_reach(zoom)));
+    latent.min_by(|a, b| wiring::centre(a).distance(at).total_cmp(&wiring::centre(b).distance(at)))
 }
 
 /// The `after:` that a node does not have yet, where it would stand (notation 2.7): a hollow chevron in `ink.muted`, as the
@@ -4341,14 +4380,45 @@ pub fn bends_left_out(count: usize) -> String {
     format!("{bends} left out: the file cannot keep them where the wire goes")
 }
 
-/// How near the free end of an open wire a press takes it, in units: as near as a terminal (notation 2.7).
-fn open_end_reach(zoom: f32) -> f32 {
+/// The terminal within its whole reach of `at`, as a wire under way finds it: its dot, or for a terminal of the frame of
+/// the function, its name too.
+fn terminal_near(drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
+    port_at(drawing, at, port_reach(zoom), visible).or_else(|| signature::terminal_by_name(drawing, at))
+}
+
+/// As [`terminal_near`], the terminal that a press takes there ([`port_pressed`]).
+fn terminal_pressed(drawing: &Drawing, index: &Index, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
+    port_pressed(drawing, index, at, zoom, visible).or_else(|| signature::terminal_by_name(drawing, at))
+}
+
+/// The terminal that a press at `at` takes, within [`reach_on_a_node`].
+fn port_pressed(drawing: &Drawing, index: &Index, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
+    let elsewhere = port_reach(zoom);
+    // The nodes are looked through only with a terminal near.
+    port_at(drawing, at, elsewhere, visible)?;
+    port_at(drawing, at, reach_on_a_node(drawing, index, at, zoom, visible, elsewhere)?, visible)
+}
+
+/// How near the centre of a terminal, or the free end of an open wire (notation 2.7), takes what is there, in units: 6
+/// points of the screen, 5 units at the least.
+fn port_reach(zoom: f32) -> f32 {
     (6.0 / zoom).max(5.0)
 }
 
-/// The terminal under a click at `at`: its dot, or for a terminal of the frame of the function, its name too.
-fn terminal_near(drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
-    port_at(drawing, at, (6.0 / zoom).max(5.0), visible).or_else(|| signature::terminal_by_name(drawing, at))
+/// How near the centre of a terminal a press or a double-click at `at` must be to take it, in units (notation 2.6):
+/// `elsewhere`, but below `zoom.names` in the box of a node, its dot alone, and below `zoom.coarse`, where no dot is
+/// drawn, none: the rest takes the node.
+fn reach_on_a_node(drawing: &Drawing, index: &Index, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool, elsewhere: f32) -> Option<f32> {
+    if Detail::Name.shown_at(zoom) || !in_a_node(drawing, index, at, visible) {
+        return Some(elsewhere);
+    }
+    Detail::Label.shown_at(zoom).then(|| (style::terminal() as f32 / 200.0).min(elsewhere))
+}
+
+/// Whether `at` is in the box of a node that holds no frame: a structure is not taken by what is inside it.
+fn in_a_node(drawing: &Drawing, index: &Index, at: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> bool {
+    let node = select::node_at(drawing, index, at, visible);
+    node.and_then(|placed| drawing.placed.get(placed)).is_some_and(|found| found.holds.is_empty())
 }
 
 /// The terminal nearest `at` within `reach` units, shown, that a command wires.

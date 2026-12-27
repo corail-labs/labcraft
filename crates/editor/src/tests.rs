@@ -28,6 +28,7 @@ mod open;
 mod output_stub;
 mod reframing;
 mod scrolling;
+mod small_zoom;
 mod struct_fields;
 mod structure_constants;
 mod to_outputs;
@@ -2223,7 +2224,7 @@ fn a_pill_double_clicked_edits_its_own_input() {
     let nearest = |to: Pos2| *pills.iter().min_by(|a, b| a.right_center().distance(to).total_cmp(&b.right_center().distance(to))).unwrap();
     for to in ["sum.a", "sum.b"] {
         let pill = nearest(port(to));
-        let (kind, shown, _, _, _) = fields::input_under(&drawn, placed, pill.center(), Vec2::ZERO, &|_| true).unwrap();
+        let (kind, shown, _, _, _) = fields::input_under(&drawn, placed, pill.center(), Vec2::ZERO, fields::INPUT_REACH, &|_| true).unwrap();
         assert_eq!((kind, shown.as_str()), (FieldKind::Constant { to: to.to_owned(), arm: None, held: true }, "2.0"));
     }
     // F2 on the node selected renames its value; Delete in focus takes the constant out; a field waiting for its answer

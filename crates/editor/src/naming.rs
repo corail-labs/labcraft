@@ -11,7 +11,7 @@ use crate::sources::{clicked_elsewhere, take_key};
 use crate::wiring::centre;
 
 /// How near its terminal the pointer finds an input, in units.
-const REACH: f32 = 6.0;
+pub(crate) const REACH: f32 = 6.0;
 
 /// The id of the area of the list.
 const AREA: &str = "labcraft-element-list";
@@ -19,7 +19,13 @@ const AREA: &str = "labcraft-element-list";
 /// The input that names an element under `unit`, by its index in [`Drawing::element_inputs`]: the terminal of an element
 /// parameter, or its tag (or its hole) left of it, level with it; a `ui.get` or a `ui.set` anywhere on its face.
 /// `offset_of` moves a node where it glides.
-pub(crate) fn input_at(drawing: &Drawing, unit: Pos2, offset_of: &dyn Fn(usize) -> Vec2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
+pub(crate) fn input_at(
+    drawing: &Drawing,
+    unit: Pos2,
+    reach: Option<f32>,
+    offset_of: &dyn Fn(usize) -> Vec2,
+    visible: &dyn Fn(Option<usize>) -> bool,
+) -> Option<usize> {
     drawing.element_inputs.iter().position(|input| {
         let offset = offset_of(input.placed);
         let Some(port) = input.port.and_then(|port| drawing.ports.get(port)) else {
@@ -32,7 +38,9 @@ pub(crate) fn input_at(drawing: &Drawing, unit: Pos2, offset_of: &dyn Fn(usize) 
             return false;
         }
         let point = centre(port) + offset;
-        if point.distance(unit) <= REACH {
+        // No reach on a plain rectangle, which draws neither the box nor the tag below.
+        let Some(reach) = reach else { return false };
+        if point.distance(unit) <= reach {
             return true;
         }
         // A constant there by mistake, or a hole; the tag: a capsule left of the terminal, level with it.

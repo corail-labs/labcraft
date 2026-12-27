@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use egui::{Pos2, Response, Ui};
-use labcraft_diagram::{Drawing, FieldOf, Holds, Placed, Port, StructureKind, TabKind};
+use labcraft_diagram::{Detail, Drawing, FieldOf, Holds, Placed, Port, StructureKind, TabKind};
 use labcraft_types::WireName;
 
 use crate::fields::FieldKind;
@@ -901,13 +901,15 @@ impl Canvas {
         if let Some(tab) = tab {
             return Target::Node { placed: tab.structure, arm: drawing.arms.get(tab.arm).map(|arm| arm.arm) };
         }
-        // While nodes glide, their terminals and their constants are drawn away from their place.
-        if frame.offsets.is_none() {
+        // While nodes glide, their terminals and their constants are drawn away from their place. A plain rectangle
+        // draws neither.
+        if frame.offsets.is_none() && !self.on_a_plain_rectangle(frame, at) {
             // The box of a constant, or of a hole; just around it, the terminal goes first.
             let boxed = fields::box_under(drawing, at, &visible);
             let inside = boxed.filter(|(_, capsule)| capsule.contains(at));
-            let near = || crate::terminal_near(drawing, at, zoom, &visible);
-            if let Some(port) = inside.map(|(port, _)| port).or_else(near).or(boxed.map(|(port, _)| port)) {
+            let near = || crate::terminal_pressed(drawing, &self.index, at, zoom, &visible);
+            let around = boxed.filter(|_| Detail::Name.shown_at(zoom) || !crate::in_a_node(drawing, &self.index, at, &visible));
+            if let Some(port) = inside.map(|(port, _)| port).or_else(near).or(around.map(|(port, _)| port)) {
                 let found = drawing.ports.get(port);
                 if found.and_then(signature::frame_terminal).is_some() {
                     return Target::Terminal(port);

@@ -28,7 +28,8 @@ fn lit_in(theme: &str) {
     let structure = drawing.placed.iter().find(|placed| placed.name == "y").unwrap();
     let branch = unit(to_v[to_v.len() - 2]).lerp(unit(to_v[to_v.len() - 1]), 0.5);
     let targets = [
-        ("terminal", unit((input.x, input.y)), Some("a: f64")),
+        // Just outside its node: at 25 %, all of the node takes the node (notation 2.6).
+        ("terminal", unit((input.x, input.y)) - egui::vec2(1.0, 0.0), Some("a: f64")),
         ("constant", unit((left + width / 2, top + height / 2)), Some("b: f64")),
         ("branch", branch, None),
         ("structure", unit((structure.x + structure.width / 2, structure.y + 600)), None),

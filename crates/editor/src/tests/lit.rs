@@ -190,7 +190,7 @@ impl Look {
     }
 }
 
-/// Every point of a grid over several drawings, at three zooms, with Shift up and down: what is lit is what a click there then
+/// Every point of a grid over several drawings, at five zooms, with Shift up and down: what is lit is what a click there then
 /// selects, one thing or nothing, and the hint of the status bar never says that a click selects where nothing is lit.
 #[test]
 fn what_is_lit_is_what_a_click_selects() {
@@ -210,6 +210,9 @@ fn what_is_lit_is_what_a_click_selects() {
         for (zoom, held, across, down) in [
             (1.0, NONE, 13, 7),
             (1.0, egui::Modifiers::SHIFT, 29, 17),
+            (0.75, NONE, 23, 13),
+            (0.74, NONE, 19, 11),
+            (0.55, NONE, 29, 7),
             (0.5, egui::Modifiers::COMMAND, 37, 23),
             (0.5, NONE, 31, 11),
             (0.25, NONE, 37, 13),
@@ -340,11 +343,12 @@ fn what_a_click_works_without_selecting_is_not_lit() {
     assert_eq!(Look::new(&fields_shown, 1.0).over(pill, NONE), Seen::default(), "the pill of a field");
 }
 
-/// The ring of a terminal is 6 in radius, and at least 5 points on the screen, 10 across, at 25 %.
+/// The ring of a terminal is 6 in radius, and at least 5 points on the screen, 10 across, at 25 %, where the terminal
+/// is taken from just outside its node (2.6).
 #[test]
 fn the_ring_of_a_terminal_keeps_a_least_size() {
     let drawn = drawing(TWO, &ViewState::default());
-    let at = port_of(&drawn, "a.a", true);
+    let at = port_of(&drawn, "a.a", true) - Vec2::new(1.0, 0.0);
     for (zoom, radius) in [(2.0, 12.0), (1.0, 6.0), (0.5, 5.0), (0.25, 5.0)] {
         let seen = Look::new(&drawn, zoom).over(at, NONE);
         assert!(matches!(seen.rings.as_slice(), [(_, found)] if (found - radius).abs() < 0.01), "{zoom}: {seen:?}");

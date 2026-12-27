@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use egui::{Pos2, Rect, Vec2};
-use labcraft_diagram::{Drawing, style};
+use labcraft_diagram::{Detail, Drawing, style};
 
 use crate::select::Hit;
 use crate::{Canvas, Frame, Theme, arrays, fields, lifting, open, paths, select, wiring};
@@ -114,8 +114,17 @@ impl Canvas {
         select::hit(&frame.drawing, &self.index, &frame.groups, at, crate::wire_reach(self.viewport.zoom), &visible)
     }
 
+    /// Whether `at`, in units, is in the box of a node drawn as a plain rectangle, below `zoom.coarse` (notation 7): all
+    /// of it takes the node (2.6).
+    pub(crate) fn on_a_plain_rectangle(&self, frame: &Frame, at: Pos2) -> bool {
+        !Detail::Label.shown_at(self.viewport.zoom) && crate::in_a_node(&frame.drawing, &self.index, at, &|within| frame.visible(within))
+    }
+
     /// What the selection of the host does not hold: the parts of a node, its terminals, the open wires.
     fn on_a_node(&self, frame: &Frame, at: Pos2) -> Option<Clicked> {
+        if self.on_a_plain_rectangle(frame, at) {
+            return None;
+        }
         let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
         let visible = |within: Option<usize>| frame.visible(within);
         let shown = |placed: usize| self.grid.shown(placed, &visible);
@@ -131,7 +140,7 @@ impl Canvas {
         if let Some(pill) = paths::pill_under(drawing, at, &visible) {
             return Some(Clicked::FieldPill(pill));
         }
-        if let Some(port) = crate::terminal_near(drawing, at, zoom, &visible) {
+        if let Some(port) = crate::terminal_pressed(drawing, &self.index, at, zoom, &visible) {
             return Some(Clicked::Terminal(port));
         }
         if let Some((found, end)) = self.open_under(frame, at) {
