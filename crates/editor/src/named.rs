@@ -16,14 +16,16 @@ use crate::{Theme, fonts, wiring};
 
 /// The most times its size on the canvas that the block is drawn: two places of a side are then a row apart.
 const ZOOM: f32 = 2.0;
+/// The least that long names bring it down to, before they are cut: two places are still a row apart.
+const NAMES_ZOOM: f32 = 1.75;
 /// The least, for a block wider than the panel.
 const LEAST_ZOOM: f32 = 0.05;
 /// The height of a row, and the size of its text, in points.
-const ROW: f32 = 16.0;
-const TEXT: f32 = 12.0;
+const ROW: f32 = 14.0;
+const TEXT: f32 = 11.0;
 /// Between a wire and its name, the length of a wire, and what a wire that bends adds to it, in points.
 const GAP: f32 = 5.0;
-const WIRE: f32 = 22.0;
+const WIRE: f32 = 16.0;
 const BEND: f32 = 4.0;
 /// The room that a column of names keeps beside a wide block.
 const LEAST_NAMES: f32 = 40.0;
@@ -88,17 +90,30 @@ impl<'a> NamedCall<'a> {
         // What the drawing has beyond its block on each side: a constant that the call always shows, a dot.
         let [from, to] = labcraft_diagram::drawn_area(drawing).map(wiring::unit);
         let whole = Rect::from_two_pos(from, to).union(block);
-        let least = |left: bool| if ports().any(|port| on_left(port) == left) { WIRE + GAP + LEAST_NAMES } else { 0.0 };
-        let zoom = ((width - least(true) - least(false)) / whole.width().max(1.0)).clamp(LEAST_ZOOM, ZOOM);
+        let widest = |left: bool| {
+            let names = ports().filter(|port| on_left(port) == left);
+            names.map(|port| name(ctx, theme, port, f32::INFINITY).size().x).reduce(f32::max)
+        };
+        // What each column of names needs, none for one with no terminal.
+        let needs = [widest(true), widest(false)];
+        let fits = |most: f32, bends: usize| {
+            let beside: f32 = needs.iter().flatten().map(|need| WIRE + GAP + need.min(most)).sum();
+            (width - beside - BEND * bends as f32) / whole.width().max(1.0)
+        };
+        // Where two places are a row apart no wire bends; below, each can.
+        let zoom = fits(LEAST_NAMES, ports().count()).min(fits(f32::INFINITY, 0).max(NAMES_ZOOM)).clamp(LEAST_ZOOM, ZOOM);
 
         let mut columns = [true, false].map(|left| rows(ports().filter(|port| on_left(port) == left), block, zoom, left));
-        let bends = |rows: &[Row<'_>]| rows.iter().filter(|row| bent(row)).count() as f32;
+        // The wires that go down and those that go up bend at the same places.
+        let bends = |rows: &[Row<'_>]| {
+            let above = rows.iter().filter(|row| bent(row) && row.y < row.at.y).count();
+            above.max(rows.iter().filter(|row| bent(row)).count() - above) as f32
+        };
         let wire = columns.each_ref().map(|rows| if rows.is_empty() { 0.0 } else { WIRE + BEND * bends(rows) });
         let gap = columns.each_ref().map(|rows| if rows.is_empty() { 0.0 } else { GAP });
         // The names take the room that is left: each column what it needs, or its half and what the other leaves.
         let room = (width - whole.width() * zoom - wire.iter().sum::<f32>() - gap.iter().sum::<f32>()).max(0.0);
-        let needs = columns.each_ref().map(|rows| rows.iter().map(|row| name(ctx, theme, row.port, f32::INFINITY).size().x).fold(0.0, f32::max));
-        let [left, right] = needs;
+        let [left, right] = needs.map(Option::unwrap_or_default);
         let taken = [left.min((room - right).max(room / 2.0)), right.min((room - left).max(room / 2.0))];
 
         let total = taken.iter().sum::<f32>() + gap.iter().sum::<f32>() + wire.iter().sum::<f32>() + whole.width() * zoom;

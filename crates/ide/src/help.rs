@@ -215,6 +215,9 @@ fn terminal(ui: &mut egui::Ui, slot: &Slot, default: Option<String>, tokens: &To
     if let Some(default) = default {
         ty.push_str(&default);
     }
+    ui.add_space(2.0);
+    // A line as high as its text, so that the description is beside what it describes.
+    ui.spacing_mut().interact_size.y = 0.0;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.label(RichText::new(&slot.name).monospace());
@@ -233,7 +236,7 @@ fn block(ui: &mut egui::Ui, call: &str, drawing: Option<Option<&Drawing>>, theme
     }
     let tokens = Tokens::of(ui.ctx());
     let stroke = egui::Stroke::new(1.0, tokens.border);
-    Frame::new().fill(theme.color("canvas.fill")).stroke(stroke).corner_radius(RADIUS).inner_margin(8.0).show(ui, |ui| {
+    Frame::new().fill(theme.color("canvas.fill")).stroke(stroke).corner_radius(RADIUS).inner_margin(egui::Margin::symmetric(4, 8)).show(ui, |ui| {
         let width = ui.available_width();
         let named = drawing.flatten().and_then(|drawing| NamedCall::new(ui.ctx(), theme, drawing, width));
         let size = named.as_ref().map_or(egui::vec2(width, 64.0), NamedCall::size);
