@@ -2113,7 +2113,11 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   (none for a node that quick insertion puts into a wire, placed automatically), where the list opens, and its `Source`: nothing, a
   terminal (a wire dropped on the empty canvas, or Space on the terminal in focus or while a wire is drawn from the
   keyboard), the one node selected (autopatch, its first output) or the wire selected (`into`). `Canvas::quick_insert`
-  works it out for Space, which is a key of the host. `Intent::Drop { call, at, into }`: a function dragged from the
+  works it out for Space, which is a key of the host; the context menu of a terminal or of a wire works it out when it
+  opens, and greys its entry when `Catalog::offers`, on the catalog of the host (`Shown::catalog`), finds nothing for it.
+  For a wire that was right-clicked, `Source::Wire` holds the `middle` of the node, and the host, which knows the size of
+  its block, that of a primitive until its drawing comes, makes `at` of it (`centred`).
+  `Intent::Drop { call, at, into }`: a function dragged from the
   panel `Palette` (an egui drag and drop, its payload `Dragged`), the wire it would go into shown in `select.stroke`,
   under the setting "inserting into a wire" (`Shown::into_wire`); the node falls where its ghost is, `at` always, with
   `into` over a wire (`node.add` takes both). Over the notifier of an arm, `into` names it, `h.source.X` as the drawing

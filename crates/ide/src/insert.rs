@@ -131,20 +131,9 @@ impl QuickList {
         StructureKind::ALL.into_iter().filter(|&kind| offers(kind)).collect()
     }
 
-    /// The rows for the search, in their order: for a wire to go into, only what goes into it.
+    /// The rows for the search, in their order.
     fn rows(&self, catalog: &Catalog, recent: &[String]) -> Vec<Row> {
-        let mut rows = match &self.quick.source {
-            Source::Nothing => catalog.rows_with(&self.query, None, recent, &self.offered),
-            Source::Terminal { wanted, .. } | Source::Node { wanted, .. } => catalog.rows_with(&self.query, Some(wanted), recent, &self.offered),
-            Source::Wire { wanted, .. } => catalog
-                .rows(&self.query, None, recent)
-                .into_iter()
-                .filter(|row| match row {
-                    Row::Entry(index) => catalog.entries.get(*index).is_some_and(|entry| catalog.goes_into(entry, wanted)),
-                    Row::Typed(_) | Row::Structure(_) => false,
-                })
-                .collect(),
-        };
+        let mut rows = catalog.rows_for(&self.quick.source, &self.query, recent, &self.offered);
         rows.truncate(SHOWN);
         rows
     }

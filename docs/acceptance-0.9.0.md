@@ -82,8 +82,8 @@ What stopped them is written here, and each item is an issue.
    `Delete` deletes the three in one step.
 3. On an input of `scpi.query_f64` that holds a constant, `Remove the constant` empties it, and `Node scpi.query_f64 ▸`,
    then `Delete`, deletes the node.
-4. On a terminal, `Add a node ▸` lists only nodes that take its value, or give it; the one chosen is there and wired after
-   one step. On a wire, `Insert a node ▸` puts the node in the wire, and `Branch to a new node ▸` on a branch of it.
+4. On a terminal, `Add a node…` lists only nodes that take its value, or give it; the one chosen is there and wired after
+   one step. On a wire, `Insert a node…` puts the node in the wire, and `Branch to a new node…` on a branch of it.
 5. A wire of one reader opens a menu.
 6. In `Project`, `Delete` on a function deletes its file without a question; the status bar says so, and Ctrl+Z puts it
    back byte for byte.

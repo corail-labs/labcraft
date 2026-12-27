@@ -487,6 +487,11 @@ struct Blocks {
 }
 
 impl Blocks {
+    /// The drawing of the block of `entry`: none until it comes, and for a type.
+    fn of(&self, entry: &insertion::Entry) -> Option<&Drawing> {
+        self.drawn.get(&entry.call).and_then(Option::as_ref).filter(|_| entry.kind == EntryKind::Function)
+    }
+
     /// The reply of the batch asked, once it comes; then the next batch, of the cells shown whose drawing is not fresh.
     fn refresh(&mut self, host: &dyn Host, checks: u64, settings: &Arc<Stores>) {
         let wanted = std::mem::take(&mut self.wanted);
@@ -616,8 +621,7 @@ impl Callables {
         if blocks.file.is_none() {
             blocks.file = Some(file.to_owned());
         }
-        let function = entry.kind == EntryKind::Function;
-        let drawing = blocks.drawn.get(&entry.call).and_then(Option::as_ref).filter(|_| function);
+        let drawing = blocks.of(entry);
         let size = labcraft_editor::call_size(drawing);
         match drawing {
             Some(drawing) => {
@@ -630,12 +634,17 @@ impl Callables {
                 ui.painter().rect(side, 2.0, theme.color("node.fill"), stroke, egui::StrokeKind::Inside);
             }
         }
-        if function && !blocks.wanted.contains(&entry.call) {
+        if entry.kind == EntryKind::Function && !blocks.wanted.contains(&entry.call) {
             blocks.wanted.push(entry.call.clone());
         }
         if blocks.waiting() {
             ui.ctx().request_repaint();
         }
+    }
+
+    /// The size of the block of `entry`, in units: until its drawing comes, that of a primitive, as a cell of the grid holds.
+    pub fn size_of(&self, entry: &insertion::Entry) -> egui::Vec2 {
+        self.blocks.of(entry).map_or_else(labcraft_editor::primitive_size, |drawing| labcraft_editor::call_size(Some(drawing)))
     }
 
     /// The entry of the function of `file`, of the project or of a shipped library (ide.md 4). By its file: a copy of a file

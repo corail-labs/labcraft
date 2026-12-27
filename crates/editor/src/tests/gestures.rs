@@ -666,7 +666,7 @@ fn the_notch_of_a_loop_takes_no_other_menu() {
     let drawn = drawing(text, &ViewState::default());
     let (target, menu) = menus::right_clicked(&drawn, notch_of(&drawn, "y", "k"));
     assert!(matches!(target, Target::Port(port) if crate::wiring::is_notch(&drawn, &drawn.ports[port])), "{target:?}");
-    assert_eq!(menu[0].iter().map(|line| line.entry).collect::<Vec<_>>(), [Entry::StartWire]);
+    assert_eq!(menu[0].iter().map(|line| line.entry).collect::<Vec<_>>(), [Entry::AddNode, Entry::StartWire]);
 }
 
 /// The terminal of the frame of the structure `node` captioned `caption` (`k`, `next k`), right-clicked: the texts of its

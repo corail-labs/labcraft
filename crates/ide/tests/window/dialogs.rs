@@ -333,7 +333,7 @@ fn shows(harness: &Harness<'_, State>, text: &'static str) -> bool {
 }
 
 /// The text of a file, or one expected, without its `layout`.
-fn body_of(text: &str) -> &str {
+pub(super) fn body_of(text: &str) -> &str {
     text.split("\nlayout {").next().unwrap_or_default()
 }
 

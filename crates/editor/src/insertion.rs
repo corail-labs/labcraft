@@ -13,6 +13,8 @@ use labcraft_diagram::{Drawing, StructureKind};
 use labcraft_types::listing::{Slot as ListedSlot, SlotFit, Typed, VariantSlots};
 use labcraft_types::{Bound, Fit, FitKey, MAX_NESTING, NumberKind, Ty, Unit, parse_unit};
 
+use crate::Source;
+
 /// An entry of `functions.list`, as the host reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Listed {
@@ -79,7 +81,7 @@ pub struct Entry {
 }
 
 /// The catalog, from the entries of `functions.list`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Catalog {
     pub entries: Vec<Entry>,
     /// Each alias to what it names (`psu.Session` to `visa.Session`).
@@ -133,8 +135,10 @@ impl Wanted {
     /// The value of a wire of the drawing, by its group: what a node inserted into it takes and gives back.
     pub fn of_wire(drawing: &Drawing, group: usize) -> Option<Wanted> {
         let wire = drawing.groups.get(group)?.wire.as_ref()?;
-        let port = drawing.ports.iter().position(|port| !port.input && port.group == Some(group) && port.value == wire.value)?;
-        Wanted::of_port(drawing, port)
+        let port = drawing.ports.iter().position(|port| !port.input && port.group == Some(group) && port.value == wire.value);
+        // Read only by a second name (`m = a`), the wire bears that one, and its terminal the first.
+        let source = || crate::wiring::source_of_group(drawing, group).or_else(|| crate::wiring::entering(drawing, group));
+        Wanted::of_port(drawing, port.or_else(source)?)
     }
 }
 
@@ -304,8 +308,31 @@ impl Catalog {
         self.rows_with(query, wanted, recent, &[])
     }
 
+    /// The rows of the list opened from `source` (notation 2.6), as [`Catalog::rows`] orders them, with these structures
+    /// among them: for a wire to go into, only what goes into it, and no structure.
+    pub fn rows_for(&self, source: &Source, query: &str, recent: &[String], structures: &[StructureKind]) -> Vec<Row> {
+        match source {
+            Source::Nothing => self.rows_with(query, None, recent, structures),
+            Source::Terminal { wanted, .. } | Source::Node { wanted, .. } => self.rows_with(query, Some(wanted), recent, structures),
+            Source::Wire { wanted, .. } => self
+                .rows(query, None, recent)
+                .into_iter()
+                .filter(|row| match row {
+                    Row::Entry(index) => self.entries.get(*index).is_some_and(|entry| self.goes_into(entry, wanted)),
+                    Row::Typed(_) | Row::Structure(_) => false,
+                })
+                .collect(),
+        }
+    }
+
+    /// Whether the list opened from `source` holds a function before anything is typed; true while the catalog has not come.
+    /// The structures do not count: a value that one of them takes, `core.eq` takes too.
+    pub fn offers(&self, source: &Source) -> bool {
+        self.entries.is_empty() || !self.rows_for(source, "", &[], &[]).is_empty()
+    }
+
     /// [`Catalog::rows`], with these structures among them by their name once something is searched (notation 2.7).
-    pub fn rows_with(&self, query: &str, wanted: Option<&Wanted>, recent: &[String], structures: &[StructureKind]) -> Vec<Row> {
+    fn rows_with(&self, query: &str, wanted: Option<&Wanted>, recent: &[String], structures: &[StructureKind]) -> Vec<Row> {
         let query = query.trim();
         let mut rows = Vec::new();
         if let Some(ty) = constant_type(query)

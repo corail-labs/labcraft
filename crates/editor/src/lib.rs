@@ -66,10 +66,10 @@ pub use frames::{InFrame, Seen};
 pub use framing::{NewStructure, paint_structure_mark};
 pub use ghost::{call_size, paint_call, primitive_size};
 pub use hints::{ALT, CTRL};
-pub use menu::{Entry, NO_CALL, Word, Words};
+pub use menu::{Entry, NO_CALL, NOTHING_GOES_INTO, Word, Words};
 pub use open::{Leave, OpenEnd};
 pub use parts::PartAsked;
-pub use quick::{Bends, Dragged, FrameBends, Quick, Source};
+pub use quick::{Bends, Dragged, FrameBends, Quick, Source, centred};
 pub use select::{Selection, Step};
 pub use signature::{default_is_cut, frame_default, frame_height, frame_terminal, fresh, own_name};
 pub use touched::{HIGHLIGHT_SECONDS, Touched, touched};
@@ -153,6 +153,9 @@ pub struct Shown {
     pub click_terminal: ClickTerminal,
     /// The names and the keys of the entries of the context menus (notation 2.6).
     pub words: Arc<Words>,
+    /// What quick insertion lists, which greys "Add a node…" in the context menus when nothing fits (notation 2.6). Empty
+    /// until the host has it: nothing is greyed then.
+    pub catalog: Arc<insertion::Catalog>,
     /// Why the function is only read, when it is: the entries of the context menus that edit are greyed, and say it.
     pub read_only: Option<&'static str>,
 }
@@ -2785,12 +2788,8 @@ impl Canvas {
             }
             // Ctrl and a drag that ends nowhere leaves the wire as it was.
             if wiring.taken == wiring::Taken::Nothing
-                && let Some(port) = drawing.ports.get(wiring.from)
-                && let Some(wanted) = insertion::Wanted::of_port(drawing, wiring.from)
+                && let Some(source) = Source::of_port(drawing, wiring.from)
             {
-                let replace = port.input && matches!(port.holds, labcraft_diagram::Holds::Wire | labcraft_diagram::Holds::Constant(_));
-                let arm = fields::arm_of(port);
-                let source = Source::Terminal { name: port.name.clone(), arm, wanted, replace };
                 let (_, at, body) = self.frame_body(drawing, visible, wiring.at);
                 let leave = wiring.leave(drawing, body, at).ok().map(|(leave, _)| leave);
                 input.intents.push(Intent::QuickInsert(Box::new(Quick { source, leave, ..self.quick_at(drawing, visible, wiring.at, false) })));

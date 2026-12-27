@@ -409,14 +409,14 @@ fn no_node_goes_into_the_source_of_an_arm() {
         Pos2::new(last.0 as f32 / 100.0, last.1 as f32 / 100.0)
     };
     for (reader, source) in wire.arm_sources.iter().enumerate() {
-        let found = crate::quick::nearest_entry(wire, Some(near(reader)));
+        let found = crate::quick::nearest_entry(wire, Some(near(reader)), |_| true);
         if source.is_some() {
             assert_eq!(found, None);
         } else {
             assert_eq!(found.as_deref(), Some("quit -> z.notifier"));
         }
     }
-    assert_eq!(crate::quick::nearest_entry(wire, None).as_deref(), Some("quit -> z.notifier"));
+    assert_eq!(crate::quick::nearest_entry(wire, None, |_| true).as_deref(), Some("quit -> z.notifier"));
 }
 
 /// A function of the palette dropped on the wire of the notifier of an arm (#683): the canvas lights nothing and decides
@@ -473,6 +473,6 @@ fn on_a_stretch_that_the_source_of_an_arm_shares_the_other_reader_is_nearest() {
     let start = wire.readers[0].1[0];
     assert!(wire.readers.iter().all(|(_, path)| path[0] == start));
     let at = Pos2::new(start.0 as f32 / 100.0, start.1 as f32 / 100.0);
-    assert_eq!(crate::quick::nearest_entry(wire, Some(at)), wire.entries[other].clone());
+    assert_eq!(crate::quick::nearest_entry(wire, Some(at), |_| true), wire.entries[other].clone());
     assert!(wire.entries[other].is_some());
 }

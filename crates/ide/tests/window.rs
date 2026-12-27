@@ -5576,6 +5576,8 @@ mod planned;
 mod project_lines;
 #[path = "window/project_menu.rs"]
 mod project_menu;
+#[path = "window/right_click_node.rs"]
+mod right_click_node;
 #[path = "window/save.rs"]
 mod save;
 #[path = "window/start_page.rs"]

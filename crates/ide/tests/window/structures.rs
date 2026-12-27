@@ -53,7 +53,7 @@ fn input_at(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
 }
 
 /// The session draws the file again, as the watcher of the app asks it to, and its nodes glide there.
-fn redrawn(harness: &mut Harness<'_, State>) {
+pub(super) fn redrawn(harness: &mut Harness<'_, State>) {
     harness.state().host.session.borrow_mut().files_changed();
     steps(harness, 40);
 }

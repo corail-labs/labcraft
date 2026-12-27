@@ -394,12 +394,12 @@ there ([ide.md](ide.md) 3 and 4).
 
 | On | Its own group, in this order |
 |---|---|
-| a terminal of a node, its constant | *(planned)* `Add a node ▸`; `Constant…` (Enter), or `Element…`; `Start a wire` (W); `Remove the constant`, `Remove value` or `Remove the element` (Delete); `Detach the constant`; `Take a field ▸`; `Make an input of the function` or `Make an output of the function`; on a terminal of a structure, what its part has ("The parts of a structure", below): `Make it a …`, `Type…`, `Remove …` |
-| a wire | *(planned)* `Insert a node ▸`, `Branch to a new node ▸`; `Arrange this wire`; `Take a field ▸`; `Remove this branch`, when the whole wire was selected already, or `Remove the branch to` each reader |
+| a terminal of a node, its constant | `Add a node…` (Space); `Constant…` (Enter), or `Element…`; `Start a wire` (W); `Remove the constant`, `Remove value` or `Remove the element` (Delete); `Detach the constant`; `Take a field ▸`; `Make an input of the function` or `Make an output of the function`; on a terminal of a structure, what its part has ("The parts of a structure", below): `Make it a …`, `Type…`, `Remove …` |
+| a wire | `Insert a node…` (Space), `Branch to a new node…`; `Arrange this wire`; `Take a field ▸`; `Remove this branch`, when the whole wire was selected already, or `Remove the branch to` each reader |
 | a node | `Rename…` (F2), when it has a name; `Label…`, which shows F2 when it has none; `Unit…`, `Type…`, `Remove the types`; `Attach to its input`; `Unfold` or `Fold`, on a construction whose fields are all constants ([3.1](visual-notation.md)); `Arrange` (Shift+Alt+F), greyed when nothing of the node is fixed; `Remove the fixed size`, on a structure; `Reset the terminals of this block`; `Surround with ▸`; `Make a function…` |
 | a structure, by its header, its edges or a tab | What it has first (`Add arm…`, `Edit patterns of …`, `With its value`, `Remove arm …`; `Add carry…`, `Add clause…`, `Add until`); `Continue on error`, `Parallel`; then as a node |
 | several nodes | `Arrange`, `Surround with ▸`, `Make a function…`, and nothing that acts on one node alone |
-| a terminal of the frame | `Rename…` (F2), `Type…`, `Default…`, `Make required`; `Add to the front panel`, greyed when its element is there already; `Take a field ▸`; `Remove the fixed position`; `Add input`, `Add output`. In the common group, `Delete` removes it from the signature, and shows no key, since the key Delete does not |
+| a terminal of the frame | `Add a node…`; `Rename…` (F2), `Type…`, `Default…`, `Make required`; `Add to the front panel`, greyed when its element is there already; `Take a field ▸`; `Remove the fixed position`; `Add input`, `Add output`. In the common group, `Delete` removes it from the signature, and shows no key, since the key Delete does not |
 | the edge of the frame | `Add input`, `Add output`; `Remove the fixed size` |
 | the empty canvas, on `menu` | `Add a node…` (Space), `Select all` (Ctrl+A), `Arrange`, `Fit` (Ctrl+0); only `Paste` of the common group |
 
@@ -412,11 +412,19 @@ there ([ide.md](ide.md) 3 and 4).
   enumeration whose variants hold no value; for an output, `numeric`, `text_box`, `led` for a boolean or an enumeration,
   `chart` for an array of numbers or a waveform, `graph` for a struct of arrays, `error` for an error. It is greyed for
   a type that no element of that direction shows, and when the panel has an element of that name.
-- *(planned)* **`Add a node ▸`, `Insert a node ▸` and `Branch to a new node ▸`** open quick insertion (below) beside the menu, already
-  filtered. On a terminal, the nodes that take the value of an output, or give that of an input. On a wire, `Insert a
-  node ▸` has those that take its value and give one back of the same type, which go into the wire, and `Branch to a new
-  node ▸` every node that takes it, on a branch that starts where the click was. The one chosen is placed and wired in one
-  step, as by a drop.
+- **`Add a node…`, `Insert a node…` and `Branch to a new node…`** open quick insertion (below) in place of the menu, already
+  filtered; the node chosen is placed and wired in one step, as by a drop. Each is greyed when no node fits.
+  - `Add a node…`, on a terminal: the nodes that take the value of an output, or give that of an input, in place of the wire
+    or the constant that it holds. The node falls beside the terminal, as with Space on it; before an input that has a
+    structure beside it, it is placed automatically. A notch stands for the value that enters there, and `after:`, which
+    carries no value, does not have the entry.
+  - `Insert a node…`, on a wire: the nodes that take its value and give one back of the same type. The node goes into the
+    wire, to the reader nearest to the click, its middle where the click was, fixed there, as a function dropped from
+    `Palette` (2.5). It is greyed on a wire that no node goes into ([commands.md](commands.md), 9.2): to the notifier of an arm of
+    an `events`, to the `next` of a carry, to the edge of a structure that the value enters, to a `yield`, a `collect` or a
+    `last` that its name does not tell apart. Space on such a wire says so in the status bar.
+  - `Branch to a new node…`, on a wire: every node that takes its value, on a branch that starts where the click was, on the
+    grid of 8. The node falls to the right of that point, under the wire.
 
 **With the keyboard**, on the canvas.
 
@@ -469,8 +477,10 @@ bear the name of a value. While the command of a field is on its way, no other f
   from the keyboard", on by default; off, Space works as on the empty canvas;
 - **Space with a wire selected**: the node goes into the wire (`node.add` with `into`), into a branch selected when only some
   are, its ghost shown where it will fall (2.5);
-- **Space with a terminal in focus**: as a wire drawn from it and dropped on the empty canvas. With several nodes
-  selected, Space works as on the empty canvas.
+- **Space with a terminal in focus**: as a wire drawn from it and dropped on the empty canvas, the node falling beside the
+  terminal, in a frame that sees its value. With several nodes selected, Space works as on the empty canvas;
+- **`Add a node…`, `Insert a node…` and `Branch to a new node…`**, in the menu of a terminal or of a wire ("The context menus",
+  above).
 
 The list holds the functions that the project can call (its own, its libraries', those of `core`), the struct types
 and the variants that hold values (a construction), and a constant: text that reads as a constant (`240 V`,

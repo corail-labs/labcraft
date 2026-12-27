@@ -302,6 +302,8 @@ fn entry_name(entry: Entry) -> Named {
         Entry::MakeInput => Own("Make an input of the function"),
         Entry::MakeOutput => Own("Make an output of the function"),
         Entry::OfNode => Own("Node {}"),
+        Entry::InsertNode => Own("Insert a node…"),
+        Entry::BranchToNode => Own("Branch to a new node…"),
         Entry::ArrangeWire => Own("Arrange this wire"),
         Entry::RemoveThisBranch => Own("Remove this branch"),
         Entry::RemoveBranchTo => Own("Remove the branch to `{}`"),

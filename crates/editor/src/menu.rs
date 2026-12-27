@@ -10,11 +10,14 @@ use labcraft_diagram::{Detail, Drawing, FieldOf, Holds, Placed, Port, StructureK
 use labcraft_types::WireName;
 
 use crate::fields::FieldKind;
+use crate::insertion::Wanted;
 use crate::lit::Clicked;
 use crate::open::OpenEnd;
 use crate::parts::PartsMenu;
 use crate::select::Hit;
-use crate::{Canvas, Frame, Input, Intent, Selection, Shown, Wiring, fields, lifting, naming, open, paths, select, signature, values, wiring};
+use crate::{
+    Canvas, Frame, Input, Intent, Quick, Selection, Shown, Source, Wiring, fields, lifting, naming, open, paths, select, signature, values, wiring,
+};
 
 /// More branches than this on a trunk go in a submenu, "Remove a branch ▸".
 const FLAT_BRANCHES: usize = 5;
@@ -34,6 +37,10 @@ const ONE_FRAME_AROUND: &str = "The nodes that a structure takes are in one fram
 const NO_TYPE_KNOWN: &str = "Its type is not known";
 const ON_THE_PANEL: &str = "The front panel has an element of this name already";
 const NO_CONTROL: &str = "No control of the front panel gives a value of this type";
+const NOTHING_TAKES: &str = "No node takes this value";
+const NOTHING_GIVES: &str = "No node gives this input its value";
+/// Why "Insert a node…" is greyed, and what Space says on that wire.
+pub const NOTHING_GOES_INTO: &str = "No node goes into this wire";
 const NO_INDICATOR: &str = "No indicator of the front panel shows a value of this type";
 /// Why "Go to definition" does nothing on the canvas.
 pub const NO_CALL: &str = "Go to definition: select one call on the diagram, or put the cursor on a name in the view Text";
@@ -72,6 +79,8 @@ entries! {
     /// The submenu of the node of a terminal, the value what the node is.
     OfNode,
     // A wire.
+    InsertNode,
+    BranchToNode,
     ArrangeWire,
     RemoveThisBranch,
     /// The value is its reader.
@@ -127,7 +136,7 @@ entries! {
     RemovePlace,
     AddInput,
     AddOutput,
-    // The empty canvas.
+    /// On the empty canvas, and on a terminal.
     AddNode,
     SelectAll,
     Fit,
@@ -174,6 +183,8 @@ pub(crate) enum Does {
         input: bool,
     },
     AddNode,
+    /// Quick insertion from a terminal or a wire, where the menu was opened.
+    Quick(Box<Quick>),
     SelectAll,
     Fit,
     /// The clipboard, where the menu was opened.
@@ -861,6 +872,9 @@ impl Canvas {
             return;
         }
         let mut groups = Around { drawing, at, arms: &frame.arms, zoom: self.viewport.zoom }.groups(&target, &selection);
+        if let Some(own) = groups.first_mut() {
+            own.splice(0..0, self.adding(frame, shown, at, &target));
+        }
         if let Some(why) = &shown.read_only {
             groups.iter_mut().flatten().for_each(|item| item.lock(why));
         }
@@ -872,6 +886,40 @@ impl Canvas {
             at,
             groups,
         });
+    }
+
+    /// "Add a node…" on a terminal, "Insert a node…" and "Branch to a new node…" on a wire, right-clicked at `at` (notation
+    /// 2.6): each opens the list of quick insertion, and is greyed when that list would be empty; none where no wire starts.
+    fn adding(&self, frame: &Frame, shown: &Shown, at: Pos2, target: &Target) -> Vec<Item> {
+        let drawing = &frame.drawing;
+        let visible = |within: Option<usize>| frame.visible(within);
+        let item = |entry: Entry, quick: Option<Quick>, nothing: &'static str| {
+            let quick = quick.filter(|quick| shown.catalog.offers(&quick.source));
+            match quick {
+                Some(quick) => Item::new(entry, Does::Quick(Box::new(quick))),
+                None => Item::intent(entry, Intent::Say(nothing.to_owned())).greyed(Some(nothing)),
+            }
+        };
+        match target {
+            Target::Port(port) | Target::Terminal(port) => {
+                let Some(quick) = self.quick_from(drawing, &visible, *port) else { return Vec::new() };
+                let gives = matches!(&quick.source, Source::Terminal { wanted, .. } if !wanted.from_output);
+                // Space there opens the same list, but on a notch and on a terminal of the frame, which never have the focus.
+                let key = if self.port_focus == Some(*port) { Keyed::Own } else { Keyed::Nothing };
+                vec![item(Entry::AddNode, Some(quick), if gives { NOTHING_GIVES } else { NOTHING_TAKES }).keyed(key)]
+            }
+            // An order wire carries no value.
+            Target::Wire { group, .. } if Wanted::of_wire(drawing, *group).is_some() => {
+                let selected = self.asked_found.as_ref().unwrap_or(&self.found);
+                let into = self.quick_into(drawing, selected, *group, at);
+                let branch = self.quick_branch(drawing, &visible, *group, at);
+                // Space goes into the wire selected alone.
+                let alone = selected.nodes.is_empty() && selected.groups.len() == 1;
+                let key = if alone { Keyed::Of(Entry::AddNode) } else { Keyed::Nothing };
+                vec![item(Entry::InsertNode, into, NOTHING_GOES_INTO).keyed(key), item(Entry::BranchToNode, branch, NOTHING_TAKES)]
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// What a menu opened at `at` on `target`, which the selection asked holds, keeps lit.
@@ -996,6 +1044,8 @@ impl Canvas {
                 let visible = |within: Option<usize>| frame.visible(within);
                 input.intents.push(Intent::QuickInsert(Box::new(self.quick_at(drawing, &visible, at, false))));
             }
+            // Where the menu was opened, asked again: the view may have moved while it was open.
+            Does::Quick(quick) => input.intents.push(Intent::QuickInsert(Box::new(Quick { screen: self.screen_of(at), ..*quick }))),
             Does::SelectAll => input.intents.extend(self.step_selection(select::Step::All, shown).map(Intent::Select)),
             Does::Fit => self.fit(),
             Does::Paste => input.intents.push(Intent::Paste(self.screen_of(at))),

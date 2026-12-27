@@ -445,8 +445,12 @@ impl Wiring {
     /// pressed at `at` within `reach` units of it (notation 2.5): a branch of its value, from the nearest point of the
     /// grid of 8 on the wire. None for a value that no command wires from.
     pub fn branch(drawing: &Drawing, group: usize, at: Pos2, reach: f32) -> Option<Wiring> {
+        Wiring::branch_from(drawing, source_of_group(drawing, group)?, group, at, reach)
+    }
+
+    /// [`Wiring::branch`], the value of the wire given by the terminal `source`.
+    fn branch_from(drawing: &Drawing, source: usize, group: usize, at: Pos2, reach: f32) -> Option<Wiring> {
         let wire = drawing.groups.get(group)?.wire.as_ref()?;
-        let source = source_of_group(drawing, group)?;
         let origin = drawing.bodies.get(wire.body)?.origin;
         let point = hundredths(at);
         let reach = (reach * 100.0).round() as i64;
@@ -659,9 +663,11 @@ impl Wiring {
     /// the reader; and how many lie in a frame that it does not cross, which are left out. A frame of a structure that a
     /// command cannot name keeps none.
     pub fn frames(&self, drawing: &Drawing, source: usize, reader: usize) -> (Vec<crate::quick::FrameBends>, usize) {
-        if self.bends.is_empty() {
-            return (Vec::new(), 0);
-        }
+        if self.bends.is_empty() { (Vec::new(), 0) } else { self.frames_crossed(drawing, source, reader) }
+    }
+
+    /// [`Wiring::frames`], of a branch without bends too: its junction is then its one point.
+    fn frames_crossed(&self, drawing: &Drawing, source: usize, reader: usize) -> (Vec<crate::quick::FrameBends>, usize) {
         // In the order of the wire, from its value to its reader.
         let mut bends: Vec<Bend> = self.bends.clone();
         if drawing.ports.get(self.from).is_some_and(|start| start.input) {
@@ -699,6 +705,29 @@ impl Wiring {
         let kept = |bend: &Bend| crossed.iter().any(|(body, into)| *body == bend.body && into.is_some());
         let left_out = bends.iter().filter(|bend| !kept(bend)).count();
         (frames, left_out)
+    }
+
+    /// The start of a branch of the wire of `group` at `at`, whose value the terminal `source` gives, to a node that comes in
+    /// the frame `reader`: the wire that `wire.route` names in the frame of the junction, and its points, the junction, then
+    /// across from a vertical, as [`Wiring::branch_route`] goes. None where no branch starts, and for a structure that the
+    /// value enters already: that wire has its own route.
+    pub fn start_of_branch(drawing: &Drawing, source: usize, group: usize, at: Pos2, reach: f32, reader: usize) -> Option<crate::quick::FrameBends> {
+        let wiring = Wiring::branch_from(drawing, source, group, at, reach)?;
+        let (branch, wire) = (wiring.branch?, drawing.groups.get(group)?.wire.as_ref()?);
+        let (into, mut via) = wiring.frames_crossed(drawing, branch.body, reader).0.pop()?;
+        if let Some(structure) = &into {
+            // By any of its inputs: `k -> y` names the edge that `k` crosses, `k -> y.k`, and a carry `k -> y.acc` too.
+            let entry = format!("{} -> {structure}", wire.value);
+            let enters = |found: &String| found.strip_prefix(&entry).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+            if wire.entries.iter().flatten().any(enters) {
+                return None;
+            }
+        }
+        if branch.vertical {
+            let (x, y) = *via.first()?;
+            via.push((x + crate::rerouting::unit(ACROSS), y));
+        }
+        Some((into, via))
     }
 
     /// The junction of a branch whose frame is `body`, in units of that frame: its first point (notation 2.4). One off the
@@ -916,6 +945,13 @@ pub(crate) fn source_of_group(drawing: &Drawing, group: usize) -> Option<usize> 
     drawing.ports.iter().position(|port| !port.input && port.group == Some(group) && !port.name.is_empty())
 }
 
+/// The terminal that gives the value of the wire of `group`, when that value enters a structure by a notch, where the wire
+/// starts: none for a wire that starts at a terminal of its own.
+pub(crate) fn entering(drawing: &Drawing, group: usize) -> Option<usize> {
+    let wire = drawing.groups.get(group)?.wire.as_ref().filter(|wire| !wire.starts)?;
+    bound(drawing, wire.body, &wire.value)
+}
+
 /// The fields of the struct that a wire from `start` carries, offered to each terminal that refuses it for its type and
 /// where one of them fits (notation 2.7, "A field of a struct"), by its index in [`Drawing::ports`]. Worked out once per
 /// kind of end: the type of the value, and what the input takes.
@@ -1046,13 +1082,18 @@ pub(crate) fn notch_near<'d>(drawing: &'d Drawing, at: Pos2, reach: f32, visible
         .map(|port| (port, centre(port).distance(at)))
         .filter(|(_, distance)| *distance <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))?;
-    // The value of that name in the body that binds it, which the notch says; of an input and an output of the function, the input
-    // (R-2), since the node that gives the output is then named after itself.
-    let mut body = notch.body;
+    // The value of that name in the body that binds it, which the notch says.
+    Some((bound(drawing, notch.body, &notch.caption)?, notch))
+}
+
+/// The terminal that gives the value `name` seen from `body`, in the body around it that binds it; of an input and an output
+/// of the function, the input (R-2), since the node that gives the output is then named after itself.
+fn bound(drawing: &Drawing, body: usize, name: &str) -> Option<usize> {
+    let mut body = body;
     for _ in 0..=drawing.bodies.len() {
-        let gives = |port: &Port| !port.input && port.body == body && port.name == notch.caption;
+        let gives = |port: &Port| !port.input && port.body == body && port.name == name;
         if let Some(value) = drawing.ports.iter().position(gives) {
-            return Some((value, notch));
+            return Some(value);
         }
         let owner = drawing.bodies.get(body)?.owner?;
         body = drawing.placed.get(owner)?.body;

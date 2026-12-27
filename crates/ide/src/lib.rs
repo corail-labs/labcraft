@@ -4241,7 +4241,14 @@ impl Ide {
         let (callables, file) = (&mut self.callables, list.file.clone());
         let mut block =
             |ui: &egui::Ui, entry: &labcraft_editor::insertion::Entry, area: egui::Rect| callables.paint_small(ui, entry, area, &file, theme);
-        match list.show(ctx, insert::Shows { catalog: &catalog, recent: &self.prefs.recent, theme, block: &mut block }) {
+        let closed = list.show(ctx, insert::Shows { catalog: &catalog, recent: &self.prefs.recent, theme, block: &mut block });
+        // Into a wire where it was right-clicked: its middle there, now that its size is known (notation 2.6).
+        if let insert::Closed::Picked(insert::Picked::Entry(entry)) = &closed
+            && let labcraft_editor::Source::Wire { middle: Some(middle), .. } = &list.quick.source
+        {
+            list.quick.at = Some(labcraft_editor::centred(*middle, self.callables.size_of(entry)));
+        }
+        match closed {
             insert::Closed::Open => {
                 self.quick = Some(list);
                 return;
@@ -4890,6 +4897,8 @@ impl Ide {
                 let quick = self.drawn.get_mut(&function).and_then(|drawn| drawn.canvas.quick_insert(&canvas_shown, autopatch, pointer));
                 if let Some(quick) = quick {
                     self.open_quick(view, &function, quick);
+                } else if canvas_shown.selection.nodes.is_empty() && !canvas_shown.selection.wires.is_empty() {
+                    self.say(labcraft_editor::NOTHING_GOES_INTO);
                 }
             }
             // Delete (notation 2.6): the nodes and the wires selected, or what the terminals selected or in focus hold, one
@@ -6630,6 +6639,7 @@ impl Content<'_> {
         // A function of a shipped library is read only, and says so (ide.md 3 and 4).
         let shipped = view.is_shipped(function);
         shown.words = self.ide.menu_words.clone();
+        shown.catalog = self.ide.callables.catalog.clone();
         shown.read_only = shipped.then_some(SHIPPED_READ_ONLY);
         // Either way the drawing is not the file: no gesture edits it.
         let read_only = locked || kept || shipped;

@@ -8,7 +8,7 @@ use super::*;
 const THREE: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {\n    a = core.add(x, 1.0)\n    b = core.mul(a, 2.0)\n    c = core.abs(x)\n    y = b\n    z = c\n}\n";
 
 /// Chooses the entry `name` of the menu that is open.
-fn choose(harness: &mut Harness<'_, State>, name: &str) {
+pub(super) fn choose(harness: &mut Harness<'_, State>, name: &str) {
     let at = menu_entry(harness, name).rect();
     click_at(harness, egui::pos2(at.min.x + 12.0, at.center().y), Modifiers::NONE);
     steps(harness, 4);

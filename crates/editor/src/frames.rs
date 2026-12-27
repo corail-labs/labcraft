@@ -95,6 +95,45 @@ impl Canvas {
         (frame, snapped(drawing, body, unit), body)
     }
 
+    /// [`Canvas::frame_body`] for a node that reads a value of the frame `body`: that frame when the point is past its edge,
+    /// where nothing sees the value.
+    pub(crate) fn frame_seeing(
+        &self,
+        drawing: &Drawing,
+        visible: &dyn Fn(Option<usize>) -> bool,
+        unit: Pos2,
+        body: usize,
+    ) -> (InFrame, (i64, i64), usize) {
+        let found = self.frame_body(drawing, visible, unit);
+        if drawing.body_within(found.2, body) {
+            return found;
+        }
+        match in_frame_of(drawing, body) {
+            Some(frame) => (frame, snapped(drawing, body, unit), body),
+            None => found,
+        }
+    }
+
+    /// [`Canvas::frame_body`] for a node that gives its value to an input of the frame `body`, which sees only its own frame and
+    /// those around it: that frame when the point is in a structure beside the input, and no place then, as the point is not
+    /// in it.
+    pub(crate) fn frame_seen_from(
+        &self,
+        drawing: &Drawing,
+        visible: &dyn Fn(Option<usize>) -> bool,
+        unit: Pos2,
+        body: usize,
+    ) -> (InFrame, Option<(i64, i64)>, usize) {
+        let (frame, at, found) = self.frame_body(drawing, visible, unit);
+        if drawing.body_within(body, found) {
+            return (frame, Some(at), found);
+        }
+        match in_frame_of(drawing, body) {
+            Some(own) => (own, None, body),
+            None => (frame, Some(at), found),
+        }
+    }
+
     /// The values that a structure around the nodes of `selection` could look at or go over, with their types (notation
     /// 2.6): those that their frame sees; the values that those nodes read come first, then the others in the order of the
     /// drawing; none that the nodes make. Each value once.

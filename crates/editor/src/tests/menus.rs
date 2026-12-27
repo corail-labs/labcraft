@@ -77,14 +77,14 @@ fn the_menu_of_a_terminal_has_its_node_in_a_submenu() {
     let terminal = drawn.ports.iter().position(|port| port.name == "a.b").unwrap();
     let (target, menu) = right_clicked(&drawn, port_of(&drawn, "a.b", true));
     assert_eq!(target, Target::Port(terminal));
-    assert_eq!(said(&menu), groups(&["Constant, StartWire, RemoveConstant, DetachConstant", "OfNode core.add", "Definition!"]));
+    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire, RemoveConstant, DetachConstant", "OfNode core.add", "Definition!"]));
     let node = line_of(&menu, Entry::OfNode);
     assert_eq!(said(&node.inside), groups(&["Rename, Label, Type, RemoveTypes!, Arrange!, SurroundWith, Extract", COMMON]));
     // On an output, and on an input that holds a wire.
     let (_, menu) = right_clicked(&drawn, port_of(&drawn, "a", false));
-    assert_eq!(said(&menu), groups(&["StartWire", "OfNode core.add", "Definition!"]));
+    assert_eq!(said(&menu), groups(&["AddNode, StartWire", "OfNode core.add", "Definition!"]));
     let (_, menu) = right_clicked(&drawn, port_of(&drawn, "b.a", true));
-    assert_eq!(said(&menu), groups(&["Constant, StartWire", "OfNode core.mul", "Definition!"]));
+    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire", "OfNode core.mul", "Definition!"]));
 }
 
 /// The terminal of a carry is a terminal: its own entries, then the loop in a submenu. The header of the loop has the menu
@@ -95,7 +95,7 @@ fn the_terminal_of_a_part_has_its_entries_then_its_structure() {
     let drawn = drawing(text, &ViewState::default());
     let carry = drawn.ports.iter().find(|port| port.frame && port.part == "carry n" && !port.input).unwrap();
     let (_, menu) = right_clicked(&drawn, Pos2::new(carry.x as f32, carry.y as f32) / 100.0);
-    assert_eq!(said(&menu[..1]), groups(&["Constant, StartWire, MakeNotch, Type, RemoveCarry n"]));
+    assert_eq!(said(&menu[..1]), groups(&["AddNode, Constant, StartWire, MakeNotch, Type, RemoveCarry n"]));
     let own = "AddCarry, AddClause, AddUntil, Parallel!, Rename, Label, Arrange!, RemoveSize!, SurroundWith, Extract";
     let node = line_of(&menu, Entry::OfNode);
     assert_eq!((node.value.as_str(), said(&node.inside)), ("for", groups(&[own, COMMON])));
@@ -150,15 +150,15 @@ fn the_menu_of_a_wire_has_its_branch_when_the_whole_wire_is_selected() {
     };
     let (target, menu) = right_clicked(&drawn, between("a", "b.a"));
     assert!(matches!(target, Target::Wire { .. }), "{target:?}");
-    assert_eq!(said(&menu), groups(&["ArrangeWire!", "Cut!, Copy!, Paste, Duplicate!, Delete"]));
+    assert_eq!(said(&menu), groups(&["InsertNode, BranchToNode, ArrangeWire!", "Cut!, Copy!, Paste, Duplicate!, Delete"]));
     // The branch of `x` that goes to `c`, alone, then with the whole wire selected.
     let (canvas, intents) = right_click_on(&drawn, between("x", "c.x"), &Shown::default());
     let branch = WireName::new("x -> c.x");
     assert!(intents.contains(&selecting(&[], std::slice::from_ref(&branch), &[])), "{intents:?}");
-    assert_eq!(said(&canvas.menu_shown())[0], groups(&["ArrangeWire!"])[0]);
+    assert_eq!(said(&canvas.menu_shown())[0], groups(&["InsertNode, BranchToNode, ArrangeWire!"])[0]);
     let whole = showing(&selecting(&[], &[WireName::new("x -> a.a"), branch], &[]));
     let (canvas, _) = right_click_on(&drawn, between("x", "c.x"), &whole);
-    assert_eq!(said(&canvas.menu_shown())[0], groups(&["ArrangeWire!, RemoveThisBranch c"])[0]);
+    assert_eq!(said(&canvas.menu_shown())[0], groups(&["InsertNode, BranchToNode, ArrangeWire!, RemoveThisBranch c"])[0]);
 }
 
 #[test]
@@ -166,16 +166,230 @@ fn a_terminal_of_the_frame_and_its_edge_have_their_menus() {
     let drawn = drawing(THREE, &ViewState::default());
     let (target, menu) = right_clicked(&drawn, port_of(&drawn, "x", false));
     assert!(matches!(target, Target::Terminal(_)), "{target:?}");
-    let own = "Rename, Type, Default, MakeRequired!, OnPanel, RemovePlace!, AddInput, AddOutput";
+    let own = "AddNode, Rename, Type, Default, MakeRequired!, OnPanel, RemovePlace!, AddInput, AddOutput";
     let common = "Cut!, Copy!, Paste, Duplicate!, Delete";
     assert_eq!(said(&menu), groups(&[own, common]));
     let (_, menu) = right_clicked(&drawn, port_of(&drawn, "output y", true));
-    assert_eq!(said(&menu), groups(&["Rename, Type, OnPanel, RemovePlace!, AddInput, AddOutput", common]));
+    assert_eq!(said(&menu), groups(&["AddNode, Rename, Type, OnPanel, RemovePlace!, AddInput, AddOutput", common]));
     let (x, y, _, height) = drawn.bodies[0].frame;
     let edge = Pos2::new(x as f32, (y + height) as f32 - 1000.0) / 100.0;
     let (target, menu) = right_clicked(&drawn, edge);
     assert_eq!(target, Target::Edge);
     assert_eq!(said(&menu), groups(&["AddInput, AddOutput, RemoveSize!", NOTHING_SELECTED]));
+}
+
+/// The catalog of one function `f`, whose input `a` and output `b` are of these types.
+fn catalog_of(input: &str, output: &str) -> Arc<insertion::Catalog> {
+    let slot = |name: &str, ty: &str| serde_json::json!({ "name": name, "type": ty, "fit": { "base": ty } });
+    let typed = serde_json::json!({ "inputs": [slot("a", input)], "outputs": [slot("b", output)] });
+    let listed =
+        insertion::Listed { name: "f".to_owned(), kind: "function".to_owned(), typed: serde_json::from_value(typed).unwrap(), ..Default::default() };
+    Arc::new(insertion::Catalog::new(&[listed]))
+}
+
+/// "Add a node…", "Insert a node…" and "Branch to a new node…" are greyed, and say why, when nothing in the catalog fits:
+/// here `f(string) -> bool`, then `f(bool) -> string`, on the boolean from `a` to `y`. Nothing is greyed before the catalog comes.
+#[test]
+fn an_entry_that_would_open_an_empty_list_is_greyed() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(on: bool) -> (y: f64) {\n    a = core.not(on)\n    y = core.select(a, 1.0, 2.0)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let (output, input) = (port_of(&drawn, "a", false), port_of(&drawn, "y.condition", true));
+    let wire = port_of(&drawn, "y.condition", true) - Vec2::new(8.0, 0.0);
+    let (takes, gives, into) = ("No node takes this value", "No node gives this input its value", "No node goes into this wire");
+    for (catalog, expected) in [
+        (catalog_of("string", "bool"), [Some(takes), None, Some(into), Some(takes)]),
+        (catalog_of("bool", "string"), [None, Some(gives), Some(into), None]),
+        (catalog_of("bool", "bool"), [None; 4]),
+        (Arc::default(), [None; 4]),
+    ] {
+        let shown = Shown { catalog, ..Shown::default() };
+        let why = |at: Pos2, entry: Entry| line_of(&right_click_on(&drawn, at, &shown).0.menu_shown(), entry).why;
+        let found = [why(output, Entry::AddNode), why(input, Entry::AddNode), why(wire, Entry::InsertNode), why(wire, Entry::BranchToNode)];
+        assert_eq!(found.each_ref().map(Option::as_deref), expected);
+    }
+}
+
+/// Space shows beside what it does too: on the terminal, which has the focus, and on the wire, which is selected; not on a
+/// terminal of the frame, where it opens the whole list. `after:` carries no value: no entry.
+#[test]
+fn the_entries_that_add_a_node_show_the_key_that_does_the_same() {
+    let drawn = drawing(THREE, &ViewState::default());
+    let key = |at: Pos2, entry: Entry| line_of(&right_clicked(&drawn, at).1, entry).key;
+    assert_eq!(key(port_of(&drawn, "a", false), Entry::AddNode), Some(Entry::AddNode));
+    assert_eq!(key(port_of(&drawn, "x", false), Entry::AddNode), None);
+    let wire = port_of(&drawn, "b.a", true) - Vec2::new(8.0, 0.0);
+    assert_eq!((key(wire, Entry::InsertNode), key(wire, Entry::BranchToNode)), (Some(Entry::AddNode), Some(Entry::BranchToNode)));
+    // Selected with a node, Space opens the whole list.
+    let whole = [WireName::new("a -> b.a")];
+    let with_a_node = showing(&selecting(&["c"], &whole, &[]));
+    let menu = right_click_on(&drawn, wire, &with_a_node).0.menu_shown();
+    assert_eq!(line_of(&menu, Entry::InsertNode).key, None);
+
+    let ordered = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.abs(x)\n    y = core.neg(x, after: a)\n}\n";
+    let drawn = drawing(ordered, &ViewState::default());
+    let order = drawn.ports.iter().find(|port| port.input && port.order).unwrap();
+    let (_, menu) = right_clicked(&drawn, crate::wiring::centre(order));
+    assert!(menu.iter().flatten().all(|line| line.entry != Entry::AddNode), "{:?}", said(&menu));
+}
+
+/// The middle of the last segment of the wire that `layout` names `name`, and its group.
+fn on_wire_named(drawn: &Drawing, name: &str) -> (Pos2, usize) {
+    let found = drawn.groups.iter().enumerate().find_map(|(group, found)| {
+        let wire = found.wire.as_ref()?;
+        let rank = wire.entries.iter().position(|entry| entry.as_deref() == Some(name))?;
+        let path = &wire.readers[rank].1;
+        let (from, to) = (path[path.len() - 2], path[path.len() - 1]);
+        Some((Pos2::new((from.0 + to.0) as f32, (from.1 + to.1) as f32) / 200.0, group))
+    });
+    let names = || drawn.groups.iter().filter_map(|group| Some(group.wire.as_ref()?.entries.clone())).collect::<Vec<_>>();
+    found.unwrap_or_else(|| panic!("no wire `{name}`: {:?}", names()))
+}
+
+/// `k` enters the loop `y` and is read there; `s` is what the loop carries.
+const CARRIED: &str = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (y: f64) {\n    y = for x in xs, carry acc = 0.0 {\n        t = core.mul(x, k)\n        s = core.add(acc, t)\n        next acc = s\n    }\n}\n";
+
+/// A wire that `node.add` refuses in `into` (commands.md 9.2) greys "Insert a node…": to the `next` of a carry, and to the
+/// edge of a structure, which no command names. The wire inside, from the notch, is a wire as the others.
+#[test]
+fn a_node_goes_into_the_wires_that_the_command_takes() {
+    let drawn = drawing(CARRIED, &ViewState::default());
+    for (wire, into) in [("s -> y.acc", None), ("k -> y.k", None), ("k -> t.b", Some("k -> t.b")), ("t -> s.b", Some("t -> s.b"))] {
+        let (at, group) = on_wire_named(&drawn, wire);
+        let (canvas, _) = right_click_on(&drawn, at, &Shown::default());
+        let menu = canvas.menu_shown();
+        assert_eq!(line_of(&menu, Entry::InsertNode).why.is_none(), into.is_some(), "{wire}");
+        assert_eq!(line_of(&menu, Entry::BranchToNode).why, None, "{wire}");
+        let quick = canvas.quick_into(&drawn, canvas.asked_found.as_ref().unwrap_or(&canvas.found), group, at);
+        let name = quick.map(|quick| match quick.source {
+            Source::Wire { name, .. } => name,
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(name.as_deref(), into, "{wire}");
+        // A drop from the `Palette` asks the command, which refuses it and says why.
+        let dropped = canvas.dragged_over(&Dragged::new(catalog_of("f64", "f64"), 0), at, Some(group), true).unwrap();
+        assert_eq!((dropped.name.as_str(), dropped.source), (wire, false));
+    }
+}
+
+/// A node before an input, when the point beside it is in a structure whose value the input reads, goes in the frame of the
+/// input, placed automatically: from inside the structure, it would give the input nothing.
+#[test]
+fn a_node_before_an_input_stays_out_of_the_structure_beside_it() {
+    let text = CARRIED.replace("-> (y: f64)", "-> (z: f64)").replace("next acc = s\n    }\n", "next acc = s\n    }\n    z = core.abs(y)\n");
+    let drawn = drawing(&text, &ViewState::default());
+    let port = drawn.ports.iter().position(|port| port.input && port.name.starts_with("z.")).unwrap();
+    let at = crate::wiring::centre(&drawn.ports[port]);
+    let (canvas, _) = right_click_on(&drawn, at, &Shown::default());
+    let (under, _) = canvas.frame_under(&drawn, &|_| true, at - Vec2::new(144.0, 0.0));
+    assert_eq!(under.inside.as_deref(), Some("y"), "the point beside the input is in the loop");
+    let quick = canvas.quick_from(&drawn, &|_| true, port).unwrap();
+    assert_eq!((quick.within.inside, quick.at), (None, None));
+}
+
+/// A branch leaves a vertical across, 16 from its junction, as a branch by a drag does (notation 2.4).
+#[test]
+fn a_branch_from_a_vertical_goes_across_first() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.abs(x)\n    y = core.neg(a)\n}\n\nlayout {\n    node a at (96, 40)\n    node y at (320, 240)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let group = on_wire_named(&drawn, "a -> y.x").1;
+    let path = &drawn.groups[group].wire.as_ref().unwrap().readers[0].1;
+    let vertical = path.windows(2).find(|pair| pair[0].0 == pair[1].0 && (pair[0].1 - pair[1].1).abs() > 8_000).unwrap();
+    let at = Pos2::new(vertical[0].0 as f32, (vertical[0].1 + vertical[1].1) as f32 / 2.0) / 100.0;
+    let (canvas, _) = right_click_on(&drawn, at, &Shown::default());
+    let bends = canvas.quick_branch(&drawn, &|_| true, group, at).unwrap().bends.unwrap();
+    let [(None, via)] = bends.frames.as_slice() else { panic!("{bends:?}") };
+    let [(x, y), across] = via.as_slice() else { panic!("{via:?}") };
+    assert_eq!(*across, (x + 16, *y));
+    let origin = drawn.bodies[0].origin;
+    let junction = Pos2::new(*x as f32 + origin.0 as f32 / 100.0, *y as f32 + origin.1 as f32 / 100.0);
+    assert!(junction.x == at.x && (junction.y - at.y).abs() <= 4.0, "{junction:?} for {at:?}");
+}
+
+/// A branch to a node that falls in a structure: it starts at the click when it is the first to enter there; when the value
+/// enters already, its wire keeps its own route.
+#[test]
+fn a_branch_into_a_structure_leaves_the_route_of_the_value_that_enters() {
+    let main = |body: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn main(k: f64, xs: [f64]) -> (y: f64, z: f64) {{\n{body}    z = core.abs(k)\n}}\n\nlayout {{\n    node y at (240, 80)\n    node z at (600, 40)\n}}\n"
+        )
+    };
+    let enters = main("    y = for x in xs {\n        t = core.mul(x, k)\n        last t\n    }\n");
+    let beside = main("    y = for x in xs {\n        t = core.abs(x)\n        last t\n    }\n");
+    for (text, starts) in [(enters, false), (beside, true)] {
+        let drawn = drawing(&text, &ViewState::default());
+        let group = on_wire_named(&drawn, "k -> z.x").1;
+        let (left, top, ..) = drawn.bodies[1].frame;
+        // Any point of the wire from which 48 to the right and 48 under is in the loop.
+        let (canvas, _) = right_click_on(&drawn, Pos2::new(left as f32, top as f32) / 100.0, &Shown::default());
+        let inside = |at: Pos2| canvas.frame_under(&drawn, &|_| true, at + Vec2::splat(48.0)).0.inside.as_deref() == Some("y");
+        let points = drawn.groups[group].wire.as_ref().unwrap().readers.iter().flat_map(|(_, path)| {
+            path.windows(2).flat_map(|pair| {
+                let (a, b) = (Pos2::new(pair[0].0 as f32, pair[0].1 as f32) / 100.0, Pos2::new(pair[1].0 as f32, pair[1].1 as f32) / 100.0);
+                (1..20).map(move |step| a + (b - a) * step as f32 / 20.0)
+            })
+        });
+        let at = points.into_iter().find(|&at| inside(at)).unwrap_or_else(|| {
+            panic!("no point beside the loop {:?}: {:?}", drawn.bodies[1].frame, drawn.groups[group].wire.as_ref().map(|wire| &wire.readers))
+        });
+        let quick = canvas.quick_branch(&drawn, &|_| true, group, at).unwrap();
+        assert_eq!(quick.within.inside.as_deref(), Some("y"));
+        let into = quick.bends.map(|bends| bends.frames[0].0.clone());
+        assert_eq!(into, starts.then(|| Some("y".to_owned())), "{text}");
+    }
+}
+
+/// The notifier of an arm of an `events` takes no node (commands.md 9.2): "Insert a node…" is greyed on its wire, and a
+/// branch of the same value is not.
+#[test]
+fn no_node_goes_into_the_notifier_of_an_arm() {
+    let text = "labcraft 1\n\nfn main(quit: notifier<bool>) -> (y: f64) {\n    y = events {\n        quit => yield 2.0\n        timeout 1 s => yield 0.0\n    }\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let wire = drawn.groups.iter().filter_map(|group| group.wire.as_ref()).find(|wire| wire.arm_sources.iter().any(Option::is_some)).unwrap();
+    let path = &wire.readers[0].1;
+    let (from, to) = (path[path.len() - 2], path[path.len() - 1]);
+    let (target, menu) = right_clicked(&drawn, Pos2::new((from.0 + to.0) as f32, (from.1 + to.1) as f32) / 200.0);
+    assert!(matches!(target, Target::Wire { .. }), "{target:?}");
+    assert_eq!(line_of(&menu, Entry::InsertNode).why.as_deref(), Some("No node goes into this wire"));
+    assert_eq!(line_of(&menu, Entry::BranchToNode).why, None);
+}
+
+/// From a notch, the node reads the value that enters there, inside the structure (notation 5, "Outer values"): of a loop,
+/// whose notch has an inner side that a command names, and of a `match`, whose notch has none.
+#[test]
+fn a_node_from_a_notch_goes_in_the_structure() {
+    let main = |body: &str| format!("labcraft 1\n\nuse core\n\nfn main(n: i32, xs: [f64], k: f64) -> (y: f64) {{\n{body}}}\n");
+    let of_a_loop = main("    y = for x in xs {\n        t = core.mul(x, k)\n        last t\n    }\n");
+    let of_a_match =
+        main("    y = match n {\n        0 => yield 1.0\n        _ => {\n            t = core.abs(k)\n            yield t\n        }\n    }\n");
+    for text in [of_a_loop, of_a_match] {
+        let drawn = drawing(&text, &ViewState::default());
+        let notch = drawn.ports.iter().find(|port| crate::wiring::is_notch(&drawn, port) && port.caption == "k").unwrap();
+        let (canvas, _) = right_click_on(&drawn, crate::wiring::centre(notch), &Shown::default());
+        let Target::Port(clicked) = canvas.menu.as_ref().unwrap().target else { panic!("no terminal") };
+        assert_eq!(line_of(&canvas.menu_shown(), Entry::AddNode).why, None);
+        let quick = canvas.quick_from(&drawn, &|_| true, clicked).unwrap();
+        assert!(matches!(&quick.source, Source::Terminal { name, replace: false, .. } if name == "k"), "{:?}", quick.source);
+        assert_eq!(quick.within.inside.as_deref(), Some("y"), "{text}");
+    }
+}
+
+/// A node that reads a value of a loop goes in the loop, though the point beside the terminal is past its right edge: outside,
+/// nothing sees the value. The same from the menu and from Space.
+#[test]
+fn a_node_from_a_value_of_a_loop_stays_in_the_loop() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> () {\n    #all: _ = for x in xs {\n        t = core.abs(x)\n    }\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let at = port_of(&drawn, "t", false);
+    let (_, _, width, _) = drawn.bodies[1].frame;
+    let (left, ..) = drawn.bodies[1].frame;
+    assert!(at.x + 48.0 > (left + width) as f32 / 100.0, "the point is past the edge of the loop: {at:?} {:?}", drawn.bodies[1].frame);
+    let (mut canvas, _) = right_click_on(&drawn, at, &Shown::default());
+    let port = canvas.port_focus.unwrap();
+    let from_the_menu = canvas.quick_from(&drawn, &|_| true, port).unwrap();
+    assert_eq!(from_the_menu.within.inside.as_deref(), Some("#all"));
+    let from_space = canvas.quick_insert(&Shown::default(), true, None).unwrap();
+    assert_eq!(from_space, from_the_menu);
 }
 
 /// The empty canvas, on `menu`: what was selected no longer is, as after a click, and only `Paste` of the common group acts.

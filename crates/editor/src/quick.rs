@@ -23,15 +23,36 @@ pub enum Source {
     /// Space with one node selected (autopatch): its first output, which the first input of the new node that takes it
     /// is wired to.
     Node { name: String, wanted: Wanted },
-    /// Space with a wire selected: the node goes into it (`node.add` with `into`).
-    Wire { name: String, wanted: Wanted },
+    /// Space with a wire selected, or "Insert a node…" on it: the node goes into it (`node.add` with `into`). `middle`: where
+    /// it was right-clicked, in units of its frame, off the grid; the middle of the node falls there, whose corner
+    /// [`centred`] gives once its size is known.
+    Wire { name: String, wanted: Wanted, middle: Option<(i64, i64)> },
+}
+
+impl Source {
+    /// A wire from the terminal `port` of the drawing, or back from it: none for one that a wire cannot start from.
+    pub(crate) fn of_port(drawing: &Drawing, port: usize) -> Option<Source> {
+        let wanted = Wanted::of_port(drawing, port)?;
+        let port = drawing.ports.get(port)?;
+        let replace = port.input && matches!(port.holds, Holds::Wire | Holds::Constant(_));
+        Some(Source::Terminal { name: port.name.clone(), arm: crate::fields::arm_of(port), wanted, replace })
+    }
+
+    /// The wire of `group` that a node goes into, to the reader nearest to `near`, among the branches that `found` selects
+    /// when it does not select them all: none where no node goes ([`into_name`]).
+    fn of_wire(drawing: &Drawing, found: &select::Found, group: usize, near: Option<Pos2>, middle: Option<(i64, i64)>) -> Option<Source> {
+        let wire = drawing.groups.get(group)?.wire.as_ref()?;
+        let some = found.branches.get(&group);
+        let name = nearest_entry(wire, near, |reader| some.is_none_or(|some| some.contains(&reader)))?;
+        Some(Source::Wire { name, wanted: Wanted::of_wire(drawing, group)?, middle })
+    }
 }
 
 /// Quick insertion, as the canvas opens it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quick {
-    /// Where the node falls, in units of its frame (its `node … at`), on the grid of 8; none to place it automatically, as
-    /// a node inserted into a wire is.
+    /// Where the node falls, in units of its frame (its `node … at`), on the grid of 8; none to place it automatically, as a
+    /// node that goes into a wire is without a `middle`, and one for an input that has a structure beside it.
     pub at: Option<(i64, i64)>,
     /// The frame it falls in, under the point where the list opens: an arm or a loop body, or the body of the function.
     pub within: crate::InFrame,
@@ -85,10 +106,29 @@ impl Dragged {
     }
 }
 
+impl Quick {
+    /// Quick insertion from `source`, and nothing else with it.
+    fn new(source: Source, at: Option<(i64, i64)>, within: crate::InFrame, screen: Pos2) -> Quick {
+        Quick { at, within, screen, source, paste: false, bends: None, open: None, leave: None }
+    }
+}
+
+/// The corner of a node of `size` whose middle is at `middle`, in units, on the grid of 8: as a function dragged from the
+/// panel `Palette` falls (notation 2.5).
+pub fn centred(middle: (i64, i64), size: egui::Vec2) -> (i64, i64) {
+    crate::moving::snapped(egui::vec2(middle.0 as f32, middle.1 as f32) - size / 2.0)
+}
+
 /// The grid of a gesture (notation 2.4).
 const GRID: f32 = 8.0;
 /// How far to the right of what it comes from a node falls, in units.
 const BESIDE: f32 = 48.0;
+
+/// Where a node falls beside `start`, the point that its wire starts from: to its right for a value, to its left for what
+/// gives an input its value.
+fn beside(port: &labcraft_diagram::Port, start: Pos2) -> Pos2 {
+    if port.input { start - egui::vec2(BESIDE * 3.0, 0.0) } else { start + egui::vec2(BESIDE, 0.0) }
+}
 
 /// A point of the canvas, in units, as a `node … at` of the frame of the function, on the grid.
 pub(crate) fn frame_point(drawing: &Drawing, unit: Pos2) -> (i64, i64) {
@@ -110,7 +150,61 @@ impl Canvas {
     /// Quick insertion at `unit`, from nothing: the whole list, the node in the frame under it.
     pub(crate) fn quick_at(&self, drawing: &Drawing, visible: &dyn Fn(Option<usize>) -> bool, unit: Pos2, paste: bool) -> Quick {
         let (within, at) = self.frame_under(drawing, visible, unit);
-        Quick { at: Some(at), within, screen: self.screen_of(unit), source: Source::Nothing, paste, bends: None, open: None, leave: None }
+        Quick { paste, ..Quick::new(Source::Nothing, Some(at), within, self.screen_of(unit)) }
+    }
+
+    /// The frame that a node from the terminal `port` falls in at `unit`, and its place there: for a value, one that sees it;
+    /// for an input, one that it sees, and no place when that is not the frame under the point.
+    fn frame_for(
+        &self,
+        drawing: &Drawing,
+        visible: &dyn Fn(Option<usize>) -> bool,
+        port: &labcraft_diagram::Port,
+        unit: Pos2,
+    ) -> (crate::InFrame, Option<(i64, i64)>, usize) {
+        if port.input {
+            return self.frame_seen_from(drawing, visible, unit, port.body);
+        }
+        let (within, at, body) = self.frame_seeing(drawing, visible, unit, port.body);
+        (within, Some(at), body)
+    }
+
+    /// "Add a node…" on the terminal `port`, or on a notch, for the value that enters there (notation 2.6): the node falls
+    /// where Space on it puts it. None where no wire starts.
+    pub(crate) fn quick_from(&self, drawing: &Drawing, visible: &dyn Fn(Option<usize>) -> bool, port: usize) -> Option<Quick> {
+        let clicked = drawing.ports.get(port)?;
+        let start = wiring::centre(clicked);
+        let from = if wiring::is_notch(drawing, clicked) { wiring::notch_near(drawing, start, 1.0, visible)?.0 } else { port };
+        let source = Source::of_port(drawing, from)?;
+        let port = drawing.ports.get(from)?;
+        let unit = beside(port, start);
+        let (within, at, _) = self.frame_for(drawing, visible, port, unit);
+        Some(Quick::new(source, at, within, self.screen_of(unit)))
+    }
+
+    /// "Insert a node…" on the wire of `group` right-clicked at `at`, `found` selected (notation 2.6): its middle falls there.
+    pub(crate) fn quick_into(&self, drawing: &Drawing, found: &select::Found, group: usize, at: Pos2) -> Option<Quick> {
+        let body = drawing.groups.get(group)?.wire.as_ref()?.body;
+        let origin = drawing.bodies.get(body)?.origin;
+        let middle = ((at.x - origin.0 as f32 / 100.0).round() as i64, (at.y - origin.1 as f32 / 100.0).round() as i64);
+        let source = Source::of_wire(drawing, found, group, Some(at), Some(middle))?;
+        Some(Quick::new(source, None, crate::InFrame::default(), self.screen_of(at)))
+    }
+
+    /// "Branch to a new node…" on the wire of `group` right-clicked at `at` (notation 2.6): the branch starts at the point of
+    /// the grid nearest to the click, and the node falls to the right of it, under the wire.
+    pub(crate) fn quick_branch(&self, drawing: &Drawing, visible: &dyn Fn(Option<usize>) -> bool, group: usize, at: Pos2) -> Option<Quick> {
+        let wire = drawing.groups.get(group)?.wire.as_ref()?;
+        // The value by the name that its terminal has, which the new wire takes.
+        let own = wiring::source_of_group(drawing, group);
+        let from = own.or_else(|| wiring::entering(drawing, group))?;
+        let value = own.and_then(|own| drawing.ports.get(own)).map_or(&wire.value, |port| &port.value).clone();
+        let source = Source::of_port(drawing, from)?;
+        let unit = at + egui::vec2(BESIDE, BESIDE);
+        let (within, place, body) = self.frame_seeing(drawing, visible, unit, wire.body);
+        let start = wiring::Wiring::start_of_branch(drawing, from, group, at, crate::wire_reach(self.viewport.zoom), body);
+        let bends = start.map(|start| Bends { value, frames: vec![start], left_out: 0 });
+        Some(Quick { bends, ..Quick::new(source, Some(place), within, self.screen_of(unit)) })
     }
 
     /// The structure whose arms come with the first wire on `to` (notation 2.7), as a command names it: `to`, as
@@ -166,59 +260,41 @@ impl Canvas {
         let unit_of = |at: Pos2| (self.viewport.origin + (at - rect.min) / self.viewport.zoom).to_pos2();
         // A wire drawn by clicks or from the keyboard, or the terminal in focus.
         let from = self.wiring.as_ref().map(|wiring| wiring.from).or(self.port_focus);
-        if let Some(port) = from.and_then(|at| drawing.ports.get(at).map(|port| (at, port))) {
-            let (index, port) = port;
+        if let Some((index, port)) = from.and_then(|at| drawing.ports.get(at).map(|port| (at, port))) {
             // A terminal whose type is not known keeps the wire being drawn.
-            let wanted = Wanted::of_port(&drawing, index)?;
-            let wiring = self.wiring.take();
+            let source = Source::of_port(&drawing, index)?;
+            let Some(wiring) = self.wiring.take() else { return self.quick_from(&drawing, &visible, index) };
             let centre = wiring::centre(port);
-            // At the pointer once it has left the terminal, as a wire by clicks has it; else beside the terminal.
-            let unit = match wiring.as_ref().filter(|wiring| wiring.pointer).map(|wiring| wiring.at).filter(|at| at.distance(centre) > wiring::SNAP) {
-                Some(at) => at,
-                None if port.input => centre - egui::vec2(BESIDE * 3.0, 0.0),
-                None => centre + egui::vec2(BESIDE, 0.0),
+            // At the pointer once it has left the terminal, as a wire by clicks has it, in the frame under it; else beside the
+            // terminal, in a frame that sees its value.
+            let led = Some(wiring.at).filter(|at| wiring.pointer && at.distance(centre) > wiring::SNAP);
+            let unit = led.unwrap_or_else(|| beside(port, centre));
+            let (within, at, body) = match led {
+                Some(at) => {
+                    let (within, at, body) = self.frame_body(&drawing, &visible, at);
+                    (within, Some(at), body)
+                }
+                None => self.frame_for(&drawing, &visible, port, unit),
             };
-            let replace = port.input && matches!(port.holds, Holds::Wire | Holds::Constant(_));
-            let arm = (!port.arm.is_empty()).then(|| port.arm.clone());
-            let source = Source::Terminal { name: port.name.clone(), arm, wanted, replace };
-            let (within, at, body) = self.frame_body(&drawing, &visible, unit);
-            let open = wiring.as_ref().and_then(|wiring| wiring.open.as_ref()).map(|open| open.end.clone());
-            let leave = wiring.as_ref().and_then(|wiring| wiring.leave(&drawing, body, at).ok()).map(|(leave, _)| leave);
+            let open = wiring.open.as_ref().map(|open| open.end.clone());
+            let leave = at.and_then(|at| wiring.leave(&drawing, body, at).ok()).map(|(leave, _)| leave);
             // The bends kept: the node goes in the frame under the pointer, the reader of the wire or its source.
-            let bends = wiring.filter(|wiring| !wiring.bends.is_empty()).map(|wiring| {
+            let bends = (!wiring.bends.is_empty()).then(|| {
                 let (source, reader) = if port.input { (body, port.body) } else { (port.body, body) };
                 let value = if port.input { String::new() } else { port.value.clone() };
                 let (frames, left_out) = wiring.frames(&drawing, source, reader);
                 Bends { value, frames, left_out }
             });
-            return Some(Quick { at: Some(at), within, screen: to_screen(unit), source, paste: false, bends, open, leave });
+            return Some(Quick { bends, open, leave, ..Quick::new(source, at, within, to_screen(unit)) });
         }
         let found = self.index.find(&drawing, &shown.selection);
         let under = pointer.filter(|at| rect.contains(*at)).map(unit_of);
         // One wire selected: into it, the reader nearest to where it was clicked, among those of the branches selected.
         if found.nodes.is_empty() && found.groups.len() == 1 {
             let group = found.groups.first().copied()?;
-            let wire = drawing.groups.get(group)?.wire.as_ref()?;
             let near = self.pinned.filter(|(pinned, _)| *pinned == group).map(|(_, at)| at).or(under);
-            let name = match found.branches.get(&group) {
-                Some(some) => {
-                    let nearest = near.and_then(|near| nearest_reader(wire, near, |reader| some.contains(&reader)));
-                    nearest.or(some.first().copied()).and_then(|reader| wire.entries.get(reader).cloned().flatten())
-                }
-                None => nearest_entry(wire, near),
-            }?;
-            let wanted = Wanted::of_wire(&drawing, group)?;
-            let screen = near.map_or(rect.center(), to_screen);
-            return Some(Quick {
-                at: None,
-                within: crate::InFrame::default(),
-                screen,
-                source: Source::Wire { name, wanted },
-                paste: false,
-                bends: None,
-                open: None,
-                leave: None,
-            });
+            let source = Source::of_wire(&drawing, &found, group, near, None)?;
+            return Some(Quick::new(source, None, crate::InFrame::default(), near.map_or(rect.center(), to_screen)));
         }
         // One node selected: autopatch from its first output, the node to its right.
         if autopatch
@@ -234,7 +310,7 @@ impl Canvas {
             let source = output
                 .and_then(|output| Some(Source::Node { name: drawing.ports.get(output)?.name.clone(), wanted: Wanted::of_port(&drawing, output)? }))
                 .unwrap_or(Source::Nothing);
-            return Some(Quick { at, within, screen: to_screen(unit), source, paste: false, bends: None, open: None, leave: None });
+            return Some(Quick::new(source, at, within, to_screen(unit)));
         }
         // The whole list, under the pointer, else at the focus, else in the middle of the view.
         let focus = select::focus_rect(&drawing, &found).map(|area| area.center());
@@ -309,8 +385,8 @@ impl Canvas {
         if !dragged.catalog.goes_into(entry, &wanted) {
             return None;
         }
-        // No reader with a name of its own: the first name of the wire, as `nearest_entry` gives it.
-        let name = rank.and_then(|rank| wire.entries.get(rank).cloned().flatten()).or_else(|| nearest_entry(wire, None))?;
+        // A wire that no node goes into keeps the name that `layout` gives it: the command refuses the drop, and says why.
+        let name = nearest_entry(wire, Some(unit), |_| true).or_else(|| wire.entries.get(rank?).cloned().flatten())?;
         Some(WireUnder { group, name, source: false })
     }
 }
@@ -326,33 +402,36 @@ pub(crate) struct WireUnder {
     pub source: bool,
 }
 
+/// The wire to the reader `rank` as `node.add` takes it in `into` (commands.md 9.2): none where no node goes, the notifier of
+/// an arm, the `next` of a carry and the edge of a structure that an outer value crosses, nor for a `yield` that only its
+/// arm tells apart, which `into` does not take.
+fn into_name(wire: &labcraft_diagram::WireOf, rank: usize) -> Option<&str> {
+    let named = &wire.branches.get(rank)?.as_ref()?.wire;
+    let (_, end) = named.wire.rsplit_once("->")?;
+    (named.arm.is_none() && end.split('.').nth(1) != Some("next")).then_some(named.wire.as_str())
+}
+
 /// The reader of the wire nearest to `near` (in units) among those with a name of their own, by its rank. On a stretch
-/// that several readers share, one that is not the notifier of an arm, which no node goes into (#683).
+/// that several readers share, one that a node goes into (#683).
 fn nearest_reader(wire: &labcraft_diagram::WireOf, near: Pos2, among: impl Fn(usize) -> bool) -> Option<usize> {
-    let source = |rank: usize| wire.arm_sources.get(rank).is_some_and(Option::is_some);
     wire.readers
         .iter()
         .zip(&wire.entries)
         .enumerate()
         .filter(|(rank, (_, entry))| entry.is_some() && among(*rank))
-        .map(|(rank, ((_, path), _))| (distance(path, near), source(rank), rank))
+        .map(|(rank, ((_, path), _))| (distance(path, near), into_name(wire, rank).is_none(), rank))
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|(_, _, rank)| rank)
 }
 
-/// The name of the wire that a node goes into, as `wire.*` takes it, to the reader nearest to `near` (in units); without a
-/// point, or when no reader has a name of its own, the first name of the wire. Never the notifier of an arm, which no node
-/// goes into (commands.md 9.2): none when it is the reader nearest, and without a point the first other reader.
-pub(crate) fn nearest_entry(wire: &labcraft_diagram::WireOf, near: Option<Pos2>) -> Option<String> {
-    let source = |rank: usize| wire.arm_sources.get(rank).is_some_and(Option::is_some);
-    match near.and_then(|near| nearest_reader(wire, near, |_| true)) {
-        Some(rank) => wire.entries.get(rank).cloned().flatten().filter(|_| !source(rank)),
-        // Without a point, the first reader that is no source.
-        None if (0..wire.readers.len()).any(source) => {
-            wire.entries.iter().enumerate().find_map(|(rank, entry)| entry.clone().filter(|_| !source(rank)))
-        }
-        None => wire.named.first().map(|named| named.wire.clone()),
+/// The name of the wire that a node goes into ([`into_name`]), to the reader nearest to `near` (in units) `among` those of the
+/// wire: none when no node goes to that one. Without a point, the first reader that a node goes to.
+pub(crate) fn nearest_entry(wire: &labcraft_diagram::WireOf, near: Option<Pos2>, among: impl Fn(usize) -> bool) -> Option<String> {
+    match near.and_then(|near| nearest_reader(wire, near, &among)) {
+        Some(rank) => into_name(wire, rank),
+        None => (0..wire.readers.len()).filter(|&rank| among(rank)).find_map(|rank| into_name(wire, rank)),
     }
+    .map(str::to_owned)
 }
 
 /// The distance from a point, in units, to a path in hundredths.
