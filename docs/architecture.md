@@ -491,7 +491,10 @@ Each archive holds the binaries, our licences and `ATTRIBUTION.md` with the lice
 simulated instruments of `visa`, and `THIRD-PARTY-LICENSES.txt`: `cargo xtask notices` writes there the licences of
 the crates built in for that target, those that the apps reach through normal dependencies, with the licence files
 each ships, and the faces that `craft-ui` embeds from a build dependency with the licences of those faces. A copy of the archive is tried as the note says: `check` of the examples, the run of `check_voltage`, its
-trace, `labcraft --version`. The web viewer is built and tried as in the job `web`, and zipped with the same
+trace, the run of `first_bench`, `labcraft --version`. Then `labcraft` opens its window on `examples/first_bench.lcf`
+with `LABCRAFT_FRAMES` (cli.md 8), and the job fails unless stderr gets the figures of the motion over the function
+before the process ends and within 3 minutes; the figures are not judged, a runner having no graphics card. On Linux
+the window opens on a virtual display (Xvfb), with Vulkan in software. The web viewer is built and tried as in the job `web`, and zipped with the same
 notices. The last job, for a tag pushed only, makes a draft release with the archives and their `SHA256SUMS`, marked
 pre-release when the version has a suffix, and stops when a release of the tag exists already; a maintainer reads the
 draft and publishes it. A pull request that changes the workflow, a note or `packaging/` runs

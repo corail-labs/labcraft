@@ -150,9 +150,13 @@ jobs:
             cp "$file" "$out/$file"
           done
           cp libs/visa/sim/*.toml "$out/sim/"
+      # A runner has no display and no graphics card: Xvfb is the one, lavapipe (Vulkan in software) the other.
+      - name: A virtual display, to try the window
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libvulkan1 xvfb
       # What a user types in the folder of the archive, on a copy of it, so that the trace of the run is not shipped:
       # the examples check, check_voltage runs against a simulated multimeter, first_bench against its own simulation
-      # file, the viewer starts and prints its version.
+      # file, the viewer starts and prints its version, then opens its window.
       - name: Try the archive
         run: |
           set -eu
@@ -165,6 +169,34 @@ jobs:
           # first_bench against its own simulation file of the archive: a file missing from it fails here.
           "./labcraft-cli$EXE" run --sim examples/first_bench.toml examples first_bench
           "./labcraft$EXE" --version
+          # The window of the archive, on an example: `--version` returns before any window opens. With LABCRAFT_FRAMES,
+          # stderr says which adapter draws, then, about 15 s later, how the motion over the function went (cli.md 8). The
+          # figures of the frames are not judged: a runner has no graphics card. A profile of its own, in try/.
+          export LABCRAFT_CONFIG_DIR="$PWD/.window/config" LABCRAFT_ATTACH_DIR="$PWD/.window/attach"
+          export LABCRAFT_NO_UPDATE_CHECK=1
+          mkdir .window
+          window='' display=''
+          stop() { for pid in $window $display; do kill "$pid" 2> /dev/null || true; wait "$pid" 2> /dev/null || true; done; }
+          trap stop EXIT
+          if [ "$RUNNER_OS" = Linux ]; then
+            Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp > .window/xvfb.txt 2>&1 &
+            display=$!
+            export DISPLAY=:99
+            for _ in $(seq 100); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
+          fi
+          LABCRAFT_FRAMES=1 "./labcraft$EXE" examples/first_bench.lcf 2> .window/stderr.txt &
+          window=$!
+          drawn='^labcraft: the motion, [0-9]+ nodes:'
+          for _ in $(seq 180); do
+            grep -qE "$drawn" .window/stderr.txt && break
+            kill -0 "$window" 2> /dev/null || break
+            sleep 1
+          done
+          cat .window/stderr.txt
+          if ! grep -qE "$drawn" .window/stderr.txt; then
+            echo "::error::the window of the archive did not draw examples/first_bench.lcf"
+            exit 1
+          fi
       # The MSI, from the folder of the archive (packaging/windows/labcraft.wxs). Its version has no suffix: Windows
       # Installer reads three numbers, so `0.4.0-dev` is built as 0.4.0. WiX 5, under MS-RL alone: from 6 on, its
       # releases come with the Open Source Maintenance Fee of FireGiant, and 7 asks to accept its EULA.
