@@ -208,6 +208,7 @@ mod tests {
             inputs: Vec::new(),
             external: false,
             live: false,
+            panel: false,
         };
         Published {
             functions: vec![listed("a"), listed("b"), listed("c")],

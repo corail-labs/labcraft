@@ -6020,6 +6020,16 @@ fn reads_live(view: &Published, function: &str) -> bool {
     view.functions.iter().any(|listed| listed.function == function && listed.live)
 }
 
+/// Why the operator window cannot open on `function` from its toolbar, when it cannot: no run starts at a function of a shipped
+/// library, and one without a panel has nothing to show an operator (ide.md 3).
+fn no_operator_window(view: &Published, function: &str) -> Option<&'static str> {
+    if view.is_shipped(function) {
+        return Some(SHIPPED_READ_ONLY);
+    }
+    let panel = view.functions.iter().any(|listed| listed.function == function && listed.panel);
+    (!panel).then_some("This function has no panel to show")
+}
+
 /// The row of the toolbar of a tab, over the whole width of the tab: a margin around its buttons, and the line under it.
 /// What follows starts at that line, with no space between: a canvas keeps the whole of its tab.
 fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
@@ -6590,14 +6600,12 @@ impl Content<'_> {
                 self.ide.focus = detached.then(|| Opened::Function(function.to_owned()));
                 asked = Some(panels::Asked::Window(keys::FIT));
             }
-            if tab.view == ViewKind::Panel || tab.split == Some(ViewKind::Panel) {
-                let name = table::name("view.operator_window");
-                // No run starts at a function of a shipped library.
-                let shipped = view.is_shipped(function);
-                let hover = if shipped { Hover::new(name, None).says(SHIPPED_READ_ONLY) } else { hover_of("view.operator_window", None) };
-                if icon::named_button(ui, Icon::DetachedMode, !shipped, name, hover).clicked() {
-                    asked = Some(panels::Asked::Command("view.operator_window".to_owned(), json!({ "function": function })));
-                }
+            // In every view: it is of the function, as `View > Operator window` is.
+            let name = table::name("view.operator_window");
+            let refused = no_operator_window(view, function);
+            let hover = refused.map_or_else(|| hover_of("view.operator_window", None), |why| Hover::new(name, None).says(why));
+            if icon::named_button(ui, Icon::DetachedMode, refused.is_none(), name, hover).clicked() {
+                asked = Some(panels::Asked::Command("view.operator_window".to_owned(), json!({ "function": function })));
             }
             if detached {
                 if icon::button(ui, Icon::Dock, !self.view.in_windows, dock_hover(self.view)).clicked() {

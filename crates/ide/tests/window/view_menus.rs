@@ -846,21 +846,24 @@ fn values_of_the_last_run_goes_back_from_a_trace_opened() {
     assert!(!by_hand(&harness) && greyed(&harness));
 }
 
-/// ide.md 4 (the toolbar of a tab): an icon opens the operator window while the tab shows the view `Panel`, alone or beside
-/// the diagram, between `Fit` and detaching.
+/// ide.md 4 (the toolbar of a tab): an icon opens the operator window in every view, between `Fit` and detaching; it is greyed for
+/// a function without a panel.
 #[test]
-fn the_toolbar_has_the_operator_window_with_the_panel_alone() {
+fn the_toolbar_has_the_operator_window_in_every_view() {
     const OPERATOR: &str = "Operator window";
     for theme in THEMES {
         let mut harness = harness_with(fake_with(&[("/p/panelled.lcf", PANELLED)]), themed(theme));
+        // `main` has no panel.
+        let greyed = |harness: &Harness<'_, State>| with_role(harness, OPERATOR, Role::Button).map(|node| node.accesskit_node().is_disabled());
+        harness.state().host.send("view.show_function", json!({ "function": "main" })).take().unwrap().unwrap();
+        steps(&mut harness, 6);
+        assert_eq!(greyed(&harness), Some(true), "{theme}: no panel");
+        shot(&mut harness, &format!("view-toolbar-operator-greyed-{theme}"));
         harness.state().host.send("view.show_function", json!({ "function": "panelled" })).take().unwrap().unwrap();
-        for (view, split, there) in [
-            ("diagram", None, false),
-            ("text", None, false),
-            ("panel", None, true),
-            ("panel", Some("diagram"), true),
-            ("diagram", Some("panel"), true),
-        ] {
+        steps(&mut harness, 6);
+        for (view, split) in
+            [("text", None), ("block", None), ("panel", None), ("panel", Some("diagram")), ("diagram", Some("panel")), ("diagram", None)]
+        {
             let mut params = json!({ "function": "panelled", "view": view });
             if let Some(split) = split {
                 params["split"] = json!(split);
@@ -869,7 +872,7 @@ fn the_toolbar_has_the_operator_window_with_the_panel_alone() {
             }
             harness.state().host.send("view.set_view", params).take().unwrap().unwrap();
             steps(&mut harness, 6);
-            assert_eq!(with_role(&harness, OPERATOR, Role::Button).is_some(), there, "{view} {split:?}");
+            assert_eq!(greyed(&harness), Some(false), "{view} {split:?}");
         }
         let at = |harness: &Harness<'_, State>, label: &str| with_role(harness, label, Role::Button).expect("its button").rect();
         let (fit, operator, detach) = (at(&harness, "Fit"), at(&harness, OPERATOR), at(&harness, "Open in a window"));

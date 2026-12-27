@@ -582,8 +582,8 @@ as long as it says; off, the simulated clock, on which a wait costs nothing. It 
 included, and nothing of it is written in the file; it is the command `ide.real_time`, and `Run > Real time` in the
 menu. The window's own: `run.start` keeps `deterministic` as its default, for agents, the command line and the corpora,
 which stay reproducible; the operator window runs in real time whatever it says (section 9).
-Then the actions on the function shown: `Fit`, then detaching (section 9); between them, while the tab shows the view `Panel`, alone or beside the diagram, an icon opens
-the operator window (section 9), greyed for a function of a shipped library, at which no run starts. To arrange has no button: Shift+Alt+F, the menu `Edit` and the context menus
+Then the actions on the function shown: `Fit`, then detaching (section 9); between them, in every view, an icon opens
+the operator window (section 9). It is greyed for a function of a shipped library, at which no run starts, and for one without a panel. To arrange has no button: Shift+Alt+F, the menu `Edit` and the context menus
 of the canvas do it. In a detached window, the toggles of its own palette and inspector follow (section 9); the window of
 the project has them on its bars of icons (section 2). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
 the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where running a program is

@@ -232,6 +232,7 @@ mod tests {
             inputs: inputs.iter().map(|name| (*name).to_owned()).collect(),
             external: false,
             live: true,
+            panel: true,
         }
     }
 

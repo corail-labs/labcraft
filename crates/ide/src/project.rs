@@ -726,6 +726,7 @@ mod tests {
             inputs: Vec::new(),
             external: false,
             live: false,
+            panel: false,
         }
     }
 

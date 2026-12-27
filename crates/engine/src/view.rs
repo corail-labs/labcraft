@@ -70,6 +70,8 @@ pub struct Listed {
     pub external: bool,
     /// It reads its panel while it runs (`check::Resolved::reads_panel_live`): `Run` runs it in real time (ide.md 3).
     pub live: bool,
+    /// Its file declares an element of a panel: the operator window has something to show (ide.md 3).
+    pub panel: bool,
 }
 
 /// A type of the folder, as the tree of the window lists it.
@@ -1787,6 +1789,12 @@ fn live(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> b
     files.get(function.shown.as_str()).and_then(|index| checked?.files.get(*index)).is_some_and(|file| file.resolved.reads_panel_live())
 }
 
+/// Whether the file of `function` declares an element of a panel, as `check` read it.
+fn has_panel(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> bool {
+    let file = files.get(function.shown.as_str()).and_then(|index| loaded.checked.as_ref()?.files.get(*index));
+    file.and_then(|file| file.file.panel.as_ref()).is_some_and(|section| !section.items.is_empty())
+}
+
 /// `function` as `check` declared it, if it did.
 fn declared<'a>(loaded: &'a Loaded, files: &HashMap<&str, usize>, function: &Function) -> Option<&'a DeclaredFunction> {
     let checked = loaded.checked.as_ref()?;
@@ -1855,6 +1863,7 @@ fn listed(loaded: &Loaded) -> Vec<Listed> {
                 // Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
                 external: declared.is_some_and(|declared| declared.external),
                 live: live(loaded, &files, function),
+                panel: has_panel(loaded, &files, function),
             }
         })
         .collect()
