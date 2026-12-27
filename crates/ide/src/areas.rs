@@ -650,14 +650,22 @@ impl Areas {
     /// Shows a view: its area unfolds, and the view comes in front of the others. Whether that changed something.
     pub fn show(&mut self, workspace: &mut Workspace<Pane>, view: &Pane) -> bool {
         let Some(area) = self.zones(workspace.layout()).area_of(view) else { return false };
+        // The top of the column does not fold.
+        let top = area == Area::Left && self.is_column();
+        let unfolded = !top && self.unfold(area);
+        self.bring_forward(workspace, view) || unfolded
+    }
+
+    /// Puts a view in front of the others of its area, which stays folded when it is. Whether that changed something.
+    pub fn bring_forward(&mut self, workspace: &mut Workspace<Pane>, view: &Pane) -> bool {
+        let Some(area) = self.zones(workspace.layout()).area_of(view) else { return false };
         if area == Area::Left
             && let Mode::Column(column) = &mut self.mode
         {
             return column.top.replace(view.clone()).as_ref() != Some(view);
         }
-        let unfolded = self.unfold(area);
         let behind = workspace.layout().panel_state(view) != PanelState::Front;
-        (behind && workspace.apply(Action::activate(view.clone()), false, BY_COMMAND).is_ok()) || unfolded
+        behind && workspace.apply(Action::activate(view.clone()), false, BY_COMMAND).is_ok()
     }
 
     /// Shows a view, or folds its area; with no `on`, the other of the two. A view that is not seen already is left as it is.

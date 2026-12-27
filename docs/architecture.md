@@ -2191,7 +2191,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   another line. Neither a line nor that toggle is a text field: `Ide::key_hits` leaves the window all its keys, Ctrl+Z
   included.
 - **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which draws nothing.
-  `Messages` holds the message that passes, one at a time for all the windows, with the window that says it and its kind (a refusal, a tip, a run that failed, the answer
+  `Messages` holds the message that passes, one at a time for all the windows, with the window that says it and its kind (a refusal, a tip, the end of a run, the answer
   of `Save`, the step that an undo undid), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip
   as `Intent::Tip`. `status` of `kit-shell` draws it in the `Middle` of the bar. What is said while a detached window of the
   system is drawn, or while what it asked for runs (`Wanted`, module `detached`), is said there (`Messages::here`); an answer that

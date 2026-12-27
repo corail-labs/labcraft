@@ -248,9 +248,11 @@ palette, the status bar, the hovers and the panels. The menus and the context me
   project once that window is closed or minimized; the last step shows in each. What LabCraft does outside the project (open
   another one, or a file of the computer) and cannot do is said in the window of the project.
 - **A run that fails** (an error, a fault, a run refused) says so there too, and in the panel `Run`; a click on the
-  message shows the panel. Its 8 seconds start when the user next moves the pointer or presses a key in that window, since
-  they may be away. A run that is aborted says nothing there. The window where the run was started says it, and that of
-  the project for the operator window. A click in a detached window also brings the window of the project, which
+  message shows the panel, on the function of that run. Its 8 seconds start when the user next moves the pointer or presses a key in that window, since
+  they may be away. The window where the run was started says it, and that of
+  the project for the operator window. A run that ends well says so in the same way (`Run projectile: Ended in 9 ms`, with no
+  mark) when the user does not see its end in the panel `Run`: its area is folded, its tab `Console` is chosen, another
+  function is shown by then, or the run was started in a detached window. A run that is aborted says nothing there, nor does one that ends well while the operator window that started it is open, which has it beside its `Run`. A click in a detached window also brings the window of the project, which
   has the panel, to the front; so does `Show in Problems` (section 3).
 - **A problem of LabCraft that lasts** is a line at the top of `Problems`, under the name LabCraft, with what it can
   offer, until it is solved: the settings of the user that cannot be read or written, and a file of `--style` that is
@@ -746,7 +748,9 @@ not read opens on `Text`.
   simulation. It has a tab `Console`, with the lines the run writes with
   `console.write_line`, as they come, each with its time; a new run of the function starts it again ([io.md](io.md) 5);
   *(planned)* a right click on a line has `Copy`. *(planned)* `Values of the last run` is there too, beside
-  `Open a trace…`.
+  `Open a trace…`. When the user starts a run in the window (F5, the button, the menu, the command palette, `Run` of a line
+  of `Project`), the panel comes in front of the others of its area; an area that is folded stays folded, and the status bar
+  says how the run ended (section 2). A run of an agent, or of the operator window, leaves the panels as they are.
 
 ## 5. The command palette
 

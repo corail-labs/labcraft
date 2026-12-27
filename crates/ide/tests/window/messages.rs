@@ -4,7 +4,8 @@
 
 use egui::accesskit::{Live, Role};
 use egui_kittest::kittest::NodeT as _;
-use labcraft_ide::{Lasting, Notice};
+use labcraft_ide::areas::Area;
+use labcraft_ide::{Lasting, Notice, Pane};
 
 use super::*;
 
@@ -271,7 +272,7 @@ fn run_ends(harness: &mut Harness<'_, State>, report: Value) {
 }
 
 /// A run that failed is said until the user is there to see it, whatever panel is shown: a click shows `Run`, even with the
-/// area at the bottom folded. A run that was aborted, or ended well, says nothing there.
+/// area at the bottom folded. A run that was aborted, or that ended well with `Run` in front, says nothing there.
 #[test]
 fn a_run_that_failed_is_said_and_a_click_shows_run() {
     let report =
@@ -309,6 +310,112 @@ fn a_run_that_failed_is_said_and_a_click_shows_run() {
         run_ends(&mut harness, report(status, "outputs", json!([])));
         assert!(!announced(&harness).iter().any(|text| text.starts_with("Run answer")), "{status}: {:?}", announced(&harness));
     }
+}
+
+/// The end of a run that went well, and what the status bar says of it.
+fn ends_well() -> (Value, &'static str) {
+    (
+        json!({ "status": "ok", "run": "r1", "function": "answer", "clock": { "real_ms": 9.0 }, "outputs": [{ "name": "y", "value": 3.5 }] }),
+        "Run answer: Ended in 9 ms",
+    )
+}
+
+/// Whether the area at the bottom is open, with `view` in front.
+pub(super) fn in_front(harness: &Harness<'_, State>, view: &Pane) -> bool {
+    !folded(harness).contains(&Area::Bottom) && zones(harness).zone(Area::Bottom).active.as_ref() == Some(view)
+}
+
+/// ide.md 4: `Run` comes in front of `Problems` when the user starts a run, which says there how it ended, and the canvas
+/// does not move.
+#[test]
+fn a_run_of_the_user_brings_the_panel_run_forward() {
+    let (report, said) = ends_well();
+    let mut harness = bench_harness(false, "light");
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"problems\", \"on\": true}");
+    steps(&mut harness, 3);
+    assert!(in_front(&harness, &Pane::Problems));
+    let before = canvas(&mut harness);
+    run_ends(&mut harness, report);
+    assert!(in_front(&harness, &Pane::Run));
+    assert!(harness.query_by_label_contains("Ended in 9 ms\ny = 3.5").is_some(), "the panel says it, with the outputs");
+    assert!(shown_in_bar(&harness, said).is_none(), "said once");
+    assert_eq!(canvas(&mut harness), before);
+    // The keys are still those of the canvas: F5 runs again.
+    run_ends(&mut harness, ends_well().0);
+    let sent = harness.state().host.sent.borrow();
+    assert_eq!(sent.iter().filter(|(id, _)| id == "run.start").count(), 2);
+}
+
+/// With the area folded, it stays so, and the status bar says how the run ended until the user is there to see it; a click
+/// shows the panel.
+#[test]
+fn with_the_area_folded_the_status_bar_says_how_the_run_ended() {
+    let (report, said) = ends_well();
+    let mut harness = bench_harness(false, "light");
+    run_in_palette(&mut harness, "view.toggle_area {\"area\": \"bottom\"}");
+    steps(&mut harness, 3);
+    assert!(!in_front(&harness, &Pane::Run) && !in_front(&harness, &Pane::Problems), "folded");
+    let before = canvas(&mut harness);
+    run_ends(&mut harness, report);
+    assert!(!in_front(&harness, &Pane::Run), "still folded");
+    assert_eq!(canvas(&mut harness), before);
+    shot(&mut harness, "run-folded");
+    steps(&mut harness, 2 * ITS_TIME);
+    let at = shown_in_bar(&harness, said).expect("the user did nothing since").center();
+    click_at(&mut harness, at, Modifiers::NONE);
+    steps(&mut harness, 3);
+    assert!(in_front(&harness, &Pane::Run) && shown_in_bar(&harness, said).is_none(), "seen");
+}
+
+/// The panel in front does not show the end of the run on its tab `Console`, which stays the one chosen, nor once the user
+/// has gone to another function: the status bar says it.
+#[test]
+fn an_end_that_the_panel_does_not_show_is_said_in_the_status_bar() {
+    let (report, said) = ends_well();
+    let mut harness = bench_harness(false, "light");
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"run\", \"on\": true}");
+    steps(&mut harness, 3);
+    harness.get_by_label("Console").click();
+    steps(&mut harness, 3);
+    run_ends(&mut harness, report);
+    assert!(harness.query_by_label_contains("This run wrote no line").is_some(), "`Console` is still the tab chosen");
+    let at = shown_in_bar(&harness, said).expect("the panel does not say it").center();
+    click_at(&mut harness, at, Modifiers::NONE);
+    steps(&mut harness, 3);
+    assert!(harness.query_by_label_contains("Ended in 9 ms\ny = 3.5").is_some(), "a click shows it");
+
+    let mut harness = bench_harness(false, "light");
+    let going = json!({ "status": "running", "run": "r1", "function": "answer" });
+    *harness.state().host.scripted.borrow_mut() = std::iter::repeat_n(going, 30).chain([ends_well().0]).collect();
+    harness.key_press(Key::F5);
+    steps(&mut harness, 1);
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"main\"}");
+    assert!(!harness.state().host.scripted.borrow().is_empty(), "the run goes on");
+    for _ in 0..100 {
+        steps(&mut harness, 1);
+        if harness.state().host.scripted.borrow().is_empty() {
+            break;
+        }
+    }
+    steps(&mut harness, 6);
+    assert!(in_front(&harness, &Pane::Run));
+    let at = shown_in_bar(&harness, said).unwrap_or_else(|| panic!("the panel is on `main`: {:?}", announced(&harness))).center();
+    click_at(&mut harness, at, Modifiers::NONE);
+    steps(&mut harness, 6);
+    assert_eq!(harness.state().host.snapshot().view.main.function.as_deref(), Some("answer"), "a click goes to its function");
+    assert!(harness.query_by_label_contains("Ended in 9 ms\ny = 3.5").is_some());
+}
+
+/// A run that an agent starts in the session changes nothing in front of the user.
+#[test]
+fn a_run_of_an_agent_leaves_the_panels_as_they_are() {
+    let mut harness = bench_harness(false, "light");
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"problems\", \"on\": true}");
+    steps(&mut harness, 3);
+    harness.state().host.session.borrow_mut().execute("run.start", &json!({ "function": "answer" })).unwrap();
+    steps(&mut harness, 6);
+    assert!(in_front(&harness, &Pane::Problems));
+    assert!(!announced(&harness).iter().any(|text| text.starts_with("Run answer")), "{:?}", announced(&harness));
 }
 
 fn settings_unread() -> Notice {

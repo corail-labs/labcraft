@@ -4671,6 +4671,9 @@ fn the_operator_window_runs_the_test_from_its_panel() {
     steps(&mut harness, 2);
     assert_eq!(ended(&mut harness).as_deref(), Some("ok"), "Stop ends the run cleanly");
     steps(&mut harness, 30);
+    // It says beside its `Run` how the run ended: the window of the project is as it was (ide.md 2 and 4).
+    assert!(messages::in_front(&harness, &labcraft_ide::Pane::Problems));
+    assert!(!messages::announced(&harness).iter().any(|text| text.starts_with("Run soak")), "{:?}", messages::announced(&harness));
     // A check drops the values of the run: each control keeps its last value (decision 80).
     let checks = harness.state().host.session.borrow().view().checks;
     harness
@@ -4728,6 +4731,32 @@ panel {
     indicator twice: numeric
 }
 ";
+
+/// The operator window says beside its `Run` how a run ended; closed while the run goes on, the status bar of the project
+/// says it.
+#[test]
+fn a_run_whose_operator_window_was_closed_is_said_in_the_status_bar() {
+    for closed in [false, true] {
+        let mut harness = typed_window();
+        let going = json!({ "status": "running", "run": "r1", "function": "typed" });
+        let end = json!({ "status": "ok", "run": "r1", "function": "typed", "clock": { "real_ms": 9.0 }, "outputs": [] });
+        *harness.state().host.scripted.borrow_mut() = std::iter::repeat_n(going, 12).chain([end]).collect();
+        harness.get_by_label("Run typed").click();
+        steps(&mut harness, 3);
+        if closed {
+            harness.state().host.session.borrow_mut().execute("view.close_operator_window", &json!({})).unwrap();
+        }
+        for _ in 0..100 {
+            steps(&mut harness, 1);
+            if harness.state().host.scripted.borrow().is_empty() {
+                break;
+            }
+        }
+        steps(&mut harness, 6);
+        let said = messages::announced(&harness).iter().any(|text| text == "Run typed: Ended in 9 ms");
+        assert_eq!(said, closed, "{:?}", messages::announced(&harness));
+    }
+}
 
 /// The operator window of `typed`, open; what `Run` gave `run.start` is read with `last_start`.
 #[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]

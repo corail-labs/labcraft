@@ -117,6 +117,13 @@ pub struct Given {
     pub real_time: bool,
 }
 
+impl Given {
+    /// Whether the operator window gives it: it alone gives the values of a panel.
+    pub fn by_operator(&self) -> bool {
+        self.panel.is_some()
+    }
+}
+
 /// A run that the window follows.
 pub struct Running {
     pub function: String,
@@ -138,6 +145,8 @@ pub struct Running {
     finishing: Option<Finishing>,
     /// Started with `mode: "real_time"`.
     real_time: bool,
+    /// The operator window started it, and says beside its own `Run` how it goes.
+    by_operator: bool,
 }
 
 /// A run that ended, whose texts the session is still to give: the outcome is shown once they are there, so that the
@@ -162,13 +171,22 @@ pub enum Heard {
     Failed(String),
 }
 
+/// How a run ended by itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    /// An error, a fault, or a refusal.
+    pub failed: bool,
+    /// In a few words.
+    pub how: String,
+}
+
 /// How a run the window started ended, for the `Run` panel.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
     /// In a few words, then its outputs, one a line.
     pub said: String,
-    /// Those few words when it failed: an error, a fault, or a refusal. None for a run that ended well or was aborted.
-    pub failed: Option<String>,
+    /// What there is to say of it outside the panel. None for a run aborted: the user did it.
+    pub told: Option<Told>,
     /// It ran (it was not refused) and wrote no trace, since `Record values` was off: a trace on the disk is of an
     /// earlier run.
     pub unrecorded: bool,
@@ -194,7 +212,7 @@ impl Running {
         if let RunOn::File(file) = on {
             params.insert("sim".to_owned(), json!(file));
         }
-        let real_time = given.real_time;
+        let (real_time, by_operator) = (given.real_time, given.by_operator());
         if real_time {
             params.insert("mode".to_owned(), json!("real_time"));
         }
@@ -213,12 +231,17 @@ impl Running {
             console: Console::default(),
             finishing: None,
             real_time,
+            by_operator,
         }
     }
 
     /// Whether it runs in real time: only such a run takes `run.set_element`, so only its panel is operated.
     pub fn real_time(&self) -> bool {
         self.real_time
+    }
+
+    pub fn by_operator(&self) -> bool {
+        self.by_operator
     }
 
     /// The id of the run, once the session gave it.
@@ -254,7 +277,7 @@ impl Running {
             return match texts.take() {
                 Some(texts) => Heard::Ended(Outcome {
                     said: outcome(&report, &self.function, &texts),
-                    failed: failed(&report, &self.function),
+                    told: told(&report, &self.function),
                     unrecorded: ran && !self.record,
                     console: std::mem::take(&mut self.console),
                 }),
@@ -317,10 +340,10 @@ fn text(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
 
-/// Why a run of `function` failed, from its report: an error, a fault or a refusal; none when it ended well or was aborted.
-fn failed(report: &Value, function: &str) -> Option<String> {
+/// How a run of `function` ended by itself, from its report; none when it was aborted.
+fn told(report: &Value, function: &str) -> Option<Told> {
     let status = report.get("status").and_then(Value::as_str).unwrap_or_default();
-    (!matches!(status, "ok" | "aborted")).then(|| ended(report, function))
+    (status != "aborted").then(|| Told { failed: status != "ok", how: ended(report, function) })
 }
 
 /// How a run of `function` ended, in a few words, from its report (commands.md 7), and `texts`, the text of each of its
@@ -465,7 +488,15 @@ mod tests {
         assert_eq!(running.follow(&host, 0.8), Heard::Going);
         assert_eq!(host.asked_texts.borrow().as_slice(), ["r1"]);
         // The outcome comes at the frame after that, once the texts are there.
-        assert_eq!(running.follow(&host, 0.8), Heard::Ended(Outcome { said: "Ended in 12 ms".to_owned(), unrecorded: true, ..Outcome::default() }));
+        assert_eq!(
+            running.follow(&host, 0.8),
+            Heard::Ended(Outcome {
+                said: "Ended in 12 ms".to_owned(),
+                told: Some(Told { failed: false, how: "Ended in 12 ms".to_owned() }),
+                unrecorded: true,
+                ..Outcome::default()
+            })
+        );
     }
 
     #[test]
@@ -491,10 +522,23 @@ mod tests {
         let host = Scripted::new(vec![Ok(json!({ "status": "ok" }))]);
         let mut running = Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going, "the report is there, the texts are not");
-        assert_eq!(running.follow(&host, 0.0), Heard::Ended(Outcome { said: "Ended".to_owned(), unrecorded: true, ..Outcome::default() }));
+        assert_eq!(
+            running.follow(&host, 0.0),
+            Heard::Ended(Outcome {
+                said: "Ended".to_owned(),
+                told: Some(Told { failed: false, how: "Ended".to_owned() }),
+                unrecorded: true,
+                ..Outcome::default()
+            })
+        );
         // Refused, it did not run: no trace is not for want of `Record values`. A refused run has no id to ask texts of.
         let host = Scripted::new(vec![Ok(json!({ "status": "refused" }))]);
-        let refused = Outcome { said: "Not run".to_owned(), failed: Some("Not run".to_owned()), unrecorded: false, ..Outcome::default() };
+        let refused = Outcome {
+            said: "Not run".to_owned(),
+            told: Some(Told { failed: true, how: "Not run".to_owned() }),
+            unrecorded: false,
+            ..Outcome::default()
+        };
         let mut running = Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
         assert_eq!(running.follow(&host, 0.0), Heard::Ended(refused));
@@ -702,7 +746,12 @@ mod tests {
         assert_eq!(host.asked_texts.borrow().as_slice(), ["r1"]);
         assert_eq!(
             running.follow(&host, 0.3),
-            Heard::Ended(Outcome { said: "Ended\nerr = none".to_owned(), unrecorded: true, ..Outcome::default() })
+            Heard::Ended(Outcome {
+                said: "Ended\nerr = none".to_owned(),
+                told: Some(Told { failed: false, how: "Ended".to_owned() }),
+                unrecorded: true,
+                ..Outcome::default()
+            })
         );
     }
 }

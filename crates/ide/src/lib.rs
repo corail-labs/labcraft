@@ -53,7 +53,7 @@ use labcraft_engine::view::{
     Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
     window::{file_of_opened, file_of_tab, tab_of, view_of_type},
 };
-use messages::{Kind, REVEAL_RUN};
+use messages::{Kind, REVEAL_RUN, REVEAL_RUN_SAID};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -620,8 +620,10 @@ pub struct Ide {
     saving: Option<u8>,
     /// The detached tab in whose window `Save` was asked: it is answered there. None, in the window of the project.
     save_from: Option<Opened>,
-    /// The detached tab in whose window the last run was started: its failure is said there.
+    /// The detached tab in whose window the last run was started: its end is said there.
     run_from: Option<Opened>,
+    /// The function of the last run said by a message, which a click on it shows.
+    run_said_of: Option<String>,
     /// A detached window asked for that of the project, by its button or for a view, which only it has: it comes to the front.
     project_raised: bool,
     /// The detached tab whose window led to a view so: `Run` and `Problems` stay on it, until the user presses anywhere else
@@ -820,6 +822,7 @@ impl Ide {
             saving: None,
             save_from: None,
             run_from: None,
+            run_said_of: None,
             project_raised: false,
             led: None,
             followers: Vec::new(),
@@ -1096,9 +1099,18 @@ impl Ide {
         self.messages.say(Kind::Tip, done);
     }
 
-    /// Says that a run failed: a click on the message shows `Run`.
-    fn say_run(&mut self, function: &str, why: &str) {
-        self.messages.say_in(self.run_from.clone(), Kind::Run, format!("Run {function}: {why}"));
+    /// Says how a run ended, or why it did not start, in the window where it was started: a click on the message shows `Run`.
+    fn say_run(&mut self, function: &str, failed: bool, how: &str) {
+        self.run_said_of = Some(function.to_owned());
+        self.messages.say_in(self.run_from.clone(), Kind::Run { failed }, format!("Run {function}: {how}"));
+    }
+
+    /// Whether the user sees the end of a run of `function` in the panel `Run`, from the window where they started it.
+    fn sees_end_of(&self, function: &str, view: &Published) -> bool {
+        self.run_from.is_none()
+            && self.run_tab == RunTab::Run
+            && self.areas.shows(self.workspace.layout(), &Pane::Run)
+            && self.followed(view).function.as_deref() == Some(function)
     }
 
     /// A problem of LabCraft that lasts, a line at the top of `Problems`, and on the start page without a project; none
@@ -1457,7 +1469,7 @@ impl Ide {
             self.follow_save(&view);
             self.follow_texts(host, &view, ui.ctx());
             self.take_clips(ui.ctx(), host, &view);
-            self.follow_run(host, ui.ctx());
+            self.follow_run(host, &view, ui.ctx());
             self.follow_panel_values(host, view.checks, ui.ctx());
             self.sync_tabs(ui.ctx(), &view);
             self.sync_order(host, &view);
@@ -1481,11 +1493,11 @@ impl Ide {
             {
                 match chosen {
                     Some(running::RunOn::File(file)) if !self.simulations.files.contains(&file) => {
-                        self.say_run(&function, &format!("the simulation file `{file}` is gone; choose what it runs on in Run"));
+                        self.say_run(&function, true, &format!("the simulation file `{file}` is gone; choose what it runs on in Run"));
                     }
                     // Never on the hardware for want of knowing whether the project has a simulation file.
                     None if !self.simulations.known => {
-                        self.say_run(&function, "the simulation files of the project are not known; choose what it runs on in Run");
+                        self.say_run(&function, true, "the simulation files of the project are not known; choose what it runs on in Run");
                     }
                     _ => {
                         let on = self.bench(Some(&function));
@@ -2285,7 +2297,7 @@ impl Ide {
     }
 
     /// Follows the run the window started: what the session answered, then how the run goes, to its end.
-    fn follow_run(&mut self, host: &dyn Host, ctx: &egui::Context) {
+    fn follow_run(&mut self, host: &dyn Host, view: &Published, ctx: &egui::Context) {
         let Some(running) = &mut self.running else { return };
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(running::EVERY));
         let function = running.function.clone();
@@ -2302,9 +2314,13 @@ impl Ide {
         match heard {
             running::Heard::Going => {}
             running::Heard::Ended(outcome) => {
-                self.running = None;
-                if let Some(why) = &outcome.failed {
-                    self.say_run(&function, why);
+                // The operator window says it, unless it was closed since.
+                let by_operator = self.running.take().is_some_and(|running| running.by_operator())
+                    && view.operator.as_ref().is_some_and(|operator| operator.function == function);
+                if let Some(told) = &outcome.told
+                    && (told.failed || !(by_operator || self.sees_end_of(&function, view)))
+                {
+                    self.say_run(&function, told.failed, &told.how);
                 }
                 self.outcomes.insert(function, outcome);
             }
@@ -2312,7 +2328,7 @@ impl Ide {
                 // The lines heard before stay in the tab `Console`.
                 let console = self.running.take().map(running::Running::into_console).unwrap_or_default();
                 let outcome = running::Outcome { said: format!("Failed: {message}"), console, ..running::Outcome::default() };
-                self.say_run(&function, &message);
+                self.say_run(&function, true, &message);
                 self.outcomes.insert(function, outcome);
             }
         }
@@ -2427,8 +2443,11 @@ impl Ide {
     fn start_run(&mut self, host: &dyn Host, function: String, given: running::Given) {
         self.led = None;
         self.outcomes.remove(&function);
-        self.messages.take_back(Kind::Run);
+        self.messages.take_back_run();
         self.run_from.clone_from(&self.messages.here);
+        if !given.by_operator() {
+            self.prefs_changed |= self.areas.bring_forward(Arc::make_mut(&mut self.workspace), &Pane::Run);
+        }
         if self.reaches_hardware && self.run_on != Some(running::RunOn::RealHardware) {
             self.simulations.ask(host);
             let shown = match self.bench(Some(&function)) {
@@ -3165,9 +3184,12 @@ impl Ide {
         }
         let (command, params) = answer.clicked?;
         // Not a command of the program: the window brings its `Run` panel forward, as its other panels do.
-        if command == REVEAL_RUN {
-            self.messages.take_back(Kind::Run);
-            return Some(panels::Asked::Reveal(Pane::Run));
+        if command == REVEAL_RUN || command == REVEAL_RUN_SAID {
+            self.messages.take_back_run();
+            // The bench and the end of a run are there, not in `Console`.
+            self.run_tab = RunTab::Run;
+            let said = self.run_said_of.take().filter(|_| command == REVEAL_RUN_SAID);
+            return Some(said.map_or(panels::Asked::Reveal(Pane::Run), panels::Asked::RevealRun));
         }
         Some(panels::Asked::Command(command, params))
     }
@@ -3604,6 +3626,13 @@ impl Ide {
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
             panels::Asked::RunOn(on) => self.choose_bench(self.followed(view).function.as_deref(), on),
             panels::Asked::Reveal(pane) => self.show_view(&pane),
+            panels::Asked::RevealRun(function) => {
+                self.show_view(&Pane::Run);
+                // The panel is on the function shown, which can be another one since the run started.
+                if self.followed(view).function.as_ref() != Some(&function) {
+                    self.panel_asked(panels::Asked::Show { function, preview: false }, host, view, outward);
+                }
+            }
             panels::Asked::PickType { file, terminal, default, add } => {
                 let purpose = if add { types::Purpose::Add { default } } else { types::Purpose::Set };
                 self.open_types(view, &file, &terminal, purpose);

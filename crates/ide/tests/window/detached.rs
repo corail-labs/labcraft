@@ -441,6 +441,23 @@ fn the_last_step_shows_in_each_window_and_one_announces_it() {
     assert_eq!((announced_in("helper").len(), announced_in_project(&harness)), (0, 1));
 }
 
+/// A run started in the detached window says there how it ended, since the panel `Run` is in that of the project, which stays
+/// where it is, with `Run` in front.
+#[test]
+fn a_run_that_ended_well_is_said_where_it_was_started() {
+    let mut harness = detached();
+    let report = json!({ "status": "ok", "run": "r1", "function": "helper", "clock": { "real_ms": 9.0 }, "outputs": [] });
+    *harness.state().host.scripted.borrow_mut() = [report].into_iter().collect();
+    focus(&mut harness, Some("helper"));
+    send(&mut harness, "helper", Event::Key { key: Key::F5, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    steps(&mut harness, 6);
+    let said = "Run helper: Ended in 9 ms";
+    assert!(bar_of("helper").iter().any(|text| text == said), "{:?}", bar_of("helper"));
+    assert!(!bar_of_project(&harness).iter().any(|text| text == said));
+    assert!(messages::in_front(&harness, &labcraft_ide::Pane::Run));
+    assert!(!to_the_front(&mut harness), "the window of the project stays where it is");
+}
+
 /// A run started in the detached window says there that it failed; a click shows `Run`, and brings the window of the project,
 /// which has that panel, to the front.
 #[test]

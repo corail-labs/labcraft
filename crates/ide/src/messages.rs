@@ -16,8 +16,10 @@ const SECONDS: f64 = 8.0;
 /// How long the answer of `Save` stays *(proposed)*.
 const SAVE_SECONDS: f64 = 4.0;
 
-/// Not a command of the program: a click on the bench of a run, or on a run that failed, shows the panel `Run`.
+/// Not a command of the program: a click on the bench of a run shows the panel `Run`.
 pub(crate) const REVEAL_RUN: &str = "status.reveal_run";
+/// [`REVEAL_RUN`], on the function whose run the message says.
+pub(crate) const REVEAL_RUN_SAID: &str = "status.reveal_run_said";
 
 /// A problem of LabCraft itself that lasts: a line at the top of `Problems`, until it is solved.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,8 +65,8 @@ pub(crate) enum Kind {
     Refusal,
     /// What a gesture that was done left out or broke, or what it added where the user does not look.
     Tip,
-    /// A run that failed: the user may be away, so its time starts at the first thing they do in a window.
-    Run,
+    /// A run that ended, and `failed` or not: the user may be away, so its time starts at the first thing they do in a window.
+    Run { failed: bool },
     /// The answer of `Save`.
     Save,
     /// What an undo made in the window undid: the step of this number.
@@ -154,9 +156,14 @@ impl Messages {
         self.newest = self.newest.max(step);
     }
 
-    /// The message goes if it is of this kind: a run starts, and the failure of the one before is over.
+    /// The message goes if it is of this kind.
     pub fn take_back(&mut self, kind: Kind) {
         self.message.take_if(|message| message.kind == kind);
+    }
+
+    /// What was said of a run goes: another one starts, or the user looks at it.
+    pub fn take_back_run(&mut self) {
+        self.message.take_if(|message| matches!(message.kind, Kind::Run { .. }));
     }
 
     /// The pointer is over the message at `now`: it stays.
@@ -174,7 +181,7 @@ impl Messages {
         let Some(message) = &mut self.message else { return };
         message.shown = true;
         message.window.take_if(|tab| !seen(tab));
-        if message.since.is_none() && (moved || message.kind != Kind::Run) {
+        if message.since.is_none() && (moved || !matches!(message.kind, Kind::Run { .. })) {
             message.since = Some(now);
         }
         if let Some(since) = message.since {
@@ -194,7 +201,10 @@ impl Messages {
         let segment = Segment::new(message.text.as_str());
         let segment = match message.kind {
             Kind::Refusal => segment.alert(),
-            Kind::Run => segment.alert().command(REVEAL_RUN).hover("Click to show Run"),
+            Kind::Run { failed } => {
+                let segment = segment.command(REVEAL_RUN_SAID).hover("Click to show Run");
+                if failed { segment.alert() } else { segment }
+            }
             Kind::Tip | Kind::Save | Kind::Undone(_) => segment,
         };
         Some((self.said, segment))
@@ -315,16 +325,16 @@ mod tests {
     #[test]
     fn a_run_that_failed_waits_for_the_user_and_goes_when_another_starts() {
         let mut messages = Messages::default();
-        messages.say(Kind::Run, "Run main: no");
+        messages.say(Kind::Run { failed: true }, "Run main: no");
         assert!(said(&mut messages, 0.0).is_some() && said(&mut messages, 3_600.0).is_some());
         messages.moved = true;
         assert!(said(&mut messages, 3_601.0).is_some() && said(&mut messages, 3_608.9).is_some());
         assert!(said(&mut messages, 3_609.0).is_none());
-        messages.say(Kind::Run, "Run main: no");
-        messages.take_back(Kind::Run);
+        messages.say(Kind::Run { failed: true }, "Run main: no");
+        messages.take_back_run();
         assert!(said(&mut messages, 3_610.0).is_none());
         messages.say(Kind::Refusal, "no");
-        messages.take_back(Kind::Run);
+        messages.take_back_run();
         assert!(said(&mut messages, 3_611.0).is_some(), "only that of a run");
     }
 
