@@ -169,6 +169,13 @@ pub fn planned(id: &str) -> Option<Planned> {
 /// the web, is downloaded (ide.md 12).
 pub const DOWNLOAD_ON_DISK: &str = "web page only: here the files are on the disk";
 
+/// Why a function has no window of its own here (ide.md 9): the web page is one window of the browser, and Wayland does not say
+/// where windows are.
+pub const NO_WINDOWS: &str = "Every function in its window: not here, on a web page or on a desktop that does not place windows";
+
+/// Why a window is not docked while every function has its window (ide.md 9).
+pub const DOCKED_BY_THE_MODE: &str = "Every function has its window: turn that off, and each is a tab again";
+
 /// The commands of the command palette: every command of the registry, and the rows of the table (`crate::table`) that are
 /// not one of them, each with its name, its key and its sentence. Without a project, only what opens one can run. Those that
 /// the window does not have are left out ([`Offers::has`]), and so are the commands about the agents where it shows nothing
@@ -194,6 +201,8 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             State::Planned(planned)
         } else if !project && of_a_project {
             State::Disabled(NO_PROJECT.to_owned())
+        } else if id == keys::FUNCTIONS_IN_WINDOWS && !offers.windows {
+            State::Disabled(NO_WINDOWS.to_owned())
         } else if id == "view.set_view" && !offers.tab_shown {
             State::Disabled("Open a function or a type first".to_owned())
         } else if let Some(why) = labcraft_engine::runs::not_enabled_here().filter(|_| matches!(id, keys::RUN | keys::STOP)) {
@@ -214,6 +223,7 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             }),
             None if on_disk => State::Disabled(DOWNLOAD_ON_DISK.to_owned()),
             None if !project && !opens(command.id) => State::Disabled(NO_PROJECT.to_owned()),
+            None if offers.in_windows && matches!(command.id, "view.dock" | "view.dock_all") => State::Disabled(DOCKED_BY_THE_MODE.to_owned()),
             None => State::Enabled,
         };
         let params = command
@@ -236,7 +246,16 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
 mod tests {
     use super::*;
 
-    const DESKTOP: Offers = Offers { agents: true, in_memory: false, hardware: true, updates: true, tab_shown: true, type_shown: false };
+    const DESKTOP: Offers = Offers {
+        agents: true,
+        in_memory: false,
+        windows: true,
+        in_windows: false,
+        hardware: true,
+        updates: true,
+        tab_shown: true,
+        type_shown: false,
+    };
 
     #[test]
     fn every_command_of_the_registry_is_in_the_palette_once() {

@@ -89,6 +89,8 @@ pub struct Given<'a> {
     /// The function of the window that has focus, marked in the tree.
     pub focused: Option<&'a str>,
     pub preview_tabs: bool,
+    /// The setting `view.click_raises_window`.
+    pub click_raises_window: bool,
     /// What `functions.list` gives, for the shipped libraries.
     pub callables: &'a Callables,
     /// The field of "New function" or "New type".
@@ -591,10 +593,8 @@ impl Tree {
                                 back = true;
                             }
                         }
-                        if let Some(tab) = &tab
-                            && entry(ui, "view.detach", None, Ok(()))
-                        {
-                            asked.push(Asked::OpenInWindow(tab.clone()));
+                        if let Some(tab) = &tab {
+                            asked.extend(window_entry(ui, tab, detached, view));
                         }
                         if entry(ui, keys::RENAME, Some(RENAME_KEY), Ok(())) {
                             given.renaming.open(file, name);
@@ -623,9 +623,7 @@ impl Tree {
                             asked.push(Asked::show(tab, false));
                             ui.close();
                         }
-                        if entry(ui, "view.detach", None, Ok(())) {
-                            asked.push(Asked::OpenInWindow(tab.clone()));
-                        }
+                        asked.extend(window_entry(ui, tab, detached, view));
                     });
                 }
             }
@@ -635,13 +633,25 @@ impl Tree {
             if response.double_clicked() {
                 asked.push(Asked::Enter(tab));
             } else if response.clicked() && !detached {
-                // One that has its window stays there: a click would take the keyboard to it, and Delete with it.
                 asked.push(Asked::show(&tab, given.preview_tabs));
+            } else if response.clicked() && view.in_windows && (given.click_raises_window || view.preview.as_ref() == Some(&tab)) {
+                // Its window comes to the front as that of a preview does: without the keyboard, which would take Delete with it
+                // (ide.md 9). While functions open in tabs, a window stays where it is.
+                asked.push(Asked::show(&tab, true));
             }
         } else if response.clicked() {
             self.turn(at);
         }
     }
+}
+
+/// `Open in a window`, or `Dock` for what has a window of its own, greyed while every function has one (ide.md 4).
+fn window_entry(ui: &mut egui::Ui, tab: &Opened, detached: bool, view: &Published) -> Option<Asked> {
+    if !detached {
+        return entry(ui, "view.detach", None, Ok(())).then(|| Asked::OpenInWindow(tab.clone()));
+    }
+    let can = if view.in_windows { Err(crate::catalog::DOCKED_BY_THE_MODE.to_owned()) } else { Ok(()) };
+    entry(ui, "view.dock", None, can).then(|| Asked::Command("view.dock".to_owned(), tab.params()))
 }
 
 /// An entry of the menu of a line, by the name of its command, greyed with the reason on hover when it cannot be done now.

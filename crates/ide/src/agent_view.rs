@@ -156,7 +156,7 @@ impl AgentView {
             .fixed_pos(bottom_right - egui::vec2(12.0, 12.0))
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_max_width(420.0);
+                    ui.set_max_width(kit_shell::dialog::width(ctx, 420.0));
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(&notice.author).strong());
                         let what = match &notice.function {

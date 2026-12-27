@@ -85,6 +85,8 @@ pub const CHANNEL_COLOR: &str = "appearance.channel_color";
 pub const STANDARD_EVERYWHERE: &str = "view.standard_everywhere";
 pub const VALUES_SHOWN: &str = "view.values_shown";
 pub const PREVIEW_TABS: &str = "view.preview_tabs";
+pub const FUNCTIONS_IN_WINDOWS: &str = "view.functions_in_windows";
+pub const CLICK_RAISES_WINDOW: &str = "view.click_raises_window";
 pub const SCROLL_BARS: &str = "view.scroll_bars";
 pub const GESTURE_HINTS: &str = "view.gesture_hints";
 pub const CONSTANT_NAMES: &str = "view.constant_names";
@@ -144,6 +146,20 @@ pub const KEYS: &[Key] = &[
     key(STANDARD_EVERYWHERE, "Standard view everywhere", "Every node in standard view, its terminals named.", Kind::Bool(false), false),
     key(VALUES_SHOWN, "Values on the wires", "The values of the last run on the wires.", Kind::Bool(true), false),
     key(PREVIEW_TABS, "Preview tabs", "A single click on a file opens it as a preview.", Kind::Bool(true), false),
+    key(
+        FUNCTIONS_IN_WINDOWS,
+        "Every function in its window",
+        "Each function and each type opens in a window of its own, and the window of the project is a narrow column. Not on the web.",
+        Kind::Bool(false),
+        false,
+    ),
+    key(
+        CLICK_RAISES_WINDOW,
+        "A click brings a window to the front",
+        "While every function has its window, a single click in Project on one that is open brings its window to the front; the keyboard stays in Project.",
+        Kind::Bool(true),
+        false,
+    ),
     key(
         SCROLL_BARS,
         "Scroll bars",
@@ -497,6 +513,8 @@ impl Stores {
             standard_everywhere: on(STANDARD_EVERYWHERE),
             values_shown: on(VALUES_SHOWN),
             preview_tabs: on(PREVIEW_TABS),
+            functions_in_windows: on(FUNCTIONS_IN_WINDOWS),
+            click_raises_window: on(CLICK_RAISES_WINDOW),
             scroll_bars_always: named(SCROLL_BARS) == "always",
             gesture_hints: on(GESTURE_HINTS),
             constant_names: on(CONSTANT_NAMES),
@@ -576,6 +594,11 @@ pub struct Values {
     pub standard_everywhere: bool,
     pub values_shown: bool,
     pub preview_tabs: bool,
+    /// `view.functions_in_windows`: every function in its window (ide.md 9), where the desktop has windows.
+    pub functions_in_windows: bool,
+    /// `view.click_raises_window`: a click in `Project` on what has its window brings it to the front, while every function has
+    /// its window (ide.md 9).
+    pub click_raises_window: bool,
     /// `view.scroll_bars` is `always`: the scroll bars of the canvas show whenever the diagram goes past the view.
     pub scroll_bars_always: bool,
     /// `view.gesture_hints`: the status bar names the gestures on what the pointer is over (notation 2.6).

@@ -151,11 +151,11 @@ What stopped them is written here, and each item is an issue.
 
 1. The button of the top bar makes three windows, and the window of the project a narrow column with `Project`; `Problems`
    comes at its bottom when it is asked for.
-2. A function opened from `Project` has its window; `Project` marks it, and a double click on it brings its window to the
-   front. `← examples` brings the window of the project to the front.
-3. `Dock` on one of them gives the window of the project its width and its centre back; its tab closed, the window is
-   narrow again.
-4. The mode turned off, the windows stay, and the next function opens in a tab.
+2. A function opened from `Project` has its window; `Project` marks it. A click on it brings its window to the front, the
+   keyboard still in `Project`, and a double click gives it the keyboard. `← examples` brings the window of the project to the front.
+3. `Dock` is greyed in each of them, and says why; so is `Dock all windows`, in the menu `View`.
+4. The mode turned off, every window is a tab again, the window of the project has its width and its centre back, and the next
+   function opens in a tab.
 5. A screen unplugged, its windows are on the other one, each within reach.
 6. On the web, the entry is greyed and says why.
 

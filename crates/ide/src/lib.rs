@@ -66,6 +66,7 @@ mod block;
 pub mod catalog;
 mod centre;
 mod clipboard;
+mod column;
 mod connect;
 mod console;
 mod detached;
@@ -98,7 +99,9 @@ mod types;
 pub mod updates;
 mod values;
 
+pub use column::LEAST_SIZE;
 pub use console::{Console, RunTab};
+pub use detached::opens_windows;
 pub use host::{Host, LastStep, Reply, Snapshot, Texts};
 pub use messages::{Lasting, Notice, Offer};
 pub use pane::Pane;
@@ -127,6 +130,9 @@ pub struct Prefs {
     pub settings: Map<String, Value>,
     /// Where the last detached window was: the next one opens there (decision of the owner, 2026-11-16).
     pub detached: Option<Place>,
+    /// The sizes of the window of the project while every function has its window (ide.md 9).
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "is_default")]
+    pub column: column::Sizes,
     /// Where the operator window was on the desktop: it opens there again (ide.md 9).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operator: Option<Placement>,
@@ -156,6 +162,10 @@ pub struct Prefs {
 fn or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(deserializer: D) -> Result<T, D::Error> {
     let value = Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// The settings as an earlier LabCraft kept them, before the keys of commands.md 9.7.
@@ -188,6 +198,7 @@ impl Default for Prefs {
             empty_areas: BTreeMap::new(),
             settings: Map::new(),
             detached: None,
+            column: column::Sizes::default(),
             operator: None,
             detached_inspector: true,
             detached_palette: false,
@@ -261,6 +272,11 @@ const FRAMES_TO_ENTER: u8 = 3;
 
 /// Where a detached window opens when no window was detached before.
 const FIRST_PLACE: [f32; 4] = [120.0, 90.0, 960.0, 640.0];
+
+/// Why the column does not show the `Inspector` (ide.md 9).
+const INSPECTOR_IN_WINDOWS: &str = "Inspector: each function has it in its own window";
+/// Why the left area does not fold in the column (ide.md 9).
+const LEFT_IN_COLUMN: &str = "Left area: it stays while every function has its window";
 
 /// What the window asks the app for.
 #[derive(Clone, Debug, PartialEq)]
@@ -433,6 +449,10 @@ pub struct Ide {
     workspace: Arc<Workspace<Pane>>,
     /// The areas of the window around its centre: which are folded, and what is dragged between them (ide.md 2).
     areas: areas::Areas,
+    /// The window of the project as a narrow column, while every function has its window (ide.md 9).
+    column: column::Column,
+    /// The desktop has windows of the system for the functions (`opens_windows`).
+    opens_windows: bool,
     /// The look of the window for the Craft runtime, and the look that it is made of (`kit_shell::theme::craft`).
     craft_theme: Option<(kit_shell::theme::Look, Option<Arc<craft_theme::ThemeDef>>)>,
     /// The OS window of each detached tab that has one, as it was drawn at the last frame.
@@ -523,7 +543,9 @@ pub struct Ide {
     /// The replies of the `view.move_tab` asked of the session to take the order of the strip, until each has come.
     ordering: Option<Vec<Reply>>,
     /// The detached window to bring to the front.
-    raise: Option<Opened>,
+    raise: Option<detached::Raise>,
+    /// The windows of the detached tabs, as they open and as the user moves them.
+    opening: detached::Opening,
     /// The detached windows drawn as windows of the system at the last frame.
     native: HashSet<Opened>,
     /// The place of each detached window at the frame before, by the id of its floating window: the one that moves is
@@ -712,6 +734,8 @@ impl Ide {
             prefs_changed,
             workspace,
             areas,
+            column: column::Column::default(),
+            opens_windows: false,
             craft_theme: None,
             windows: Vec::new(),
             window_places: HashMap::new(),
@@ -762,6 +786,7 @@ impl Ide {
             dragged: false,
             ordering: None,
             raise: None,
+            opening: detached::Opening::default(),
             native: HashSet::new(),
             places_seen: HashMap::new(),
             dock_at: egui::Vec2::ZERO,
@@ -854,6 +879,11 @@ impl Ide {
     /// The detached function whose window has focus, if it still is detached: the window of the project otherwise.
     pub fn focused(&self, view: &Published) -> Option<String> {
         self.focus.as_ref().and_then(Opened::function).filter(|function| view.is_detached(function)).map(str::to_owned)
+    }
+
+    /// [`Ide::focused`]; from the column, the detached function where the user works.
+    fn working_function(&self, view: &Published) -> Option<String> {
+        self.working().and_then(Opened::function).filter(|function| view.is_detached(function)).map(str::to_owned)
     }
 
     /// The layout of the dock now, with the tabs and the detached windows that the settings do not keep: for the tests.
@@ -1173,6 +1203,8 @@ impl Ide {
                     self.prefs_changed = true;
                 }
             }
+            // Turned off from the window of a function, which goes: its tab is in the window of the project.
+            self.project_raised |= key == keyed::FUNCTIONS_IN_WINDOWS && view.in_windows && value != json!(true) && self.messages.here.is_some();
             self.run(CommandRef::with_params("settings.set", json!({ "key": key, "value": value, "scope": scope })), host, view, outward);
             return;
         }
@@ -1213,12 +1245,13 @@ impl Ide {
 
     /// What the window shows that `Run` and `Problems` are on: the one that led to them, else the one that has focus.
     fn followed<'a>(&self, view: &'a Published) -> &'a WindowShown {
-        window_of(view, self.led.as_ref().or(self.focus.as_ref()))
+        window_of(view, self.led.as_ref().or_else(|| self.working()))
     }
 
-    /// What the window that has focus shows: its detached window, else the window of the project.
+    /// What the window that has focus shows: its detached window, else the window of the project. The column shows no function:
+    /// from there, the one where the user works.
     fn target<'a>(&self, view: &'a Published) -> &'a WindowShown {
-        window_of(view, self.focus.as_ref())
+        window_of(view, self.working())
     }
 
     /// Before each frame, from eframe's `raw_input_hook` (the desktop app, the web page, and the tests between frames):
@@ -1352,6 +1385,10 @@ impl Ide {
             self.project_raised = true;
             self.led = Some(tab);
         }
+        if !self.areas.has_view(view) {
+            self.say(INSPECTOR_IN_WINDOWS);
+            return;
+        }
         self.prefs_changed |= self.areas.show(Arc::make_mut(&mut self.workspace), view);
     }
 
@@ -1395,6 +1432,7 @@ impl Ide {
         if !std::mem::replace(&mut self.loaders, true) {
             kit_shell::icon::install(ui.ctx());
         }
+        self.opens_windows = opens_windows(ui.ctx());
         self.new_project(&snapshot);
         self.areas.fit(ui.ctx().content_rect().width());
         let view = snapshot.view.clone();
@@ -1418,6 +1456,7 @@ impl Ide {
             self.follow_panel_values(host, view.checks, ui.ctx());
             self.sync_tabs(ui.ctx(), &view);
             self.sync_order(host, &view);
+            self.follow_column(ui.ctx(), Some(&view));
             self.take_drawing(&view);
             self.callables.refresh(host, view.checks, &view.settings);
             // Asked once, so that the default bench is known; then only while `Run` shows them, after each check, or for a
@@ -1449,6 +1488,8 @@ impl Ide {
                     }
                 }
             }
+        } else {
+            self.follow_column(ui.ctx(), None);
         }
         self.lasting = self.lasting_now(&view, &snapshot.notices);
         // The keys first, so that a key the keymap takes reaches no widget. A run of Ctrl and the arrows ends before what
@@ -1490,7 +1531,11 @@ impl Ide {
         }
         // Of the window that it opened in: a press elsewhere moves the focus, and must not move the rows under the pointer.
         let entries = if self.palette.is_open() {
-            catalog::palette_entries(&self.keymap, host.is_some(), &self.offers(window_of(&view, self.palette_in.as_ref())))
+            catalog::palette_entries(
+                &self.keymap,
+                host.is_some(),
+                &self.offers(window_of(&view, self.palette_in.as_ref().or_else(|| self.working()))),
+            )
         } else {
             Vec::new()
         };
@@ -1503,19 +1548,25 @@ impl Ide {
             Some(newer) => Segment::new(VERSION).dot().hover(format!("LabCraft {} is out", newer.version)).command(UPDATE_MARK),
             None => Segment::new(VERSION).hover(format!("LabCraft {VERSION}")),
         });
-        // The interface of the window (decisions of the owner, 2026-11-16): the theme, then the detached mode to come.
+        if self.areas.is_column() {
+            // The column has room for what has something to say alone: an agent, a newer version.
+            let agents = self.waiting.is_some() || !self.agent_view.connected.is_empty();
+            right.retain(|segment| segment.dot || (segment.opens && agents));
+        }
+        // The interface of the window: every function in its window, the theme, the settings, the first one rightmost.
         let tools = [
-            Tool { icon: Icon::Settings, hover: table::name(keys::SETTINGS).to_owned(), command: keys::SETTINGS.to_owned(), planned: false },
+            Tool { icon: Icon::Settings, hover: table::name(keys::SETTINGS).to_owned(), command: keys::SETTINGS.to_owned(), on: None, enabled: true },
             if self.settings.dark {
-                Tool { icon: Icon::Sun, hover: "Light theme".to_owned(), command: keys::DARK.to_owned(), planned: false }
+                Tool { icon: Icon::Sun, hover: "Light theme".to_owned(), command: keys::DARK.to_owned(), on: None, enabled: true }
             } else {
-                Tool { icon: Icon::Moon, hover: table::name(keys::DARK).to_owned(), command: keys::DARK.to_owned(), planned: false }
+                Tool { icon: Icon::Moon, hover: table::name(keys::DARK).to_owned(), command: keys::DARK.to_owned(), on: None, enabled: true }
             },
             Tool {
                 icon: Icon::DetachedMode,
-                hover: table::planned(keys::PLANNED_DETACHED_MODE),
-                command: keys::PLANNED_DETACHED_MODE.to_owned(),
-                planned: true,
+                hover: if self.opens_windows { table::name(keys::FUNCTIONS_IN_WINDOWS) } else { catalog::NO_WINDOWS }.to_owned(),
+                command: keys::FUNCTIONS_IN_WINDOWS.to_owned(),
+                on: Some(self.functions_in_windows()),
+                enabled: self.opens_windows,
             },
         ];
         // When the app draws the frame (Windows): a line borders the window, the top bar is its title bar.
@@ -1527,25 +1578,25 @@ impl Ide {
             .frame(egui::Frame::new())
             .show_separator_line(false)
             .show(ui, |ui| {
-                top_bar::show(
-                    ui,
-                    &Bar {
-                        // The logo: the mark and the name.
-                        mark: Some(brand_mark()),
-                        name: "labcraft",
-                        menus: &self.menu_bar,
-                        undo: (self.history.undo.is_some(), self.history.undo.clone()),
-                        redo: (self.history.redo.is_some(), self.history.redo.clone()),
-                        workspaces: &workspaces,
-                        workspace: "edit",
-                        project: snapshot.project.as_deref(),
-                        palette_key: palette_key.as_deref(),
-                        right: &right,
-                        areas: &toggles,
-                        narrow: self.areas.is_narrow(),
-                        tools: &tools,
-                    },
-                )
+                let in_column = self.areas.is_column();
+                let folder = self.project_name().filter(|_| in_column);
+                let bar = Bar {
+                    // The logo: the mark and the name.
+                    mark: Some(brand_mark()),
+                    name: "labcraft",
+                    menus: &self.menu_bar,
+                    undo: (self.history.undo.is_some(), self.history.undo.clone()),
+                    redo: (self.history.redo.is_some(), self.history.redo.clone()),
+                    workspaces: &workspaces,
+                    workspace: "edit",
+                    project: folder.as_deref().or(snapshot.project.as_deref()),
+                    palette_key: palette_key.as_deref(),
+                    right: &right,
+                    areas: &toggles,
+                    narrow: self.areas.is_narrow(),
+                    tools: &tools,
+                };
+                if in_column { top_bar::column(ui, &bar, snapshot.project.as_deref().unwrap_or_default()) } else { top_bar::show(ui, &bar) }
             })
             .inner;
         for answer in answers {
@@ -1574,15 +1625,15 @@ impl Ide {
         // Once for all the windows.
         let system = WindowHost::of(ui.ctx());
         let minimized = |tab: &Opened| {
-            let viewport = self.windows.iter().find(|(pane, _)| pane.is(tab)).map(|(_, viewport)| *viewport);
-            viewport.and_then(|viewport| system.facts(viewport)).is_some_and(|facts| facts.state == WindowState::Minimized)
+            self.viewport_of(tab).and_then(|viewport| system.facts(viewport)).is_some_and(|facts| facts.state == WindowState::Minimized)
         };
-        self.messages.follow_time(ui.ctx(), self.now, |tab| self.native.contains(tab) && !minimized(tab));
+        let seen: Vec<Opened> = self.native.iter().filter(|tab| !minimized(tab)).cloned().collect();
+        self.messages.follow_time(ui.ctx(), self.now, |tab| seen.contains(tab));
         // The canvases that this frame draws say their hint again; one that is not drawn (another view) leaves none.
         for drawn in self.drawn.values_mut() {
             drawn.gestures = drawn.canvas.take_hint();
         }
-        let (left, middle, right) = self.status(&view);
+        let (left, middle, right) = if self.areas.is_column() { self.column_status(ui, &view) } else { self.status(&view) };
         let status_bar = status_panel(ui, "ide-status", &left, &middle, &right);
         // The notice of an agent stands over the right end of the status bar.
         let notice_corner = status_bar.response.rect.right_top();
@@ -1684,6 +1735,7 @@ impl Ide {
             self.show_agents(ui.ctx(), host, &snapshot, notice_corner, &mut outward);
         }
         self.say_gesture(ui.ctx(), host, &view);
+        self.say_working(host);
         if std::mem::take(&mut self.project_raised) {
             detached::bring_project(ui.ctx());
         }
@@ -1713,10 +1765,12 @@ impl Ide {
         match self.agent_view.show_notice(ctx, self.now, undoable, notice_corner) {
             Some(agent_view::Clicked::Show(function)) => {
                 if view.is_detached(&function) {
-                    self.raise = Some(Opened::Function(function.clone()));
+                    self.raise = Some(detached::Raise { tab: Opened::Function(function.clone()), keys: true, since: self.now });
                 } else if view.main.function.as_deref() != Some(function.as_str()) {
-                    let reply = host.send("view.show_function", json!({ "function": function }));
-                    self.asking_show = Some((Opened::Function(function.clone()), reply));
+                    let tab = Opened::Function(function.clone());
+                    self.opening.asked(tab.clone(), true);
+                    let reply = host.send(tab.show_command(), tab.params());
+                    self.asking_show = Some((tab, reply));
                 }
                 if let Some(touched) = self.agent_view.notice.as_ref().and_then(|notice| notice.touched.clone()) {
                     self.agent_view.again = Some((function, touched));
@@ -1817,6 +1871,8 @@ impl Ide {
         self.asking_show = None;
         self.brought = None;
         self.focus = None;
+        self.opening.renew();
+        self.column.at_open = None;
         self.placing.clear();
         self.palette_in = None;
         self.history = History::default();
@@ -1948,17 +2004,12 @@ impl Ide {
             self.renaming.close();
         }
         self.take_deleted(view);
-        if let Some(file) = &self.open_created {
-            let tab = match view.functions.iter().find(|listed| listed.file == *file) {
-                Some(listed) => Some(Opened::Function(listed.function.clone())),
-                None => view.types.iter().any(|listed| listed.file == *file).then(|| Opened::Type(file.clone())),
-            };
-            if let Some(tab) = tab {
-                self.open_created = None;
-                let id = tab.show_command();
-                let reply = host.send(id, show_params(&tab, false));
-                self.pending.push((id.to_owned(), reply));
-            }
+        if let Some(tab) = self.open_created.as_ref().and_then(|file| view.tab_of_file(file)) {
+            self.open_created = None;
+            self.opening.asked(tab.clone(), true);
+            let id = tab.show_command();
+            let reply = host.send(id, show_params(&tab, false));
+            self.pending.push((id.to_owned(), reply));
         }
         // Each with the tab whose window says it: that of the gesture, or that of the function.
         let mut failures: Vec<(Option<Opened>, String)> = Vec::new();
@@ -2408,7 +2459,7 @@ impl Ide {
         let system = WindowHost::of(&ctx);
         let close;
         let mut asked = None;
-        if cfg!(feature = "native-windows") && system.opens_windows() && system.positions_reported() {
+        if detached::opens_over(&ctx) {
             let place = (!self.operator.open).then(|| operator::place(&ctx, self.prefs.operator.as_ref()));
             let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, back: None, place };
             let shown = kit_shell::document::show(ui, "operator", &document, |ui| asked = self.operator_body(ui, host, view, &published));
@@ -2630,6 +2681,8 @@ impl Ide {
                 Arc::make_mut(&mut self.workspace).forget_hidden(|closed| *closed == pane);
             }
         }
+        self.opening.listed(view);
+        self.share_windows(view);
         for tab in view.opened.iter().chain(&detached) {
             let pane = Pane::of(tab);
             // A tab the user just closed stays closed while the session closes it.
@@ -2647,10 +2700,11 @@ impl Ide {
         for tab in &detached {
             let pane = Pane::of(tab);
             if !self.is_placing(tab) && !pane::is_floating(self.workspace.layout(), &pane) {
-                self.float(ctx, pane);
-                self.raise = Some(tab.clone());
+                self.float(ctx, pane, view.in_windows);
+                self.opened_window(ctx, tab, view);
             }
         }
+        self.opening.seen(view);
         let gone: Vec<Pane> = self
             .workspace
             .layout()
@@ -2660,11 +2714,7 @@ impl Ide {
             .cloned()
             .collect();
         for pane in gone {
-            if let Some(function) = pane.function() {
-                self.drawn.remove(function);
-                self.blocks.remove(function);
-                self.panels.remove(function);
-            }
+            self.forget_drawn(&pane);
             let _ = self.dock_apply(Action::close(pane));
         }
         Arc::make_mut(&mut self.workspace).forget_hidden(Pane::is_tab);
@@ -2684,13 +2734,16 @@ impl Ide {
                 }
             }
         }
+        self.bring_without_keys(ctx);
         // A detached window asked for: to the front, with focus.
-        if let Some(tab) = self.raise.take() {
+        if let Some(detached::Raise { tab, keys, since }) = self.raise.take_if(|raise| raise.keys) {
             let pane = Pane::of(&tab);
             if pane::is_floating(self.workspace.layout(), &pane) {
-                // Its window of the system, as the dock named it at the last frame.
-                if let Some((_, viewport)) = self.windows.iter().find(|(shown, _)| *shown == pane) {
-                    ctx.send_viewport_cmd_to(*viewport, egui::ViewportCommand::Focus);
+                // Its window of the system, as the dock named it at the last frame; one that opens has the focus once it is there.
+                if let Some(viewport) = self.viewport_of(&tab) {
+                    ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Focus);
+                } else if detached::opens_over(ctx) {
+                    self.raise = Some(detached::Raise { tab: tab.clone(), keys, since });
                 }
                 let _ = self.dock_apply(Action::activate(pane));
                 // The keys and the commands that take the tab shown act on it.
@@ -2699,24 +2752,45 @@ impl Ide {
         }
     }
 
+    /// Whether the mode "every function in its window" is on, on the start page too, where no session says it.
+    fn functions_in_windows(&self) -> bool {
+        self.settings.functions_in_windows && self.opens_windows
+    }
+
+    /// Forgets the views of a function that no window shows any more.
+    fn forget_drawn(&mut self, pane: &Pane) {
+        if let Some(function) = pane.function() {
+            self.drawn.remove(function);
+            self.blocks.remove(function);
+            self.panels.remove(function);
+        }
+    }
+
     /// Floats the tab of a function into a window of its own, at the place of the last detached window.
-    fn float(&mut self, ctx: &egui::Context, pane: Pane) {
+    fn float(&mut self, ctx: &egui::Context, pane: Pane, in_windows: bool) {
         let place = self.prefs.detached.clone();
-        // In the window of the project, kept within it: it may have shrunk since.
-        let screen = ctx.content_rect();
-        let [x, y, width, height] = place.as_ref().map_or(FIRST_PLACE, |place| place.rect);
-        let width = width.clamp(240.0, screen.width().max(240.0));
-        let height = height.clamp(160.0, screen.height().max(160.0));
-        let rect = craft_ui_contract::contract::keep_inside(egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, height)), screen);
-        let kept = rect.translate(-self.dock_at);
+        // In the window of the project, kept within it: it may have shrunk since. A window of the system is not in it.
+        let over = detached::opens_over(ctx);
+        let rect = if in_windows && over && place.is_none() {
+            self.beside_the_column(ctx)
+        } else {
+            let screen = if over { egui::Rect::EVERYTHING } else { ctx.content_rect() };
+            let [x, y, width, height] = place.as_ref().map_or(FIRST_PLACE, |place| place.rect);
+            let width = width.clamp(240.0, screen.width().max(240.0));
+            let height = height.clamp(160.0, screen.height().max(160.0));
+            craft_ui_contract::contract::keep_inside(egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(width, height)), screen)
+        };
+        // A window of the system opens where the last one was on the desktop, a second screen included.
+        let placement = place.and_then(|place| place.placement).filter(|_| cfg!(feature = "native-windows"));
+        let (kept, placement, moved) = self.cascaded(ctx, rect.translate(-self.dock_at), placement);
         if self.dock_apply(Action::float(pane.clone(), kept)).is_err() {
             return;
         }
-        // A window of the system opens where the last one was on the desktop, a second screen included.
-        if cfg!(feature = "native-windows")
-            && let Some(placement) = place.and_then(|place| place.placement)
-        {
-            let _ = self.dock_apply(Action::set_native(pane, Some(placement)));
+        if let Some(placement) = placement.clone() {
+            let _ = self.dock_apply(Action::set_native(pane.clone(), Some(placement)));
+        }
+        if moved && let Some(window) = pane::floating_window(self.workspace.layout(), &pane) {
+            self.opening.cascaded.insert(window.id, detached::Cascaded { rect: window.rect, placement });
         }
     }
 
@@ -2729,8 +2803,11 @@ impl Ide {
         };
         let same = |place: &Place, window: &Floating<Pane>| *place == place_of(window);
         let detached = || self.workspace.layout().floating.iter().filter(|window| !pane::is_minimized(window) && window.panels().any(Pane::is_tab));
-        // The window that moved, or that is new, since the frame before.
-        let moved = detached().find(|window| !self.places_seen.get(&window.id).is_some_and(|seen| same(seen, window))).map(place_of);
+        // The window that moved, or that is new, since the frame before. One that a cascade placed is not where the user put it.
+        let opening = &mut self.opening;
+        let moved = detached()
+            .find(|window| !self.places_seen.get(&window.id).is_some_and(|seen| same(seen, window)) && opening.moved_by_user(window))
+            .map(place_of);
         if moved.is_none() && self.places_seen.len() == detached().count() {
             return;
         }
@@ -2818,6 +2895,8 @@ impl Ide {
         keys::Offers {
             agents: self.offers_agents(),
             in_memory: self.in_memory,
+            windows: self.opens_windows,
+            in_windows: self.functions_in_windows(),
             hardware: self.reaches_hardware,
             updates: self.checks_updates,
             tab_shown: shown.function.is_some() || shown.type_file.is_some(),
@@ -2839,7 +2918,7 @@ impl Ide {
         let shown = self.target(view).function.as_deref();
         let type_shown = self.target(view).type_file.as_deref().filter(|_| offers.type_shown);
         let tab = shown.map(|function| tab_of(view, function)).unwrap_or_default();
-        let zones = areas::Zones::read(self.workspace.layout());
+        let zones = self.areas.zones(self.workspace.layout());
         craft_menu::apply_state(&mut bar, |command| {
             let id = command.id.as_str();
             let param = |name: &str| command.params.get(name).and_then(Value::as_str).map(str::to_owned);
@@ -2857,9 +2936,9 @@ impl Ide {
                 keys::CONNECT_AGENT => item_state(!self.connect.is_open(), None),
                 keys::CHECK_UPDATES => item_state(!self.updates.is_checking(), None),
                 keys::REAL_HARDWARE => item_state(true, Some(self.bench(shown) == running::RunOn::RealHardware)),
-                keys::PLANNED_PAUSE | keys::PLANNED_BREAKPOINT | keys::PLANNED_WATCH | keys::PLANNED_BUILD | keys::PLANNED_DETACHED_MODE => {
-                    item_state(true, None)
-                }
+                keys::PLANNED_PAUSE | keys::PLANNED_BREAKPOINT | keys::PLANNED_WATCH | keys::PLANNED_BUILD => item_state(true, None),
+                keys::FUNCTIONS_IN_WINDOWS => item_state(self.opens_windows, Some(self.functions_in_windows())),
+                "view.dock_all" => item_state(project && !view.in_windows && !view.detached.is_empty(), None),
                 keys::RECORD => item_state(true, Some(self.settings.record_values)),
                 keys::REAL_TIME => item_state(true, Some(self.settings.real_time)),
                 keys::SETTINGS => item_state(true, None),
@@ -3008,19 +3087,11 @@ impl Ide {
         let target = self.target(view);
         let own = window_of(view, self.focus.as_ref().filter(|tab| !self.native.contains(*tab)));
         let shown = target.function.as_deref();
-        let mut left = Vec::new();
-        if let Some(file) = shown.and_then(|function| file_of_tab(view, function)).or(target.type_file.as_deref()) {
-            left.push(if self.in_memory {
-                Segment::new(format!("{file} · in memory")).hover("The page holds the project in memory: nothing leaves your browser")
-            } else {
-                Segment::new(format!("{file} · saved")).hover("The window writes every change to the file at once")
-            });
-        }
+        let left = self.file_segment(view, target).into_iter().collect();
         let middle = self.middle(own.function.as_deref(), None);
         let mut right: Vec<Segment> = self.cursor_segment(view, own).into_iter().collect();
         if shown.is_some() {
-            let operator = view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation));
-            right.extend(self.bench_segment(shown, operator));
+            right.extend(self.run_segment(view, target));
             let (text, hover) = if self.settings.by_type {
                 ("Types in colour", "Wires in the colour of their type: click for one ink (View › Color wires by type)")
             } else {
@@ -3030,6 +3101,23 @@ impl Ide {
         }
         right.extend(self.zoom_segment(own));
         (left, middle, right)
+    }
+
+    /// The file that a window shows, and whether it is written.
+    fn file_segment(&self, view: &Published, target: &WindowShown) -> Option<Segment> {
+        let file = target.function.as_deref().and_then(|function| file_of_tab(view, function)).or(target.type_file.as_deref())?;
+        Some(if self.in_memory {
+            Segment::new(format!("{file} · in memory")).hover("The page holds the project in memory: nothing leaves your browser")
+        } else {
+            Segment::new(format!("{file} · saved")).hover("The window writes every change to the file at once")
+        })
+    }
+
+    /// Where a run of the function that a window shows would go.
+    fn run_segment(&self, view: &Published, target: &WindowShown) -> Option<Segment> {
+        let function = target.function.as_deref()?;
+        let operator = view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation));
+        self.bench_segment(Some(function), operator)
     }
 
     /// Where the cursor is in the view `Text` of a window, when it shows one.
@@ -3134,8 +3222,7 @@ impl Ide {
         // A tab dragged out of the tabs stays with the dock while the button is held, so that the drag goes on: a window of
         // the system gets no press that began in another window. It takes its window once the button is released.
         let held = ui.input(|input| input.pointer.any_down());
-        let system = WindowHost::of(ui.ctx());
-        let own: Vec<Pane> = if cfg!(feature = "native-windows") && system.opens_windows() && system.positions_reported() {
+        let own: Vec<Pane> = if detached::opens_over(ui.ctx()) {
             let opened = |pane: &Pane| self.windows.iter().any(|(shown, _)| shown == pane);
             pane::floating(self.workspace.layout()).into_iter().filter(|pane| pane.is_tab() && (!held || opened(pane))).collect()
         } else {
@@ -3144,9 +3231,14 @@ impl Ide {
         // Known before they are drawn: the runtime may leave one out of a pass.
         self.native = own.iter().filter_map(Pane::tab).collect();
         // The dock draws neither those windows nor the areas folded.
-        let zones = areas::Zones::read(self.workspace.layout());
-        let mut unseen = self.areas.hidden(&zones);
-        unseen.extend(own.iter().cloned());
+        let zones = self.areas.zones(self.workspace.layout());
+        // The column has a layout of its own, of what it shows alone.
+        let column = self.column_layout(&zones);
+        let mut unseen = Vec::new();
+        if column.is_none() {
+            unseen = self.areas.hidden(&zones);
+            unseen.extend(own.iter().cloned());
+        }
         if !unseen.is_empty() {
             let dock_shown: BTreeSet<PanelKey> =
                 self.workspace.layout().panels().into_iter().filter(|pane| !unseen.contains(pane)).map(PanelKey::of).collect();
@@ -3155,7 +3247,10 @@ impl Ide {
             }
         }
         let dock_shown = std::mem::take(&mut self.dock_shown);
-        let workspace = Arc::clone(&self.workspace);
+        let (dock, workspace) = match &column {
+            Some(column) => ("Column", Arc::clone(column)),
+            None => ("Dock", Arc::clone(&self.workspace)),
+        };
         let specs = std::mem::take(&mut self.specs);
         if self.keyboard != Some(Pane::Project) {
             self.keys_to = None;
@@ -3166,7 +3261,7 @@ impl Ide {
             view,
             start,
             entries,
-            zones,
+            zones: zones.clone(),
             asked: Vec::new(),
             chosen: None,
             commands: Vec::new(),
@@ -3189,16 +3284,16 @@ impl Ide {
             .drop_edges(DockSides::NONE)
             .float_on_empty_drop(false);
         let hide = if unseen.is_empty() { HidePanels::None } else { HidePanels::Except(&dock_shown) };
-        // The bars of icons at the two sides leave their own room.
-        let ground =
-            egui::Frame::new().fill(kit_shell::theme::Tokens::of(ui.ctx()).window).inner_margin(egui::Margin { bottom: 6, ..egui::Margin::ZERO });
+        // The bars of icons at the two sides leave their own room; the column has none on its right.
+        let margin = egui::Margin { bottom: 6, right: if column.is_some() { 6 } else { 0 }, ..egui::Margin::ZERO };
+        let ground = egui::Frame::new().fill(kit_shell::theme::Tokens::of(ui.ctx()).window).inner_margin(margin);
         let output = egui::CentralPanel::default()
             .frame(ground)
             .show(ui, |ui| {
                 content.ide.dock_at = ui.max_rect().min.to_vec2();
                 // The dock fills the body of a group with the colour of the panels of the `Ui` that it is in.
                 ui.visuals_mut().panel_fill = kit_shell::theme::Tokens::of(ui.ctx()).chrome;
-                DockArea::new("Dock", Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui)
+                DockArea::new(dock, Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui)
             })
             .inner;
         let ide = &mut *content.ide;
@@ -3228,8 +3323,13 @@ impl Ide {
         self.specs = specs;
         self.dock_shown = dock_shown;
         self.windows = windows;
+        self.give_keys_back(ui.ctx());
         // What the gestures on the dock and the windows of the detached tabs changed: only when there were some.
-        let actions: Vec<Action<Pane>> = output.actions.into_iter().chain(output.requested).chain(own_actions).collect();
+        let mut of_dock: Vec<Action<Pane>> = output.actions.into_iter().chain(output.requested).collect();
+        if let Some(column) = column {
+            self.act_on_column(&column, &zones, std::mem::take(&mut of_dock));
+        }
+        let actions: Vec<Action<Pane>> = of_dock.into_iter().chain(own_actions).collect();
         let moved = !actions.is_empty();
         if actions.iter().any(|action| !matches!(action, Action::Activate { .. })) {
             self.dragged = true;
@@ -3414,7 +3514,7 @@ impl Ide {
             panels::Asked::Show { function, preview } => {
                 // A detached function comes to the front in its window.
                 if view.is_detached(&function) {
-                    self.raise = Some(Opened::Function(function));
+                    self.show_window_of(Opened::Function(function), preview, host, view, outward);
                     return;
                 }
                 // Asked again, it comes to the front again, even when it is the function shown.
@@ -3442,7 +3542,7 @@ impl Ide {
                 let tab = Opened::Type(file);
                 // A detached type comes to the front in its window.
                 if view.is_tab_detached(&tab) {
-                    self.raise = Some(tab);
+                    self.show_window_of(tab, preview, host, view, outward);
                     return;
                 }
                 // Asked again, it comes to the front again, even when it is the tab shown.
@@ -3486,7 +3586,7 @@ impl Ide {
             // Shown, then moved into a window of its own: the session takes the two in order (ide.md 4).
             panels::Asked::OpenInWindow(tab) => {
                 if view.is_tab_detached(&tab) {
-                    self.raise = Some(tab);
+                    self.show_window_of(tab, false, host, view, outward);
                     return;
                 }
                 self.brought = None;
@@ -4607,7 +4707,7 @@ impl Ide {
                     let _ = self.dock_apply(Action::activate(Pane::Start));
                 }
             }
-            keys::OPEN_TRACE => outward.push(Outward::OpenTrace(self.focused(view))),
+            keys::OPEN_TRACE => outward.push(Outward::OpenTrace(self.working_function(view))),
             keys::RUN => {
                 let Some(host) = host else {
                     self.say("Run: open a project first");
@@ -4692,6 +4792,10 @@ impl Ide {
                 if let Some(zoom) = params.get("zoom").and_then(Value::as_f64).filter(|zoom| zoom.is_finite() && *zoom > 0.0) {
                     self.zoom_shown(shown.as_deref(), zoom as f32);
                 }
+            }
+            keys::FUNCTIONS_IN_WINDOWS if !self.opens_windows => self.say(catalog::NO_WINDOWS),
+            keys::FUNCTIONS_IN_WINDOWS => {
+                self.set_setting(keyed::FUNCTIONS_IN_WINDOWS, json!(!self.settings.functions_in_windows), host, view, outward);
             }
             keys::DETACHED_INSPECTOR => {
                 self.prefs.detached_inspector = !self.prefs.detached_inspector;
@@ -4960,6 +5064,10 @@ impl Ide {
                     self.say(format!("view.toggle_panel: `panel` is one of {}", pane::names()));
                     return;
                 };
+                if !self.areas.has_view(&pane) {
+                    self.say(INSPECTOR_IN_WINDOWS);
+                    return;
+                }
                 let on = params.get("on").and_then(Value::as_bool);
                 self.prefs_changed |= self.areas.set_shown(Arc::make_mut(&mut self.workspace), &pane, on);
             }
@@ -4969,6 +5077,10 @@ impl Ide {
                     self.say(format!("view.move_panel: `panel` is one of {}, and `area` one of {}", pane::names(), areas::names()));
                     return;
                 };
+                if !self.areas.has_view(&pane) {
+                    self.say(INSPECTOR_IN_WINDOWS);
+                    return;
+                }
                 self.prefs_changed |= self.areas.move_to(Arc::make_mut(&mut self.workspace), &pane, area);
             }
             "view.toggle_area" => {
@@ -4977,6 +5089,10 @@ impl Ide {
                     return;
                 };
                 let on = params.get("on").and_then(Value::as_bool);
+                if on != Some(true) && !self.areas.folds(*area) {
+                    self.say(LEFT_IN_COLUMN);
+                    return;
+                }
                 match self.areas.set_area(self.workspace.layout(), *area, on) {
                     Some(changed) => self.prefs_changed |= changed,
                     None => self.say(bars::no_view(label)),
@@ -4991,12 +5107,12 @@ impl Ide {
                 self.prefs_changed |= self.areas.keep(Arc::make_mut(&mut self.workspace), &pane, on);
             }
             "view.reset_bar" => self.prefs_changed |= self.areas.reset_bars(),
-            // The layout of ide.md 2, every detached tab docked again (commands.md 6.7).
+            // The layout of ide.md 2, every detached tab docked again (commands.md 6.7), unless every function has its window.
             "view.reset_layout" => {
                 let front = view.main.tab().map(|tab| Pane::of(&tab));
-                self.areas.reset(Arc::make_mut(&mut self.workspace), front.as_ref());
+                self.areas.reset(Arc::make_mut(&mut self.workspace), front.as_ref(), view.in_windows);
                 self.prefs_changed = true;
-                if let Some(host) = host {
+                if let Some(host) = host.filter(|_| !view.in_windows) {
                     // Asked by the dock: it leaves them where it put them until the session answers.
                     for tab in view.detached.iter().filter_map(WindowShown::tab) {
                         self.place(host, "view.dock", tab);
@@ -5051,6 +5167,7 @@ impl Ide {
                     .flatten()
                     .and_then(|file| view.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone()));
                 let renames = params.get("value").and_then(Value::as_str).filter(|_| id == "value.rename").map(str::to_owned);
+                self.opening.asks(&id, &params, view);
                 let reply = host.send(&id, Value::Object(params)).asked_in(self.messages.here.clone());
                 match (edited, renames) {
                     (Some(function), Some(value)) => self.value_renames.push((function, reply, value)),
@@ -5505,6 +5622,12 @@ fn hover_of(command: impl Into<CommandRef>, key: Option<&str>) -> Hover<'_> {
     Hover::new(name, key).says(says)
 }
 
+/// The hover of `Dock`: what it does, or why it is greyed.
+fn dock_hover(view: &Published) -> Hover<'static> {
+    let hover = hover_of("view.dock", None);
+    if view.in_windows { hover.says(catalog::DOCKED_BY_THE_MODE) } else { hover }
+}
+
 /// The hover of `Run`: its key and what it does, or why it cannot run.
 fn run_hover<'a>(can_run: &'a Result<(), String>, key: Option<&'a str>) -> Hover<'a> {
     match can_run {
@@ -5656,7 +5779,7 @@ impl DockPanels<Pane> for Content<'_> {
                 let mut rows = |ui: &mut egui::Ui| project::new_menu(ui, &tree.folder(), new);
                 let makes = *view == Pane::Project && published.folder.is_some();
                 let add = makes.then_some(kit_shell::panel_header::Add { hover: "New function or type", rows: &mut rows });
-                let body = bars::header(ui, view, area, add, &mut self.commands);
+                let body = bars::header(ui, view, area, &self.ide.areas, add, &mut self.commands);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(body));
                 inside.shrink_clip_rect(body);
                 self.body_with_margin(&mut inside, view);
@@ -5677,17 +5800,18 @@ impl DockPanels<Pane> for Content<'_> {
     /// a view: move it to another area.
     fn panel_rows(&mut self, pane: &Pane) -> Vec<PanelRow> {
         if let Some((name, area)) = pane.panel_name().zip(self.zones.area_of(pane)) {
-            let (moves, fold) = bars::menu_of(name, area);
+            let (moves, fold) = bars::menu_of(name, area, &self.ide.areas);
             let moves = moves.into_iter().map(|(_, command)| PanelRow::Command(command)).collect();
-            return vec![PanelRow::Submenu("Move to".into(), moves), PanelRow::Command(fold)];
+            return std::iter::once(PanelRow::Submenu("Move to".into(), moves)).chain(fold.map(PanelRow::Command)).collect();
         }
         let Some(tab) = pane.tab() else { return Vec::new() };
         let detached = self.view.is_tab_detached(&tab);
         let place = if detached { "view.dock" } else { "view.detach" };
-        let mut rows = vec![
-            PanelRow::Command(CommandRef::with_params(place, tab.params())),
-            PanelRow::Command(CommandRef::with_params("view.close_function", tab.params())),
-        ];
+        let mut rows = vec![PanelRow::Command(CommandRef::with_params("view.close_function", tab.params()))];
+        // None is docked while every function has its window (ide.md 9).
+        if !(detached && self.view.in_windows) {
+            rows.insert(0, PanelRow::Command(CommandRef::with_params(place, tab.params())));
+        }
         // The tabs of the detached windows are not among those the others close (ide.md 3).
         if !detached {
             rows.extend([
@@ -5880,7 +6004,9 @@ impl Content<'_> {
         let title = titled(pane, dot);
         let project = self.ide.project_name();
         let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, back: project.as_deref(), place };
-        let shown = kit_shell::document::show(ui, ("detached", pane), &document, |ui| self.detached_body(ui, pane));
+        // Named by its place in the layout, not by its tab: the window of the previews stays when another preview takes it.
+        let id = pane::floating_window(self.ide.workspace.layout(), pane)?.id;
+        let shown = kit_shell::document::show(ui, ("detached", id), &document, |ui| self.detached_body(ui, pane));
         self.ide.project_raised |= shown.back;
         if shown.close {
             actions.push(Action::close_window(pane.clone()));
@@ -5999,6 +6125,7 @@ impl Content<'_> {
                     project: self.ide.project.as_deref(),
                     focused: focused.function.as_deref(),
                     preview_tabs: self.ide.settings.preview_tabs,
+                    click_raises_window: self.ide.settings.click_raises_window,
                     callables: &self.ide.callables,
                     new: &mut new,
                     renaming: &mut renaming,
@@ -6184,7 +6311,7 @@ impl Content<'_> {
                 asked = Some(panels::Asked::Window(keys::FIT));
             }
             if detached {
-                if icon::button(ui, Icon::Dock, true, hover_of("view.dock", None)).clicked() {
+                if icon::button(ui, Icon::Dock, !self.view.in_windows, dock_hover(self.view)).clicked() {
                     asked = Some(panels::Asked::Command("view.dock".to_owned(), json!({ "function": function })));
                 }
                 ui.separator();
@@ -6250,8 +6377,12 @@ impl Content<'_> {
                     }
                 });
             ui.separator();
-            let (id, icon) = if detached { ("view.dock", Icon::Dock) } else { ("view.detach", Icon::Detach) };
-            if icon::button(ui, icon, true, hover_of(id, None)).clicked() {
+            let (id, icon, enabled, hover) = if detached {
+                ("view.dock", Icon::Dock, !self.view.in_windows, dock_hover(self.view))
+            } else {
+                ("view.detach", Icon::Detach, true, hover_of("view.detach", None))
+            };
+            if icon::button(ui, icon, enabled, hover).clicked() {
                 asked = Some(panels::Asked::Command(id.to_owned(), json!({ "file": file })));
             }
         });

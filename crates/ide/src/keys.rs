@@ -56,8 +56,8 @@ pub const RECORD: &str = "ide.record_values";
 /// The clock of a run of the window, real time or simulated, real time by default (#578; decision of the owner,
 /// 2026-12-06): `run.real_time`.
 pub const REAL_TIME: &str = "ide.real_time";
-/// Every function in a window of its own, planned (#472).
-pub const PLANNED_DETACHED_MODE: &str = "ide.planned.detached_mode";
+/// Every function in a window of its own (ide.md 9): `view.functions_in_windows`.
+pub const FUNCTIONS_IN_WINDOWS: &str = "ide.functions_in_windows";
 /// The selection on the canvas that has the focus (notation 2.6): every node of its frame, what feeds it, what it feeds.
 pub const SELECT_ALL: &str = "ide.select_all";
 pub const SELECT_UPSTREAM: &str = "ide.select_upstream";
@@ -360,6 +360,10 @@ pub struct Offers {
     pub agents: bool,
     /// The project is held in memory, as on the web (ide.md 12).
     pub in_memory: bool,
+    /// It opens windows of the system for its functions (ide.md 9): not on the web.
+    pub windows: bool,
+    /// Every function has its window now.
+    pub in_windows: bool,
     /// The host reaches real hardware (io.md 9): not on the web.
     pub hardware: bool,
     /// It asks for a newer release: the desktop (ide.md 2).
@@ -445,6 +449,15 @@ pub fn menus(offers: &Offers) -> MenuBar {
         ],
         entries(&[FORMAT]),
     ];
+    // Greyed where it cannot run, with the reason.
+    let in_windows = match entry(FUNCTIONS_IN_WINDOWS) {
+        Node::Item(item) if !offers.windows => Node::Item(item.tooltip(crate::catalog::NO_WINDOWS)),
+        node => node,
+    };
+    let dock_all = match entry("view.dock_all") {
+        Node::Item(item) if offers.in_windows => Node::Item(item.tooltip(crate::catalog::DOCKED_BY_THE_MODE)),
+        node => node,
+    };
     let views = offers.views().iter().map(|view| entry(set_view(view.as_str(), None))).collect();
     let panels = |names: &[&str]| -> Vec<Node> { names.iter().map(|name| entry(toggle_panel(name))).collect() };
     let view = vec![
@@ -455,7 +468,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
                 vec![
                     AREAS.iter().map(|(_, name, _)| entry(toggle_area(name))).collect(),
                     entries(&[DARK]),
-                    entries(&[PLANNED_DETACHED_MODE]),
+                    vec![in_windows, dock_all],
                     entries(&["view.reset_layout"]),
                 ],
             ),
@@ -487,7 +500,16 @@ pub fn menus(offers: &Offers) -> MenuBar {
 mod tests {
     use super::*;
 
-    const DESKTOP: Offers = Offers { agents: false, in_memory: false, hardware: true, updates: true, tab_shown: true, type_shown: false };
+    const DESKTOP: Offers = Offers {
+        agents: false,
+        in_memory: false,
+        windows: true,
+        in_windows: false,
+        hardware: true,
+        updates: true,
+        tab_shown: true,
+        type_shown: false,
+    };
 
     #[test]
     fn the_rows_of_the_menu_of_a_tab_are_commands_of_the_window() {
@@ -641,7 +663,8 @@ mod tests {
             "-",
             "Appearance > Dark theme",
             "-",
-            "Appearance > Every function in its window  ·  Planned, #472",
+            "Appearance > Every function in its window",
+            "Appearance > Dock all windows",
             "-",
             "Appearance > Reset panels",
             "Editor > Diagram",

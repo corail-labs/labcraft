@@ -205,8 +205,8 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         area(Area::Right, "Show the right area, or fold it").keyed(&["Cmd+Alt+B"]),
         row(DARK, "Dark theme", "Draw the window and the canvas on a dark ground").writes(keyed::THEME),
         row(LAB, "Lab look", "Slate and teal, in place of graphite and indigo").writes(keyed::LOOK),
-        row(PLANNED_DETACHED_MODE, "Every function in its window", "A mode where each function opens in a window of its own, the new ones too")
-            .planned("#472", "https://github.com/corail-labs/labcraft/issues/472"),
+        row(FUNCTIONS_IN_WINDOWS, "Every function in its window", "Open each function in a window of its own, beside a narrow window of the project")
+            .writes(keyed::FUNCTIONS_IN_WINDOWS),
         row(set_view("diagram", None), "Diagram", "Show the diagram of the function"),
         row(set_view("text", None), "Text", "Show the text of the file"),
         row(set_view("block", None), "Block", "Show the block that a call of the function draws"),
@@ -453,7 +453,16 @@ mod tests {
         &["view.move_panel", "view.toggle_icon", "view.reset_bar", "function.create", "type.create", "function.rename", "type.rename"];
 
     fn all_offers() -> [Offers; 2] {
-        [false, true].map(|type_shown| Offers { agents: true, in_memory: true, hardware: true, updates: true, tab_shown: true, type_shown })
+        [false, true].map(|type_shown| Offers {
+            agents: true,
+            in_memory: true,
+            windows: true,
+            in_windows: false,
+            hardware: true,
+            updates: true,
+            tab_shown: true,
+            type_shown,
+        })
     }
 
     /// Scenario 3 of acceptance-0.9.0.md, point 1 (#929).

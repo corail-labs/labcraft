@@ -1167,3 +1167,39 @@ fn a_structure_chosen_in_front_of_a_question_is_not_placed_behind_it() {
     close_question(&mut harness);
     enter_places_the_match(&mut harness);
 }
+
+/// A dialog stays in the window of the project when that is a narrow column (ide.md 9): the question about what a run of an
+/// agent reaches shows what it reaches and its three answers, the palette its rows and their keys, a card its buttons.
+#[test]
+fn a_dialog_stays_in_a_window_as_narrow_as_a_column() {
+    use labcraft_engine::consent::{Asked, Reaches};
+    let inside = |harness: &Harness<'_, State>, label: &str| {
+        let rect = harness.query_by_label(label).unwrap_or_else(|| panic!("no {label}")).rect();
+        assert!(rect.left() >= 0.0 && rect.right() <= harness.ctx.content_rect().right(), "{label}: {rect:?}");
+    };
+    for width in [280.0, 340.0] {
+        let mut harness = harness(fake());
+        harness.set_size(egui::vec2(width, 800.0));
+        steps(&mut harness, 3);
+        let given = "TCPIP0::a-host-with-a-long-name.example::5025::SOCKET";
+        let reaches = Reaches::Endpoint { endpoint: "tcp:a-host-with-a-long-name.example:5025".to_owned(), given: given.to_owned() };
+        let asked = Asked { id: 1, run: "r3".to_owned(), client: "claude".to_owned(), project: Some("/p".into()), reaches, seconds_left: 58 };
+        harness.state_mut().ide.set_consent_questions(vec![asked]);
+        steps(&mut harness, 4);
+        for label in ["tcp:a-host-with-a-long-name.example:5025", given, "Refuse", "Until the window closes", "For this run"] {
+            inside(&harness, label);
+        }
+        harness.get_by_label("Refuse").click();
+        steps(&mut harness, 4);
+        harness.key_press(Key::F1);
+        steps(&mut harness, 3);
+        for label in ["About LabCraft", "Actual size"] {
+            inside(&harness, label);
+        }
+        harness.key_press(Key::Escape);
+        run_in_palette(&mut harness, "ide.about {}");
+        for label in ["See it on the web", "Close"] {
+            inside(&harness, label);
+        }
+    }
+}

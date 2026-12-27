@@ -4,6 +4,7 @@
 //! page, which always serves the latest, never gets an answer, and the operator window has no top bar.
 
 use egui::RichText;
+use kit_shell::dialog::Side;
 use kit_shell::theme::{Tokens, primary_button};
 
 use crate::{keys, table};
@@ -172,7 +173,7 @@ impl Notice {
         let id = egui::Id::unique("ide-updates");
         let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, [0.0, 120.0]);
         let modal = egui::Modal::new(id).area(area).show(ctx, |ui| {
-            ui.set_width(520.0);
+            ui.set_width(kit_shell::dialog::width(ctx, 520.0));
             // The buttons of each state have ids of their own: a click is never taken by the button that a new state
             // puts in the same place.
             let state = std::mem::discriminant(&self.dialog);
@@ -192,12 +193,15 @@ impl Notice {
                             asked = Some(Asked::Open(release.page.clone()));
                         }
                     }
-                    footer(ui, |ui| {
-                        if ui.button("Skip this version").clicked() {
-                            asked = Some(Asked::Skip(release.version.clone()));
-                            close = true;
+                    ui.add_space(12.0);
+                    kit_shell::dialog::buttons(ui, |ui, side| match side {
+                        Side::Start => {
+                            if ui.button("Skip this version").clicked() {
+                                asked = Some(Asked::Skip(release.version.clone()));
+                                close = true;
+                            }
                         }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        Side::End => {
                             if release.installs {
                                 if primary_button(ui, "Install now").clicked() {
                                     next = Some(Dialog::Confirm);
@@ -209,7 +213,7 @@ impl Notice {
                                 self.later = true;
                                 close = true;
                             }
-                        });
+                        }
                     });
                 }
                 (Dialog::Confirm, Some(release)) => {

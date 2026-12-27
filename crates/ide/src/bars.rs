@@ -83,7 +83,7 @@ pub(crate) fn dropped_on_area(ui: &egui::Ui, areas: &Areas, layout: &craft_behav
 impl Ide {
     /// The toggles of the areas, for the top bar.
     pub(crate) fn area_toggles(&self) -> Vec<AreaToggle> {
-        let zones = Zones::read(self.workspace.layout());
+        let zones = self.areas.zones(self.workspace.layout());
         let toggle = |(area, name, label): &(Area, &str, &str)| AreaToggle {
             icon: match area {
                 Area::Left => Icon::AreaLeft,
@@ -123,7 +123,7 @@ impl Ide {
 
     /// The two bars, drawn before the dock; the commands that they ask for.
     pub(crate) fn bars(&self, ui: &mut egui::Ui, view: &Published) -> Vec<CommandRef> {
-        let zones = Zones::read(self.workspace.layout());
+        let zones = self.areas.zones(self.workspace.layout());
         let dragged = self.areas.dragged_view(self.workspace.layout());
         let frame = egui::Frame::new().fill(Tokens::of(ui.ctx()).window);
         let mut commands = Vec::new();
@@ -131,7 +131,8 @@ impl Ide {
             (egui::Panel::left("ide-bar-left"), "Left bar", [Area::Left, Area::Bottom].as_slice()),
             (egui::Panel::right("ide-bar-right"), "Right bar", &[Area::Right]),
         ];
-        for (side, name, served) in sides {
+        // The column has the left one alone (ide.md 9).
+        for (side, name, served) in sides.into_iter().filter(|(_, _, served)| served.iter().any(|area| self.areas.has(*area))) {
             let (panes, items): (Vec<Pane>, Vec<Item>) = served.iter().flat_map(|area| self.items(&zones, *area, view)).unzip();
             side.frame(frame).resizable(false).show_separator_line(false).exact_size(icon_bar::WIDTH).show(ui, |ui| {
                 let named = |at: usize| panes.get(at).and_then(Pane::panel_name);
@@ -169,16 +170,24 @@ pub(crate) fn no_view(area: &str) -> String {
 }
 
 /// What the menu of a view does, from the header of the left or the right area or from a tab of the bottom one: the moves to
-/// the other areas, each with the name of the area, and the fold of its own.
-pub(crate) fn menu_of(view: &str, area: Area) -> (Vec<(&'static str, CommandRef)>, CommandRef) {
-    let others = AREAS.iter().filter(|(to, _, _)| *to != area);
-    (others.map(|(_, to, label)| (*label, keys::move_panel(view, to))).collect(), keys::fold_area(area.name()))
+/// the other areas that the window has, each with the name of the area, and the fold of its own where it folds.
+pub(crate) fn menu_of(view: &str, area: Area, areas: &Areas) -> (Vec<(&'static str, CommandRef)>, Option<CommandRef>) {
+    let others = AREAS.iter().filter(|(to, _, _)| *to != area && areas.has(*to));
+    let fold = areas.folds(area).then(|| keys::fold_area(area.name()));
+    (others.map(|(_, to, label)| (*label, keys::move_panel(view, to))).collect(), fold)
 }
 
 /// Draws the ground and the header of a view of the left or the right area in the whole of `ui`; the header drags the view.
 /// `add`: the `+` of a view that makes something. Gives the room under it.
-pub(crate) fn header(ui: &mut egui::Ui, view: &Pane, area: Area, add: Option<panel_header::Add<'_>>, commands: &mut Vec<CommandRef>) -> Rect {
-    let (moves, fold) = menu_of(view.panel_name().unwrap_or_default(), area);
+pub(crate) fn header(
+    ui: &mut egui::Ui,
+    view: &Pane,
+    area: Area,
+    areas: &Areas,
+    add: Option<panel_header::Add<'_>>,
+    commands: &mut Vec<CommandRef>,
+) -> Rect {
+    let (moves, fold) = menu_of(view.panel_name().unwrap_or_default(), area, areas);
     let mut row = |ui: &mut egui::Ui, label: &str, command: &CommandRef| {
         if ui.button(label).clicked() {
             commands.push(command.clone());
@@ -187,7 +196,9 @@ pub(crate) fn header(ui: &mut egui::Ui, view: &Pane, area: Area, add: Option<pan
     };
     let shown = panel_header::show(ui, &view.title(), add, |ui| {
         ui.menu_button("Move to", |ui| moves.iter().for_each(|(label, command)| row(ui, label, command)));
-        row(ui, "Fold", &fold);
+        if let Some(fold) = &fold {
+            row(ui, "Fold", fold);
+        }
     });
     if let Some(source) = shown.dragged {
         drag_view(ui, source, view);

@@ -37,7 +37,7 @@ fn open_menu(harness: &mut Harness<'_, State>, name: &str) {
 
 /// The entries of the menu open, from the top: the name with its key, and whether it can be chosen.
 fn entries(harness: &Harness<'_, State>) -> Vec<(String, bool)> {
-    const NAMES: [&str; 7] = ["Run", "Open", "Rename…", "Delete", "New function…", "New type…", "Open in a window"];
+    const NAMES: [&str; 8] = ["Run", "Open", "Rename…", "Delete", "New function…", "New type…", "Open in a window", "Dock"];
     let last = harness.query_all_by_label("New type…").last().map(|node| node.rect()).expect("no menu is open");
     let mut found: Vec<(f32, String, bool)> = harness
         .query_all_by_role(Role::Button)
@@ -103,6 +103,21 @@ fn the_menu_of_a_function_and_of_a_type() {
         open_menu(&mut harness, "type Session");
         assert_eq!(entries(&harness), expected[1..]);
     }
+}
+
+/// What has a window of its own has `Dock` in the place of `Open in a window`: it is a tab again.
+#[test]
+fn the_menu_docks_what_has_its_window() {
+    let mut harness = bench();
+    detach(&mut harness, "psu.level");
+    open_menu(&mut harness, "level");
+    let names: Vec<String> = entries(&harness).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["Run F5", "Dock", "Rename… F2", "Delete Delete", "New function…", "New type…"]);
+    choose_entry(&mut harness, "Dock");
+    let view = harness.state().host.snapshot().view;
+    assert_eq!((view.detached.len(), view.main.function.as_deref()), (0, Some("psu.level")));
+    open_menu(&mut harness, "level");
+    assert!(entries(&harness).contains(&("Open in a window".to_owned(), true)));
 }
 
 /// `Run`, by the menu and by F5 on the line, opens the function and runs it; the keyboard stays on the line.

@@ -37,8 +37,8 @@ impl Card {
         let mut follow = None;
         let mut close = false;
         let modal = egui::Modal::new(egui::Id::unique("kit-shell-planned")).show(ctx, |ui| {
-            ui.set_max_width(420.0);
-            ui.horizontal(|ui| {
+            ui.set_max_width(crate::dialog::width(ctx, 420.0));
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(&planned.label).strong());
                 if !planned.milestone.is_empty() {
                     ui.label(RichText::new(format!("Planned, {}", planned.milestone)).weak().italics());

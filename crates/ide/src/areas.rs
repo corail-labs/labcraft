@@ -5,7 +5,8 @@
 //! A view is always in the layout: an area folded is not drawn ([`Areas::folded`], [`Areas::hidden`]), so it keeps its
 //! views, its size and the view it showed. Beside it, on the bars of icons (`crate::bars`), each view has its icon, unless the
 //! user took it off ([`Areas::keeps`]). A narrow window folds every area but the one called back last, and remembers what
-//! was shown before ([`Areas::fit`]).
+//! was shown before ([`Areas::fit`]). While every function has its window, the window of the project is a column
+//! ([`Areas::set_column`]): the left area over the bottom one, whatever the layout says, which stays as it is.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -96,6 +97,13 @@ pub struct Zone {
 impl Zone {
     fn new(size: f32) -> Zone {
         Zone { views: Vec::new(), active: None, size }
+    }
+
+    /// Its group of tabs, of the views that `keeps` tells and of the one shown; none without a view.
+    fn tabs(&self, keeps: impl Fn(&Pane) -> bool) -> Option<Node<Pane>> {
+        let views: Vec<Pane> = self.views.iter().filter(|view| keeps(view) || self.active.as_ref() == Some(view)).cloned().collect();
+        let shown = views.iter().position(|view| Some(view) == self.active.as_ref()).unwrap_or(0);
+        (!views.is_empty()).then(|| Node::tabs(views, shown))
     }
 }
 
@@ -199,11 +207,7 @@ impl Zones {
         let mut node = self.centre.clone().unwrap_or_else(|| Node::tabs(vec![Pane::Centre], 0));
         for area in [Area::Bottom, Area::Right, Area::Left] {
             let zone = self.zone(area);
-            if zone.views.is_empty() {
-                continue;
-            }
-            let shown = zone.views.iter().position(|view| Some(view) == zone.active.as_ref()).unwrap_or(0);
-            let tabs = Node::tabs(zone.views.clone(), shown);
+            let Some(tabs) = zone.tabs(|_| true) else { continue };
             // Y stacks the children, the first on top; X puts them side by side, the first at the start.
             node = match area {
                 Area::Bottom => Node::split(Axis::Y, SplitSize::FixedSecond(zone.size), node, tabs),
@@ -212,6 +216,17 @@ impl Zones {
             };
         }
         node
+    }
+
+    /// The tree of the column (ide.md 9): the left area over the bottom one when it is shown, `height` high, and no centre.
+    /// `keeps`: whether a view has a tab.
+    pub fn column(&self, bottom: Option<f32>, keeps: impl Fn(&Pane) -> bool) -> Layout<Pane> {
+        let below = bottom.and_then(|height| Some((height, self.bottom.tabs(&keeps)?)));
+        let root = match (self.left.tabs(&keeps), below) {
+            (Some(left), Some((height, below))) => Some(Node::split(Axis::Y, SplitSize::FixedSecond(height), left, below)),
+            (left, below) => left.or(below.map(|(_, below)| below)),
+        };
+        Layout::new(root, Vec::new())
     }
 
     /// The layout of these areas, with no window.
@@ -347,6 +362,15 @@ pub(crate) fn open_in_centre(workspace: &mut Workspace<Pane>, pane: Pane) -> Res
     apply(workspace, Action::open(pane, anchor), BY_COMMAND)
 }
 
+/// Builds the tree of the layout again, around the same windows. Not `Workspace::replace`, which would make the detached windows
+/// new ones.
+fn around_the_windows(workspace: &mut Workspace<Pane>, zones: &Zones) {
+    let layout = Layout::new(Some(zones.build()), workspace.layout().floating.clone());
+    let floor = workspace.layout().window_floor();
+    *workspace = Workspace::from_parts(layout, workspace.hidden().to_vec(), workspace.floated().to_vec());
+    workspace.raise_window_floor(floor);
+}
+
 /// A view dragged by its icon on a bar, or by its header: the areas and the bars take it. A tab dragged is the dock's.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ViewDrag(pub Pane);
@@ -359,6 +383,27 @@ struct Drawn {
     strip: f32,
 }
 
+/// The areas of the column that the window of the project is while every function has its window (ide.md 9).
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Column {
+    /// The view chosen for its top; none, the one that the left area shows.
+    top: Option<Pane>,
+    /// Its bottom is shown: folded until it is asked for.
+    bottom: bool,
+}
+
+/// How the window shows its areas.
+#[derive(Clone, Debug, Default)]
+enum Mode {
+    /// As `folded` says.
+    #[default]
+    Whole,
+    /// In a narrow window, the one area called back, if any: every other is folded, whatever `folded` says.
+    Narrow(Option<Area>),
+    /// The window is the column, which folds and shows in its own way.
+    Column(Column),
+}
+
 /// What the window keeps of its areas beside the layout of the dock.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Areas {
@@ -368,8 +413,7 @@ pub(crate) struct Areas {
     off: Vec<Pane>,
     /// The size of each area when it last held a view: an area that a view comes back to has it again.
     sizes: BTreeMap<Area, f32>,
-    /// In a narrow window, the one area called back, if any: every other is folded, whatever `folded` says.
-    narrow: Option<Option<Area>>,
+    mode: Mode,
     /// The pane whose tab, whose window, whose icon or whose header is dragged now.
     dragged: Option<Pane>,
     /// Where the dock drew each group at this frame.
@@ -434,43 +478,94 @@ impl Areas {
     /// Takes the width of the window: narrow, it folds the areas; wide again, it shows those shown before.
     pub fn fit(&mut self, width: f32) {
         let narrow = width < NARROW;
-        if narrow != self.is_narrow() {
-            self.narrow = narrow.then_some(None);
+        if !self.is_column() && narrow != self.is_narrow() {
+            self.mode = if narrow { Mode::Narrow(None) } else { Mode::Whole };
         }
     }
 
     pub fn is_narrow(&self) -> bool {
-        self.narrow.is_some()
+        matches!(self.mode, Mode::Narrow(_))
+    }
+
+    /// Makes the window the column, or a whole window again. The rule of a narrow window does not hold for the column.
+    pub fn set_column(&mut self, on: bool) {
+        if on != self.is_column() {
+            self.mode = if on { Mode::Column(Column::default()) } else { Mode::Whole };
+        }
+    }
+
+    pub fn is_column(&self) -> bool {
+        matches!(self.mode, Mode::Column(_))
+    }
+
+    /// Whether the window has this area: the column has no right one.
+    pub fn has(&self, area: Area) -> bool {
+        !(self.is_column() && area == Area::Right)
+    }
+
+    /// Whether this area folds: the top of the column stays.
+    pub fn folds(&self, area: Area) -> bool {
+        !(self.is_column() && area == Area::Left)
+    }
+
+    /// Whether the areas have this view: `Inspector` is not in the column, each function has it in its window.
+    pub fn has_view(&self, view: &Pane) -> bool {
+        !(self.is_column() && *view == Pane::Inspector)
+    }
+
+    /// The areas as the window shows them: those of the layout; in the column, the views of the left and of the right area at
+    /// its top.
+    pub fn zones(&self, layout: &Layout<Pane>) -> Zones {
+        let mut zones = Zones::read(layout);
+        let Mode::Column(column) = &self.mode else { return zones };
+        let right = std::mem::take(&mut zones.right.views);
+        zones.right.active = None;
+        zones.left.views.extend(right);
+        if column.top.is_some() {
+            zones.left.active.clone_from(&column.top);
+        }
+        for zone in [&mut zones.left, &mut zones.bottom] {
+            zone.views.retain(|view| self.has_view(view));
+            zone.active = zone.active.take().filter(|view| zone.views.contains(view)).or_else(|| zone.views.first().cloned());
+        }
+        zones
     }
 
     /// Whether an area is folded now.
     pub fn is_folded(&self, area: Area) -> bool {
-        match self.narrow {
-            Some(called) => called != Some(area),
-            None => self.folded.contains(&area),
+        match &self.mode {
+            Mode::Whole => self.folded.contains(&area),
+            Mode::Narrow(called) => *called != Some(area),
+            Mode::Column(column) => match area {
+                Area::Left => false,
+                Area::Bottom => !column.bottom,
+                Area::Right => true,
+            },
         }
     }
 
     /// Unfolds an area; whether that changed something.
     fn unfold(&mut self, area: Area) -> bool {
-        match &mut self.narrow {
-            Some(called) => called.replace(area) != Some(area),
-            None => self.folded.remove(&area),
+        match &mut self.mode {
+            Mode::Whole => self.folded.remove(&area),
+            Mode::Narrow(called) => called.replace(area) != Some(area),
+            Mode::Column(column) => area == Area::Bottom && !std::mem::replace(&mut column.bottom, true),
         }
     }
 
     /// Folds an area; whether that changed something.
     fn fold(&mut self, area: Area) -> bool {
-        match &mut self.narrow {
-            Some(called) => called.take_if(|called| *called == area).is_some(),
-            None => self.folded.insert(area),
+        match &mut self.mode {
+            Mode::Whole => self.folded.insert(area),
+            Mode::Narrow(called) => called.take_if(|called| *called == area).is_some(),
+            Mode::Column(column) => area == Area::Bottom && std::mem::take(&mut column.bottom),
         }
     }
 
     /// Shows or folds an area; with no `on`, the other of the two. Whether that changed something: none for an area with no
     /// view, which has nothing to show.
     pub fn set_area(&mut self, layout: &Layout<Pane>, area: Area, on: Option<bool>) -> Option<bool> {
-        if Zones::read(layout).zone(area).views.is_empty() {
+        if self.zones(layout).zone(area).views.is_empty() {
             return None;
         }
         Some(if on.unwrap_or(self.is_folded(area)) { self.unfold(area) } else { self.fold(area) })
@@ -493,6 +588,9 @@ impl Areas {
             return true;
         }
         self.off.push(view.clone());
+        if let Mode::Column(column) = &mut self.mode {
+            column.top.take_if(|top| top == view);
+        }
         let zones = Zones::read(workspace.layout());
         if let Some(area) = zones.area_of(view)
             && zones.zone(area).active.as_ref() == Some(view)
@@ -507,12 +605,21 @@ impl Areas {
         !std::mem::take(&mut self.off).is_empty()
     }
 
-    /// The layout of ide.md 2, no area folded, every icon on the bars and no window; the tabs of the centre in one group, `front` shown.
-    pub fn reset(&mut self, workspace: &mut Workspace<Pane>, front: Option<&Pane>) {
+    /// The layout of ide.md 2, no area folded, every icon on the bars; the tabs of the centre in one group, `front` shown.
+    /// The windows go, unless `windows` keeps them.
+    pub fn reset(&mut self, workspace: &mut Workspace<Pane>, front: Option<&Pane>, windows: bool) {
         let tabs = centre(workspace.layout());
         let shown = front.and_then(|front| tabs.iter().position(|tab| tab == front)).unwrap_or(0);
         let centre = (!tabs.is_empty()).then(|| Node::tabs(tabs, shown));
-        workspace.replace(Workspace::new(Zones { centre, ..Zones::default() }.layout()));
+        let zones = Zones { centre, ..Zones::default() };
+        if windows {
+            around_the_windows(workspace, &zones);
+        } else {
+            workspace.replace(Workspace::new(zones.layout()));
+        }
+        if let Mode::Column(column) = &mut self.mode {
+            *column = Column::default();
+        }
         self.folded.clear();
         self.off.clear();
         self.sizes.clear();
@@ -520,7 +627,7 @@ impl Areas {
 
     /// Whether the user sees a view: its area is not folded, and shows it.
     pub fn shows(&self, layout: &Layout<Pane>, view: &Pane) -> bool {
-        self.shows_in(&Zones::read(layout), view)
+        self.shows_in(&self.zones(layout), view)
     }
 
     /// [`Areas::shows`], in areas already read.
@@ -542,7 +649,12 @@ impl Areas {
 
     /// Shows a view: its area unfolds, and the view comes in front of the others. Whether that changed something.
     pub fn show(&mut self, workspace: &mut Workspace<Pane>, view: &Pane) -> bool {
-        let Some(area) = Zones::read(workspace.layout()).area_of(view) else { return false };
+        let Some(area) = self.zones(workspace.layout()).area_of(view) else { return false };
+        if area == Area::Left
+            && let Mode::Column(column) = &mut self.mode
+        {
+            return column.top.replace(view.clone()).as_ref() != Some(view);
+        }
         let unfolded = self.unfold(area);
         let behind = workspace.layout().panel_state(view) != PanelState::Front;
         (behind && workspace.apply(Action::activate(view.clone()), false, BY_COMMAND).is_ok()) || unfolded
@@ -555,7 +667,7 @@ impl Areas {
         if on.unwrap_or(!seen) {
             return self.show(workspace, view);
         }
-        seen && Zones::read(workspace.layout()).area_of(view).is_some_and(|area| self.fold(area))
+        seen && self.zones(workspace.layout()).area_of(view).is_some_and(|area| self.fold(area))
     }
 
     /// Moves a view to an area, and shows it there, as its last tab. Whether that changed something.
@@ -576,11 +688,7 @@ impl Areas {
                 if let Some(size) = self.sizes.get(&to) {
                     zones.zone_mut(to).size = *size;
                 }
-                let layout = Layout::new(Some(zones.build()), workspace.layout().floating.clone());
-                let floor = workspace.layout().window_floor();
-                // Not `Workspace::replace`, which would make the detached windows new ones.
-                *workspace = Workspace::from_parts(layout, workspace.hidden().to_vec(), workspace.floated().to_vec());
-                workspace.raise_window_floor(floor);
+                around_the_windows(workspace, &zones);
             }
             // An area that goes is not folded when a view brings it back.
             if zones.zone(from).views.iter().all(|other| other == view) {
@@ -607,13 +715,13 @@ impl Areas {
     /// The view dragged now, and the area that it is in.
     pub fn dragged_view(&self, layout: &Layout<Pane>) -> Option<(Pane, Area)> {
         let view = self.dragged.as_ref()?;
-        Some((view.clone(), Zones::read(layout).area_of(view)?))
+        Some((view.clone(), self.zones(layout).area_of(view)?))
     }
 
     /// Where each area is drawn, with its strip of tabs if it has one, while a view is dragged: what a view dragged by its
     /// icon or by its header is dropped on.
     pub fn drawn(&self, layout: &Layout<Pane>) -> Vec<(Area, egui::Rect)> {
-        let zones = Zones::read(layout);
+        let zones = self.zones(layout);
         let area = |drawn: &Drawn| {
             let whole = egui::Rect::from_min_max(drawn.body.min - egui::vec2(0.0, drawn.strip), drawn.body.max);
             Some((zones.area_of(&drawn.pane)?, whole))

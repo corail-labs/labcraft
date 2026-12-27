@@ -75,6 +75,7 @@ impl Window {
             style: None,
             new: false,
             function: None,
+            windows: false,
             gesture_wait,
         };
         let (handle, reply) = Handle::spawn(opening, Box::new(|| {})).unwrap();

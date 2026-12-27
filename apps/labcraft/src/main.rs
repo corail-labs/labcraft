@@ -210,7 +210,8 @@ fn open() -> ExitCode {
     // Code does; `LABCRAFT_TITLEBAR=system` (or `app`) overrides it.
     let backend = craft_host::target::Backend::from_env();
     let decision = craft_window::policy::decide_for(craft_window::Prefix::new("LABCRAFT"), backend, craft_window::policy::TitleBarPref::Integrated);
-    let viewport = egui::ViewportBuilder::default().with_title("LabCraft").with_inner_size([1400.0, 860.0]).with_min_inner_size([640.0, 400.0]);
+    let viewport =
+        egui::ViewportBuilder::default().with_title("LabCraft").with_inner_size([1400.0, 860.0]).with_min_inner_size(labcraft_ide::LEAST_SIZE);
     // The icon of the window and of the taskbar: the filled icon of the logo. A PNG that does not read leaves the default.
     let viewport = match eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/labcraft-256.png")) {
         Ok(icon) => viewport.with_icon(icon),
@@ -462,6 +463,7 @@ impl App {
             style: self.options.style.clone(),
             new,
             function: file.as_deref().and_then(labcraft_ide::function_of_file),
+            windows: labcraft_ide::opens_windows(ctx),
             gesture_wait: labcraft_engine::gesture::WAIT,
         };
         let wake = ctx.clone();

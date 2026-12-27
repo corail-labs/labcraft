@@ -2250,6 +2250,94 @@ fn a_tab_detaches_into_a_window_of_its_own_and_docks_back() {
     assert!(session.view().detached.is_empty() && session.view().opened == ["double"]);
 }
 
+/// Every function in its window (#472; ide.md 9): the setting gives each tab its window, and each function opened after; the
+/// previews share one; a tab docked stays a tab until it is closed; turned off, the windows stay. Expected values worked out
+/// by hand from ide.md 9.
+#[test]
+fn every_function_opens_in_its_window_while_the_setting_is_on() {
+    let (mut session, counting) = session();
+    for name in ["b", "c", "d"] {
+        counting.memory.put(format!("/p/{name}.lcf"), MAIN.replace("double", name));
+    }
+    counting.memory.put("/p/Volts.lct", "labcraft 1\n\ntype Volts = f64[V]\n");
+    let set = |session: &mut Session, on: bool| {
+        ok(session, "settings.set", json!({ "key": "view.functions_in_windows", "value": on }));
+    };
+    let windows = |session: &Session| -> Vec<String> {
+        session.view().detached.iter().filter_map(crate::view::Shown::tab).map(|tab| tab.name().to_owned()).collect()
+    };
+    let drawn = |session: &Session| session.view().detached.iter().all(|window| window.type_file.is_some() || window.drawing.is_some());
+    session.with_window();
+    // Where the window opens no window of the system, as on the web, the setting changes nothing.
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    set(&mut session, true);
+    assert_eq!((session.view().in_windows, session.view().opened.clone()), (false, vec![tab("b")]));
+    set(&mut session, false);
+    session.with_windows();
+    ok(&mut session, "view.show_function", json!({ "function": "c" }));
+    ok(&mut session, "view.show_function", json!({ "function": "d", "preview": true }));
+    ok(&mut session, "view.show_function", json!({ "function": "b" }));
+    let drawing = session.view().main.drawing.clone().unwrap();
+    // On: every tab, the one shown last, with what it showed; the window of the project shows none.
+    set(&mut session, true);
+    let view = session.view();
+    assert!(view.in_windows && view.opened.is_empty() && view.main.tab().is_none() && drawn(&session));
+    assert_eq!(windows(&session), ["c", "d", "b"]);
+    assert!(Arc::ptr_eq(session.view().window_of("b").unwrap().drawing.as_ref().unwrap(), &drawing));
+    // The next preview takes the window of the one before, a type too; shown without `preview`, it is kept.
+    assert_eq!(session.view().preview, Some(tab("d")));
+    let numbers = |session: &Session| -> Vec<u64> { session.view().detached.iter().map(|window| window.window).collect() };
+    let before = numbers(&session);
+    assert!(before.iter().all(|number| *number != 0 && before.iter().filter(|other| *other == number).count() == 1), "{before:?}");
+    ok(&mut session, "view.show_function", json!({ "function": "double", "preview": true }));
+    assert_eq!(numbers(&session), before, "each window is the one it was");
+    assert_eq!((windows(&session), drawn(&session)), (vec!["c".to_owned(), "double".to_owned(), "b".to_owned()], true));
+    ok(&mut session, "view.show_file", json!({ "file": "Volts.lct", "preview": true }));
+    assert_eq!(windows(&session), ["c", "Volts.lct", "b"]);
+    ok(&mut session, "view.show_file", json!({ "file": "Volts.lct" }));
+    assert_eq!(session.view().preview, None);
+    let shown = ok(&mut session, "view.show_function", json!({ "function": "double", "preview": true }));
+    assert_eq!(shown["function"], "double", "its entry of `diagrams`");
+    assert_eq!(windows(&session), ["c", "Volts.lct", "b", "double"]);
+    // Closed, the preview is none, and the next one has a window of its own.
+    ok(&mut session, "view.close_function", json!({ "function": "double" }));
+    assert_eq!(session.view().preview, None);
+    // While it is on, none is docked alone, nor all of them.
+    for (id, params) in [("view.dock", json!({ "function": "b" })), ("view.dock_all", json!({}))] {
+        assert_eq!(error(&mut session, id, params).code, "command.not_enabled", "{id}");
+    }
+    assert_eq!((session.view().opened.len(), windows(&session)), (0, vec!["c".to_owned(), "Volts.lct".to_owned(), "b".to_owned()]));
+    // Off: every window is a tab again, in their order, the last one shown with its drawing, the preview still one.
+    ok(&mut session, "view.show_function", json!({ "function": "d", "preview": true }));
+    let drawing = session.view().window_of("d").unwrap().drawing.clone().unwrap();
+    set(&mut session, false);
+    let names = |session: &Session| session.view().opened.iter().map(|tab| tab.name().to_owned()).collect::<Vec<_>>();
+    assert_eq!((names(&session).join(" "), windows(&session).len()), ("c Volts.lct b d".to_owned(), 0));
+    assert_eq!((session.view().main.tab(), session.view().preview.clone()), (Some(tab("d")), Some(tab("d"))));
+    assert!(Arc::ptr_eq(session.view().main.drawing.as_ref().unwrap(), &drawing));
+    // The window says where the user works: that one is shown, with what its window showed.
+    set(&mut session, true);
+    ok(&mut session, "view.select", json!({ "function": "b", "nodes": ["y"] }));
+    let selected = session.view().window_of("b").unwrap().selection.clone();
+    assert!(!selected.is_empty());
+    session.set_working(Some(tab("b")));
+    set(&mut session, false);
+    assert_eq!((session.view().main.tab(), session.view().main.selection.clone()), (Some(tab("b")), selected));
+    ok(&mut session, "view.show_function", json!({ "function": "d", "preview": true }));
+    // `view.dock_all` does the same without the mode; the tab shown stays shown.
+    for function in ["b", "c"] {
+        ok(&mut session, "view.detach", json!({ "function": function }));
+    }
+    assert_eq!(ok(&mut session, "view.dock_all", json!({})), json!({ "shown": "d" }));
+    assert_eq!((names(&session).join(" "), windows(&session).len()), ("Volts.lct d b c".to_owned(), 0));
+    assert_eq!(ok(&mut session, "view.dock_all", json!({})), json!({ "shown": "d" }), "none is left");
+    // Opened again with the mode on: the first function in its window.
+    set(&mut session, true);
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    assert_eq!((session.view().opened.len(), windows(&session)), (0, vec!["b".to_owned()]));
+    assert!(drawn(&session));
+}
+
 /// The tab of a type (#360, #277; ide.md 3): `view.show_file` opens it on its form, the view `type`, or on `text` when its
 /// file does not read; the view chosen stays while the tab is open; the commands of the window name it by its file, and it
 /// closes when its file goes. Expected values worked out by hand from commands.md 6.7 and 9.11.

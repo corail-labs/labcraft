@@ -15,8 +15,8 @@ use super::messages::{announced, in_bar, said_by};
 use super::*;
 
 /// An element of a window, as the readers of the screen have it.
-struct Element {
-    role: Role,
+pub(super) struct Element {
+    pub(super) role: Role,
     text: Option<String>,
     announced: bool,
     /// Where it is in its window.
@@ -48,19 +48,22 @@ fn elements(update: accesskit::TreeUpdate) -> Vec<Element> {
 
 /// A window of the system: what its next pass is given, and what the last one gave.
 #[derive(Default)]
-struct Child {
-    id: Option<ViewportId>,
-    events: Vec<Event>,
-    elements: Vec<Element>,
+pub(super) struct Child {
+    pub(super) id: Option<ViewportId>,
+    pub(super) events: Vec<Event>,
+    pub(super) elements: Vec<Element>,
 }
 
 thread_local! {
     /// The windows of the system, by their title: the function that each shows.
-    static CHILDREN: RefCell<BTreeMap<String, Child>> = const { RefCell::new(BTreeMap::new()) };
+    pub(super) static CHILDREN: RefCell<BTreeMap<String, Child>> = const { RefCell::new(BTreeMap::new()) };
     /// The title of the window that has the focus: none, the window of the project.
-    static FOCUSED: RefCell<Option<String>> = const { RefCell::new(None) };
+    pub(super) static FOCUSED: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// What the passes of the windows of the system took out of the context to ask of the system: the pass of any window takes
+    /// what was asked for all of them before it.
+    pub(super) static ASKED: RefCell<Vec<(ViewportId, ViewportCommand)>> = const { RefCell::new(Vec::new()) };
     /// Whether the windows of the system are minimized.
-    static MINIMIZED: Cell<bool> = const { Cell::new(false) };
+    pub(super) static MINIMIZED: Cell<bool> = const { Cell::new(false) };
 }
 
 const SIZE: egui::Vec2 = egui::vec2(900.0, 600.0);
@@ -79,17 +82,21 @@ fn info_of(title: &str) -> ViewportInfo {
     }
 }
 
-/// The system tells the window of the project of every window, as eframe does, then two frames.
-fn told(harness: &mut Harness<'_, State>) {
+/// The system tells the window of the project of every window, as eframe does ([`tell`]), then two frames.
+pub(super) fn told(harness: &mut Harness<'_, State>) {
+    tell(harness);
+    steps(harness, 2);
+}
+
+pub(super) fn tell(harness: &mut Harness<'_, State>) {
     let focused = FOCUSED.with_borrow(Option::is_none);
     let viewports = &mut harness.input_mut().viewports;
     viewports.entry(ViewportId::ROOT).or_default().focused = Some(focused);
     CHILDREN.with_borrow(|children| viewports.extend(children.iter().filter_map(|(title, child)| Some((child.id?, info_of(title))))));
-    steps(harness, 2);
 }
 
 /// The passes of the windows of the system, on this thread.
-fn open_windows(ctx: &egui::Context) {
+pub(super) fn open_windows(ctx: &egui::Context) {
     ctx.set_embed_viewports(false);
     egui::Context::set_immediate_viewport_renderer(|ctx, viewport| {
         let title = viewport.builder.title.clone().unwrap_or_default();
@@ -111,13 +118,15 @@ fn open_windows(ctx: &egui::Context) {
         let mut output = ctx.run_ui(input, |ui| draw(ui));
         // Nothing here is painted.
         output.textures_delta.clear();
+        let asked = output.viewport_output.into_iter().flat_map(|(id, output)| output.commands.into_iter().map(move |command| (id, command)));
+        ASKED.with_borrow_mut(|commands| commands.extend(asked));
         let drawn = output.platform_output.accesskit_update.take().map(elements).unwrap_or_default();
         CHILDREN.with_borrow_mut(|children| children.entry(title).or_default().elements = drawn);
     });
 }
 
 /// What `read` finds in the elements of the window of `function`.
-fn in_window<R>(function: &str, read: impl FnOnce(&[Element]) -> R) -> R {
+pub(super) fn in_window<R>(function: &str, read: impl FnOnce(&[Element]) -> R) -> R {
     CHILDREN.with_borrow(|children| read(&children.get(function).unwrap_or_else(|| panic!("no window of {function}")).elements))
 }
 
@@ -130,7 +139,7 @@ fn bar_of(function: &str) -> Vec<String> {
 }
 
 /// The same, of the window of the project.
-fn bar_of_project(harness: &Harness<'_, State>) -> Vec<String> {
+pub(super) fn bar_of_project(harness: &Harness<'_, State>) -> Vec<String> {
     let bottom = harness.ctx.content_rect().bottom();
     let drawn = harness.query_all(By::new().predicate(|node| node.raw_bounds().is_some()));
     drawn.filter(|node| in_bar(node.rect(), bottom)).filter_map(|node| said_by(&node)).collect()
@@ -149,7 +158,7 @@ fn announced_in_project(harness: &Harness<'_, State>) -> usize {
 }
 
 /// The user goes to the window of `function`, or to that of the project.
-fn focus(harness: &mut Harness<'_, State>, function: Option<&str>) {
+pub(super) fn focus(harness: &mut Harness<'_, State>, function: Option<&str>) {
     FOCUSED.with_borrow_mut(|focused| *focused = function.map(str::to_owned));
     told(harness);
 }
@@ -180,7 +189,7 @@ fn element_in(function: &str, wanted: impl Fn(&Element) -> bool) -> Rect {
 }
 
 /// Where the element that says `text` is in the window of `function`.
-fn place_in(function: &str, text: &str) -> Pos2 {
+pub(super) fn place_in(function: &str, text: &str) -> Pos2 {
     element_in(function, |element| element.text.as_deref() == Some(text)).center()
 }
 

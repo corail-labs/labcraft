@@ -117,6 +117,10 @@ impl Host for Fake {
         }
     }
 
+    fn set_working(&self, tab: Option<&Opened>) {
+        self.session.borrow_mut().set_working(tab.cloned());
+    }
+
     fn set_gesture(&self, gesture: Option<labcraft_engine::Gesture>) {
         self.session.borrow_mut().set_gesture(gesture);
     }
@@ -193,11 +197,37 @@ fn install_runtime(ctx: &egui::Context, frame: Option<craft_window::policy::Deci
         )
         .family(Family::named(labcraft_editor::FAMILY).monospaced())
         .system_fonts(SystemFonts::Off);
-    let mut spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), Arc::new(craft_window::system::NoWindows));
+    let mut spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), Arc::new(Screens));
     if let Some(frame) = frame {
         spec = spec.frame(frame);
     }
     craft_ui_shell::shell::embed::install(ctx, spec, &fonts).unwrap();
+}
+
+thread_local! {
+    /// The screens of the desktop: none, but for the tests of the windows of the system.
+    static SCREENS: RefCell<Vec<craft_behavior::Monitor>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A desktop that says its screens ([`SCREENS`]) and nothing else.
+struct Screens;
+
+impl craft_window::system::WindowSystem for Screens {
+    fn desktop_pointer(&self) -> Option<[f32; 2]> {
+        None
+    }
+    fn buttons_held(&self) -> Option<craft_window::system::HeldButtons> {
+        None
+    }
+    fn discard_marked_text(&self) -> bool {
+        false
+    }
+    fn command_held(&self) -> Option<bool> {
+        None
+    }
+    fn monitors(&self) -> Vec<craft_behavior::Monitor> {
+        SCREENS.with_borrow(Clone::clone)
+    }
 }
 
 /// Runs `n` frames, handing the Craft runtime its commands before each one, as the app does before each frame.
@@ -5480,6 +5510,9 @@ mod branches;
 mod called;
 #[path = "window/canvas_menus.rs"]
 mod canvas_menus;
+#[cfg(feature = "native-windows")]
+#[path = "window/column.rs"]
+mod column;
 #[path = "window/constants.rs"]
 mod constants;
 #[path = "window/constructions.rs"]

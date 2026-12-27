@@ -924,7 +924,8 @@ pub fn problems(
     unparsed: &[Unparsed<'_>],
 ) -> Option<Asked> {
     let mut asked = None;
-    ui.horizontal(|ui| {
+    // On two lines in a narrow window.
+    ui.horizontal_wrapped(|ui| {
         let (errors, warnings) = (counted(published.errors, "error"), counted(published.warnings, "warning"));
         let count = match lasting.len() {
             0 => format!("{errors}, {warnings}"),

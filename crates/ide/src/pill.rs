@@ -80,7 +80,7 @@ impl Pill {
             .fixed_pos(below.right_bottom() + egui::vec2(0.0, 4.0))
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(300.0);
+                    ui.set_width(kit_shell::dialog::width(ctx, 300.0));
                     if connected.is_empty() {
                         ui.label(RichText::new("No agent").strong());
                         ui.label(RichText::new("An MCP client started in this project with `labcraft-cli mcp` attaches here.").weak());

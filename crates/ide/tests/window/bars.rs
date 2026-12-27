@@ -471,3 +471,15 @@ fn the_top_bar_follows_what_its_segments_say() {
     assert!(harness.query_by_label(version).is_none(), "the version left");
     assert!(harness.query_by_label("Left area").is_some(), "the toggles did not");
 }
+
+/// Scenario 9 of `docs/acceptance-0.9.0.md`, item 6: where no function can have a window of the system, as on the web, the
+/// button of the mode is greyed and says why, and the setting changes nothing.
+#[test]
+fn every_function_in_its_window_is_greyed_without_windows() {
+    let mut harness = harness_with(fake(), prefs_with(labcraft_engine::settings::FUNCTIONS_IN_WINDOWS, json!(true)));
+    let button = harness.query_all_by_label_contains("Every function in its window: not here").next().expect("the button says why");
+    assert!(button.accesskit_node().is_disabled());
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"helper\"}");
+    let view = harness.state().host.snapshot().view;
+    assert_eq!((view.opened.len(), view.detached.len()), (2, 0));
+}

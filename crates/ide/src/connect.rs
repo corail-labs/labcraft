@@ -27,7 +27,7 @@ impl Connect {
         }
         let mut close = false;
         let modal = egui::Modal::new(egui::Id::unique("ide-connect-agent")).show(ctx, |ui| {
-            ui.set_width(520.0);
+            ui.set_width(kit_shell::dialog::width(ctx, 520.0));
             ui.label(RichText::new("Connect an AI agent").strong().size(16.0));
             ui.label(RichText::new("The MCP clients of this computer get the server `labcraft`; nothing else changes in their files.").weak());
             ui.label(

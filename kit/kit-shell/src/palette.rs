@@ -216,7 +216,7 @@ impl Palette {
         }
         let mut chosen = None;
         let modal = Palette::modal().show(ctx, |ui| {
-            ui.set_width(560.0_f32.min(ctx.content_rect().width() - 32.0));
+            ui.set_width(crate::dialog::width(ctx, 560.0));
             chosen = match self.form.take() {
                 Some(form) => self.show_form(ui, entries, form),
                 None => self.show_list(ui, entries),
@@ -314,7 +314,7 @@ impl Palette {
                 let name = if param.required { param.name.clone() } else { format!("{} (optional)", param.name) };
                 ui.label(name);
                 let hint = if param.text { "text" } else { "JSON" };
-                let field = ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(320.0));
+                let field = ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(320.0_f32.min(ui.available_width())));
                 if first && std::mem::take(&mut self.focus) {
                     field.request_focus();
                 }
@@ -347,6 +347,9 @@ impl Palette {
     }
 }
 
+/// Under this width, a row shows the label and the key alone.
+const NARROW: f32 = 420.0;
+
 /// A row of the list: the label, the id, the key; greyed with its reason when it cannot run.
 fn row(ui: &mut egui::Ui, entry: &Entry, selected: bool) -> egui::Response {
     let weak = ui.visuals().weak_text_color();
@@ -361,13 +364,26 @@ fn row(ui: &mut egui::Ui, entry: &Entry, selected: bool) -> egui::Response {
             if let Some(color) = color {
                 label = label.color(color);
             }
-            let response = ui.selectable_label(selected, label);
-            ui.label(RichText::new(entry.call()).monospace().small().color(weak));
+            // In a narrow window, the name is cut before the key goes out of it, and the id has no room.
+            let narrow = ui.available_width() < NARROW;
+            let response = if narrow {
+                let key = entry.key.as_deref().map_or(0.0, |key| crate::key::width(ui, key) + ui.spacing().item_spacing.x);
+                let room = egui::vec2((ui.available_width() - key).max(0.0), ui.spacing().interact_size.y);
+                ui.allocate_ui_with_layout(room, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Button::selectable(selected, label).truncate())
+                })
+                .inner
+            } else {
+                ui.selectable_label(selected, label)
+            };
+            if !narrow {
+                ui.label(RichText::new(entry.call()).monospace().small().color(weak));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(key) = &entry.key {
                     crate::key::show(ui, key);
                 }
-                if let Some(note) = &note {
+                if let Some(note) = note.as_ref().filter(|_| !narrow) {
                     ui.label(RichText::new(note).small().italics().color(weak));
                 }
             });

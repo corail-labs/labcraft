@@ -16,6 +16,7 @@
 
 use craft_keymap::CommandRef;
 use egui::RichText;
+use kit_shell::dialog::{self, Side};
 use labcraft_engine::consent::{self, ConsentAnswer, Reaches};
 use labcraft_engine::registry::Effect;
 use labcraft_engine::settings::{AI_POLICIES, keep_policy};
@@ -230,7 +231,7 @@ impl Questions {
         }
         let mut answer = None;
         egui::Modal::new(egui::Id::unique(("ide-agent-question", question.id))).show(ctx, |ui| {
-            ui.set_width(460.0);
+            ui.set_width(dialog::width(ctx, 460.0));
             match &question.asks {
                 Asks::Connect => self.connect(ui, &question, &mut answer),
                 Asks::Command { label, effects } => command(ui, &question, label, effects, &mut answer),
@@ -268,15 +269,17 @@ impl Questions {
         ui.add_space(4.0);
         ui.checkbox(&mut self.keep, "Remember for this client started in this folder");
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.button(format!("Leave it in {folder}")).clicked() {
-                *answer = Some(Answer::Leave);
+        dialog::buttons(ui, |ui, side| match side {
+            Side::Start => {
+                if ui.button(format!("Leave it in {folder}")).clicked() {
+                    *answer = Some(Answer::Leave);
+                }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            Side::End => {
                 if ui.button("Work here").clicked() {
                     *answer = Some(Answer::Here { keep: self.keep });
                 }
-            });
+            }
         });
     }
 
@@ -373,7 +376,7 @@ impl Consents {
         let question = self.asked.first()?.clone();
         let mut chosen = None;
         egui::Modal::new(egui::Id::unique(("ide-consent", question.id))).show(ctx, |ui| {
-            ui.set_width(480.0);
+            ui.set_width(dialog::width(ctx, 480.0));
             chosen = consent_question(ui, &question);
         });
         // Escape refuses, as the button does (decision of the owner, 2026-11-28).
@@ -404,32 +407,41 @@ fn consent_question(ui: &mut egui::Ui, question: &consent::Asked) -> Option<Cons
     let project = question.project.as_ref().map(|project| project.to_string_lossy().into_owned()).unwrap_or_default();
     ui.label(format!("Its run {} of {} waits for your answer.", question.run, shown_folder(&project)));
     ui.add_space(6.0);
-    egui::Grid::new(("ide-consent-what", question.id)).num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-        let value = |ui: &mut egui::Ui, text: &str| {
-            ui.label(RichText::new(text).monospace().strong());
-            ui.end_row();
-        };
-        match &question.reaches {
-            Reaches::Endpoint { endpoint, given } => {
-                ui.label(RichText::new("Endpoint").weak());
-                value(ui, endpoint);
-                // The name the program gave the transport, only when it says more than the endpoint (owner, 2026-11-28).
-                if says_more(endpoint, given) {
-                    ui.label(RichText::new("Name in the program").weak());
-                    value(ui, given);
-                }
-            }
-            Reaches::Path { path, folder } => {
-                // An answer for that file alone, under a hidden name or in a folder too wide, shows no folder.
-                if path != folder {
-                    ui.label(RichText::new("Folder").weak());
-                    value(ui, shown_folder(&folder.to_string_lossy()));
-                }
-                ui.label(RichText::new("File").weak());
-                value(ui, shown_folder(&path.to_string_lossy()));
+    let mut rows: Vec<(&str, &str)> = Vec::new();
+    let paths;
+    match &question.reaches {
+        Reaches::Endpoint { endpoint, given } => {
+            rows.push(("Endpoint", endpoint));
+            // The name the program gave the transport, only when it says more than the endpoint (owner, 2026-11-28).
+            if says_more(endpoint, given) {
+                rows.push(("Name in the program", given));
             }
         }
-    });
+        Reaches::Path { path, folder } => {
+            paths = (folder.to_string_lossy(), path.to_string_lossy());
+            // An answer for that file alone, under a hidden name or in a folder too wide, shows no folder.
+            if path != folder {
+                rows.push(("Folder", shown_folder(&paths.0)));
+            }
+            rows.push(("File", shown_folder(&paths.1)));
+        }
+    }
+    let value = |text: &str| egui::Label::new(RichText::new(text).monospace().strong());
+    if dialog::is_narrow(ui) {
+        // Whole, on as many lines as it takes: what the answer is about is never out of the window.
+        for (name, text) in rows {
+            ui.label(RichText::new(name).weak());
+            ui.add(value(text).wrap_mode(egui::TextWrapMode::Wrap));
+        }
+    } else {
+        egui::Grid::new(("ide-consent-what", question.id)).num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+            for (name, text) in rows {
+                ui.label(RichText::new(name).weak());
+                ui.add(value(text));
+                ui.end_row();
+            }
+        });
+    }
     ui.add_space(4.0);
     let what = match &question.reaches {
         Reaches::Endpoint { .. } => "A run reaches a real instrument or device: what it sends can drive the hardware.",
@@ -439,18 +451,17 @@ fn consent_question(ui: &mut egui::Ui, question: &consent::Asked) -> Option<Cons
     ui.label(RichText::new(what).weak());
     ui.add_space(8.0);
     let mut chosen = None;
-    ui.horizontal(|ui| {
-        if ui.button(ConsentAnswer::Refuse.label()).clicked() {
-            chosen = Some(ConsentAnswer::Refuse);
-        }
-        // From the right: For this run, then Until the window closes.
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            for answer in [ConsentAnswer::ThisRun, ConsentAnswer::UntilClosed] {
-                if ui.button(answer.label()).clicked() {
-                    chosen = Some(answer);
-                }
+    dialog::buttons(ui, |ui, side| {
+        let answers: &[ConsentAnswer] = match side {
+            Side::Start => &[ConsentAnswer::Refuse],
+            // From the end: For this run, then Until the window closes.
+            Side::End => &[ConsentAnswer::ThisRun, ConsentAnswer::UntilClosed],
+        };
+        for answer in answers {
+            if ui.button(answer.label()).clicked() {
+                chosen = Some(*answer);
             }
-        });
+        }
     });
     ui.add_space(2.0);
     ui.label(

@@ -60,7 +60,7 @@ impl Dialog {
         let screen = ctx.content_rect().size();
         let height = (screen.y * 0.8).max(240.0);
         let modal = egui::Modal::new(egui::Id::unique("ide-settings")).show(ctx, |ui| {
-            ui.set_width((screen.x - 48.0).min(WIDTH));
+            ui.set_width(kit_shell::dialog::width(ctx, WIDTH));
             let top = ui.cursor().top();
             ui.label(RichText::new("Settings").strong().size(16.0));
             let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };

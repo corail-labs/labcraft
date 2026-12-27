@@ -46,6 +46,7 @@ pub fn spawn(folder: &Path, new: bool, function: Option<String>) -> Handle {
         style: None,
         new,
         function,
+        windows: false,
         gesture_wait: labcraft_engine::gesture::WAIT,
     };
     let (handle, reply) = Handle::spawn(opening, Box::new(|| {})).unwrap();

@@ -182,6 +182,11 @@ pub fn show(ui: &mut egui::Ui, key: &str) {
     }
 }
 
+/// The width that [`show`] takes for a key.
+pub fn width(ui: &egui::Ui, key: &str) -> f32 {
+    width_of(&lay_out(ui, &of_key(key)))
+}
+
 /// Paints a key at the right end of `rect`, and gives the width that it takes: none is painted that is wider than `most`.
 pub fn paint_at_end(ui: &egui::Ui, key: &str, rect: egui::Rect, most: f32) -> f32 {
     let laid = lay_out(ui, &of_key(key));

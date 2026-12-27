@@ -195,7 +195,7 @@ floating one included; one that was hidden stands behind the others, and an area
 View
   Command palette…
   ─────────
-  Appearance ▸   Left area, Bottom area, Right area │ Dark theme │ Every function in its window │ Reset panels
+  Appearance ▸   Left area, Bottom area, Right area │ Dark theme │ Every function in its window, Dock all windows │ Reset panels
   Editor ▸       Diagram, Text, Block, Panel │ Text beside the diagram, Panel beside the diagram
   Canvas ▸       Values on the wires, Color wires by type, Standard view everywhere │ Fit, Actual size
   ─────────
@@ -293,7 +293,7 @@ the code” until they pick one. A change applies at once, by `settings.set`;
 holds shows the project's value, greyed, and the dialog changes it. `View` keeps four of them, `Values on the
 wires`, `Color wires by type`, `Standard view everywhere` and `Dark theme`; the others are in this dialog and in the
 command palette. The window opens at 1,400 × 860 and is never
-smaller than 640 × 400; *(planned)* while every function has its own window (section 9), it may be 280 wide.
+smaller than 640 × 400; while every function has its own window (section 9), it may be 280 wide.
 
 **A newer version** (#331). The desktop window says when a newer
 release of LabCraft is out; it never updates by itself. `labcraft-cli` (scripts, the CI), the web page (it always serves
@@ -597,7 +597,7 @@ not read opens on `Text`.
   its types (`type Address`), each with its help on hover, its signature and its documentation, which `Inspector` shows too once its tab is
   open (#697). They are read only: a click opens the function or the type in its tab,
   as one of the project opens (`view.show_function`, `view.show_file`), read only with the line that says why (section
-  3); the right click has only Open and Open in a window, each a command, and nothing that writes. A function of a
+  3); the right click has only Open and Open in a window (or `Dock`), each a command, and nothing that writes. A function of a
   primitive library (`core`, `string`…) has no file to open: its line gives its help on hover, and no click opens it. The types of a folder follow its functions, a line each
   (`type Step`), its file on hover. Its right click
   has the commands of its file (more below). `New function…` opens a field in place in the tree, in the folder clicked, at the root of the project from
@@ -633,7 +633,7 @@ not read opens on `Text`.
   whether a folder is open.
 
   The panel does with the mouse all that a file needs:
-  - the right click of a function has `Run` (F5), `Open in a window`, `Rename…` (F2) and `Delete`, then `New function…` and
+  - the right click of a function has `Run` (F5), `Open in a window` (`Dock` for one that has a window of its own), `Rename…` (F2) and `Delete`, then `New function…` and
     `New type…`; that of a type has no `Run`; *(planned)* that of a line of a shipped library gains `Help` (F1). The line
     clicked takes the keyboard;
   - `Run` opens the function and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no
@@ -648,7 +648,9 @@ not read opens on `Text`.
   - a `+` in the header of the panel, in the left or the right area, has `New function…` and `New type…`, in the folder of the
     line that has the keyboard or had it last, else at the root;
   - a function or a type open in a window of its own has a mark at the end of its line, the icon of a window. A click takes
-    the line and leaves that window where it is; a double click, or Enter, brings it to the front (section 9).
+    the line and leaves that window where it is; a double click, or Enter, brings it to the front (section 9). While
+    every function has its window, a click brings it to the front too, and the keyboard stays on the line; with the setting
+    `view.click_raises_window` off, only that of the preview comes.
 
   *(planned)* A filter field on top, as `Palette` has, keeps the lines whose name holds what is typed and the folders that hold one
   (#445).
@@ -918,8 +920,9 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   refused. Its toolbar has the views, `Fit`, `Dock`, and two toggles: the palette of functions, on the left and hidden until
   the user shows it, and its inspector, on the right and shown until the user hides it. A tab is detached by
   `Open in a window` in its toolbar or its menu, by the command palette, or by dragging it out of the window, and docked again by
-  `Dock` or by `view.reset_layout` (on the web, by dragging it back too); closing the window closes the tab. A detached
-  window opens where the last one was, at its size, maximized when it was, a second screen included. The window that
+  `Dock`, in its toolbar or in the menu of its line in `Project`, all of them by `View > Appearance > Dock all windows` or by `view.reset_layout` (on the web, by dragging it back too); closing the window closes the tab. A detached
+  window opens where the last one was, at its size, maximized when it was, a second screen included; when a window is there
+  already, it opens a little lower and to the right of it, not maximized. The window that
   has focus is the one the keys, the command palette and the commands that take the function shown act on (`Fit`, `Actual size`, a
   view, Ctrl+W, a trace opened by hand); Ctrl+Z still undoes the last step of the project. `Problems` and `Run` follow
   that window, and stay on its function when a click in it leads to them, until the user presses anywhere else in the
@@ -935,24 +938,37 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   *(planned)* Its help is under its inspector, which F1 shows.
 - **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
   than that screen, each a little lower and to the right of the one before, so that the bar of each can be taken.
-- **Every function in its window** *(planned)* (#472): a mode for those who work on several screens, or like a window for
-  each thing. Today its button and its entry of `View > Appearance` are there, greyed, with a card.
-  - It is a setting of the user, off by default, a key of [commands.md](commands.md) 9.7 added when it is built; its button
+- **Every function in its window** (#472): a mode for those who work on several screens, or like a window for
+  each thing.
+  - It is a setting of the user, `view.functions_in_windows` ([commands.md](commands.md) 9.7), off by default; its button
     is in the top bar, since it changes the interface and not one function, and its entry in `View > Appearance`.
   - **On**, every tab becomes a window, and so does each function or type opened after. The previews (section 3) share one
-    window, which the next preview takes. With no tab left, the window of
-    the project has no centre and no `Inspector`: it becomes a narrow column, the bar of icons on its left, `Agent` among
-    them, with `Project` or the view chosen; `Run` and `Problems` are at its bottom, folded until they are asked for.
-  - The column may be 280 wide, and the rule of a narrow window (section 2) does not hold for it. Its top has three rows:
-    the name of the project, the buttons of the interface and those of the window; the menus, with undo and redo; Back,
-    Forward and the field of the command palette. The three toggles of the areas are not there. Its status bar says how
-    many windows are open.
-  - **`Dock`**, in one of these windows, brings its tab back: the window of the project takes back its width and its
-    centre, and is narrow again when its last tab closes. The tab stays a tab until it is closed; opened again, the
-    function has its window.
-  - **Off again**, the windows stay as they are, and the next functions open in tabs; `Dock` and `Reset panels` bring the
-    windows back. While the mode is on, `Reset panels` resets the bars and the areas, and leaves the windows.
-  - On the web, which has one window of the browser, the entry is greyed and says so.
+    window, which the next preview takes, where it is; it comes to the front and leaves the keyboard in `Project`, and a double
+    click gives it the keyboard and keeps the function. A single click in `Project` on a function that has a window of its own
+    brings that one to the front the same way (a moment later when it is over the line, for the second click of a double click), unless the setting `view.click_raises_window` is off: the click then only chooses the
+    line. A function that an agent shows has its window too, which does not take
+    the keyboard. LabCraft opened with the mode on shows the first function in its window.
+  - **The column.** With no tab left, the window of the project has no centre and no `Inspector`: it becomes a narrow column,
+    the bar of icons on its left, with `Project` or the view chosen; `Run` and `Problems` are at its bottom, folded until they
+    are asked for, at the height that the user gives them; its top does not fold. The menus and the keys that take the function
+    shown (`Run`, Ctrl+W, a trace opened by hand) act there on the function where the user worked last. A view of the right area is with those of the left one there. The
+    column stays while the mode is on, even with no window open. *(planned)* `Agent` is among its icons (section 6).
+  - **Its place and its size.** The window keeps its place and its height, and is 340 wide the first time, 280 at least;
+    maximized, it goes to the left edge of its screen, over the whole height. The width of the column and that of the whole
+    window are kept, each as the user left it. The rule of a narrow window (section 2) does not hold for the column, whatever
+    its width.
+  - **Its top** has rows: the name of the project, whose hover gives the whole path, and the buttons of the window; the menus,
+    with undo and redo; the field of the command palette, *(planned)* Back and Forward before it, and the buttons of the
+    interface. An agent attached and a newer version, when there are, have a row under them. The house, the workspaces and the
+    three toggles of the areas are not there. Its status bar says how many windows are open, then, where it has the room and no message needs
+    it, the file of the function where the user works, and where a run of it would go.
+  - **`Dock`** is greyed in these windows, with the reason on hover: a function is a tab again when the mode is off. The start
+    page, opened by `File > Start page`, gives the window of the project its width back until a function is opened.
+  - **Off again**, every window is a tab, the function where the user works shown, and the window of the project takes back its
+    width and its centre. Turned on once more, the windows open in cascade, not where each one was. While the mode is on,
+    `Reset panels` resets the bars and the areas, and leaves the windows.
+  - On the web, which has one window of the browser, and on a desktop that does not say where windows are (Wayland), the
+    entry and the button are greyed and say so, and the setting changes nothing.
 - **With several windows** *(planned)* (#445): the agent stays with
   the window of the project (sections 2 and 8); each window, the window of the project included, has its own inspector,
   for its own selection. The history of Back and Forward (section 3) is the project's, one for all its windows: a jump

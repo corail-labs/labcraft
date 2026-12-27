@@ -162,6 +162,10 @@ pub trait Host {
     /// agent waits for its end (architecture 12.5). Not a command, as the zoom.
     fn set_gesture(&self, gesture: Option<labcraft_engine::Gesture>);
 
+    /// The detached tab where the user works, said as it changes (`Session::set_working`): not a command, as the zoom. The page,
+    /// whose tabs float in it, says none.
+    fn set_working(&self, _tab: Option<&labcraft_engine::view::Opened>) {}
+
     /// Whether agents can attach to the session (ide.md 8): the desktop, not the web, which shows nothing of AI.
     fn serves_agents(&self) -> bool {
         false

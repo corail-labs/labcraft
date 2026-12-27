@@ -2131,7 +2131,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   floating window of the dock, which keeps its place; with the feature `native-windows` of `ide`, which the desktop app
   turns on, `ide` draws it in a window of the system of its own, `kit_shell::document` (a `DocumentWindow` of
   `craft-ui-shell` with a bar like the top bar), and the dock does not draw it; on the web the dock floats it in the
-  page); the frame of the window and its title bar from the Craft runtime (`craft-ui-shell`: `ShellRegion::window()` and
+  page). While every function has its window (ide.md 9), the session opens each in its own (`view::window::open_in_window`,
+  where `Session::with_windows` said that the app has windows of the system), never by way of the tabs; `ide` makes the window
+  of the project a column (module `column`): when it is one depends on the mode and on the tabs, never on a width, and the
+  layout of the column is made at each frame from the areas, so that the one the user has stays as it is. The frame of the window and its title bar from the Craft runtime (`craft-ui-shell`: `ShellRegion::window()` and
   `TitleBar`), what `craft-window` decides of it on each desktop, menus from `craft-menu`.
 - **`ide`** is the window of LabCraft on these pieces: the views of a tab (`Diagram`, `Text`, `Block`, `Split`), the
   panels (`Project`, `Palette`, `Inspector`, `Problems`, `Run`), the language service of `kit-text` made of the lexer

@@ -182,6 +182,16 @@ pub fn show(ui: &mut egui::Ui, left: &[Segment], middle: &Middle, right: &[Segme
     answer
 }
 
+/// The width that the segments of the two sides take in the bar, with a line after each.
+pub fn width<'a>(ui: &egui::Ui, segments: impl IntoIterator<Item = &'a Segment>) -> f32 {
+    /// As `egui::Separator` takes it by default.
+    const LINE: f32 = 6.0;
+    let font = TextStyle::Small.resolve(ui.style());
+    let around = LINE + 2.0 * ui.spacing().item_spacing.x;
+    let text = |segment: &Segment| ui.painter().layout_no_wrap(segment.text.clone(), font.clone(), egui::Color32::PLACEHOLDER).size().x;
+    segments.into_iter().map(|segment| text(segment) + around).sum()
+}
+
 /// Where something `width` wide goes in `room`: at the centre of the bar where it can.
 fn placed(room: Rect, centre: f32, width: f32) -> Rect {
     let width = width.min(room.width());

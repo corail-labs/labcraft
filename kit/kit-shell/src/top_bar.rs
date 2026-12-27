@@ -2,7 +2,8 @@
 //! workspaces; in the middle, the name of the project and the field that opens the command palette, an icon in a narrow
 //! window; on the right, segments (the agent, the settings, the help, the version), the toggles of the areas, buttons of the
 //! window's interface (the theme) and, where the desktop draws no frame, the buttons of the window. In a window with no room
-//! for all of it, the parts of `Part` leave whole, in their order.
+//! for all of it, the parts of `Part` leave whole, in their order. A window as narrow as a column has its own bar, of rows
+//! ([`column`]).
 //!
 //! The bar is the window's title bar, `craft_ui_shell::shell::TitleBar`: an empty part of it moves the window, a double click
 //! acts as the desktop says, and it draws and runs the buttons of the window (Close is reported, the app decides). The
@@ -50,14 +51,16 @@ pub struct Bar<'a> {
     pub tools: &'a [Tool],
 }
 
-/// A button of the right of the bar: an icon that runs a command, or opens the card of an entry to come.
+/// A button of the right of the bar: an icon that runs a command.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tool {
     pub icon: Icon,
     pub hover: String,
     pub command: String,
-    /// An entry to come (ide.md 6): drawn greyed, a click still runs its command, which opens its card.
-    pub planned: bool,
+    /// Whether what it turns on and off is on; none for a button that only does something.
+    pub on: Option<bool>,
+    /// Greyed when it cannot run here: its hover says why.
+    pub enabled: bool,
 }
 
 /// The toggle of an area of the window.
@@ -101,8 +104,8 @@ enum Part {
     /// The segments that only say something.
     Saying,
     Name,
-    /// The tools of what is planned.
-    Planned,
+    /// The tools greyed.
+    Greyed,
     Workspaces,
     /// The segments with a dot: something new to see.
     Marked,
@@ -252,6 +255,77 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
     answers
 }
 
+/// Shows the bar of a window as narrow as a column, in rows: the mark, the name of the project, which `says` in whole on
+/// hover, and the buttons of the window; the menus, then undo and redo where they have room, else before the next; the field of the palette, then the tools; and, when
+/// there are some, the segments of [`Bar::right`]. It has no house, no workspaces and no toggles of the areas.
+pub fn column(ui: &mut egui::Ui, bar: &Bar, says: &str) -> Vec<Answer> {
+    let mut answers = Vec::new();
+    let output = TitleBar::new()
+        .surface(craft_ui_contract::style::SurfaceKind::Background)
+        .show(ui, |ui, _| {
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+                if let Some(shown) = &bar.mark {
+                    mark(ui, shown, bar.name);
+                }
+                let name = RichText::new(bar.project.unwrap_or(bar.name)).strong();
+                ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::hover())).on_hover_text(says);
+            });
+        })
+        .output;
+    if output.close_requested {
+        answers.push(Answer::Close);
+    }
+    let row = |ui: &mut egui::Ui, body: &mut dyn FnMut(&mut egui::Ui)| {
+        egui::Frame::new().inner_margin(COLUMN_MARGIN).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
+                body(ui);
+            });
+        });
+    };
+    // Undo and redo go down to the next row where the menus leave them no room.
+    let mut under = false;
+    row(ui, &mut |ui| {
+        let _ = MenuBarUi::new(bar.menus).show(ui);
+        under = ui.available_width() < 2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.x);
+        if !under {
+            history(ui, bar, &mut answers);
+        }
+    });
+    row(ui, &mut |ui| {
+        if under {
+            history(ui, bar, &mut answers);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            answers.extend(bar.tools.iter().filter_map(|tool| self::tool(ui, tool)));
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(0.0), FIELD_HEIGHT), egui::Sense::hover());
+            // The project is over it already.
+            if Hover::new(SEARCH, bar.palette_key).on(field(ui, rect, None, bar.palette_key)).clicked() {
+                answers.push(Answer::OpenPalette);
+            }
+        });
+    });
+    if !bar.right.is_empty() {
+        row(ui, &mut |ui| {
+            for segment in bar.right {
+                answers.extend(self::segment(ui, segment));
+            }
+        });
+    }
+    answers
+}
+
+/// Undo and redo.
+fn history(ui: &mut egui::Ui, bar: &Bar, answers: &mut Vec<Answer>) {
+    if icon::button(ui, Icon::Undo, bar.undo.0, &hover("Undo", bar.undo.1.as_deref())).clicked() {
+        answers.push(Answer::Undo);
+    }
+    if icon::button(ui, Icon::Redo, bar.redo.0, &hover("Redo", bar.redo.1.as_deref())).clicked() {
+        answers.push(Answer::Redo);
+    }
+}
+
 /// The mark of the IDE, 16 points square, named `NAME logo` for the readers of the screen.
 pub(crate) fn mark(ui: &mut egui::Ui, mark: &egui::ImageSource<'_>, name: &str) {
     ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(16.0)).alt_text(format!("{name} logo")));
@@ -281,12 +355,7 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
         let _ = MenuBarUi::new(bar.menus).show(ui);
         ui.separator();
         drawn.part(ui, Part::History, |ui| {
-            if icon::button(ui, Icon::Undo, bar.undo.0, &hover("Undo", bar.undo.1.as_deref())).clicked() {
-                answers.push(Answer::Undo);
-            }
-            if icon::button(ui, Icon::Redo, bar.redo.0, &hover("Redo", bar.redo.1.as_deref())).clicked() {
-                answers.push(Answer::Redo);
-            }
+            history(ui, bar, &mut answers);
             ui.separator();
         });
         // How much wider the buttons of the workspaces are than their selector.
@@ -312,7 +381,7 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
         let room = ui.available_rect_before_wrap();
         // An icon too where the field has no room, in a window that is not narrow: the search is always on the bar.
         let clicked = match field_rect(room, ui.ctx().content_rect().center().x).filter(|_| whole && !bar.narrow) {
-            Some(rect) => hover.on(field(ui, rect, bar)).clicked(),
+            Some(rect) => hover.on(field(ui, rect, bar.project, bar.palette_key)).clicked(),
             None => icon::button(ui, Icon::Search, true, hover).clicked(),
         };
         if clicked {
@@ -323,7 +392,7 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
 }
 
 /// The field of the palette in `rect`: a magnifying glass, the project, and the key at its end.
-fn field(ui: &mut egui::Ui, rect: egui::Rect, bar: &Bar) -> egui::Response {
+fn field(ui: &mut egui::Ui, rect: egui::Rect, project: Option<&str>, key: Option<&str>) -> egui::Response {
     let response = ui.interact(rect, ui.scope_id().with("search"), egui::Sense::click());
     let tokens = crate::theme::Tokens::of(ui.ctx());
     let line = if response.has_focus() { tokens.accent } else { tokens.border };
@@ -334,11 +403,11 @@ fn field(ui: &mut egui::Ui, rect: egui::Rect, bar: &Bar) -> egui::Response {
     let glass = egui::Rect::from_center_size(egui::pos2(inside.left() + 7.0, inside.center().y), Vec2::splat(14.0));
     icon::paint(ui, glass, Icon::Search, tokens.text_weak);
     let mut room = egui::Rect::from_min_max(egui::pos2(glass.right() + 8.0, inside.top()), inside.max);
-    if let Some(key) = bar.palette_key {
+    if let Some(key) = key {
         // The project keeps a third of the field at least.
         room.max.x -= crate::key::paint_at_end(ui, key, room, room.width() * 2.0 / 3.0) + 8.0;
     }
-    let (text, colour) = bar.project.map_or((SEARCH, tokens.text_weak), |project| (project, tokens.text));
+    let (text, colour) = project.map_or((SEARCH, tokens.text_weak), |project| (project, tokens.text));
     let font = egui::TextStyle::Body.resolve(ui.style());
     let mut line = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
     line.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
@@ -354,7 +423,7 @@ fn trailing(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
         drawn.begin(&SEGMENTS);
-        drawn.begin(&[Part::Areas, Part::Planned]);
+        drawn.begin(&[Part::Areas, Part::Greyed]);
         let from = ui.cursor().left();
         for segment in bar.right {
             drawn.part(ui, Part::of(segment), |ui| answers.extend(self::segment(ui, segment)));
@@ -366,19 +435,24 @@ fn trailing(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
             ui.separator();
         }
         for tool in bar.tools.iter().rev() {
-            let clicked = |ui: &mut egui::Ui| {
-                let response = if tool.planned { icon::planned(ui, tool.icon, &tool.hover) } else { icon::button(ui, tool.icon, true, &tool.hover) };
-                response.clicked().then(|| Answer::Segment(tool.command.clone()))
-            };
-            if tool.planned {
-                drawn.part(ui, Part::Planned, |ui| answers.extend(clicked(ui)));
+            if tool.enabled {
+                answers.extend(self::tool(ui, tool));
             } else {
-                answers.extend(clicked(ui));
+                drawn.part(ui, Part::Greyed, |ui| answers.extend(self::tool(ui, tool)));
             }
         }
         drawn.trailing = ui.cursor().left() - from;
     });
     answers
+}
+
+/// A tool, and what a click on it asks.
+fn tool(ui: &mut egui::Ui, tool: &Tool) -> Option<Answer> {
+    let response = match tool.on {
+        Some(on) => icon::toggle(ui, tool.icon, on, tool.enabled, &tool.hover),
+        None => icon::button(ui, tool.icon, tool.enabled, &tool.hover),
+    };
+    response.clicked().then(|| Answer::Segment(tool.command.clone()))
 }
 
 /// A segment of the end of the bar, and what a click on it asks.
@@ -448,6 +522,8 @@ const LEAST_DRAG_ROOM: f32 = 32.0;
 const FIELD_WIDTH: f32 = 360.0;
 const FIELD_MIN_WIDTH: f32 = 140.0;
 const FIELD_HEIGHT: f32 = 22.0;
+/// The margin around each row of the bar of a column.
+const COLUMN_MARGIN: egui::Margin = egui::Margin::symmetric(6, 2);
 /// The empty bar kept on each side of the field, to move the window.
 const DRAG_ROOM: f32 = 48.0;
 /// What the middle of the bar needs before the workspaces show as buttons: the field at its narrowest with its room on

@@ -308,6 +308,14 @@ impl Session {
         self.has_window = true;
     }
 
+    /// A session whose window can open windows of the system: the setting `view.functions_in_windows` holds there alone
+    /// (ide.md 9). Said before a folder is open.
+    pub fn with_windows(&mut self) {
+        self.view.opens_windows = true;
+        crate::view::settings_changed(self);
+        self.view.settle();
+    }
+
     /// A session whose runs keep the text of each output, which the panel of the window shows (cli.md 6.7; review of
     /// #493): the same text the command line writes, so that the two agree by construction. The page of `labcraft-web`
     /// runs nothing and asks for none (D-22).
@@ -325,6 +333,12 @@ impl Session {
     /// window says what it shows, as the app says what changed on the disk.
     pub fn set_zoom(&mut self, function: &str, zoom: f32) {
         self.view.set_zoom(function, zoom);
+    }
+
+    /// The detached tab where the user works, none without one: the one that the window of the project shows when every window
+    /// is docked and it shows none (ide.md 9). Not a command, as the zoom.
+    pub fn set_working(&mut self, tab: Option<crate::view::Opened>) {
+        self.view.working = tab;
     }
 
     /// The gesture of the user in progress, which `view.get_state` returns (architecture 12.5). Not a command: the window
@@ -486,6 +500,7 @@ impl Session {
             "view.select" => crate::view::window::select(self, params),
             "view.detach" => crate::view::window::detach(self, params),
             "view.dock" => crate::view::window::dock(self, params),
+            "view.dock_all" => crate::view::window::dock_all(self),
             "view.operator_window" => crate::view::window::operator_window(self, params),
             "view.close_operator_window" => Ok(crate::view::window::close_operator_window(self)),
             "view.get_state" => Ok(crate::view::window::get_state(self)),

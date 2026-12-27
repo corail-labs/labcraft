@@ -203,6 +203,8 @@ pub enum Message {
     },
     /// A trace chosen in the window, anywhere on the disk.
     OpenTrace(Option<String>, PathBuf),
+    /// The detached tab where the user works.
+    Working(Option<labcraft_engine::view::Opened>),
     /// The zoom of the canvas shown.
     Zoom(String, f32),
     /// The keys of the store of the user, which the window keeps (commands.md 9.7).
@@ -236,6 +238,8 @@ pub struct Opening {
     pub new: bool,
     /// The function shown first, when the folder has it, instead of its first one (`labcraft FILE`, cli.md 8).
     pub function: Option<String>,
+    /// The window can open each function in a window of the system (`labcraft_ide::opens_windows`).
+    pub windows: bool,
     /// How long an editing command of an agent waits for the end of a gesture: `gesture::WAIT`, shorter in the tests.
     pub gesture_wait: Duration,
 }
@@ -264,6 +268,9 @@ impl Handle {
                     write_first_function(&opening.folder, opening.lib_paths.clone())?;
                 }
                 let mut session = Session::new(&opening.folder, opening.lib_paths, &opening.user_settings, Some(changes))?;
+                if opening.windows {
+                    session.engine.with_windows();
+                }
                 if let Some(path) = opening.style {
                     session.watch_style(path);
                 }
@@ -321,6 +328,10 @@ impl Host for Handle {
 
     fn set_user_settings(&self, keys: &serde_json::Map<String, Value>) {
         let _ = self.sender.send(Message::UserSettings(keys.clone()));
+    }
+
+    fn set_working(&self, tab: Option<&labcraft_engine::view::Opened>) {
+        let _ = self.sender.send(Message::Working(tab.cloned()));
     }
 
     fn set_gesture(&self, gesture: Option<labcraft_engine::Gesture>) {
@@ -440,6 +451,10 @@ fn run(mut session: Session, receiver: &Receiver<Message>, shared: &Mutex<Snapsh
             }
             Message::OpenTrace(function, path) => {
                 let _ = caught(|| session.open_trace_at(function.as_deref(), path));
+            }
+            Message::Working(tab) => {
+                session.engine.set_working(tab);
+                continue;
             }
             Message::Zoom(function, zoom) => {
                 session.set_zoom(&function, zoom);

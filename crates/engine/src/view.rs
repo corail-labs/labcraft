@@ -83,6 +83,9 @@ pub struct ListedType {
 /// function.
 #[derive(Clone, Debug, Default)]
 pub struct Shown {
+    /// Which detached window it is: the same number while a preview takes the place of another in it. 0 in the window of the
+    /// project, and where the viewer does not say.
+    pub window: u64,
     /// None in the window of the project when no tab is open or its tab shown is a type; in a detached window, none
     /// only when it holds a type.
     pub function: Option<String>,
@@ -173,8 +176,11 @@ pub struct Published {
     /// The view chosen for the tab of each type open, by its file (`view.set_view`): `window::view_of_type` gives the
     /// view of one that has none.
     pub type_views: HashMap<String, window::ViewKind>,
-    /// The tab that is a preview, replaced by the next one (ide.md 3).
+    /// The tab that is a preview, replaced by the next one (ide.md 3), its window with it when it has one of its own.
     pub preview: Option<Opened>,
+    /// Every function and every type opens in a window of its own (ide.md 9): the setting `view.functions_in_windows`, where
+    /// the window can open windows of the system.
+    pub in_windows: bool,
     /// The workspace of the window (`view.set_workspace`).
     pub workspace: window::WorkspaceId,
     /// The settings of the user and of the project (commands.md 9.7): the window reads what they give, and the host
@@ -218,6 +224,14 @@ impl Published {
         !self.functions.iter().any(|listed| listed.function == function) && self.shipped.iter().any(|listed| listed.function == function)
     }
 
+    /// The tab of a file of the folder, or of a shipped library read: the function it gives, or its type.
+    pub fn tab_of_file(&self, file: &str) -> Option<Opened> {
+        if let Some(listed) = self.functions.iter().chain(&self.shipped).find(|listed| listed.file == file) {
+            return Some(Opened::Function(listed.function.clone()));
+        }
+        self.types.iter().chain(&self.shipped_types).any(|listed| listed.file == file).then(|| Opened::Type(file.to_owned()))
+    }
+
     /// Whether this tab is in a window of its own.
     pub fn is_tab_detached(&self, tab: &Opened) -> bool {
         self.detached.iter().any(|shown| shown.shows(tab))
@@ -225,8 +239,12 @@ impl Published {
 
     /// Whether the type of this file has a tab, among the tabs of the window of the project or in a window of its own.
     pub fn has_type_tab(&self, file: &str) -> bool {
-        let tab = Opened::Type(file.to_owned());
-        self.opened.contains(&tab) || self.is_tab_detached(&tab)
+        self.has_tab(&Opened::Type(file.to_owned()))
+    }
+
+    /// Whether this tab is open, among the tabs of the window of the project or in a window of its own.
+    pub fn has_tab(&self, tab: &Opened) -> bool {
+        self.opened.contains(tab) || self.is_tab_detached(tab)
     }
 }
 
@@ -312,6 +330,10 @@ pub struct View {
     style: Arc<Style>,
     /// What the settings of `now` change of the colours of the blocks, computed when they change.
     appearance: labcraft_diagram::Appearance,
+    /// The detached tab where the user works, as the window last said it (`Session::set_working`).
+    pub(crate) working: Option<Opened>,
+    /// The window can open windows of the system (`Session::with_windows`).
+    pub(crate) opens_windows: bool,
     /// A command wrote files since the folder was read.
     pub(crate) stale: bool,
     /// The gesture of the user in progress, as the window last said it (`Session::set_gesture`).
@@ -602,7 +624,9 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     // The function the app asked for, else the first one, so that the window shows something.
     let functions = &view.now.functions;
     let asked = view.open_on.take().filter(|asked| functions.iter().any(|listed| listed.function == *asked));
-    if let Some(first) = asked.or_else(|| functions.first().map(|listed| listed.function.clone())) {
+    if let Some(first) = asked.or_else(|| functions.first().map(|listed| listed.function.clone()))
+        && !window::show_in_window(view, &Opened::Function(first.clone()), false)
+    {
         choose(view, &first);
     }
     draw(view, &Which::Main, false);
@@ -629,10 +653,11 @@ pub fn show_function(session: &mut Session, params: &Params) -> Result<Value, Co
 
 /// Shows a function of the folder in its tab, or in its window when it has one of its own; its entry of `diagrams`.
 fn show_a_function(view: &mut View, name: &str, preview: bool) -> Value {
-    if let Some(window) = view.window(&Which::Detached(name.to_owned())) {
-        return window.entry.clone();
+    let tab = Opened::Function(name.to_owned());
+    if window::show_in_window(view, &tab, preview) {
+        return view.window(&Which::Detached(name.to_owned())).map(|window| window.entry.clone()).unwrap_or_default();
     }
-    window::place_tab(view, &Opened::Function(name.to_owned()), preview);
+    window::place_tab(view, &tab, preview);
     choose(view, name);
     draw(view, &Which::Main, false)
 }
@@ -660,7 +685,7 @@ pub fn show_file(session: &mut Session, params: &Params) -> Result<Value, Comman
                 let kind = window::view_of_type(&view.now, file);
                 view.now.type_views.insert(file.clone(), kind);
             }
-            if view.detached_at_tab(&tab).is_none() {
+            if !window::show_in_window(view, &tab, preview) {
                 window::place_tab(view, &tab, preview);
                 choose_tab(view, &tab);
                 draw(view, &Which::Main, false);
@@ -861,6 +886,17 @@ pub(crate) fn settings_changed(session: &mut Session) {
         draw_all(&mut session.view, false);
     } else {
         session.view.publish();
+    }
+    // The mode turned on: every tab has its window. Turned off: every window is a tab again (ide.md 9).
+    let in_windows = values.functions_in_windows && session.view.opens_windows;
+    if in_windows != session.view.now.in_windows {
+        session.view.now.in_windows = in_windows;
+        if in_windows {
+            read_again_if_stale(session);
+            window::open_windows(&mut session.view);
+        } else {
+            window::dock_windows(&mut session.view);
+        }
     }
 }
 
@@ -1376,10 +1412,7 @@ fn choose(view: &mut View, name: &str) {
     main.file = file;
     if !view.now.opened.iter().any(|opened| opened.is_function(name)) {
         view.now.opened.push(Opened::Function(name.to_owned()));
-        // In the workspace `panel`, a tab opens on the panel of its function (ide.md 6).
-        if view.now.workspace.0 == "panel" {
-            view.now.tabs.entry(name.to_owned()).or_insert(window::PANEL_TAB);
-        }
+        window::first_view(view, name);
     }
 }
 
