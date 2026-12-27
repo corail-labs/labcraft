@@ -26,6 +26,8 @@ const THREAD: &str = "labcraft 1\n\nfn thread() -> () {}\n";
 
 /// Held by each test as long as its folder: the tests of this file run one at a time. In parallel, on Windows, a
 /// connection relayed by `labcraft-cli mcp` may be reset as it closes (os error 10054), as in its own tests (#295).
+/// Under cargo-nextest, which runs each test in a process of its own, the test-group `clock` of `.config/nextest.toml`
+/// does it on Windows.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// A folder of its own for a test: two projects, `a` and `b`, the folder `thread` that the client starts the server in,
@@ -569,6 +571,19 @@ fn the_runner_runs_the_measured_wait_last_and_alone() {
         stringify!(the_wait_does_not_start_again_for_the_other_windows),
         the_wait_does_not_start_again_for_the_other_windows,
     )));
+}
+
+/// On Windows the test-group `clock` of `.config/nextest.toml` names this whole binary: renamed or moved, its tests would
+/// run beside the others without a word from nextest (`ONE_AT_A_TIME`).
+#[test]
+fn the_runner_runs_the_tests_of_this_file_last_and_alone_on_windows() {
+    let config = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/nextest.toml")).unwrap();
+    let filter = format!("filter = 'package({}) & binary({})'", env!("CARGO_PKG_NAME"), env!("CARGO_CRATE_NAME"));
+    let block = config.split("[[profile.default.overrides]]").find(|block| block.contains(&filter));
+    assert!(
+        block.is_some_and(|block| block.contains("platform = 'cfg(windows)'") && block.contains("test-group = 'clock'")),
+        "the group `clock` of `.config/nextest.toml` has no `{filter}` for Windows"
+    );
 }
 
 /// A call of a tool before `initialize` is refused at once (decision of the owner on #303), and no window is asked for

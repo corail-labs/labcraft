@@ -1,4 +1,4 @@
-# cargo-nextest (`cargo xtask test`, the job `test` of the workflow `checks`).
+# cargo-nextest (`cargo xtask test`, and the jobs `test` and `windows` of the workflow `checks`).
 
 # A test that runs on is named every minute, and stopped after five (#418): a test that waits forever fails, named,
 # instead of holding the gate.
@@ -21,6 +21,14 @@ filter = '''
   | (package(labcraft) & binary(agents) & test(=a_wait_through_commands_execute_does_not_hold_the_window_and_an_agent_stops_its_own_run))
   | (package(labcraft) & binary(session) & test(=a_new_run_shows_its_values_within_a_second_and_a_trace_draws_nothing_again))
 '''
+test-group = 'clock'
+
+# On Windows, `elsewhere.rs` too runs last and alone: beside other tests, a connection relayed by `labcraft-cli mcp` may be
+# reset as it closes (os error 10054), or a question may stay in the window that was not chosen. The lock that the file
+# holds keeps out the tests of its process only, and nextest gives each test its own. It checks that this filter names it.
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = 'package(labcraft) & binary(elsewhere)'
 test-group = 'clock'
 
 # The tests of `apps/labcraft/tests/timing.rs` measure the clock: each runs alone, with every thread of the run, so that
