@@ -159,11 +159,17 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   shows the value, whichever of its branches is selected.
 - **A terminal hovered**: a tooltip with its name, its exact type and what it
   holds (its wire, its constant, its default value).
-- **What a click would take lights up** *(planned)*: with no button pressed, a terminal, a node, a branch of a
-  wire or the whole wire, or a constant is drawn in `select.stroke` while the pointer is over it, thinner than a selection. One thing at
-  a time, the one that a press there would take. A terminal has a ring around it, which keeps a least size on the screen, so that it
-  shows at a small zoom. The tooltip of a terminal comes at once, the others after the usual delay. While a context menu
-  is open, what it acts on stays lit.
+- **What a click would take lights up**: while the pointer is over it, in `select.stroke`, thinner than a selection. One
+  thing at a time, the one that a click there takes (2.6), whatever the zoom: a ring around a terminal, an outline
+  around a node or around the box of a constant, a line 3 wide along a wire, under the names and the nodes. The ring keeps a radius of 5 on
+  the screen and the lines a width of 1.5, so that they show at a small zoom. On a branch of a wire, that branch alone lights;
+  once it is selected alone, the whole value does, since the next click takes it. It is the same during a run.
+  - Nothing lights where the click selects nothing: a tab, a `+`, the pill of a field, the iteration selector of a loop. Nor with
+    a button pressed, during a gesture, or while nodes glide.
+  - With the modifier of a branch held (Alt, 2.6), the wire that the branch would leave lights, even beside a terminal.
+  - The tooltip is that of what is lit. The one of a terminal comes at once, the others after the usual delay. Two keep their own
+    all the same: a terminal that no command names, over the node or the wire that lights, and the pin of a fixed terminal (2.4).
+  - While a context menu is open, what it acts on stays lit, wherever the pointer goes.
 
 **Drawing a wire.** Nothing is written during the gesture (2.4).
 

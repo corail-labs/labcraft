@@ -74,7 +74,7 @@ pub use surrounding::{FIRST_EVENT, Head, OTHER, Surrounding, other_of, other_tab
 pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
 pub use values::{
     Choice, Judged, Overlay, Sample, Selector, Series, Valued, expected, input_boxes, inputs_of, loops_inside, selected_node, selected_wire, series,
-    values,
+    values, wire_lines,
 };
 
 use graph::{Base, Builder, Graph, Kind};

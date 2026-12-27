@@ -1650,6 +1650,13 @@ pub fn selected_node(drawing: &Drawing, placed: usize) -> Vec<Shape> {
 /// `branches`, the readers whose branches are selected alone: only along what no other branch shares, so that the halo
 /// stops at the junction (notation 2.5).
 pub fn selected_wire(drawing: &Drawing, group: usize, branches: Option<&BTreeSet<usize>>) -> Vec<Shape> {
+    let line = |points: Vec<(i64, i64)>| Shape::Poly { points, closed: false, paint: Paint::stroke("select.stroke", HALO_WIDTH).veiled(HALO) };
+    wire_lines(drawing, group, branches).iter().flat_map(|part| part.windows(2).map(<[_]>::to_vec)).map(line).collect()
+}
+
+/// The lines of the wire of `group`, or of the branches to the readers `branches` alone, in hundredths: each point once, a
+/// branch from its junction on, as [`selected_wire`] draws them.
+pub fn wire_lines(drawing: &Drawing, group: usize, branches: Option<&BTreeSet<usize>>) -> Vec<Vec<(i64, i64)>> {
     let Some(wire) = drawing.groups.get(group).and_then(|group| group.wire.as_ref()) else { return Vec::new() };
     let selected = |reader: usize| branches.is_none_or(|only| only.contains(&reader));
     let paths =
@@ -1660,9 +1667,7 @@ pub fn selected_wire(drawing: &Drawing, group: usize, branches: Option<&BTreeSet
     let others: Vec<Vec<(i64, i64)>> = paths(false).collect();
     let before = others.len();
     let every: Vec<Vec<(i64, i64)>> = others.into_iter().chain(paths(true)).chain(open).collect();
-    let line =
-        |pair: &[(i64, i64)]| Shape::Poly { points: pair.to_vec(), closed: false, paint: Paint::stroke("select.stroke", HALO_WIDTH).veiled(HALO) };
-    crate::route::parts(&every).iter().skip(before).flat_map(|part| part.windows(2).map(line)).collect()
+    crate::route::parts(&every).into_iter().skip(before).collect()
 }
 
 /// Lines at 45 degrees across an area, `HATCH` apart, in `ink.muted`.

@@ -10,6 +10,7 @@ use labcraft_diagram::{Drawing, FieldOf, Holds, Placed, Port, StructureKind, Tab
 use labcraft_types::WireName;
 
 use crate::fields::FieldKind;
+use crate::lit::Clicked;
 use crate::open::OpenEnd;
 use crate::parts::PartsMenu;
 use crate::select::Hit;
@@ -372,6 +373,8 @@ pub(crate) enum Target {
 pub(crate) struct Menu {
     #[cfg(test)]
     pub target: Target,
+    /// What it acts on, lit while it is open (notation 2.5); none for several nodes, which the selection shows.
+    pub lit: Option<Clicked>,
     /// Where the click was, in units: where a field of the menu opens and where "Paste" puts the clipboard.
     at: Pos2,
     /// Built once: the window shows them on each frame.
@@ -861,12 +864,32 @@ impl Canvas {
         if let Some(why) = &shown.read_only {
             groups.iter_mut().flatten().for_each(|item| item.lock(why));
         }
+        let lit = self.lit_by_a_menu(frame, at, &target);
         self.menu = Some(Menu {
             #[cfg(test)]
             target,
+            lit,
             at,
             groups,
         });
+    }
+
+    /// What a menu opened at `at` on `target`, which the selection asked holds, keeps lit.
+    fn lit_by_a_menu(&self, frame: &Frame, at: Pos2, target: &Target) -> Option<Clicked> {
+        match target {
+            Target::Empty | Target::Edge | Target::Nodes => None,
+            Target::OpenWire(_) => self.open_under(frame, at).map(|(open, end)| Clicked::Open(open, end)),
+            // As a click there would take it: by the box of its constant, or by its dot.
+            Target::Terminal(port) | Target::Port(port) => match self.click_takes(frame, at, false) {
+                Some(taken @ Clicked::Constant(found, _)) if found == *port => Some(taken),
+                _ => Some(Clicked::Terminal(*port)),
+            },
+            Target::Wire { group, .. } => {
+                let selected = self.asked_found.as_ref().unwrap_or(&self.found);
+                Some(Clicked::Selects(Hit::Wire(*group), selected.branches.get(group).cloned()))
+            }
+            Target::Node { placed, .. } => Some(Clicked::Selects(Hit::Node(*placed), None)),
+        }
     }
 
     /// What a right click at `at`, in units, is on: what a click there takes (notation 2.6), in the order of a click.
@@ -896,10 +919,8 @@ impl Canvas {
             if let Some((open, _)) = self.open_under(frame, at) {
                 return Target::OpenWire(open.end);
             }
-            if let Some((_, notch)) = self.notch_under(frame, at)
-                && let Some(port) = drawing.ports.iter().position(|port| std::ptr::eq(port, notch))
-            {
-                return Target::Port(port);
+            if let Some((_, notch)) = self.notch_under(frame, at) {
+                return Target::Port(notch);
             }
         }
         match select::hit(drawing, &self.index, &frame.groups, at, crate::wire_reach(zoom), &visible) {

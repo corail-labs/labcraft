@@ -287,9 +287,9 @@ pub(crate) fn body_rect(drawing: &Drawing, body: usize) -> Option<Rect> {
     Some(Rect::from_min_size(Pos2::new(x as f32, y as f32) / 100.0, Vec2::new(width as f32, height as f32) / 100.0))
 }
 
-fn hint_rect(drawing: &Drawing, hint: usize) -> Option<Rect> {
-    let hint = drawing.hints.get(hint)?;
-    Some(Rect::from_min_size(Pos2::new(hint.x as f32, hint.y as f32) / 100.0, Vec2::new(hint.width as f32, hint.height as f32) / 100.0))
+/// The area of a tooltip, in units: that of a terminal is centred on it.
+pub(crate) fn hint_rect(hint: &labcraft_diagram::Hint) -> Rect {
+    Rect::from_min_size(Pos2::new(hint.x as f32, hint.y as f32) / 100.0, Vec2::new(hint.width as f32, hint.height as f32) / 100.0)
 }
 
 /// How far inside its frame the edge of a structure takes the pointer, in units *(proposed)*: wider than its outline, so
@@ -366,7 +366,7 @@ pub(crate) fn hit(drawing: &Drawing, index: &Index, groups: &[usize], at: Pos2, 
         .iter()
         .enumerate()
         .filter(|(_, hint)| hint.selects.is_some() && visible(hint.within))
-        .find(|(at_hint, _)| hint_rect(drawing, *at_hint).is_some_and(|area| area.contains(at)))
+        .find(|(_, hint)| hint_rect(hint).contains(at))
         .map(|(at_hint, _)| Hit::Terminal(at_hint));
     if terminal.is_some() {
         return terminal;
@@ -555,7 +555,7 @@ pub(crate) fn tab(drawing: &Drawing, index: &Index, found: &Found, forward: bool
 fn centre(drawing: &Drawing, hit: Hit) -> Option<Pos2> {
     match hit {
         Hit::Node(placed) => node_rect(drawing, placed).map(|rect| rect.center()),
-        Hit::Terminal(at) => hint_rect(drawing, at).map(|rect| rect.center()),
+        Hit::Terminal(at) => drawing.hints.get(at).map(|hint| hint_rect(hint).center()),
         Hit::Wire(_) => None,
     }
 }
@@ -591,7 +591,7 @@ pub(crate) fn arrow(drawing: &Drawing, index: &Index, found: &Found, direction: 
 pub(crate) fn focus_rect(drawing: &Drawing, found: &Found) -> Option<Rect> {
     match found.single()? {
         Hit::Node(placed) => node_rect(drawing, placed),
-        Hit::Terminal(at) => hint_rect(drawing, at),
+        Hit::Terminal(at) => drawing.hints.get(at).map(hint_rect),
         Hit::Wire(_) => None,
     }
 }

@@ -8,7 +8,7 @@ use super::*;
 use crate::hints::{ALT, CTRL};
 
 /// `raw` read by `a` and by `v`, the example of the issue.
-const TWO: &str =
+pub(super) const TWO: &str =
     "labcraft 1\n\nuse core\n\nfn main(raw: f64) -> (a: f64, v: f64[V]) {\n    a = core.mul(raw, 2.0)\n    v = core.with_unit(raw, [V])\n}\n";
 
 /// `raw` read by three nodes.
@@ -20,6 +20,19 @@ pub(super) fn trunk_of(wire: &labcraft_diagram::WireOf) -> Pos2 {
     let ((x0, y0), (x1, y1)) =
         wire.readers.iter().map(|(_, points)| first(points)).min_by_key(|(a, b)| (b.0 - a.0).abs() + (b.1 - a.1).abs()).unwrap();
     units_of((x0 + (x1 - x0) * 9 / 10, y0 + (y1 - y0) * 9 / 10))
+}
+
+/// The path of `raw` to the terminal `form` (`v.x`).
+fn path_of_raw(drawn: &Drawing, form: &str) -> Vec<(i64, i64)> {
+    let mut wires = drawn.groups.iter().filter_map(|group| group.wire.as_ref()).filter(|wire| wire.value == "raw");
+    wires.find_map(|wire| wire.readers.iter().find(|(to, _)| to.as_deref() == Some(form)).map(|(_, points)| points.clone())).unwrap()
+}
+
+/// On the last segment of the branch of `raw` to `form`, which no other shares.
+pub(super) fn alone(drawn: &Drawing, form: &str) -> Pos2 {
+    let path = path_of_raw(drawn, form);
+    let (a, b) = (path[path.len() - 2], path[path.len() - 1]);
+    units_of(((a.0 + b.0) / 2, (a.1 + b.1) / 2))
 }
 
 struct Bench {
@@ -37,17 +50,12 @@ impl Bench {
         Bench { ctx, canvas, drawn, shown: Shown::default(), time: 1.0 }
     }
 
-    /// The path of `raw` to the terminal `form` (`v.x`).
     fn path(&self, form: &str) -> Vec<(i64, i64)> {
-        let mut wires = self.drawn.groups.iter().filter_map(|group| group.wire.as_ref()).filter(|wire| wire.value == "raw");
-        wires.find_map(|wire| wire.readers.iter().find(|(to, _)| to.as_deref() == Some(form)).map(|(_, points)| points.clone())).unwrap()
+        path_of_raw(&self.drawn, form)
     }
 
-    /// On the last segment of the branch to `form`, which no other shares.
     fn alone(&self, form: &str) -> Pos2 {
-        let path = self.path(form);
-        let (a, b) = (path[path.len() - 2], path[path.len() - 1]);
-        units_of(((a.0 + b.0) / 2, (a.1 + b.1) / 2))
+        alone(&self.drawn, form)
     }
 
     /// On the first segment out of `raw`, before the first branch leaves it: every branch shares it.

@@ -2046,6 +2046,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 - **`show_in_style` is cut in two**: the input (pointer and keys to intents and the state of the
   gesture), then the painting, which reads the drawing, the state of the gesture and the selection, and decides nothing.
 - **The selection** comes from the host, as the session holds it (12.5); a click gives `Intent::Select`.
+- **What a click takes is worked out once**, by `Canvas::click_takes` (`lit`): the click acts on it, the canvas lights it before the
+  click (notation 2.5), the tooltip describes it, and the hint of the status bar reads it for what the click does; what a drag does
+  there is the hint's own.
 - **The keys** of notation 2.6 come through `craft-keymap`, from the keys the host gives, so that the user changes
   them.
 - **Selecting.** One intent, `Intent::Select(Selection)`: a click, Shift or Ctrl with a click, a rectangle

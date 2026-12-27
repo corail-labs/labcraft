@@ -96,7 +96,7 @@ What stopped them is written here, and each item is an issue.
 **Expected.**
 
 1. With the pointer still, exactly one thing is lit: the terminal, node, wire or constant that a press there selects.
-2. The ring of a terminal shows at 25 % *(proposed)* as well as at 100 %.
+2. The ring of a terminal shows at 25 % as well as at 100 %.
 3. The name and the type of a terminal show at once.
 4. While a context menu is open, its target stays lit, wherever the pointer goes.
 
