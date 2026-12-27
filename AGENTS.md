@@ -97,7 +97,7 @@ that rule it does not forbid it. Contributions are licensed MIT OR Apache-2.0, i
   owner" in `docs/*.md`, but in `decisions.md` and `acceptance-*.md`; a date that is data goes in a `code` span.
 - `cargo xtask ci` (or `cargo xtask test`) checks them, in Rust: every complete code block of the spec and of
   the `.md` files of `skills/` must read and be in canonical form (spec 5.2: order of lines and layout of the
-  text), `crates/format/tests/doc_blocks.rs`; `examples/`, `docs/rfc/` and each library of `libs/` must check
+  text), `crates/format/tests/doc_blocks.rs`; `examples/`, `docs/rfc/`, `docs/help/` and each library of `libs/` must check
   (`apps/labcraft-cli/tests/check.rs` finds a new library by itself) and be in canonical form
   (`apps/labcraft-cli/tests/fmt.rs`, `crates/format/tests/round_trip.rs`); the
   corpora must be sound (`apps/labcraft-cli/tests/corpora.rs`). Code blocks containing `…` are illustrative

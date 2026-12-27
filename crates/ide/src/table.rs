@@ -224,6 +224,9 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(REAL_HARDWARE, "Real hardware", "Run on the real instruments and devices, or on the simulation again"),
         row(OPEN_TRACE, "Open a trace…", "Show the values that a trace file holds"),
         // Help.
+        row(HELP_EXAMPLE, "Install and run an example", "Read in the browser how to install LabCraft, run an example and read its result"),
+        row(HELP_PROGRAM, "Draw your first program", "Read in the browser how to draw a small program with the mouse, and run it"),
+        row(HELP_PANEL, "Give it a panel and run it", "Read in the browser how to make the panel of that program, and run it as its operator"),
         row(CONNECT_AGENT, "Connect an AI agent…", "Add LabCraft to the MCP clients of this computer"),
         row(CHECK_UPDATES, "Check for updates", "Ask GitHub for a newer release"),
         row(ABOUT, "About LabCraft", "Show the version, the licences and the address of the project"),

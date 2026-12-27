@@ -428,7 +428,7 @@ exception.
 | `type-errors` and stored `hostile`, compared with their reports; Truncation and Nesting | `tests/harness`, native and WASM | 2, 4 |
 | Every canonical file written back byte for byte; `fmt(fmt(f)) = fmt(f)`; model unchanged | `format` tests, `tests/harness` | 5 |
 | Exit codes, paths, walking, JSON, atomic writes, the generated families | `apps/labcraft-cli/tests` | 4 |
-| `examples/`, `docs/rfc/`, `libs/` clean under `check` and `fmt --check` | `apps/labcraft-cli/tests` | |
+| `examples/`, `docs/rfc/`, `docs/help/`, `libs/` clean under `check` and `fmt --check` | `apps/labcraft-cli/tests` | |
 | Time and memory of `fmt`, `check`, the drawing of `diagram` (11.6) and runs (10.11), in release: `cargo xtask bounds` | `tests/harness/tests/bounds.rs` | 4 |
 | Fuzzing the parser, `check`, the round trip and `diagram` | `fuzz/` | 4 |
 

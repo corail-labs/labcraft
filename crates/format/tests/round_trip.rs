@@ -62,10 +62,10 @@ fn assert_written_back(what: &str, bytes: &[u8]) {
     assert_eq!(text, String::from_utf8_lossy(bytes), "{what}");
 }
 
-/// Point 1, with what `examples/` and `docs/rfc/` hold: comments, `panel`, `layout`, `icon`.
+/// Point 1, with what `examples/`, `docs/rfc/` and `docs/help/` hold: comments, `panel`, `layout`, `icon`.
 #[test]
 fn every_canonical_file_is_written_back_byte_for_byte() {
-    for file in files_under(&["examples", "libs", "docs/rfc", "tests/acceptance/type-errors"]) {
+    for file in files_under(&["examples", "libs", "docs/rfc", "docs/help", "tests/acceptance/type-errors"]) {
         assert_written_back(&file.display().to_string(), &fs::read(&file).unwrap());
     }
     for block in spec_files() {
@@ -164,7 +164,7 @@ fn comments_of(bytes: &[u8]) -> BTreeMap<String, usize> {
 /// which is what a file looks like while it is being written.
 #[test]
 fn saving_again_changes_nothing_on_every_file_and_every_prefix() {
-    for file in files_under(&["examples", "libs", "docs/rfc", "tests/acceptance"]) {
+    for file in files_under(&["examples", "libs", "docs/rfc", "docs/help", "tests/acceptance"]) {
         let bytes = fs::read(&file).unwrap();
         assert_saved_again_changes_nothing(&file.display().to_string(), &bytes);
         for end in 0..bytes.len() {
@@ -246,7 +246,7 @@ fn reverse_body(body: &mut labcraft_graph::Body) {
 /// The order of lines has no meaning (5.2): every program written the other way round comes back to its one text.
 #[test]
 fn the_order_of_lines_comes_back_whatever_was_written() {
-    for file in files_under(&["examples", "libs", "docs/rfc", "tests/acceptance/type-errors"]) {
+    for file in files_under(&["examples", "libs", "docs/rfc", "docs/help", "tests/acceptance/type-errors"]) {
         let bytes = fs::read(&file).unwrap();
         let mut names = Interner::new();
         let reading = read(&bytes, &mut names, &Limits::default());

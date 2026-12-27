@@ -2,7 +2,7 @@
 
 use egui::accesskit::Role;
 use kit_shell::start::Recent;
-use labcraft_ide::catalog::{EXAMPLES, folders};
+use labcraft_ide::catalog::{EXAMPLES, HELP_PAGES, folders};
 
 use super::*;
 
@@ -92,6 +92,34 @@ fn the_buttons_open_a_project_and_the_links_do_the_rest() {
     shot(&mut harness, "start-settings");
 }
 
+/// `Learn` (ide.md 10): the help pages in their order, under the recent projects and above the examples, each a link to its page
+/// in the browser; `Help` has the same three, first. The addresses are written by hand: the version of a release has its tag.
+#[test]
+fn learn_and_the_menu_help_open_the_help_pages() {
+    let titles = ["Install and run an example", "Draw your first program", "Give it a panel and run it"];
+    let files = ["1-install-and-run-an-example.md", "2-draw-your-first-program.md", "3-give-it-a-panel.md"];
+    for (page, file) in HELP_PAGES.iter().zip(files) {
+        let at = |reference: &str| format!("https://github.com/corail-labs/labcraft/blob/{reference}/docs/help/{file}");
+        assert_eq!((page.address("0.9.0"), page.address("0.10.0-dev")), (at("v0.9.0"), at("main")));
+    }
+    let opened: Vec<Outward> = HELP_PAGES.iter().map(|page| Outward::OpenLink(page.address(labcraft_ide::VERSION))).collect();
+    let mut harness = page(vec![recent("supply_test", Some(true))]);
+    let top = |harness: &Harness<'_, State>, label: &str| harness.get_by_label(label).rect().top();
+    assert!(top(&harness, "supply_test") < top(&harness, "Learn") && top(&harness, "Learn") < top(&harness, "Examples"));
+    for (at, title) in titles.iter().enumerate() {
+        harness.get_by_role_and_label(Role::Link, &format!("{}. {title}", at + 1)).click();
+        steps(&mut harness, 2);
+    }
+    assert_eq!(harness.state().outward, opened);
+    harness.state_mut().outward.clear();
+    for title in titles {
+        menus::open(&mut harness, &["Help", title]);
+    }
+    assert_eq!(harness.state().outward, opened);
+    menus::open(&mut harness, &["Help"]);
+    shot(&mut harness, "menu-help");
+}
+
 /// Between the areas of a project, in a window 1,280 wide, the page has less than its width: its left was cut.
 #[test]
 fn nothing_is_cut_beside_the_areas_of_a_project() {
@@ -102,7 +130,7 @@ fn nothing_is_cut_beside_the_areas_of_a_project() {
     let project = harness.get_by_label("Shipped libraries").rect().right();
     let inspector = harness.query_all_by_label("Inspector").map(|node| node.rect().left()).fold(f32::INFINITY, f32::min);
     let names = EXAMPLES.iter().flat_map(|example| [example.name, example.line]);
-    for label in names.chain(["New project…", "supply_test", "not found", "The programs of the RFCs"]) {
+    for label in names.chain(["New project…", "3. Give it a panel and run it", "supply_test", "not found", "The programs of the RFCs"]) {
         let rect = harness.get_by_label(label).rect();
         assert!(rect.left() > project && rect.right() < inspector, "{label}: {rect:?}, between {project} and {inspector}");
     }

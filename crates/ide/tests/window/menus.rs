@@ -24,7 +24,7 @@ pub(super) fn open(harness: &mut Harness<'_, State>, path: &[&str]) {
 #[test]
 fn each_menu_opens_on_its_rows() {
     let themes: &[&str] = if std::env::var_os("LABCRAFT_IDE_SHOT").is_some() { &["light", "dark"] } else { &["light"] };
-    let menus: [(&[&str], &[&str]); 11] = [
+    let menus: [(&[&str], &[&str]); 12] = [
         (&["File"], &["New project…", "Open folder…", "Start page", "Settings…"]),
         (&["Edit"], &["Undo", "Select", "Add a node…", "Start a wire", "Surround with", "Structure", "Format file"]),
         (&["Edit", "Select"], &["Select all"]),
@@ -52,6 +52,7 @@ fn each_menu_opens_on_its_rows() {
         (&["View", "Canvas"], &["Values on the wires", "Color wires by type"]),
         (&["Go"], &["Go to definition"]),
         (&["Run"], &["Abort", "Build"]),
+        (&["Help"], &["Install and run an example", "Draw your first program", "Give it a panel and run it", "About LabCraft"]),
     ];
     for theme in themes {
         for (path, expected) in menus {

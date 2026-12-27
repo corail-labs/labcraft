@@ -1,0 +1,17 @@
+labcraft 1
+
+use core
+
+fn load_power(
+    voltage: f64[V] = 12 V,
+    current: f64[A] = 1.5 A,
+    limit: f64[W] = 25 W,
+) -> (power: f64[W], ok: bool) {
+    power = core.mul(voltage, current)
+    ok = core.le(power, limit)
+}
+
+layout {
+    node ok at (272, 168)
+    node power at (192, 104)
+}

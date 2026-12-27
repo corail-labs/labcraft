@@ -179,6 +179,8 @@ too.
 | `docs/images/check_voltage-dark.svg` | The diagram of `examples/check_voltage.lcf`, dark theme | The LabCraft authors | Drawn by `labcraft-cli diagram --svg --theme dark` | MIT OR Apache-2.0, as the repository |
 | `docs/images/read_voltage-light.svg` | The diagram of `examples/read_voltage.lcf`, light theme | The LabCraft authors | Drawn by `labcraft-cli diagram --svg --theme light` | MIT OR Apache-2.0, as the repository |
 | `docs/images/read_voltage-dark.svg` | The diagram of `examples/read_voltage.lcf`, dark theme | The LabCraft authors | Drawn by `labcraft-cli diagram --svg --theme dark` | MIT OR Apache-2.0, as the repository |
+| `docs/images/load_power-light.svg` | The diagram of `docs/help/load_power.lcf`, light theme | The LabCraft authors | Drawn by `labcraft-cli diagram --svg --theme light` | MIT OR Apache-2.0, as the repository |
+| `docs/images/load_power-dark.svg` | The diagram of `docs/help/load_power.lcf`, dark theme | The LabCraft authors | Drawn by `labcraft-cli diagram --svg --theme dark` | MIT OR Apache-2.0, as the repository |
 | `docs/images/ide-light.png` | The IDE of 0.7.0 with `examples/soak_bench` after a run, its operator window in front, light theme: the head of `README.md` | The LabCraft authors | A capture of the window of LabCraft, its text in the fonts that LabCraft ships | MIT OR Apache-2.0, as the repository |
 | `docs/images/ide-dark.png` | The same, dark theme | The LabCraft authors | A capture of the window of LabCraft, as `docs/images/ide-light.png` | MIT OR Apache-2.0, as the repository |
 | `docs/images/visual-notation-board.png` | A picture of the board of the visual notation (`design/visual-notation-v0.figcraft`) | The LabCraft authors | Drawn for LabCraft | MIT OR Apache-2.0, as the repository |

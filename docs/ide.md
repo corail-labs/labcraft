@@ -227,7 +227,8 @@ View
   (the five structures) and `Structure ▸` (`Add arm…`, `Add carry…`, `Add clause…`, `Continue on error`, `Parallel`).
 - **`Run`** has `Run` and `Abort`, what a run does (`Record values`, `Real time`), the traces, `Real hardware`, and `Build`,
   which shows the panel `Build` (section 6) and never folds it.
-- **`Help`** *(planned)* gains `Help for this panel` (F1, section 4) and the three help pages of the start page (section 10).
+- **`Help`** has the three help pages of the start page first (section 10), which open in the browser. *(planned)*
+  `Help for this panel` (F1, section 4) comes with them.
 
 **The keys of the window**, those of VS Code, defaults that the user changes as any other
 ([diagram-editing.md](diagram-editing.md) 2.6):
@@ -1018,8 +1019,9 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   - on its left, the version, `New project…` and `Open folder…`, then, small, `Connect an AI agent…` and `Settings…`;
   - the recent projects first, when there are any: 12 at most, a project that is no longer there marked "not found", the
     check made off the window thread;
-  - *(planned)* `Learn`: three help pages, each one screen long, which open in the browser: *Install and run an example*,
-    *Draw your first program*, *Give it a panel and run it*;
+  - `Learn`: three help pages, each one screen long, which open in the browser: *Install and run an example*,
+    *Draw your first program*, *Give it a panel and run it*. They are the files of `docs/help/`, read on GitHub as they were
+    at the tag of the version, so that they say what this LabCraft does; a development version opens those of `main`;
   - `Examples`: the list under their link, by level, each with one sentence: **First steps**, with no instrument
     (`projectile`); **One instrument**, simulated (`read_voltage`, `check_voltage`); **A whole bench**, simulated
     (`two_benches`, `soak_bench`, `run_station`); **Real devices** (`first_bench`), which runs on its simulated ones too.
@@ -1045,7 +1047,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   holds the simulation files of the folder too. No folder is asked: the copy goes into `LabCraft` in the documents of the
   user, in a folder that names the version (`examples 0.9.0`, and `rfc 0.9.0` for the programs of the RFCs), and the
   status bar says where. Opened again, the same copy opens, with what the user changed in it: it is never written over.
-  Renamed or deleted, the next opening makes a new one. A window that shows the copy already comes to the front. Another version makes a folder of its own; a development version
+  Renamed or deleted while no LabCraft has it
+  open, the next opening makes a new one. A window that shows the copy already comes to the front. Another version makes a folder of its own; a development version
   has one too (`examples 0.9.0-dev`), kept while its examples change. Where the copy cannot be made there (no folder of
   documents, one that cannot be written, a folder of that name that is no copy), the window says why and asks for a folder.
   LabCraft closed in the middle of a copy leaves a folder `….unfinished-…` beside it, which can be deleted.
@@ -1086,8 +1089,8 @@ opens, and the page points to the desktop app. A zip dropped with no program fil
 page says to unzip it first: the page opens a folder, not a zip. Opening a folder of the computer to write it in place (the File System
 Access API, which only Chromium has) is not built ([architecture.md](architecture.md), 12.9).
 
-Its start page holds the project in memory: an example opens as it is, with no
-copy and nothing written on a disk; `New project` makes `main` in memory; `Open folder` chooses a folder, or one is
+Its start page has `Learn` too (section 10): the first page says how to install LabCraft, and the second that the web page runs
+no program. It holds the project in memory: an example opens as it is, with no copy and nothing written on a disk; `New project` makes `main` in memory; `Open folder` chooses a folder, or one is
 dropped on the page; no project is recent. The page holds one project: another replaces it, and when the project
 changed (a file written, or a step in its history) the page asks first, as it does before it is left or reloaded; a
 project saved by `Download` counts as unchanged until it changes again. The address names the folder and the function

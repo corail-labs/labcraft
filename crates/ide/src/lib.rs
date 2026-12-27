@@ -2960,6 +2960,7 @@ impl Ide {
                     let held = keys::setting_of(id).is_some_and(|key| view.settings.project.contains_key(key));
                     item_state(!held, checked)
                 }
+                _ if catalog::help_page(id).is_some() => item_state(true, None),
                 keys::CONNECT_AGENT => item_state(!self.connect.is_open(), None),
                 keys::CHECK_UPDATES => item_state(!self.updates.is_checking(), None),
                 keys::REAL_HARDWARE => item_state(true, Some(self.bench(shown) == running::RunOn::RealHardware)),
@@ -3212,6 +3213,7 @@ impl Ide {
                 actions: &main,
                 more: &more,
                 recent: &start.recent,
+                learn: &catalog::learn(),
                 examples: &start.examples,
                 problem: Some(problems.as_str()).filter(|problems| !problems.is_empty()),
             },
@@ -3224,6 +3226,12 @@ impl Ide {
             start::Chosen::Action(at) => main.get(at),
             start::Chosen::More(at) => more.get(at),
             start::Chosen::Recent(at) => return outward.push(Outward::OpenRecent(at)),
+            start::Chosen::Lesson(at) => {
+                if let Some(page) = catalog::HELP_PAGES.get(at) {
+                    self.run(CommandRef::new(page.command), host, view, outward);
+                }
+                return;
+            }
             start::Chosen::Example(at) => return outward.push(Outward::OpenExample(at)),
         };
         if let Some(action) = action {
@@ -4833,6 +4841,7 @@ impl Ide {
                     outward.push(Outward::CheckUpdates);
                 }
             }
+            id if let Some(page) = catalog::help_page(id) => outward.push(Outward::OpenLink(page.address(VERSION))),
             keys::STOP => match &mut self.running {
                 Some(running) => running.stop(),
                 None => self.say("Abort: no run going"),

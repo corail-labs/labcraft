@@ -128,6 +128,10 @@ impl Host for Fake {
     fn serves_agents(&self) -> bool {
         true
     }
+
+    fn output_texts(&self, run: &str) -> labcraft_ide::Texts {
+        labcraft_ide::Texts::ready(self.session.borrow().runs().output_texts(run).unwrap_or_default())
+    }
 }
 
 fn fake() -> Fake {
@@ -5556,6 +5560,8 @@ mod detached;
 mod dialogs;
 #[path = "window/fields.rs"]
 mod fields;
+#[path = "window/help_pages.rs"]
+mod help_pages;
 #[path = "window/in_its_box.rs"]
 mod in_its_box;
 #[path = "window/inspector.rs"]

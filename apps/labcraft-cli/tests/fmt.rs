@@ -710,7 +710,7 @@ fn the_stored_hostile_cases_give_what_is_expected() {
 fn the_programs_of_the_repository_are_canonical() {
     let output = Command::new(env!("CARGO_BIN_EXE_labcraft-cli"))
         .current_dir(repository())
-        .args(["fmt", "--check", "--json", "examples", "docs/rfc", "libs"])
+        .args(["fmt", "--check", "--json", "examples", "docs/rfc", "docs/help", "libs"])
         .output()
         .expect("the program starts");
     let document: Value = serde_json::from_slice(&output.stdout).unwrap();

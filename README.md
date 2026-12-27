@@ -168,6 +168,7 @@ The order can change; [docs/roadmap.md](docs/roadmap.md) says what each release 
 | [docs/diagram-editing.md](docs/diagram-editing.md) | How a diagram is edited: what the editor does and draws, the gestures and the keys, drawing with the mouse (sections 2.4 to 2.7 of the visual notation) |
 | [docs/cli.md](docs/cli.md) | The command line: `fmt` and `check`, their reports and diagnostic codes, `run` and its options, `diagram`, `exec`, `mcp` and `mcp setup`, and how the IDE is started |
 | [docs/commands.md](docs/commands.md) | The commands of LabCraft: how they are named, called and described, the catalog, the rules of editing, values in JSON, the report and the trace of a run |
+| [docs/help/](docs/help/1-install-and-run-an-example.md) | The help pages, for someone who has never seen LabCraft: install it and run an example, draw a first program, give it a panel |
 | [docs/ide.md](docs/ide.md) | The window of the IDE: panels, tabs and views (diagram, text, block, panel, type), command palette, what is planned, the agent attached, detached windows, the operator window |
 | [docs/mcp.md](docs/mcp.md) | The MCP server: tools, results and errors, what the agent is told, bounds, what it may reach |
 | [docs/io.md](docs/io.md) | Real I/O: endpoints, what a run reaches with and without `--sim`, the consent of the human, files, simulated raw devices |

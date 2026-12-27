@@ -33,6 +33,10 @@ pub const REDUCED_MOTION: &str = "ide.reduced_motion";
 pub const VALUES: &str = "ide.values";
 pub const OPEN_TRACE: &str = "ide.open_trace";
 pub const ABOUT: &str = "ide.about";
+/// The help pages of LabCraft, which open in the browser (ide.md 10): `crate::catalog::HELP_PAGES`.
+pub const HELP_EXAMPLE: &str = "ide.help_example";
+pub const HELP_PROGRAM: &str = "ide.help_program";
+pub const HELP_PANEL: &str = "ide.help_panel";
 /// `Connect an AI agent` (ide.md 8): the entry of the MCP server in the MCP clients found, as `labcraft-cli mcp setup`.
 pub const CONNECT_AGENT: &str = "ide.connect_agent";
 /// `Help > Check for updates` (ide.md 2): asks GitHub for a newer release at once, and always answers; the desktop only.
@@ -491,7 +495,11 @@ pub fn menus(offers: &Offers) -> MenuBar {
         // It shows the panel, and never folds it as `View` does.
         vec![entry(REAL_HARDWARE), entry(show_panel("build"))],
     ];
-    let help = vec![entries(&[CONNECT_AGENT]), entries(&[CHECK_UPDATES, ABOUT])];
+    let help = vec![
+        crate::catalog::HELP_PAGES.iter().map(|page| entry(page.command)).collect(),
+        entries(&[CONNECT_AGENT]),
+        entries(&[CHECK_UPDATES, ABOUT]),
+    ];
     MenuBar::new(vec![
         Menu::new("File", groups(offers, file)).role(MenuRole::File),
         Menu::new("Edit", groups(offers, edit)).role(MenuRole::Edit),

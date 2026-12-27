@@ -534,7 +534,7 @@ fn a_type_in_a_function_file_and_the_reverse_are_refused() {
 fn the_programs_of_the_repository_are_clean() {
     let root = repository();
     // Each library of `libs/` too: `check libs` does not read a sub-folder that nothing uses, so a new one is found here.
-    let mut folders: Vec<String> = ["examples", "libs", "docs/rfc"].map(str::to_owned).to_vec();
+    let mut folders: Vec<String> = ["examples", "libs", "docs/rfc", "docs/help"].map(str::to_owned).to_vec();
     let mut libraries: Vec<String> = std::fs::read_dir(root.join("libs"))
         .unwrap()
         .map(|entry| entry.unwrap().path())

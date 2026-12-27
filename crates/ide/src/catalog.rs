@@ -13,6 +13,43 @@ use crate::table;
 /// The repository of LabCraft, which the About card links to.
 pub const REPOSITORY: &str = "https://github.com/corail-labs/labcraft";
 
+/// A help page (ide.md 10): a file of `docs/help/`, which a command of the window opens in the browser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HelpPage {
+    /// Its command, whose name is the title of the page.
+    pub command: &'static str,
+    /// What it takes the reader to, in one sentence, on the start page.
+    pub line: &'static str,
+    pub file: &'static str,
+}
+
+/// The help pages, in the order in which they are read.
+pub const HELP_PAGES: &[HelpPage] = &[
+    HelpPage { command: keys::HELP_EXAMPLE, line: "Five minutes: open a program, run it, read its result", file: "1-install-and-run-an-example.md" },
+    HelpPage { command: keys::HELP_PROGRAM, line: "Ten minutes: a few nodes, a few wires, a result", file: "2-draw-your-first-program.md" },
+    HelpPage { command: keys::HELP_PANEL, line: "What the person who runs the bench sees", file: "3-give-it-a-panel.md" },
+];
+
+/// The help page that the command `id` opens.
+pub fn help_page(id: &str) -> Option<&'static HelpPage> {
+    HELP_PAGES.iter().find(|page| page.command == id)
+}
+
+impl HelpPage {
+    /// Its address for the LabCraft of `version`: the page as it was at the tag of a release, so that it says what this
+    /// LabCraft does; that of `main` for a development version.
+    pub fn address(&self, version: &str) -> String {
+        let at = if version.contains('-') { "main".to_owned() } else { format!("v{version}") };
+        format!("{REPOSITORY}/blob/{at}/docs/help/{}", self.file)
+    }
+}
+
+/// The help pages, as the start page lists them.
+pub fn learn() -> Vec<start::Lesson> {
+    let shown = |page: &HelpPage| start::Lesson { name: table::name(page.command).to_owned(), line: page.line.to_owned() };
+    HELP_PAGES.iter().map(shown).collect()
+}
+
 /// The folder of the examples, built into the app.
 pub const EXAMPLES_FOLDER: &str = "examples";
 

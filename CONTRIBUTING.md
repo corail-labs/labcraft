@@ -82,7 +82,7 @@ The open questions are listed in the spec, section 15; the decisions and their r
 ## Checks
 
 Every complete code block of the spec and of `skills/`, and every file in `examples/` and `libs/`, must read, the
-examples, the RFC programs (`docs/rfc/`) and the shipped libraries (`libs/`) must check, and all of them must be in
+examples, the RFC programs (`docs/rfc/`), the program of the help pages (`docs/help/`) and the shipped libraries (`libs/`) must check, and all of them must be in
 canonical form (spec 5.2). Rust tests check this, as part of `cargo xtask ci`, which the `checks` workflow runs on
 every pull request; a pull request that changes only prose skips the parts that build and run code
 (`docs/architecture.md`, section 8), and `cargo xtask ci --changed` does the same on your machine: it asks

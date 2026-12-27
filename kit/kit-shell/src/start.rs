@@ -1,7 +1,7 @@
 //! The start page (ide.md 10): what the IDE shows with no project open. On its left, its name and its actions; on its right,
-//! the recent projects when there are any, a project no longer there marked "not found", then the examples by level. In a
-//! narrow room the right goes under the left, and nothing is cut. The page knows no command: the host gives the actions as
-//! palette entries, and runs what comes back.
+//! the recent projects when there are any, a project no longer there marked "not found", the pages to learn from, then the
+//! examples by level. In a narrow room the right goes under the left, and nothing is cut. The page knows no command: the host
+//! gives the actions as palette entries, and runs what comes back.
 
 use egui::{Align, Layout, RichText, Vec2};
 
@@ -18,6 +18,14 @@ pub struct Recent {
     pub path: String,
     /// Whether it is still there: none until the host has looked, off the thread of the window.
     pub found: Option<bool>,
+}
+
+/// A page to learn from, which the host opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lesson {
+    pub name: String,
+    /// What it takes the reader to, under its name.
+    pub line: String,
 }
 
 /// An example shipped with the IDE: a link, which opens it whole.
@@ -61,6 +69,8 @@ pub struct Page<'a> {
     pub more: &'a [Entry],
     /// The recent projects: with none, the page does not speak of them.
     pub recent: &'a [Recent],
+    /// The pages to learn from, in their order, numbered: with none, the page has no `Learn`.
+    pub learn: &'a [Lesson],
     pub examples: &'a [Example],
     /// A problem to say, such as a project that did not open.
     pub problem: Option<&'a str>,
@@ -74,6 +84,7 @@ pub enum Chosen {
     /// The entry of this index of [`Page::more`].
     More(usize),
     Recent(usize),
+    Lesson(usize),
     Example(usize),
 }
 
@@ -85,8 +96,8 @@ const MAIN: f32 = 600.0;
 const LEAST_MAIN: f32 = 360.0;
 /// The least space on each side of the page.
 const MARGIN: f32 = 16.0;
-/// The least width of a recent project.
-const RECENT: f32 = 180.0;
+/// The least width of a column of recent projects, or of pages to learn from.
+const COLUMN: f32 = 180.0;
 /// The width of the names of the levels, and the least width of a list that has them in a column of their own.
 const LEVEL: f32 = 112.0;
 const LEAST_COLUMNS: f32 = 460.0;
@@ -202,7 +213,7 @@ fn heading(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(15.0).strong());
 }
 
-/// The right side: a problem, the recent projects, the examples.
+/// The right side: a problem, the recent projects, the pages to learn from, the examples.
 fn main(ui: &mut egui::Ui, page: &Page, chosen: &mut Option<Chosen>) {
     if let Some(problem) = page.problem {
         ui.label(RichText::new(problem).color(ui.visuals().warn_fg_color));
@@ -212,6 +223,15 @@ fn main(ui: &mut egui::Ui, page: &Page, chosen: &mut Option<Chosen>) {
         heading(ui, "Recent");
         ui.add_space(4.0);
         recent(ui, page.recent, chosen);
+        ui.add_space(16.0);
+    }
+    if !page.learn.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            heading(ui, "Learn");
+            ui.label(RichText::new("short pages, in the browser").weak());
+        });
+        ui.add_space(4.0);
+        learn(ui, page.learn, chosen);
         ui.add_space(16.0);
     }
     if page.examples.is_empty() {
@@ -236,33 +256,50 @@ fn main(ui: &mut egui::Ui, page: &Page, chosen: &mut Option<Chosen>) {
     }
 }
 
-/// The recent projects, in as many columns as there is room for.
-fn recent(ui: &mut egui::Ui, recent: &[Recent], chosen: &mut Option<Chosen>) {
+/// Lays `items` out in as many columns as there is room for: `add` draws one, by its index.
+fn columns<T>(ui: &mut egui::Ui, items: &[T], mut add: impl FnMut(&mut egui::Ui, usize, &T)) {
     let gap = 16.0;
-    let columns = ((ui.available_width() + gap) / (RECENT + gap)).floor().max(1.0);
+    let columns = ((ui.available_width() + gap) / (COLUMN + gap)).floor().max(1.0);
     let width = ((ui.available_width() + gap) / columns - gap).max(0.0);
-    for (row, projects) in recent.chunks(columns as usize).enumerate() {
+    for (row, line) in items.chunks(columns as usize).enumerate() {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            for (column, project) in projects.iter().enumerate() {
+            for (column, item) in line.iter().enumerate() {
                 cell(ui, width, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    let gone = project.found == Some(false);
-                    ui.horizontal_wrapped(|ui| {
-                        let name = RichText::new(&project.name);
-                        let name = if gone { name.weak().strikethrough() } else { name };
-                        if ui.add_enabled(!gone, egui::Link::new(name)).on_hover_text(&project.path).clicked() {
-                            *chosen = Some(Chosen::Recent(row * columns as usize + column));
-                        }
-                        if gone {
-                            ui.label(RichText::new("not found").small().italics().weak());
-                        }
-                    });
-                    ui.add(egui::Label::new(RichText::new(&project.path).small().weak()).truncate());
+                    add(ui, row * columns as usize + column, item);
                 });
             }
         });
     }
+}
+
+/// The recent projects.
+fn recent(ui: &mut egui::Ui, recent: &[Recent], chosen: &mut Option<Chosen>) {
+    columns(ui, recent, |ui, index, project| {
+        let gone = project.found == Some(false);
+        ui.horizontal_wrapped(|ui| {
+            let name = RichText::new(&project.name);
+            let name = if gone { name.weak().strikethrough() } else { name };
+            if ui.add_enabled(!gone, egui::Link::new(name)).on_hover_text(&project.path).clicked() {
+                *chosen = Some(Chosen::Recent(index));
+            }
+            if gone {
+                ui.label(RichText::new("not found").small().italics().weak());
+            }
+        });
+        ui.add(egui::Label::new(RichText::new(&project.path).small().weak()).truncate());
+    });
+}
+
+/// The pages to learn from, numbered.
+fn learn(ui: &mut egui::Ui, lessons: &[Lesson], chosen: &mut Option<Chosen>) {
+    columns(ui, lessons, |ui, index, lesson| {
+        if ui.link(format!("{}. {}", index + 1, lesson.name)).clicked() {
+            *chosen = Some(Chosen::Lesson(index));
+        }
+        ui.label(RichText::new(&lesson.line).small().weak());
+    });
 }
 
 fn heading_of(ui: &mut egui::Ui, level: &Level) {
@@ -356,6 +393,8 @@ mod tests {
                 level("A whole bench", vec![held("run_station", "Tests a product step by step: a multimeter, a power supply and relays")]),
             ],
         }];
+        let lesson = |name: &str| Lesson { name: name.to_owned(), line: "What it takes the reader to, in one sentence".to_owned() };
+        let learn = [lesson("Install and run an example"), lesson("Draw a program"), lesson("Give it a panel")];
         for width in [260.0, 420.0, 610.0, 620.0, 700.0, 860.0, 1600.0] {
             let mut harness = Harness::builder().with_size(Vec2::new(width, 1400.0)).with_context(with_a_face()).build_ui(|ui| {
                 let page = Page {
@@ -365,14 +404,25 @@ mod tests {
                     actions: &actions,
                     more: &more,
                     recent: &recent,
+                    learn: &learn,
                     examples: &examples,
                     problem: Some("A project did not open, for a reason that takes some words to say"),
                 };
                 assert_eq!(show(ui, &page), None);
             });
             harness.run_steps(3);
-            for label in ["An IDE", "New project…", "Settings…", "Recent", "rack", "not found", "The examples", "A whole bench", "check_voltage"]
-            {
+            for label in [
+                "An IDE",
+                "New project…",
+                "Settings…",
+                "Recent",
+                "rack",
+                "not found",
+                "3. Give it a panel",
+                "The examples",
+                "A whole bench",
+                "check_voltage",
+            ] {
                 let rect = harness.get_by_label(label).rect();
                 assert!(rect.left() >= MARGIN - 1.0 && rect.right() <= width - MARGIN + 1.0, "{label} at {width}: {rect:?}");
             }
