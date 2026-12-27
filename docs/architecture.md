@@ -1828,16 +1828,24 @@ its value, its body and its path in the frame of its body. `wire.route` finds wi
 and its waypoints, so that `apply` takes the trunk of an open branch from the body that binds its value alone. After every
 operation, `keep::routes` compares, for each `wire` entry of a node that the operation changed, the inputs that its value
 reached in the drawing before and reaches in the one after, and makes the entry name the wire that it named (commands.md
-9.1). An operation that puts another value on an occupied input (`wire.connect`, `input.set_constant`) says so in
+9.1). The value of a wire drawn is the one that its name reads in the body of the wire (`Bindings::read`, R-3), with every
+name that a line `x = y` gives it (`Bindings::wires`), as `check` counts it. `WireDrawn::body` numbers the bodies as the
+drawing walks them, each before those inside it, in the canonical order of the lines (spec 5.2). An operation can leave the
+lines of `Edit::file` in another order until the text is written, so `keep::bodies` asks for the canonical one. The input at
+the edge of a structure bears the names of the value that crosses there, which `keep::reads` finds from what the structure
+reads. An operation that puts another value on an occupied input (`wire.connect`, `input.set_constant`) says so in
 `Edit::replaced_input_of`, the node of that input, so that the entry of the wire it removed goes with it; the others have
-nothing to say. A file where no such node changed is not drawn for it. Then
-`apply` makes each junction follow its trunk (notation 2.5): an entry that the operation left
-as it was, whose first point lay on another wire of its value in the drawing before, gets the point at the same
-distance from the start of the same segment of that wire in the drawing after, cut to its length, or loses it when
-that wire has another number of segments and the point is no longer on it. Only a file that has a `wire … via`
-entry is drawn again for it. An operation never writes a file that does not
-parse: `apply` reads back each text it gives, and a text that does not read is `internal`, a bug of `edit`, which the
-fuzzing looks for (12.10).
+nothing to say. A file where no such node changed is not drawn for it. Then `apply` makes each junction follow its trunk
+(notation 2.5): an entry that the operation left as it was, whose first point lay on another wire of its value in the
+drawing before, gets the point at the same distance from the start of the same segment of that wire in the drawing after,
+cut to its length, or loses it when that wire has another number of segments and the point is no longer on it. In the body
+that binds a value, its wires start at one point, by whatever names they are read; inside a structure, they start at the
+notch of the name that is read, and two names have two notches. `follow` looks for a trunk among the wires that start at the
+point where the branch starts, which are never those of another value of the same name (R-2, R-3). There, in `wire.route`
+and in `layout.arrange`, an entry finds the wire that it designates through one index of the wires, by their value, their
+input and their node (`route::Wires`), and costs about the wires that it can name. Only a file that has a `wire … via` entry
+is drawn again for it. An operation never writes a file that does not parse: `apply` reads back each text it gives, and a
+text that does not read is `internal`, a bug of `edit`, which the fuzzing looks for (12.10).
 
 ### 12.4 `diagram` (L5)
 
@@ -2321,16 +2329,18 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   written is asked whether a wire is left for an entry (`Namesakes::designated`): by a copy and a paste, for an entry whose
   value is not one that they bind where its reader sees the name; by `node.reframe`, for an entry whose end has the name of a
   structure around the frame that the nodes leave or the one that takes them, with the node where the entry ends now
-  (`Namesakes::end`) and the value where its wire starts, since a value can enter that structure no more, or only now, and
-  another one can have its name; and by `function.extract`, for each `wire` entry, since the new function has other outputs,
-  and errors with other names. An entry without an input that no longer names its wire alone after `node.reframe` takes the
-  input that this wire had before the move (`Namesakes::inputs`). The edge of a structure is one input with each name of its
-  value: an entry that names it, and no longer tells its wire, takes the first name that does. One value given to several
-  places of an array or of a variadic parameter then has one entry for each place, and past 64 places the entry stays as it
-  is. When no entry names the wire by an input, the entry goes, but for one that fits several inputs of its node and whose
-  value goes to no other node of that name: that one is left to the pass that keeps the routes after every command
-  (`keep.rs`). The reads of a wire are paid from the budget for each of its names, before they are walked, and past the
-  budget the entry stays.
+  (`Namesakes::end`), the value where its wire starts, and whether an entry without an input names there the input without a
+  name, since a value can enter that structure no more, or only now, and another one can have its name; and by
+  `function.extract`, for each `wire` entry, since the new function has other outputs, and errors with other names. An entry
+  without an input that no longer names its wire alone after `node.reframe` takes the input that this wire had before the
+  move (`Namesakes::inputs`). The edge of a structure is one input with each name of its value: an entry that names it, and
+  no longer tells its wire, takes the first name that does. One value given to several places of an array or of a variadic
+  parameter then has one entry for each place, and past 64 places the entry stays as it is. So does one whose copies would
+  take the points that the command copied over 100,000 (`keep::copies`); `node.reframe` and `keep.rs` count them together,
+  in `Edit::points_copied`. When no entry names the wire by an input, the entry goes, but for one that fits several inputs
+  of its node and whose value goes to no other node of that name: that one is left to the pass that keeps the routes after
+  every command (`keep.rs`). The reads of a wire are paid from the budget for each of its names, before they are walked, and
+  past the budget the entry stays.
 - **Structures.** In `edit`, `frame.rs` turns `inside` and `arm` into the body that they name (an arm by its
   patterns, spaces aside), for `node.add`, `constant.add`, `fragment.paste` and `layout.arrange`; `surround.rs` makes
   `structure.surround`: its head is read from its text (`_ = match ok { … }`), so that what the grammar reads is what it

@@ -2418,6 +2418,79 @@ fn an_open_branch_ignores_the_wires_of_another_body() {
     assert_eq!(edited.texts.get(FILE).map(String::as_str), Some(after.as_str()));
 }
 
+/// A junction lies on a wire of its own value (commands.md 9.1, "a wire of its value"). Here `go` is an input and an output: `y` reads the
+/// input, and the line `go = …` gives the output (spec R-2), two values of one name. The wire into the output comes from its node at
+/// (100, 120) and only crosses the wire of the input, at (140, 40). That point is no junction, so it stays when the other wire runs 16
+/// lower.
+#[test]
+fn a_point_on_a_wire_of_another_value_of_the_same_name_stays() {
+    let program = |placed: &str| {
+        format!(
+            "use core\n\nfn f(go: f64) -> (go: f64, y: f64) {{\n    go = core.abs(1.0)\n    y = core.abs(go)\n}}\n\nlayout {{\n{placed}    \
+             wire go -> go via (140, 40) (140, 16)\n}}\n"
+        )
+    };
+    let wires =
+        |height: i64| vec![drawn("go -> y.x", &[(0, height), (200, height)]), drawn("go -> go", &[(100, 120), (140, 120), (140, 16), (300, 16)])];
+    let judge = Drawn { by_text: vec![("node y at (200, 56)", wires(56)), ("fn f", wires(40))] };
+    let edited = run_judged(&judge, &program(""), placing("y", 200, 56)).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(edited.texts.get(FILE), Some(&text(&program("    node y at (200, 56)\n"))));
+}
+
+/// The two tests below: `y` and `z` read the input `go`, and the line `go = …` gives the output of that name, whose wire starts at its node.
+fn two_readers_of_an_input_beside_its_output(y: &str, placed: &str, via: &str) -> String {
+    format!(
+        "use core\n\nfn f(go: f64) -> (go: f64, y: f64, z: f64) {{\n    go = core.abs(1.0)\n    y = {y}\n    z = core.abs(go)\n}}\n\nlayout {{\n{placed}    \
+         wire go -> z via {via}\n}}\n"
+    )
+}
+
+/// A branch still follows a trunk of its own value beside a wire of another value of that name, here one that goes through the point too.
+#[test]
+fn a_junction_follows_the_trunk_of_its_value_beside_another_value_of_the_same_name() {
+    let wires = |height: i64| {
+        vec![
+            drawn("go -> go", &[(100, 120), (140, 120), (140, 16), (300, 16)]),
+            drawn("go -> y.x", &[(0, height), (200, height)]),
+            drawn("go -> z.x", &[(0, height), (140, height), (140, 100), (200, 100)]),
+        ]
+    };
+    let judge = Drawn { by_text: vec![("node y at (200, 56)", wires(56)), ("fn f", wires(40))] };
+    let program = |placed: &str, via: &str| two_readers_of_an_input_beside_its_output("core.abs(go)", placed, via);
+    let edited = run_judged(&judge, &program("", "(140, 40) (140, 100)"), placing("y", 200, 56)).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(edited.texts.get(FILE), Some(&text(&program("    node y at (200, 56)\n", "(140, 56) (140, 100)"))));
+}
+
+/// When the trunk goes, the other wires of the value say what became of the junction (commands.md 9.1). The wire into the output of its name is
+/// none of them: the branch is alone, and keeps its whole route.
+#[test]
+fn a_branch_whose_trunk_goes_is_alone_beside_another_value_of_the_same_name() {
+    let output = drawn("go -> go", &[(100, 120), (300, 120)]);
+    let trunk = drawn("go -> y.x", &[(0, 40), (200, 40)]);
+    let branch = drawn("go -> z.x", &[(0, 40), (140, 40), (140, 100), (200, 100)]);
+    let judge = Drawn { by_text: vec![("y = core.abs()", vec![output.clone(), branch.clone()]), ("y = core.abs(go)", vec![output, trunk, branch])] };
+    let program = |y: &str| two_readers_of_an_input_beside_its_output(y, "", "(140, 40) (140, 100)");
+    let edited = run_judged(&judge, &program("core.abs(go)"), disconnect("go -> y.x")).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(edited.texts.get(FILE), Some(&text(&program("core.abs()"))));
+}
+
+/// `h = a` gives the wire of `a` a second name (spec 11), by which `y` reads it: the trunk of the branch to `z` is a wire of its value.
+#[test]
+fn a_junction_follows_a_trunk_read_by_a_second_name_of_its_value() {
+    let program = |placed: &str, via: &str| {
+        format!(
+            "use core\n\nfn f(x: f64) -> (y: f64, z: f64) {{\n    a = core.abs(x)\n    h = a\n    y = core.abs(h)\n    z = core.abs(a)\n}}\n\nlayout {{\n\
+             {placed}    wire a -> z via {via}\n}}\n"
+        )
+    };
+    let wires = |height: i64| {
+        vec![drawn("h -> y.x", &[(100, height), (200, height)]), drawn("a -> z.x", &[(100, height), (140, height), (140, 120), (200, 120)])]
+    };
+    let judge = Drawn { by_text: vec![("node y at (200, 56)", wires(56)), ("fn f", wires(40))] };
+    let edited = run_judged(&judge, &program("", "(140, 40) (140, 120)"), placing("y", 200, 56)).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(edited.texts.get(FILE), Some(&text(&program("    node y at (200, 56)\n", "(140, 56) (140, 120)"))));
+}
+
 /// A branch that the command routes is as the command leaves it.
 #[test]
 fn a_branch_routed_is_as_the_command_leaves_it() {
@@ -2571,7 +2644,7 @@ fn a_junction_goes_with_its_trunk_when_the_line_of_its_node_changes() {
         structures::beside_a_second_name(&lines, "d", &format!("    wire a -> d.a via {via}\n"))
     };
     let (trunk, other) = ("    b = core.mul(a, 1)\n", "    cc = core.abs(a)\n");
-    let into_cc = drawn("a -> cc.x", &[(0, 60), (40, 60)]);
+    let into_cc = drawn("a -> cc.x", &[(0, 40), (0, 60), (40, 60)]);
     let into_d = |name: &str| drawn(name, &[(0, 40), (8, 40), (8, 88), (40, 88)]);
     let before = vec![drawn("a -> b.a", &[(0, 40), (40, 40)]), into_cc.clone(), into_d("a -> @9.a")];
     let judge = Drawn { by_text: vec![(trunk, before), ("fn f", vec![into_cc, into_d("a -> @8.a")])] };
@@ -2588,9 +2661,9 @@ fn a_branch_of_the_wire_to_a_shared_name(above: &str, label: &str, twin: &str, e
         .replace("            d = x\n", &format!("            {twin}\n"))
 }
 
-/// The wires of [`a_branch_of_the_wire_to_a_shared_name`], `into_d` at this height, and the branch from height 40.
+/// The wires of [`a_branch_of_the_wire_to_a_shared_name`], which start at this height: `into_d`, and the branch.
 fn a_trunk_and_its_branch(into_d: &str, height: i64) -> Vec<crate::WireDrawn> {
-    vec![drawn("a -> cc.x", &[(0, 40), (8, 40), (8, 88), (40, 88)]), drawn(into_d, &[(0, height), (40, height)])]
+    vec![drawn("a -> cc.x", &[(0, height), (8, height), (8, 88), (40, 88)]), drawn(into_d, &[(0, height), (40, height)])]
 }
 
 /// Notation 2.5: a junction follows its trunk, here the wire of `a` to `d`, drawn 16 higher when `b`, a line above `d`, goes. The
@@ -2666,13 +2739,68 @@ fn a_command_beside_many_wires_into_a_node_named_by_its_line_is_linear() {
     // `a` is on line 6 of the text, and `d` follows the values.
     let line = 7 + many;
     let wires = |height: i64| -> Vec<crate::WireDrawn> {
-        let into_d = (0..many).map(|at| drawn(&format!("s{at:06} -> @{line}.{at}"), &[(0, 40), (40, 40)]));
+        // The two wires of `s000000` start at one point.
+        let start = |at: usize| if at == 0 { height } else { 40 };
+        let into_d = (0..many).map(|at| drawn(&format!("s{at:06} -> @{line}.{at}"), &[(0, start(at)), (0, 40), (40, 40)]));
         into_d.chain([drawn("s000000 -> t.x", &[(0, height), (40, height)])]).collect()
     };
     let judge = Drawn { by_text: vec![("    node a at (40, 80)\n", wires(24)), ("fn f", wires(8))] };
     let before = program("    wire s000000 -> d.0 via (8, 8)\n");
     let edited = run_judged(&judge, &before, placing("a", 40, 80)).unwrap_or_else(|error| panic!("{error:?}"));
     let after = text(&program("    node a at (40, 80)\n    wire s000000 -> d.0 via (8, 24)\n"));
+    assert!(edited.texts.get(FILE) == Some(&after), "the junction did not follow, or another entry changed");
+}
+
+/// An entry finds its wire among those that it can name. The two tests below guard against a timeout: a walk of all the wires of its value for each
+/// entry takes 40 million steps in the first and 400 million in the second. They assert no bound on the cost.
+///
+/// Here each of many arms binds `k` and holds a node `t` that reads it, and each entry `k -> t.x` can name any of their wires, so it names none.
+#[test]
+fn a_command_beside_many_entries_of_a_name_that_many_bodies_bind_is_linear() {
+    let (arms, entries) = (2_000, 20_000);
+    let arm = |at: usize| {
+        let pattern = if at + 1 == arms { "_".to_owned() } else { at.to_string() };
+        format!("        {pattern} => {{\n            k = core.abs(x)\n            t = core.abs(k)\n            yield t\n        }}\n")
+    };
+    let body: String = (0..arms).map(arm).collect();
+    let program = |placed: &str| {
+        let wires = "    wire k -> t.x via (8, 8)\n".repeat(entries);
+        format!(
+            "use core\n\nfn f(x: f64, n: i64) -> (y: f64) {{\n    a = core.abs(x)\n    m = match n {{\n{body}    }}\n    y = core.add(a, m)\n}}\n\n\
+             layout {{\n{placed}{wires}}}\n"
+        )
+    };
+    // `t` of the first arm is on line 10 of the text, and that of each arm five lines below the one before.
+    let wires: Vec<crate::WireDrawn> =
+        (0..arms).map(|at| crate::WireDrawn { body: at + 1, ..drawn(&format!("k -> @{}.x", 10 + 5 * at), &[(0, 8), (40, 8)]) }).collect();
+    let judge = Drawn { by_text: vec![("fn f", wires)] };
+    let edited = run_judged(&judge, &program(""), placing("a", 40, 80)).unwrap_or_else(|error| panic!("{error:?}"));
+    assert!(edited.texts.get(FILE) == Some(&text(&program("    node a at (40, 80)\n"))), "an entry changed");
+}
+
+/// Here one node reads one value in many places, each with an entry of its own. The junction of the first entry shows that the entries find their
+/// wires: it lies on the wire of `x` to `a`, which is drawn 16 lower after the command (notation 2.5), and no other wire goes through the point of
+/// another entry.
+#[test]
+fn a_command_beside_many_entries_that_differ_by_their_input_is_linear() {
+    let many = 20_000;
+    let array = vec!["x"; many].join(", ");
+    let program = |placed: &str, first: &str| {
+        let mut wires: Vec<String> = (1..many).map(|at| format!("    wire x -> d.{at} via ({}, 400)\n", 8 + 8 * at)).collect();
+        wires.push(format!("    wire x -> d.0 via {first}\n"));
+        wires.sort_unstable();
+        format!(
+            "use core\n\nfn f(x: f64) -> (y: [f64], z: f64) {{\n    a = core.abs(x)\n    d = [{array}]\n    y = d\n    z = a\n}}\n\nlayout {{\n{placed}{}}}\n",
+            wires.concat()
+        )
+    };
+    let wires = |height: i64| -> Vec<crate::WireDrawn> {
+        let into_d = (0..many).map(|at| drawn(&format!("x -> d.{at}"), &[(0, height), (0, 60), (40, 60)]));
+        into_d.chain([drawn("x -> a.x", &[(0, height), (40, height)])]).collect()
+    };
+    let judge = Drawn { by_text: vec![("    node a at (40, 80)\n", wires(24)), ("fn f", wires(8))] };
+    let edited = run_judged(&judge, &program("", "(8, 8)"), placing("a", 40, 80)).unwrap_or_else(|error| panic!("{error:?}"));
+    let after = text(&program("    node a at (40, 80)\n", "(8, 24)"));
     assert!(edited.texts.get(FILE) == Some(&after), "the junction did not follow, or another entry changed");
 }
 
@@ -2870,7 +2998,7 @@ fn a_junction_stays_on_another_wire_of_its_value_that_goes_through_it() {
     let branch = || drawn("a -> z.x", &[(100, 40), (140, 40), (140, 100), (200, 120)]);
     // `a -> w` runs along height 40 up to 160: it goes through (140, 40) as well.
     let through = || drawn("a -> w.x", &[(100, 40), (160, 40), (160, 140), (200, 140)]);
-    let aside = drawn("a -> w.x", &[(100, 56), (200, 56)]);
+    let aside = drawn("a -> w.x", &[(100, 40), (100, 56), (200, 56)]);
     let disconnected = THREE.replace("y = core.abs(a)", "y = core.abs()");
     let judge = Drawn { by_text: vec![("y = core.abs()", vec![branch(), through()]), ("y = core.abs(a)", vec![trunk, branch(), through()])] };
     let edited = run_judged(&judge, &before, disconnect("a -> y.x")).unwrap();

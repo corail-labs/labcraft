@@ -65,6 +65,19 @@ impl Bindings {
         }
     }
 
+    /// The value that `value` is a second name of, by its line `x = y`.
+    pub fn second_name_of(&self, function: &Function, value: &Value) -> Option<usize> {
+        let Bound::Line(loc, _) = &value.bound else { return None };
+        match &scope::statement(function, loc)?.kind {
+            StatementKind::Binding { targets, value: Rhs::Operand(Operand::Path(path)) }
+                if matches!(targets.as_ref(), [Target::Name(..)]) && path.rest.is_empty() =>
+            {
+                self.read(path.first, &loc.body)
+            }
+            _ => None,
+        }
+    }
+
     /// The wire of each value, named by the first of its values: a line `x = y` puts `x` on the wire of `y`, and `k = step.low` gives a
     /// value of its own. Each link is followed once, so a long chain costs its length, and a cycle, in a file under repair, ends.
     pub fn wires(&self, function: &Function) -> HashMap<usize, usize> {
@@ -79,12 +92,7 @@ impl Bindings {
             if is_gone(loc) {
                 continue;
             }
-            let Some(statement) = scope::statement(function, loc) else { continue };
-            if let StatementKind::Binding { targets, value: Rhs::Operand(Operand::Path(path)) } = &statement.kind
-                && matches!(targets.as_ref(), [Target::Name(..)])
-                && path.rest.is_empty()
-                && let Some(source) = self.read(path.first, &loc.body)
-            {
+            if let Some(source) = self.second_name_of(function, value) {
                 links.entry(id).or_default().push(source);
                 links.entry(source).or_default().push(id);
             }

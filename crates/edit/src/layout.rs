@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use labcraft_graph::{Attached, Function, Label, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Rhs, StatementKind, View};
+use labcraft_graph::{Attached, Function, Id, Label, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Rhs, StatementKind, View};
 use labcraft_types::Name;
 
 use crate::add::coordinate;
@@ -711,27 +711,23 @@ pub(crate) fn arrange(
     // The routes of the wires named, as `wire.disconnect` names them, or as `wire.route` does: a wire that an entry
     // routes, into a structure or to its `until` too. Each name stands for the wire drawn that it designates (spec 11).
     let drawn = if wires.is_empty() { Vec::new() } else { judge.wires(&edit.path, &edit.original) };
-    let of_value = crate::route::by_value(&drawn);
-    let nodes_of = crate::route::Nodes::default();
+    let drawing = crate::route::Wires::of(edit, &drawn);
     // A `yield` named with its arm keeps its automatic route (spec 11): no entry names it, and the arm settles which.
-    let resolved: Vec<(&String, Option<String>)> =
-        wires.iter().map(|wire| (&wire.wire, crate::route::resolve(edit, &nodes_of, &of_value, &wire.wire))).collect();
+    let resolved: Vec<(&String, Option<&str>)> = wires.iter().map(|wire| (&wire.wire, drawing.resolve(edit, &wire.wire))).collect();
+    let taken: HashSet<&str> = resolved.iter().filter_map(|(_, drawn)| *drawn).collect();
+    // A wire that the drawing does not give stands for the entries that write it.
+    let written = std::cell::LazyCell::new(|| crate::route::Written::of(edit));
+    let mut undrawn: HashSet<Id> = HashSet::new();
     // A name of several nodes names none for a command (commands.md 9.2): the wire found by it is taken only when an entry has that name.
     let several = if drawn.is_empty() { HashSet::new() } else { crate::fragment::names_of_several(function) };
     for (wire, (name, drawn)) in wires.iter().zip(&resolved) {
         refs::split_wire(name).map_err(|error| error.of("wires"))?;
-        let names = |item: &LayoutItem| match &item.kind {
-            LayoutKind::Wire { from, to, .. } => crate::route::entry_names(edit, &nodes_of, &of_value, from, to, name, None),
-            LayoutKind::Node { .. }
-            | LayoutKind::OpenWire { .. }
-            | LayoutKind::Frame { .. }
-            | LayoutKind::Terminal { .. }
-            | LayoutKind::Element { .. }
-            | LayoutKind::Container { .. } => false,
-        };
-        let found = drawn.as_deref().is_some_and(|drawn| !crate::route::by_one_of(edit, &several, name, drawn));
-        let routed = found || edit.file.layout.as_ref().is_some_and(|layout| layout.items.iter().any(names));
-        if !routed {
+        let is_drawn = drawn.is_some_and(|drawn| !crate::route::by_one_of(edit, &several, name, drawn));
+        let entries = if is_drawn { Vec::new() } else { written.named(edit, name) };
+        if drawn.is_none() {
+            undrawn.extend(&entries);
+        }
+        if !is_drawn && entries.is_empty() {
             crate::wire::find_in_arm(edit, judge, function, name, wire.arm.as_deref()).map_err(|error| match error.parameter {
                 Some(_) => error.of("wires"),
                 None => error,
@@ -818,7 +814,8 @@ pub(crate) fn arrange(
             let between = named.contains(&from.node.name)
                 && named.contains(&to.node.name)
                 && fragment::end_of(&outputs, &entries_of, from, to).is_none_or(|end| end.node().is_some());
-            let routed = resolved.iter().any(|(wire, drawn)| crate::route::entry_names(edit, &nodes_of, &of_value, from, to, wire, drawn.as_deref()));
+            let routed = !resolved.is_empty()
+                && (undrawn.contains(&item.id) || drawing.designated_name(edit, from, to).is_some_and(|name| taken.contains(name)));
             !(whole || between || routed)
         }
     });

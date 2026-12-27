@@ -25,6 +25,8 @@ pub(crate) struct Edit {
     pub lines: HashMap<Loc, u32>,
     /// The layout node whose occupied input was replaced, for the route comparison after the edit.
     pub replaced_input_of: Option<Loc>,
+    /// The points of routes that the command copied, to give each place of a value an entry of its own (commands.md 9.1).
+    pub points_copied: usize,
     /// The next new id, past those of the file, so that an id names one thing from the start of the operation to its end; the text
     /// is read again at the end.
     next: Id,
@@ -115,6 +117,7 @@ impl Edit {
             file,
             lines,
             replaced_input_of: None,
+            points_copied: 0,
             next,
             limits,
             apart: RefCell::default(),
@@ -132,6 +135,7 @@ impl Edit {
             file,
             lines: HashMap::new(),
             replaced_input_of: None,
+            points_copied: 0,
             next: self.next,
             limits: self.limits.clone(),
             apart: self.apart.clone(),

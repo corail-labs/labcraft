@@ -5,22 +5,43 @@
 
 mod reads;
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
+use labcraft_format::canonical_orders;
 use labcraft_graph::{Attached, Function, Id, LayoutItem, LayoutKind, Rhs, Statement, StatementKind, Terminal, TerminalRef};
-use labcraft_types::Limits;
+use labcraft_types::{Limits, Name};
 
+use crate::bindings::Bindings;
+use crate::delete::sources;
 use crate::fragment::{self, Index, named_by};
 use crate::model::Edit;
-use crate::places::{Slot, operand, reads};
+use crate::places::{Slot, operand};
 use crate::refs::{NodeName, entry_of};
 use crate::route::{Texts, follow, parts, texts_of};
-use crate::scope::{self, Loc};
+use crate::scope::{self, BodyPath, Bound, Loc, Step};
 use crate::{EditError, Judge, Renamed, WireDrawn};
 
 /// An entry that names more wires than this, the places of one value in an array, is left as it is *(proposed)*: each would
 /// take an entry of its own.
 pub(crate) const MOST_NAMED: usize = 64;
+
+/// The points that one command copies at most, when an entry becomes one for each of the places that it names, as many as the
+/// drawing gives to such places. An entry that would copy more stays whole.
+const MOST_COPIED: usize = 100_000;
+
+/// Whether an entry of `points` points can become `entries` of them, all but the first a copy. `copied`: the points that the command copied
+/// before, and then these too ([`Edit::points_copied`]).
+pub(crate) fn copies(copied: &mut usize, points: usize, entries: usize) -> bool {
+    // An entry without a point still takes a line.
+    let total = copied.saturating_add(points.max(1).saturating_mul(entries.saturating_sub(1)));
+    let fits = total <= MOST_COPIED;
+    if fits {
+        *copied = total;
+    }
+    fits
+}
 
 /// What a wire reaches of the node that an entry names, or the input that the entry writes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -29,12 +50,15 @@ enum Input {
     Selector,
     /// The duration of the `timeout` of an `events`, which no entry names by an input (spec 11, 6.5).
     Duration,
-    /// From inside a structure, its `until`, a `collect`, a `last` or a `yield`: no entry can name one of several.
+    /// From inside a structure, its `until`, a `collect`, a `last` or a `yield`, or from the node to the output of its name: no entry can name
+    /// one of several.
     Inside,
     /// An element of an array or a value of a variant, by its place; a value of a variadic parameter, by its place in it.
     Place(Option<String>, u32),
-    /// A parameter, a field, a carry, a clause, `after`, or the outer value that crosses the edge.
+    /// A parameter, a field, a carry, a clause, the source of an arm or `after`.
     Named(String),
+    /// Where a value from outside crosses the edge of a structure: the input has each name of that value (spec 11).
+    Crossing,
 }
 
 impl Input {
@@ -44,11 +68,11 @@ impl Input {
         Terminal::place_of(piece).map_or_else(|| Input::Named(text.to_owned()), |place| Input::Place(param, place))
     }
 
-    /// Its text in an entry that names it; none for one that no entry names by an input.
+    /// Its text in an entry that names it; none for one that no entry names by an input, and for the edge, which has the names of a value.
     fn written(&self) -> Option<String> {
         match self {
             Input::Selector => Some("0".to_owned()),
-            Input::Duration | Input::Inside => None,
+            Input::Duration | Input::Inside | Input::Crossing => None,
             Input::Place(Some(param), place) => Some(format!("{param}.{place}")),
             Input::Place(None, place) => Some(place.to_string()),
             Input::Named(name) => Some(name.clone()),
@@ -66,40 +90,55 @@ enum Now {
     Unsure,
 }
 
-/// The inputs of a node that one value reaches, one per wire drawn.
+/// The inputs of a node that the wires of one name reach, one per wire drawn.
+#[derive(Default)]
 struct Inputs {
     list: Vec<Input>,
+    /// The wire that reaches each of `list`, none for one whose start names no value.
+    wires: Vec<Option<usize>>,
+    /// The value that each of `wires` starts at.
+    origins: Vec<Option<Origin>>,
     /// The places in `list` of those that an entry names by each input that it can write: a value of a variadic parameter by
-    /// its place in it, and by the parameter alone.
+    /// its place in it, and by the parameter alone. The edge of a structure is in `crossing`.
     written: HashMap<Input, Vec<usize>>,
+    /// The place in `list` where each wire crosses the edge of a structure.
+    crossing: BTreeMap<usize, usize>,
+    /// What an entry without an input names.
+    alone: Vec<usize>,
 }
 
-/// The entries from one value to one node that the command changed.
-struct Ends {
-    /// The value before the command, and now.
+/// An entry of a node that the command changed.
+struct Entry {
+    id: Id,
+    /// The value where it starts, before the command and now.
     value: (String, String),
-    node: Loc,
-    /// Whether the node is a structure, whose inputs bear the names of values.
-    structure: bool,
-    /// What the value reached before the command.
-    reached: Inputs,
-    entries: Vec<Entry>,
+    /// Its input as the file writes it now.
+    written: Option<Input>,
+    /// How many points its route has.
+    points: usize,
+    node: Rc<Loc>,
+    /// What its value reached before the command.
+    reached: Rc<Inputs>,
+    /// The wires that it named, among these.
+    named: Rc<[usize]>,
     lost_endpoint: bool,
     lost_read: bool,
 }
 
-struct Entry {
-    id: Id,
-    /// Its input as the file writes it now.
-    written: Option<Input>,
-    /// The wires that it named, among the inputs that its value reached.
-    named: Vec<usize>,
+/// The entries from one value, by whatever names, to one node that the command changed.
+struct Ends<'e> {
+    /// Whether the node is a structure, whose inputs bear the names of values.
+    structure: bool,
+    /// What the value reached before the command, and what it reaches now.
+    reached: Rc<Inputs>,
+    now: Rc<Inputs>,
+    entries: Vec<&'e Entry>,
 }
 
-/// The `wire` entries of a file, each by its id.
-fn entries(edit: &Edit) -> impl Iterator<Item = (Id, &TerminalRef, &TerminalRef)> {
+/// The `wire` entries of a file, each by its id, with the number of its points.
+fn entries(edit: &Edit) -> impl Iterator<Item = (Id, &TerminalRef, &TerminalRef, usize)> {
     edit.file.layout.iter().flat_map(|layout| &layout.items).filter_map(|item| match &item.kind {
-        LayoutKind::Wire { from, to, .. } => Some((item.id, from, to)),
+        LayoutKind::Wire { from, to, via } => Some((item.id, from, to, via.len())),
         _ => None,
     })
 }
@@ -108,56 +147,231 @@ fn is_structure(statement: &Statement) -> bool {
     matches!(&statement.kind, StatementKind::Binding { value: Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_), .. })
 }
 
-/// The wires drawn by their value and the node that they reach.
-type ByEnds<'a> = HashMap<(&'a str, &'a Loc), Vec<Drawn<'a>>>;
-
-/// The body of a wire drawn, and its input as the drawing names it.
-type Drawn<'a> = (usize, Option<&'a str>);
-
-struct Reached<'a> {
+/// The values of a function by their names. A line `x = y` gives the wire of `y` a second name (spec 5.1, 11).
+struct Names<'a> {
     edit: &'a Edit,
-    function: &'a Function,
-    wires: ByEnds<'a>,
+    bindings: Bindings,
+    /// [`Bindings::wires`].
+    wires: HashMap<usize, usize>,
+    /// The wires of each name, in every body that binds it, as `check` reads the start of an entry.
+    named: HashMap<Name, BTreeSet<usize>>,
+    /// The names of each wire, in the order of the values.
+    names: HashMap<usize, Vec<Name>>,
+    /// The wire of each output that has the name of an input too: a read of that name gives the input (R-2).
+    outputs: HashMap<Name, usize>,
+    /// The value that each wire starts at.
+    origins: HashMap<usize, Origin>,
+}
+
+/// A value, the same before a command and after it: the id of its input or of its line, the body of the line whose head binds it, and its rank
+/// among the values bound there.
+type Origin = (Id, Option<usize>, usize);
+
+impl<'a> Names<'a> {
+    fn of(edit: &'a Edit, function: &Function) -> Names<'a> {
+        let bindings = Bindings::of(scope::values(function));
+        let wires = bindings.wires(function);
+        let mut named: HashMap<Name, BTreeSet<usize>> = HashMap::new();
+        let mut names: HashMap<usize, Vec<Name>> = HashMap::new();
+        let mut outputs = HashMap::new();
+        let mut origins = HashMap::new();
+        // The inputs come first among the values.
+        let mut params = function.signature.params.iter().filter(|param| !param.element);
+        let inputs: HashSet<Name> = params.clone().map(|param| param.name).collect();
+        let mut rank = 0;
+        let mut head: Option<(&Loc, usize)> = None;
+        for (id, value) in bindings.values.iter().enumerate() {
+            let line = |loc: &Loc| scope::statement(function, loc).map(|statement| statement.id);
+            let origin = match &value.bound {
+                Bound::Input => params.next().map(|param| (param.id, None, 0)),
+                Bound::Line(loc, target) => line(loc).map(|line| (line, None, *target)),
+                Bound::Head(loc, sub) => {
+                    rank = if head == Some((loc, *sub)) { rank + 1 } else { 0 };
+                    head = Some((loc, *sub));
+                    line(loc).map(|line| (line, Some(*sub), rank))
+                }
+            };
+            let Some(&wire) = wires.get(&id) else { continue };
+            named.entry(value.name).or_default().insert(wire);
+            names.entry(wire).or_default().push(value.name);
+            if matches!(&value.bound, Bound::Line(loc, _) if loc.body.is_empty()) && inputs.contains(&value.name) {
+                outputs.insert(value.name, wire);
+            }
+            if bindings.second_name_of(function, value).is_none() {
+                origins.extend(origin.map(|origin| (wire, origin)));
+            }
+        }
+        Names { edit, bindings, wires, named, names, outputs, origins }
+    }
+
+    /// The wire that `name` reads in the body `frame` (R-2, R-3).
+    fn read(&self, name: &str, frame: &[Step]) -> Option<usize> {
+        let id = self.bindings.read(self.edit.names.find(name)?, frame)?;
+        self.wires.get(&id).copied()
+    }
+
+    fn wires_named(&self, name: &str) -> Option<&BTreeSet<usize>> {
+        self.named.get(&self.edit.names.find(name)?)
+    }
+}
+
+/// The bodies of a function as the drawing numbers them ([`WireDrawn::body`]): each before those inside it, in the canonical order of the lines
+/// (spec 5.2). The text has its lines in that order; `function`, as a command leaves it, can have them in another.
+fn bodies(edit: &Edit, function: &Function) -> Vec<BodyPath> {
+    let orders = canonical_orders(&function.body, &function.signature, &edit.names);
+    let mut found = Vec::new();
+    let mut pending = vec![(BodyPath::new(), &function.body, orders.of_function())];
+    while let Some((path, body, order)) = pending.pop() {
+        let lines = match order {
+            Some(Ok(order)) => order.to_vec(),
+            _ => (0..body.statements.len()).collect(),
+        };
+        let mut inner = Vec::new();
+        for index in lines {
+            let Some(statement) = body.statements.get(index) else { continue };
+            let StatementKind::Binding { value, .. } = &statement.kind else { continue };
+            for (sub, (body, _)) in scope::subs(statement).into_iter().enumerate() {
+                let owner = value.arms().get(sub).map_or(statement.id, |arm| arm.id);
+                inner.push((Loc { body: path.clone(), index }.sub(sub), body, orders.of(owner)));
+            }
+        }
+        found.push(path);
+        pending.extend(inner.into_iter().rev());
+    }
+    found
+}
+
+/// What tells apart the inputs of a node by the names that the drawing gives them.
+struct Header {
+    structure: bool,
+    selector: bool,
+    events: bool,
+    /// The names that the clauses of a loop, or the sources of the arms of an `events`, give to inputs of their own.
+    names: HashSet<Name>,
+}
+
+impl Header {
+    fn of(function: &Function, loc: &Loc) -> Header {
+        let statement = scope::statement(function, loc);
+        let value = statement.and_then(|statement| match &statement.kind {
+            StatementKind::Binding { value, .. } => Some((statement, value)),
+            _ => None,
+        });
+        let names = match value {
+            Some((statement, Rhs::For(_) | Rhs::Loop(_))) => scope::head_names(statement, 0).into_iter().collect(),
+            Some((statement, Rhs::Events(_))) => sources(statement).into_iter().map(|(_, name)| name).collect(),
+            _ => HashSet::new(),
+        };
+        Header {
+            structure: statement.is_some_and(is_structure),
+            selector: statement.is_some_and(|statement| operand(statement, Slot::Selector).is_some()),
+            events: matches!(value, Some((_, Rhs::Events(_)))),
+            names,
+        }
+    }
+
+    /// The input that a wire reaches, drawn as `value -> node.input`; `outside`: in the body that holds the node, not in one of its own.
+    fn input(&self, edit: &Edit, value: &str, input: Option<&str>, outside: bool) -> Input {
+        // The selector is drawn `n -> m`, or `n -> m.0` when `m` is also an output of the function (commands.md 9.2).
+        let Some(input) = input.filter(|input| !(self.selector && *input == "0")) else {
+            return if self.selector && outside { Input::Selector } else { Input::Inside };
+        };
+        // `h.timeout` is the duration, unless the value is named `timeout`: a notifier, or one that crosses the edge.
+        if self.events && input == "timeout" && value != "timeout" {
+            return Input::Duration;
+        }
+        // The value of a field crosses as `step -> m.step.low`.
+        let of_the_value = input.strip_prefix(value).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+        let of_the_header = || edit.names.find(input).is_some_and(|name| self.names.contains(&name));
+        if self.structure && outside && of_the_value && !of_the_header() { Input::Crossing } else { Input::read(input) }
+    }
+}
+
+/// Where a wire drawn starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Start<'a> {
+    /// At a value, by its wire ([`Bindings::wires`]): each name of the value starts it.
+    Wire(usize),
+    /// At a label, or at a name that its body does not bind, in a file under repair.
+    Text(&'a str),
+}
+
+/// The wires drawn to each of the nodes asked about.
+struct Reached<'a> {
+    names: Names<'a>,
+    nodes: HashMap<&'a Loc, HashMap<Start<'a>, Vec<Input>>>,
+    /// What [`Reached::inputs`] found, once for all the names of one wire.
+    known: HashMap<(&'a Loc, Vec<Start<'a>>), Rc<Inputs>>,
 }
 
 impl<'a> Reached<'a> {
-    fn new(edit: &'a Edit, function: &'a Function, index: &'a Index, drawn: &'a [WireDrawn]) -> Reached<'a> {
-        let mut wires = ByEnds::new();
+    /// `asked`: the nodes asked about.
+    fn new(edit: &'a Edit, judge: &dyn Judge, function: &Function, index: &'a Index, drawn: &'a [WireDrawn], asked: &HashSet<&Loc>) -> Reached<'a> {
+        let names = Names::of(edit, function);
+        let bodies = bodies(edit, function);
+        let crossings = reads::crossings(edit, judge, function, (&names.bindings, &names.wires), asked);
+        let mut headers: HashMap<&Loc, Header> = HashMap::new();
+        let mut nodes: HashMap<&Loc, HashMap<Start, Vec<Input>>> = HashMap::new();
+        // A second name of a value that reaches an input which a wire of the value reaches already in that body is the same wire (spec 11). One
+        // name drawn twice there, for the two bounds of a range or twice in one `yield`, is two: no entry can name one of them.
+        let mut times: HashMap<(&Loc, Start, usize, Input, &str), usize> = HashMap::new();
+        let mut counted: HashSet<(&Loc, Start, usize, Input, usize)> = HashSet::new();
         for wire in drawn {
             let Some((value, node, input)) = parts(&wire.name) else { continue };
             let node = NodeName::parse(node);
             let found = edit.names.find(&node.text).and_then(|name| index.get(&(node.is_label, name))).map(Vec::as_slice);
-            if let Some([loc]) = found {
-                wires.entry((value, loc)).or_default().push((wire.body, input));
+            let Some([loc]) = found else { continue };
+            if !asked.contains(loc) {
+                continue;
+            }
+            let body = bodies.get(wire.body);
+            let header = headers.entry(loc).or_insert_with(|| Header::of(function, loc));
+            // From a node to the output of its name: it reaches no input of the node, not even the selector.
+            let to_its_output = input.is_none() && !node.is_label && node.text == value && body.is_some_and(Vec::is_empty);
+            let reached = header.input(edit, value, input, body == Some(&loc.body) && !to_its_output);
+            let output = || names.outputs.get(&edit.names.find(value).filter(|_| to_its_output)?).copied();
+            let read = output().or_else(|| names.read(value, body?)).map_or(Start::Text(value), Start::Wire);
+            let crossing = || crossings.get(loc)?.get(input?);
+            let starts: Vec<Start> = match crossing().filter(|_| reached == Input::Crossing) {
+                Some(wires) => wires.iter().map(|wire| Start::Wire(*wire)).collect(),
+                None => vec![read],
+            };
+            for start in starts {
+                let (reached, time) = match (&reached, start) {
+                    (Input::Crossing, Start::Wire(_)) => (Input::Crossing, 1),
+                    (reached, _) => {
+                        let reached = if *reached == Input::Crossing { Input::Named(value.to_owned()) } else { reached.clone() };
+                        let time = times.entry((loc, start, wire.body, reached.clone(), value)).or_insert(0);
+                        *time += 1;
+                        (reached, *time)
+                    }
+                };
+                if counted.insert((loc, start, wire.body, reached.clone(), time)) {
+                    nodes.entry(loc).or_default().entry(start).or_default().push(reached);
+                }
             }
         }
-        Reached { edit, function, wires }
+        Reached { names, nodes, known: HashMap::new() }
     }
 
-    /// The inputs of the node at `loc` that `value` reaches, one per wire.
-    fn inputs(&self, value: &str, loc: &Loc) -> Inputs {
-        let Some(wires) = self.wires.get(&(value, loc)) else { return Inputs::new(Vec::new()) };
-        let statement = scope::statement(self.function, loc);
-        let selector = statement.and_then(|statement| operand(statement, Slot::Selector));
-        // `h.timeout` is the duration, unless the value is named `timeout`: a notifier, or one that crosses the edge.
-        let events = statement.is_some_and(|statement| matches!(&statement.kind, StatementKind::Binding { value: Rhs::Events(_), .. }));
-        // The selector is drawn `n -> m`, or `n -> m.0` when `m` is also an output of the function (commands.md 9.2).
-        let unnamed = |input: &Option<&str>| input.is_none_or(|input| selector.is_some() && input == "0");
-        // Its wire is in the frame that holds the structure, the others without a name in its arms.
-        let selected = selector.is_some_and(|operand| self.edit.names.find(value).is_some_and(|name| reads(operand, name)));
-        let outside = wires.iter().enumerate().filter(|(_, (_, input))| selected && unnamed(input)).min_by_key(|(_, (body, _))| *body);
-        let outside = outside.map(|(at, _)| at);
-        let list = wires
-            .iter()
-            .enumerate()
-            .map(|(at, (_, input))| match input {
-                _ if outside == Some(at) => Input::Selector,
-                Some("timeout") if events && value != "timeout" => Input::Duration,
-                Some(input) if !unnamed(&Some(input)) => Input::read(input),
-                _ => Input::Inside,
-            })
-            .collect();
-        Inputs::new(list)
+    /// The inputs of the node at `loc` that the wires named `value` reach.
+    fn inputs(&mut self, value: &'a str, loc: &'a Loc) -> Rc<Inputs> {
+        let node = self.nodes.get(loc);
+        let mut starts: Vec<Start<'a>> = Vec::new();
+        if let Some(node) = node {
+            // Through the shorter list: many bodies can bind a name, and many values can reach a node.
+            match self.names.wires_named(value) {
+                Some(named) if named.len() < node.len() => {
+                    starts.extend(named.iter().map(|wire| Start::Wire(*wire)).filter(|start| node.contains_key(start)));
+                }
+                Some(named) => starts.extend(node.keys().filter(|start| matches!(start, Start::Wire(wire) if named.contains(wire)))),
+                None => {}
+            }
+            starts.extend(Some(Start::Text(value)).filter(|start| node.contains_key(start)));
+        }
+        starts.sort_unstable();
+        let made = |(_, starts): &(&Loc, Vec<Start>)| Rc::new(node.map_or_else(Inputs::default, |node| Inputs::of(node, starts, &self.names)));
+        Rc::clone(self.known.entry((loc, starts)).or_insert_with_key(made))
     }
 }
 
@@ -167,90 +381,146 @@ fn places(inputs: &[Input], fits: impl Fn(&Input) -> bool) -> Vec<usize> {
 }
 
 impl Inputs {
-    fn new(list: Vec<Input>) -> Inputs {
-        let mut written: HashMap<Input, Vec<usize>> = HashMap::new();
-        for (at, input) in list.iter().enumerate() {
-            match input {
-                Input::Selector => written.entry(Input::Place(None, 0)).or_default().push(at),
-                Input::Duration | Input::Inside => {}
-                Input::Place(None, _) | Input::Named(_) => written.entry(input.clone()).or_default().push(at),
-                Input::Place(Some(param), _) => {
-                    written.entry(input.clone()).or_default().push(at);
-                    written.entry(Input::Named(param.clone())).or_default().push(at);
-                }
+    /// Those that the wires `starts` reach, among the wires of a node.
+    fn of(node: &HashMap<Start, Vec<Input>>, starts: &[Start], names: &Names) -> Inputs {
+        // Of several wires of one name, an entry never names the places of one as one: a few tell that. Many names can each share a wire of
+        // many places.
+        let most = if starts.len() > 1 { MOST_NAMED + 1 } else { usize::MAX };
+        let mut found = Inputs::default();
+        for start in starts {
+            let wire = match start {
+                Start::Wire(wire) => Some(*wire),
+                Start::Text(_) => None,
+            };
+            for input in node.get(start).into_iter().flatten().take(most) {
+                found.add(wire, input);
+                found.origins.push(wire.and_then(|wire| names.origins.get(&wire).copied()));
             }
         }
-        Inputs { list, written }
+        let all: Vec<usize> = (0..found.list.len()).collect();
+        found.alone = if found.are_one(&all) {
+            all
+        } else {
+            // With several wires, the one that reaches an input without a name.
+            let unnamed = places(&found.list, |input| !matches!(input, Input::Named(_) | Input::Crossing | Input::Place(Some(_), _)));
+            if found.are_one(&unnamed) { unnamed } else { Vec::new() }
+        };
+        found
     }
 
-    /// The wires that an entry with the input `written` names, read as spec 11 reads it: several only when they count as one, the
-    /// same value in several places of one array or of one parameter.
-    fn named(&self, written: Option<&Input>) -> Vec<usize> {
-        let as_one = |found: Vec<usize>| -> Vec<usize> {
-            let mut params = found.iter().filter_map(|&at| self.list.get(at)).map(|input| match input {
-                Input::Place(param, _) => Some(param),
-                _ => None,
-            });
-            let first = params.next().flatten();
-            if found.len() == 1 || (first.is_some() && params.all(|param| param == first)) { found } else { Vec::new() }
+    fn add(&mut self, wire: Option<usize>, input: &Input) {
+        let at = self.list.len();
+        let mut write = |input: Input| self.written.entry(input).or_default().push(at);
+        match input {
+            Input::Selector => write(Input::Place(None, 0)),
+            Input::Duration | Input::Inside => {}
+            Input::Place(None, _) | Input::Named(_) => write(input.clone()),
+            Input::Place(Some(param), _) => {
+                write(input.clone());
+                write(Input::Named(param.clone()));
+            }
+            Input::Crossing => self.crossing.extend(wire.map(|wire| (wire, at))),
+        }
+        self.list.push(input.clone());
+        self.wires.push(wire);
+    }
+
+    /// Whether these count as one wire for an entry (spec 11): one alone, or one value in several places of one array or of one parameter.
+    fn are_one(&self, found: &[usize]) -> bool {
+        let place = |at: &usize| match (self.list.get(*at), self.wires.get(*at)) {
+            (Some(Input::Place(param, _)), Some(wire)) => Some((param, wire)),
+            _ => None,
         };
-        if let Some(written) = written {
-            return as_one(self.written.get(written).cloned().unwrap_or_default());
+        match found {
+            [] => false,
+            [_] => true,
+            [first, others @ ..] => place(first).is_some_and(|first| others.iter().all(|other| place(other) == Some(first))),
         }
-        let found = as_one((0..self.list.len()).collect());
-        if !found.is_empty() {
-            return found;
+    }
+
+    /// Those that reach the input `written`. The edge of a structure has each name of the value that crosses it.
+    fn at(&self, written: &Input, names: &Names) -> Cow<'_, [usize]> {
+        let exact = self.written.get(written).map_or(&[][..], Vec::as_slice);
+        let named = match written {
+            Input::Named(name) if !self.crossing.is_empty() => names.wires_named(name),
+            _ => None,
+        };
+        let Some(named) = named else { return Cow::Borrowed(exact) };
+        let mut found = exact.to_vec();
+        if named.len() < self.crossing.len() {
+            found.extend(named.iter().filter_map(|wire| self.crossing.get(wire)));
+        } else {
+            found.extend(self.crossing.iter().filter(|(wire, _)| named.contains(wire)).map(|(_, at)| *at));
         }
-        // With several wires, the one that reaches an input without a name.
-        as_one(places(&self.list, |input| !matches!(input, Input::Named(_) | Input::Place(Some(_), _))))
+        Cow::Owned(found)
+    }
+
+    /// The wires that an entry with the input `written` names, read as spec 11 reads it: several only when they count as one.
+    fn named(&self, written: Option<&Input>, names: &Names) -> Cow<'_, [usize]> {
+        let Some(written) = written else { return Cow::Borrowed(&self.alone) };
+        let found = self.at(written, names);
+        if self.are_one(&found) { found } else { Cow::Borrowed(&[]) }
     }
 
     /// Those that are `wanted`: none, one, or several that no entry tells apart.
-    fn find(&self, wanted: &Input) -> Vec<usize> {
+    fn find(&self, wanted: &Input, names: &Names) -> Cow<'_, [usize]> {
         match wanted {
-            Input::Place(..) | Input::Named(_) => self.written.get(wanted).cloned().unwrap_or_default(),
-            Input::Selector | Input::Duration | Input::Inside => places(&self.list, |input| input == wanted),
+            Input::Place(..) | Input::Named(_) => match self.written.get(wanted) {
+                Some(found) => Cow::Borrowed(found),
+                // A carry of the name of its initial value that goes leaves the value to cross the edge by that name.
+                None => self.at(wanted, names),
+            },
+            Input::Selector | Input::Duration | Input::Inside | Input::Crossing => Cow::Owned(places(&self.list, |input| input == wanted)),
         }
     }
 
-    /// The input by which an entry names the wire `at` alone, left out when it can be and `short`, or to the selector; none when
-    /// no entry can.
-    fn input_of(&self, at: usize, short: bool) -> Option<Option<String>> {
+    /// The input by which an entry from `value` names the wire `at` alone, left out when it can be and `short`, or to the selector; none when
+    /// no entry can. The edge of a structure is named by `value`, or by another name of that value when a clause has the name `value`.
+    fn input_of(&self, at: usize, short: bool, value: &str, names: &Names) -> Option<Option<String>> {
         let input = self.list.get(at)?;
-        let own = input.written();
-        let either = if short || *input == Input::Selector { [None, own] } else { [own, None] };
-        either.into_iter().find(|written| self.named(written.as_deref().map(Input::read).as_ref()) == [at])
+        let fits = |written: Option<&str>| *self.named(written.map(Input::read).as_ref(), names) == [at];
+        let left_out = || fits(None).then_some(None);
+        let own = || match input {
+            Input::Crossing => {
+                let of_the_wire = self.wires.get(at).copied().flatten().and_then(|wire| names.names.get(&wire));
+                let others = of_the_wire.into_iter().flatten().map(|name| names.edit.text(*name));
+                std::iter::once(value).chain(others).find(|name| fits(Some(name))).map(|name| Some(name.to_owned()))
+            }
+            input => input.written().filter(|written| fits(Some(written))).map(Some),
+        };
+        if short || *input == Input::Selector { left_out().or_else(own) } else { own().or_else(left_out) }
     }
 }
 
-impl Ends {
-    /// The input `input` as the command renamed it. The value that crosses the edge of a structure names its input, so both are
-    /// renamed together, and so is a carry; a parameter or a field bears no name of a value, whatever the two are called.
-    fn renamed(&self, input: &Input, now: &Inputs, renamed: &HashMap<&str, &str>) -> Input {
+impl Ends<'_> {
+    /// The input `input` as the command renamed it. The source of an arm has the name of a value, and a carry one of its own; a parameter or a
+    /// field bears no name of a value, whatever the two are called.
+    fn renamed(&self, input: &Input, renamed: &HashMap<&str, &str>) -> Input {
         match input {
-            Input::Named(name) if self.structure && *name == self.value.0 => Input::Named(self.value.1.clone()),
-            Input::Named(name) if self.structure && !now.written.contains_key(input) => {
+            Input::Named(name) if self.structure && !self.now.written.contains_key(input) => {
                 Input::Named((*renamed.get(name.as_str()).unwrap_or(&name.as_str())).to_owned())
             }
             other => other.clone(),
         }
     }
 
-    /// Where the wire that reached `was` is, among those that its value reaches now; `new`, those that it did not reach before.
-    fn follow(&self, was: &Input, now: &Inputs, new: &[&Input]) -> Now {
-        match now.find(was).as_slice() {
-            [one] => return Now::At(*one, false),
-            [] => {}
+    /// Where the wire that reached `was`, and started at `origin`, is among those that its value reaches now; `new`, those that it did not reach
+    /// before.
+    fn follow(&self, was: &Input, origin: Option<Origin>, new: &[&Input], names: &Names) -> Now {
+        let found = self.now.find(was, names);
+        // Several values of one name can cross the edge of a structure (R-2, R-3): the wire is the one of the same value.
+        let mut own = found.iter().filter(|at| origin.is_some() && self.now.origins.get(**at) == Some(&origin));
+        match (own.next(), own.next(), &*found) {
+            (Some(&one), None, _) | (_, _, &[one]) => return Now::At(one, false),
+            (_, _, []) => {}
             _ => return Now::Gone,
         }
         // The selector serves as the notch of its value, one wire outside for both (spec 11), and so does the duration of a
         // `timeout`: a value that becomes one of them, or that is it no more, keeps that wire.
-        let crossing = Input::Named(self.value.1.clone());
         let header = |input: &Input| matches!(input, Input::Selector | Input::Duration);
         let other = match was {
-            _ if !self.structure => Vec::new(),
-            was if header(was) => now.find(&crossing),
-            was if *was == crossing => places(&now.list, header),
+            was if header(was) => places(&self.now.list, |input| *input == Input::Crossing),
+            Input::Crossing => places(&self.now.list, header),
             _ => Vec::new(),
         };
         if let [one] = other.as_slice() {
@@ -258,69 +528,84 @@ impl Ends {
         }
         let may_be = new.iter().any(|input| match (was, input) {
             (Input::Place(param, _), Input::Place(other, _)) => param == other,
-            (Input::Named(_), Input::Named(_)) => !self.structure || **input != crossing,
+            (Input::Named(_) | Input::Crossing, Input::Named(_)) => true,
             _ => false,
         });
         if may_be { Now::Unsure } else { Now::Gone }
     }
 
+    /// The wires that `entry` must name now, and whether one of them went from the header of its structure to a notch, or back. None for an
+    /// entry that stays as it is.
+    fn wanted(&self, entry: &Entry, reached: &[Input], new: &[&Input], names: &Names) -> Option<(Vec<usize>, bool)> {
+        if entry.named.is_empty() || entry.named.len() > MOST_NAMED {
+            return None;
+        }
+        let (mut wires, mut moved) = (Vec::new(), false);
+        for (at, was) in entry.named.iter().filter_map(|&at| Some((at, reached.get(at)?))) {
+            match self.follow(was, self.reached.origins.get(at).copied().flatten(), new, names) {
+                Now::At(at, other) => {
+                    wires.push(at);
+                    moved |= other;
+                }
+                Now::Gone => {}
+                Now::Unsure => return None,
+            }
+        }
+        wires.sort_unstable();
+        Some((wires, moved))
+    }
+
     /// The entries that the command would make name another wire, each with the inputs of those that take its place, none when it
-    /// goes.
-    fn rewritten(&self, now: &Inputs, renamed: &HashMap<&str, &str>) -> Vec<(Id, Vec<Option<String>>)> {
+    /// goes. `copied`: as for [`copies`].
+    fn rewritten(&self, names: &Names, renamed: &HashMap<&str, &str>, copied: &mut usize) -> Vec<(Id, Vec<Option<String>>)> {
+        let now = &self.now;
         if now.list.is_empty() {
             // Replacing the last read drops its route. Other commands decide which disconnected entries to keep.
             return self
                 .entries
                 .iter()
-                .filter(|entry| self.lost_endpoint && (!entry.named.is_empty() || (self.lost_read && entry.written.is_none())))
+                .filter(|entry| entry.lost_endpoint && (!entry.named.is_empty() || (entry.lost_read && entry.written.is_none())))
                 .map(|entry| (entry.id, Vec::new()))
                 .collect();
         }
-        let reached: Vec<Input> = self.reached.list.iter().map(|input| self.renamed(input, now, renamed)).collect();
+        let reached: Vec<Input> = self.reached.list.iter().map(|input| self.renamed(input, renamed)).collect();
         let before: HashSet<&Input> = reached.iter().collect();
         let new: Vec<&Input> = now.list.iter().filter(|input| !before.contains(input)).collect();
-        // The wires that each entry must name; none for one that stays as it is, with those that it names.
-        let mut wanted: Vec<(&Entry, Vec<usize>, bool)> = Vec::new();
+        // What the entries that write one input must name, found once for them all; none for those that stay as they are.
+        let mut wanted: HashMap<Option<&Input>, Option<(Vec<usize>, bool)>> = HashMap::new();
         let mut taken: HashSet<usize> = HashSet::new();
-        'entries: for entry in &self.entries {
-            let mut wires = Vec::new();
-            let mut moved = false;
-            if !entry.named.is_empty() && entry.named.len() <= MOST_NAMED {
-                for was in entry.named.iter().filter_map(|&at| reached.get(at)) {
-                    match self.follow(was, now, &new) {
-                        Now::At(at, other) => {
-                            wires.push(at);
-                            moved |= other;
-                        }
-                        Now::Gone => {}
-                        Now::Unsure => {
-                            taken.extend(now.named(entry.written.as_ref()));
-                            continue 'entries;
-                        }
-                    }
-                }
-                wires.sort_unstable();
-                if !moved {
-                    taken.extend(&wires);
-                }
-                wanted.push((entry, wires, moved));
-            } else {
-                taken.extend(now.named(entry.written.as_ref()));
+        for entry in &self.entries {
+            let written = entry.written.as_ref();
+            if wanted.contains_key(&written) {
+                continue;
+            }
+            let found = self.wanted(entry, &reached, &new, names);
+            match &found {
+                Some((_, true)) => {}
+                Some((wires, false)) => taken.extend(wires),
+                None => taken.extend(now.named(written, names).iter()),
+            }
+            wanted.insert(written, found);
+        }
+        for (written, found) in &mut wanted {
+            let Some((wires, moved)) = found else { continue };
+            // A wire has one entry (`LC5007`): the one that is its own, before the one that the header of the structure had.
+            if *moved {
+                wires.retain(|at| !taken.contains(at));
+            }
+            if !wires.is_empty() && *now.named(*written, names) == **wires {
+                *found = None;
             }
         }
-        wanted
-            .into_iter()
-            .filter_map(|(entry, mut wires, moved)| {
-                // A wire has one entry (`LC5007`): the one that is its own, before the one that the header of the structure had.
-                if moved {
-                    wires.retain(|at| !taken.contains(at));
-                }
-                if !wires.is_empty() && now.named(entry.written.as_ref()) == wires {
-                    return None;
-                }
-                Some((entry.id, wires.into_iter().filter_map(|at| now.input_of(at, entry.written.is_none())).collect()))
-            })
-            .collect()
+        let mut to = Vec::new();
+        for entry in &self.entries {
+            let Some(Some((wires, _))) = wanted.get(&entry.written.as_ref()) else { continue };
+            if copies(copied, entry.points, wires.len()) {
+                let input = |at: &usize| now.input_of(*at, entry.written.is_none(), &entry.value.1, names);
+                to.push((entry.id, wires.iter().filter_map(input).collect()));
+            }
+        }
+        to
     }
 }
 
@@ -344,9 +629,12 @@ fn destination<'i>(function: &Function, index: &'i Index, to: &TerminalRef, repl
     })
 }
 
+/// An entry whose node the command changed: its id and the number of its points, what it writes in the text before and now, and its node in each.
+type Changed<'a> = ((Id, usize), Texts, Texts, &'a Loc, &'a Loc);
+
 /// The entries of `edit` from a value to a node that the command changed, with what it named in the text before, and
 /// the wires of that text, drawn only when a node that an entry names changed.
-fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Ends>, Option<Vec<WireDrawn>>), EditError> {
+fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Entry>, Option<Vec<WireDrawn>>), EditError> {
     if entries(edit).next().is_none() {
         return Ok((Vec::new(), None));
     }
@@ -365,11 +653,11 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Ends>, Option<Vec<Wire
         }
         scope::all(old).into_iter().find(|at| scope::statement(old, at).is_some_and(|statement| statement.id == id))
     });
-    let was: HashMap<Id, (&TerminalRef, &TerminalRef)> = entries(&before).map(|(id, from, to)| (id, (from, to))).collect();
+    let was: HashMap<Id, (&TerminalRef, &TerminalRef)> = entries(&before).map(|(id, from, to, _)| (id, (from, to))).collect();
     // Whether the command changed a node, asked once: a structure is compared whole.
     let mut changed: HashMap<(&Loc, &Loc), bool> = HashMap::new();
-    let mut found: Vec<(Id, Texts, Texts, &Loc, &Loc)> = Vec::new();
-    for (id, from, to) in entries(edit) {
+    let mut found: Vec<Changed> = Vec::new();
+    for (id, from, to, points) in entries(edit) {
         let Some(&(old_from, old_to)) = was.get(&id) else { continue };
         let (Some(old_loc), Some(loc)) = (destination(old, &old_index, old_to, old_replaced.as_ref()), destination(new, &new_index, to, replaced))
         else {
@@ -378,39 +666,51 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Ends>, Option<Vec<Wire
         let (old_texts, texts) = (texts_of(&before, old_from, old_to), texts_of(edit, from, to));
         // An input that the command wrote, the place of an element that moved up, is as the command wrote it.
         if old_texts.2 == texts.2 && *changed.entry((old_loc, loc)).or_insert_with(|| scope::statement(old, old_loc) != scope::statement(new, loc)) {
-            found.push((id, old_texts, texts, old_loc, loc));
+            found.push(((id, points), old_texts, texts, old_loc, loc));
         }
     }
     if found.is_empty() {
         return Ok((Vec::new(), None));
     }
     let drawn = judge.wires(&edit.path, &edit.original);
-    let reached = Reached::new(&before, old, &old_index, &drawn);
+    let asked: HashSet<&Loc> = found.iter().map(|(_, _, _, was, _)| *was).collect();
+    let mut reached = Reached::new(&before, judge, old, &old_index, &drawn, &asked);
     // Some operands have no drawn wire. Compare the reads of the replaced node once for all its entries.
     let replaced_reads = found
         .iter()
         .find(|(_, _, _, _, loc)| edit.replaced_input_of.as_ref() == Some(*loc))
         .map(|(_, _, _, was, now)| (reads::of(&before, judge, old, &old_index, was), reads::of(edit, judge, new, &new_index, now)));
-    let mut ends: Vec<Ends> = Vec::new();
-    let mut of_ends: HashMap<(String, String, &Loc), usize> = HashMap::new();
-    for (id, (old_value, ..), (value, _, input), old_loc, loc) in found {
-        let at = *of_ends.entry((old_value.clone(), value.clone(), loc)).or_insert_with(|| {
-            let structure = scope::statement(new, loc).is_some_and(is_structure);
-            let reached = reached.inputs(&old_value, old_loc);
-            let lost_endpoint = edit.replaced_input_of.as_ref() == Some(loc)
-                && replaced_reads.as_ref().is_some_and(|(_, now)| edit.names.find(&value).is_none_or(|name| !now.contains(&name)));
-            let lost_read = lost_endpoint
-                && replaced_reads.as_ref().is_some_and(|(was, _)| before.names.find(&old_value).is_some_and(|name| was.contains(&name)));
-            ends.push(Ends { value: (old_value, value), node: loc.clone(), structure, reached, entries: Vec::new(), lost_endpoint, lost_read });
-            ends.len() - 1
-        });
-        let Some(of) = ends.get_mut(at) else { continue };
+    let mut touched: Vec<Entry> = Vec::with_capacity(found.len());
+    let mut nodes: HashMap<&Loc, Rc<Loc>> = HashMap::new();
+    // What the entries that write one input name among the same wires, found once for them all.
+    let mut known: HashMap<(*const Inputs, Option<Input>), Rc<[usize]>> = HashMap::new();
+    for ((id, points), (old_value, ..), (value, _, input), old_loc, loc) in &found {
+        let inputs = reached.inputs(old_value, old_loc);
         let written = input.as_deref().map(Input::read);
-        let named = of.reached.named(written.as_ref());
-        of.entries.push(Entry { id, written, named });
+        let named = known
+            .entry((Rc::as_ptr(&inputs), written.clone()))
+            .or_insert_with(|| Rc::from(inputs.named(written.as_ref(), &reached.names).into_owned()))
+            .clone();
+        let lost_endpoint = edit.replaced_input_of.as_ref() == Some(*loc)
+            && replaced_reads.as_ref().is_some_and(|(_, now)| edit.names.find(value).is_none_or(|name| !now.contains(&name)));
+        let lost_read =
+            lost_endpoint && replaced_reads.as_ref().is_some_and(|(was, _)| before.names.find(old_value).is_some_and(|name| was.contains(&name)));
+        touched.push(Entry {
+            id: *id,
+            value: (old_value.clone(), value.clone()),
+            written,
+            points: *points,
+            node: Rc::clone(nodes.entry(loc).or_insert_with(|| Rc::new((*loc).clone()))),
+            reached: inputs,
+            named,
+            lost_endpoint,
+            lost_read,
+        });
     }
-    ends.retain(|of| of.lost_read || of.entries.iter().any(|entry| !entry.named.is_empty()));
-    Ok((ends, Some(drawn)))
+    if touched.iter().all(|entry| !entry.lost_read && entry.named.is_empty()) {
+        touched.clear();
+    }
+    Ok((touched, Some(drawn)))
 }
 
 /// Puts `to` in place of the entries of these ids: one entry per input, none when the list is empty.
@@ -441,17 +741,37 @@ pub(crate) fn rewrite(edit: &mut Edit, to: &HashMap<Id, Vec<Option<String>>>) {
 /// After a command, each entry of `layout` that it left names the wire that it named before, or goes with that wire; a wire
 /// that the command draws takes no route. `renamed`: what the command renamed. The wires of the text before, when it asked them.
 pub(crate) fn routes(edit: &mut Edit, judge: &dyn Judge, renamed: &[Renamed]) -> Result<Option<Vec<WireDrawn>>, EditError> {
-    let (found, before) = touched(edit, judge)?;
-    if found.is_empty() {
+    let (entries, before) = touched(edit, judge)?;
+    if entries.is_empty() {
         return Ok(before);
     }
     let drawn = judge.wires(&edit.path, &edit.render()?);
     let function = edit.body_function()?;
     let index = fragment::index(function);
-    let reached = Reached::new(edit, function, &index, &drawn);
-    let renamed: HashMap<&str, &str> =
+    let asked: HashSet<&Loc> = entries.iter().map(|entry| &*entry.node).collect();
+    let mut reached = Reached::new(edit, judge, function, &index, &drawn, &asked);
+    let mut renamed: HashMap<&str, &str> =
         renamed.iter().filter(|renamed| renamed.file == edit.path).map(|renamed| (renamed.from.as_str(), renamed.to.as_str())).collect();
-    let to: HashMap<Id, Vec<Option<String>>> = found.iter().flat_map(|of| of.rewritten(&reached.inputs(&of.value.1, &of.node), &renamed)).collect();
+    // The start of an entry tells the new name of its value too.
+    for entry in &entries {
+        renamed.entry(&entry.value.0).or_insert(&entry.value.1);
+    }
+    let mut ends: Vec<Ends> = Vec::new();
+    let mut of_ends: HashMap<(*const Inputs, *const Inputs), usize> = HashMap::new();
+    for entry in &entries {
+        let now = reached.inputs(&entry.value.1, &entry.node);
+        let at = *of_ends.entry((Rc::as_ptr(&entry.reached), Rc::as_ptr(&now))).or_insert_with(|| {
+            let structure = scope::statement(function, &entry.node).is_some_and(is_structure);
+            ends.push(Ends { structure, reached: Rc::clone(&entry.reached), now, entries: Vec::new() });
+            ends.len() - 1
+        });
+        if let Some(of) = ends.get_mut(at) {
+            of.entries.push(entry);
+        }
+    }
+    let mut copied = edit.points_copied;
+    let to: HashMap<Id, Vec<Option<String>>> = ends.iter().flat_map(|of| of.rewritten(&reached.names, &renamed, &mut copied)).collect();
+    edit.points_copied = copied;
     if !to.is_empty() {
         rewrite(edit, &to);
         crate::layout::drop_empty(edit);
