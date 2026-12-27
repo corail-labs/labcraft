@@ -185,7 +185,7 @@ jobs:
             export DISPLAY=:99
             for _ in $(seq 100); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
           fi
-          LABCRAFT_FRAMES=1 "./labcraft$EXE" examples/first_bench.lcf 2> .window/stderr.txt &
+          LABCRAFT_FRAMES=1 "./labcraft$EXE" examples/missing.lcf 2> .window/stderr.txt &
           window=$!
           drawn='^labcraft: the motion, [0-9]+ nodes:'
           for _ in $(seq 180); do
