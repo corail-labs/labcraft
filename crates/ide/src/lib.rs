@@ -6994,9 +6994,6 @@ impl Content<'_> {
                 },
             }
         }
-        if shipped {
-            return at;
-        }
         if let Some((structure, arm)) = response.tab {
             self.asked
                 .push(panels::Asked::Command("view.set_state".to_owned(), json!({ "function": function, "state": { "arms": { structure: arm } } })));
