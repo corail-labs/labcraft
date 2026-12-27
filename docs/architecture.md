@@ -357,10 +357,10 @@ character boundary, and these crates hold little numerical code.
 
 | `cargo xtask` | Checks |
 |---|---|
-| `ci` | The whole gate: `lint`, `test`, `bounds` and `wasm`, in that order, stopping at the first failure. Everything below but `setup`, `figures`, `frames`, `unicode`, `fuzz-licences`, `pr-body`, `release-notes`, `notices`, `web`, `web-smoke` and `web-serve`. The workflow `checks` runs these parts in jobs of their own, side by side (section 8). Under Windows `test` and `wasm` run without `RUSTC_WRAPPER` (sccache), and say so when it was set: through a wrapper, some command lines go over the limit of Windows |
+| `ci` | The whole gate: `lint`, `stack`, `test`, `bounds` and `wasm`, in that order, stopping at the first failure. Everything below but `setup`, `figures`, `frames`, `unicode`, `fuzz-licences`, `pr-body`, `release-notes`, `notices`, `web`, `web-smoke` and `web-serve`. The workflow `checks` runs these parts in jobs of their own, side by side (section 8). Under Windows `test` and `wasm` run without `RUSTC_WRAPPER` (sccache), and say so when it was set: through a wrapper, some command lines go over the limit of Windows |
 | `setup` | Not a check: installs what `ci` needs beyond the toolchain of `rust-toolchain.toml` and is missing, the target `wasm32-unknown-unknown` and `wasm-bindgen-test-runner` at the version of `wasm-bindgen` in `Cargo.lock` (`cargo install --locked`), printing each command before it runs it; then reports Python (for `hooks`) and `cargo-nextest`, which it does not install, and fails on Windows when a folder of the path of the repository starts with `x` or `u`, which the WASM test runner writes raw into JavaScript, where it reads as an escape |
 | `lint` | `cargo fmt --check`, then `layers`, `licences`, `libs`, `codes`, `commands`, `assets`, `clean-room`, `docs` and `packaging` below, then `clippy -D warnings` |
-| `test` | `stack` below, then the tests of the workspace: through `cargo-nextest` when it is installed, which runs the test binaries side by side (but the tests that `.config/nextest.toml` runs alone), in two runs: every test but the test-group `clock`, then that group, last and alone (section 11.6); then the doctests, which nextest does not run; through `cargo test` otherwise, so that the gate needs no other tool. The runs before the doctests all go to the end, and the command says which failed. Our crates are built with `opt-level = 1` there (`[profile.test]` of `Cargo.toml`) |
+| `test` | The tests of the workspace: through `cargo-nextest` when it is installed, which runs the test binaries side by side (but the tests that `.config/nextest.toml` runs alone), in two runs: every test but the test-group `clock`, then that group, last and alone (section 11.6); then the doctests, which nextest does not run; through `cargo test` otherwise, so that the gate needs no other tool. The runs before the doctests all go to the end, and the command says which failed. Our crates are built with `opt-level = 1` there (`[profile.test]` of `Cargo.toml`) |
 | `stack` | `tests/stack.rs` of `format`, `check` and `ir` at `opt-level = 0`, since an optimized build takes far less stack. At the ceiling of nesting, `format` and `check` each take at most half of `STACK_SIZE` (section 4), and the figures are printed; `ir` lowers within `STACK_SIZE` (section 10.2) |
 | `layers` | A crate depends only on lower layers, and directly on no UI toolkit below L7, from `cargo metadata` and a table, as in GridCraft. A crate missing from the table is an error |
 | `licences` | No GPL, LGPL or AGPL dependency (D-23), on any platform, tests and tools included; a licence that cannot be read is an error. Refusing is ours: SolidCraft's command of that name lists the licences for a release |
@@ -445,23 +445,22 @@ The workflow `checks` runs the parts of `cargo xtask ci` side by side, one job e
 workflow, any finding an error, at a version pinned with the SHA-256 of its archive, and so is the `shellcheck` it gives
 to each `run:` step (without pyflakes), so that the findings are those of these versions alone; the parser of
 PowerShell on every `.ps1` of `packaging/`, through
-`.github/scripts/parse-powershell.ps1`; then `cargo xtask hooks` and `cargo xtask lint`), `test` (`cargo xtask test`, with `cargo-nextest`) and `release`
+`.github/scripts/parse-powershell.ps1`; then `cargo xtask hooks` and `cargo xtask lint`), `stack` (`cargo xtask stack`), `test` (`cargo xtask test`, with `cargo-nextest`) and `release`
 (`bounds`, `wasm` and the figures of the viewer) and `web` (`cargo xtask web` and `web-smoke`, which keeps the site
-built to download, section 11.5). A last job, `checks`, passes only when the four passed, or were skipped for prose (below). It runs
+built to download, section 11.5). A last job, `checks`, passes only when the five passed, or were skipped for prose (below). It runs
 even when one of them failed or was cancelled, since GitHub counts a skipped required check as passed, and it is
-the only check GitHub requires on `main`. Each job keeps a cache of its own, which only `main` saves and pull
+the only check GitHub requires on `main`. Each job but `stack` and `windows-stack` keeps a cache of its own, which only `main` saves and pull
 requests restore. Past the 10 GB that GitHub keeps for a repository, it removes the caches used least recently,
 which are the older ones. `rust-toolchain.toml` pins the version of Rust,
 for CI and for every machine: a new stable must not empty the caches or bring new lints of clippy by itself, so
 it changes in a pull request of its own.
 
 The workflow `checks` also has a job `windows`, which runs the tests of `labcraft-cli`, `labcraft-libs` and `labcraft` with
-`cargo-nextest` (the test-group `clock` last, then the doctests, as `cargo xtask test` does; section 11.6), then
-`cargo xtask stack`: paths, walking folders, atomic writes and the stack taken differ there, and the crates are the
-same. GitHub does not require it either, and
-a red one stops the merge in the same way.
+`cargo-nextest` (the test-group `clock` last, then the doctests, as `cargo xtask test` does; section 11.6), and a job
+`windows-stack`, which runs `cargo xtask stack`: paths, walking folders, atomic writes and the stack taken differ there,
+and the crates are the same. GitHub requires neither, and a red one stops the merge in the same way.
 
-A pull request that changes only prose skips `test`, `release`, `web`, `windows` and `fuzz`; `lint` always runs,
+A pull request that changes only prose skips `stack`, `test`, `release`, `web`, `windows`, `windows-stack` and `fuzz`; `lint` always runs,
 since it checks the documents too, and so does every job on `main`. A first job, `changes`, in each of the two
 workflows, decides with `.github/scripts/code-changed.sh`, from the files of the merge commit against the base: a
 changed file is prose when it is a Markdown file at the root, directly in `docs/`, in `.claude/agents/` or

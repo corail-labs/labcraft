@@ -3,7 +3,7 @@
 //! explicit work lists; constants and types recurse, as `check` does, within that stack.
 //!
 //! The tests are built with `opt-level = 1` (`Cargo.toml`), which takes far less stack than a debug build.
-//! `cargo xtask stack`, which `cargo xtask test` runs too, runs this file without optimization.
+//! `cargo xtask stack`, which `cargo xtask ci` runs too, runs this file without optimization.
 
 use std::borrow::Cow;
 
