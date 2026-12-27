@@ -19,7 +19,7 @@ fn canvas(harness: &mut Harness<'_, State>) -> egui::Rect {
 }
 
 /// What the middle of the status bar shows, by its element: a hidden one has no size.
-fn shown_in_bar(harness: &Harness<'_, State>, text: &str) -> Option<egui::Rect> {
+pub(super) fn shown_in_bar(harness: &Harness<'_, State>, text: &str) -> Option<egui::Rect> {
     let bottom = harness.ctx.content_rect().bottom();
     harness.query_all_by_label(text).map(|node| node.rect()).find(|rect| in_bar(*rect, bottom))
 }
@@ -418,7 +418,7 @@ fn a_run_of_an_agent_leaves_the_panels_as_they_are() {
     assert!(!announced(&harness).iter().any(|text| text.starts_with("Run answer")), "{:?}", announced(&harness));
 }
 
-fn settings_unread() -> Notice {
+pub(super) fn settings_unread() -> Notice {
     Notice::open_file("settings.toml cannot be read: line 3", PathBuf::from("/config/settings.toml"))
 }
 

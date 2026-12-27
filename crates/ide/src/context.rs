@@ -1,0 +1,67 @@
+//! The entries of the context menus outside the canvas (ide.md 1, "One name for one thing"): a line of `Project`, of the view
+//! `Type`, of `Problems` and of `Console`, an element of the view `Panel`, the view `Text`. Their names are those of
+//! [`crate::table`].
+
+use egui::{Id, Popup, Rect, SetOpenCommand, Ui};
+
+use crate::{keys, table};
+
+/// The keys that a line or an element which has the keyboard reads itself, whatever the keymap gives to the canvas.
+pub const RENAME_KEY: &str = "F2";
+pub const DELETE_KEY: &str = "Delete";
+
+/// An entry by the name of its command, greyed with the reason on hover when it cannot be done now. Whether it is chosen, which
+/// closes the menu.
+pub fn entry(ui: &mut Ui, id: &str, key: Option<&str>, can: Result<(), String>) -> bool {
+    named(ui, table::name(id), key, can)
+}
+
+/// [`entry`] by a name of its own.
+pub fn named(ui: &mut Ui, name: &str, key: Option<&str>, can: Result<(), String>) -> bool {
+    let button = egui::Button::new(name);
+    let button = if let Some(key) = key { button.shortcut_text(key) } else { button };
+    let response = ui.add_enabled(can.is_ok(), button);
+    let chosen = response.clicked();
+    if let Err(why) = can {
+        response.on_disabled_hover_text(why);
+    }
+    if chosen {
+        ui.close();
+    }
+    chosen
+}
+
+/// The menu of a right click that no single widget takes, which `clicked` says for this frame.
+pub fn menu_at_pointer(ui: &Ui, id: Id, clicked: bool, entries: impl FnOnce(&mut Ui)) {
+    let opened = clicked.then_some(SetOpenCommand::Bool(true));
+    Popup::menu(&ui.response()).id(id).open_memory(opened).at_pointer_fixed().show(entries);
+}
+
+/// The menu `Copy` of the lines of the list `of`, drawn once after them: `clicked`, the text of the line right-clicked in this frame. It
+/// is kept from the click, since the lines can go or change under the menu.
+pub fn copy_menu(ui: &Ui, of: &str, clicked: Option<String>) {
+    let id = Id::unique(("labcraft-copy", of));
+    let (mut count, mut text) = ui.data(|data| data.get_temp::<(u64, String)>(id)).unwrap_or_default();
+    let opened = clicked.is_some();
+    if let Some(clicked) = clicked {
+        // A menu of its own for each click: egui closes an open one on a click, so a click on another line would only close it.
+        (count, text) = (count.wrapping_add(1), clicked);
+        ui.data_mut(|data| data.insert_temp(id, (count, text.clone())));
+    }
+    menu_at_pointer(ui, id.with(count), opened, |ui| {
+        if entry(ui, keys::COPY, None, Ok(())) {
+            ui.ctx().copy_text(text);
+        }
+    });
+}
+
+/// Whether `area`, of a line made of several widgets, was right-clicked in this frame.
+pub fn right_clicked(ui: &Ui, area: Rect) -> bool {
+    ui.input(|input| input.pointer.secondary_clicked()) && ui.rect_contains_pointer(area)
+}
+
+/// Whether the line drawn from `top` down to the cursor of `ui` was right-clicked in this frame: anywhere on it, its blank end
+/// included.
+pub fn line_clicked(ui: &Ui, top: f32) -> bool {
+    right_clicked(ui, Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top()))
+}

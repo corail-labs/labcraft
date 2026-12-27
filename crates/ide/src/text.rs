@@ -8,9 +8,10 @@
 
 use std::sync::Arc;
 
+use craft_keymap::{CommandRef, Keymap};
 use egui::{Color32, FontId, RichText};
 use kit_text::lsp_types::GotoDefinitionResponse;
-use kit_text::{Code, Highlighter, LanguageService, Published, Span, position_of};
+use kit_text::{Action, Code, Highlighter, LanguageService, Published, Span, position_of};
 use labcraft_format::{Lexer, TokenKind};
 use labcraft_types::{Interner, Limits, Report};
 
@@ -18,7 +19,9 @@ pub use crate::service::Known;
 use crate::service::{self, Scanned, Service};
 use serde_json::{Value, json};
 
+use crate::context::entry;
 use crate::host::{Host, Reply};
+use crate::keys;
 
 /// At most this much text is read for the view *(proposed)*: past it, the view says the rest is cut.
 pub const MAX_TEXT: usize = 16 * 1024 * 1024;
@@ -26,6 +29,8 @@ pub const MAX_TEXT: usize = 16 * 1024 * 1024;
 pub const MAX_EDIT: usize = labcraft_engine::text::MAX_SAVE;
 /// The pause of the keys after which the text is written, in seconds (commands.md 9.1).
 pub const PAUSE: f64 = 0.5;
+
+const SHIPPED: &str = "A file of a shipped library: read only";
 
 /// What a token is, for its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +216,20 @@ pub struct Said {
     pub definition: Option<GotoDefinitionResponse>,
     /// A definition was asked, and there is none there.
     pub nowhere: bool,
+    /// Its menu asks for the text of the clipboard, which egui gives at a later frame: it goes in [`Editing::act`].
+    pub paste: bool,
+    /// Its menu asks for [`Editing::format`].
+    pub format: bool,
+}
+
+/// What an entry of the menu of the view does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Chosen {
+    /// As its key does it in the field.
+    Act(Action),
+    Paste,
+    Definition,
+    Format,
 }
 
 /// The text of a file, as the view edits it.
@@ -261,6 +280,8 @@ pub struct Editing {
     format_asked: bool,
     /// F12 asks where the name at the cursor is defined, at the next frame of the view.
     pub go_to_definition: bool,
+    /// What its menu does to the field, at the next frame of the view, as the key does it.
+    pub act: Option<Action>,
 }
 
 struct Base {
@@ -323,12 +344,23 @@ impl Editing {
             reveal: None,
             format_asked: false,
             go_to_definition: false,
+            act: None,
         }
     }
 
     /// Shown, not written: too large, or of a shipped library.
     fn read_only(&self) -> bool {
         self.too_large || self.shipped
+    }
+
+    fn why_read_only(&self) -> Option<String> {
+        if self.cut {
+            Some(format!("The rest of the file is not shown: past {} MiB. Read only", MAX_TEXT / 1024 / 1024))
+        } else if self.too_large {
+            Some(format!("This file is over {} MiB: the Text view shows it, read only", MAX_EDIT / 1024 / 1024))
+        } else {
+            self.shipped.then(|| SHIPPED.to_owned())
+        }
     }
 
     pub fn loading(&self) -> bool {
@@ -586,18 +618,58 @@ impl Editing {
         }
     }
 
-    /// "Format file" (`keys::FORMAT`, `file.format`): at once when the file holds the text, else once the text typed is
-    /// written. What to say when it cannot be.
-    pub fn format(&mut self, host: &dyn Host) -> Option<&'static str> {
-        if self.read_only() || self.loading() {
-            return Some("This text cannot be formatted here");
+    /// Whether "Format file" can act now, or why not.
+    fn can_format(&self) -> Result<(), String> {
+        if let Some(why) = self.why_read_only() {
+            return Err(why);
+        }
+        if self.loading() {
+            return Err("This text cannot be formatted here".to_owned());
         }
         // The text that does not parse is the one sent last: nothing will be written to format.
         if matches!(self.status, Status::Unparsed { .. }) && self.saving.is_none() && self.sent == Some(self.code.field.revision()) {
-            return Some("The text does not read: fix it before formatting");
+            return Err("The text does not read: fix it before formatting".to_owned());
         }
         if self.status == Status::Stale {
-            return Some("The file changed while you typed: choose a text first");
+            return Err("The file changed while you typed: choose a text first".to_owned());
+        }
+        Ok(())
+    }
+
+    /// The menu of a right click on the field (ide.md 7): what is chosen.
+    fn menu(&self, ui: &mut egui::Ui, keymap: &Keymap) -> Option<Chosen> {
+        let written = self.why_read_only().map_or(Ok(()), Err);
+        let selected = if self.code.field.selection().is_empty() { Err("No text is selected".to_owned()) } else { Ok(()) };
+        let groups = [
+            vec![
+                (keys::CUT, written.clone().and(selected.clone()), Chosen::Act(Action::Cut)),
+                (keys::COPY, selected, Chosen::Act(Action::Copy)),
+                (keys::PASTE, written, Chosen::Paste),
+                (keys::SELECT_ALL, Ok(()), Chosen::Act(Action::SelectAll)),
+            ],
+            vec![(keys::DEFINITION, Ok(()), Chosen::Definition)],
+            vec![(keys::FORMAT, self.can_format(), Chosen::Format)],
+        ];
+        let mut chosen = None;
+        for (rank, group) in groups.into_iter().enumerate() {
+            if rank > 0 {
+                ui.separator();
+            }
+            for (id, can, does) in group {
+                let key = keys::key_of(keymap, &CommandRef::new(id));
+                if entry(ui, id, key.as_deref(), can) {
+                    chosen = Some(does);
+                }
+            }
+        }
+        chosen
+    }
+
+    /// "Format file" (`keys::FORMAT`, `file.format`): at once when the file holds the text, else once the text typed is
+    /// written. What to say when it cannot be.
+    pub fn format(&mut self, host: &dyn Host) -> Option<String> {
+        if let Err(why) = self.can_format() {
+            return Some(why);
         }
         if self.dirty() || self.saving.is_some() {
             self.format_asked = true;
@@ -640,8 +712,16 @@ impl Editing {
         }
     }
 
-    /// The view: its banner, then the field. What a banner asked for, and a definition asked by Ctrl+click.
-    pub fn show(&mut self, ui: &mut egui::Ui, dark: bool, select: Color32, tints: &[(usize, Color32)], known: &Known<'_>) -> Said {
+    /// The view: its banner, then the field and its menu, with the keys of `keymap`. What a banner asked for, a definition asked by
+    /// Ctrl+click, and what the menu asks.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        (dark, select): (bool, Color32),
+        tints: &[(usize, Color32)],
+        known: &Known<'_>,
+        keymap: &Keymap,
+    ) -> Said {
         let mut asked = None;
         if let Some(failure) = &self.failure {
             ui.label(RichText::new(failure).color(ui.visuals().warn_fg_color));
@@ -688,26 +768,33 @@ impl Editing {
             }
             Status::Failed(message) => banner(ui, warn, &format!("The text was not written: {message}"), &[], &mut asked),
         }
-        if self.too_large {
-            let why = if self.cut {
-                format!("The rest of the file is not shown: past {} MiB. Read only", MAX_TEXT / 1024 / 1024)
-            } else {
-                format!("This file is over {} MiB: the Text view shows it, read only", MAX_EDIT / 1024 / 1024)
-            };
+        if let Some(why) = self.why_read_only() {
             ui.label(RichText::new(why).weak());
-        } else if self.shipped {
-            ui.label(RichText::new("A file of a shipped library: read only").weak());
         }
         let style = style(dark, select, ui.visuals());
         let label = format!("Text of {}", self.file);
-        let shown = kit_text_egui::Shown { read_only: self.read_only(), tints, reveal: self.reveal.take(), label: &label };
+        let shown = kit_text_egui::Shown { read_only: self.read_only(), tints, reveal: self.reveal.take(), act: self.act.take(), label: &label };
         let mut service = Service { file: &self.file, known, published: &mut self.published, scanned: &mut self.scanned };
         let output = kit_text_egui::show(ui, ("ide-text", &self.file), &mut self.code, &mut service, &style, &shown);
         // Ctrl+click there, or F12 at the cursor.
         let asked_at = output.definition.or_else(|| std::mem::take(&mut self.go_to_definition).then(|| self.code.field.selection().head));
         let definition = asked_at.and_then(|at| service.definition(&self.code.field, position_of(&self.code.field, at)));
-        self.field_id = Some(output.response.id);
-        Said { asked, nowhere: asked_at.is_some() && definition.is_none(), definition }
+        let field = output.response;
+        self.field_id = Some(field.id);
+        let mut chosen = None;
+        field.context_menu(|ui| chosen = self.menu(ui, keymap));
+        if chosen.is_some() {
+            // The click on the entry took the keyboard, and the field does what was chosen at its next frame.
+            field.request_focus();
+            ui.ctx().request_repaint();
+        }
+        let (paste, format) = (chosen == Some(Chosen::Paste), chosen == Some(Chosen::Format));
+        match chosen {
+            Some(Chosen::Act(action)) => self.act = Some(action),
+            Some(Chosen::Definition) => self.go_to_definition = true,
+            Some(Chosen::Paste | Chosen::Format) | None => {}
+        }
+        Said { asked, nowhere: asked_at.is_some() && definition.is_none(), definition, paste, format }
     }
 }
 

@@ -23,6 +23,9 @@ const RUN_SECONDS: f64 = 1.0;
 const HANDLE: f32 = 7.0;
 const HANDLE_GRAB: f32 = 12.0;
 
+/// The keys that the panel keeps while it has the keyboard.
+const KEYS: EventFilter = EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: true, escape: true };
+
 /// A kind dragged from the `Palette` of the view `Panel`: the payload of egui's drag and drop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dragged {
@@ -160,10 +163,27 @@ pub(crate) struct Naming {
     behind: Behind,
 }
 
+/// The menu of an element right-clicked, while it is open.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Menu {
+    element: String,
+    /// What it acts on: the selection when it holds the element, else the element alone.
+    on: Vec<String>,
+}
+
 impl Panel {
     /// Shows the panel to edit it, outside a run, with `selected` the elements of the selection of the host. A control is
-    /// not operated: a press selects it. The response is that of the ground, which has the keyboard of the panel.
-    pub fn edit(&mut self, ui: &mut Ui, elements: &[Element], theme: Theme, selected: &[String]) -> (Vec<Intent>, egui::Response) {
+    /// not operated: a press selects it. The response is that of the ground, which has the keyboard of the panel. `menu`: the
+    /// entries of the menu that a right click on an element opens, given the elements that it acts on, and whether one is chosen;
+    /// an element outside the selection is selected first.
+    pub fn edit(
+        &mut self,
+        ui: &mut Ui,
+        elements: &[Element],
+        theme: Theme,
+        selected: &[String],
+        menu: impl FnOnce(&mut Ui, &[String]) -> bool,
+    ) -> (Vec<Intent>, egui::Response) {
         self.held = None;
         self.typed = None;
         self.open = None;
@@ -194,14 +214,29 @@ impl Panel {
         order.sort_by_key(|element| (element.place.y, element.place.x));
         let mut pressed: Option<&Element> = None;
         let mut clicked: Option<&Element> = None;
+        // The right button opens menus, and drags nothing.
+        let right = ui.input(|input| input.pointer.secondary_down());
+        let mut under_menu = None;
         for element in &order {
             let response = ui.interact(rect_of(element), element_id(ui.scope_id(), &element.name), Sense::click_and_drag());
             crate::accessible(ui, &response, element, (None, None));
-            if response.drag_started() {
+            if response.drag_started() && !right {
                 pressed = Some(element);
             }
             if response.clicked() {
                 clicked = Some(element);
+            }
+            if response.secondary_clicked() {
+                let kept = selected.contains(&element.name);
+                let on = if kept { selected.to_vec() } else { vec![element.name.clone()] };
+                if !kept {
+                    intents.push(Intent::Select(on.clone()));
+                }
+                ui.memory_mut(|memory| memory.request_focus(ground_id));
+                self.menu = Some(Menu { element: element.name.clone(), on });
+            }
+            if self.menu.as_ref().is_some_and(|menu| menu.element == element.name) {
+                under_menu = Some(response);
             }
         }
         // The handles of the element selected alone, over it.
@@ -215,7 +250,7 @@ impl Panel {
                 if response.hovered() || response.dragged() {
                     ui.ctx().set_cursor_icon(grip.cursor());
                 }
-                if response.drag_started() {
+                if response.drag_started() && !right {
                     grabbed = Some((element, grip));
                 }
             }
@@ -250,7 +285,7 @@ impl Panel {
             if !waiting {
                 self.gesture = Some(Gesture::Move { change: Change::Move { elements, by: (0, 0) }, from });
             }
-        } else if ground_response.drag_started() {
+        } else if ground_response.drag_started() && !right {
             self.gesture = Some(Gesture::Rectangle { from, to: from, adding });
         }
 
@@ -330,7 +365,10 @@ impl Panel {
             intents.push(Intent::Drop { kind: ghost.kind.clone(), control: ghost.control, at: *at });
         }
 
-        if ground_response.has_focus() {
+        if self.menu.is_some() {
+            // The menu has the keys: Escape closes it and leaves the selection.
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(ground_id, KEYS));
+        } else if ground_response.has_focus() {
             self.keys(ui, ground_id, (elements, &order), selected, now, &mut intents);
         }
 
@@ -364,10 +402,24 @@ impl Panel {
             paint::paint(&faded, origin + ghost.corner(), &display_list(ghost, Look::default()), (theme, texts));
             painter.rect_stroke(rect_of(ghost), 2.0, Stroke::new(1.0, stroke), StrokeKind::Outside);
         }
+        self.show_menu(ui, ground_id, under_menu, menu);
         if let Some(naming) = self.naming.take() {
             self.naming = self.name_field(ui, origin, &shown, naming, &mut intents);
         }
         (intents, ground_response)
+    }
+
+    /// The menu open on the element of `response`, its entries drawn by `menu`. Closed, by an entry or by Escape, the keyboard is
+    /// back on the panel: a click on an entry takes it.
+    fn show_menu(&mut self, ui: &Ui, ground: Id, response: Option<egui::Response>, menu: impl FnOnce(&mut Ui, &[String]) -> bool) {
+        let Some((on, response)) = self.menu.take().zip(response) else { return };
+        let mut chosen = false;
+        let shown = response.context_menu(|ui| chosen = menu(ui, &on.on)).is_some();
+        if chosen || (shown && ui.input(|input| input.key_pressed(Key::Escape))) {
+            ui.memory_mut(|memory| memory.request_focus_with_filter(ground, KEYS));
+        } else if shown {
+            self.menu = Some(on);
+        }
     }
 
     /// Opens the field of the name of `element`, in place over its label, holding `text` selected: its name after a drop
@@ -421,7 +473,7 @@ impl Panel {
     /// `order` as they are shown.
     fn keys(&mut self, ui: &Ui, ground: Id, (elements, order): (&[Element], &[&Element]), selected: &[String], now: f64, intents: &mut Vec<Intent>) {
         ui.memory_mut(|memory| {
-            memory.set_focus_lock_filter(ground, EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: true, escape: true });
+            memory.set_focus_lock_filter(ground, KEYS);
         });
         let keys: Vec<(Key, Modifiers)> = ui.input(|input| {
             input

@@ -154,6 +154,8 @@ pub struct Panel {
     asked: Option<edit::Asked>,
     /// The field of the name of an element, open.
     naming: Option<edit::Naming>,
+    /// The menu of an element right-clicked.
+    menu: Option<edit::Menu>,
 }
 
 /// A `numeric` or a `text_box` being typed into: the text of its field, and the one it started from ([`value::to_correct`]),

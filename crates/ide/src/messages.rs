@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use kit_shell::status::Segment;
 use labcraft_engine::view::Opened;
+use labcraft_types::printed::printable_line;
 
 /// How long a message stays, in seconds, from its first frame, or since the pointer left it.
 const SECONDS: f64 = 8.0;
@@ -40,6 +41,16 @@ pub enum Offer {
 impl Notice {
     pub fn open_file(text: impl Into<String>, file: PathBuf) -> Notice {
         Notice { text: text.into(), offer: Some(Offer::OpenFile(file)) }
+    }
+
+    /// What `Copy` takes of its line in `Problems`: its text, after its file when the text does not name it (ide.md 4).
+    pub fn to_copy(&self) -> String {
+        let file = match &self.offer {
+            Some(Offer::OpenFile(path)) => path.display().to_string(),
+            Some(Offer::ShowText(file)) => file.clone(),
+            None => String::new(),
+        };
+        printable_line(&if self.text.contains(&file) { self.text.clone() } else { format!("{file}: {}", self.text) })
     }
 }
 

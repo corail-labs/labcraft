@@ -38,14 +38,20 @@ pub fn push_line(out: &mut String, text: &str) {
     out.push('\n');
 }
 
-/// `file:line:column: severity[code]: message`, then the details, indented (`docs/cli.md`, section 4.1).
-pub fn diagnostic_text(out: &mut String, diagnostic: &Diagnostic) {
+/// `file:line:column: severity[code]: message`, on one line, what a file could hide in it escaped (`docs/cli.md`, section 4.1).
+pub fn diagnostic_line(diagnostic: &Diagnostic) -> String {
     let place = match diagnostic.span {
         Some(span) => format!("{}:{}:{}", diagnostic.file, span.start.line, span.start.column),
         None => diagnostic.file.clone(),
     };
     let code = diagnostic.code();
-    line(out, &format!("{place}: {}[{}]: {}", diagnostic.severity().as_str(), code.as_str(), diagnostic.message));
+    printable_line(&format!("{place}: {}[{}]: {}", diagnostic.severity().as_str(), code.as_str(), diagnostic.message))
+}
+
+/// [`diagnostic_line`], then the details, indented.
+pub fn diagnostic_text(out: &mut String, diagnostic: &Diagnostic) {
+    out.push_str(&diagnostic_line(diagnostic));
+    out.push('\n');
     if let Some(text) = where_it_is(diagnostic) {
         line(out, &format!("  {text}"));
     }

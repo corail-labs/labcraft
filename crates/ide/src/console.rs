@@ -5,7 +5,8 @@
 
 use serde_json::Value;
 
-/// A line the run wrote, as the report keeps it: its time in milliseconds on the clock of the run, and its text as given.
+/// A line the run wrote, as the report keeps it: its time in milliseconds on the clock of the run, and its text as given, or
+/// its head and `…` when the report cut it, as a string is (commands.md 5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub t_ms: f64,
@@ -44,7 +45,10 @@ impl Console {
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .map(|line| Line { t_ms: line.get("t_ms").and_then(Value::as_f64).unwrap_or_default(), text: text_of(line.get("text")) })
+            .map(|line| Line {
+                t_ms: line.get("t_ms").and_then(Value::as_f64).unwrap_or_default(),
+                text: line.get("text").map(labcraft_panel::value::text).unwrap_or_default(),
+            })
             .collect();
         Console::of(lines, console.get("more").and_then(Value::as_u64).unwrap_or_default())
     }
@@ -62,6 +66,11 @@ impl Console {
         Some((first.then_some(line.t_ms), line.text.get(range.clone())?))
     }
 
+    /// The line that a row is of, whole.
+    pub fn line_of(&self, row: usize) -> Option<&Line> {
+        self.lines.get(self.rows.get(row)?.0)
+    }
+
     /// Every row, in order.
     #[cfg(test)]
     pub fn rows(&self) -> Vec<(Option<f64>, &str)> {
@@ -70,15 +79,6 @@ impl Console {
 
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty() && self.more == 0
-    }
-}
-
-/// The text of a line: a string, or, when the report cut it as a string is (commands.md 5), its head.
-fn text_of(text: Option<&Value>) -> String {
-    match text {
-        Some(Value::String(text)) => text.clone(),
-        Some(cut) => cut.get("$head").and_then(Value::as_str).unwrap_or_default().to_owned(),
-        None => String::new(),
     }
 }
 
@@ -114,9 +114,9 @@ mod tests {
         let console = Console::of_report(&report);
         assert_eq!(console.lines, [Line { t_ms: 0.0, text: "a".to_owned() }, Line { t_ms: 12.5, text: "T = 23.5".to_owned() }]);
         assert_eq!(console.more, 4);
-        // A text the report cut gives its head.
+        // A text the report cut gives its head, and says that it is cut.
         let cut = json!({ "console": { "lines": [{ "t_ms": 1.0, "text": { "$len": 1500, "$head": "abc" } }], "truncated": false } });
-        assert_eq!(Console::of_report(&cut).lines[0].text, "abc");
+        assert_eq!(Console::of_report(&cut).lines[0].text, "abc…");
     }
 
     /// io.md 5: a `\n` starts another line where it is shown, and the report keeps one entry: two rows, the time on the first.

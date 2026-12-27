@@ -68,6 +68,8 @@ pub struct Shown<'a> {
     pub tints: &'a [(usize, Color32)],
     /// Show the cursor at this position, scrolled into view, once.
     pub reveal: Option<usize>,
+    /// An action that the menu of the host asks, done once, as its key does it.
+    pub act: Option<Action>,
     /// What the field is, for a screen reader.
     pub label: &'a str,
 }
@@ -89,6 +91,9 @@ struct State {
 
 /// What the field says after a frame.
 pub struct Output {
+    /// A right click puts the cursor where it is, or keeps the selection that it is on: the host shows its menu on this
+    /// response (`Response::context_menu`), and gives what it chose to the next frame ([`Shown::act`]). While that menu is
+    /// open, the field takes no key.
     pub response: Response,
     /// Ctrl+click (Cmd+click on a Mac) on the text, at this position: the host goes to the definition there.
     pub definition: Option<usize>,
@@ -132,8 +137,20 @@ pub fn show<H: Highlighter>(
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
             }
             // The mouse: a press places the cursor (Shift extends), a drag selects, a double click takes a word, a triple
-            // click a line; Ctrl+click (Cmd on a Mac) goes to the definition.
-            if let Some(pointer) = response.interact_pointer_pos() {
+            // click a line; Ctrl+click (Cmd on a Mac) goes to the definition. A right click keeps the selection that it is on.
+            let right = ui.input(|input| input.pointer.secondary_down() || input.pointer.secondary_released());
+            if let Some(pointer) = response.interact_pointer_pos().filter(|_| right) {
+                if response.secondary_clicked() {
+                    let at = position_at(ui, field, colours, style, &layout, pointer);
+                    // Past the end of a line, its line ending.
+                    let on = character_at(ui, field, colours, style, &layout, pointer).unwrap_or(at);
+                    if !field.selection().range().contains(&on) {
+                        field.apply(Action::Select(Selection::cursor(at)));
+                    }
+                    completion.close();
+                    response.request_focus();
+                }
+            } else if let Some(pointer) = response.interact_pointer_pos() {
                 let at = position_at(ui, field, colours, style, &layout, pointer);
                 let command = ui.input(|input| input.modifiers.command);
                 if response.clicked() && command {
@@ -161,7 +178,10 @@ pub fn show<H: Highlighter>(
             if !ui.input(|input| input.pointer.any_down()) {
                 state.dragging = false;
             }
-            if std::mem::take(&mut state.refocus) {
+            // Its menu has the keys while it is open, and gives them back when Escape closes it.
+            let menu = response.context_menu_opened();
+            let closed = menu && ui.input(|input| input.key_pressed(Key::Escape));
+            if std::mem::take(&mut state.refocus) || closed {
                 response.request_focus();
             }
             let focused = response.has_focus();
@@ -173,10 +193,25 @@ pub fn show<H: Highlighter>(
             }
             state.had_focus = focused;
             let mut moved = false;
+            let act = |action: Action, field: &mut Field| {
+                if shown.read_only && changes(&action) {
+                    return false;
+                }
+                if let Some(text) = field.apply(action) {
+                    ui.ctx().copy_text(text);
+                }
+                true
+            };
+            if let Some(action) = &shown.act {
+                moved |= act(action.clone(), field);
+                completion.close();
+            }
+            // Escape closes the list of completion or the menu, and keeps the focus while one is open.
+            let keys = EventFilter { escape: completion.is_open() || menu, ..KEYS };
             if focused {
-                // Escape closes the list of completion, and keeps the focus while it is open.
-                let keys = EventFilter { escape: completion.is_open(), ..KEYS };
                 ui.memory_mut(|memory| memory.set_focus_lock_filter(id, keys));
+            }
+            if focused && !menu {
                 let page = ((viewport.height() / row).floor() as usize).saturating_sub(1).max(1);
                 let events = ui.input(|input| input.filtered_events(&keys));
                 for event in events {
@@ -200,14 +235,11 @@ pub fn show<H: Highlighter>(
                         continue;
                     }
                     let Some(action) = action_of(&event, page) else { continue };
-                    if shown.read_only && changes(&action) {
+                    let typed = matches!(&action, Action::Insert(text) if text.chars().last().is_some_and(kit_text::complete::is_name_char));
+                    if !act(action, field) {
                         continue;
                     }
                     moved = true;
-                    let typed = matches!(&action, Action::Insert(text) if text.chars().last().is_some_and(kit_text::complete::is_name_char));
-                    if let Some(text) = field.apply(action) {
-                        ui.ctx().copy_text(text);
-                    }
                     if completion.is_open() {
                         completion.follow(field);
                     } else if typed {
@@ -281,7 +313,9 @@ pub fn show<H: Highlighter>(
                 ime.should_interrupt_composition = false;
                 ui.output_mut(|output| output.ime = Some(ime));
             }
-            hover(ui, &response, field, colours, marks, service, style, &layout);
+            if !menu {
+                hover(ui, &response, field, colours, marks, service, style, &layout);
+            }
             if let Some(taken) = popup(ui, id, field, colours, completion, style, &layout) {
                 completion.set_chosen(taken);
                 completion.take(field);
