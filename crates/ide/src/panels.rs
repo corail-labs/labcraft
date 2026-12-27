@@ -1,7 +1,6 @@
 //! The panels of the window (ide.md 4), as 1a has them, but the tree of `Project` (`project.rs`): its fields; `Palette`, the functions
-//! the project can call, searched; `Inspector`, what the selection is, or the function itself;
-//! `Problems`, the diagnostics by file, error first; `Run`, the trace of the function shown. Each shows the
-//! window it is given: the one that has focus, or for the inspector of a detached window, that window (ide.md 9).
+//! the project can call, searched; `Problems`, the diagnostics by file, error first; `Run`, the trace of the function shown.
+//! Each shows the window it is given, the one that has focus. `Inspector` is in `inspect.rs`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -10,16 +9,15 @@ use egui::RichText;
 use kit_shell::behind::{self, Behind};
 use kit_shell::icon::{self, Icon};
 use kit_shell::icon_bar::Badge;
-use kit_shell::inspector::{self, Field, Section};
-use labcraft_diagram::{CallBlock, Drawing, Overlay, StructureKind};
+use labcraft_diagram::{CallBlock, Drawing, StructureKind};
 use labcraft_editor::Dragged;
 use labcraft_editor::insertion::{self, Catalog, EntryKind};
 use labcraft_editor::sources::in_front;
 use labcraft_engine::drawings::TracePart;
 use labcraft_engine::settings::Stores;
-use labcraft_engine::view::{Listed, Opened, Published, Shown};
+use labcraft_engine::view::{Opened, Published, Shown};
 use labcraft_types::Severity;
-use labcraft_types::listing::{Slot, Typed};
+use labcraft_types::listing::Typed;
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
@@ -49,6 +47,9 @@ pub enum Asked {
     OpenFile(std::path::PathBuf),
     /// A command of the session.
     Command(String, Value),
+    /// A command of the session on what the drawing of `function` shows, from its `Inspector`: refused while the drawing is one
+    /// kept, which is not the file (ide.md 3).
+    OnDrawing { function: String, id: String, params: Value },
     /// An action of the window (`ide.*`).
     Window(&'static str),
     /// This panel shown and brought forward: "Show in Problems" of the band of a drawing kept (ide.md 3).
@@ -635,7 +636,7 @@ impl Callables {
 
     /// The entry of the function of `file`, of the project or of a shipped library (ide.md 4). By its file: a copy of a file
     /// (`read - Copy.lcf`) declares a function of the same name.
-    fn of_file(&self, file: &str) -> Option<&Callable> {
+    pub(crate) fn of_file(&self, file: &str) -> Option<&Callable> {
         self.list.iter().find(|callable| callable.kind == "function" && callable.file.as_deref() == Some(file))
     }
 
@@ -643,7 +644,7 @@ impl Callables {
     /// of its own library alone (spec 4), so the drawing says which one it is; one that it does not is a primitive, or a
     /// function that the list has not, never one of the same name at the root. A library of the project of the name of a
     /// shipped one replaces it (cli.md 3), and the list has both: a call in a shipped file (`shipped`) is of the shipped one.
-    fn called(&self, placed: &labcraft_diagram::Placed, title: &str, shipped: bool) -> Option<&Callable> {
+    pub(crate) fn called(&self, placed: &labcraft_diagram::Placed, title: &str, shipped: bool) -> Option<&Callable> {
         let (name, primitive) = match (placed.calls, placed.opens.as_str()) {
             (false, _) => (title, false),
             (true, "") => (placed.what.as_str(), true),
@@ -862,499 +863,6 @@ fn dragged(ui: &egui::Ui, response: egui::Response, callable: &Callable, catalog
         None => callable.signature.clone(),
     };
     response.on_hover_text(hover);
-}
-
-/// The node that the `Inspector` of a function showed last: its number, which the ids of its fields are made of, and the names
-/// that it goes by, the one shown first. The user can rename it, and go on in its next field before the session answers.
-#[derive(Debug, Default)]
-pub struct Inspected {
-    number: u64,
-    names: Vec<String>,
-}
-
-impl Inspected {
-    /// The user renamed nodes of the function, each from a name to another.
-    pub fn follow(&mut self, renamed: &[(String, String)]) {
-        let names: Vec<String> = renamed.iter().filter(|(from, _)| self.names.contains(from)).map(|(_, to)| to.clone()).collect();
-        self.names.extend(names);
-    }
-
-    /// The number of the node `name`, shown now: a new one, unless it is the node shown last.
-    fn number_of(&mut self, name: &str) -> u64 {
-        match self.names.iter().position(|known| known == name) {
-            // Another node can take the names that it had before.
-            Some(at) => {
-                self.names.drain(..at);
-            }
-            None => {
-                self.number += 1;
-                self.names = vec![name.to_owned()];
-            }
-        }
-        self.number
-    }
-}
-
-/// `Inspector`: what the selection is (ide.md 4; decision of the owner, 2026-11-14): one node, one wire (its whole value),
-/// one terminal of the frame, several; nothing selected, the function itself, its signature, its documentation and its
-/// frame (decisions of the owner, 2026-11-16). From step 2b, a node's place (`node.place`), its view (`node.set_view`)
-/// and "Remove the fixed position" (`layout.arrange`) change there, each the command of the same gesture (decision of
-/// the owner, 2026-11-17); its name and its constants come with step 4. `inspected`: the node last shown of each function.
-/// `editable_panel`: whether the elements of the panel can be edited, outside a run and a lock (ide.md 3).
-pub fn inspector(
-    ui: &mut egui::Ui,
-    published: &Published,
-    shown: &Shown,
-    callables: &Callables,
-    inspected: &mut HashMap<String, Inspected>,
-    editable_panel: bool,
-) -> Option<Asked> {
-    // A function of a shipped library shows what it is, and nothing of it is edited (ide.md 4).
-    let shipped = shown.function.as_deref().is_some_and(|function| published.is_shipped(function));
-    // The fields of each function keep their own typed text: a text typed for one never goes to the next shown.
-    let asked = ui.push_id(("function", &shown.function), |ui| {
-        ui.add_enabled_ui(!shipped, |ui| inspector_of(ui, published, shown, callables, inspected, editable_panel && !shipped)).inner
-    });
-    asked.inner.filter(|_| !shipped)
-}
-
-/// [`inspector`], of a window whose function can be edited.
-fn inspector_of(
-    ui: &mut egui::Ui,
-    published: &Published,
-    shown: &Shown,
-    callables: &Callables,
-    inspected: &mut HashMap<String, Inspected>,
-    editable_panel: bool,
-) -> Option<Asked> {
-    let Some(function) = &shown.function else {
-        inspector::show(ui, "Nothing shown", &[]);
-        return None;
-    };
-    // One of a shipped library, opened read only, has its file too.
-    let listed = published.functions.iter().chain(&published.shipped).find(|listed| listed.function == *function);
-    let own = listed.and_then(|listed| callables.of_file(&listed.file));
-    let selection = &shown.selection;
-    // Elements of the panel selected (ide.md 3).
-    if selection.function == *function && !selection.elements.is_empty() {
-        return ui.add_enabled_ui(editable_panel, |ui| crate::panel_edit::of_selection(ui, published, shown, function)).inner;
-    }
-    let drawing = shown.drawing.as_deref();
-    let (Some(drawing), true) = (drawing, selection.function == *function && !selection.is_empty()) else {
-        let answer = of_function(ui, listed, shown, function, own)?;
-        let file = published.functions.iter().find(|listed| listed.function == *function).map(|listed| listed.file.clone())?;
-        return function_asked(answer, &file);
-    };
-    let file = published.functions.iter().find(|listed| listed.function == *function).map(|listed| listed.file.clone());
-    // The values that the selection names, by one branch or by every wire of the value.
-    let values: std::collections::BTreeSet<usize> = selection
-        .wires
-        .iter()
-        .filter_map(|name| drawing.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.named.contains(name))))
-        .collect();
-    let overlay = shown.overlay.as_deref();
-    let answer = match (selection.nodes.as_slice(), values.len(), selection.terminals.as_slice()) {
-        ([node], 0, []) => {
-            let number = inspected.entry(function.clone()).or_default().number_of(node);
-            of_node(ui, drawing, overlay, (own, node, number), callables)
-        }
-        ([], 1, []) => {
-            let group = values.first().copied()?;
-            // "Arrange this wire" (notation 2.4): every wire of the value that the file routes.
-            of_wire(ui, drawing, overlay, group)?;
-            let wire = drawing.groups.get(group).and_then(|group| group.wire.as_ref())?;
-            let wires: Vec<&String> = wire.entries.iter().zip(&wire.vias).filter(|(_, via)| **via).filter_map(|(entry, _)| entry.as_ref()).collect();
-            // No wire named would arrange the whole function.
-            if wires.is_empty() {
-                return None;
-            }
-            return Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file?, "wires": wires })));
-        }
-        ([], 0, [terminal]) => {
-            let slot = own.and_then(|own| own_terminal(own, terminal));
-            let answer = of_terminal(ui, drawing, terminal, slot)?;
-            let had_default = !labcraft_editor::frame_default(drawing, terminal).is_empty();
-            return terminal_asked(answer, &file?, terminal, slot.map(|slot| slot.ty.as_str()), had_default);
-        }
-        (nodes, values, terminals) => {
-            let mut fields = Vec::new();
-            for (count, label, what) in [(nodes.len(), "Nodes", "node"), (values, "Wires", "wire"), (terminals.len(), "Terminals", "terminal")] {
-                if count > 0 {
-                    fields.push(Field::new(label, counted(count as u64, what)));
-                }
-            }
-            let placed: Vec<&labcraft_diagram::Placed> =
-                nodes.iter().filter_map(|name| drawing.placed.iter().find(|placed| placed.name == *name)).collect();
-            fields.extend(layout_fields(&placed));
-            inspector::show(ui, "Selection", &[Section { title: None, fields, text: None }])
-        }
-    };
-    let file = file?;
-    asked_of(answer?, &file, &selection.nodes, drawing)
-}
-
-/// The views a node can have, in the order of the inspector: `node.set_view` takes them so.
-const VIEWS: [&str; 3] = ["default", "standard", "compact"];
-
-/// The fields of the place and the view of nodes, which edit: one node, its place too (notation 2.4).
-fn layout_fields(placed: &[&labcraft_diagram::Placed]) -> Vec<Field> {
-    let mut fields = Vec::new();
-    let Some(first) = placed.first() else { return fields };
-    // The view that every node has, or none chosen when they differ.
-    let view =
-        |placed: &labcraft_diagram::Placed| VIEWS.iter().position(|view| *view == placed.view || (view == &"default" && placed.view.is_empty()));
-    let chosen = view(first).filter(|chosen| placed.iter().all(|other| view(other) == Some(*chosen))).unwrap_or(usize::MAX);
-    fields.push(Field::choice("View", "view", &["Default", "Standard", "Compact"], chosen));
-    if placed.iter().any(|placed| placed.at.is_some()) {
-        fields.push(Field::button("Fixed position", "arrange", "Remove the fixed position"));
-    }
-    fields
-}
-
-/// The command that a field edited asks for, on the nodes selected.
-fn asked_of(answer: inspector::Answer, file: &str, nodes: &[String], drawing: &Drawing) -> Option<Asked> {
-    match answer {
-        inspector::Answer::Integer { key, value } => {
-            // One node: its place in its frame, the other coordinate as it is (spec 11).
-            let [node] = nodes else { return None };
-            let at = drawing.placed.iter().position(|placed| placed.name == *node)?;
-            let (x, y) = place_in_frame(drawing, at)?;
-            let at = if key == "x" { [value, y] } else { [x, value] };
-            Some(Asked::Command("node.place".to_owned(), json!({ "file": file, "node": node, "at": at })))
-        }
-        inspector::Answer::Choice { chosen, .. } => {
-            let view = VIEWS.get(chosen)?;
-            Some(Asked::Command("node.set_view".to_owned(), json!({ "file": file, "nodes": nodes, "view": view })))
-        }
-        inspector::Answer::Pressed { .. } => Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file, "nodes": nodes }))),
-        // The name of a value that the node gives.
-        inspector::Answer::Text { key, value: name } => {
-            let value = key.strip_prefix(VALUE).filter(|_| !name.trim().is_empty())?;
-            Some(Asked::Command("value.rename".to_owned(), json!({ "file": file, "value": value, "name": name.trim() })))
-        }
-    }
-}
-
-/// What the key of the field of the name of a value starts with, before the value.
-const VALUE: &str = "value ";
-
-/// The names of the values that a node gives, each a field (ide.md 4; #741): "Node" for its only one, the name of its
-/// output otherwise. That of an output of the function is not edited there: `signature.rename` changes it. A node that
-/// gives no value with a name, a structure with its label, shows how commands name it.
-fn name_fields(drawing: &Drawing, placed: usize, name: &str, own: Option<&Callable>) -> Vec<Field> {
-    let given: Vec<&labcraft_diagram::Port> = labcraft_editor::values_of(drawing, placed).collect();
-    let field = |label: &str, value: &str| {
-        if own.is_some_and(|own| own.typed.outputs.iter().any(|output| output.name == value)) {
-            Field::code(label, value)
-        } else {
-            Field::text(label, format!("{VALUE}{value}"), value, "a name")
-        }
-    };
-    match given.as_slice() {
-        [] => vec![Field::code("Node", name)],
-        [only] => vec![field("Node", &only.value)],
-        // Each under the name of its output, `value` and `err` of `string.to_f64`.
-        several => several.iter().map(|port| field(if port.caption.is_empty() { "Value" } else { &port.caption }, &port.value)).collect(),
-    }
-}
-
-/// Where a node is in its frame, in units: where `layout` fixes it, else where the automatic placement puts it.
-fn place_in_frame(drawing: &Drawing, at: usize) -> Option<(i64, i64)> {
-    let (x, y) = drawing.in_frame(at)?;
-    Some(((x + 50).div_euclid(100), (y + 50).div_euclid(100)))
-}
-
-/// The command of a field of the inspector of the function (notation 2.4): its documentation, a new terminal.
-fn function_asked(answer: inspector::Answer, file: &str) -> Option<Asked> {
-    match answer {
-        inspector::Answer::Text { key, value } if key == "doc" => {
-            Some(Asked::Command("function.set_doc".to_owned(), json!({ "file": file, "doc": value })))
-        }
-        // A name with no type: the list of types (decision of the owner, 2026-11-19).
-        inspector::Answer::Text { key, value } if !value.trim().is_empty() && !crate::types::has_type(&value) => {
-            let (name, default) = crate::types::name_and_default(&value);
-            let side = if key == "add input" { "input" } else { "output" };
-            Some(Asked::PickType { file: file.to_owned(), terminal: format!("{side} {name}"), default, add: true })
-        }
-        inspector::Answer::Text { key, value } if !value.trim().is_empty() => {
-            let params = crate::terminal_params(file, key == "add input", &value);
-            Some(Asked::Command("signature.add".to_owned(), params))
-        }
-        _ => None,
-    }
-}
-
-/// The type of a terminal of the function of `file` (`input stop`) as its signature writes it: `element bool` for an element
-/// parameter (spec 10.1).
-pub(crate) fn own_slot<'a>(callables: &'a Callables, file: &str, terminal: &str) -> Option<&'a str> {
-    own_terminal(callables.of_file(file)?, terminal).map(|slot| slot.ty.as_str())
-}
-
-/// A terminal of a function (`input stop`), as `functions.list` gives it.
-fn own_terminal<'a>(own: &'a Callable, terminal: &str) -> Option<&'a Slot> {
-    let (side, name) = terminal.split_once(' ')?;
-    let typed = &own.typed;
-    let slots = if side == "input" { &typed.inputs } else { &typed.outputs };
-    slots.iter().find(|slot| slot.name == name)
-}
-
-/// The type of an element parameter without its `element` (`element bool` gives `bool`); none for a value parameter.
-pub(crate) fn element_type(slot: &str) -> Option<&str> {
-    slot.strip_prefix("element ")
-}
-
-/// The field "Kind" of an input of the function: a value, or an element of the caller (spec 10.1, #525).
-const PARAMETER_KINDS: [&str; 2] = ["Value", "Element"];
-
-/// The command of a field of the inspector of a terminal of the frame of the function (ide.md 4). `slot`: its type as
-/// the signature writes it; `had_default`: whether it has a default, which an element parameter cannot keep.
-fn terminal_asked(answer: inspector::Answer, file: &str, terminal: &str, slot: Option<&str>, had_default: bool) -> Option<Asked> {
-    let command = |id: &str, mut params: Value| {
-        if let Some(object) = params.as_object_mut() {
-            object.insert("file".to_owned(), json!(file));
-            object.insert("terminal".to_owned(), json!(terminal));
-        }
-        Some(Asked::Command(id.to_owned(), params))
-    };
-    match answer {
-        inspector::Answer::Text { key, value } => match key.as_str() {
-            "name" if !value.trim().is_empty() => command("signature.rename", json!({ "name": value.trim() })),
-            // An empty default makes the input required.
-            "default" => {
-                let default = if value.trim().is_empty() { Value::Null } else { json!(value.trim()) };
-                command("signature.set_default", json!({ "default": default }))
-            }
-            // An empty text removes the description.
-            "description" => command("signature.set_doc", json!({ "doc": value })),
-            _ => None,
-        },
-        inspector::Answer::Pressed { key } if key == "remove" => command("signature.remove", json!({})),
-        inspector::Answer::Integer { key, value } if key == "y" => command("terminal.move", json!({ "y": value })),
-        inspector::Answer::Pressed { key } if key == "unfix" => {
-            Some(Asked::Command("layout.arrange".to_owned(), json!({ "file": file, "terminals": [terminal] })))
-        }
-        // Value or element (#525): the type stays, `element` before it or not; an input with a default loses it in the same
-        // step, since an element parameter has none (spec 14.2; decision of the owner, 2026-12-05).
-        inspector::Answer::Choice { key, chosen } if key == "kind" => {
-            let slot = slot.filter(|slot| !slot.is_empty())?;
-            let element = PARAMETER_KINDS.get(chosen) == Some(&"Element");
-            let bare = match element_type(slot) {
-                Some(_) if element => return None,
-                Some(bare) => bare,
-                None if element => slot,
-                None => return None,
-            };
-            let ty = if element { format!("element {bare}") } else { bare.to_owned() };
-            let set_type = json!({ "file": file, "terminal": terminal, "type": ty });
-            if !(element && had_default) {
-                return Some(Asked::Command("signature.set_type".to_owned(), set_type));
-            }
-            let clear = json!({ "file": file, "terminal": terminal, "default": null });
-            let commands = json!([{ "id": "signature.set_default", "params": clear }, { "id": "signature.set_type", "params": set_type }]);
-            Some(Asked::Command("commands.batch".to_owned(), json!({ "commands": commands, "label": "Make an element parameter" })))
-        }
-        inspector::Answer::Pressed { key } if key == "pick type" => {
-            Some(Asked::PickType { file: file.to_owned(), terminal: terminal.to_owned(), default: None, add: false })
-        }
-        _ => None,
-    }
-}
-
-/// The inspector of the function itself: its documentation, which edits, and "Add input", "Add output" under its
-/// signature (decision of the owner, 2026-11-19).
-fn of_function(ui: &mut egui::Ui, listed: Option<&Listed>, shown: &Shown, function: &str, own: Option<&Callable>) -> Option<inspector::Answer> {
-    let mut sections = Vec::new();
-    let mut fields = vec![Field::code("Function", function)];
-    if let Some(listed) = listed {
-        fields.push(Field::code("File", listed.file.as_str()));
-        if listed.errors + listed.warnings > 0 {
-            fields.push(Field::new("Problems", format!("{}, {}", counted(listed.errors, "error"), counted(listed.warnings, "warning"))));
-        }
-    }
-    if let Some(callable) = own {
-        fields.push(Field::code("Signature", callable.signature.as_str()));
-    }
-    if let Some(drawing) = &shown.drawing {
-        // In units of the notation, as `layout` writes `frame size` (spec 11); the drawing counts hundredths.
-        fields.push(Field::new("Frame", format!("{} × {}", drawing.width / 100, drawing.height / 100)));
-        fields.push(Field::new("Nodes", drawing.placed.len().to_string()));
-    }
-    sections.push(Section { title: None, fields, text: None });
-    // The signature, then a terminal to add on each side (notation 2.4).
-    if let Some(callable) = own {
-        let mut terminals = Vec::new();
-        for (side, slots) in [("input", &callable.typed.inputs), ("output", &callable.typed.outputs)] {
-            for slot in slots {
-                terminals.push(Field::code(format!("{side} {}", slot.name), slot.ty.as_str()));
-            }
-        }
-        terminals.push(Field::text("Add input", "add input", "", "name, then Enter"));
-        terminals.push(Field::text("Add output", "add output", "", "name, then Enter"));
-        sections.push(Section { title: Some("Terminals".to_owned()), fields: terminals, text: None });
-        // Not before the window knows it: an empty field would write over the documentation of the file.
-        if !callable.doc_left_out {
-            let doc = callable.doc.as_deref().unwrap_or_default();
-            sections.push(doc_section(ui, "Documentation", ("doc", doc), "What the function does (Ctrl+Enter writes it)", CUT_DOCUMENTATION));
-        }
-    }
-    inspector::show(ui, "Function", &sections)
-}
-
-/// A documentation, or a description, in a field of several lines. One with a line that `functions.list` cut is shown, not
-/// edited, since the field would write it cut: `cut` says where it is edited, unless nothing of it is (a shipped library).
-fn doc_section(ui: &egui::Ui, title: &str, (key, doc): (&str, &str), hint: impl Into<String>, cut: &str) -> Section {
-    let (fields, text) = match doc.lines().any(labcraft_types::is_cut) {
-        true if ui.is_enabled() => (Vec::new(), Some(format!("{doc}\n\n{cut}"))),
-        true => (Vec::new(), Some(doc.to_owned())),
-        false => (vec![Field::text_lines("", key, doc, hint)], None),
-    };
-    Section { title: Some(title.to_owned()), fields, text }
-}
-
-/// The inspector of one node: the names of its values, which edit, what it calls, its signature and documentation, where it is, the values of the last run
-/// on the wires it gives (ide.md 4).
-fn of_node(
-    ui: &mut egui::Ui,
-    drawing: &Drawing,
-    overlay: Option<&Overlay>,
-    (own, name, number): (Option<&Callable>, &str, u64),
-    callables: &Callables,
-) -> Option<inspector::Answer> {
-    let Some((placed_at, placed)) = drawing.placed.iter().enumerate().find(|(_, placed)| placed.name == name) else {
-        inspector::show(ui, "Node", &[Section { title: None, fields: vec![Field::code("Node", name)], text: None }]);
-        return None;
-    };
-    let calls =
-        drawing.groups.iter().find(|group| group.placed == Some(placed_at) && group.is_node()).map(|group| group.title.as_str()).unwrap_or_default();
-    let callable = callables.called(placed, calls, own.is_some_and(Callable::shipped));
-    let mut fields = name_fields(drawing, placed_at, name, own);
-    if !calls.is_empty() {
-        fields.push(Field::code("Calls", calls));
-    }
-    if let Some(callable) = callable {
-        fields.push(Field::code("Signature", callable.signature.as_str()));
-    }
-    // In units of the notation, from the corner of its frame, as `layout` writes it (spec 11); a value typed fixes it.
-    let position = if placed.at.is_some() { "Fixed" } else { "Placed automatically" };
-    fields.push(Field::new("Position", position));
-    if let Some((x, y)) = place_in_frame(drawing, placed_at) {
-        fields.push(Field::integer("X", "x", x));
-        fields.push(Field::integer("Y", "y", y));
-    }
-    fields.extend(layout_fields(&[placed]));
-    if placed.line > 0 {
-        fields.push(Field::new("Line", placed.line.to_string()));
-    }
-    let mut sections = vec![Section { title: None, fields, text: None }];
-    // The values of the last run on the wires that the node gives.
-    if let Some(overlay) = overlay {
-        let given: Vec<Field> = drawing
-            .groups
-            .iter()
-            .enumerate()
-            .filter_map(|(group, found)| Some((group, found.wire.as_ref()?)))
-            .filter(|(_, wire)| wire.from_node.as_deref() == Some(placed.key.as_str()))
-            .filter_map(|(group, wire)| Some(Field::code(wire.value.clone(), overlay.wires.get(&group)?.title.clone())))
-            .collect();
-        if !given.is_empty() {
-            sections.push(Section { title: Some("Last run".to_owned()), fields: given, text: None });
-        }
-    }
-    if let Some(doc) = callable.and_then(|callable| callable.doc.as_ref()) {
-        sections.push(Section { title: Some("Documentation".to_owned()), fields: Vec::new(), text: Some(doc.clone()) });
-    }
-    // The fields of each node keep their own typed text, as those of a terminal: a dialog leaves a text in its field while an
-    // agent selects another node. By its number: with its name, they would lose the keyboard to the edit that renames it.
-    ui.push_id(("node", number), |ui| inspector::show(ui, "Node", &sections)).inner
-}
-
-/// The inspector of one wire, its whole value: its type, where it comes from and goes, its route, its value of the last
-/// run (ide.md 4).
-fn of_wire(ui: &mut egui::Ui, drawing: &Drawing, overlay: Option<&Overlay>, group: usize) -> Option<inspector::Answer> {
-    let wire = drawing.groups.get(group).and_then(|group| group.wire.as_ref())?;
-    let mut fields = vec![Field::code("Value", wire.value.as_str())];
-    if !wire.ty.is_empty() {
-        fields.push(Field::code("Type", wire.ty.as_str()));
-    }
-    if let Some(from) = &wire.from {
-        fields.push(Field::code("From", from.as_str()));
-    }
-    if !wire.to.is_empty() {
-        fields.push(Field::code("To", wire.to.join(", ")));
-    }
-    if wire.via {
-        fields.push(Field::button("Route", "arrange", "Arrange this wire"));
-    } else {
-        fields.push(Field::new("Route", "Automatic"));
-    }
-    if let Some(valued) = overlay.and_then(|overlay| overlay.wires.get(&group)) {
-        fields.push(Field::code("Last run", valued.title.as_str()));
-    }
-    inspector::show(ui, "Wire", &[Section { title: None, fields, text: None }])
-}
-
-/// What the inspector says of a documentation, or of a description, with a line too long to edit there.
-const CUT_DOCUMENTATION: &str = "A line of this documentation is too long to edit here: edit it in the Text view";
-const CUT_DESCRIPTION: &str = "A line of this description is too long to edit here: edit it in the Text view";
-
-/// The inspector of one terminal of the frame: its name, its type and its default, as its tooltip gives them, its
-/// height on its edge, which moves it (`terminal.move`), with "Remove the fixed position" when `layout` fixes it, and its
-/// description, once `functions.list` gives the terminal (`slot`).
-fn of_terminal(ui: &mut egui::Ui, drawing: &Drawing, name: &str, slot: Option<&Slot>) -> Option<inspector::Answer> {
-    let (side, caption) = name.split_once(' ').unwrap_or(("", name));
-    let mut fields = vec![Field::code("Terminal", name), Field::text("Name", "name", caption, "a name")];
-    let element = slot.and_then(|slot| element_type(&slot.ty)).is_some();
-    // An input takes a value or an element of the caller (spec 10.1, #525), once its signature is known.
-    if side == "input" && slot.is_some() {
-        fields.push(Field::choice("Kind", "kind", &PARAMETER_KINDS, usize::from(element)));
-    }
-    let mut ty = String::new();
-    if let Some(hint) = drawing.hints.iter().find(|hint| hint.selects.as_deref() == Some(name)) {
-        let mut lines = hint.text.lines();
-        if let Some((_, written)) = lines.next().and_then(|line| line.split_once(": ")) {
-            ty = written.to_owned();
-        }
-        fields.push(Field::button("Type", "pick type", format!("{} ▾", if ty.is_empty() { "choose" } else { ty.as_str() })));
-        for line in lines {
-            if let Some((label, value)) = line.split_once(": ") {
-                let mut chars = label.chars();
-                let label: String = chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default();
-                // The default edits, below.
-                if label != "Default" {
-                    fields.push(Field::code(label, value));
-                }
-            }
-        }
-    } else {
-        fields.push(Field::button("Type", "pick type", "choose ▾"));
-    }
-    // An input of the function: its default, which an empty field removes (spec 4); an element parameter has none (14.2).
-    if side == "input" && !element {
-        let default = labcraft_editor::frame_default(drawing, name);
-        // A default cut by the drawing is shown, not edited: the field would write it cut.
-        if labcraft_editor::default_is_cut(&default) {
-            fields.push(Field::code("Default", default));
-        } else {
-            fields.push(Field::text("Default", "default", default, "required"));
-        }
-    }
-    // Its height from the origin of the frame (spec 11), where it is drawn.
-    let port = drawing.ports.iter().find(|port| labcraft_editor::frame_terminal(port).as_deref() == Some(name));
-    if let Some((port, y)) = port.and_then(|port| Some((port, labcraft_editor::frame_height(drawing, port)?))) {
-        fields.push(Field::new("Position", if port.fixed { "Fixed" } else { "Placed automatically" }));
-        fields.push(Field::integer("Y", "y", y));
-        if port.fixed {
-            fields.push(Field::button("Fixed position", "unfix", "Remove the fixed position"));
-        }
-    }
-    fields.push(Field::button("Terminal", "remove", "Remove"));
-    let mut sections = vec![Section { title: None, fields, text: None }];
-    if let Some(slot) = slot {
-        let hint = format!("What this {side} is (Ctrl+Enter writes it)");
-        sections.push(doc_section(ui, "Description", ("description", &slot.doc), hint, CUT_DESCRIPTION));
-    }
-    // The fields of each terminal keep their own typed text: a text typed for one never goes to the next selected.
-    ui.push_id(("terminal", name), |ui| inspector::show(ui, "Terminal", &sections)).inner
 }
 
 /// What `Problems` filters.
@@ -1673,16 +1181,6 @@ pub fn trace_status(trace: &TracePart) -> String {
 mod tests {
     use super::*;
 
-    /// Two nodes renamed at once: the one shown keeps its number under its new name, and the other is another node still.
-    #[test]
-    fn the_node_inspected_takes_no_name_of_another_node_renamed() {
-        let mut inspected = Inspected::default();
-        let shown = inspected.number_of("a");
-        inspected.follow(&[("a".to_owned(), "volts".to_owned()), ("b".to_owned(), "gain".to_owned())]);
-        assert_eq!(inspected.number_of("volts"), shown);
-        assert_ne!(inspected.number_of("gain"), shown);
-    }
-
     /// ide.md 2: the badge of `Problems` counts both, and is in the warning colour while the project has no error.
     #[test]
     fn the_badge_of_problems_warns_when_only_labcraft_has_problems() {
@@ -1705,27 +1203,5 @@ mod tests {
         assert_eq!(read(json!("Scales.")), (Some("Scales.".to_owned()), false));
         let none = Callable::read(&json!({ "name": "main", "library": "", "kind": "function" })).unwrap();
         assert_eq!((none.doc, none.doc_left_out), (None, false));
-    }
-
-    /// The field "Kind" of an input (#525), its commands written by hand from commands.md 9.4 and the decision of the owner
-    /// (2026-12-05): to an element, `signature.set_type` with `element T`, and with a default, `signature.set_default`
-    /// null first, in one step; back to a value, the bare type; the kind it has already, nothing.
-    #[test]
-    fn the_kind_of_an_input_turns_it_into_an_element_parameter_and_back() {
-        let kind = |chosen: usize| inspector::Answer::Choice { key: "kind".to_owned(), chosen };
-        let asked = terminal_asked(kind(1), "f.lcf", "input stop", Some("bool"), false);
-        let set = json!({ "file": "f.lcf", "terminal": "input stop", "type": "element bool" });
-        assert_eq!(asked, Some(Asked::Command("signature.set_type".to_owned(), set)));
-        let asked = terminal_asked(kind(1), "f.lcf", "input stop", Some("bool"), true);
-        let batch = json!({ "commands": [
-            { "id": "signature.set_default", "params": { "file": "f.lcf", "terminal": "input stop", "default": null } },
-            { "id": "signature.set_type", "params": { "file": "f.lcf", "terminal": "input stop", "type": "element bool" } },
-        ], "label": "Make an element parameter" });
-        assert_eq!(asked, Some(Asked::Command("commands.batch".to_owned(), batch)));
-        let asked = terminal_asked(kind(0), "f.lcf", "input stop", Some("element f64[V]"), false);
-        let back = json!({ "file": "f.lcf", "terminal": "input stop", "type": "f64[V]" });
-        assert_eq!(asked, Some(Asked::Command("signature.set_type".to_owned(), back)));
-        assert_eq!(terminal_asked(kind(1), "f.lcf", "input stop", Some("element bool"), false), None);
-        assert_eq!(terminal_asked(kind(1), "f.lcf", "input stop", None, false), None);
     }
 }

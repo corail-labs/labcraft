@@ -74,6 +74,7 @@ mod field_list;
 mod grid;
 pub mod host;
 mod insert;
+mod inspect;
 pub mod keys;
 mod list;
 mod messages;
@@ -137,6 +138,9 @@ pub struct Prefs {
     pub panel_palette_list: bool,
     /// The `Palette` lists the functions by name, not as a grid of their blocks (ide.md 4).
     pub palette_list: bool,
+    /// The titles of the sections of the `Inspector` folded, whatever is selected (ide.md 4).
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "BTreeSet::is_empty")]
+    pub folded_sections: BTreeSet<String>,
     /// The insertions of this user, the most recent first, which order quick insertion (notation 2.6): kept on their
     /// machine, with their settings.
     pub recent: Vec<String>,
@@ -189,6 +193,7 @@ impl Default for Prefs {
             detached_palette: false,
             panel_palette_list: false,
             palette_list: false,
+            folded_sections: BTreeSet::new(),
             recent: Vec::new(),
             fields: Fields::default(),
             fields_taken: false,
@@ -484,7 +489,7 @@ pub struct Ide {
     recovery_asked: bool,
     callables: panels::Callables,
     /// The node that the `Inspector` showed last, by function.
-    inspected: HashMap<String, panels::Inspected>,
+    inspected: HashMap<String, inspect::Inspected>,
     problems: panels::ProblemsFilter,
     /// The field of "New function" in `Project`, and the answer it waits for (ide.md 4).
     new_function: panels::NewFunction,
@@ -3466,6 +3471,18 @@ impl Ide {
             }
             panels::Asked::OpenFile(path) => outward.push(Outward::OpenFile(path)),
             panels::Asked::Command(id, params) => self.run(CommandRef::with_params(id, params), host, view, outward),
+            panels::Asked::OnDrawing { function, id, params } => {
+                let locked = file_of(view, &function).and_then(|file| self.diagram_locked(view, &file, true));
+                match (locked, host) {
+                    (Some(why), _) => self.say(why),
+                    // Its commands name the file, not the batch: the selection follows the labels that they give all the same.
+                    (None, Some(host)) if id == "commands.batch" => {
+                        let reply = host.send(&id, params);
+                        self.edits.push((function, reply, None));
+                    }
+                    (None, _) => self.run(CommandRef::with_params(id, params), host, view, outward),
+                }
+            }
             // Shown, then moved into a window of its own: the session takes the two in order (ide.md 4).
             panels::Asked::OpenInWindow(tab) => {
                 if view.is_tab_detached(&tab) {
@@ -3590,17 +3607,10 @@ impl Ide {
     fn send_fixing(&mut self, host: &dyn Host, view: &Published, function: &str, file: &str, id: &str, moving: Value, label: &str) {
         let drawing = view.window_of(function).and_then(|window| window.drawing.clone());
         let fixing: Vec<Value> = match (&drawing, self.settings.fix_every_node) {
-            (Some(drawing), true) => drawing
-                .placed
-                .iter()
-                .enumerate()
-                .filter(|(_, placed)| placed.at.is_none() && !placed.name.is_empty())
-                .filter_map(|(at, placed)| {
-                    let (x, y) = drawing.in_frame(at)?;
-                    let unit = |hundredths: i64| (hundredths + 50).div_euclid(100);
-                    Some(json!({ "id": "node.place", "params": { "file": file, "node": placed.name, "at": [unit(x), unit(y)] } }))
-                })
-                .collect(),
+            (Some(drawing), true) => {
+                let places = inspect::places_of_free(drawing, file, |placed| !placed.name.is_empty());
+                places.into_iter().map(|place| json!({ "id": "node.place", "params": place })).collect()
+            }
             _ => Vec::new(),
         };
         // A batch holds at most 1,000 commands (commands.md 6.7): past that, the move alone.
@@ -3944,7 +3954,7 @@ impl Ide {
         let project = self.project_types();
         let at = self.pointer.or_else(|| self.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
         // The type of an element parameter stays that of an element (spec 10.1, #525).
-        let element = purpose == types::Purpose::Set && panels::own_slot(&self.callables, file, terminal).and_then(panels::element_type).is_some();
+        let element = purpose == types::Purpose::Set && inspect::own_slot(&self.callables, file, terminal).and_then(inspect::element_type).is_some();
         // The default of a new input gives the type the list opens on, and a text its quotes (notation 2.6, #827).
         let mut purpose = purpose;
         let mut offered = None;
@@ -6011,7 +6021,9 @@ impl Content<'_> {
             }
             Pane::Inspector => {
                 let editable = view.main.function.as_deref().is_some_and(|function| self.ide.panel_editable(view, function));
-                panels::inspector(ui, view, &view.main, &self.ide.callables, &mut self.ide.inspected, editable)
+                let asked = self.inspector(ui, &view.main, editable);
+                self.asked.extend(asked);
+                None
             }
             Pane::Problems => {
                 let unparsed: Vec<panels::Unparsed<'_>> = self
@@ -6300,6 +6312,16 @@ impl Content<'_> {
         asked
     }
 
+    /// `Inspector`, of the window `shown`: the sections that the user folds stay folded for every window, and are kept.
+    fn inspector(&mut self, ui: &mut egui::Ui, shown: &WindowShown, editable_panel: bool) -> Vec<panels::Asked> {
+        let folded = &mut self.ide.prefs.folded_sections;
+        let before = folded.len();
+        let inspected = &mut self.ide.inspected;
+        let asked = inspect::inspector(ui, self.view, shown, &self.ide.callables, inspected, editable_panel, folded);
+        self.ide.prefs_changed |= before != self.ide.prefs.folded_sections.len();
+        asked
+    }
+
     /// A detached window (ide.md 9): the toolbar of its function, its canvas, its inspector beside it and the palette of
     /// functions on the other side when the user shows them.
     fn detached(&mut self, ui: &mut egui::Ui, function: &str) {
@@ -6312,7 +6334,8 @@ impl Content<'_> {
             egui::Panel::right(("ide-detached-inspector", function)).resizable(true).default_size(260.0).show(ui, |ui| {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
                     let editable = self.ide.panel_editable(view, function);
-                    self.asked.extend(panels::inspector(ui, view, shown, &self.ide.callables, &mut self.ide.inspected, editable));
+                    let asked = self.inspector(ui, shown, editable);
+                    self.asked.extend(asked);
                 });
             });
         }

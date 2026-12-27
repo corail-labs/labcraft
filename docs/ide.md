@@ -474,13 +474,13 @@ function has no panel to show now: see Problems", as the view `Block` does: neve
   moves it and fixes it on the grid of 8 (`panel.move`), its handles resize it (`panel.resize`), Delete removes the
   selection (`panel.delete`), and the keys of the selection and of the move are those of the canvas (notation 2.6). A
   right click on an element has *(planned)* `Rename…` (F2) and `Remove the fixed position`, then `Delete`. A
-  drop, a move, a resize, a delete, a change of kind or "Remove the fixed position" also fixes the free elements exactly
+  drop, a move, a resize, a delete, a change of kind or of position (`Automatic`, `Fixed`) also fixes the free elements exactly
   where they are, in the same step: nothing jumps but what the gesture moves (spec 11.5). The `Inspector` shows the element selected: its name (`panel.rename`),
   its kind among those that show its type and its direction (`panel.set_kind`): every kind of its direction when its
   type is not known (`LC5010`) or comes from its kind alone (spec 10), and its own kind even when that kind does not
   show its type (`LC5011`), so the field says what the file writes; its label and
-  the arguments of its kind, each a field (`panel.set_argument`; `mode:` a list of the three words), its place and its size, with "Remove the
-  fixed position" (`panel.free`). The field `default` of a control that shows an input is the default of that input,
+  the arguments of its kind, each a field (`panel.set_argument`; `mode:` a list of the three words), its place and its size, and its
+  position, `Automatic` (`panel.free`) or `Fixed` (section 4). The field `default` of a control that shows an input is the default of that input,
   which it changes (`signature.set_default`): spec 10 refuses a `default:` there (`LC5012`). A starting value is its
   `default:`, or the default of its input in the signature:
   the file is the truth, and a value typed into a control outside a run is not kept. Each change is one command of
@@ -675,16 +675,21 @@ not read opens on `Text`.
   the bar on the left (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
   text of a `.lcf` makes possible; its own issue when it comes. A folder that is not in a repository shows a line that
   says so; on the web, which holds the project in memory (section 12), the view is not there.
-- **`Inspector`**: what the selection is:
-  - one node: its function, its signature, its documentation, the help of each parameter, its values of the last run,
-    whether it is fixed, with "Remove the fixed position"; the name of the value it gives is a field, "Node"
+- **`Inspector`**: what the selection is. A header says its name and, on the right, what it is: `node`, `wire`, `input of the
+  function`, `control of the panel`, `function`… What it is comes first, with no title, then sections under a thin line, whose title folds them;
+  the window keeps which are folded, by their title, whatever is selected, and at first none is. Every section has the
+  same column of names, a row the height of a line of `Project`, and a field goes to the edge. Nothing is wider than the
+  panel: a name or a value too long is cut, whole on hover, and a signature wraps in its box. By selection:
+  - one node: its function, its line and its signature; `Documentation`; `Last run`, its values of the last run;
+    `Placement`, the choices below; the help of each parameter *(planned)*. The name of the value it gives is a field, "Name"
     (`value.rename`), and the node stays selected by its new name; a node that gives several has a field for each, under
     the name of its output. The name of an output of the function is not edited there, since `signature.rename` changes
     it, nor is a label (#741);
-  - one wire: its type, its source and its destination, its value of the last run, its `via` line;
+  - one wire: its type, its source and its destination; `Last run`, its value; `Placement`, its route, with "Arrange this
+    wire" when it has a `via` line;
   - one terminal of the frame: its name, its type, its default, each a field (`signature.rename`,
-    `signature.set_type`, `signature.set_default`), whether it is fixed and its height on its edge (`terminal.move`),
-    with "Remove the fixed position" when it is, and "Remove" (`signature.remove`). A field "Description" says what the
+    `signature.set_type`, `signature.set_default`); `Description`; `Placement`, with its height on its edge
+    (`terminal.move`); then "Remove this input" or "Remove this output" (`signature.remove`). `Description` says what the
     input or the output is, for whoever calls the function: the file writes it with `///` before that parameter or that
     output (`signature.set_doc`), and an empty text removes it. One with a line of more than 200 characters, which
     `functions.list` cuts, is shown there and edited in the view `Text`. An input has a field "Kind",
@@ -692,11 +697,17 @@ not read opens on `Text`.
     loses it in the same step, `signature.set_default` with `null` first in one `commands.batch`, since an element
     parameter has none; an element parameter shows no default, and the type chosen in the list keeps `element`
     (#525);
-  - nothing: the function itself, with its signature, its documentation, its icon and its `frame size`; its
-    documentation is a field (`function.set_doc`), with the same limit as a description, and "Add input" and "Add output" under the signature take a name and,
+  - nothing: the function itself, with its file, its problems and its signature; `Documentation`, a field
+    (`function.set_doc`), with the same limit as a description; `Terminals`; `Drawing`, its `frame size` and its number of
+    nodes. "Add input" and "Add output" under the terminals take a name and,
     for an input, a default, then the type from the list of types of notation 2.4 (`signature.add`), which opens on the
     type of the default (notation 2.6); the type of a terminal is chosen from that list too;
-  - several: how many, and the actions they share.
+  - several: how many, and `Placement` of the nodes among them.
+
+  `Placement` has the position as a choice, `Automatic` or `Fixed`: `Fixed` fixes the thing where it is drawn (`node.place`,
+  `terminal.move`, `panel.move`), and `Automatic` gives it back to the automatic placement, which can move it at once (`layout.arrange`).
+  A place typed fixes it too. For several nodes, neither is lit when some are fixed and others not, and a click is for
+  all, one step. The view of a node is a list, `Default`, `Standard` or `Compact` (`node.set_view`).
 
   A field changed in the inspector calls the command of the same gesture, and is one step of the history. A text or a
   number in which the user changes nothing calls none, even when an agent or another window changed that value

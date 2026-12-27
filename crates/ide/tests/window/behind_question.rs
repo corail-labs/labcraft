@@ -67,10 +67,10 @@ fn a_text_of_the_inspector_is_not_written() {
     assert_not_written(harness, "Doubles.", &[("/p/main.lcf", Some(MAIN))]);
 }
 
-/// The field "Width" of an element of the panel, in the `Inspector`.
+/// The width of an element of the panel, in the `Inspector`.
 #[test]
 fn an_integer_of_the_inspector_is_not_written() {
-    let mut harness = of_the_element("Width");
+    let mut harness = of_the_element("Size W");
     assert!(holds(&harness, "144"), "CONTROL: a `numeric` is 144 wide (spec 11.5)");
     typed(&mut harness, "160");
     assert_not_written(harness, "160", &[("/p/panelled.lcf", Some(PANELLED))]);
@@ -713,12 +713,9 @@ fn only(path: &str, text: String) -> Texts {
     vec![(path.to_owned(), Some(text))]
 }
 
-/// The text input level with `label` and right of it, in the `Inspector`.
-fn field_beside(harness: &Harness<'_, State>, label: &str) -> egui::Rect {
-    let label = harness.query_all_by_label(label).last().unwrap_or_else(|| panic!("CONTROL: no `{label}`")).rect();
-    let fields = harness.query_all_by_role(Role::TextInput).map(|node| node.rect());
-    let beside = fields.filter(|field| field.left() > label.right() && field.y_range().contains(label.center().y));
-    beside.min_by(|a, b| a.left().total_cmp(&b.left())).expect("CONTROL: the field beside the label")
+/// The text input `name` of the `Inspector`, as a reader of the screen names it: `Name`, `Place X`.
+fn inspector_field(harness: &Harness<'_, State>, name: &str) -> egui::Rect {
+    with_role(harness, name, Role::TextInput).unwrap_or_else(|| panic!("CONTROL: no field `{name}`")).rect()
 }
 
 /// A click in the field at `at`, all of its text selected.
@@ -733,7 +730,7 @@ fn of_the_element(label: &str) -> Harness<'static, State> {
     let mut harness = panel_shown();
     let x = element_rect(&harness, "x");
     click(&mut harness, x.center());
-    let field = field_beside(&harness, label);
+    let field = inspector_field(&harness, label);
     all_selected(&mut harness, field.center());
     harness
 }
@@ -843,7 +840,7 @@ fn outside() -> Vec<Outside> {
         // The two free elements are fixed where they are, and `x` gets its size (spec 11.5).
         field(
             "the width of an element",
-            || of_the_element("Width"),
+            || of_the_element("Size W"),
             ("160", "8"),
             "commands.batch",
             |width| {
@@ -1539,7 +1536,7 @@ fn goes_with_its_field(mut harness: Harness<'static, State>, files: Files<'_>, f
 
 #[test]
 fn a_width_typed_never_goes_to_the_element_selected_behind_a_question() {
-    goes_with_its_field(of_the_element("Width"), &[("/p/panelled.lcf", Some(PANELLED))], "panelled", ("elements", "x", "y"));
+    goes_with_its_field(of_the_element("Size W"), &[("/p/panelled.lcf", Some(PANELLED))], "panelled", ("elements", "x", "y"));
 }
 
 #[test]
@@ -1548,7 +1545,7 @@ fn a_place_typed_never_goes_to_the_node_selected_behind_a_question() {
     steps(&mut harness, 4);
     let (on_a, _) = canvas_element(&harness, "a, core.mul");
     click_at(&mut harness, on_a, Modifiers::NONE);
-    let field = field_beside(&harness, "X");
+    let field = inspector_field(&harness, "Place X");
     all_selected(&mut harness, field.center());
     goes_with_its_field(harness, &[("/p/main.lcf", Some(MAIN))], "main", ("nodes", "a", "y"));
 }
@@ -1567,7 +1564,7 @@ fn inspected(text: &str, name: &str) -> Harness<'static, State> {
 
 /// `text` typed over the one of the field `label` of the `Inspector`, and not entered.
 fn typed_over(harness: &mut Harness<'static, State>, label: &str, text: &str) {
-    let field = field_beside(harness, label);
+    let field = inspector_field(harness, label);
     all_selected(harness, field.center());
     typed(harness, text);
     assert!(holds(harness, text), "CONTROL, {label}: the field holds what is typed");
@@ -1582,22 +1579,28 @@ fn the_next_field_of_a_node_that_an_edit_renames_has_the_keyboard() {
     /// The file and the node, its first field and what is typed in it, how the user goes to the next one and what is typed there,
     /// whether the answer of the session comes late, and the file that comes out.
     type Case<'a> = (Edit<'a>, Edit<'a>, Goes, Edit<'a>, bool, &'a str);
-    let by_tab = |harness: &mut Harness<'static, State>, _: &str| {
-        press(harness, &[Key::Tab]);
+    // The titles of the sections and the choices between two fields take the keyboard too.
+    let by_tab = |harness: &mut Harness<'static, State>, label: &str| {
+        for _ in 0..8 {
+            press(harness, &[Key::Tab]);
+            if with_role(harness, label, Role::TextInput).is_some_and(|field| field.is_focused()) {
+                break;
+            }
+        }
         harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
         steps(harness, 1);
     };
     let by_a_click = |harness: &mut Harness<'static, State>, label: &str| {
-        let field = field_beside(harness, label);
+        let field = inspector_field(harness, label);
         all_selected(harness, field.center());
     };
     let labelled = WAITS.replace("    time.wait(", "    #wait: time.wait(") + "\nlayout {\n    node #wait at (400, 300)\n}\n";
     let volts = NAMED.replace("a = core.mul", "volts = core.mul").replace("add(a, ", "add(volts, ").replace("node a at (200", "node volts at (640");
     let cases: [Case<'_>; 4] = [
-        ((WAITS, "@7"), ("X", "400"), by_tab, ("Y", "300"), false, &labelled),
-        ((NAMED, "a"), ("Node", "volts"), by_tab, ("X", "640"), false, &volts),
-        ((NAMED, "a"), ("Node", "volts"), by_a_click, ("X", "640"), false, &volts),
-        ((NAMED, "a"), ("Node", "volts"), by_a_click, ("X", "640"), true, &volts),
+        ((WAITS, "@7"), ("Place X", "400"), by_tab, ("Place Y", "300"), false, &labelled),
+        ((NAMED, "a"), ("Name", "volts"), by_tab, ("Place X", "640"), false, &volts),
+        ((NAMED, "a"), ("Name", "volts"), by_a_click, ("Place X", "640"), false, &volts),
+        ((NAMED, "a"), ("Name", "volts"), by_a_click, ("Place X", "640"), true, &volts),
     ];
     let mut wrong = Vec::new();
     for ((text, node), (first, value), goes, (next, then), late, expected) in cases {
@@ -1626,13 +1629,13 @@ fn a_place_typed_never_goes_to_the_node_that_takes_the_name_of_a_node_renamed() 
     let two =
         "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.mul(x, 2.0)\n    b = core.mul(x, 3.0)\n    y = core.add(a, b)\n}\n";
     let mut harness = inspected(two, "a");
-    typed_over(&mut harness, "Node", "volts");
+    typed_over(&mut harness, "Name", "volts");
     press(&mut harness, &[Key::Enter]);
     steps(&mut harness, 4);
     agent_does(&mut harness, "value.rename", &json!({ "file": "main.lcf", "value": "b", "name": "a" }));
     let renamed = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.mul(x, 3.0)\n    volts = core.mul(x, 2.0)\n    y = core.add(volts, a)\n}\n";
     assert_eq!(text_of(&harness, "/p/main.lcf"), renamed, "CONTROL: both are renamed");
-    let field = field_beside(&harness, "X");
+    let field = inspector_field(&harness, "Place X");
     all_selected(&mut harness, field.center());
     goes_with_its_field(harness, &[("/p/main.lcf", Some(renamed))], "main", ("nodes", "volts", "a"));
 }

@@ -196,11 +196,17 @@ pub fn show(ui: &mut egui::Ui, id: Id, rect: Rect, line: &Line<'_>) -> Response 
     response
 }
 
-fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) {
-    let tokens = Tokens::of(ui.ctx());
-    let painter = ui.painter();
+/// The mark of what opens: down when it is `open`, else to the right.
+pub(crate) fn chevron(painter: &egui::Painter, centre: egui::Pos2, open: bool, colour: egui::Color32) {
+    let points = if open { [(-3.5, -1.75), (0.0, 1.75), (3.5, -1.75)] } else { [(-1.75, -3.5), (1.75, 0.0), (-1.75, 3.5)] };
+    painter.line(points.into_iter().map(|(x, y)| centre + Vec2::new(x, y)).collect(), Stroke::new(1.25, colour));
+}
+
+/// What is behind a line: that of the one `shown`, or of the one `lit` under the pointer, and the ring of the one that has the
+/// `keyboard`.
+pub(crate) fn ground(painter: &egui::Painter, rect: Rect, (shown, lit, keyboard): (bool, bool, bool), tokens: &Tokens) {
     let radius = f32::from(RADIUS);
-    if line.shown {
+    if shown {
         painter.rect_filled(rect, radius, tokens.accent_soft);
     } else if lit {
         painter.rect_filled(rect, radius, tokens.hover);
@@ -208,6 +214,12 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
     if keyboard {
         painter.rect_stroke(rect, radius, Stroke::new(1.0, tokens.accent), egui::StrokeKind::Inside);
     }
+}
+
+fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) {
+    let tokens = Tokens::of(ui.ctx());
+    let painter = ui.painter();
+    ground(painter, rect, (line.shown, lit, keyboard), &tokens);
     let (ink, icon_ink) = match line.tone {
         Tone::Plain => (tokens.text, tokens.text),
         Tone::Holder => (tokens.text, tokens.text_weak),
@@ -217,9 +229,7 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
     let y = rect.center().y;
     let left = rect.left() + indent(line.depth) - CHEVRON;
     if let Some(open) = line.open {
-        let centre = egui::pos2(left + CHEVRON / 2.0 - 1.0, y);
-        let points = if open { [(-3.5, -1.75), (0.0, 1.75), (3.5, -1.75)] } else { [(-1.75, -3.5), (1.75, 0.0), (-1.75, 3.5)] };
-        painter.line(points.into_iter().map(|(x, y)| centre + Vec2::new(x, y)).collect(), Stroke::new(1.25, tokens.text_weak));
+        chevron(painter, egui::pos2(left + CHEVRON / 2.0 - 1.0, y), open, tokens.text_weak);
     }
     let left = left + CHEVRON;
     icon::paint(ui, Rect::from_center_size(egui::pos2(left + 7.0, y), Vec2::splat(14.0)), line.icon, icon_ink);

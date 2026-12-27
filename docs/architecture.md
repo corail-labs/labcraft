@@ -2197,9 +2197,11 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   window follows the result of each of these commands (`Ide::edits`): a failure puts the nodes of a move back, and a
   node named by its line that got a label stays selected by its label (`renamed`). The settings "fix every node at the
   first move" (off) and "mark the fixed nodes" (on) are preferences of the user, in the dialog `Settings` and the palette.
-  The inspector of `kit-shell` has fields that edit (`Control`: an integer, a text, a
-  choice, a button), which give back what the user did (`Answer`): for a node, X and Y (`node.place`), its view
-  (`node.set_view`) and "Remove the fixed position" (`layout.arrange`); for several, the view and the button.
+  The inspector of `kit-shell` (`Page`) draws sections of fields (`Shows`), some of which edit, and gives back what the user
+  did (`Answer`), two answers when a click leaves a field where a text was typed; it knows neither a node nor a function.
+  `inspect.rs` says what the selection is in such fields, and turns the answer into a command: for a node, X and Y
+  (`node.place`), its position (`node.place` where it is drawn, or `layout.arrange`) and its view (`node.set_view`); for
+  several, the last two, each one step. The sections folded are a preference of the window (`Prefs::folded_sections`).
 - **The commands of a wire.** `Intent::Wire` is `wire.connect`, `Intent::Rewire` a `commands.batch` ("Move wire"),
   followed as a move is (`Ide::edits`): a failure says why and takes the wire back. `ide.wire` (W, scope `Diagram`, menu
   `Edit`) starts a wire from the terminal in focus. The settings "replace only with Alt" and "accept it" (both off) are
@@ -2235,7 +2237,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   (`Behind::take_value`), so that a field that was only opened never writes over the edit of an agent. The field of a
   name closes when what it names is gone. The texts of the inspector are kept for each function, terminal, node and
   element: one goes away with its field when an agent selects something else behind the dialog. The ids of the fields of
-  a node are made of a number (`panels::Inspected`), not of its name: an edit of the user that renames the node, or gives
+  a node are made of a number (`inspect::Inspected`), not of its name: an edit of the user that renames the node, or gives
   it a label, leaves the keyboard and the text of its next field where they are.
 - **The context menus** (notation 2.6) are data before they are drawn (`editor/menu.rs`). `Canvas::under_a_right_click` says
   what the click is on, in the order in which a click takes things (`Target`); `Canvas::open_menu` selects it; `Around`

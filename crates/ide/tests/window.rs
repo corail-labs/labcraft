@@ -1460,7 +1460,7 @@ fn a_click_on_a_node_selects_it_in_the_session_and_the_inspector_and_the_keys_fo
     let held = selection(&harness);
     assert_eq!((held.function.as_str(), held.nodes.as_slice()), ("main", ["a".to_owned()].as_slice()));
     assert!(canvas_element(&harness, "a, core.mul").1, "the element says it is selected");
-    assert!(harness.query_by_label("Placed automatically").is_some(), "the inspector of the node says where it is");
+    assert_eq!(inspector::position(&harness), Some("Automatic"), "the inspector of the node says where it is");
     assert!(harness.query_by_label("core.mul").is_some(), "and what it calls");
     // Shift and a click on `y`: both, and the inspector counts them.
     let (on_y, _) = canvas_element(&harness, "y, core.add");
@@ -1695,8 +1695,8 @@ fn a_node_dragged_is_fixed_where_it_goes_and_its_fixed_position_is_removed_from_
     // The session drew it again, fixed there: the inspector says so, and removing the fixed position gives the file back.
     harness.state().host.session.borrow_mut().files_changed();
     steps(&mut harness, 4);
-    assert!(harness.query_by_label("Fixed").is_some(), "the inspector says the node is fixed");
-    click_role(&mut harness, "Remove the fixed position", egui::accesskit::Role::Button);
+    assert_eq!(inspector::position(&harness), Some("Fixed"), "the inspector says the node is fixed");
+    click_role(&mut harness, "Automatic", egui::accesskit::Role::Button);
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, "/p/main.lcf"), MAIN);
     shot(&mut harness, "move");
@@ -4266,7 +4266,7 @@ fn a_click_selects_an_element_and_delete_removes_it() {
     click(&mut harness, x.center());
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.window_of("panelled").map(|window| window.selection.elements.clone()), Some(vec!["x".to_owned()]));
-    assert!(harness.query_by_label("Element x").is_some(), "the inspector shows the element selected");
+    assert!(harness.query_by_label("control of the panel").is_some(), "the inspector shows the element selected");
     shot(&mut harness, "panel-selected");
     harness.key_press(Key::Delete);
     steps(&mut harness, 3);
@@ -5495,6 +5495,8 @@ mod dialogs;
 mod fields;
 #[path = "window/in_its_box.rs"]
 mod in_its_box;
+#[path = "window/inspector.rs"]
+mod inspector;
 #[path = "window/locked.rs"]
 mod locked;
 #[path = "window/menus.rs"]
