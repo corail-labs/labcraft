@@ -25,7 +25,7 @@ fn right_end(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
     rect.right_center() - egui::vec2(4.0, 0.0)
 }
 
-fn click_line(harness: &mut Harness<'_, State>, name: &str) {
+pub(super) fn click_line(harness: &mut Harness<'_, State>, name: &str) {
     let at = right_end(harness, name);
     click_at(harness, at, Modifiers::NONE);
     steps(harness, 4);

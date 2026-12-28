@@ -36,7 +36,7 @@ fn field(harness: &Harness<'_, State>) -> (egui::Rect, String) {
 }
 
 /// Puts `lines` in the field in place of what it holds, Enter between two, and leaves it the keyboard.
-fn fill(harness: &mut Harness<'_, State>, lines: &[&str]) {
+pub(super) fn fill(harness: &mut Harness<'_, State>, lines: &[&str]) {
     let at = field(harness).0.center();
     click_at(harness, at, Modifiers::NONE);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
