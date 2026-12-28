@@ -424,7 +424,7 @@ included from the start.
 
 ## D-23 — Clean room rules
 
-**Status:** accepted on 2026-10-31.
+**Status:** accepted on 2026-10-31; the rule on GPL code made precise on 2026-12-28.
 
 Adapted from the rules of SolidCraft and GridCraft:
 
@@ -447,7 +447,12 @@ Adapted from the rules of SolidCraft and GridCraft:
   not use it for the project.
 - Own vocabulary: do not reuse NI's registered or proprietary names (VI, G, LabVIEW, DAQmx other
   than to describe compatibility). See [NOTICE](../NOTICE).
-- Do not read or copy GPL / LGPL / AGPL code.
+- Never copy GPL / LGPL / AGPL code, and do not read that of a project that does what LabCraft does or will do
+  (OpenPLC, Beremiz, Snap7): what one has read comes back in what one writes, and "never read" is simpler to prove than
+  "read, not copied".
+- The code of a system that LabCraft talks to and does not replace (a desktop such as GNOME, a service of the system) may
+  be read to learn how that system behaves, when its documentation does not say it. The pull request, or the issue, says
+  what was read. LabCraft is then written from the behaviour and the public interface, never from that code.
 
 ## D-24 — Embedded, real time, FPGA
 

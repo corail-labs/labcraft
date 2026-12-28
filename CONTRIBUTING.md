@@ -105,7 +105,10 @@ differ. The grammar exists once, in the spec (section 14, EBNF). `.lcf` and `.lc
    benchmarks. The CI refuses a pull request that adds such a file (`cargo xtask clean-room`). Don't contribute NI code, icons, help text, screenshots or examples. Describing your
    own experience as a user is welcome. The reasons are in [docs/decisions.md](docs/decisions.md)
    (D-23).
-2. **No GPL, LGPL or AGPL code, not even reading it.** LabCraft is MIT OR Apache-2.0. Permissive
+2. **No GPL, LGPL or AGPL code.** LabCraft is MIT OR Apache-2.0. Never copy such code, and don't read that of a
+   project that does what LabCraft does or will do (OpenPLC, Beremiz, Snap7). You may read the code of a system that
+   LabCraft only talks to (a desktop such as GNOME, a service of the system), to learn how it behaves when its
+   documentation does not say it: write in the pull request what you read, and nothing of it goes in LabCraft. Permissive
    dependencies are fine; say which one you add and why.
 3. **No private material.** No customer data, machine designs or details of real projects: examples
    stay generic.

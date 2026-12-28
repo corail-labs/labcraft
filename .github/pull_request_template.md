@@ -24,6 +24,10 @@ shows. Say what you did not run.
 
 ## Checklist
 
+<!-- Keep the text of each box; a note can follow it. If you read GPL code of a system that LabCraft talks to, to learn how
+it behaves (CONTRIBUTING.md, "Rules that aren't negotiable"), tick the box of the licences and write after it what you
+read. -->
+
 - [ ] It does what the issue asks and nothing it puts out of scope.
 - [ ] `cargo xtask ci` passes on my machine (`cargo xtask setup` installs what it needs).
 - [ ] An expected value in a test or a corpus was worked out by hand or from the documents, never from the output of

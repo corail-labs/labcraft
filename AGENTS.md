@@ -52,8 +52,12 @@ English (D-21).
   search with ripgrep; a tool that does not read `.ignore` will still find them, so never search for them.
 - **Real projects**: never record details of real or client projects anywhere in this repository;
   examples stay generic.
-- **No GPL/LGPL/AGPL code**: don't read or copy it (for example OpenPLC, Beremiz, Snap7). `cargo xtask licences`
-  refuses such a dependency; code you read or copy, no check can see: the template of a pull request asks you to say so.
+- **No GPL/LGPL/AGPL code**: never copy it, and don't read that of a project that does what LabCraft does or will do (for
+  example OpenPLC, Beremiz, Snap7). One exception: the code of a system that LabCraft talks to and does not replace (a
+  desktop such as GNOME, a service of the system) may be read to learn how it behaves, when its documentation does not say
+  it. Say in the issue or the pull request what you read, and write from the behaviour, not from that code.
+  `cargo xtask licences` refuses such a dependency; code you read or copy, no check can see: the template of a pull
+  request asks you to say so.
 - No NI icons, help text, screenshots or examples; NI names only to describe compatibility.
 
 ## A change, from the issue to the pull request
