@@ -1849,7 +1849,8 @@ notch of the name that is read, and two names have two notches. `follow` looks f
 point where the branch starts, which are never those of another value of the same name (R-2, R-3). There, in `wire.route`
 and in `layout.arrange`, an entry finds the wire that it designates through one index of the wires, by their value, their
 input and their node (`route::Wires`), and costs about the wires that it can name. Only a file that has a `wire … via` entry
-is drawn again for it. An operation never writes a file that does not parse: `apply` reads back each text it gives, and a
+is drawn again for it. The commands of a batch share their last four drawings *(proposed)*, each kept with every text in
+memory that it read, so the text after one command, which is the text before the next, is drawn once. An operation never writes a file that does not parse: `apply` reads back each text it gives, and a
 text that does not read is `internal`, a bug of `edit`, which the fuzzing looks for (12.10).
 
 ### 12.4 `diagram` (L5)

@@ -1472,6 +1472,58 @@ fn a_junction_follows_its_trunk_after_the_move_of_an_agent() {
     assert!(!on_path(&trunk.path, junction), "{trunk:?}");
 }
 
+/// A function with a value that two nodes read, and a constant (`c.b`) beside them.
+const BRANCHED: &str = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64, z: f64, w: f64) {\n    a = g(x)\n    b = core.abs(a)\n    c = core.add(x, 0.0)\n    w = core.neg(c)\n    y = core.neg(b)\n    z = core.abs(a)\n}\n";
+
+/// `BRANCHED` and the `g` that it calls, the wire to `z` a branch whose junction lies on its trunk.
+fn branched() -> (Session, Arc<Memory>) {
+    let (mut session, memory) = session();
+    memory.put("/p/g.lcf", "labcraft 1\n\nuse core\n\nfn g(x: f64) -> (y: f64) {\n    y = core.neg(x)\n}\n");
+    memory.put("/p/h.lcf", BRANCHED);
+    let wires = wires_of(&mut session, "h.lcf", BRANCHED);
+    let trunk = wires.iter().find(|wire| wire.name == "a -> b.x").unwrap().clone();
+    let (start, end) = trunk.path.windows(2).map(|pair| (pair[0], pair[1])).find(|(p, q)| p.1 == q.1 && (q.0 - p.0).abs() >= 300).unwrap();
+    let via = json!([[start.0.min(end.0) / 100 + 1, start.1 / 100]]);
+    ok(&mut session, "wire.route", json!({ "file": "h.lcf", "wire": "a -> z.x", "via": via }));
+    (session, memory)
+}
+
+fn constant(value: usize) -> Value {
+    json!({ "id": "input.set_constant", "params": { "file": "h.lcf", "to": "c.b", "value": format!("{value}.0"), "replace": true } })
+}
+
+/// Each command of a batch asks where the trunks were before it and are after it: the text after one is the text before
+/// the next, so N commands draw N + 1 texts (architecture 12.3).
+#[test]
+fn a_batch_draws_the_text_between_two_commands_once() {
+    let (mut session, memory) = branched();
+    let commands: Vec<Value> = (1..=6).map(constant).collect();
+    let before = super::DRAWN.get();
+    ok(&mut session, "commands.batch", json!({ "commands": commands }));
+    assert_eq!(super::DRAWN.get() - before, 7);
+    let after = text(&memory, "/p/h.lcf");
+    assert!(after.contains("c = core.add(x, 6.0)") && after.contains("wire a -> z via ("), "{after}");
+}
+
+/// A command on another file between two of `h.lcf` can change what `h.lcf` draws, here the block of `g`: the text that
+/// both read is drawn again, and the batch writes what the commands write one at a time.
+#[test]
+fn a_batch_draws_a_file_again_once_another_file_changed() {
+    let taller = json!({ "id": "block.set_size", "params": { "file": "g.lcf", "top": 12, "left": 12 } });
+    let commands = [constant(1), taller, constant(2)];
+    let (mut session, memory) = branched();
+    let before = super::DRAWN.get();
+    ok(&mut session, "commands.batch", json!({ "commands": commands }));
+    assert_eq!(super::DRAWN.get() - before, 3, "`h.lcf` before and after the first, and before the last: its junction left the trunk");
+    let (mut alone, one_by_one) = branched();
+    for command in &commands {
+        ok(&mut alone, command["id"].as_str().unwrap(), command["params"].clone());
+    }
+    for file in ["/p/g.lcf", "/p/h.lcf"] {
+        assert_eq!(text(&memory, file), text(&one_by_one, file));
+    }
+}
+
 /// An open branch's junction follows its trunk through the session (notation 2.4, 2.5): the drawing of the session gives
 /// the open wire of the body that binds its value, so after `node.move` of its trunk the first point of the open wire
 /// is on the moved trunk, and no longer where it was.

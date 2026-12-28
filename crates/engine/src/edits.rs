@@ -3,9 +3,11 @@
 //! changed (atomic writes), records a step, checks the root again and returns the result of 9.3. And `commands.batch`,
 //! `commands.execute` and `history.*`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use labcraft_check::primitives::{PRIMITIVES, ParamKind, PrimitiveLibrary, primitive};
@@ -780,8 +782,28 @@ impl Workspace for Overlay<'_> {
     }
 }
 
-/// A file, a text of it and its drawing, none when it does not draw.
-type Pictured = (String, String, Option<Arc<labcraft_diagram::Drawing>>);
+#[cfg(test)]
+thread_local! {
+    /// How many drawings the judges of this thread made.
+    static DRAWN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A drawing that a command asked for, none when it does not draw, with every text that it read besides those on the disk.
+struct Pictured {
+    file: String,
+    text: String,
+    /// The texts in memory of the other files: a call or a type of them changes what the file draws.
+    others: BTreeMap<PathBuf, Vec<u8>>,
+    drawing: Option<Arc<labcraft_diagram::Drawing>>,
+}
+
+/// The drawings kept *(proposed)*: the text before a command, the one after it, and what it asks of a text in between.
+const KEPT_DRAWINGS: usize = 4;
+
+/// The last drawings of a command, or of the commands of a batch, which share them: the text after one is the text before
+/// the next. The disk and the view stay as they are meanwhile.
+#[derive(Clone, Default)]
+struct Drawings(Rc<RefCell<VecDeque<Pictured>>>);
 
 /// The last text typed by [`SessionJudge::value_type`]: its file, its text, and its check, none when every text in memory
 /// is the one on the disk.
@@ -817,8 +839,8 @@ struct SessionJudge<'a> {
     /// The last check that `value_type` made of a text that is not the one on the disk, with that file and text: a
     /// structure asks the type of several values of one text (commands.md 9.6).
     typed: std::cell::RefCell<Option<Typed>>,
-    /// The last drawing that a command asked for, with its file and its text (`drawing`).
-    drawn: std::cell::RefCell<Option<Pictured>>,
+    /// The last drawings that the commands asked for (`drawing`).
+    drawn: Drawings,
     /// By the first name of a path: the check with `use` of that name, none when no library may bear it
     /// (`library_of_path`).
     with_use_known: std::cell::RefCell<BTreeMap<String, Option<FoldersChecked>>>,
@@ -1292,20 +1314,31 @@ impl SessionJudge<'_> {
 
     /// The drawing of the function of `file` with `text` in place of the file, in the view of the session: what the
     /// window would show (architecture 12.3). None when it does not draw.
-    /// The last one is kept: a command asks several questions of one text.
+    /// The last ones are kept: a command asks several questions of one text, and so does the next one of a batch.
     fn drawing(&self, file: &str, text: &str) -> Option<Arc<labcraft_diagram::Drawing>> {
-        if let Some((known_file, known_text, drawing)) = &*self.drawn.borrow()
-            && known_file == file
-            && known_text == text
-        {
-            return drawing.clone();
+        let path = self.session.root.join(file);
+        let same = |known: &&Pictured| {
+            let others = self.memory.iter().filter(|(other, _)| **other != path);
+            known.file == file && known.text == text && others.eq(&known.others)
+        };
+        let known = self.drawn.0.borrow().iter().find(same).map(|known| known.drawing.clone());
+        if let Some(drawing) = known {
+            return drawing;
         }
         let drawing = self.draw(file, text).map(Arc::new);
-        *self.drawn.borrow_mut() = Some((file.to_owned(), text.to_owned(), drawing.clone()));
+        let others = self.memory.iter().filter(|(other, _)| **other != path);
+        let others = others.map(|(other, bytes)| (other.clone(), bytes.clone())).collect();
+        let mut drawn = self.drawn.0.borrow_mut();
+        if drawn.len() >= KEPT_DRAWINGS {
+            drawn.pop_front();
+        }
+        drawn.push_back(Pictured { file: file.to_owned(), text: text.to_owned(), others, drawing: drawing.clone() });
         drawing
     }
 
     fn draw(&self, file: &str, text: &str) -> Option<labcraft_diagram::Drawing> {
+        #[cfg(test)]
+        DRAWN.set(DRAWN.get() + 1);
         let session = self.session;
         let mut files = self.memory.clone();
         files.insert(session.root.join(file), text.as_bytes().to_vec());
@@ -1405,6 +1438,8 @@ struct Texts {
     /// The last check of the root with the texts of the batch: a later command of the batch takes it while the other
     /// files keep those interfaces (issue #562).
     judged: Option<Judged>,
+    /// The last drawings that the commands asked for.
+    drawn: Drawings,
 }
 
 impl Texts {
@@ -1564,7 +1599,7 @@ fn apply_one(session: &mut Session, id: &str, params: &Params, texts: &mut Texts
             kept: checked.into(),
             memory: &memory,
             typed: Default::default(),
-            drawn: Default::default(),
+            drawn: texts.drawn.clone(),
             with_use_known: Default::default(),
         };
         let mut files = Files::new();
