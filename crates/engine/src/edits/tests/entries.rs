@@ -874,6 +874,26 @@ fn the_entries_of_an_output_follow_its_name_beside_a_value_of_that_name() {
     }
 }
 
+/// Commands.md 9.1: an output that has the name of an input goes with the entries that end at it, and the entry of a node of that name in an
+/// arm stays (#1240).
+#[test]
+fn the_entry_of_a_node_in_an_arm_stays_when_an_output_of_its_name_goes() {
+    let arms = "    w = match n {\n        1 => {\n            v = core.abs(n)\n            yield v\n        }\n        _ => yield n\n    }\n}\n";
+    // The line of the output and the entry of the wire to it: `v -> v` starts at the node `v`, not at the input (R-2).
+    let given = [
+        ("    q = core.add(n, v)\n    v = q\n", "wire q -> v via (120, 24) (120, 40)"),
+        ("    v = core.neg(v)\n", "wire v -> v via (120, 24) (120, 40)"),
+    ];
+    let (into, out) = ("wire n -> v via (120, 24) (120, 40)", "wire v -> w via (120, 24) (120, 40)");
+    for (line, entry) in given {
+        let body = format!("labcraft 1\n\nuse core\n\nfn h(v: i32, n: i32) -> (v: i32, w: i32) {{\n{line}{arms}");
+        let before = [into, entry, out];
+        assert_eq!(check(&with(&body, &before)), Vec::<String>::new(), "before");
+        let now = keeps(&body, &before, "signature.remove", json!({ "terminal": "output v" }), &[into, out]);
+        assert_eq!(check(&now), Vec::<String>::new(), "{now}");
+    }
+}
+
 /// Commands.md 9.1: the entry goes with the last wire of its value to the node (#1225), and stays while another is left.
 #[test]
 fn an_entry_goes_with_the_last_wire_that_it_can_name() {

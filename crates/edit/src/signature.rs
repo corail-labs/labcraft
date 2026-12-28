@@ -2,11 +2,11 @@
 //! inputs and outputs (`signature.*`), and the text of a new function, which `function.create` writes. A rename of an input
 //! also updates the calls that name it in the project, in the same step (decision of the owner, 2026-11-15).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use labcraft_format::{format, is_name};
 use labcraft_graph::{
-    Arg, Attached, Comment, CommentKind, Constant, LayoutKind, Operand, Output, Param, Rhs, StatementKind, Terminal as Entry, TypeExpr,
+    Arg, Attached, Comment, CommentKind, Constant, Id, LayoutKind, Operand, Output, Param, Rhs, StatementKind, Terminal as Entry, TypeExpr,
 };
 use labcraft_types::{Code, Limits, Name};
 
@@ -14,7 +14,7 @@ use crate::delete::{readers, take_out};
 use crate::model::Edit;
 use crate::names::{rename, rename_reads, rename_target, taken_for_a_value};
 use crate::places::args_mut;
-use crate::scope::{self, Bound, Value};
+use crate::scope::{self, Bound, Loc, Value};
 use crate::wire::{edit_node_text, node_name_of, statement_node};
 use crate::{EditError, Edited, Files, Judge, Renamed, cut};
 
@@ -216,11 +216,12 @@ fn rename_line(edit: &mut Edit, judge: &dyn Judge, value: &Value, to: Name) -> R
     crate::fragment::follow_names(edit, &nodes)
 }
 
-/// Takes out the `wire` entries of `layout` that end at the output `name` (`wire e3 -> err`, spec 11).
-fn forget_wires_to_output(edit: &mut Edit, name: Name) {
+/// Takes out the `wire` entries of `layout` that end at the output `name` (`wire e3 -> err`, spec 11). Those of `at_nodes` end at a node of
+/// that name, in an arm or a loop, and stay.
+fn forget_wires_to_output(edit: &mut Edit, name: Name, at_nodes: &HashMap<Id, Loc>) {
     let Some(layout) = &mut edit.file.layout else { return };
     let ends_here = |end: &labcraft_graph::TerminalRef| !end.node.is_label && end.node.name == name && end.terminal.is_none();
-    layout.items.retain(|item| !matches!(&item.kind, LayoutKind::Wire { to: end, .. } if ends_here(end)));
+    layout.items.retain(|item| !matches!(&item.kind, LayoutKind::Wire { to: end, .. } if ends_here(end)) || at_nodes.contains_key(&item.id));
 }
 
 /// A name that a terminal takes: one name of the language, free on its side.
@@ -461,6 +462,7 @@ pub(crate) fn remove(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, ed
             let Some(output) = function.signature.outputs.get(at) else { return Err(EditError::internal("an output that went")) };
             let name = output.name;
             let shared = function.signature.params.iter().any(|param| param.name == name);
+            let at_nodes = if shared { crate::fragment::nodes_named(edit, judge, |other| other == name)? } else { HashMap::new() };
             if let Some(value) = output_value(edit, name) {
                 if is_alias(edit, &value) {
                     // What reads the output reads what it gave (`z = y` after `y = x` becomes `z = x`); beside the input of
@@ -488,7 +490,7 @@ pub(crate) fn remove(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, ed
                 }
             }
             if shared {
-                forget_wires_to_output(edit, name);
+                forget_wires_to_output(edit, name, &at_nodes);
             }
             edit.body_function_mut()?.signature.outputs.remove(at);
         }
