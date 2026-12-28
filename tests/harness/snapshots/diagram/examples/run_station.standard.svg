@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1686 472" width="1686" height="472" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="run_station">
 <style>
-svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; }
-@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; } }
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-4E6A8A-4E6A8A: #4E6A8A; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-4E6A8A-4E6A8A: #4E6A8A; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="1686" height="472" style="fill: var(--canvas-fill)"/>
@@ -110,10 +110,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1636.94" y="427.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="meter"><title>visa.open</title>
-<rect x="403" y="336" width="144" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="403" y="336" width="144" height="104" rx="2" style="fill: var(--node-fill)"/>
+<rect x="403" y="336" width="144" height="24" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="403" y="358" width="144" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
 <polyline points="403,360 547,360" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="415" y="351.65" font-size="10" style="fill: var(--ink-muted)">visa.</text>
-<text x="445.1" y="351.65" font-size="10" style="fill: var(--node-title)">open</text>
+<rect x="403" y="336" width="144" height="104" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="415" y="351.65" font-size="10" style="fill: var(--ink-light)">visa.</text>
+<text x="445.1" y="351.65" font-size="10" style="fill: var(--ink-light)">open</text>
 <rect x="400" y="373.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <text x="415" y="379.65" font-size="10" style="fill: var(--node-title)">resource</text>
 <rect x="544" y="373" width="6" height="6" style="fill: var(--wire-resource)"/>
@@ -129,10 +132,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="516.94" y="427.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="matrix"><title>visa.open</title>
-<rect x="579" y="336" width="144" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="579" y="336" width="144" height="104" rx="2" style="fill: var(--node-fill)"/>
+<rect x="579" y="336" width="144" height="24" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="579" y="358" width="144" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
 <polyline points="579,360 723,360" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="591" y="351.65" font-size="10" style="fill: var(--ink-muted)">visa.</text>
-<text x="621.1" y="351.65" font-size="10" style="fill: var(--node-title)">open</text>
+<rect x="579" y="336" width="144" height="104" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="591" y="351.65" font-size="10" style="fill: var(--ink-light)">visa.</text>
+<text x="621.1" y="351.65" font-size="10" style="fill: var(--ink-light)">open</text>
 <rect x="576" y="373.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <text x="591" y="379.65" font-size="10" style="fill: var(--node-title)">resource</text>
 <rect x="720" y="373" width="6" height="6" style="fill: var(--wire-resource)"/>
@@ -240,10 +246,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="415" y="123.65" font-size="10" style="fill: var(--node-title)">1</text>
 </g>
 <g data-node="supply"><title>visa.open</title>
-<rect x="755" y="336" width="144" height="104" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="755" y="336" width="144" height="104" rx="2" style="fill: var(--node-fill)"/>
+<rect x="755" y="336" width="144" height="24" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="755" y="358" width="144" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
 <polyline points="755,360 899,360" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="767" y="351.65" font-size="10" style="fill: var(--ink-muted)">visa.</text>
-<text x="797.1" y="351.65" font-size="10" style="fill: var(--node-title)">open</text>
+<rect x="755" y="336" width="144" height="104" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="767" y="351.65" font-size="10" style="fill: var(--ink-light)">visa.</text>
+<text x="797.1" y="351.65" font-size="10" style="fill: var(--ink-light)">open</text>
 <rect x="752" y="373.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <text x="767" y="379.65" font-size="10" style="fill: var(--node-title)">resource</text>
 <rect x="896" y="373" width="6" height="6" style="fill: var(--wire-resource)"/>
@@ -290,10 +299,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1164.94" y="427.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="e5"><title>visa.close</title>
-<rect x="1219" y="360" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="1219" y="360" width="112" height="80" rx="2" style="fill: var(--node-fill)"/>
+<rect x="1219" y="360" width="112" height="24" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="1219" y="382" width="112" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
 <polyline points="1219,384 1331,384" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="1231" y="375.65" font-size="10" style="fill: var(--ink-muted)">visa.</text>
-<text x="1261.1" y="375.65" font-size="10" style="fill: var(--node-title)">close</text>
+<rect x="1219" y="360" width="112" height="80" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="1231" y="375.65" font-size="10" style="fill: var(--ink-light)">visa.</text>
+<text x="1261.1" y="375.65" font-size="10" style="fill: var(--ink-light)">close</text>
 <rect x="1216" y="397" width="6" height="6" style="fill: var(--wire-resource)"/>
 <text x="1231" y="403.65" font-size="10" style="fill: var(--node-title)">session</text>
 <polygon points="1216,421 1222,424 1216,427 1218,424" style="fill: var(--wire-error)"/>
@@ -302,10 +314,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1300.94" y="427.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="e6"><title>visa.close</title>
-<rect x="1355" y="360" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="1355" y="360" width="112" height="80" rx="2" style="fill: var(--node-fill)"/>
+<rect x="1355" y="360" width="112" height="24" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="1355" y="382" width="112" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
 <polyline points="1355,384 1467,384" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="1367" y="375.65" font-size="10" style="fill: var(--ink-muted)">visa.</text>
-<text x="1397.1" y="375.65" font-size="10" style="fill: var(--node-title)">close</text>
+<rect x="1355" y="360" width="112" height="80" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="1367" y="375.65" font-size="10" style="fill: var(--ink-light)">visa.</text>
+<text x="1397.1" y="375.65" font-size="10" style="fill: var(--ink-light)">close</text>
 <rect x="1352" y="397" width="6" height="6" style="fill: var(--wire-resource)"/>
 <text x="1367" y="403.65" font-size="10" style="fill: var(--node-title)">session</text>
 <polygon points="1352,421 1358,424 1352,427 1354,424" style="fill: var(--wire-error)"/>
@@ -314,10 +329,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="1436.94" y="427.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="err"><title>visa.close</title>
-<rect x="1491" y="360" width="112" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="1491" y="360" width="112" height="80" rx="2" style="fill: var(--node-fill)"/>
+<rect x="1491" y="360" width="112" height="24" rx="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
+<rect x="1491" y="382" width="112" height="2" style="fill: var(--rgb-4E6A8A-4E6A8A)"/>
 <polyline points="1491,384 1603,384" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="1503" y="375.65" font-size="10" style="fill: var(--ink-muted)">visa.</text>
-<text x="1533.1" y="375.65" font-size="10" style="fill: var(--node-title)">close</text>
+<rect x="1491" y="360" width="112" height="80" rx="2" style="fill: none; stroke: var(--rgb-4E6A8A-4E6A8A); stroke-width: 1"/>
+<text x="1503" y="375.65" font-size="10" style="fill: var(--ink-light)">visa.</text>
+<text x="1533.1" y="375.65" font-size="10" style="fill: var(--ink-light)">close</text>
 <rect x="1488" y="397" width="6" height="6" style="fill: var(--wire-resource)"/>
 <text x="1503" y="403.65" font-size="10" style="fill: var(--node-title)">session</text>
 <polygon points="1488,421 1494,424 1488,427 1490,424" style="fill: var(--wire-error)"/>

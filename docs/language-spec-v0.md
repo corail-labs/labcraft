@@ -2091,7 +2091,8 @@ terminals {
   lines for one terminal, or a size outside its range are an error. A line that does not apply is `LC5014`, and an error of the section `LC5015`
   ([cli.md](cli.md), section 5).
 - **The standard view does not follow the section** (visual notation 3.1): it lists the terminals by name, in
-  signature order.
+  signature order. It follows its colours: the header takes `color`, or `fill` without it, and the outline `stroke`; the
+  body stays neutral.
 - **Reading by an agent**: like `layout` and `icon`, the section says nothing about running; the CLI and the MCP
   server leave it out by default, and an agent writes it only on request. In the editor, a terminal of a call moved
   to a place writes the line in the file of the function called (visual notation 2.4).

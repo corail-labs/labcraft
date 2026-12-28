@@ -16,11 +16,13 @@ mod routes;
 mod surrounding;
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use labcraft_check::{Checked, Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
 use labcraft_types::{Code, Interner, Limits, TypeTable};
 
 use crate::graph::{Base, Builder, Family, Graph, Kind, Terminal, function_of, orders_of};
+use crate::shape::Token;
 use crate::size::{Sizer, lines};
 use crate::{DiagramLimits, Drawn, Shape, ViewState, draw, svg};
 
@@ -5494,6 +5496,127 @@ fn the_coarse_rectangle_of_a_block_takes_its_body_and_its_outline() {
     let graph = graph(&checked, &names, "main.lcf");
     let node = graph.nodes.iter().find(|node| matches!(node.kind, Kind::Call { .. })).unwrap();
     assert_eq!(Sizer::new(true).size(node, None, None).coarse, COARSE_NODE);
+}
+
+/// The header of a block in standard view: its fill, `None` when it has none of its own, and the inks of its texts; then
+/// the outline and the fill of the body.
+type Header = (Option<crate::shape::Colour>, Vec<Token>, Option<crate::shape::Colour>, Option<crate::shape::Colour>);
+
+fn painted_header(sized: &crate::size::Sized) -> Header {
+    let rects = |of: (i64, i64)| {
+        sized.shapes.iter().filter_map(move |shape| match shape {
+            Shape::Rect { x: 0, y: 0, width, height, paint, .. } if (*width, *height) == of => Some(*paint),
+            _ => None,
+        })
+    };
+    let whole = (sized.width, sized.height);
+    let inks = sized.shapes.iter().filter_map(|shape| match shape {
+        // Its texts stand in its 24, the first line of terminals at 40.
+        Shape::Text { y: 0..2400, runs, .. } => runs.first().map(|run| run.token),
+        _ => None,
+    });
+    (
+        rects((sized.width, 2400)).find_map(|paint| paint.fill),
+        inks.collect(),
+        rects(whole).find_map(|paint| paint.stroke),
+        rects(whole).find_map(|paint| paint.fill),
+    )
+}
+
+/// The nodes of a function in standard view, painted as the reader asks: a call of `lib.g` and a construction of `lib.T`,
+/// `lib` with `manifest` and `g` with `sections`, `core.mul`, `errors.merge`, and a call of the project to itself.
+fn standard_nodes(manifest: &str, sections: &str, appearance: &crate::Appearance) -> BTreeMap<String, crate::size::Sized> {
+    let main = "labcraft 1
+
+use core
+use errors
+use lib
+
+fn main(v: f64, e: error) -> (r: i64, p: f64, t: lib.T, q: f64, err: error) {
+    r = lib.g(v)
+    p = core.mul(v, 2.0)
+    t = lib.T { x: v }
+    q = own(v)
+    err = errors.merge(e)
+}
+";
+    let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
+    root.files.push(source("main.lcf", main));
+    root.files.push(source("own.lcf", "labcraft 1\n\nfn own(x: f64) -> (y: f64) {\n    y = x\n}\n"));
+    let mut lib = LibrarySource::new("lib".to_owned(), "lib".to_owned(), Origin::Project);
+    lib.files.push(source("g.lcf", &format!("labcraft 1\n\n{G}{sections}")));
+    lib.files.push(source("T.lct", "labcraft 1\n\ntype T = struct { x: f64 }\n"));
+    lib.manifest = (!manifest.is_empty()).then(|| Ok(manifest.to_owned()));
+    root.sub_libraries.push(lib);
+    let mut names = Interner::new();
+    let checked = check(root, &Nothing, &mut names, &Limits::default());
+    assert_eq!(checked.report.errors(), 0, "{:?}", checked.report.diagnostics());
+    let graph = graph_appearing(&checked, &names, "main.lcf", appearance);
+    let view = ViewState { standard_everywhere: true, appearance: appearance.clone(), ..ViewState::default() };
+    let sized = crate::sizes(&graph, &names, &view, &mut Vec::new(), &mut Vec::new());
+    graph.nodes.iter().map(|node| node.key.clone()).zip(sized).collect()
+}
+
+/// #1144 (notation 3.1): the header takes the colour that the compact block shows, `color`, then `fill`, then the fill of a
+/// band, and the outline takes `stroke`; the body stays in `node.fill`. The colours are those of `libs/visa/labcraft.toml`,
+/// `libs/core/mul.lcf` and `libs/errors/merge.lcf`; white has the more contrast on each (notation 8).
+#[test]
+fn the_header_of_the_standard_view_takes_the_colour_of_the_compact_block() {
+    use crate::shape::Colour;
+    let written = |rgb| Some(Colour::Written(rgb, rgb));
+    let token = |token| Some(Colour::Token(token));
+    let light = |count: usize| vec!["ink.light"; count];
+    let (fill, stroke) = (token("node.fill"), token("node.stroke"));
+    let today = |inks: &[Token]| (None, inks.to_vec(), stroke, fill);
+    let code = crate::Appearance::default();
+
+    let visa = "[mask]\ncolor = \"#4E6A8A\"\nstroke = \"#4E6A8A\"\n";
+    let nodes = standard_nodes(visa, "", &code);
+    assert_eq!(painted_header(&nodes["r"]), (written(0x4E_6A8A), light(2), written(0x4E_6A8A), fill));
+    let (mul, _, _, body) = painted_header(&nodes["p"]);
+    assert_eq!((mul, body), (written(0x64_748B), fill));
+    let (merge, inks, _, body) = painted_header(&nodes["err"]);
+    assert_eq!((merge, inks, body), (written(0xAD_3A0B), light(2), fill));
+    // A construction has the band of the library of its type, which no colour paints; a function of the project has none.
+    assert_eq!(painted_header(&nodes["t"]), (token("band.fill"), vec!["band.text"], stroke, fill));
+    assert_eq!(painted_header(&nodes["q"]), today(&["node.title"]));
+
+    // A library with no colour gives the fill of its band, unless the function hides that band.
+    assert_eq!(painted_header(&standard_nodes("", "", &code)["r"]), (token("band.fill"), vec!["band.text"; 2], stroke, fill));
+    let hidden = "\nterminals {\n    band hidden\n}\n";
+    assert_eq!(painted_header(&standard_nodes("", hidden, &code)["r"]), today(&["ink.muted", "node.title"]));
+    // `color` goes before `fill`, and only the header shows either.
+    let both = "\nterminals {\n    color \"#4E6A8A\"\n    fill \"#FFF7D6\"\n}\n";
+    assert_eq!(painted_header(&standard_nodes("", both, &code)["r"]), (written(0x4E_6A8A), light(2), stroke, fill));
+    // The dark ink on a light colour, and on `#808080`, where no ink holds 4.5:1, the colour moved as that of a band.
+    let filled = |color: &str| painted_header(&standard_nodes("", &format!("\nterminals {{\n    fill \"{color}\"\n}}\n"), &code)["r"]);
+    assert_eq!(filled("#FFF7D6"), (written(0xFF_F7D6), vec!["ink.dark"; 2], stroke, fill));
+    let moved = crate::colour::band(0x80_8080);
+    assert_ne!(moved, 0x80_8080);
+    assert_eq!(filled("#808080").0, written(moved));
+}
+
+/// #1144: the settings of the compact view hold in the standard view (commands.md 9.7), and no colour changes the size of a
+/// node or the place of a terminal.
+#[test]
+fn the_reader_settles_the_headers_of_the_standard_view_and_no_colour_moves_a_terminal() {
+    use crate::shape::Colour;
+    let visa = "[mask]\ncolor = \"#4E6A8A\"\nstroke = \"#4E6A8A\"\n";
+    let coloured = standard_nodes(visa, "", &crate::Appearance::default());
+    let neutral = standard_nodes(visa, "", &crate::Appearance { neutral_blocks: true, ..Default::default() });
+    for (key, sized) in &neutral {
+        let (fill, _, stroke, _) = painted_header(sized);
+        if key == "p" {
+            assert_eq!(painted_header(sized), painted_header(&coloured["p"]), "`core` keeps its slate");
+        } else {
+            assert_eq!((fill, stroke), (None, Some(Colour::Token("node.stroke"))), "{key}");
+        }
+        let places = |sized: &crate::size::Sized| (sized.width, sized.height, sized.inputs.clone(), sized.outputs.clone());
+        assert_eq!(places(sized), places(&coloured[key]), "{key}");
+    }
+    let colour = labcraft_graph::Rgb::parse("#2F6F9F").unwrap();
+    let reader = crate::Appearance { library_colors: [("lib".to_owned(), colour)].into(), ..Default::default() };
+    assert_eq!(painted_header(&standard_nodes(visa, "", &reader)["r"]).0, Some(Colour::Written(0x2F_6F9F, 0x2F_6F9F)));
 }
 
 // The mask of a library (spec 11.3). `lib.g(x) -> (n)` is called by `main`; the manifest of `lib` is `manifest`, and `sections`

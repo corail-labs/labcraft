@@ -145,10 +145,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="271.23" cy="496" r="3" style="fill: var(--wire-data)"/>
 </g>
 <g data-node="k"><title>core.div</title>
-<rect x="203" y="528" width="168" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="203" y="528" width="168" height="80" rx="2" style="fill: var(--node-fill)"/>
+<rect x="203" y="528" width="168" height="24" rx="2" style="fill: var(--rgb-64748B-64748B)"/>
+<rect x="203" y="550" width="168" height="2" style="fill: var(--rgb-64748B-64748B)"/>
 <polyline points="203,552 371,552" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="215" y="543.65" font-size="10" style="fill: var(--ink-muted)">core.</text>
-<text x="245.1" y="543.65" font-size="10" style="fill: var(--node-title)">div</text>
+<rect x="203" y="528" width="168" height="80" rx="2" style="fill: none; stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
+<text x="215" y="543.65" font-size="10" style="fill: var(--ink-light)">core.</text>
+<text x="245.1" y="543.65" font-size="10" style="fill: var(--ink-light)">div</text>
 <circle cx="203" cy="568" r="3" style="fill: var(--wire-data)"/>
 <text x="215" y="571.65" font-size="10" style="fill: var(--node-title)">a</text>
 <text x="225.02" y="571.65" font-size="10" style="fill: var(--ink-muted)">[kg/m]</text>

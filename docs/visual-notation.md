@@ -447,7 +447,7 @@ The constants, a field access and the wires left open are drawn as [2.7](diagram
 ### 3.1 Standard view
 
 Rectangular block with rounded corners. Header: the function name (`visa.open`, the library in
-muted ink). Named terminals, **in signature order**: inputs on the left, outputs on the right. The
+muted ink, or in the ink of the name on a coloured header). Named terminals, **in signature order**: inputs on the left, outputs on the right. The
 sides of the terminals, and the error chain along the bottom, are **defaults**: what the IDE and the
 agents draw when nobody chooses. The author of a function may later choose other sides for its
 terminals (N-15).
@@ -466,6 +466,12 @@ terminals (N-15).
   and an input name and an output name on one line 24 between them; a unit badge follows its name, 4 after it,
   and the pill of a constant its input, 8 after. The width is the largest of 112, the header (12, the name, the
   badges, 12) and each line, rounded up to the grid.
+- **The header takes the colour that the compact block shows**, so that a node keeps the colour of its library when its
+  view changes: the `color` of the block (section 8), or else its `fill` when it has one, or else `band.fill` when it has the band
+  of a library (3.2). With none of them, a node of `ui` or a function of the same library that writes no colour, the header is
+  that of the body. The outline takes `stroke`. The body stays in `node.fill`, whatever `color` and `fill` say: the names of
+  the terminals, their constants and the colours of the wires read the same on every node. Sizes and places do not
+  change.
 - **Lines of terminals**: a line holds at most one input, on the left, and one output, on the right.
 - **Pass-through pair on the same line**: an input and an output of the same type of the resource family
   (4.1: a session, a struct of sessions) or error type share a line, so that the wire crosses the node in a straight line. Pairs are made
@@ -1409,8 +1415,11 @@ IDE, the diagram takes its colors from this table.
   - **`fill` and `stroke`** are drawn as written, in both themes: on a `fill`, the label, the icon and the unit of a
     primitive take the ink with the more contrast. Whether they stand out from the canvas is their author's choice, not
     a rule of this table: a dark `fill` reads in the dark theme by `node.stroke` around it.
+  - **The header of the standard view** (3.1) is `color`, or `fill` without it, derived as the band of `color` is: as
+    written, moved only when no ink holds 4.5:1 on it, the library and the name both in the ink with the more contrast.
+    On `band.fill`, both are in `band.text`.
   - **The reader decides on their screen**: a setting of the IDE draws every block in the neutral tokens (the
-    setting "Block fill").
+    setting "Block fill"), and the header of the standard view, `band.fill` included, as that of a node with no colour.
 - **Where the values come from.** `probe.stroke` has the value of `node.stroke`; `select.stroke` is a cyan told apart
   from the blue of `wire.resource` and the green of `node.active`; `frame.band` takes the values of `tab.fill`, and
   `frame.band.error` those of `frame.fill.1` mixed with `wire.error` at 14 %, channel by channel and rounded

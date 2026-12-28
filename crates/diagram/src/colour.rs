@@ -73,6 +73,13 @@ impl Inks {
         inks
     }
 
+    /// The header of the standard view in the colour of the block (notation 3.1): its fill and the ink of its texts, both
+    /// derived as those of a band, from `color`, or else from `fill`; `None` when `colours` has neither.
+    pub fn header(colours: &Colours) -> Option<(Colour, Token)> {
+        let fill = band(colours.color.or(colours.fill)?.value());
+        Some((Colour::Written(fill, fill), best_ink(fill)))
+    }
+
     /// The plain rectangle of its block below the coarse zoom (notation 7): its body and its outline.
     pub const fn coarse(&self) -> Paint {
         Paint::inks(Some(self.body), Some(self.stroke), COARSE_NODE.width)

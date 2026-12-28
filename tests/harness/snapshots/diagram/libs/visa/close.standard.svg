@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 590 688" width="590" height="688" font-family="Hack, DejaVu Sans Mono, Menlo, monospace" data-schema="labcraft-diagram/1" data-function="visa.close">
 <style>
-svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; }
-@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; } }
+svg { --canvas-fill: #F7F7F5; --canvas-grid: #E6E6E2; --node-fill: #FFFFFF; --node-stroke: #777D88; --node-title: #1F2328; --node-active: #15803D; --node-divider: #E1E3E6; --frame-fill-1: #F0F1F3; --frame-fill-2: #E9EBEE; --frame-fill-3: #E2E5E9; --frame-fill-4: #DBDFE4; --frame-stroke: #777D88; --frame-divider: #C9CDD2; --frame-band: #E1E4E8; --frame-band-error: #E7D7D3; --wire-data: #3D4148; --wire-resource: #1A63A4; --wire-error: #AD3A0B; --wire-order: #5C6168; --wire-channel: #0B6B57; --mark-coercion: #752FEC; --mark-invalid: #BD1E1E; --coercion-fill: #F1EAFE; --ink-muted: #5D6168; --ink-faint: #5D6168; --pill-fill: #F0F1F3; --pill-stroke: #777D88; --pill-text: #3D4148; --probe-fill: #FFF7D6; --probe-stroke: #777D88; --badge-fill: #1F2328; --badge-text: #FFFFFF; --tab-fill: #E1E4E8; --band-fill: #E1E4E8; --band-text: #1F2328; --select-stroke: #0E7490; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-5B4B8A-5B4B8A: #5B4B8A; --rgb-5F6B2E-5F6B2E: #5F6B2E; }
+@media (prefers-color-scheme: dark) { svg { --canvas-fill: #16181C; --canvas-grid: #23262B; --node-fill: #20242A; --node-stroke: #7B8390; --node-title: #ECEFF3; --node-active: #4ADE80; --node-divider: #343A43; --frame-fill-1: #1C1F24; --frame-fill-2: #22262C; --frame-fill-3: #282D34; --frame-fill-4: #2E343C; --frame-stroke: #7B8390; --frame-divider: #434A55; --frame-band: #2B3038; --frame-band-error: #3C2F2C; --wire-data: #C5CBD3; --wire-resource: #5BA8F0; --wire-error: #FF8F5E; --wire-order: #A3ABB6; --wire-channel: #34C9A6; --mark-coercion: #B197FC; --mark-invalid: #FF6E6E; --coercion-fill: #2E2646; --ink-muted: #A3ABB6; --ink-faint: #979EAA; --pill-fill: #2B3038; --pill-stroke: #7B8390; --pill-text: #C5CBD3; --probe-fill: #3A3419; --probe-stroke: #7B8390; --badge-fill: #ECEFF3; --badge-text: #16181C; --tab-fill: #2B3038; --band-fill: #2B3038; --band-text: #ECEFF3; --select-stroke: #22D3EE; --ink-light: #FFFFFF; --ink-dark: #1F2328; --rgb-5B4B8A-5B4B8A: #5B4B8A; --rgb-5F6B2E-5F6B2E: #5F6B2E; } }
 text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </style>
 <rect width="590" height="688" style="fill: var(--canvas-fill)"/>
@@ -158,10 +158,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="450.88" y="611.65" font-size="10" style="fill: var(--node-title)">closed</text>
 </g>
 <g data-node="e1"><title>net.close</title>
-<rect x="251" y="240" width="136" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="251" y="240" width="136" height="80" rx="2" style="fill: var(--node-fill)"/>
+<rect x="251" y="240" width="136" height="24" rx="2" style="fill: var(--rgb-5B4B8A-5B4B8A)"/>
+<rect x="251" y="262" width="136" height="2" style="fill: var(--rgb-5B4B8A-5B4B8A)"/>
 <polyline points="251,264 387,264" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="263" y="255.65" font-size="10" style="fill: var(--ink-muted)">net.</text>
-<text x="287.08" y="255.65" font-size="10" style="fill: var(--node-title)">close</text>
+<rect x="251" y="240" width="136" height="80" rx="2" style="fill: none; stroke: var(--rgb-5B4B8A-5B4B8A); stroke-width: 1"/>
+<text x="263" y="255.65" font-size="10" style="fill: var(--ink-light)">net.</text>
+<text x="287.08" y="255.65" font-size="10" style="fill: var(--ink-light)">close</text>
 <rect x="325.18" y="244" width="44.12" height="16" rx="3" style="fill: var(--badge-fill)"/>
 <text x="329.18" y="255.65" font-size="10" style="fill: var(--badge-text)">always</text>
 <rect x="248" y="277" width="6" height="6" style="fill: var(--wire-resource)"/>
@@ -172,10 +175,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="356.94" y="307.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="e1"><title>serial.close</title>
-<rect x="211" y="392" width="152" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="211" y="392" width="152" height="80" rx="2" style="fill: var(--node-fill)"/>
+<rect x="211" y="392" width="152" height="24" rx="2" style="fill: var(--rgb-5F6B2E-5F6B2E)"/>
+<rect x="211" y="414" width="152" height="2" style="fill: var(--rgb-5F6B2E-5F6B2E)"/>
 <polyline points="211,416 363,416" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="223" y="407.65" font-size="10" style="fill: var(--ink-muted)">serial.</text>
-<text x="265.14" y="407.65" font-size="10" style="fill: var(--node-title)">close</text>
+<rect x="211" y="392" width="152" height="80" rx="2" style="fill: none; stroke: var(--rgb-5F6B2E-5F6B2E); stroke-width: 1"/>
+<text x="223" y="407.65" font-size="10" style="fill: var(--ink-light)">serial.</text>
+<text x="265.14" y="407.65" font-size="10" style="fill: var(--ink-light)">close</text>
 <rect x="303.24" y="396" width="44.12" height="16" rx="3" style="fill: var(--badge-fill)"/>
 <text x="307.24" y="407.65" font-size="10" style="fill: var(--badge-text)">always</text>
 <rect x="208" y="429" width="6" height="6" style="fill: var(--wire-resource)"/>
@@ -186,10 +192,13 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="332.94" y="459.65" font-size="10" style="fill: var(--node-title)">err</text>
 </g>
 <g data-node="e1"><title>visa.sim.close</title>
-<rect x="251" y="544" width="168" height="80" rx="2" style="fill: var(--node-fill); stroke: var(--node-stroke); stroke-width: 1"/>
+<rect x="251" y="544" width="168" height="80" rx="2" style="fill: var(--node-fill)"/>
+<rect x="251" y="544" width="168" height="24" rx="2" style="fill: var(--band-fill)"/>
+<rect x="251" y="566" width="168" height="2" style="fill: var(--band-fill)"/>
 <polyline points="251,568 419,568" style="fill: none; stroke: var(--node-divider); stroke-width: 1"/>
-<text x="263" y="559.65" font-size="10" style="fill: var(--ink-muted)">visa.sim.</text>
-<text x="317.18" y="559.65" font-size="10" style="fill: var(--node-title)">close</text>
+<rect x="251" y="544" width="168" height="80" rx="2" style="fill: none; stroke: var(--node-stroke); stroke-width: 1"/>
+<text x="263" y="559.65" font-size="10" style="fill: var(--band-text)">visa.sim.</text>
+<text x="317.18" y="559.65" font-size="10" style="fill: var(--band-text)">close</text>
 <rect x="355.28" y="548" width="44.12" height="16" rx="3" style="fill: var(--badge-fill)"/>
 <text x="359.28" y="559.65" font-size="10" style="fill: var(--badge-text)">always</text>
 <rect x="248" y="581" width="6" height="6" style="fill: var(--wire-resource)"/>

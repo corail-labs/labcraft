@@ -412,6 +412,7 @@ fn sizes(
     outlines_drawn: &mut Vec<Vec<(i64, i64)>>,
 ) -> Vec<size::Sized> {
     let mut sizer = Sizer::new(view.standard_everywhere);
+    sizer.neutral_blocks = view.appearance.neutral_blocks;
     sizer.constant_names = view.constant_names;
     sizer.scrolling = view.scrolling;
     let bands = bands(graph);

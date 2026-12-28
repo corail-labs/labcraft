@@ -13,7 +13,7 @@ use crate::block::Block;
 use crate::colour::Inks;
 use crate::constant::{self, ConstantBox};
 use crate::graph::{Base, Family, Glyph, Kind, Node, PerValue, Terminal};
-use crate::shape::{Area, COARSE_NODE, Detail, IconDrawing, IconDrawn, IconItem, IconShape, Paint, Run, Shape, Token, token_of};
+use crate::shape::{Area, COARSE_NODE, Colour, Detail, IconDrawing, IconDrawn, IconItem, IconShape, Paint, Run, Shape, Token, token_of};
 use crate::style;
 use labcraft_check::outline::{Drawn, Frame, crossing, draw};
 use labcraft_check::places::Slot as _;
@@ -663,6 +663,16 @@ struct AtPlaces {
     category: Option<Area>,
 }
 
+/// The top of a block in `fill`, `height` high: rounded at the top with the block, square at the bottom.
+fn rounded_top(fill: Colour, width: i64, height: i64, shapes: &mut Vec<Shape>) {
+    let radius = style::radius();
+    shapes.push(Shape::Rect { x: 0, y: 0, width, height, radius, paint: Paint::inks(Some(fill), None, 0) });
+    let square = radius.min(height / 2);
+    if square > 0 {
+        shapes.push(Shape::Rect { x: 0, y: height - square, width, height: square, radius: 0, paint: Paint::inks(Some(fill), None, 0) });
+    }
+}
+
 /// The body of a compact block (notation 3.2): its fill, the band of its library inside, at its top, its outline over
 /// both. Where what the band leaves starts: 0 without a band.
 fn body(inks: &Inks, band: Option<&Text>, (left, right): (i64, i64), width: i64, height: i64, shapes: &mut Vec<Shape>) -> i64 {
@@ -674,12 +684,7 @@ fn body(inks: &Inks, band: Option<&Text>, (left, right): (i64, i64), width: i64,
     };
     let band_height = style::band_height().min(height);
     shapes.push(outline(Paint::inks(Some(inks.body), None, 0)));
-    // Rounded at the top with the block, square at the bottom.
-    shapes.push(Shape::Rect { x: 0, y: 0, width, height: band_height, radius, paint: Paint::inks(Some(inks.band), None, 0) });
-    let square = radius.min(band_height / 2);
-    if square > 0 {
-        shapes.push(Shape::Rect { x: 0, y: band_height - square, width, height: square, radius: 0, paint: Paint::inks(Some(inks.band), None, 0) });
-    }
+    rounded_top(inks.band, width, band_height, shapes);
     shapes.push(Shape::Poly {
         points: vec![(0, band_height), (width, band_height)],
         closed: false,
@@ -1113,6 +1118,8 @@ type OutlineKey = (usize, Vec<(BlockSide, u32)>, u32, u32);
 
 pub struct Sizer {
     pub standard_everywhere: bool,
+    /// `appearance.block_fill` is `neutral`: a header without a colour of its own stays without the fill of a band.
+    pub neutral_blocks: bool,
     /// Every named constant with its name, as [`crate::ViewState::constant_names`] asks.
     pub constant_names: bool,
     /// An enlarged array whose elements do not all hold scrolls, as [`crate::ViewState::scrolling`] asks.
@@ -1131,6 +1138,7 @@ impl Sizer {
     pub fn new(standard_everywhere: bool) -> Sizer {
         Sizer {
             standard_everywhere,
+            neutral_blocks: false,
             constant_names: false,
             scrolling: false,
             outlines: RefCell::new(HashMap::new()),
@@ -1164,7 +1172,7 @@ impl Sizer {
             }
             Kind::Call { qualified, short, block, .. } => {
                 if standard {
-                    self.standard(node, qualified)
+                    self.standard(node, qualified, band.is_some())
                 } else if let Some(block) = block {
                     self.sectioned(node, short, band, icon, block)
                 } else {
@@ -1173,21 +1181,21 @@ impl Sizer {
             }
             Kind::Construction { ty, .. } => {
                 if standard {
-                    self.standard(node, &format!("{ty} {{ }}"))
+                    self.standard(node, &format!("{ty} {{ }}"), band.is_some())
                 } else {
                     self.oblong(node, vec![Text::new(ty, label_line(), label_size())], band)
                 }
             }
             Kind::Variant { ty, variant, .. } => {
                 if standard {
-                    self.standard(node, &format!("{ty}.{variant}"))
+                    self.standard(node, &format!("{ty}.{variant}"), band.is_some())
                 } else {
                     self.oblong(node, vec![Text::new(ty, label_line(), label_size()), Text::new(variant, label_line(), label_size())], band)
                 }
             }
             Kind::Ui { operation, element, .. } => {
                 if standard {
-                    self.standard(node, &format!("ui.{operation} {element}"))
+                    self.standard(node, &format!("ui.{operation} {element}"), false)
                 } else {
                     self.oblong(node, vec![Text::new(operation, label_line(), label_size()), Text::new(element, label_line(), label_size())], None)
                 }
@@ -1755,8 +1763,9 @@ impl Sizer {
     }
 
     /// A block in standard view (notation 3.1, with the numbers decided at step 2 of M0v): the name as a header, the
-    /// library in muted ink, named terminals on lines 24 apart.
-    fn standard(&self, node: &Node<'_>, title: &str) -> Sized {
+    /// library in muted ink, named terminals on lines 24 apart. `banded`: its compact block has a band. The header takes
+    /// the colour that its compact block shows, and the outline its `stroke`; the body stays neutral.
+    fn standard(&self, node: &Node<'_>, title: &str, banded: bool) -> Sized {
         let lines = lines(&node.inputs, &node.outputs);
         let title_text = Text::new(title, any_text(), large());
         // The library, up to the last dot of what is drawn, in `ink.muted`.
@@ -1796,28 +1805,54 @@ impl Sizer {
         let width = up(style::standard_width().max(header).max(widest));
         let count = lines.len().max(1) as i64;
         let height = style::first_line() + style::pitch() * (count - 1) + style::last_line();
-        let mut shapes = vec![
-            Shape::Rect { x: 0, y: 0, width, height, radius: style::radius(), paint: Paint::both("node.fill", "node.stroke", style::outline()) },
-            Shape::Poly {
-                points: vec![(0, style::standard_header()), (width, style::standard_header())],
-                closed: false,
-                paint: Paint::stroke("node.divider", style::outline()),
-            },
-        ];
-        // The header: the library part muted, the name in the ink of titles.
+        let block = match &node.kind {
+            Kind::Call { block, .. } => block.as_deref(),
+            _ => None,
+        };
+        let colours = block.map(|block| block.colours).unwrap_or_default();
+        let inks = Inks::of(&colours);
+        let banded = banded && !self.neutral_blocks && !block.is_some_and(|block| matches!(block.band, Some(BandPlace::Hidden)));
+        let coloured = Inks::header(&colours).or_else(|| banded.then_some((inks.band, inks.band_text)));
+        let outline = |fill: Option<Colour>, stroke: Option<Colour>| Shape::Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            radius: style::radius(),
+            paint: Paint::inks(fill, stroke, if stroke.is_some() { style::outline() } else { 0 }),
+        };
+        // The body in `node.fill`, whatever the block writes: it holds the names, the constants and the colours of the wires.
+        let fill = Some(Colour::Token("node.fill"));
+        let mut shapes = Vec::new();
+        if let Some((header, _)) = coloured {
+            shapes.push(outline(fill, None));
+            rounded_top(header, width, style::standard_header().min(height), &mut shapes);
+        } else {
+            shapes.push(outline(fill, Some(inks.stroke)));
+        }
+        shapes.push(Shape::Poly {
+            points: vec![(0, style::standard_header()), (width, style::standard_header())],
+            closed: false,
+            paint: Paint::stroke("node.divider", style::outline()),
+        });
+        if coloured.is_some() {
+            shapes.push(outline(None, Some(inks.stroke)));
+        }
+        // The header: the library part muted, the name in the ink of titles; on a colour, both in the ink that it holds.
+        let (library_ink, name_ink) = coloured.map_or(("ink.muted", "node.title"), |(_, ink)| (ink, ink));
         let mut x = style::side();
         match library {
             Some(split) => {
                 let (muted, name) = (drawn.get(..split).unwrap_or_default(), drawn.get(split..).unwrap_or_default());
                 let muted = Text::measured(ShownText::plain(muted), large());
-                shapes.push(muted.at(x, style::standard_header() / 2, "ink.muted"));
+                shapes.push(muted.at(x, style::standard_header() / 2, library_ink));
                 x += muted.width;
                 let name = Text::measured(ShownText::plain(name), large());
-                shapes.push(name.at(x, style::standard_header() / 2, "node.title"));
+                shapes.push(name.at(x, style::standard_header() / 2, name_ink));
                 x += name.width;
             }
             None => {
-                shapes.push(title_text.at(x, style::standard_header() / 2, "node.title"));
+                shapes.push(title_text.at(x, style::standard_header() / 2, name_ink));
                 x += title_text.width;
             }
         }
