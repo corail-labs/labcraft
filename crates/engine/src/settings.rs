@@ -471,12 +471,14 @@ pub struct Stores {
     /// How many times the host gave the keys of the user ([`Session::set_user_settings`]). At 0, `user` is not theirs,
     /// and the window gives them; it knows from the count whether the session has taken the keys it gave last.
     pub given: u64,
+    /// Why the file of the project does not read, and so gives no key ([`Session::read_project_settings_again`]).
+    pub unread: Option<String>,
 }
 
 impl Stores {
     /// The keys of the user alone, as a window without a session holds them.
     pub fn of_user(keys: &Map<String, Value>) -> Stores {
-        Stores { user: valid_keys(keys), project: Map::new(), given: 1 }
+        Stores { user: valid_keys(keys), project: Map::new(), given: 1, unread: None }
     }
 }
 
@@ -653,16 +655,20 @@ pub(crate) struct ProjectFile;
 /// The most that `.labcraft/config.toml` holds *(proposed)*.
 const MAX_PROJECT_FILE: u64 = 1 << 20;
 
-pub(crate) const PROJECT_FILE: &str = ".labcraft/config.toml";
+/// The store of the project, from its root.
+pub const PROJECT_FILE: &str = ".labcraft/config.toml";
 
 fn project_path(root: &Path) -> std::path::PathBuf {
     root.join(".labcraft").join("config.toml")
 }
 
 impl ProjectFile {
-    /// The keys of `.labcraft/config.toml`: none when it is not there, or does not read.
-    pub(crate) fn read(ws: &dyn Workspace, root: &Path) -> Map<String, Value> {
-        ProjectFile::doc(ws, root).ok().flatten().map(|doc| keys_in(&doc, |key| key.project)).unwrap_or_default()
+    /// The keys of `.labcraft/config.toml`, none when it is not there or does not read, and why it does not read.
+    pub(crate) fn read(ws: &dyn Workspace, root: &Path) -> (Map<String, Value>, Option<String>) {
+        match ProjectFile::doc(ws, root) {
+            Ok(doc) => (doc.map(|doc| keys_in(&doc, |key| key.project)).unwrap_or_default(), None),
+            Err(why) => (Map::new(), Some(why)),
+        }
     }
 
     /// The file as TOML, none when it is not there; why it does not read, or is not in the project.
@@ -858,6 +864,7 @@ pub(crate) fn set(session: &mut Session, params: &Params) -> Result<Value, Comma
         let keys = ProjectFile::write(&ws, &root, key, value.as_ref())?;
         session.wrote_now.push((PROJECT_FILE.to_owned(), None));
         let before = std::mem::replace(&mut session.settings.stores.project, keys).remove(key.id);
+        session.settings.stores.unread = None;
         ("project", before)
     } else {
         ("user", write_user(session, key.id, value)?)
@@ -904,7 +911,8 @@ pub(crate) struct Held {
 
 impl Held {
     pub(crate) fn read(ws: &dyn Workspace, root: &Path) -> Held {
-        Held { stores: Stores { user: Map::new(), project: ProjectFile::read(ws, root), given: 0 }, keep: None, drawn: None }
+        let (project, unread) = ProjectFile::read(ws, root);
+        Held { stores: Stores { user: Map::new(), project, given: 0, unread }, keep: None, drawn: None }
     }
 
     /// The stores that the view follows.

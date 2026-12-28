@@ -301,7 +301,7 @@ fn keys_of(json: &str) -> serde_json::Map<String, Value> {
 
 /// The settings of the session, as `Seen` carries them.
 pub fn settings_json(stores: &labcraft_engine::settings::Stores) -> Value {
-    json!({ "user": stores.user, "project": stores.project, "given": stores.given })
+    json!({ "user": stores.user, "project": stores.project, "given": stores.given, "unread": stores.unread })
 }
 
 fn seen_window(shown: &Shown) -> SeenWindow {

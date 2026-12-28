@@ -2031,7 +2031,8 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   the page on the web (12.9). The host gives its keys to the session (`Session::set_user_settings`); the command line
   writes them back at each change (`Session::on_user_settings`) and does not draw with them
   (`Session::draw_without_user_settings`), and a window reads them in what the session publishes
-  (`Published::settings`), keeps them with its own settings, and its app writes them. A session whose keys the host
+  (`Published::settings`), keeps them with its own settings, and its app writes them. `Stores::unread` says why the store
+  of the project does not read, until `Session::read_project_settings_again` reads it. A session whose keys the host
   has not given (`Stores::given` at 0, a worker started again) gets them from the window. `given` counts the times: the
   window does not follow what a session published before it took the last keys that it was given.
 - **The state of the view** is `engine::view::View`, the only one; what the window

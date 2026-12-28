@@ -977,10 +977,17 @@ impl App {
         true
     }
 
-    /// The user comes back to LabCraft, from the editor of the system for instance: a problem of the settings may be solved.
+    /// The user comes back to LabCraft, from the editor of the system for instance: a problem of the settings, theirs or those of
+    /// the project, may be solved.
     /// Not while a project opens: its session holds the keys of before, and takes those read only once it is there.
     fn follow_settings_file(&mut self) {
-        if self.opening.is_none() && std::mem::take(&mut self.back) && self.settings_fail && self.settings_again() {
+        if self.opening.is_some() || !std::mem::take(&mut self.back) {
+            return;
+        }
+        if let Some(project) = &self.project {
+            project.read_settings_again();
+        }
+        if self.settings_fail && self.settings_again() {
             self.save_window();
             self.keep_policies();
         }

@@ -2544,6 +2544,27 @@ fn a_project_file_that_does_not_read_is_not_written_over() {
     assert_eq!(memory.get("/p/.labcraft/config.toml").as_deref(), Some(&b"[editor\ndrag_pans = true\n"[..]));
 }
 
+/// #1009: why the project's file does not read is published, until the file is mended and read again, or written.
+#[test]
+fn a_project_file_that_does_not_read_says_why_until_it_is_mended() {
+    let memory = Arc::new(project());
+    let broken = |memory: &Arc<Memory>| {
+        memory.put("/p/.labcraft/config.toml", "[editor");
+        session_on(memory.clone())
+    };
+    let mut session = broken(&memory);
+    assert!(session.view().settings.unread.is_some());
+    assert!(!session.read_project_settings_again(), "it is as it was");
+    memory.put("/p/.labcraft/config.toml", "[editor]\ndrag_pans = true\n");
+    assert!(session.read_project_settings_again());
+    assert_eq!(session.view().settings.unread, None);
+    assert_eq!(ok(&mut session, "settings.get", json!({ "key": "editor.drag_pans" }))["settings"][0]["from"], "project");
+    let mut session = broken(&memory);
+    memory.put("/p/.labcraft/config.toml", "[editor]\ndrag_pans = true\n");
+    ok(&mut session, "settings.set", json!({ "key": "editor.autopatch", "value": false, "scope": "project" }));
+    assert_eq!(session.view().settings.unread, None, "a write reads it too");
+}
+
 /// `.labcraft/.gitignore` gets the lines it lacks, those of the user kept, so that git sees `config.toml` in a clone
 /// made before M1 (commands.md 8).
 #[test]

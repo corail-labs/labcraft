@@ -120,7 +120,7 @@ pub struct Seen {
     /// `view.constant_names` (visual notation 2.7).
     #[serde(default)]
     pub constant_names: bool,
-    /// The settings of the session (`engine::settings::Stores`), as JSON: `{ "user", "project", "given" }`.
+    /// The settings of the session (`engine::settings::Stores`), as JSON: `{ "user", "project", "given", "unread" }`.
     pub settings: String,
     /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split, and
     /// the share of the tab given to the first view of the split (ide.md 3).

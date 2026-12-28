@@ -731,7 +731,8 @@ fn stores_of(json: &str) -> labcraft_engine::settings::Stores {
         _ => serde_json::Map::new(),
     };
     let (user, project) = (map("user"), map("project"));
-    labcraft_engine::settings::Stores { user, project, given: settings.get("given").and_then(Value::as_u64).unwrap_or_default() }
+    let unread = settings.get("unread").and_then(Value::as_str).map(str::to_owned);
+    labcraft_engine::settings::Stores { user, project, given: settings.get("given").and_then(Value::as_u64).unwrap_or_default(), unread }
 }
 
 #[cfg(test)]

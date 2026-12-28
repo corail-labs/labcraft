@@ -563,6 +563,28 @@ fn the_settings_read_again_are_not_undone_by_a_session_that_is_late() {
     assert_ne!(harness.state().ide.prefs().settings.get("editor.drag_pans"), Some(&json!(true)));
 }
 
+/// #1009: the settings of the project that do not read have their line, with their file to open where it is on the disk, until
+/// they read; then they are in force.
+#[test]
+fn the_settings_of_the_project_that_do_not_read_have_their_line_until_they_do() {
+    let mut harness = harness(fake_with(&[("/p/.labcraft/config.toml", "[editor\ndrag_pans = true\n")]));
+    steps(&mut harness, 3);
+    let said = "the settings of the project are not used";
+    assert!(harness.query_by_label_contains(said).is_some() && badge(&harness, "Problems, 1 error, 1 LabCraft problem"));
+    harness.get_by_label("Open the file").click();
+    steps(&mut harness, 2);
+    let outward = &harness.state().outward;
+    assert!(matches!(outward.as_slice(), [Outward::OpenFile(path)] if path == std::path::Path::new("/p/.labcraft/config.toml")), "{outward:?}");
+    harness.state_mut().start.in_memory = true;
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label_contains(said).is_some() && harness.query_by_label("Open the file").is_none(), "no file on the web");
+    harness.state().host.memory.put("/p/.labcraft/config.toml", "[editor]\ndrag_pans = true\n");
+    harness.state().host.session.borrow_mut().read_project_settings_again();
+    steps(&mut harness, 3);
+    assert!(harness.query_by_label_contains(said).is_none() && badge(&harness, "Problems, 1 error"));
+    assert!(harness.state().host.snapshot().view.settings.values().drag_pans);
+}
+
 /// The system gives Ctrl+V as a paste, with no key: a gesture as another.
 #[test]
 fn a_paste_takes_the_refusal_away() {

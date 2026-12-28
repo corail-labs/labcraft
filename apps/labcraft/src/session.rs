@@ -209,6 +209,8 @@ pub enum Message {
     Zoom(String, f32),
     /// The keys of the store of the user, which the window keeps (commands.md 9.7).
     UserSettings(serde_json::Map<String, Value>),
+    /// The user came back to LabCraft: the settings of the project are read again if they did not read (commands.md 9.7).
+    ProjectSettings,
     /// A call of an agent attached to the window (ide.md 8), signed by it, and where to send its result.
     Agent(Call),
     /// The gesture of the user in progress, or none: it started or ended (architecture 12.5).
@@ -308,6 +310,11 @@ impl Handle {
     /// it changes shows in what is published.
     pub fn open_trace(&self, function: Option<String>, path: &Path) {
         let _ = self.sender.send(Message::OpenTrace(function, path.to_path_buf()));
+    }
+
+    /// Reads the settings of the project again if they did not read (commands.md 9.7).
+    pub fn read_settings_again(&self) {
+        let _ = self.sender.send(Message::ProjectSettings);
     }
 }
 
@@ -464,6 +471,11 @@ fn run(mut session: Session, receiver: &Receiver<Message>, shared: &Mutex<Snapsh
                 // A run the session does not know, or one that kept no text, gives none.
                 let _ = reply.send(session.engine.runs().output_texts(&run).unwrap_or_default());
                 continue;
+            }
+            Message::ProjectSettings => {
+                if !session.engine.read_project_settings_again() {
+                    continue;
+                }
             }
             Message::UserSettings(keys) => {
                 session.engine.set_user_settings(&keys);

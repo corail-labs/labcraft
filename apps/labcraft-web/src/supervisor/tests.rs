@@ -128,6 +128,18 @@ fn opened(folder: Folder, function: Option<&str>) -> (Supervisor, Worker) {
     (supervisor, worker)
 }
 
+/// #1009: the settings go to the page and come back whole, why those of the project do not read too.
+#[test]
+fn the_settings_of_the_session_cross_whole() {
+    let stores = labcraft_engine::settings::Stores {
+        user: serde_json::Map::from_iter([("editor.drag_pans".to_owned(), json!(true))]),
+        project: serde_json::Map::from_iter([("editor.autopatch".to_owned(), json!(false))]),
+        given: 2,
+        unread: Some("it is not UTF-8".to_owned()),
+    };
+    assert_eq!(stores_of(&crate::host::settings_json(&stores).to_string()), stores);
+}
+
 #[test]
 fn a_folder_opens_and_draws_its_first_function() {
     poison(&[]);

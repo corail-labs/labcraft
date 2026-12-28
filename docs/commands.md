@@ -1145,8 +1145,8 @@ saying so.
 - **Two stores.** The project's is `.labcraft/config.toml` (9.1). The user's is `settings.toml`, in the folder that
   `craft-settings` gives LabCraft on that computer, beside the `config.toml` where the window keeps its layout and
   the projects opened last; on the web, the storage of the page (architecture 12.9). A key of the project wins over the same key of
-  the user; a key in neither has its default. The session reads both when it opens; a store changed by another
-  process meanwhile is read at the next opening. A write changes only its key, in the file as it is then: what another
+  the user; a key in neither has its default. The session reads both when it opens; a store that reads and that another
+  process changes meanwhile is read at the next opening. A write changes only its key, in the file as it is then: what another
   process wrote there stays.
 - **A `settings.toml` that cannot be read or written** is a problem of LabCraft that lasts (ide.md 2). The desktop window
   reads it again each time the user comes back to LabCraft, and before it writes a setting, until it reads and is
@@ -1155,7 +1155,9 @@ saying so.
 - **A key is `group.name`**, and in a file, the key `name` of the table `[group]`: `[editor]` then `drag_pans = true`.
   What else a file holds (comments, keys LabCraft does not know) stays as written. A key of the table below whose
   value has the wrong type, or that a project may not hold, is ignored where it is written. A project's file that does
-  not read as TOML gives no key, and `settings.set` does not write it (`file.unparsed`) until it is mended.
+  not read as TOML gives no key, and `settings.set` does not write it (`file.unparsed`) until it is mended. It is a problem
+  of LabCraft that lasts (ide.md 2): the desktop window reads it again each time the user comes back to LabCraft, until it
+  reads, and its keys are then in force.
 - **What a project may hold** is said by each key: what one person sees (the
   theme, the colours, motion, what the canvas shows) is theirs, and a project never imposes it; how the editor reacts
   to a gesture can be a rule of the team, so a project may fix it.

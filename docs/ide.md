@@ -268,7 +268,7 @@ palette, the status bar, the hovers and the panels. The menus and the context me
   offer, until it is solved: the settings of the user that cannot be read or written, and a file of `--style` that is
   refused or whose colours lack contrast (`Open the file`, in the editor of the system); a text that did not read and was
   kept (`Show the text`, on the view `Text` that offers it back); a folder that cannot be watched, or no agent that can
-  attach while AI is on. The settings are read again when the user comes back to LabCraft
+  attach while AI is on; the settings of the project that do not read (`Open the file` on the desktop). Both settings are read again when the user comes back to LabCraft
   ([commands.md](commands.md) 9.7). With no project open, the start page says what is wrong with the settings.
 - **The readers of the screen** announce a message and the last step of the history, once each, and not the gestures
   under the pointer. With several windows, the one that has the focus when a step is made announces it.

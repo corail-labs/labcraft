@@ -1166,9 +1166,16 @@ impl Ide {
         self.settings_due = if given == 0 { 1 } else { self.settings_due.max(given) + 1 };
     }
 
-    /// The problems of LabCraft that last (ide.md 2): those of the app, those that the snapshot gives, and the texts that
-    /// did not read, kept until the view `Text` takes them back or discards them.
-    fn lasting_now(&self, view: &Published, notices: &[Notice]) -> Vec<Notice> {
+    /// The problems of LabCraft that last (ide.md 2): those of the app, the settings of the project that do not read, those that
+    /// the snapshot gives, and the texts that did not read, kept until the view `Text` takes them back or discards them.
+    fn lasting_now(&self, view: &Published, snapshot: &Snapshot) -> Vec<Notice> {
+        let settings = view.settings.unread.as_ref().map(|why| {
+            let folder = snapshot.project.as_ref().filter(|_| !self.in_memory);
+            Notice {
+                text: format!("`{}` does not read ({why}): the settings of the project are not used", keyed::PROJECT_FILE),
+                offer: folder.map(|folder| Offer::OpenFile(std::path::Path::new(folder).join(keyed::PROJECT_FILE))),
+            }
+        });
         // The view `Text` of a file that is gone cannot offer it back.
         let there = |file: &str| view.functions.iter().any(|listed| listed.file == file) || view.types.iter().any(|listed| listed.file == file);
         let kept = self.texts.values().filter(|editing| editing.recovered.is_some()).map(|editing| editing.file.as_str());
@@ -1178,7 +1185,7 @@ impl Ide {
             text: format!("A text of `{file}` that did not read was kept: its view Text offers it back"),
             offer: Some(Offer::ShowText(file.to_owned())),
         });
-        self.messages.lasting(self.settings.ai).chain(notices).cloned().chain(texts).collect()
+        self.messages.lasting(self.settings.ai).cloned().chain(settings).chain(snapshot.notices.iter().cloned()).chain(texts).collect()
     }
 
     /// What the settings give, from the session with a project, else from those the window keeps: the canvases follow
@@ -1582,7 +1589,7 @@ impl Ide {
         } else {
             self.follow_column(ui.ctx(), None);
         }
-        self.lasting = self.lasting_now(&view, &snapshot.notices);
+        self.lasting = self.lasting_now(&view, &snapshot);
         // The keys first, so that a key the keymap takes reaches no widget. A run of Ctrl and the arrows ends before what
         // a key does (notation 2.6).
         // A press of the pointer ends it too: on the top bar, Undo would come before the move.

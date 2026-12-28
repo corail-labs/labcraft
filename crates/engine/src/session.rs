@@ -183,6 +183,22 @@ impl Session {
         self.view.settle();
     }
 
+    /// Reads the store of the project again when it did not read ([`crate::settings::Stores::unread`]): it may be mended by
+    /// now. Whether that changed anything.
+    pub fn read_project_settings_again(&mut self) -> bool {
+        if self.settings.stores.unread.is_none() {
+            return false;
+        }
+        let (project, unread) = crate::settings::ProjectFile::read(&*self.ws, &self.root);
+        if unread == self.settings.stores.unread {
+            return false;
+        }
+        (self.settings.stores.project, self.settings.stores.unread) = (project, unread);
+        crate::view::settings_changed(self);
+        self.view.settle();
+        true
+    }
+
     /// What keeps the keys of the user each time a command changes them (commands.md 9.7): the command line writes them
     /// in `settings.toml`; a window reads them in what the session publishes instead.
     pub fn on_user_settings(&mut self, keep: crate::settings::KeepUser) {
