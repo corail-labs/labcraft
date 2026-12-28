@@ -299,6 +299,7 @@ const CASES: &[Case] = &[
     },
     Case { name: "drawn-chain-of-structures", folders: drawn_chain_of_structures, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-waypoints-for-every-wire", folders: drawn_waypoints, fmt: false, diagram: true, seconds: SECONDS, codes: None },
+    Case { name: "drawn-routes-to-one-node", folders: drawn_routes_to_one_node, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-nodes-placed-anywhere", folders: drawn_nodes_placed_anywhere, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-readers-placed-anywhere", folders: drawn_readers_placed_anywhere, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-readers-along-a-track", folders: drawn_readers_along_a_track, fmt: false, diagram: true, seconds: SECONDS, codes: None },
@@ -1568,6 +1569,32 @@ fn drawn_waypoints() -> Vec<Folder> {
     let lines: String = (0..count).map(|k| format!("    y{k} = core.neg(x)\n")).collect();
     let entries: String = (0..count).map(|k| format!("    wire x -> y{k} via (100, {})\n", 40 + k % 1000)).collect();
     alone("f.lcf", format!("{HEAD}fn f(x: f64) -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n"))
+}
+
+/// One value that a node reads at each of its places, and an entry for each wire: the elements of an array, alone and beside a
+/// node of its name in another arm, the values of a variadic parameter, the inputs of a call; then as many entries that write the same.
+fn drawn_routes_to_one_node() -> Vec<Folder> {
+    let values = vec!["x"; DRAWN].join(", ");
+    let folder = |main: &str, reader: fn(usize) -> String| -> Folder {
+        let entries: String = (0..DRAWN).map(|k| format!("    wire x -> {} via (8, 8)\n", reader(k))).collect();
+        vec![("f.lcf".to_owned(), format!("{HEAD}use string\n\n{main}\n\nlayout {{\n{entries}}}\n").into_bytes())]
+    };
+    let array = format!("fn f(x: f64) -> (d: [f64]) {{\n    d = [{values}]\n}}");
+    let arms = format!(
+        "fn f(a: f64, c: bool) -> (y: [f64]) {{\n    y = match c {{\n        true => {{\n            x = core.neg(a)\n            d = [{values}]\n            \
+         yield d\n        }}\n        false => {{\n            d = [a]\n            yield d\n        }}\n    }}\n}}"
+    );
+    let variadic = format!("fn f(x: string) -> (d: string) {{\n    d = string.concat({values})\n}}");
+    let mut call = folder(&format!("fn f(x: f64) -> (d: f64) {{\n    d = g({values})\n}}"), |k| format!("d.p{k}"));
+    let params: Vec<String> = (0..DRAWN).map(|k| format!("p{k}: f64")).collect();
+    call.push(("g.lcf".to_owned(), format!("{HEAD}fn g({}) -> (y: f64) {{\n    y = p0\n}}\n", params.join(", ")).into_bytes()));
+    vec![
+        folder(&array, |k| format!("d.{k}")),
+        folder(&arms, |k| format!("d.{k}")),
+        folder(&variadic, |k| format!("d.parts.{k}")),
+        call,
+        folder(&array, |_| "d".to_owned()),
+    ]
 }
 
 /// Nodes that the file places anywhere, over each other too, each read by the next: wires that cross nodes by thousands, for

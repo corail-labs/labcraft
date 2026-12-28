@@ -4,6 +4,7 @@
 
 use crate::block::Block;
 use crate::constant::{self, Constant, Content, Enlarged, Form};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -610,8 +611,23 @@ pub struct TerminalsAt {
     pub right: HashMap<usize, i64>,
 }
 
-/// The wires of each value to each reader, by body and index.
-type WiresByReader = HashMap<(String, Reader), Vec<(usize, usize)>>;
+/// The wires of each value to each reader.
+type WiresByReader = HashMap<(String, Reader), WiresToReader>;
+
+/// The wires of one value to one reader, by body and index: all of them, and those of each input, found once an entry names one.
+#[derive(Default)]
+struct WiresToReader {
+    all: Vec<(usize, usize)>,
+    by_input: OnceCell<HashMap<InputNamed, Vec<(usize, usize)>>>,
+}
+
+/// An input as the end of a `wire` entry names it after its `.` (spec 11).
+#[derive(PartialEq, Eq, Hash)]
+enum InputNamed {
+    Name(String),
+    Place(u32),
+    Value(String, usize),
+}
 
 /// What a wire reaches, for the `wire` entries of the `layout` section: a node by what designates it there, whether that is a
 /// label and its text, or an output of the function by name. Nodes of several bodies can share a name, not a label.
@@ -1338,8 +1354,8 @@ impl<'a> Builder<'a> {
         // million elements and a route thousands of points. Past the bound, those wires take their automatic route.
         // The points of the entries whose name designates several nodes are counted apart, and so take none from the others.
         let (mut spread, mut shared_spread) = (0_usize, 0_usize);
-        // The wires looked at for these entries: a value that each of the nodes reads costs all of them for each entry.
-        let mut looked = 0_usize;
+        // The wires of each entry, by what it writes: a second entry that writes the same looks for them no more.
+        let mut matched: HashMap<_, Vec<(usize, usize)>> = HashMap::new();
         for item in &layout.items {
             let LayoutKind::Wire { from, to, via } = &item.kind else { continue };
             if via.is_empty() {
@@ -1348,13 +1364,7 @@ impl<'a> Builder<'a> {
             let Some(points) = via.iter().map(|point| Some((coordinate(&point.x)?, coordinate(&point.y)?))).collect::<Option<Vec<_>>>() else {
                 continue;
             };
-            let value = match from.node.is_label {
-                true => format!("#{}", self.names.resolve(from.node.name)),
-                false => self.names.resolve(from.node.name).to_owned(),
-            };
             let entry = to.terminal;
-            // An input named, not numbered: a parameter (all the values of a variadic one), a field, a carry, `after`.
-            let input = entry.and_then(Reference::name).map(|name| self.names.resolve(name).to_owned());
             let name = (to.node.is_label, to.node.name);
             let several = flow.designations.get(&name).is_some_and(|nodes| nodes.len() > 1);
             // `check` also counts wires that the graph does not have under this name: those of a second name of the value, and of
@@ -1362,101 +1372,89 @@ impl<'a> Builder<'a> {
             if several && self.resolved().wire_refused(item.id) {
                 continue;
             }
-            // The wires of that value to the nodes of that name, or to that output: an index made once, so that each entry
-            // costs the wires it may name, not all of them, nor a search for each node.
-            let index = index.get_or_insert_with(|| {
-                let designated: HashMap<usize, (bool, Name)> =
-                    flow.designations.iter().flat_map(|(&name, nodes)| nodes.iter().map(move |&node| (node, name))).collect();
-                let reader_of = |node: usize| designated.get(&node).copied().map(Reader::Node);
-                let mut index: WiresByReader = HashMap::new();
-                for (body, frame) in graph.bodies.iter().enumerate() {
-                    for (at, wire) in frame.wires.iter().enumerate() {
-                        let reader = match wire.to {
-                            End::Node { node, .. } | End::Order(node) => reader_of(node),
-                            End::Right(right) if body == 0 => {
-                                Some(Reader::Output(frame.right.get(right).map(|terminal| terminal.terminal.name.clone()).unwrap_or_default()))
-                            }
-                            // From inside, a wire to `next`, `until`, `collect` or `yield` ends at the structure (spec 11).
-                            End::Right(_) => frame.owner.and_then(reader_of),
-                            _ => None,
-                        };
-                        // No entry names a node that nothing designates.
-                        let Some(reader) = reader else { continue };
-                        index.entry((wire.name.split('.').next().unwrap_or_default().to_owned(), reader)).or_default().push((body, at));
-                    }
-                }
-                index
-            });
-            // A name that is both a node and an output designates the one that the value goes to (spec 11, #885): the wires to
-            // both are read, and an output, which has no input to name, is the one of an entry without a terminal, as `check` has it.
-            let output = (entry.is_none() && !to.node.is_label).then(|| self.names.resolve(to.node.name).to_owned());
-            // Past the bound, a name of several nodes stands for the output alone.
-            let node = (!several || looked <= SHARED_WIRES).then_some(name);
-            let readers = [node.map(Reader::Node), output.map(Reader::Output)];
-            let mut found = Vec::new();
-            for &(body, at) in readers.into_iter().flatten().filter_map(|reader| index.get(&(value.clone(), reader))).flatten() {
-                looked += usize::from(several);
-                {
-                    let (Some(frame), Some(wire)) = (graph.bodies.get(body), graph.bodies.get(body).and_then(|frame| frame.wires.get(at))) else {
-                        continue;
-                    };
-                    let index = at;
-                    let fits = match wire.to {
-                        End::Node { node: reader, terminal } => {
-                            entry.is_none_or(|entry| graph.nodes.get(reader).is_some_and(|reader| input_fits(reader, terminal, entry, self.names)))
+            let found = matched.entry((from.node.is_label, from.node.name, name, entry)).or_insert_with(|| {
+                let value = match from.node.is_label {
+                    true => format!("#{}", self.names.resolve(from.node.name)),
+                    false => self.names.resolve(from.node.name).to_owned(),
+                };
+                // The wires of that value to the nodes of that name, or to that output: an index made once, so that each entry
+                // costs the wires it may name, not all of them, nor a search for each node.
+                let index = index.get_or_insert_with(|| {
+                    let designated: HashMap<usize, (bool, Name)> =
+                        flow.designations.iter().flat_map(|(&name, nodes)| nodes.iter().map(move |&node| (node, name))).collect();
+                    let reader_of = |node: usize| designated.get(&node).copied().map(Reader::Node);
+                    let mut index: WiresByReader = HashMap::new();
+                    for (body, frame) in graph.bodies.iter().enumerate() {
+                        for (at, wire) in frame.wires.iter().enumerate() {
+                            let reader = match wire.to {
+                                End::Node { node, .. } | End::Order(node) => reader_of(node),
+                                End::Right(right) if body == 0 => {
+                                    Some(Reader::Output(frame.right.get(right).map(|terminal| terminal.terminal.name.clone()).unwrap_or_default()))
+                                }
+                                // From inside, a wire to `next`, `until`, `collect` or `yield` ends at the structure (spec 11).
+                                End::Right(_) => frame.owner.and_then(reader_of),
+                                _ => None,
+                            };
+                            // No entry names a node that nothing designates.
+                            let Some(reader) = reader else { continue };
+                            index.entry((wire.name.split('.').next().unwrap_or_default().to_owned(), reader)).or_default().all.push((body, at));
                         }
-                        End::Order(_) => entry.is_none() || input.as_deref() == Some("after"),
-                        End::Right(_) if body == 0 => entry.is_none(),
-                        // `next x` at its input `x`; `until`, `collect` and `yield` have no name.
-                        End::Right(at) => match (entry, &input) {
-                            (None, _) => true,
-                            (Some(_), Some(input)) => frame.right.get(at).is_some_and(|terminal| {
-                                terminal.edge == Edge::Register && terminal.terminal.name.strip_prefix("next ") == Some(input.as_str())
-                            }),
-                            (Some(_), None) => false,
-                        },
-                        _ => false,
-                    };
-                    if fits {
-                        found.push((body, index));
                     }
-                }
-            }
-            // One value that reaches a node twice through inputs without a name (`[x, x]`, a variadic parameter) is one wire
-            // for an entry that does not number its place: the route is the route of each (spec 11).
-            let numbers = entry.is_some_and(|entry| entry.place().is_some());
-            let counted = |&(body, at): &(usize, usize)| -> Option<(usize, usize, Option<&str>)> {
-                let End::Node { node, terminal } = graph.bodies.get(body)?.wires.get(at)?.to else { return None };
-                let reader = graph.nodes.get(node)?;
-                let input = reader.inputs.get(terminal)?;
-                if input.place.is_some() {
-                    return Some((body, node, Some(input.name.as_str())));
-                }
-                numbered(reader, terminal).then_some((body, node, None))
-            };
-            let one_wire = |found: &[(usize, usize)]| match found {
-                [] => false,
-                [_] => true,
-                [first, others @ ..] => !numbers && counted(first).is_some_and(|first| others.iter().all(|other| counted(other) == Some(first))),
-            };
-            // With several wires, an entry without a terminal designates the one that reaches an input without a name.
-            if entry.is_none() && !one_wire(&found) {
-                found.retain(|&(body, at)| {
-                    let Some(frame) = graph.bodies.get(body) else { return false };
-                    match frame.wires.get(at).map(|wire| wire.to) {
-                        Some(End::Node { node, terminal }) => graph
-                            .nodes
-                            .get(node)
-                            .is_some_and(|node| node.inputs.get(terminal).is_some_and(|input| input.name.is_empty()) || numbered(node, terminal)),
-                        // An output of the function has no input to name.
-                        Some(End::Right(right)) => body == 0 || frame.right.get(right).is_some_and(|terminal| terminal.edge != Edge::Register),
-                        _ => false,
-                    }
+                    index
                 });
-            }
-            if !one_wire(&found) {
-                continue;
-            }
+                // A name that is both a node and an output designates the one that the value goes to (spec 11, #885): the wires to
+                // both are read, and an output, which has no input to name, is the one of an entry without a terminal, as `check` has it.
+                let output = (entry.is_none() && !to.node.is_label).then(|| self.names.resolve(to.node.name).to_owned());
+                let readers = [Some(Reader::Node(name)), output.map(Reader::Output)];
+                let lists = readers.into_iter().flatten().filter_map(|reader| index.get(&(value.clone(), reader)));
+                let mut found: Vec<(usize, usize)> = match entry {
+                    None => lists.flat_map(|wires| &wires.all).copied().collect(),
+                    Some(entry) => {
+                        let input = match entry {
+                            Reference::Name(name) => InputNamed::Name(self.names.resolve(name).to_owned()),
+                            Reference::Place(place) => InputNamed::Place(place),
+                            Reference::Value { param, place } => InputNamed::Value(self.names.resolve(param).to_owned(), place as usize),
+                        };
+                        lists.filter_map(|wires| wires.by_input.get_or_init(|| by_input(graph, &wires.all)).get(&input)).flatten().copied().collect()
+                    }
+                };
+                // One value that reaches a node twice through inputs without a name (`[x, x]`, a variadic parameter) is one wire
+                // for an entry that does not number its place: the route is the route of each (spec 11).
+                let numbers = entry.is_some_and(|entry| entry.place().is_some());
+                let counted = |&(body, at): &(usize, usize)| -> Option<(usize, usize, Option<&str>)> {
+                    let End::Node { node, terminal } = graph.bodies.get(body)?.wires.get(at)?.to else { return None };
+                    let reader = graph.nodes.get(node)?;
+                    let input = reader.inputs.get(terminal)?;
+                    if input.place.is_some() {
+                        return Some((body, node, Some(input.name.as_str())));
+                    }
+                    numbered(reader, terminal).then_some((body, node, None))
+                };
+                let one_wire = |found: &[(usize, usize)]| match found {
+                    [] => false,
+                    [_] => true,
+                    [first, others @ ..] => !numbers && counted(first).is_some_and(|first| others.iter().all(|other| counted(other) == Some(first))),
+                };
+                // With several wires, an entry without a terminal designates the one that reaches an input without a name.
+                if entry.is_none() && !one_wire(&found) {
+                    found.retain(|&(body, at)| {
+                        let Some(frame) = graph.bodies.get(body) else { return false };
+                        match frame.wires.get(at).map(|wire| wire.to) {
+                            Some(End::Node { node, terminal }) => graph
+                                .nodes
+                                .get(node)
+                                .is_some_and(|node| node.inputs.get(terminal).is_some_and(|input| input.name.is_empty()) || numbered(node, terminal)),
+                            // An output of the function has no input to name.
+                            Some(End::Right(right)) => body == 0 || frame.right.get(right).is_some_and(|terminal| terminal.edge != Edge::Register),
+                            _ => false,
+                        }
+                    });
+                }
+                if !one_wire(&found) {
+                    found.clear();
+                }
+                found
+            });
             if found.len() > 1 {
                 let spread = if several { &mut shared_spread } else { &mut spread };
                 *spread = spread.saturating_add(found.len().saturating_mul(points.len()));
@@ -1464,7 +1462,7 @@ impl<'a> Builder<'a> {
                     continue;
                 }
             }
-            for one in found {
+            for one in found.iter().copied() {
                 vias.insert(one, points.clone());
             }
         }
@@ -2707,10 +2705,6 @@ pub fn orders_of(file: &CheckedFile, function: &Function, names: &Interner) -> B
 /// points of 400 routes of the 256 points that `wire.route` writes at most.
 const SPREAD_POINTS: usize = 100_000;
 
-/// The most wires looked at for the entries whose name designates several nodes (spec 11): 4,096 entries of a value that
-/// 4,096 nodes of the name read. `check` looks at as many at least for the entries of a file.
-const SHARED_WIRES: usize = 1 << 24;
-
 /// Whether the input `terminal` of `node` is an input without a name that a `layout` entry numbers (spec 11): an element of
 /// an array, a value of a variant, by its place among them; the selector of a `match` or a `handle`, at place 0
 /// (commands.md 9.2). What `core.call` passes, or a field of `string.format`, is not numbered.
@@ -2723,19 +2717,36 @@ fn numbered(node: &Node<'_>, terminal: usize) -> bool {
     }
 }
 
-/// Whether the input `terminal` of `node` is the one that the end of a `wire` entry names after its `.` (spec 11).
-fn input_fits(node: &Node<'_>, terminal: usize, entry: Reference, names: &Interner) -> bool {
-    let Some(input) = node.inputs.get(terminal) else { return false };
-    match entry {
-        // Every value of a variadic parameter, which counts as one wire when they are one value (spec 11).
-        Reference::Name(name) => input.name == names.resolve(name),
-        Reference::Value { param, place } => input.name == names.resolve(param) && input.place == Some(place as usize),
-        Reference::Place(place) => {
-            numbered(node, terminal)
-                && match &node.kind {
-                    Kind::Structure(_) => place == 0,
-                    _ => Reference::place_of(&input.name) == Some(place),
-                }
+/// `wires`, by each way in which the end of a `wire` entry can name the input that they reach (spec 11), in the order given.
+fn by_input(graph: &Graph<'_>, wires: &[(usize, usize)]) -> HashMap<InputNamed, Vec<(usize, usize)>> {
+    let mut found: HashMap<InputNamed, Vec<(usize, usize)>> = HashMap::new();
+    for &(body, at) in wires {
+        let Some(frame) = graph.bodies.get(body) else { continue };
+        let ways = match frame.wires.get(at).map(|wire| wire.to) {
+            Some(End::Node { node, terminal }) => {
+                let Some(node) = graph.nodes.get(node) else { continue };
+                let Some(input) = node.inputs.get(terminal) else { continue };
+                let place = match &node.kind {
+                    _ if !numbered(node, terminal) => None,
+                    Kind::Structure(_) => Some(0),
+                    _ => Reference::place_of(&input.name),
+                };
+                // The name of a variadic parameter is that of every value of it, which counts as one wire when they are one value.
+                let value = input.place.map(|place| InputNamed::Value(input.name.clone(), place));
+                [Some(InputNamed::Name(input.name.clone())), place.map(InputNamed::Place), value]
+            }
+            Some(End::Order(_)) => [Some(InputNamed::Name("after".to_owned())), None, None],
+            // `next x` at its input `x`; an output, `until`, `collect` and `yield` have no name.
+            Some(End::Right(at)) if body != 0 => {
+                let next = frame.right.get(at).filter(|terminal| terminal.edge == Edge::Register);
+                let name = next.and_then(|terminal| terminal.terminal.name.strip_prefix("next "));
+                [name.map(|name| InputNamed::Name(name.to_owned())), None, None]
+            }
+            _ => continue,
+        };
+        for way in ways.into_iter().flatten() {
+            found.entry(way).or_default().push((body, at));
         }
     }
+    found
 }
