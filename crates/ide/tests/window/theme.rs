@@ -41,6 +41,12 @@ fn a_menu_of_the_runtime_takes_the_look_and_the_theme_as_they_change() {
     }
 }
 
+/// Whether the pixel of `image` at (`x`, `y`) is `colour`, give or take what a renderer rounds: the window and its panels are
+/// at least 14 apart in each channel.
+fn painted(image: &image::RgbaImage, x: u32, y: u32, colour: Color32) -> bool {
+    image.get_pixel(x, y).0.iter().zip(colour.to_array()).all(|(seen, given)| seen.abs_diff(given) <= 3)
+}
+
 /// The panels stand out of the window by their colour (ide.md 2): the tab shown is on a plate in the colour of what is selected,
 /// in the centre and in the bottom area, the others are on none; between two panels, 6 points of the window, with no line.
 #[test]
@@ -63,14 +69,15 @@ fn the_tab_shown_is_on_a_plate_and_the_window_shows_between_the_panels() {
         let image = harness.render().unwrap();
         let mut tops = Vec::new();
         let x = strip.right() as u32;
-        assert_eq!(image.get_pixel(640, 10).0, tokens.window.to_array(), "the top bar, {look:?}, {theme}");
-        assert_eq!(image.get_pixel(640, 790).0, tokens.window.to_array(), "the status bar, {look:?}, {theme}");
-        let window = (strip.top() as u32 - 20..strip.center().y as u32).filter(|y| image.get_pixel(x, *y).0 == tokens.window.to_array()).count();
-        assert_eq!(window, 6, "points of the window between the centre and the bottom area, {look:?}, {theme}");
+        assert!(painted(&image, 640, 10, tokens.window), "the top bar, {look:?}, {theme}");
+        assert!(painted(&image, 640, 790, tokens.window), "the status bar, {look:?}, {theme}");
+        let window = (strip.top() as u32 - 20..strip.center().y as u32).filter(|y| painted(&image, x, *y, tokens.window)).count();
+        let seen: Vec<[u8; 4]> = (strip.top() as u32 - 20..strip.center().y as u32).map(|y| image.get_pixel(x, y).0).collect();
+        assert_eq!(window, 6, "points of the window between the centre and the bottom area, {look:?}, {theme}: {seen:?}");
         // The panels start at one height, those with a header and those with tabs.
         let project = with_role(&harness, "Project", egui::accesskit::Role::Heading).unwrap().rect();
         for x in [project.left() + 20.0, tab(&harness, "main").unwrap().rect().left() + 20.0] {
-            let top = (40..60).find(|y| image.get_pixel(x as u32, *y).0 == tokens.chrome.to_array());
+            let top = (40..60).find(|y| painted(&image, x as u32, *y, tokens.chrome));
             tops.push(top.unwrap());
         }
         assert_eq!(tops[0], tops[1], "the tops of `Project` and of the centre, {look:?}, {theme}");
