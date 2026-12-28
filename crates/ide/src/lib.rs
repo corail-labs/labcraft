@@ -479,6 +479,8 @@ pub struct Ide {
     /// The themes of the Craft runtime, for the window and for the menus of the top bar, and the look that they are made of
     /// (`kit_shell::theme::craft` and `menus`).
     craft_theme: Option<(kit_shell::theme::Look, [Option<Arc<craft_theme::ThemeDef>>; 2])>,
+    /// The sizes that the runtime takes from the shell (`kit_shell::theme::sizes`).
+    craft_sizes: Arc<craft_theme::AppSizes>,
     /// The OS window of each detached tab that has one, as it was drawn at the last frame.
     windows: Vec<(Pane, egui::ViewportId)>,
     /// Where each window of the system of a detached tab was at the last frame (`Content::own_window`).
@@ -768,6 +770,7 @@ impl Ide {
             column: column::Column::default(),
             opens_windows: false,
             craft_theme: None,
+            craft_sizes: Arc::new(kit_shell::theme::sizes()),
             windows: Vec::new(),
             window_places: HashMap::new(),
             specs: Tracked::default(),
@@ -1357,7 +1360,8 @@ impl Ide {
                 commands = commands.catalog(catalog.clone());
             }
             // The interface grows with the text size of the desktop, which X11 puts in the scale of the window.
-            let root = RootEnv::new().mode(mode).motion(motion).scale_over_window(Scale::default());
+            let mut root = RootEnv::new().mode(mode).motion(motion).scale_over_window(Scale::default());
+            root.sizes = Arc::clone(&self.craft_sizes);
             FrameInput::new(if let Some(theme) = theme { root.library_theme(theme) } else { root }).commands(commands)
         });
     }
@@ -3545,6 +3549,7 @@ impl Ide {
             commands: Vec::new(),
             palette_chosen: None,
             keyed: None,
+            square: Vec::new(),
         };
         // The dock reports its gestures as actions, which the window applies below: what they change around them (the
         // centre, the session) is decided before (decision of the owner, 2026-11-16).
@@ -3560,7 +3565,8 @@ impl Ide {
             .tab_close_buttons(true)
             .new_dock_zones(false)
             .drop_edges(DockSides::NONE)
-            .float_on_empty_drop(false);
+            .float_on_empty_drop(false)
+            .tab_look(craft_ui_widgets::tabs::PanelTabLook::Pill);
         let hide = if unseen.is_empty() { HidePanels::None } else { HidePanels::Except(&dock_shown) };
         // The bars of icons at the two sides leave their own room; the column has none on its right.
         let margin = egui::Margin { bottom: 6, right: if column.is_some() { 6 } else { 0 }, ..egui::Margin::ZERO };
@@ -3574,6 +3580,7 @@ impl Ide {
                 DockArea::new(dock, Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui)
             })
             .inner;
+        content.square.drain(..).for_each(|panel| kit_shell::theme::round_corners(ui, panel));
         let ide = &mut *content.ide;
         content.commands.extend(bars::dropped_on_area(ui, &ide.areas, ide.workspace.layout()));
         ide.areas.follow_drag(ui.ctx(), ide.workspace.layout());
@@ -6249,6 +6256,8 @@ struct Content<'a> {
     palette_chosen: Option<Chosen>,
     /// The pane that has the keyboard at this frame; none while no pane is drawn.
     keyed: Option<Option<Pane>>,
+    /// The panels that the dock drew with a strip of tabs, whose corners are square.
+    square: Vec<egui::Rect>,
 }
 
 /// What takes the keyboard in a view, when it is given to its tab.
@@ -6319,10 +6328,14 @@ fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
 impl DockPanels<Pane> for Content<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut egui::Ui, _: &mut BodyCx<'_>) {
         let strip = DockSizes::of_scope(ui).strip;
-        self.ide.areas.drew(pane, ui.max_rect(), strip);
+        let body = ui.max_rect();
+        self.ide.areas.drew(pane, body, strip);
+        let whole = egui::Rect::from_min_max(body.min - egui::vec2(0.0, strip), body.max);
         if matches!(pane, Pane::Run | Pane::Problems) {
-            let body = ui.max_rect();
-            self.ide.followers.push(egui::Rect::from_min_max(body.min - egui::vec2(0.0, strip), body.max));
+            self.ide.followers.push(whole);
+        }
+        if !pane::is_floating(self.ide.workspace.layout(), pane) {
+            self.square.push(whole);
         }
         self.body_with_margin(ui, pane);
     }
@@ -6487,7 +6500,9 @@ impl Content<'_> {
                 Pane::Inspector => INSPECTOR_MARGIN,
                 _ => egui::Margin::symmetric(10, 8),
             };
-            egui::Frame::new().inner_margin(margin).show(ui, |ui| self.body_inside(ui, pane));
+            // Of the colour that the panel has already: a list that scrolls fades to that of the frame it is in.
+            let ground = kit_shell::theme::Tokens::of(ui.ctx()).chrome;
+            egui::Frame::new().fill(ground).corner_radius(kit_shell::theme::RADIUS).inner_margin(margin).show(ui, |ui| self.body_inside(ui, pane));
         });
         if !floating {
             self.keyboard_of(ui, pane, stops.focused);
@@ -6530,6 +6545,8 @@ impl Content<'_> {
 
     /// What a detached tab shows in its window: the function with its toolbar, or the type.
     fn detached_body(&mut self, ui: &mut egui::Ui, pane: &Pane) {
+        // Its side panels have the colour of the panels, as its bar.
+        ui.visuals_mut().panel_fill = kit_shell::theme::Tokens::of(ui.ctx()).chrome;
         // In a window of the system; on the web it floats in the window of the project, whose status bar speaks for it.
         let own = pane.tab().filter(|_| ui.ctx().viewport_id() != egui::ViewportId::ROOT);
         if let Some(tab) = &own {

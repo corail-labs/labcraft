@@ -40,3 +40,39 @@ fn a_menu_of_the_runtime_takes_the_look_and_the_theme_as_they_change() {
         shot(&mut harness, &format!("menu-{}-{theme}", look.name()));
     }
 }
+
+/// The panels stand out of the window by their colour (ide.md 2): the tab shown is on a plate in the colour of what is selected,
+/// in the centre and in the bottom area, the others are on none; between two panels, 6 points of the window, with no line.
+#[test]
+fn the_tab_shown_is_on_a_plate_and_the_window_shows_between_the_panels() {
+    for (look, theme) in [(Look::Studio, "light"), (Look::Lab, "light"), (Look::Lab, "dark"), (Look::Studio, "dark")] {
+        let mut prefs = prefs_with("appearance.look", json!(look.name()));
+        prefs.settings.insert("appearance.theme".to_owned(), json!(theme));
+        let mut harness = harness_with(fake(), prefs);
+        let _ = harness.state().host.send("view.show_function", json!({ "function": "helper" })).take();
+        steps(&mut harness, 20);
+        let tokens = Tokens::new(look, theme == "dark");
+        for (title, shown) in [("helper", true), ("main", false), ("Problems", true), ("Run", false)] {
+            let tab = tab(&harness, title).unwrap().rect();
+            let at = egui::pos2(tab.left() + 4.0, tab.center().y);
+            let plate = harness.output().shapes.iter().any(|clipped| fills(&clipped.shape, tokens.accent_soft, at));
+            assert_eq!(plate, shown, "{title}, {look:?}, {theme}");
+        }
+        // The colour on the screen over the tabs of the bottom area: the background of the window for the height of the gap.
+        let strip = tab(&harness, "Problems").unwrap().rect();
+        let image = harness.render().unwrap();
+        let mut tops = Vec::new();
+        let x = strip.right() as u32;
+        assert_eq!(image.get_pixel(640, 10).0, tokens.window.to_array(), "the top bar, {look:?}, {theme}");
+        assert_eq!(image.get_pixel(640, 790).0, tokens.window.to_array(), "the status bar, {look:?}, {theme}");
+        let window = (strip.top() as u32 - 20..strip.center().y as u32).filter(|y| image.get_pixel(x, *y).0 == tokens.window.to_array()).count();
+        assert_eq!(window, 6, "points of the window between the centre and the bottom area, {look:?}, {theme}");
+        // The panels start at one height, those with a header and those with tabs.
+        let project = with_role(&harness, "Project", egui::accesskit::Role::Heading).unwrap().rect();
+        for x in [project.left() + 20.0, tab(&harness, "main").unwrap().rect().left() + 20.0] {
+            let top = (40..60).find(|y| image.get_pixel(x as u32, *y).0 == tokens.chrome.to_array());
+            tops.push(top.unwrap());
+        }
+        assert_eq!(tops[0], tops[1], "the tops of `Project` and of the centre, {look:?}, {theme}");
+    }
+}
