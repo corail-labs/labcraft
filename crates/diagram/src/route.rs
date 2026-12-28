@@ -311,8 +311,8 @@ pub fn plan(body: &BodyIn<'_>) -> Plan {
             *extent = Some(extent.map_or((top, bottom), |extent| join(extent, (top, bottom))));
         }
     }
-    let mut tops = Tree::new(extents.iter().map(|extent| extent.map_or(i64::MAX, |(top, _)| top)).collect(), i64::MAX, i64::min);
-    let mut bottoms = Tree::new(extents.iter().map(|extent| extent.map_or(i64::MIN, |(_, bottom)| bottom)).collect(), i64::MIN, i64::max);
+    let tops = Tree::new(extents.iter().map(|extent| extent.map_or(i64::MAX, |(top, _)| top)).collect(), i64::MAX, i64::min);
+    let bottoms = Tree::new(extents.iter().map(|extent| extent.map_or(i64::MIN, |(_, bottom)| bottom)).collect(), i64::MIN, i64::max);
     // An error from the axis to the axis runs straight along it when no column on its way holds a node there: the main
     // chain past a structure off the chain, or to the `err` of the frame.
     let mut on_axis = vec![0usize; channels + 1];
@@ -1509,13 +1509,11 @@ pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &dyn Channels) ->
     if let Some(frame) = channels.at(1, &[(0, 0)]).and_then(|found| found.first().map(|here| here.whole)) {
         left[0].update(0, ys.len().saturating_sub(1), frame);
     }
+    // What the trees do not hold yet: its heights, then its names and its block. They take it when a vertical asks, and most
+    // bodies have none that does.
+    let mut waiting: Vec<((i64, i64), [i64; 2])> = Vec::new();
     for (channel, before) in befores.iter().enumerate() {
-        for &((top, bottom), names, block) in before {
-            let (start, end) = (y_at(top - near), y_at(bottom + near));
-            for (tree, value) in left.iter_mut().zip([names, block]) {
-                tree.update(start, end, value);
-            }
-        }
+        waiting.extend(before.iter().map(|&((top, bottom), names, block)| ((top - near, bottom + near), [names, block])));
         let Some(groups) = by_channel.remove(&channel) else { continue };
         // The room at the heights of each vertical, then at those of each group.
         let heights: Vec<(i64, i64)> = groups
@@ -1532,8 +1530,16 @@ pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &dyn Channels) ->
             .zip(&heights)
             .map(|(here, &(top, bottom))| {
                 let mut from_left = |which: usize| {
-                    let most = left.get_mut(which).map_or(i64::MIN, |tree| tree.query(y_at(top), y_at(bottom)));
-                    (most != i64::MIN && !before_is_empty).then_some(most)
+                    if before_is_empty {
+                        return None;
+                    }
+                    for ((top, bottom), values) in waiting.drain(..) {
+                        for (tree, value) in left.iter_mut().zip(values) {
+                            tree.update(y_at(top), y_at(bottom), value);
+                        }
+                    }
+                    let most = left.get(which).map_or(i64::MIN, |tree| tree.query(y_at(top), y_at(bottom)));
+                    (most != i64::MIN).then_some(most)
                 };
                 let start = here.names.or_else(|| from_left(0)).unwrap_or(here.whole);
                 let room = here.room.map(|room| {
@@ -1588,10 +1594,7 @@ pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &dyn Channels) ->
                     *entry = Some(x);
                 }
                 if let Some(vertical) = plan.verticals.get(index) {
-                    let (start, end) = (y_at(vertical.y0 - gap + 1), y_at(vertical.y1 + gap - 1));
-                    for tree in &mut left {
-                        tree.update(start, end, x);
-                    }
+                    waiting.push(((vertical.y0 - gap + 1, vertical.y1 + gap - 1), [x; 2]));
                 }
             }
         }
@@ -2176,8 +2179,10 @@ fn holding(list: &[(i64, i64)], at: i64) -> Option<(i64, i64)> {
 /// to a value at least as good as what it holds: what the skylines of the tracks and the slots need.
 pub(crate) struct Tree {
     size: usize,
+    /// By part of the tree, the best of its values, without what the parts around it were raised to.
     best: Vec<i64>,
-    lazy: Vec<Option<i64>>,
+    /// By part of the tree, what the whole part was raised to: it stays there, since a value never gets worse.
+    raised: Vec<i64>,
     none: i64,
     pick: fn(i64, i64) -> i64,
 }
@@ -2191,78 +2196,82 @@ impl Tree {
                 *slot = value;
             }
         }
-        for index in (1..size).rev() {
-            let (a, b) = (best.get(2 * index).copied().unwrap_or(none), best.get(2 * index + 1).copied().unwrap_or(none));
-            if let Some(slot) = best.get_mut(index) {
-                *slot = pick(a, b);
-            }
+        let mut tree = Tree { size, best, raised: vec![none; size], none, pick };
+        for part in (1..size).rev() {
+            tree.gather(part);
         }
-        Tree { size, best, lazy: vec![None; 2 * size], none, pick }
+        tree
     }
 
     /// The best value over `start..=end`; `none` for an empty range.
-    pub(crate) fn query(&mut self, start: usize, end: usize) -> i64 {
-        if start > end || start >= self.size {
-            return self.none;
+    pub(crate) fn query(&self, start: usize, end: usize) -> i64 {
+        let Some((first, last)) = self.leaves(start, end) else { return self.none };
+        let mut found = self.none;
+        parts_of(first, last, |part| found = (self.pick)(found, self.best_of(part)));
+        // Every part around one of those holds the first value of the range or its last one.
+        for leaf in [first, last] {
+            let mut part = leaf / 2;
+            while part > 0 {
+                found = (self.pick)(found, self.raised.get(part).copied().unwrap_or(self.none));
+                part /= 2;
+            }
         }
-        self.query_in(1, 0, self.size - 1, start, end.min(self.size - 1))
+        found
     }
 
     /// Every value of `start..=end` taken to the best of itself and `value`.
     pub(crate) fn update(&mut self, start: usize, end: usize, value: i64) {
-        if start > end || start >= self.size {
-            return;
-        }
-        self.update_in(1, 0, self.size - 1, start, end.min(self.size - 1), value);
-    }
-
-    fn apply(&mut self, node: usize, value: i64) {
+        let Some((first, last)) = self.leaves(start, end) else { return };
         let pick = self.pick;
-        if let Some(slot) = self.best.get_mut(node) {
-            *slot = pick(*slot, value);
-        }
-        if let Some(slot) = self.lazy.get_mut(node) {
-            *slot = Some(slot.map_or(value, |old| pick(old, value)));
+        parts_of(first, last, |part| {
+            for list in [&mut self.best, &mut self.raised] {
+                if let Some(slot) = list.get_mut(part) {
+                    *slot = pick(*slot, value);
+                }
+            }
+        });
+        let (mut first, mut last) = (first / 2, last / 2);
+        while first > 0 {
+            self.gather(first);
+            if last != first {
+                self.gather(last);
+            }
+            (first, last) = (first / 2, last / 2);
         }
     }
 
-    fn push(&mut self, node: usize) {
-        if let Some(value) = self.lazy.get_mut(node).and_then(Option::take) {
-            self.apply(2 * node, value);
-            self.apply(2 * node + 1, value);
-        }
+    /// The parts of the first value of `start..=end` and of the last one; none for an empty range.
+    fn leaves(&self, start: usize, end: usize) -> Option<(usize, usize)> {
+        (start <= end && start < self.size).then(|| (self.size + start, self.size + end.min(self.size - 1)))
     }
 
-    fn query_in(&mut self, node: usize, low: usize, high: usize, start: usize, end: usize) -> i64 {
-        if end < low || high < start {
-            return self.none;
-        }
-        if start <= low && high <= end {
-            return self.best.get(node).copied().unwrap_or(self.none);
-        }
-        self.push(node);
-        let middle = low + (high - low) / 2;
-        let a = self.query_in(2 * node, low, middle, start, end);
-        let b = self.query_in(2 * node + 1, middle + 1, high, start, end);
-        (self.pick)(a, b)
+    fn best_of(&self, part: usize) -> i64 {
+        self.best.get(part).copied().unwrap_or(self.none)
     }
 
-    fn update_in(&mut self, node: usize, low: usize, high: usize, start: usize, end: usize, value: i64) {
-        if end < low || high < start {
-            return;
+    /// The best of a part again, from its two halves and what it was raised to.
+    fn gather(&mut self, part: usize) {
+        let halves = (self.pick)(self.best_of(2 * part), self.best_of(2 * part + 1));
+        let raised = self.raised.get(part).copied().unwrap_or(self.none);
+        if let Some(slot) = self.best.get_mut(part) {
+            *slot = (self.pick)(halves, raised);
         }
-        if start <= low && high <= end {
-            self.apply(node, value);
-            return;
+    }
+}
+
+/// The largest parts of a [`Tree`] that make up the range from the part `first` to the part `last` of its values.
+fn parts_of(mut first: usize, last: usize, mut each: impl FnMut(usize)) {
+    let mut after = last + 1;
+    while first < after {
+        if first % 2 == 1 {
+            each(first);
+            first += 1;
         }
-        self.push(node);
-        let middle = low + (high - low) / 2;
-        self.update_in(2 * node, low, middle, start, end, value);
-        self.update_in(2 * node + 1, middle + 1, high, start, end, value);
-        let (a, b) = (self.best.get(2 * node).copied().unwrap_or(self.none), self.best.get(2 * node + 1).copied().unwrap_or(self.none));
-        if let Some(slot) = self.best.get_mut(node) {
-            *slot = (self.pick)(a, b);
+        if after % 2 == 1 {
+            after -= 1;
+            each(after);
         }
+        (first, after) = (first / 2, after / 2);
     }
 }
 
@@ -2727,6 +2736,27 @@ mod tests {
         assert_eq!(tree.query(2, 2), 2);
         assert_eq!(tree.query(0, 0), 5);
         assert_eq!(tree.query(3, 1), i64::MAX);
+    }
+
+    /// Every range of 13 values, a number that is no power of two, holds the best that a list of them holds, after each of
+    /// many raises over ranges of every length.
+    #[test]
+    fn a_tree_answers_as_a_list_does() {
+        let mut list: Vec<i64> = (0..13).map(|index| index * 7 % 11).collect();
+        let mut tree = Tree::new(list.clone(), i64::MIN, i64::max);
+        for step in 0..60 {
+            let (one, other) = (step * 5 % 13, step * 8 % 13);
+            let (start, end, value) = (one.min(other), one.max(other), step as i64 * 17 % 40);
+            tree.update(start, end, value);
+            for held in &mut list[start..=end] {
+                *held = value.max(*held);
+            }
+            for start in 0..list.len() {
+                for end in start..list.len() {
+                    assert_eq!(Some(tree.query(start, end)), list[start..=end].iter().copied().max(), "{start} to {end}, step {step}");
+                }
+            }
+        }
     }
 
     #[test]

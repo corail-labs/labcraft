@@ -601,12 +601,22 @@ struct Beside {
     fixed: bool,
 }
 
+/// Up to how many nodes times heights `most_at` reads them all.
+const FEW: usize = 64;
+
 /// By height of `heights`, each from its top to its bottom: the most of `key` among the nodes of `list` that stand
 /// there, less than 16 away (`style::clear`); none where none does. A tree of the heights where a node or a height asked starts or
 /// ends, which each node raises over its own.
 fn most_at(list: &[Beside], heights: &[(i64, i64)], key: impl Fn(&Beside) -> i64) -> Vec<Option<i64>> {
     // 16 away is clear of it.
     let near = style::clear().saturating_sub(1).max(0);
+    // Most channels have a node or two on each side and as many verticals: to read them all is less work than a tree.
+    if list.len().saturating_mul(heights.len()) <= FEW {
+        let there = |&(top, bottom): &(i64, i64)| {
+            list.iter().filter(move |beside| beside.band.0 <= bottom + near && beside.band.1 >= top - near).map(&key).max()
+        };
+        return heights.iter().map(there).collect();
+    }
     let asked: Vec<(i64, i64)> = heights.iter().map(|&(top, bottom)| (top - near, bottom + near)).collect();
     let mut ys: Vec<i64> =
         list.iter().flat_map(|beside| [beside.band.0, beside.band.1]).chain(asked.iter().flat_map(|&(top, bottom)| [top, bottom])).collect();
