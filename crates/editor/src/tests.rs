@@ -19,6 +19,7 @@ mod clicks;
 mod coming_back;
 mod constants;
 mod corners;
+mod edge_scroll;
 mod events;
 mod gestures;
 mod hints;

@@ -54,7 +54,7 @@ fn a_point_of_a_drag_and_a_click_on_the_track_move_the_view_by_hand_worked_amoun
 }
 
 /// A row of nine calls, wider than the canvas at 100 %.
-const LONG: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.neg(x)\n    b = core.neg(a)\n    c = core.neg(b)\n    d = core.neg(c)\n    e = core.neg(d)\n    f = core.neg(e)\n    g = core.neg(f)\n    h = core.neg(g)\n    y = core.neg(h)\n}\n";
+pub(super) const LONG: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    a = core.neg(x)\n    b = core.neg(a)\n    c = core.neg(b)\n    d = core.neg(c)\n    e = core.neg(d)\n    f = core.neg(e)\n    g = core.neg(f)\n    h = core.neg(g)\n    y = core.neg(h)\n}\n";
 
 /// A frame with these events; the rect of the canvas.
 fn frame_rect(ctx: &egui::Context, canvas: &mut Canvas, time: f64, events: Vec<egui::Event>, shown: &Shown) -> Rect {
@@ -66,7 +66,7 @@ fn frame_rect(ctx: &egui::Context, canvas: &mut Canvas, time: f64, events: Vec<e
     rect
 }
 
-fn button(at: Pos2, pressed: bool) -> egui::Event {
+pub(super) fn button(at: Pos2, pressed: bool) -> egui::Event {
     egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
 }
 

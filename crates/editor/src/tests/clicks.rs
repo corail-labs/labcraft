@@ -182,15 +182,17 @@ fn a_wire_refused_on_the_edge_says_why_and_not_the_bends_left_out() {
         let drawing = Arc::new(drawn);
         let mut canvas = Canvas::new();
         canvas.set_drawing(drawing.clone(), false);
-        canvas.set_viewport(1.0, Vec2::ZERO);
+        // Clear of the edges of the canvas, where the view would scroll (#941).
+        let clear = Vec2::splat(100.0);
+        canvas.set_viewport(1.0, -clear);
         frame_shown(&ctx, &mut canvas, 0.0, Vec::new(), &shown);
         let low = on_grid(&drawing, (8, below(&drawing)));
         // Low on the right edge, clear of the terminal of `y`.
         let frame = drawing.bodies[0].frame;
         let edge = Pos2::new((frame.0 + frame.2) as f32, (frame.1 + frame.3 - 200) as f32) / 100.0;
-        tap(&ctx, &mut canvas, start, 1.0, &shown);
-        tap(&ctx, &mut canvas, Pos2::new(low.x, start.y + 16.0), 2.0, &shown);
-        let intents = tap(&ctx, &mut canvas, edge, 3.0, &shown);
+        tap(&ctx, &mut canvas, start + clear, 1.0, &shown);
+        tap(&ctx, &mut canvas, Pos2::new(low.x, start.y + 16.0) + clear, 2.0, &shown);
+        let intents = tap(&ctx, &mut canvas, edge + clear, 3.0, &shown);
         let tips = intents.iter().filter(|intent| matches!(intent, Intent::Tip(_))).count();
         let refusals = intents.iter().filter(|intent| matches!(intent, Intent::Say(_))).count();
         assert_eq!((tips, refusals), if typed { (1, 0) } else { (0, 1) }, "typed: {typed}, {edge:?}, {intents:?}");
