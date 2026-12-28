@@ -1854,6 +1854,37 @@ fn the_route_to_an_output_goes_when_the_line_that_gives_it_is_surrounded() {
     }
 }
 
+/// Commands.md 9.6: `k = m` surrounded, `k` comes out of the structure and `w`, of `w = k`, is a name of its wire, no longer of that of `m`.
+/// The route of a wire that its entry names by the other one of the two goes, to an output, to an element of one and to a node; that of an
+/// entry whose name and end stay on one wire stays (spec 11).
+#[test]
+fn a_route_goes_when_the_line_between_two_names_of_its_wire_is_surrounded() {
+    let single = "    n = core.abs(m)\n    q = core.abs(w)\n    z = w\n    y = m\n";
+    let array = "    z = w\n    y = [m, 1.0]\n";
+    for (ty, lines, entry, stays) in [
+        ("f64", single, "w -> y", false),
+        ("f64", single, "m -> y", true),
+        ("f64", single, "m -> z", false),
+        ("f64", single, "w -> z", true),
+        ("f64", single, "w -> n", false),
+        ("f64", single, "m -> n", true),
+        ("f64", single, "m -> q.x", false),
+        ("f64", single, "w -> q.x", true),
+        ("[f64]", array, "w -> y.0", false),
+        ("[f64]", array, "m -> y.0", true),
+    ] {
+        let before = format!(
+            "use core\n\nfn f(x: f64) -> (y: {ty}, z: f64) {{\n    m = core.abs(x)\n    k = m\n    w = k\n{lines}}}\n\nlayout {{\n    wire {entry} via (120, 40)\n}}\n"
+        );
+        let edited = run_with(&typed(&[("k", TypeKind::Other)]), &before, with_selector(surround(StructureKind::Match, &["k"]), "?"));
+        let edited = edited.unwrap_or_else(|error| panic!("{entry}: {error:?}"));
+        let after = edited.texts.get(FILE).map(String::as_str).unwrap_or_default();
+        let routes: Vec<&str> = after.lines().filter(|line| line.starts_with("    wire ")).collect();
+        let expected: Vec<String> = stays.then(|| format!("    wire {entry} via (120, 40)")).into_iter().collect();
+        assert_eq!(routes, expected, "{entry}: {after}");
+    }
+}
+
 /// The judge of the table, which records each callee that it is asked about.
 struct Asked(RefCell<Vec<String>>);
 

@@ -697,7 +697,9 @@ impl<'e> OutputWires<'e> {
                 named_before.entry(value.name).or_default().extend(self.found().wires.get(&id));
             }
         }
-        WiresLeft { outputs: self, is_gone, wires, named, named_before, taken: HashMap::new(), known: HashMap::new() }
+        let is_split = wires != self.found().wires;
+        let (taken, read, known) = (HashMap::new(), HashMap::new(), HashMap::new());
+        WiresLeft { outputs: self, is_gone, wires, is_split, named, named_before, taken, read, known }
     }
 
     /// Pays for the walk of `node` that [`OutputWires::takes`] makes for the first entry whose end depends on what the node reads. False past
@@ -735,13 +737,18 @@ impl<'e> OutputWires<'e> {
     /// body (spec 5.1, 11), and a path that is a variant reads no value. Another line that only holds an operand is no node when it gives an
     /// output (R-4), which only a line of the body of the function does (R-2): in an arm or a loop, an array of that name is a node (R-3).
     fn node_reads(&self, node: &Loc) -> NodeReads<'e> {
+        self.node_reads_on(node, &self.found().wires)
+    }
+
+    /// [`OutputWires::node_reads`], where each value is on the wire that `wires` gives it.
+    fn node_reads_on(&self, node: &Loc, wires: &HashMap<usize, usize>) -> NodeReads<'e> {
         let Some(line) = scope::statement(self.function, node) else { return NodeReads::default() };
         let reads_nothing = match &line.kind {
             StatementKind::Binding { value: Rhs::Operand(Operand::Path(_)), .. } => true,
             StatementKind::Binding { value: Rhs::Operand(_), .. } => scope::gives_an_output(node, line, &self.outputs),
             _ => false,
         };
-        if reads_nothing { NodeReads::default() } else { self.found().node_reads(self.edit, node, line) }
+        if reads_nothing { NodeReads::default() } else { self.found().node_reads(self.edit, node, line, wires) }
     }
 
     /// The arguments of the call of `statement`, none for another line. The judge is asked for its callee as the check resolves it: a
@@ -835,12 +842,16 @@ pub(crate) struct WiresLeft<'o, 'e, 'g> {
     outputs: &'o OutputWires<'e>,
     is_gone: &'g dyn Fn(&Loc) -> bool,
     wires: HashMap<usize, usize>,
+    /// Whether a line that goes gave a second name, so that some values are on another wire than before.
+    is_split: bool,
     /// The wires of the values that stay, by their names.
     named: HashMap<Name, HashSet<usize>>,
     /// The same, each wire as it was with the lines that go.
     named_before: HashMap<Name, HashSet<usize>>,
     /// The wires that each output takes, or the element of its array at a place.
     taken: HashMap<(Name, Option<u32>), HashSet<usize>>,
+    /// The wires that each node reads.
+    read: HashMap<Loc, HashSet<usize>>,
     known: HashMap<ToOutput, Option<bool>>,
 }
 
@@ -851,6 +862,32 @@ impl WiresLeft<'_, '_, '_> {
         let Some(wires) = self.named_before.get(&from.node.name).filter(|_| self.outputs.affords(node)) else { return false };
         let mut nodes = self.outputs.nodes.borrow_mut();
         !nodes.entry(node.clone()).or_insert_with_key(|node| self.outputs.node_reads(node)).wires_among(wires).is_empty()
+    }
+
+    /// Whether the entry `from -> to`, which ends at the node at `node`, or at an output, named its wire through a line that goes: a value that
+    /// stays gave it that name before, and names another wire after. False past the budget of [`Namesakes`].
+    pub fn loses(&mut self, from: &TerminalRef, to: &TerminalRef, node: Option<&Loc>) -> bool {
+        if !self.is_split || from.node.is_label {
+            return false;
+        }
+        let Some(node) = node.filter(|node| !self.outputs.takes(from, to, Some(*node))) else {
+            // An output whose line goes is still given under its own name, whatever an input of that name is (R-2).
+            let by_its_name = from.node.name == to.node.name && self.outputs.given_by(to.node.name).is_some_and(|(line, _)| (self.is_gone)(line));
+            return !by_its_name && self.names(from, to) == Some(false);
+        };
+        if !self.reaches(from, node) {
+            return false;
+        }
+        let read = match self.read.entry(node.clone()) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(free) => {
+                if !scope::statement(self.outputs.function, node).is_some_and(|line| self.outputs.pays_for(line, 1)) {
+                    return false;
+                }
+                free.insert(self.outputs.node_reads_on(node, &self.wires).wires.into_keys().collect())
+            }
+        };
+        self.named.get(&from.node.name).is_some_and(|wires| wires.is_disjoint(read))
     }
 
     /// Whether the entry `from -> to`, which ends at an output, names the wire of that output by a value that stays. None when no value has the
@@ -1249,8 +1286,8 @@ impl Found {
         Found { bindings, wires, named, given, elements: elements(edit, function), labels }
     }
 
-    /// What `node` reads, in one walk of its line and of what it holds.
-    fn node_reads<'f>(&self, edit: &Edit, node: &Loc, line: &'f Statement) -> NodeReads<'f> {
+    /// What `node` reads, in one walk of its line and of what it holds. `wires`: the wires of the values, as [`Bindings::wires`] gives them.
+    fn node_reads<'f>(&self, edit: &Edit, node: &Loc, line: &'f Statement, wires: &HashMap<usize, usize>) -> NodeReads<'f> {
         let mut found = NodeReads::default();
         let mut pending: Vec<(Loc, &'f Statement)> = vec![(node.clone(), line)];
         let depth = node.body.len();
@@ -1266,7 +1303,7 @@ impl Found {
                 let arm = read.seen_in.get(near.body.len()).map(|step| loc.sub(step.sub));
                 let seen_in = arm.as_deref().unwrap_or(&loc.body);
                 let Some(id) = self.bindings.read(read.name, seen_in) else { continue };
-                let (Some(value), Some(wire)) = (self.bindings.values.get(id), self.wires.get(&id)) else { continue };
+                let (Some(value), Some(wire)) = (self.bindings.values.get(id), wires.get(&id)) else { continue };
                 // Inside, only the ends of a body reach the node itself; a value from outside crosses its edge to any reader.
                 let gives = read.at_holder || matches!(read.input, NodeInput::Next(_));
                 let at_node = loc.body.len() == depth || (gives && loc.body.len() == depth + 1);

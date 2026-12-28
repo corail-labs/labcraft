@@ -1065,7 +1065,9 @@ saying so.
   There, a route goes when its entry names the wire by another name than the one that is read: `wire a -> b` where `b`
   reads `z`, of a line `z = a`. When the line that gives an output is surrounded, `y = m`, the route to that output by
   another name of the wire of `m` goes too: `wire w -> y`, of a line `w = m`. With `w = y` it stays, and so does an
-  entry that then names the wire into a node `y`. A route goes too when several nodes have the name of its end and it
+  entry that then names the wire into a node `y`. When the line surrounded, `k = m`, stands between two names of a wire,
+  `w = k` and `m`, a route goes when its entry has one of them and its end reads the other: `wire w -> y` of `y = m`, or
+  `wire w -> n` of `n = core.abs(m)`. A route goes too when several nodes have the name of its end and it
   can end only at those inside: the command does not follow it to one of them. The nodes around that are placed
   automatically are placed again, as after any change of the file (notation 2.1). The size of the new structure is
   automatic (spec 11).
