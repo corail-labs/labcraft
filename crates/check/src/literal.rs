@@ -11,6 +11,30 @@ pub fn carry_keeps_its_type(start: &str, carry: &str, written: &str) -> String {
     format!("Its initial value has the type `{start}`: without its written type the carry `{carry}` would have it, not `{written}`")
 }
 
+/// Why a carry cannot give way to its initial value ("Make it a notch", #808).
+#[derive(Clone, Copy, Debug)]
+pub enum NoNotch<'a> {
+    /// It starts from a hole.
+    Hole,
+    /// It starts from a constant and writes its type.
+    Typed,
+    /// A reader of it stands where a body of the loop binds another value of this name, that of its initial value (R-3).
+    Hidden(&'a str),
+}
+
+/// One text for `structure.inline_carry`, which refuses, and the window, which greys "Make it a notch" (#832).
+pub fn carry_is_no_notch(carry: &str, why: NoNotch<'_>) -> String {
+    match why {
+        NoNotch::Hole => format!("The carry `{carry}` starts from a hole: there is no outer value to read"),
+        NoNotch::Typed => {
+            format!("The carry `{carry}` writes its type, which a named constant cannot keep: its readers could read another type")
+        }
+        NoNotch::Hidden(outer) => {
+            format!("A reader of the carry `{carry}` stands where the body binds another `{outer}` (R-3): it would read that one")
+        }
+    }
+}
+
 /// The type of a literal where nothing is expected (spec 3.4), with a unit of time a `duration` and an integer that an
 /// `i32` does not hold an `i64` (notation 2.6); none for one whose type it does not tell, kept as typed for `check` to
 /// judge: `[]`, `[1, 2.5]`, a unit that is none, a variant in an array.

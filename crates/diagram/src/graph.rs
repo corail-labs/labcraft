@@ -94,6 +94,9 @@ pub struct Seldom {
     /// For the input where a carry that writes its type starts from a constant: the type of that constant where nothing is
     /// expected (spec 3.4, [`labcraft_check::literal_type`]), the one the carry would have without its written type.
     pub literal_type: Option<String>,
+    /// For the input where a carry starts: why the carry cannot give way to its initial value (commands.md 6.7,
+    /// `structure.inline_carry`); none when it can.
+    pub no_notch: Option<String>,
     /// For an input that takes a range or an array written there: the values that the bounds or the elements read, each once, in the order of the
     /// text, for [`crate::Port::in_parts`].
     pub in_parts: Vec<String>,
@@ -274,6 +277,7 @@ impl Terminal {
             typed: false,
             untyped_start: false,
             literal_type: None,
+            no_notch: None,
             in_parts: Vec::new(),
         };
         self.seldom.as_deref().unwrap_or(&NONE)
@@ -1205,6 +1209,7 @@ impl<'a> Builder<'a> {
             }
         }
         self.wires(&mut graph, &walked, &mut flow, &mut counts, max_terminals)?;
+        self.carries_hidden(&mut graph, &walked, &flow);
         self.hide_given_names(&mut graph, &flow);
         self.count_names_of_constants(&mut graph, &flow);
         for body in &mut graph.bodies {

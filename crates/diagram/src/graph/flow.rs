@@ -3,10 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use labcraft_check::Meaning;
+use labcraft_check::{Meaning, NoNotch, carry_is_no_notch};
 use labcraft_format::{write_operand, write_pattern};
 use labcraft_graph::{
-    Body, Carry, ClauseKind, Constant, Gather, Id, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement, StatementKind, Target,
+    Body, Carry, Clause, ClauseKind, Constant, Gather, Id, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement, StatementKind, Target,
 };
 use labcraft_types::{Name, TyId, cut_text};
 
@@ -42,6 +42,8 @@ pub(super) struct Flow {
     by_output: HashSet<Id>,
     /// The `next` box of each carry: its body and its index on the right.
     nexts: HashMap<Id, (usize, usize)>,
+    /// The carries that the body of their loop reads, itself or in a structure in it.
+    carries_read: HashSet<Id>,
     /// The notch of an outer value on the left of a body: by body and value.
     notches: HashMap<(usize, Id), usize>,
     /// The input of a structure through which an outer value enters it: by node and value.
@@ -201,6 +203,16 @@ impl<'a> Builder<'a> {
                 input.seldom_mut().untyped_start = true;
             } else if carry.ty.is_some() {
                 input.seldom_mut().literal_type = labcraft_check::literal_type(&carry.value, self.names, &labcraft_types::Limits::default());
+            }
+            // Where a value hides the initial one is known once the wires are made (`carries_hidden`).
+            let why = match &carry.value {
+                Operand::Hole(_) => Some(NoNotch::Hole),
+                Operand::Path(path) if matches!(self.resolved().of(path.id), Meaning::Value(_)) => None,
+                // A named constant has no type of its own (spec 5.1).
+                _ => carry.ty.is_some().then_some(NoNotch::Typed),
+            };
+            if let Some(why) = why {
+                input.seldom_mut().no_notch = Some(carry_is_no_notch(&self.text(carry.name), why));
             }
             input
         };
@@ -618,6 +630,67 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    /// Says of each carry that starts from an outer value and has a reader where a body, from that of its loop down to the reader, binds
+    /// another value of the name of that one, that the reader would read it instead (R-3, `structure.inline_carry`). The bodies on that way
+    /// are that of the loop and those with a notch of the carry, so one pass over the bodies and one over the notches find them all.
+    pub(super) fn carries_hidden(&self, graph: &mut Graph<'a>, walked: &[Walked<'a>], flow: &Flow) {
+        /// A carry that is read: its loop, its place among the inputs, its body, its name and that of its initial value.
+        struct Started {
+            node: usize,
+            input: usize,
+            body: usize,
+            name: Name,
+            outer: Name,
+        }
+        let mut started: HashMap<Id, Started> = HashMap::new();
+        for (body, (owner, ..)) in walked.iter().enumerate() {
+            let Some(StatementKind::Binding { value, .. }) = owner.map(|owner| &owner.kind) else { continue };
+            let Some(node) = graph.bodies.get(body).and_then(|frame| frame.owner) else { continue };
+            for (input, clause) in clauses_of(value).iter().enumerate() {
+                if let ClauseKind::Carry(carry) = &clause.kind
+                    && let Operand::Path(path) = &carry.value
+                    && matches!(self.resolved().of(path.id), Meaning::Value(_))
+                    && flow.carries_read.contains(&carry.id)
+                {
+                    started.insert(carry.id, Started { node, input, body, name: carry.name, outer: path.first });
+                }
+            }
+        }
+        if started.is_empty() {
+            return;
+        }
+        let outers: HashSet<Name> = started.values().map(|carry| carry.outer).collect();
+        // How many values of each of these names a body binds for itself: at its head and by its lines, those that draw no node too.
+        let mut bound: HashMap<(usize, Name), usize> = HashMap::new();
+        for (body, (owner, arm, lines, _)) in walked.iter().enumerate() {
+            let head = owner.iter().flat_map(|owner| head_names(owner, *arm));
+            let targets = lines.statements.iter().filter_map(|line| match &line.kind {
+                StatementKind::Binding { targets, .. } => Some(targets.iter()),
+                _ => None,
+            });
+            let named = targets.flatten().filter_map(|target| match target {
+                Target::Name(_, name) => Some(*name),
+                Target::Next(..) | Target::Skip(_) => None,
+            });
+            for name in head.chain(named).filter(|name| outers.contains(name)) {
+                *bound.entry((body, name)).or_default() += 1;
+            }
+        }
+        let binds = |body: usize, name: Name| bound.get(&(body, name)).copied().unwrap_or(0);
+        // The carry itself hides nothing from its readers (`carry k = k`).
+        let mut hidden: HashSet<Id> =
+            started.iter().filter(|(_, carry)| binds(carry.body, carry.outer) > usize::from(carry.name == carry.outer)).map(|(&id, _)| id).collect();
+        hidden.extend(
+            flow.notches.keys().filter(|(body, def)| started.get(def).is_some_and(|carry| binds(*body, carry.outer) > 0)).map(|(_, def)| *def),
+        );
+        for carry in hidden.iter().filter_map(|id| started.get(id)) {
+            let why = carry_is_no_notch(&self.text(carry.name), NoNotch::Hidden(&self.text(carry.outer)));
+            if let Some(input) = graph.nodes.get_mut(carry.node).and_then(|node| node.inputs.get_mut(carry.input)) {
+                input.seldom_mut().no_notch = Some(why);
+            }
+        }
+    }
+
     /// The wires into a node, and from its outputs to the frame when its line binds an output of the function or a
     /// `next`.
     #[allow(clippy::too_many_arguments)]
@@ -760,6 +833,9 @@ impl<'a> Builder<'a> {
             _ => return Ok(None),
         };
         let Some((defined, end, value, ty)) = flow.defs.get(&def).cloned() else { return Ok(None) };
+        if flow.nexts.contains_key(&def) {
+            flow.carries_read.insert(def);
+        }
         let named = super::family(self.types(), &self.checked.libraries, ty, &self.holds);
         let (mut family, mut way) = match flow.second_names.get(&def).cloned() {
             Some(second) => (second.family, second.way),
@@ -840,6 +916,27 @@ impl<'a> Builder<'a> {
             from = End::Left(notch);
         }
         Ok(Some(Start { from, family, way, value: (defined, end) }))
+    }
+}
+
+/// The names that a body of the structure `statement` binds at its head (R-3): the carries and the `in` clauses of a loop, or what the
+/// patterns of its arm `arm` bind.
+fn head_names(statement: &Statement, arm: Option<usize>) -> Vec<Name> {
+    let StatementKind::Binding { value, .. } = &statement.kind else { return Vec::new() };
+    let of_a_loop = clauses_of(value).iter().map(|clause| match &clause.kind {
+        ClauseKind::Carry(carry) => carry.name,
+        ClauseKind::In(clause) => clause.name,
+    });
+    let arm = arm.and_then(|number| value.arms().get(number));
+    of_a_loop.chain(arm.into_iter().flat_map(|arm| arm.patterns()).flat_map(|pattern| pattern.bindings()).map(|binding| binding.name)).collect()
+}
+
+/// The clauses of a loop; none for another structure.
+fn clauses_of(value: &Rhs) -> &[Clause] {
+    match value {
+        Rhs::Loop(structure) => &structure.clauses,
+        Rhs::For(structure) => &structure.clauses,
+        _ => &[],
     }
 }
 

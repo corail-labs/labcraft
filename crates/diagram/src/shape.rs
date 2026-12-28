@@ -918,6 +918,10 @@ pub struct Port {
     /// and for a constant whose type it does not tell.
     #[cfg_attr(feature = "serde", serde(default))]
     pub literal_type: Option<String>,
+    /// For the input of a structure where a carry starts: why the carry cannot give way to its initial value, as
+    /// `structure.inline_carry` says it (notation 2.6, "A carry made a notch"). None when it can, and for another terminal.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub no_notch: Option<String>,
     /// For a terminal of the frame of the function: the kind of the element that "Add to the front panel" adds for it
     /// (notation 2.6), a control for an input, an indicator for an output. Empty when no kind shows its type in that direction,
     /// for a type that is not known, for an element parameter and for another terminal.

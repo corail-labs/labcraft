@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use labcraft_check::{NoNotch, carry_is_no_notch};
 use labcraft_graph::{ClauseKind, Id, LayoutKind, Operand, OrderRef, Path, Rhs, Statement, StatementKind, Target, Terminal};
 use labcraft_types::Name;
 
@@ -35,12 +36,12 @@ pub(crate) fn inline_carry(edit: &mut Edit, judge: &dyn Judge, structure: &str, 
     let shown = crate::cut(edit.text(name));
     let outer = match &initial {
         Operand::Hole(_) => {
-            return Err(EditError::invalid("carry", format!("The carry `{shown}` starts from a hole: there is no outer value to read")));
+            return Err(EditError::invalid("carry", carry_is_no_notch(&shown, NoNotch::Hole)));
         }
         Operand::Path(path) if is_a_value(&function, path.first, &loc) => Some(path.clone()),
         // A named constant has no type of its own (spec 5.1): the readers could take another, `core.div` divide
         // integers (decision of the owner, 2026-12-21).
-        _ if typed => return Err(EditError::invalid("carry", typed_constant(&shown))),
+        _ if typed => return Err(EditError::invalid("carry", carry_is_no_notch(&shown, NoNotch::Typed))),
         _ => None,
     };
     let is_the_carry = |value: &Value| value.name == name && matches!(&value.bound, Bound::Head(at, _) if *at == loc);
@@ -123,11 +124,6 @@ pub(crate) fn inline_carry(edit: &mut Edit, judge: &dyn Judge, structure: &str, 
     one_per_wire(edit, judge, &moved)
 }
 
-/// Why a carry whose text writes its type cannot become a named constant; the IDE greys its entry with the same text.
-fn typed_constant(carry: &str) -> String {
-    format!("The carry `{carry}` writes its type, which a named constant cannot keep: its readers could read another type")
-}
-
 /// Whether `name`, read by a clause of the loop at `loc`, is a value: one that the frame of the loop sees, or an output
 /// of the function that no line gives yet. Otherwise the path names a type or a library (`State.Init`): a constant.
 fn is_a_value(function: &labcraft_graph::Function, name: Name, loc: &Loc) -> bool {
@@ -168,14 +164,8 @@ fn refuse_hidden(
     if !hidden {
         return Ok(());
     }
-    Err(EditError::invalid(
-        "carry",
-        format!(
-            "A reader of the carry `{}` stands where the body binds another `{}` (R-3): it would read that one",
-            crate::cut(edit.text(name)),
-            crate::cut(edit.text(path.first))
-        ),
-    ))
+    let outer = crate::cut(edit.text(path.first));
+    Err(EditError::invalid("carry", carry_is_no_notch(&crate::cut(edit.text(name)), NoNotch::Hidden(&outer))))
 }
 
 /// Each reader of the carry `name` reads `to` instead: `acc` becomes `k`, or `step.low`, and `acc.margin` `step.low.margin`.

@@ -738,6 +738,14 @@ fn a_carry_that_cannot_be_a_notch_says_why() {
         let body = "        z = for k in xs {\n            last k\n        }\n        t = core.add(acc, z)\n";
         assert_eq!(why(&text(clause, body)), (Vec::new(), false), "{clause}");
     }
+    // An array is a node, also when its elements read values (spec 5.1): what a body binds hides nothing from its readers (#832).
+    for clause in ["carry acc: [f64] = [k]", "carry acc: [f64] = [k, 1.0]"] {
+        assert_eq!(why(&text(clause, "")), (vec![typed.clone()], true), "{clause}");
+    }
+    for clause in ["carry acc = [k]", "carry acc = [k, 1.0]"] {
+        let body = "        k = core.abs(x)\n        t = array.sum(acc)\n";
+        assert_eq!(why(&text(clause, body)), (Vec::new(), false), "{clause}");
+    }
 }
 
 /// Why "Make it a notch" of the carry `carry` of the loop `out` is greyed, in the function of the lines `lines`; none when the entry asks for

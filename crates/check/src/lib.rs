@@ -44,7 +44,7 @@ pub use declare::{Align, DeclaredFunction, DeclaredLibrary, DeclaredOutput, Decl
 pub use declare::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments};
 pub use fields::{FIELD_DEPTH, Field, Fields, MOST_FIELDS};
 pub use file_name::{case_key, kept_by_windows};
-pub use literal::{carry_keeps_its_type, literal_type};
+pub use literal::{NoNotch, carry_is_no_notch, carry_keeps_its_type, literal_type};
 pub use load::read_shipped;
 pub use passed_in::{MAX_PASSED_IN, PassedIn, passed_in};
 pub use reach::{Reach, Unresolved};

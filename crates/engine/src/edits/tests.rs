@@ -16,6 +16,7 @@ mod entries;
 mod given_names;
 mod kept_entries;
 mod members;
+mod notches;
 
 const START: &str = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n";
 /// Not canonical: undo must give these bytes back.
