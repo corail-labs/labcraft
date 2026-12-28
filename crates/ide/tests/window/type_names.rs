@@ -136,15 +136,13 @@ fn the_type_of_a_queue_inserted_is_named_as_its_file_writes_it() {
     assert_eq!(found, None);
 }
 
-/// "New type…" in the folder `driver`, then "Pick a type…": an alias of a type of that folder.
+/// `New type ▸ Alias…` in the folder `driver`: an alias of a type of that folder.
 #[test]
 fn a_new_type_names_a_type_of_its_folder_without_its_library() {
     let mut harness = bench(&[("/p/driver/Mode.lct", MODE)]);
     open_menu(&mut harness, "type Mode");
-    menu_entry(&harness, "New type…").click();
-    steps(&mut harness, 3);
+    super::types::new_type(&mut harness, "Alias…");
     type_in(&mut harness, "Speed");
-    click(&mut harness, "Pick a type…");
     let title = "The type that driver/Speed.lct stands for";
     let found = wrong(&mut harness, title, ("mode", "Mode"), ("/p/driver/Speed.lct", "labcraft 1\n\ntype Speed = Mode\n"), &[]);
     assert_eq!(found, None);

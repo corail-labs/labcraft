@@ -16,7 +16,7 @@ use labcraft_engine::view::{Listed, ListedType, Opened, Published};
 use crate::context::{DELETE_KEY, RENAME_KEY, entry, named};
 use crate::help_on::{self, On, Topic};
 use crate::pane::Pane;
-use crate::panels::{Asked, Callable, Callables, NewFunction, Renaming, counted};
+use crate::panels::{self, Asked, Callable, Callables, Makes, NewFunction, Renaming, counted};
 use crate::{keys, table};
 
 /// What the mark at the end of a line means.
@@ -686,14 +686,18 @@ fn topic_of(held: &Held, view: &Published, callables: &Callables) -> Topic {
     }
 }
 
-/// `New function…` and `New type…`, in `folder`.
+/// `New function…` and `New type ▸`, in `folder`.
 pub fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
     if entry(ui, "function.create", None, Ok(())) {
-        new.open(folder);
+        new.open(folder, Makes::Function);
     }
-    if entry(ui, "type.create", None, Ok(())) {
-        new.open_type(folder);
-    }
+    ui.menu_button(table::NEW_TYPE, |ui| {
+        for (id, makes) in [(keys::NEW_STRUCT, panels::STRUCT), (keys::NEW_ENUM, panels::ENUM), (keys::NEW_ALIAS, Makes::Alias)] {
+            if entry(ui, id, None, Ok(())) {
+                new.open(folder, makes);
+            }
+        }
+    });
 }
 
 /// The lines of the project where the keyboard can go from the line `at`: those after it, then those before it, the nearest first.

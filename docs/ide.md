@@ -93,7 +93,7 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
   status bar answers `Already written: every change is, as you make it` *(proposed)*, for 4 seconds *(proposed)*. A field in place that is open (notation 2.6), on the diagram, on the panel, for a name in `Project` or
   in the view `Type`, is entered first, as Enter enters it, or Ctrl+Enter one of several lines, and the status bar
   answers once it is written. It does not answer while a field holds what is not in the files (a name refused, a text of
-  the `Inspector` that its field has not written yet), nor while a new terminal waits for its type.
+  the `Inspector` that its field has not written yet), nor while a new terminal or a new alias waits for its type.
   In the view `Text`, a text typed that still waits for its pause ([commands.md](commands.md) 9.1) is written at once
   instead, as when the view loses the focus, and the status bar does not answer; a text that does not read keeps its
   banner. The web page has no `Save`: the browser takes Ctrl+S, and `Download` saves the project (section 12).
@@ -185,8 +185,7 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   one that the user started from. If not, it is not written, and the status bar of a window that stays says so. A list
   opened in front of the dialog, and in use when the dialog is closed, keeps the keyboard, and the edit of the field
   ends as on a click elsewhere; a field in place of the canvas, or that of a name in `Project` or on the panel, when
-  what it wrote is then refused, and that of the definition of a new type, which opens after its name, have the keyboard
-  once the list is closed; the canvas has it then when its field in place is closed too. Out of the canvas, a text left as it was takes the value that an agent writes meanwhile, one
+  what it wrote is then refused, has the keyboard once the list is closed; the canvas has it then when its field in place is closed too. Out of the canvas, a text left as it was takes the value that an agent writes meanwhile, one
   that the user changed stays, and a field goes away with what it names or describes. A size typed or a colour picked
   for the block goes away with its view: it is dropped, not written, once another view or another function is shown in
   its place; a click of the user that shows one is a click elsewhere, and writes it first. Meanwhile, `Save`, with the
@@ -648,9 +647,11 @@ not read opens on `Text`.
   (`type Step`), its file on hover. Its right click
   has the commands of its file (more below). `New function…` opens a field in place in the tree, in the folder clicked, at the root of the project from
   the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. `New
-  type…` opens a field for its name, then one of several lines for its definition (`struct { … }`, `enum { … }`, or a type
-  of the language); Ctrl+Enter or "Create" writes it (`type.create`), and "Pick a type…" makes it an alias of a type of
-  the list of notation 2.4. `Rename…`, or F2 on a line, opens a field in place on it: Enter, or a click elsewhere,
+  type ▸` has `Struct…`, `Enum…` and `Alias…` (`New struct type…`, `New enum type…` and `New type alias…` in the command palette, which
+  write at the root): each opens the same field, for the name of the type. Enter writes `struct { value: f64 }` or
+  `enum { Pass, Fail }` (`type.create`) and opens the type on its form, which changes its members (section 3); for an alias, it opens the list of
+  types of notation 2.4, and the type chosen is written. A name that is taken, or that no type can have, is said under the field, as soon as it is entered. Escape, in
+  the field or in the list, writes nothing. A click elsewhere enters a name as Enter does, but that of an alias, whose field stays open and waits for Enter. `Rename…`, or F2 on a line, opens a field in place on it: Enter, or a click elsewhere,
   renames the function or the type and its file (`function.rename`, `type.rename`), and a tab or a window that shows the
   function follows it. After Enter or Escape, the keyboard is back on the line.
   A click on a type opens it in its tab (section 3), as a function opens.
@@ -680,7 +681,7 @@ not read opens on `Text`.
 
   The panel does with the mouse all that a file needs:
   - the right click of a function has `Run` (F5), `Open in a window` (`Dock` for one that has a window of its own), `Rename…` (F2) and `Delete`, then `New function…` and
-    `New type…`, then `Help` (F1); that of a type has no `Run`; that of a function or a type of a shipped library has `Open`,
+    `New type ▸`, then `Help` (F1); that of a type has no `Run`; that of a function or a type of a shipped library has `Open`,
     `Open in a window` and `Help`, and that of a primitive `Help` alone. The line clicked takes the keyboard;
   - `Run` opens the function and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no
     default, the web), with the reason on hover. On the line of a function that has the keyboard, F5 runs that function; on any
@@ -691,7 +692,7 @@ not read opens on `Text`.
     line before; the key held deletes one file. A function that runs is not deleted until its run ends, since its tab has `Abort`, nor
     is a file over the size limit (`LC0006`), which undo could not put back: the entry is greyed, with the reason on hover. A text
     typed that does not read yet stays in the recovery folder ([commands.md](commands.md) 9.1);
-  - a `+` in the header of the panel, in the left or the right area, has `New function…` and `New type…`, in the folder of the
+  - a `+` in the header of the panel, in the left or the right area, has `New function…` and `New type ▸`, in the folder of the
     line that has the keyboard or had it last, else at the root;
   - a function or a type open in a window of its own has a mark at the end of its line, the icon of a window. A click takes
     the line and leaves that window where it is; a double click, or Enter, brings it to the front (section 9). While

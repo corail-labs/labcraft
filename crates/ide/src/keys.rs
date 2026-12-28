@@ -128,6 +128,11 @@ pub const SURROUND_EVENTS: &str = "ide.surround_events";
 /// (`function.extract`, commands.md 9.8; decisions of the owner, 2026-11-24).
 pub const EXTRACT_FUNCTION: &str = "ide.extract_function";
 
+/// `New type ▸` (ide.md 4): the field of the name of a struct, of an enum or of an alias, in `Project`.
+pub const NEW_STRUCT: &str = "ide.new_struct";
+pub const NEW_ENUM: &str = "ide.new_enum";
+pub const NEW_ALIAS: &str = "ide.new_alias";
+
 /// The kind of structure of a command "Surround with ▸".
 pub fn surround_kind(id: &str) -> Option<&'static str> {
     match id {

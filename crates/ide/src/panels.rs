@@ -122,17 +122,14 @@ fn corners_of_a_line(ui: &mut egui::Ui) {
 }
 
 /// The field of "New function" or "New type" in the tree of `Project` (ide.md 4): the folder it writes in, from the
-/// root of the project, the name typed, for a type its definition once the name is given, and why the last one was
-/// refused.
+/// root of the project, the name typed, what it makes, and why the last one was refused.
 #[derive(Clone, Debug, Default)]
 pub struct NewFunction {
     pub folder: Option<String>,
     pub name: String,
-    /// A type: none while its name is typed, then its definition.
-    pub definition: Option<String>,
-    pub is_type: bool,
+    makes: Makes,
     pub error: Option<String>,
-    /// Sent, and the answer not back yet.
+    /// Sent, and the answer not back yet; for an alias, from the list of types on.
     pub pending: bool,
     /// `Save` enters it at the next frame that shows it.
     entered: bool,
@@ -140,15 +137,29 @@ pub struct NewFunction {
     behind: Behind,
 }
 
+/// What the field of a name makes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Makes {
+    #[default]
+    Function,
+    /// A type with this definition, which its form then changes.
+    Type(&'static str),
+    /// An alias of a type, chosen in the list of types once the name is given.
+    Alias,
+}
+
+/// The first definition of a struct and of an enum: the grammar wants a member in each (spec 14).
+pub const STRUCT: Makes = Makes::Type("struct { value: f64 }");
+pub const ENUM: Makes = Makes::Type("enum { Pass, Fail }");
+
 impl NewFunction {
-    /// It holds a name or a definition typed and not written yet (the gesture lock, architecture 12.5).
+    /// It holds a name typed and not written yet (the gesture lock, architecture 12.5).
     pub fn typing(&self) -> bool {
-        self.folder.is_some()
-            && (self.pending || !self.name.trim().is_empty() || self.definition.as_ref().is_some_and(|text| !text.trim().is_empty()))
+        self.folder.is_some() && (self.pending || !self.name.trim().is_empty())
     }
 
-    /// `Save` (ide.md 2): enters the field at the next frame that shows it, with what is typed by then, as Enter does, or
-    /// Ctrl+Enter the definition of a type; `false` takes that back, when no frame showed it.
+    /// `Save` (ide.md 2): enters the field at the next frame that shows it, with what is typed by then, as Enter does;
+    /// `false` takes that back, when no frame showed it.
     pub fn enter(&mut self, enter: bool) {
         self.entered = enter && self.folder.is_some() && !self.pending;
     }
@@ -158,14 +169,14 @@ impl NewFunction {
         self.pending || self.entered
     }
 
-    /// Opens the field in `folder` (`""` for the root).
-    pub fn open(&mut self, folder: &str) {
-        *self = NewFunction { folder: Some(folder.to_owned()), ..NewFunction::default() };
+    /// The name of an alias is entered, and its type is not written yet.
+    pub fn picks(&self) -> bool {
+        self.pending && self.makes == Makes::Alias
     }
 
-    /// Opens the field of a new type in `folder` (`""` for the root): its name, then its definition.
-    pub fn open_type(&mut self, folder: &str) {
-        *self = NewFunction { folder: Some(folder.to_owned()), is_type: true, ..NewFunction::default() };
+    /// Opens the field in `folder` (`""` for the root), for the name of what it `makes`.
+    pub fn open(&mut self, folder: &str, makes: Makes) {
+        *self = NewFunction { folder: Some(folder.to_owned()), makes, ..NewFunction::default() };
     }
 
     pub fn close(&mut self) {
@@ -181,82 +192,22 @@ impl NewFunction {
 
     /// The path of the file of the name typed, in its folder.
     fn path(&self, folder: &str) -> String {
-        let extension = if self.is_type { ".lct" } else { ".lcf" };
+        let extension = if self.makes == Makes::Function { ".lcf" } else { ".lct" };
         let name = self.name.trim();
         let file = format!("{}{extension}", name.strip_suffix(extension).unwrap_or(name));
         if folder.is_empty() { file } else { format!("{folder}/{file}") }
     }
 
-    /// The definition of a new type, under its name: Ctrl+Enter or "Create" asks for it, "Pick a type…" makes it an
-    /// alias of a type of the list, Escape closes it.
-    fn definition_ui(&mut self, ui: &mut egui::Ui, folder: &str) -> Option<Asked> {
-        let mut asked = None;
-        let path = self.path(folder);
-        ui.horizontal(|ui| {
-            icon::leading(ui, Icon::File, ui.visuals().text_color());
-            ui.label(format!("type {} =", self.name.trim()));
-        });
-        let definition = self.definition.get_or_insert_with(String::new);
-        let output = ui
-            .scope(|ui| {
-                corners_of_a_line(ui);
-                if self.pending {
-                    ui.disable();
-                }
-                egui::TextEdit::multiline(definition)
-                    .hint_text("struct { value: f64, ok: bool }\nenum { Pass, Fail }")
-                    .desired_rows(2)
-                    .desired_width(220.0)
-                    .show(ui)
-            })
-            .inner;
-        let response = &output.response.response;
-        // Opened under the command palette, or a list in use, which ended the name, it leaves its search the keyboard.
-        if !self.focused && in_front(ui.ctx(), ui.layer_id()) && !behind::taken(ui) {
-            response.request_focus();
-            self.focused = true;
-        }
-        let left = self.behind.follow(ui, &output);
-        let written = definition.trim().to_owned();
-        let entered = std::mem::take(&mut self.entered);
-        let (escape, create) =
-            ui.input(|input| (input.key_pressed(egui::Key::Escape), input.key_pressed(egui::Key::Enter) && input.modifiers.command));
-        // Escape takes the keyboard from a field that has it: one that has it here took it in this frame, and the key was for what was
-        // in front.
-        if escape && left {
-            self.close();
-            return None;
-        }
-        ui.horizontal(|ui| {
-            let ready = !self.pending && !written.is_empty();
-            if ui.add_enabled(ready, egui::Button::new("Create")).clicked() || (ready && (entered || (create && response.has_focus()))) {
-                asked = Some(Asked::NewType { path: path.clone(), definition: written.clone() });
-            }
-            if ui.add_enabled(!self.pending, egui::Button::new("Pick a type…")).clicked() {
-                asked = Some(Asked::PickDefinition { path: path.clone() });
-            }
-        });
-        if matches!(asked, Some(Asked::NewType { .. })) {
-            self.pending = true;
-            self.error = None;
-        }
-        asked
-    }
-
-    /// The field, in the folder it is for: Enter asks for the function, or goes on to the definition of a type; Escape
-    /// closes it.
+    /// The field, in the folder it is for: Enter asks for the function or the type, or for the type that an alias stands for;
+    /// Escape closes it.
     pub(crate) fn ui(&mut self, ui: &mut egui::Ui) -> Option<Asked> {
         let folder = self.folder.clone()?;
-        if self.definition.is_some() {
-            let asked = self.definition_ui(ui, &folder);
-            if let Some(error) = &self.error {
-                ui.label(RichText::new(error.as_str()).small().color(ui.visuals().error_fg_color));
-            }
-            return asked;
-        }
         let mut asked = None;
         ui.horizontal(|ui| {
-            let (glyph, hint) = if self.is_type { (Icon::File, "name of the type") } else { (Icon::Diagram, "name of the function") };
+            let (glyph, hint) = match self.makes {
+                Makes::Function => (Icon::Diagram, "name of the function"),
+                Makes::Type(_) | Makes::Alias => (Icon::File, "name of the type"),
+            };
             let output = name_field(ui, glyph, &mut self.name, hint, !self.pending);
             let response = &output.response.response;
             // A name refused under the command palette, or a list in use, leaves its search the keyboard.
@@ -275,16 +226,16 @@ impl NewFunction {
                 let name = self.name.trim();
                 if ui.input(|input| input.key_pressed(egui::Key::Escape)) || name.is_empty() {
                     self.close();
-                } else if self.is_type {
-                    // The definition next, under the name (decision of the owner, 2026-11-19).
-                    self.definition = Some(String::new());
-                    self.focused = false;
-                    self.error = None;
-                } else {
+                } else if entered || self.makes != Makes::Alias || ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                    // A click elsewhere, or the command palette, opens no list of types over itself: the name of an alias waits.
                     let path = self.path(&folder);
                     self.pending = true;
                     self.error = None;
-                    asked = Some(Asked::NewFunction { path });
+                    asked = Some(match self.makes {
+                        Makes::Function => Asked::NewFunction { path },
+                        Makes::Type(definition) => Asked::NewType { path, definition: definition.to_owned() },
+                        Makes::Alias => Asked::PickDefinition { path },
+                    });
                 }
             }
         });

@@ -158,6 +158,11 @@ fn escaped_len(c: char) -> usize {
     }
 }
 
+/// Why the new file `shown` is refused beside `twin`.
+pub(crate) fn case_twin(shown: &str, twin: &str) -> String {
+    format!("`{shown}` differs from `{twin}` of the same folder only by its case or its spelling, which `check` refuses (`LC2024`)")
+}
+
 /// A name that differs from another of its folder only by its case or its spelling, which `check` refuses (`LC2024`).
 pub(crate) fn refuse_case_twin(session: &Session, path: &Path, shown: &str, parameter: &str, except: Option<&Path>) -> Result<(), CommandError> {
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else { return Ok(()) };
@@ -173,11 +178,7 @@ pub(crate) fn refuse_case_twin(session: &Session, path: &Path, shown: &str, para
         }
     });
     match twin {
-        Some(twin) => Err(CommandError::of(
-            "path.invalid",
-            parameter,
-            format!("`{shown}` differs from `{twin}` of the same folder only by its case or its spelling, which `check` refuses (`LC2024`)"),
-        )),
+        Some(twin) => Err(CommandError::of("path.invalid", parameter, case_twin(shown, &twin))),
         None => Ok(()),
     }
 }

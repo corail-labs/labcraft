@@ -242,3 +242,153 @@ fn a_type_of_a_shipped_library_that_a_folder_replaces_is_not_offered() {
     steps(&mut replaced, 2);
     assert!(!says(&replaced, "tool.Unit") && !says(&replaced, "tool.tool.Unit"), "the replaced shipped library's type must not be offered");
 }
+
+/// `New type ▸` of the menu that is open, then its entry `kind`: the field of the name is open.
+pub(super) fn new_type(harness: &mut Harness<'_, State>, kind: &str) {
+    for entry in ["New type", kind] {
+        let at = menu_entry(harness, entry).rect().center();
+        click_at(harness, at, Modifiers::NONE);
+        steps(harness, 4);
+    }
+}
+
+/// The project of `Step`, the field of the name of a new type open from the menu of its root line.
+fn naming(kind: &str) -> Harness<'static, State> {
+    let mut harness = harness(fake_with(&[("/p/Step.lct", STEP)]));
+    let root = harness.get_by_label("p").rect();
+    click_with(&mut harness, root.center(), egui::PointerButton::Secondary, Modifiers::NONE);
+    new_type(&mut harness, kind);
+    harness
+}
+
+fn reading(definition: &str) -> String {
+    format!("labcraft 1\n\ntype Reading = {definition}\n")
+}
+
+const LIST: &str = "The type that Reading.lct stands for";
+
+/// #1090: `New type ▸ Struct…` and `Enum…` ask for the name alone, write the type (ide.md 4), and open it on its form.
+#[test]
+fn a_struct_and_an_enum_are_made_from_their_name_alone() {
+    for (kind, definition, member) in [("Struct…", "struct { value: f64 }", "Name of value"), ("Enum…", "enum { Pass, Fail }", "Name of Pass")] {
+        let mut harness = naming(kind);
+        type_in(&mut harness, "Reading");
+        assert_eq!(text_of(&harness, "/p/Reading.lct"), reading(definition));
+        assert_eq!(history_labels(&harness).len(), 1, "one step");
+        assert!(harness.query_by_label(member).is_some(), "{kind}: the form shows its members");
+    }
+}
+
+/// #1090: the same with no menu and no pointer, from the command palette.
+#[test]
+fn an_enum_is_made_with_the_keyboard_alone() {
+    let mut harness = harness(fake());
+    run_in_palette(&mut harness, "New enum type");
+    type_in(&mut harness, "Reading");
+    assert_eq!(text_of(&harness, "/p/Reading.lct"), reading("enum { Pass, Fail }"));
+}
+
+/// #1090: the name of an alias, then its type in the list. Escape in the list gives the alias up.
+#[test]
+fn an_alias_is_made_from_its_name_and_the_list() {
+    let mut harness = naming("Alias…");
+    type_in(&mut harness, "Reading");
+    assert!(says(&harness, LIST), "the Enter of the name chooses no type");
+    type_in(&mut harness, "f64");
+    assert_eq!(text_of(&harness, "/p/Reading.lct"), reading("f64"));
+    let mut harness = naming("Alias…");
+    type_in(&mut harness, "Reading");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 4);
+    assert!(!says(&harness, LIST) && !field_holds(&harness, "Reading"), "the list and the field are closed");
+    assert_eq!((gesture(&harness), file(&harness, "/p/Reading.lct")), (None, None));
+}
+
+/// #1090: another new type asked for while the list of an alias is open takes its place: the list closes, and the new field has the
+/// keyboard and stays.
+#[test]
+fn another_new_type_takes_the_place_of_the_list_of_an_alias() {
+    let mut harness = naming("Alias…");
+    type_in(&mut harness, "Reading");
+    assert!(says(&harness, LIST), "CONTROL: the list is open");
+    harness.state_mut().ide.ask("ide.new_struct");
+    steps(&mut harness, 4);
+    assert!(!says(&harness, LIST), "the list is closed");
+    type_in(&mut harness, "Other");
+    assert_eq!(text_of(&harness, "/p/Other.lct"), "labcraft 1\n\ntype Other = struct { value: f64 }\n");
+    assert_eq!(file(&harness, "/p/Reading.lct"), None);
+}
+
+/// #1090: the name of an alias not entered waits: neither a click elsewhere nor the command palette opens the list.
+#[test]
+fn the_name_of_an_alias_waits_for_enter() {
+    for palette in [false, true] {
+        let mut harness = naming("Alias…");
+        harness.event(egui::Event::Text("Reading".to_owned()));
+        steps(&mut harness, 1);
+        if palette {
+            palette_key(&mut harness);
+        } else {
+            let at = canvas_element(&harness, "a, core.mul").0 + egui::vec2(40.0, 200.0);
+            click_at(&mut harness, at, Modifiers::NONE);
+        }
+        steps(&mut harness, 4);
+        assert!(!says(&harness, LIST) && field_holds(&harness, "Reading"), "palette: {palette}");
+    }
+}
+
+/// #1090: Escape on the name writes nothing.
+#[test]
+fn escape_on_the_name_of_a_new_type_writes_no_file() {
+    let mut harness = naming("Struct…");
+    harness.event(egui::Event::Text("Reading".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 4);
+    assert!(!field_holds(&harness, "Reading"));
+    assert_eq!((sent(&harness, "type.create"), file(&harness, "/p/Reading.lct")), (0, None));
+}
+
+/// #1090: a name taken is said as soon as it is entered, under its field, before any type is chosen; the file is unchanged, and
+/// the field has the keyboard for another name.
+#[test]
+fn a_name_taken_is_said_once_it_is_entered() {
+    for kind in ["Struct…", "Enum…", "Alias…"] {
+        let mut harness = naming(kind);
+        type_in(&mut harness, "Step");
+        assert!(says(&harness, "`Step.lct` exists already: open it, or choose another name"), "{kind}");
+        assert!(field_holds(&harness, "Step"), "{kind}: the field is open");
+        assert!(!says(&harness, "The type that Step.lct stands for"), "{kind}: no list");
+        assert_eq!(text_of(&harness, "/p/Step.lct"), STEP, "{kind}");
+        type_in(&mut harness, "2");
+        if kind == "Alias…" {
+            type_in(&mut harness, "f64");
+        }
+        assert!(file(&harness, "/p/Step2.lct").is_some(), "{kind}: the field had the keyboard");
+    }
+}
+
+/// #1090: what else `type.create` refuses in a name (commands.md 6.7) is said for an alias before its list opens too.
+#[test]
+fn a_name_that_no_type_can_have_is_said_before_the_list() {
+    for (name, why) in [("step", "differs from `Step.lct`"), ("2x", "is not a name for a type"), ("struct", "is not a name for a type")] {
+        let mut harness = naming("Alias…");
+        type_in(&mut harness, name);
+        assert!(says(&harness, why), "{name}");
+        assert!(field_holds(&harness, name) && !says(&harness, "stands for"), "{name}: the field, and no list");
+    }
+}
+
+/// The picture of `New type ▸`, in the light and the dark theme.
+#[test]
+fn the_submenu_of_a_new_type_in_the_two_themes() {
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+        let root = harness.get_by_label("p").rect();
+        click_with(&mut harness, root.center(), egui::PointerButton::Secondary, Modifiers::NONE);
+        click(&mut harness, "New type");
+        let tops = ["Struct…", "Enum…", "Alias…"].map(|kind| harness.get_by_label(kind).rect().top());
+        assert!(tops.is_sorted(), "in this order: {tops:?}");
+        shot(&mut harness, &format!("new-type-{theme}"));
+    }
+}

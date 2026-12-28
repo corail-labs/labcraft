@@ -4055,7 +4055,13 @@ impl Ide {
                 Some(host) => self.creating = Some(host.send("type.create", json!({ "path": path, "definition": definition }))),
                 None => self.new_function.refused("open a project first"),
             },
-            panels::Asked::PickDefinition { path } => self.open_definitions(&path),
+            panels::Asked::PickDefinition { path } => {
+                // Said before the list opens: the session would say it only once a type is chosen.
+                match labcraft_engine::new_type_refused(&path, view.types.iter().map(|listed| listed.file.as_str())) {
+                    Some(why) => self.new_function.refused(&why),
+                    None => self.open_definitions(&path),
+                }
+            }
             panels::Asked::Rename { file, name } => match host {
                 Some(host) => {
                     if let Some(why) = self.diagram_locked(view, &file, false) {
@@ -4440,8 +4446,24 @@ impl Ide {
         self.values = Some(values::ValueList::new(function.to_owned(), file, "for", around, screen, seen, canvas));
     }
 
+    /// The field of the name of a new alias and the list of its type go together: the list closed with no type, or another in its
+    /// place, takes the field with it, and another field takes the list.
+    fn pair_alias(&mut self) {
+        let listed = self.types.as_ref().is_some_and(|list| *list.purpose() == types::Purpose::Define);
+        match (self.new_function.picks(), listed) {
+            (true, false) if self.creating.is_none() => {
+                self.new_function.close();
+                // A `Save` that waited for the alias has nothing to say of it.
+                self.drop_save();
+            }
+            (false, true) => self.types = None,
+            _ => {}
+        }
+    }
+
     /// The list of types open, and the command of the type chosen (notation 2.4).
     fn show_types(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
+        self.pair_alias();
         let Some(mut list) = self.types.take() else { return };
         match list.show(ctx) {
             types::Closed::Open => self.types = Some(list),
@@ -4464,9 +4486,8 @@ impl Ide {
             types::Closed::Picked(id, params) => {
                 let reply = host.send(id, params).asked_in(self.messages.here.clone());
                 let function = list.function.clone();
-                // The definition of a new type: its answer goes to the field of "New type".
+                // The type of a new alias: its answer goes to the field of its name, which waits for it.
                 if id == "type.create" {
-                    self.new_function.pending = true;
                     self.creating = Some(reply);
                 } else if view.functions.iter().any(|listed| listed.function == function) {
                     self.edits.push((function, reply, None));
@@ -4475,6 +4496,7 @@ impl Ide {
                 }
             }
         }
+        self.pair_alias();
     }
 
     /// The types of the project and of its libraries that `file` can name, each as `file` writes it (spec 4, "Scope"), as the
@@ -4507,10 +4529,17 @@ impl Ide {
         true
     }
 
+    /// Shows `Project` with the field of the name of what it `makes`, at the root.
+    fn open_new(&mut self, makes: panels::Makes) {
+        self.new_function.open("", makes);
+        self.show_view(&Pane::Project);
+    }
+
     /// Opens the list of types for the definition of the new type of `path`, where the pointer is: an alias of the one
     /// chosen.
     fn open_definitions(&mut self, path: &str) {
         if self.waits_for_type() {
+            self.new_function.refused("a node waits for its type first");
             return;
         }
         let project = self.project_types(path);
@@ -5192,12 +5221,15 @@ impl Ide {
             return;
         }
         match id.as_str() {
-            // From the palette or a menu, with no path: the field of "New function" or "New type" in `Project`, at the root
-            // (ide.md 4); with no file, "Rename" of the function shown, there.
+            // From the palette or a menu: the field of the name of a new type in `Project`, at the root (ide.md 4).
+            keys::NEW_STRUCT => self.open_new(panels::STRUCT),
+            keys::NEW_ENUM => self.open_new(panels::ENUM),
+            keys::NEW_ALIAS => self.open_new(panels::Makes::Alias),
+            // With no path, the field of a new function, or of a new struct; with no file, "Rename" of the function shown, there.
             "function.create" | "type.create" | "function.rename" if !params.contains_key("path") && !params.contains_key("file") => {
                 match id.as_str() {
-                    "function.create" => self.new_function.open(""),
-                    "type.create" => self.new_function.open_type(""),
+                    "function.create" => self.open_new(panels::Makes::Function),
+                    "type.create" => self.open_new(panels::STRUCT),
                     _ => match shown.as_deref().and_then(|function| view.functions.iter().find(|listed| listed.function == function)) {
                         Some(listed) => {
                             let name = labcraft_editor::own_name(&listed.function).to_owned();

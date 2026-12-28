@@ -138,8 +138,8 @@ fn ctrl_s_on_a_field_unchanged_closes_it_and_answers() {
     assert_eq!((sent(&harness, "value.rename"), history_labels(&harness).len()), (0, 0), "nothing written");
 }
 
-/// The fields in place of `Project` (ide.md 4): "Rename" of a function; then a new type, whose name leads to its
-/// definition, which is not written yet, and whose definition Ctrl+S writes as Ctrl+Enter does.
+/// The fields in place of `Project` (ide.md 4): "Rename" of a function; then the name of a new struct, and that
+/// of a new alias, which is not written while the list of types is open.
 #[test]
 fn ctrl_s_enters_the_fields_of_project() {
     let mut harness = harness(fake());
@@ -153,15 +153,37 @@ fn ctrl_s_enters_the_fields_of_project() {
     assert_eq!(file(&harness, "/p/main.lcf"), None);
     assert!(already_written(&harness), "the function is renamed");
 
-    harness.state_mut().ide.ask("type.create");
+    harness.state_mut().ide.ask("ide.new_struct");
     steps(&mut harness, 3);
     ctrl_s_after(&mut harness, [typed("Volts")]);
     steps(&mut harness, 3);
-    assert!(!already_written(&harness), "its definition is still to give");
-    assert_eq!(file(&harness, "/p/Volts.lct"), None);
-    ctrl_s_after(&mut harness, [typed("f64[V]")]);
+    let volts = "labcraft 1\n\ntype Volts = struct { value: f64 }\n";
+    assert_eq!(file(&harness, "/p/Volts.lct").as_deref(), Some(volts));
+    assert!(already_written(&harness), "the type is written");
+}
+
+/// The name of a new alias: Ctrl+S opens the list of its type, as Enter does, and answers once the type chosen is written.
+#[test]
+fn ctrl_s_on_the_name_of_an_alias_answers_once_its_type_is_chosen() {
+    let mut harness = harness(fake());
+    harness.state_mut().ide.ask("ide.new_alias");
     steps(&mut harness, 3);
-    assert_eq!(file(&harness, "/p/Volts.lct").as_deref(), Some(VOLTS));
+    ctrl_s_after(&mut harness, [typed("Volts")]);
+    steps(&mut harness, 3);
+    assert!(!already_written(&harness), "its type is still to choose");
+    assert_eq!(file(&harness, "/p/Volts.lct"), None);
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 4);
+    assert!(!already_written(&harness), "given up, and not written");
+    harness.state_mut().ide.ask("ide.new_alias");
+    steps(&mut harness, 3);
+    ctrl_s_after(&mut harness, [typed("Volts")]);
+    steps(&mut harness, 3);
+    harness.event(typed("f64"));
+    steps(&mut harness, 2);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(file(&harness, "/p/Volts.lct").as_deref(), Some("labcraft 1\n\ntype Volts = f64\n"));
     assert!(already_written(&harness), "the type is written");
 }
 

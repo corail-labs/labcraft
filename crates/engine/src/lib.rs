@@ -49,7 +49,7 @@ pub mod view;
 pub mod walk;
 pub mod workspace;
 
-pub use edits::revision;
+pub use edits::{new_type_refused, revision};
 pub use error::CommandError;
 pub use gesture::Gesture;
 pub use history::Author;

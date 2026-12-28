@@ -791,11 +791,12 @@ fn function_renamed() -> Harness<'static, State> {
     harness
 }
 
-/// The definition of the new type `Plan`, once its name is given.
-fn definition_of_a_type() -> Harness<'static, State> {
-    let mut harness = new_in_project("New type");
-    typed(&mut harness, "Plan");
-    press(&mut harness, &[Key::Enter]);
+/// `New type ▸ Struct…` of the menu of the root line.
+fn new_struct() -> Harness<'static, State> {
+    let mut harness = harness(fake());
+    let root = harness.get_by_label("p").rect();
+    click_with(&mut harness, root.center(), egui::PointerButton::Secondary, Modifiers::NONE);
+    super::types::new_type(&mut harness, "Struct…");
     harness
 }
 
@@ -883,10 +884,9 @@ fn outside() -> Vec<Outside> {
         Outside { saved: true, ..field("the name of a function", function_renamed, ("main2", "3"), "function.rename", renamed_to) },
         Outside { saved: true, ..field("the name of a new function", || new_in_project("New function"), ("fresh", "t"), "function.create", created) },
         Outside {
-            end: ctrl_enter,
             saved: true,
-            ..field("the definition of a new type", definition_of_a_type, ("i8", "16"), "type.create", |definition| {
-                only("/p/Plan.lct", format!("labcraft 1\n\ntype Plan = {definition}\n"))
+            ..field("the name of a new type", new_struct, ("Fresh", "er"), "type.create", |name| {
+                only(&format!("/p/{name}.lct"), format!("labcraft 1\n\ntype {name} = struct {{ value: f64 }}\n"))
             })
         },
         field("the top size of a block", top_of_a_block, ("7", "9"), "block.set_size", |top| {
@@ -1118,8 +1118,7 @@ fn a_text_half_typed_is_held_until_another_project_opens() {
     let mut wrong = Vec::new();
     for field in outside() {
         let mut harness = (field.open)();
-        // The definition of a new type comes after its name, which is typed already.
-        let before = held(&harness) && field.command != "type.create";
+        let before = held(&harness);
         typed(&mut harness, field.typed);
         assert!(holds(&harness, field.typed), "CONTROL, {}: the field holds what is typed", field.name);
         let typed = held(&harness);
@@ -1920,23 +1919,6 @@ fn a_name_refused_under_the_palette_leaves_it_the_keyboard() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The command palette over the name of a new type ends it, as Enter does, and the field of the definition opens under the
-/// palette: it leaves the search the keyboard, and has it once the palette is closed.
-#[test]
-fn a_definition_opened_under_the_palette_leaves_it_the_keyboard() {
-    let mut harness = new_in_project("New type");
-    typed(&mut harness, "Plan");
-    open_palette(&mut harness);
-    steps(&mut harness, 4);
-    assert!(says(&harness, "type Plan ="), "CONTROL: the definition is open");
-    assert!(palette_field(&harness).is_focused(), "the search has the keyboard");
-    press(&mut harness, &[Key::Escape]);
-    typed(&mut harness, "i8");
-    ctrl_enter(&mut harness);
-    steps(&mut harness, 4);
-    assert_eq!(file(&harness, "/p/Plan.lct").as_deref(), Some("labcraft 1\n\ntype Plan = i8\n"));
-}
-
 /// The question goes away with a list in use in front of it, which has `mul` in its search: `zz` typed then goes there too.
 fn typed_in_the_list(harness: &mut Harness<'static, State>, name: &str) -> bool {
     question(harness);
@@ -1981,28 +1963,11 @@ fn a_name_refused_under_a_list_in_use_leaves_it_the_keyboard() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The name of a new type ends in the same way, and the field of its definition opens under the list: it leaves it the keyboard, and
-/// has it once the list is closed.
-#[test]
-fn a_definition_opened_under_a_list_in_use_leaves_it_the_keyboard() {
-    let mut harness = new_in_project("New type");
-    typed(&mut harness, "Plan");
-    let kept = typed_in_the_list(&mut harness, "the name of a new type");
-    assert!(says(&harness, "type Plan ="), "CONTROL: the definition is open");
-    assert!(kept, "the list has the keyboard, and what is typed");
-    close_the_list(&mut harness, "the definition of a new type");
-    typed(&mut harness, "i8");
-    ctrl_enter(&mut harness);
-    steps(&mut harness, 4);
-    assert_eq!(file(&harness, "/p/Plan.lct").as_deref(), Some("labcraft 1\n\ntype Plan = i8\n"));
-}
-
-/// The command palette over a field takes the keyboard for its search, which writes the field, as a click elsewhere does; the
-/// definition of a new type waits for Ctrl+Enter, whatever has the keyboard.
+/// The command palette over a field takes the keyboard for its search, which writes the field, as a click elsewhere does.
 #[test]
 fn the_palette_over_a_field_out_of_the_canvas_writes_it() {
     let mut wrong = Vec::new();
-    for field in outside().into_iter().filter(|field| field.command != "type.create") {
+    for field in outside() {
         let mut harness = field.with_text();
         open_palette(&mut harness);
         steps(&mut harness, 4);

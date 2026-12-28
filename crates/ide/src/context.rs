@@ -14,7 +14,7 @@ pub const DELETE_KEY: &str = "Delete";
 /// An entry by the name of its command, greyed with the reason on hover when it cannot be done now. Whether it is chosen, which
 /// closes the menu.
 pub fn entry(ui: &mut Ui, id: &str, key: Option<&str>, can: Result<(), String>) -> bool {
-    named(ui, table::name(id), key, can)
+    named(ui, table::short(id), key, can)
 }
 
 /// [`entry`] by a name of its own.

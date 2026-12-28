@@ -543,7 +543,7 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     // Its right click: Open and Open in a window, nothing that writes.
     let unit = harness.get_by_label("type Unit").rect().center();
     click_with(&mut harness, unit, egui::PointerButton::Secondary, Modifiers::NONE);
-    for absent in ["Run F5", "Rename… F2", "Delete Delete", "New function…", "New type…"] {
+    for absent in ["Run F5", "Rename… F2", "Delete Delete", "New function…", "New type"] {
         assert!(harness.query_by_label(absent).is_none(), "no `{absent}`");
     }
     assert!(harness.query_by_label("Open").is_some());

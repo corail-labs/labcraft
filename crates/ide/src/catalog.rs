@@ -231,8 +231,19 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
         |row: &&table::Row| row.in_palette && offers.has(&row.command) && (row.params().is_some() || registry::command(&row.command.id).is_none());
     for row in table::rows().iter().filter(listed) {
         let id = row.command.id.as_str();
-        let of_a_project =
-            row.params().is_some() || matches!(id, keys::FIT | keys::ZOOM_ACTUAL | keys::VALUES | keys::OPEN_TRACE | keys::RUN | keys::STOP);
+        let of_a_project = row.params().is_some()
+            || matches!(
+                id,
+                keys::FIT
+                    | keys::ZOOM_ACTUAL
+                    | keys::VALUES
+                    | keys::OPEN_TRACE
+                    | keys::RUN
+                    | keys::STOP
+                    | keys::NEW_STRUCT
+                    | keys::NEW_ENUM
+                    | keys::NEW_ALIAS
+            );
         let state = if !project && of_a_project {
             State::Disabled(NO_PROJECT.to_owned())
         } else if id == keys::FUNCTIONS_IN_WINDOWS && !offers.windows {

@@ -149,7 +149,9 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(SETTINGS, "Settings…", "Change the settings of the user and of the project"),
         session("view.close_function").keyed(&["Cmd+W"]),
         row("function.create", "New function…", "Make an empty function in the project"),
-        row("type.create", "New type…", "Make a type in the project"),
+        row(keys::NEW_STRUCT, "New struct type…", "Make a type that holds fields, each with its name and its type").short("Struct…"),
+        row(keys::NEW_ENUM, "New enum type…", "Make a type that is one of a few names").short("Enum…"),
+        row(keys::NEW_ALIAS, "New type alias…", "Give a name to a type, chosen in a list").short("Alias…"),
         // Editing.
         session("history.undo").keyed(&["Cmd+Z"]),
         session("history.redo").keyed(&["Cmd+Y", "Cmd+Shift+Z"]),
@@ -286,10 +288,17 @@ pub fn name(id: &str) -> &'static str {
     row_of(id).map(|row| row.name).or_else(|| registry::command(id).map(|command| command.label)).unwrap_or_default()
 }
 
+/// The name of a command with no parameters in a context menu: the shorter one that it has in a submenu, if any.
+pub fn short(id: &str) -> &'static str {
+    row_of(id).and_then(|row| row.short).unwrap_or_else(|| name(id))
+}
+
 /// The entries of a line of the view `Type` (ide.md 3).
 pub const MOVE_UP: &str = "Move up";
 pub const MOVE_DOWN: &str = "Move down";
 pub const REMOVE_THE_VALUE: &str = "Remove the value";
+/// The submenu of the kinds of a new type.
+pub const NEW_TYPE: &str = "New type";
 /// `Help for this panel` in a context menu: the help of what the menu is on (ide.md 4).
 pub const HELP_HERE: &str = "Help";
 /// Of a node, a terminal or an element of a panel, which is then placed automatically.
@@ -454,7 +463,7 @@ mod tests {
         ),
         ("function", "extract set_doc"),
         ("signature", "add remove rename set_type set_default set_doc"),
-        ("type", "add_member rename_member set_member move_member remove_member set_alias set_doc uses"),
+        ("type", "create add_member rename_member set_member move_member remove_member set_alias set_doc uses"),
         ("fragment", "copy paste"),
         ("settings", "get set"),
         ("view", "open show_function show_file set_state get_state select move_tab close_operator_window"),
@@ -463,8 +472,17 @@ mod tests {
     ];
 
     /// The commands that a menu outside the bar has: a tab, a view, a bar of icons, a line of `Project`.
-    const OTHER_MENUS: &[&str] =
-        &["view.move_panel", "view.toggle_icon", "view.reset_bar", "function.create", "type.create", "function.rename", "type.rename"];
+    const OTHER_MENUS: &[&str] = &[
+        "view.move_panel",
+        "view.toggle_icon",
+        "view.reset_bar",
+        "function.create",
+        keys::NEW_STRUCT,
+        keys::NEW_ENUM,
+        keys::NEW_ALIAS,
+        "function.rename",
+        "type.rename",
+    ];
 
     fn all_offers() -> [Offers; 2] {
         [false, true].map(|type_shown| Offers {
