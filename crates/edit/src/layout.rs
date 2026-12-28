@@ -739,6 +739,8 @@ pub(crate) fn arrange(
             })?;
         }
     }
+    // The drawing gives a wire one name, and an entry can write another name of its value (spec 11).
+    let asked: Vec<fragment::Asked> = resolved.iter().filter_map(|(_, drawn)| crate::route::asked(edit, (*drawn)?)).collect();
     let mut locs = match nodes {
         Some(nodes) => locs(edit, nodes, "nodes")?,
         None => Vec::new(),
@@ -774,6 +776,9 @@ pub(crate) fn arrange(
     let entries_of = fragment::entry_index(function, &fragment::index(function));
     let outputs = OutputWires::of(edit, judge, function, &items);
     let mut left = fragment::Left::of(&outputs, &entries_of);
+    let same = if asked.is_empty() { HashSet::new() } else { left.of_wires(function, &asked, items.iter()) };
+    let arranged: HashSet<&Loc> = locs.iter().collect();
+    let started = if locs.is_empty() { HashSet::new() } else { outputs.started_at(&|loc| arranged.contains(loc)) };
     for (index, item) in items.iter_mut().enumerate() {
         match &mut item.kind {
             LayoutKind::Node { at, size, .. } => {
@@ -817,12 +822,16 @@ pub(crate) fn arrange(
         | LayoutKind::Element { .. }
         | LayoutKind::Container { .. } => true,
         LayoutKind::Wire { from, to, .. } => {
-            let between = named.contains(&from.node.name)
-                && named.contains(&to.node.name)
-                && fragment::end_of(&outputs, &entries_of, from, to).is_none_or(|end| end.node().is_some());
+            let between = named.contains(&to.node.name)
+                && match named.contains(&from.node.name) {
+                    true => fragment::end_of(&outputs, &entries_of, from, to).is_none_or(|end| end.node().is_some()),
+                    // A second name of a value that one of the nodes gives.
+                    false => left.wire_into(from, to).is_some_and(|(node, wire)| arranged.contains(node) && started.contains(&wire)),
+                };
             // The drawing gives a wire one name, so it does not tell that a second name of the value makes an entry ambiguous (spec 11).
             let routed = !resolved.is_empty()
                 && (undrawn.contains(&item.id)
+                    || same.contains(&item.id)
                     || drawing.designated_name(edit, from, to).is_some_and(|name| taken.contains(name)) && !left.is_ambiguous(from, to));
             !(whole || between || routed)
         }

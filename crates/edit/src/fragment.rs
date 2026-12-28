@@ -654,6 +654,14 @@ impl Carried<'_, '_, '_> {
     }
 }
 
+/// A wire as an entry would name it.
+pub(crate) struct Asked {
+    pub from: TerminalRef,
+    pub to: TerminalRef,
+    /// The node where it ends, for a name that several nodes can have; none to read `to` as an entry.
+    pub node: Option<Loc>,
+}
+
 /// The line of a node, a wire that ends there, and its input as [`Designated::input`] gives it: two entries with the same are `LC5007`.
 type NodeWire = (Id, usize, Option<Terminal>);
 
@@ -687,28 +695,66 @@ impl<'o, 'e, 'n> Left<'o, 'e, 'n> {
         self.nodes.entry(end).or_insert_with(|| outputs.namesakes(nodes))
     }
 
-    /// Whether the entry, which designates `found`, stands for several places of its value in an array or in a variadic parameter (spec 11). Past
-    /// the budget, it can.
-    fn several_places(&mut self, from: &TerminalRef, to: &TerminalRef, found: &Designated) -> bool {
-        let node = TerminalRef { terminal: None, ..*to };
-        let Some(inputs) = self.namesakes(to).inputs(from, &node, found, usize::MAX) else { return true };
-        let is_meant = |input: &&EntryInput| match input {
-            EntryInput::Written(terminal) => to.terminal.is_none() || terminal.param().map(Terminal::Name) == to.terminal,
-            EntryInput::Unwritten(_) => to.terminal.is_none(),
-            EntryInput::Value(_) => false,
-        };
-        inputs.iter().filter(is_meant).count() > 1
-    }
-
     /// The one wire into a node of `function` that the entry designates. None for an entry that designates several wires, or none, for one that
     /// ends at an output or numbers no place of the several that its value reaches, and past the budget.
     fn node_wire(&mut self, function: &Function, from: &TerminalRef, to: &TerminalRef) -> Option<NodeWire> {
+        let (outputs, entries_of) = (self.outputs, self.entries_of);
+        let nodes = entries_of.get(&(to.node.is_label, to.node.name)).map(Vec::as_slice).unwrap_or_default();
+        wire_among(outputs, self.namesakes(to), nodes, function, from, to)
+    }
+
+    /// The node and the wire of the entry, which ends at a node: also when the entry numbers no place of the several that its value reaches there.
+    pub fn wire_into(&mut self, from: &TerminalRef, to: &TerminalRef) -> Option<(&'n Loc, usize)> {
         let found = self.designated(from, to)?;
-        let nodes = self.entries_of.get(&(to.node.is_label, to.node.name)).map(Vec::as_slice).unwrap_or_default();
-        let (wire, loc) = (found.wire?, nodes.get(found.node)?);
-        let node = scope::statement(function, loc)?.id;
-        let is_one = !self.outputs.takes(from, to, Some(loc)) && !self.several_places(from, to, &found);
-        is_one.then_some((node, wire, found.input))
+        let entries_of = self.entries_of;
+        let loc = entries_of.get(&(to.node.is_label, to.node.name))?.get(found.node)?;
+        (!self.outputs.takes(from, to, Some(loc))).then_some((loc, found.wire?))
+    }
+
+    /// The `wire` entries of `items` that designate one of the wires `asked`, whatever names of its value they write (`LC5007`). None for an
+    /// `asked` that designates several wires, or none. An entry past the budget of [`Namesakes`] is not among them.
+    pub fn of_wires<'i>(&mut self, function: &Function, asked: &[Asked], items: impl Iterator<Item = &'i LayoutItem>) -> HashSet<Id> {
+        let outputs = self.outputs;
+        let end = |to: &TerminalRef| (to.node.is_label, to.node.name);
+        let ends: HashSet<(bool, Name)> = asked.iter().map(|wire| end(&wire.to)).collect();
+        let (mut wires, mut placed, mut given) = (HashSet::new(), HashSet::new(), HashSet::new());
+        for Asked { from, to, node } in asked {
+            let wire = match node {
+                Some(node) => {
+                    let alone = std::slice::from_ref(node);
+                    wire_among(outputs, &mut outputs.namesakes(alone), alone, function, from, to)
+                }
+                None => self.node_wire(function, from, to),
+            };
+            match wire {
+                Some((node, wire, input)) => {
+                    wires.insert((node, wire, input));
+                    if matches!(input, Some(Terminal::Place(_))) {
+                        placed.insert((node, wire));
+                    }
+                }
+                None => given.extend(outputs.end_given(from, to)),
+            }
+        }
+        let mut found = HashSet::new();
+        for item in items {
+            let LayoutKind::Wire { from, to, .. } = &item.kind else { continue };
+            if !ends.contains(&end(to)) {
+                continue;
+            }
+            let is_asked = match self.node_wire(function, from, to) {
+                // An input without a name, as the selector of a structure, has its place too.
+                Some((node, wire, None)) => wires.contains(&(node, wire, None)) || placed.contains(&(node, wire)),
+                Some((node, wire, Some(input))) => {
+                    wires.contains(&(node, wire, Some(input))) || (matches!(input, Terminal::Place(_)) && wires.contains(&(node, wire, None)))
+                }
+                None => outputs.end_given(from, to).is_some_and(|end| given.contains(&end)),
+            };
+            if is_asked {
+                found.insert(item.id);
+            }
+        }
+        found
     }
 
     /// Whether a wire is left for the entry. Past the budget, one can be.
@@ -723,6 +769,35 @@ impl<'o, 'e, 'n> Left<'o, 'e, 'n> {
     }
 }
 
+/// [`Left::node_wire`], for an entry that ends at one of `nodes`, those of `namesakes`.
+fn wire_among(
+    outputs: &OutputWires<'_>,
+    namesakes: &mut Namesakes<'_, '_, '_>,
+    nodes: &[Loc],
+    function: &Function,
+    from: &TerminalRef,
+    to: &TerminalRef,
+) -> Option<NodeWire> {
+    let found = namesakes.designated(from, to)?;
+    let (wire, loc) = (found.wire?, nodes.get(found.node)?);
+    let node = scope::statement(function, loc)?.id;
+    let is_one = !outputs.takes(from, to, Some(loc)) && !several_places(namesakes, from, to, &found);
+    is_one.then_some((node, wire, found.input))
+}
+
+/// Whether the entry, which designates `found`, stands for several places of its value in an array or in a variadic parameter (spec 11). Past
+/// the budget, it can.
+fn several_places(namesakes: &Namesakes<'_, '_, '_>, from: &TerminalRef, to: &TerminalRef, found: &Designated) -> bool {
+    let node = TerminalRef { terminal: None, ..*to };
+    let Some(inputs) = namesakes.inputs(from, &node, found, usize::MAX) else { return true };
+    let is_meant = |input: &&EntryInput| match input {
+        EntryInput::Written(terminal) => to.terminal.is_none() || terminal.param().map(Terminal::Name) == to.terminal,
+        EntryInput::Unwritten(_) => to.terminal.is_none(),
+        EntryInput::Value(_) => false,
+    };
+    inputs.iter().filter(is_meant).count() > 1
+}
+
 /// Whether the entry `from -> to`, without a terminal, has to name its input to designate a wire that has one: `check` matches several wires, by a
 /// second name of the value too, or one to an input without a name, which such an entry designates (spec 11).
 pub(crate) fn needs_its_input(edit: &Edit, judge: &dyn Judge, from: &TerminalRef, to: &TerminalRef) -> Result<bool, EditError> {
@@ -733,8 +808,7 @@ pub(crate) fn needs_its_input(edit: &Edit, judge: &dyn Judge, from: &TerminalRef
     Ok(found.is_some_and(|found| found.count > 1 || found.unnamed > 0))
 }
 
-/// The `wire` entries that designate the wire of the entry `from -> to`, whatever names of its value they write (`LC5007`). None when that entry
-/// designates several wires, or none. An entry past the budget of [`Namesakes`] is not among them.
+/// The `wire` entries that designate the wire of the entry `from -> to` ([`Left::of_wires`]).
 pub(crate) fn of_one_wire(edit: &Edit, judge: &dyn Judge, from: &TerminalRef, to: &TerminalRef) -> Result<HashSet<Id>, EditError> {
     let end = |to: &TerminalRef| (to.node.is_label, to.node.name);
     let at_its_end = |item: &LayoutItem| matches!(&item.kind, LayoutKind::Wire { to: other, .. } if end(other) == end(to));
@@ -745,27 +819,8 @@ pub(crate) fn of_one_wire(edit: &Edit, judge: &dyn Judge, from: &TerminalRef, to
     let function = edit.body_function()?;
     let entries_of = entry_index(function, &index(function));
     let outputs = OutputWires::of(edit, judge, function, items());
-    let given = outputs.given_by(to.node.name).map(|(line, _)| line);
-    let at_output = |from: &TerminalRef, to: &TerminalRef| to.terminal.is_none() && given.is_some_and(|line| outputs.takes(from, to, Some(line)));
-    let mut left = Left::of(&outputs, &entries_of);
-    let wire = left.node_wire(function, from, to);
-    let mut is_it = |other_from: &TerminalRef, other_to: &TerminalRef| match (wire, left.node_wire(function, other_from, other_to)) {
-        // The selector of a structure, which has no name, is its place 0 too.
-        (Some((node, wire, input)), Some((other_node, other_wire, other))) => {
-            (node, wire) == (other_node, other_wire) && (input == other || (input.is_none() && matches!(other, Some(Terminal::Place(_)))))
-        }
-        (None, None) => at_output(from, to) && at_output(other_from, other_to),
-        _ => false,
-    };
-    let mut found = HashSet::new();
-    for item in items().filter(|item| at_its_end(item)) {
-        if let LayoutKind::Wire { from, to, .. } = &item.kind
-            && is_it(from, to)
-        {
-            found.insert(item.id);
-        }
-    }
-    Ok(found)
+    let asked = Asked { from: *from, to: *to, node: None };
+    Ok(Left::of(&outputs, &entries_of).of_wires(function, &[asked], items()))
 }
 
 /// The `wire` entries to a name that several nodes have, before a command takes some nodes away: by the id of each that a wire to these nodes

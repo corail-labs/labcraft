@@ -668,6 +668,42 @@ impl<'e> OutputWires<'e> {
         found.given.get(&output).map(|given| (&given.line, given.array))
     }
 
+    /// The output where the entry `from -> to` ends, and the place there of an element of its array: the one that the value of the entry gives,
+    /// when the entry numbers none. None for an entry that ends at no output, or names an input.
+    pub fn end_given(&self, from: &TerminalRef, to: &TerminalRef) -> Option<(Name, Option<u32>)> {
+        let (line, is_array) = self.given_by(to.node.name)?;
+        let place = match to.terminal {
+            None => None,
+            Some(Terminal::Place(place)) => Some(place),
+            Some(Terminal::Name(_) | Terminal::Value { .. }) => return None,
+        };
+        if !self.takes(from, to, Some(line)) {
+            return None;
+        }
+        if place.is_some() || !is_array {
+            return Some((to.node.name, place));
+        }
+        let count = match scope::statement(self.function, line).map(|line| &line.kind) {
+            Some(StatementKind::Binding { value: Rhs::Operand(Operand::Array(_, values)), .. }) => values.len(),
+            _ => 0,
+        };
+        if !self.spend(count) {
+            return None;
+        }
+        let numbered = |place: &u32| self.takes(from, &TerminalRef { terminal: Some(Terminal::Place(*place)), ..*to }, Some(line));
+        let mut places = (0..u32::try_from(count).unwrap_or(u32::MAX)).filter(numbered);
+        let first = places.next();
+        Some((to.node.name, first.filter(|_| places.next().is_none())))
+    }
+
+    /// The wires that start at the lines that `is_start` takes: a line that only gives a second name starts none.
+    pub fn started_at(&self, is_start: &dyn Fn(&Loc) -> bool) -> HashSet<usize> {
+        let Found { bindings, wires, .. } = self.found();
+        let starts =
+            |value: &Value| matches!(&value.bound, Bound::Line(loc, _) if is_start(loc)) && bindings.second_name_of(self.function, value).is_none();
+        bindings.values.iter().enumerate().filter(|(_, value)| starts(value)).filter_map(|(id, _)| wires.get(&id).copied()).collect()
+    }
+
     /// The value that the line of the output `output` gives it, by its index among those of the function. A reader of the name does not see that
     /// value when an input has the name too (R-2).
     pub fn value_given(&self, output: Name) -> Option<usize> {

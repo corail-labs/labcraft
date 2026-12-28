@@ -360,6 +360,26 @@ fn shown(edit: &Edit, node: &NodeRef) -> String {
     if node.is_label { format!("#{}", edit.text(node.name)) } else { edit.text(node.name).to_owned() }
 }
 
+/// The wire that the drawing of `edit` names `wire`, as an entry would name it. Its node gets no label for it: `layout` can have no name of the
+/// node, which is given beside it. None for a wire drawn with no name.
+pub(crate) fn asked(edit: &mut Edit, wire: &str) -> Option<fragment::Asked> {
+    let (value, node, input) = parts(wire)?;
+    let function = edit.body_function().ok()?;
+    let found = refs::node(edit, function, &NodeName::parse(node), "wires").ok();
+    let named = found.and_then(|loc| {
+        let line = scope::statement(function, &loc)?;
+        let (is_label, name) = line.label.map(|label| (true, label.name)).or_else(|| scope::line_name(line).map(|name| (false, name)))?;
+        Some((loc, is_label, name))
+    });
+    let from = TerminalRef { id: edit.id(), node: node_ref(edit, value), terminal: None };
+    let (loc, node) = match named {
+        Some((loc, is_label, name)) => (Some(loc), NodeRef { id: edit.id(), is_label, name }),
+        None => (None, node_ref(edit, node)),
+    };
+    let terminal = input.map(|input| refs::entry_of(edit, input));
+    Some(fragment::Asked { from, to: TerminalRef { id: edit.id(), node, terminal }, node: loc })
+}
+
 /// An entry of `layout` in text: its value, its node, its input.
 pub(crate) type Texts = (String, String, Option<String>);
 

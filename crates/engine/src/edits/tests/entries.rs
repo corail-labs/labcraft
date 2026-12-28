@@ -674,6 +674,48 @@ fn a_wire_routed_takes_the_place_of_its_entry_by_another_name() {
     for (lines, before, wire, after) in rows {
         let now = keeps(&one(lines), before, "wire.route", json!({ "wire": wire, "via": [[200, 64]] }), after);
         assert_eq!(check(&now), Vec::<String>::new(), "{now}");
+        // `layout.arrange` finds the same entry, and writes none (#1206).
+        let others: Vec<&str> = after.iter().copied().filter(|entry| !entry.ends_with("via (200, 64)")).collect();
+        keeps(&one(lines), before, "layout.arrange", json!({ "wires": [wire] }), &others);
+    }
+}
+
+/// The type of the output `y` of a function and its lines, its entries, what is arranged, and the entries left.
+type Arranged<'a> = (&'a str, &'a str, &'a [&'a str], Value, &'a [&'a str]);
+
+/// Commands.md 9.1 and spec 11: "Arrange" takes away the route of a wire whose entry writes another name of the value (#1206): that of a wire
+/// named, also where a node of another arm has the name of its end, and by the place in an array, and that of a wire between two nodes. The
+/// entries of the other wires stay.
+#[test]
+fn a_wire_arranged_loses_its_entry_by_another_name() {
+    let one = |result: &str, lines: &str| format!("labcraft 1\n\nuse core\n\nfn h(x: f64, c: bool) -> (y: {result}) {{\n    v = x\n{lines}}}\n");
+    // Two wires of the name `x` go to a `t`, of which `v` names that on line 9 alone (R-3).
+    let two_arms = "    y = match c {\n        true => {\n            t = core.neg(x)\n            yield t\n        }\n        false => {\n            x = core.abs(v)\n            t = core.neg(x)\n            yield t\n        }\n    }\n";
+    let nodes = "    a = core.abs(x)\n    w = a\n    t = core.add(a, v)\n    y = core.neg(w)\n";
+    let between = ["wire a -> y via (24, 8)", "wire v -> a via (8, 8)", "wire v -> t.b via (16, 8)", "wire w -> t.a via (160, 24)"];
+    let rows: [Arranged; 7] = [
+        ("f64", two_arms, &["wire v -> t via (160, 24)", "wire v -> x via (8, 8)"], json!({ "wires": ["x -> @9"] }), &["wire v -> x via (8, 8)"]),
+        (
+            "[f64]",
+            "    y = [x, v]\n",
+            &["wire v -> y.0 via (160, 24)", "wire v -> y.1 via (8, 8)"],
+            json!({ "wires": ["x -> y.0"] }),
+            &["wire v -> y.1 via (8, 8)"],
+        ),
+        ("[f64]", "    y = [1.0, x]\n", &["wire v -> y via (160, 24)"], json!({ "wires": ["x -> y.1"] }), &[]),
+        ("[f64]", "    k = [1.0, x]\n    y = k\n", &["wire v -> k via (160, 24)"], json!({ "wires": ["x -> k.1"] }), &[]),
+        ("f64", nodes, &between, json!({ "nodes": ["a", "t"] }), &["wire a -> y via (24, 8)", "wire v -> a via (8, 8)", "wire v -> t.b via (16, 8)"]),
+        (
+            "f64",
+            nodes,
+            &between,
+            json!({ "nodes": ["a", "y"] }),
+            &["wire v -> a via (8, 8)", "wire v -> t.b via (16, 8)", "wire w -> t.a via (160, 24)"],
+        ),
+        ("f64", nodes, &between, json!({ "nodes": ["a", "t", "y"] }), &["wire v -> a via (8, 8)", "wire v -> t.b via (16, 8)"]),
+    ];
+    for (result, lines, before, params, after) in rows {
+        keeps(&one(result, lines), before, "layout.arrange", params, after);
     }
 }
 
