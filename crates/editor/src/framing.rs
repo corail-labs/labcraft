@@ -33,12 +33,15 @@ pub struct NewStructure {
     /// The wire it was chosen from, which it takes in place of its hole: the value as a command names it, or for an
     /// `events` the source of its arm (`level(x)`). None for a hole.
     pub reads: Option<String>,
+    /// That value alone, as a command names it (`level`), for the host to make the structure again on another drawing; none for
+    /// a hole and for a `loop`.
+    pub from: Option<String>,
 }
 
 impl NewStructure {
     /// One that starts from a hole, wired afterwards; the names it gives leave those `taken` ([`Canvas::names_taken`]).
     pub fn of_a_hole(kind: StructureKind, taken: &BTreeSet<String>) -> NewStructure {
-        NewStructure { head: Head::of_a_hole(kind, taken), reads: None }
+        NewStructure { head: Head::of_a_hole(kind, taken), reads: None, from: None }
     }
 }
 
@@ -140,6 +143,19 @@ impl Canvas {
     /// Whether a structure is being drawn.
     pub fn draws_structure(&self) -> bool {
         self.framing.as_ref().is_some_and(Framing::draws)
+    }
+
+    /// The structure held: drawn by its corners, or dragged from `Palette`.
+    pub fn structure_held(&self) -> Option<&NewStructure> {
+        self.framing.as_ref().map(|framing| &framing.new)
+    }
+
+    /// The structure held becomes `new`, its corners kept: the same one under the names that another drawing leaves (N-14).
+    pub fn hold_again(&mut self, new: NewStructure) {
+        if let Some(framing) = &mut self.framing {
+            framing.new = new;
+            framing.seen = None;
+        }
     }
 
     /// Whether a structure being drawn has its first corner: a gesture under way (architecture 12.5).

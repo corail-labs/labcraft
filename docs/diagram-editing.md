@@ -748,7 +748,8 @@ becomes a cross with the mark of the structure, for one structure.
   not move, and what crosses the frame follows 2.6, "Surrounding with a structure". On the empty canvas, the structure
   is empty.
 - **The preview is the frame itself**, its band and its tabs included. The frame goes past the corners where it must:
-  upward when the nodes leave no room for its band and its tabs, sideways and downward for a node half inside.
+  upward when the nodes leave no room for its band and its tabs, sideways and downward for a node half inside. When the
+  file changes while the tool is held, the names that it shows (`item2`, `other2`) are those that the new text leaves.
 - **Its size** is written (`frame … size`, spec 11), since the user drew it; "Surround with" still writes none.
 - **The default size.** A double-click, or Enter a second time after the choice in the list, places the structure at its
   default size, 160 × 96 or what its tabs need, its corner at the pointer. So does a drag from `Palette`, where it is

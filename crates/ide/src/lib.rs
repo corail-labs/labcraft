@@ -2937,6 +2937,11 @@ impl Ide {
                     let first = before.is_none();
                     // The glide when the file of the function changed; the first drawing of a tab is fitted.
                     drawn.canvas.set_drawing(drawing.clone(), shown.glide && !first);
+                    let library = structures::library_of(&file_of(view, function).unwrap_or_default());
+                    let held = drawn.canvas.structure_held();
+                    if let Some(new) = held.and_then(|held| structures::again(held, &drawn.canvas, &self.callables.catalog, &library)) {
+                        drawn.canvas.hold_again(new);
+                    }
                     if first {
                         drawn.canvas.fit();
                         drawn.fit_values = true;

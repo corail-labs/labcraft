@@ -8,7 +8,7 @@ use labcraft_diagram::{ARRAY, FIRST_EVENT, Head, StructureKind};
 use labcraft_edit::{TypeKind, VariantShape, element_of, match_arms, of_function_output, of_type};
 use labcraft_editor::insertion::{Catalog, Wanted};
 use labcraft_editor::sources::with_value;
-use labcraft_editor::{InFrame, NewStructure, fresh};
+use labcraft_editor::{Canvas, InFrame, NewStructure, fresh};
 use labcraft_types::{FitKey, NumberKind, Unit};
 use serde_json::{Value, json};
 
@@ -122,7 +122,11 @@ pub fn on_a_wire(
         }
         (None, None) => from.to_owned(),
     };
-    let on = |reads: &str, arms: &[String], from: String| NewStructure { head: Head::on(kind, reads, arms, &taken), reads: Some(from) };
+    let on = |reads: &str, arms: &[String], reads_as: String| NewStructure {
+        head: Head::on(kind, reads, arms, &taken),
+        reads: Some(reads_as),
+        from: Some(from.to_owned()),
+    };
     match kind {
         StructureKind::Match => on(&name, &arms(wanted, catalog, library, &taken), from.to_owned()),
         StructureKind::Handle => on(&name, &[], from.to_owned()),
@@ -145,6 +149,15 @@ fn of_unnamed(output: &str, title: &str) -> String {
         Some(of_the_type) => of_type(of_the_type),
         None => output.to_owned(),
     }
+}
+
+/// The structure `held` as the tool of `canvas`, under the names that its drawing leaves now (N-14). None when that drawing no
+/// longer has the value it was chosen from: it stays as it is, and the command says so.
+pub fn again(held: &NewStructure, canvas: &Canvas, catalog: &Catalog, library: &str) -> Option<NewStructure> {
+    let (kind, taken) = (held.head.kind, canvas.names_taken());
+    let Some(from) = &held.from else { return Some(NewStructure::of_a_hole(kind, &taken)) };
+    let (named, call) = (canvas.name_of_value(from), canvas.title_of_value(from).unwrap_or_default());
+    Some(on_a_wire(kind, from, named.as_deref(), &call, &canvas.value_named(from)?, catalog, library, &taken))
 }
 
 /// The unit of the numbers that the array of type `array` holds, `V` for `[f64[V]]`: its text as the check writes it, which the

@@ -685,6 +685,48 @@ fn a_match_from_an_output_named_after_its_function_is_written_under_the_title_pr
     assert_eq!(after, text.replace("    #n: _ = core.lt(a, 1.0)\n", &written));
 }
 
+/// A structure held as the tool while another program writes the file is previewed, and written, under the names that the new text
+/// leaves (notation 2.7, "The preview is the frame itself"). By hand from commands.md 9.6 and N-14: the write gives the function
+/// an input of the name that the structure would give, which takes the suffix 2.
+#[test]
+fn a_structure_held_while_the_file_changes_takes_the_names_of_the_new_text() {
+    // From a hole, and from the wire of a terminal: the title or the tab painted, the input that the write adds, and the line written.
+    let cases = [
+        ("for", None, "item: f64", "for item2 in ?", "for item2 in ? {}\n"),
+        ("for", Some("input all, [f64]"), "item: f64", "for item2 in all", "for item2 in all {}\n"),
+        ("handle", None, "other: f64", "other2", "_(other2) => "),
+        ("events", Some("input level, notifier<f64>"), "x: f64", "level(x2)", "level(x2) => "),
+    ];
+    for (word, wire, input, title, written) in cases {
+        let mut harness = on_h();
+        match wire {
+            None => choose(&mut harness, word),
+            Some(terminal) => {
+                let (start, _) = canvas_element(&harness, terminal);
+                let to = unit(&harness, EMPTY);
+                drag_from(&mut harness, start, to);
+                // The structure that the wire keeps is chosen.
+                key(&mut harness, Key::Enter);
+            }
+        }
+        let first = format!("{word}: click the first corner");
+        assert!(says(&harness, &first), "{word}: the tool is taken");
+        let text = H.replace("    raw: f64,\n", &format!("    raw: f64,\n    {input},\n"));
+        harness.state().host.memory.put(path(), format!("{text}{LAYOUT}"));
+        redrawn(&mut harness);
+        assert!(shows(&harness, &format!("input {}", input.replace(": ", ", "))), "the window shows the text of the other program");
+        assert!(says(&harness, &first), "{word}: the tool is still held");
+        let (from, to) = (unit(&harness, EMPTY), unit(&harness, (320.0, 340.0)));
+        click_at(&mut harness, from, Modifiers::NONE);
+        harness.input_mut().events.push(egui::Event::PointerMoved(to));
+        steps(&mut harness, 2);
+        assert!(paints(&harness, title), "{title}: previewed before the second corner");
+        click_at(&mut harness, to, Modifiers::NONE);
+        steps(&mut harness, 4);
+        assert!(body(&harness).contains(written), "{written}: {}", body(&harness));
+    }
+}
+
 /// "Make it a carry" of the context menu of the notch of `k` on a `for` (notation 2.6, #785), the example of the issue: the
 /// text written by hand from spec 6.2, R-3 and N-14, in one step that undo takes back byte for byte.
 #[test]
