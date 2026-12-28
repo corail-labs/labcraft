@@ -6,12 +6,15 @@
 # A timeout that says the clock of libFuzzer jumped back (`ALARM: working on the last Unit for -`) is run again the same
 # way, but is not counted among the 40 parts run again; more than 100 of them stop the target (exit 2).
 # The hours are the time each part fuzzed, which run.sh writes in target/TARGET.fuzzing, not the length of the part.
+# A part that is run again counts the time it fuzzed too, once each of its units has passed alone; a part whose file is
+# missing (the clock jumped while the seeds were read) counts 0.
 #
 # usage: long.sh TARGET HOURS
 # Results in target/long/: TARGET.log, one line for each part, TARGET.N.out, the output of part N, and
 # TARGET.N.<artifact>.out, the output of a timeout run again alone. A later sitting goes on with the next N.
 # Exit 0 when HOURS hours are done, 1 on a failure, 2 after too many parts run again or clock jumps.
-# LONG_PART=60 makes each part last 60 s instead of an hour, to try the script.
+# LONG_PART=60 makes each part last 60 s instead of an hour, to try the script. The hours still count the time fuzzed, so
+# `long.sh edit 1` takes an hour whatever the part: with 60 s parts, it runs 60 of them.
 set -uo pipefail
 
 usage="usage: long.sh TARGET HOURS"
@@ -65,6 +68,8 @@ while [ "$fuzzed" -lt $((hours * 3600)) ]; do
     output=$out/$target.$part.out
     bash run.sh "$target" "$part_seconds" > "$output" 2>&1
     status=$?
+    # The time this part fuzzed, read now, before any unit is run again alone; empty when the file is missing.
+    seconds_fuzzed=$(fuzzed_seconds) || seconds_fuzzed=""
     # What libFuzzer wrote in this part, whether or not an earlier part wrote the same file; a slow unit is not a failure.
     written=$(sed -n 's/^.*Test unit written to //p' "$output" | grep -v '/slow-unit-' || true)
     runs=$(sed -n 's/^stat::number_of_executed_units: *//p' "$output")
@@ -72,33 +77,34 @@ while [ "$fuzzed" -lt $((hours * 3600)) ]; do
     jumped=0
     if grep -q 'ALARM: working on the last Unit for -' "$output"; then jumped=1; fi
     if [ "$status" -eq 0 ]; then
-        seconds_fuzzed=$(fuzzed_seconds) || { say "part $part: run.sh wrote no time of fuzzing: stop"; exit 1; }
+        if [ -z "$seconds_fuzzed" ]; then say "part $part: run.sh wrote no time of fuzzing: stop"; exit 1; fi
         fuzzed=$((fuzzed + seconds_fuzzed))
         say "part $part: hour $(hours_text "$fuzzed") of $hours, ${runs:-?} executions"
         continue
     fi
     if [ "$status" -eq 3 ] && [ -z "$written" ]; then
-        say "part $part: stopped early, run again"
+        reason="stopped early"
     elif [ -n "$written" ] && ! echo "$written" | grep -qv '/timeout-[0-9a-f]*$'; then
+        names=""
         while IFS= read -r file; do
             name=$(basename "$file")
             if bash run.sh "$target" --replay "$file" < /dev/null > "$out/$target.$part.$name.out" 2>&1; then
-                if [ "$jumped" -eq 1 ]; then
-                    say "part $part: the clock jumped back, run again"
-                else
-                    say "part $part: $name passes alone, run again"
-                fi
+                names="${names:+$names, }$name"
             else
                 say "part $part: $name times out alone too: stop"
                 exit 1
             fi
         done <<< "$written"
+        if [ "$jumped" -eq 1 ]; then reason="the clock jumped back"; else reason="$names passes alone"; fi
     else
         say "part $part: failed (exit $status, written: ${written:-nothing}): stop"
         exit 1
     fi
-    # A clock jump is not counted among the 40, but it is bounded on its own: a part that jumps adds no time, so
-    # without a limit a run where every part jumps would go on for ever.
+    # The time this part fuzzed counts now that each of its units has passed alone; a part whose file is missing counts 0.
+    fuzzed=$((fuzzed + ${seconds_fuzzed:-0}))
+    say "part $part: $reason, run again, hour $(hours_text "$fuzzed") of $hours"
+    # A clock jump is not counted among the 40, but it is bounded on its own: a part whose file is missing adds no time,
+    # so without a limit a run where every part jumps that way would go on for ever.
     if [ "$jumped" -eq 1 ]; then
         jumps=$((jumps + 1))
         if [ "$jumps" -gt 100 ]; then

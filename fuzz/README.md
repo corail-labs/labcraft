@@ -75,15 +75,16 @@ again alone, with `--replay`, before believing it.
 
 **The long run before a tag** (8 hours per target, scenario 4) is `bash fuzz/long.sh <target> 8` for each target, on a
 machine of your own that does not sleep, since a job on a GitHub runner stops at 6 hours. The targets can run side by
-side. `long.sh` runs `run.sh` in parts of one hour of fuzzing, and counts the time each part fuzzed, from `/proc/uptime`, only when
-its part succeeded; its lines say the total in hours, `hour 2.4 of 8`:
+side. `long.sh` runs `run.sh` in parts of one hour of fuzzing, and counts the time each part fuzzed, from `/proc/uptime`; its
+lines say the total in hours, `hour 2.4 of 8`:
 
-- a part that stopped early is run again;
-- a timeout is run again alone: if it passes, the clock or the load made it, and the part is run again; if it times
-  out again, the target stops, as on a crash;
+- a part that stopped early is run again, and its time is counted with its log line;
+- a timeout is run again alone: if it passes, the clock or the load made it, and the part is run again, its time counted
+  once its units have passed alone; if it times out again, the target stops, as on a crash;
 - a timeout whose output says the clock of libFuzzer jumped back (`ALARM: working on the last Unit for -`, the clock of a
   Docker Desktop container under WSL2) is run again alone the same way, and its log line says `the clock jumped back, run
-  again`. Such a part is not counted among the 40 parts run again, and its time is not counted either; more than 100
+  again`. Such a part is not counted among the 40 parts run again; its time is counted once its units have passed alone,
+  and a part whose `target/TARGET.fuzzing` is missing (the clock jumped while the seeds were read) counts 0. More than 100
   of them stop the target with exit 2.
 
 Each part starts by running the whole of `corpus/<target>` again, before its hour of fuzzing: with ten thousand inputs,
