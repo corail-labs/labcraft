@@ -189,7 +189,10 @@ impl Ide {
 
     /// Runs what the user asked for in a window: what is refused is said there.
     pub(crate) fn run_wanted(&mut self, wanted: Wanted, host: &dyn Host, view: &Published, outward: &mut Vec<Outward>) {
-        let Wanted { tab, commands, chosen, asked } = wanted;
+        let Wanted { tab, commands, chosen, mut asked } = wanted;
+        // The same click may end a field of the function in preview and open another preview: the edit goes first, whatever was
+        // drawn first, so that it keeps its tab (ide.md 3).
+        asked.sort_by_key(panels::Asked::is_preview);
         self.messages.here = tab;
         for command in commands {
             self.run(command, Some(host), view, outward);

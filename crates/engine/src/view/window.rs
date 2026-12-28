@@ -5,12 +5,18 @@
 //! `view.toggle_area`, `view.toggle_icon`, `view.toggle_help`, `view.reset_bar`, `view.reset_layout`); a project is opened by the app, which makes its session (`project.new`, `project.open`), and saved as a zip by the web page
 //! (`project.download`).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{Published, View, Which, Window, choose_tab, compose_report, draw, draw_one, file_for, known, open_operator, read_again_if_stale};
+use crate::edits::{bytes_now, revision};
 use crate::error::CommandError;
+use crate::history::Author;
 use crate::params::Params;
+use crate::paths::{self, Wanted};
+use crate::registry;
 use crate::session::Session;
 
 /// The commands of the window that a session runs only when a window shows it (commands.md 6.7, "The window").
@@ -301,6 +307,47 @@ pub(super) fn place_tab(view: &mut View, tab: &Opened, preview: bool) {
 /// A tab stays: it is no longer the one in preview.
 fn keep(view: &mut View, tab: &Opened) {
     view.now.preview.take_if(|preview| preview == tab);
+}
+
+/// What the tab in preview showed before a command of the user that names its file to change it.
+pub(crate) struct Edited {
+    file: String,
+    revision: String,
+}
+
+/// The tab in preview, when `command`, run by the user, names its file to change it: by `file`, by `path`, or by the `file` of a
+/// command of a batch. A file that a command changes besides the one it names (a caller, for `function.rename`) does not count.
+pub(crate) fn preview_named(session: &Session, author: &Author, command: &str, params: &Value) -> Option<Edited> {
+    let preview = session.view.now.preview.as_ref()?;
+    if *author != Author::User || !registry::command(command).is_some_and(|command| command.undoable) {
+        return None;
+    }
+    let file = file_of_opened(&session.view.now, preview)?;
+    let of_batch = params.get("commands").and_then(Value::as_array).into_iter().flatten().filter_map(|command| command.get("params")?.get("file"));
+    // Each path judged once: the commands of a batch mostly name the same file.
+    let named: BTreeSet<&str> = params.get("file").into_iter().chain(params.get("path")).chain(of_batch).filter_map(Value::as_str).collect();
+    let path = named.into_iter().find_map(|given| {
+        let (path, shown) = paths::existing_in_project(&*session.ws, &session.root, given, "file", Wanted::File).ok()?;
+        (shown == file).then_some(path)
+    })?;
+    let bytes = bytes_now(session, &path).ok()??;
+    Some(Edited { file: file.to_owned(), revision: revision(&bytes) })
+}
+
+/// The command wrote `wrote`, each file with its revision: the tab in preview stays when its file changed (ide.md 3), under its
+/// new name after a rename. A file deleted keeps no tab.
+pub(crate) fn keep_edited(view: &mut View, before: &Edited, wrote: &[(String, Option<String>)]) {
+    let changed = wrote.iter().any(|(file, now)| *file == before.file && now.as_ref() != Some(&before.revision));
+    if !changed || wrote.iter().all(|(_, now)| now.is_none()) {
+        return;
+    }
+    if let Some(tab) = view.now.preview.take() {
+        // A jump, as when a double click keeps it, but for a tab behind another: the user did not go to it.
+        if view.main.shown.shows(&tab) {
+            super::jumps::leave(view, &tab);
+        }
+        view.publish();
+    }
 }
 
 /// Shows a tab in the window of its own that it has, or that it opens in while every function has its window (ide.md 9);

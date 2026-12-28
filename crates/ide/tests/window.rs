@@ -5788,6 +5788,8 @@ mod descriptions;
 mod detached;
 #[path = "window/dialogs.rs"]
 mod dialogs;
+#[path = "window/edited_preview.rs"]
+mod edited_preview;
 #[path = "window/fields.rs"]
 mod fields;
 #[path = "window/help.rs"]

@@ -3804,6 +3804,17 @@ impl Ide {
         self.pending.push((id.to_owned(), reply));
     }
 
+    /// Another preview is about to be shown: the text typed in the one that it would replace is written first, with no pause, so
+    /// that this edit keeps its tab (ide.md 3).
+    fn write_preview(&mut self, host: Option<&dyn Host>, view: &Published) {
+        if let Some(host) = host
+            && let Some(file) = view.preview.as_ref().and_then(|tab| file_of_opened(view, tab))
+            && let Some(editing) = self.texts.get_mut(file)
+        {
+            editing.update(host, view.checks, view.report.as_ref(), self.now, false);
+        }
+    }
+
     fn panel_asked(&mut self, asked: panels::Asked, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
         match asked {
             panels::Asked::Show { function, preview } => {
@@ -3814,6 +3825,9 @@ impl Ide {
                 }
                 // Asked again, it comes to the front again, even when it is the function shown.
                 self.brought = None;
+                if preview {
+                    self.write_preview(host, view);
+                }
                 let params = if preview { json!({ "function": function, "preview": true }) } else { json!({ "function": function }) };
                 self.run(CommandRef::with_params("view.show_function", params), host, view, outward);
             }
@@ -3848,6 +3862,9 @@ impl Ide {
                 }
                 // Asked again, it comes to the front again, even when it is the tab shown.
                 self.brought = None;
+                if preview {
+                    self.write_preview(host, view);
+                }
                 self.run(CommandRef::with_params("view.show_file", show_params(&tab, preview)), host, view, outward);
             }
             // A place of a type: its tab, on its view Text, which shows that place.

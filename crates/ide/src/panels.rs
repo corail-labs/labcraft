@@ -90,6 +90,11 @@ impl Asked {
             Opened::Type(file) => Asked::ShowFile { file: file.clone(), preview },
         }
     }
+
+    /// Shows a tab in preview, in place of the preview before it.
+    pub(crate) fn is_preview(&self) -> bool {
+        matches!(self, Asked::Show { preview: true, .. } | Asked::ShowFile { preview: true, .. })
+    }
 }
 
 /// The field of a name among the lines of `Project`, the last thing drawn in `ui`: as high and as wide as a line, its icon and

@@ -382,7 +382,12 @@ impl Session {
         self.notice_external();
         let lines = self.journal.lines;
         self.wrote_now.clear();
+        let preview = window::preview_named(self, author, id, params);
         let outcome = self.run_as(author, id, params, waiter);
+        // By what it wrote, whatever its outcome: a command may write, then fail to check.
+        if let Some(before) = preview {
+            window::keep_edited(&mut self.view, &before, &self.wrote_now);
+        }
         self.view.settle();
         // The command that `commands.execute` runs writes its own line; `commands.execute` writes one only when it failed
         // before running it.

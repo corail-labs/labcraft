@@ -13,6 +13,11 @@ const LEAF: &str = "labcraft 1\n\nuse core\n\nfn NAME(x: f64) -> (y: f64) {\n   
 
 /// `a`, which calls `b`, then `b`, `c`, `d` and the type `Volts`; `a` is shown.
 fn session() -> Session {
+    session_and_files().0
+}
+
+/// [`session`], and its files, for a change from outside.
+fn session_and_files() -> (Session, Arc<Memory>) {
     let memory = Arc::new(Memory::new());
     memory.put("/p/a.lcf", A);
     for name in ["b", "c", "d"] {
@@ -28,12 +33,12 @@ fn session() -> Session {
         clock: Arc::new(Still),
         process: 0,
     };
-    let mut session = Session::new(memory, config, false).unwrap();
+    let mut session = Session::new(memory.clone(), config, false).unwrap();
     session.with_window();
     session.open_on(Some("a".to_owned()));
     ok(&mut session, "view.open", json!({ "folder": "." }));
     assert_eq!(shown(&session), "a");
-    session
+    (session, memory)
 }
 
 fn ok(session: &mut Session, id: &str, params: Value) -> Value {
@@ -324,4 +329,178 @@ fn the_oldest_place_goes_past_a_hundred_and_another_folder_forgets_all() {
     assert_eq!(back.first(), Some(&Opened::Function("d".to_owned())));
     ok(&mut session, "view.open", json!({ "folder": "." }));
     assert_eq!(session.view().jumps, Jumps::default());
+}
+
+/// The tabs, by name, and the one in preview.
+fn tabs(session: &Session) -> (Vec<String>, Option<String>) {
+    let name = |tab: &Opened| tab.name().to_owned();
+    (session.view().opened.iter().map(name).collect(), session.view().preview.as_ref().map(name))
+}
+
+/// A single click in `Project` on a file.
+fn glance_at_file(session: &mut Session, file: &str) {
+    ok(session, "view.show_file", json!({ "file": file, "preview": true, "jump": {} }));
+}
+
+fn move_p(file: &str) -> Value {
+    json!({ "file": file, "nodes": ["p"], "by": [16, 0] })
+}
+
+fn text_of(session: &mut Session, file: &str) -> String {
+    ok(session, "file.read", json!({ "path": file }))["text"].as_str().unwrap().to_owned()
+}
+
+/// By hand from ide.md 3: a preview is "kept when the user edits it", so the next one opens beside it, and Back goes to where it was
+/// opened from. Each way to edit the function in preview, `b`, under the name it has after.
+#[test]
+fn a_preview_that_the_user_edits_stays() {
+    let typed = LEAF.replace("NAME", "b").replace("1.0", "2.0");
+    let ways = [
+        ("node.move", move_p("b.lcf"), "b"),
+        ("node.move", move_p("./b.lcf"), "b"),
+        (
+            "commands.batch",
+            json!({ "commands": [{ "id": "node.move", "params": move_p("d.lcf") }, { "id": "node.move", "params": move_p("b.lcf") }] }),
+            "b",
+        ),
+        ("commands.execute", json!({ "id": "node.move", "params": move_p("b.lcf") }), "b"),
+        ("text.save", json!({ "path": "b.lcf", "text": typed }), "b"),
+        ("file.write", json!({ "path": "b.lcf", "text": typed }), "b"),
+        ("function.extract", json!({ "file": "b.lcf", "nodes": ["p"], "name": "part" }), "b"),
+        ("function.rename", json!({ "file": "b.lcf", "name": "fresh" }), "fresh"),
+    ];
+    for (id, params, name) in ways {
+        let mut session = session();
+        glance(&mut session, "b");
+        assert_eq!(tabs(&session), (vec!["a".to_owned(), "b".to_owned()], Some("b".to_owned())));
+        ok(&mut session, id, params);
+        // In the publication of the edit itself, before the folder is read again.
+        assert_eq!(session.view().preview, None, "{id}");
+        glance(&mut session, "c");
+        assert_eq!(tabs(&session), (vec!["a".to_owned(), name.to_owned(), "c".to_owned()], Some("c".to_owned())), "{id}");
+        assert_eq!((back(&mut session), back(&mut session)), (name.to_owned(), "a".to_owned()), "{id}");
+    }
+}
+
+/// The same for a type, by a command of its form and by its text.
+#[test]
+fn a_type_in_preview_that_the_user_edits_stays() {
+    for (id, params) in [
+        ("type.set_doc", json!({ "file": "Volts.lct", "doc": "A voltage." })),
+        ("text.save", json!({ "path": "Volts.lct", "text": "labcraft 1\n\ntype Volts = f64[mV]\n" })),
+    ] {
+        let mut session = session();
+        glance_at_file(&mut session, "Volts.lct");
+        ok(&mut session, id, params);
+        assert_eq!(session.view().preview, None, "{id}");
+        glance(&mut session, "b");
+        assert_eq!(tabs(&session), (vec!["a".to_owned(), "Volts.lct".to_owned(), "b".to_owned()], Some("b".to_owned())), "{id}");
+    }
+}
+
+/// What does not edit the function in preview, `b`, by the user leaves it in preview: the next one takes its place, and Back goes to `a`.
+#[test]
+fn a_preview_that_the_user_does_not_edit_is_replaced() {
+    let same = LEAF.replace("NAME", "b");
+    let agent = Author::Agent("claude".to_owned());
+    let ways = [
+        // By an agent; on another function.
+        (&agent, "node.move", move_p("b.lcf"), true),
+        (&Author::User, "node.move", move_p("c.lcf"), true),
+        // Refused, or with nothing to change.
+        (&Author::User, "node.move", json!({ "file": "b.lcf", "nodes": ["nowhere"], "by": [16, 0] }), false),
+        (&Author::User, "file.write", json!({ "path": "b.lcf", "text": same }), true),
+        (&Author::User, "text.save", json!({ "path": "b.lcf", "text": same }), true),
+        // Typed, and not written.
+        (&Author::User, "text.save", json!({ "path": "b.lcf", "text": "labcraft 1\n\nfn (" }), true),
+        // No edit.
+        (&Author::User, "view.select", json!({ "function": "b", "nodes": ["p"] }), true),
+        (&Author::User, "file.read", json!({ "path": "b.lcf" }), true),
+    ];
+    for (author, id, params, done) in ways {
+        let mut session = session();
+        glance(&mut session, "b");
+        assert_eq!(session.execute_as(author, id, &params).is_ok(), done, "{id} {params}");
+        assert_eq!(session.view().preview, Some(Opened::Function("b".to_owned())), "{id} {params}");
+        glance(&mut session, "d");
+        assert_eq!(tabs(&session), (vec!["a".to_owned(), "d".to_owned()], Some("d".to_owned())), "{id} {params}");
+        assert_eq!(back(&mut session), "a", "{id} {params}");
+        nowhere(&mut session, "view.back");
+    }
+}
+
+/// `a` calls `b`: the rename of `b` writes `a`, which the user did not name.
+#[test]
+fn a_caller_in_preview_that_a_rename_updates_stays_in_preview() {
+    let mut session = session();
+    jump(&mut session, "c");
+    ok(&mut session, "view.close_function", json!({ "function": "a" }));
+    glance(&mut session, "a");
+    ok(&mut session, "function.rename", json!({ "file": "b.lcf", "name": "fresh" }));
+    assert!(text_of(&mut session, "a.lcf").contains("p = fresh(x)"));
+    assert_eq!(session.view().preview, Some(Opened::Function("a".to_owned())));
+}
+
+/// An undo takes the edit back, not the tab; a function deleted has none, and leaves no jump.
+#[test]
+fn an_undo_leaves_the_tab_kept_and_a_deletion_keeps_none() {
+    let mut session = session();
+    glance(&mut session, "b");
+    ok(&mut session, "node.move", move_p("b.lcf"));
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text_of(&mut session, "b.lcf"), LEAF.replace("NAME", "b"));
+    glance(&mut session, "c");
+    assert_eq!(tabs(&session), (vec!["a".to_owned(), "b".to_owned(), "c".to_owned()], Some("c".to_owned())));
+    ok(&mut session, "file.delete", json!({ "path": "c.lcf" }));
+    session.files_changed();
+    assert_eq!(tabs(&session), (vec!["a".to_owned(), "b".to_owned()], None));
+    assert_eq!(session.view().jumps.back, [Opened::Function("a".to_owned())]);
+}
+
+#[test]
+fn a_type_in_preview_that_the_user_renames_stays() {
+    let mut session = session();
+    glance_at_file(&mut session, "Volts.lct");
+    ok(&mut session, "type.rename", json!({ "file": "Volts.lct", "name": "Level" }));
+    glance(&mut session, "b");
+    assert_eq!(tabs(&session), (vec!["a".to_owned(), "Level.lct".to_owned(), "b".to_owned()], Some("b".to_owned())));
+}
+
+/// Neither an undo of an edit of `b`, made before it was in preview, nor a change of its file outside LabCraft is an edit by the user.
+#[test]
+fn an_undo_or_a_change_from_outside_leaves_the_preview() {
+    let (mut session, memory) = session_and_files();
+    ok(&mut session, "node.move", move_p("b.lcf"));
+    glance(&mut session, "b");
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text_of(&mut session, "b.lcf"), LEAF.replace("NAME", "b"));
+    assert_eq!(session.view().preview, Some(Opened::Function("b".to_owned())), "undo");
+    ok(&mut session, "history.redo", json!({}));
+    assert_eq!(session.view().preview, Some(Opened::Function("b".to_owned())), "redo");
+    memory.put("/p/b.lcf", LEAF.replace("NAME", "b").replace("1.0", "3.0"));
+    ok(&mut session, "node.move", move_p("c.lcf"));
+    session.files_changed();
+    assert_eq!(session.view().preview, Some(Opened::Function("b".to_owned())), "outside");
+}
+
+/// Kept on the screen, it is a jump, and Forward has nowhere to go; renamed from `Project` behind the tab of `a`, it is none.
+#[test]
+fn a_preview_edited_is_a_jump_only_when_it_is_shown() {
+    for behind in [false, true] {
+        let mut session = session();
+        jump(&mut session, "d");
+        assert_eq!(back(&mut session), "a");
+        glance(&mut session, "b");
+        if behind {
+            title(&mut session, "a");
+        }
+        ok(&mut session, "function.rename", json!({ "file": "b.lcf", "name": "fresh" }));
+        assert_eq!(session.view().preview, None);
+        if behind {
+            assert_eq!(forward(&mut session), "d");
+        } else {
+            nowhere(&mut session, "view.forward");
+            assert_eq!(back(&mut session), "a");
+        }
+    }
 }
