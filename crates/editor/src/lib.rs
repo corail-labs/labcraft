@@ -29,6 +29,7 @@ mod blockdrag;
 mod blockview;
 mod clip;
 mod edge;
+mod edge_scroll;
 mod fields;
 mod fonts;
 mod frames;
@@ -662,6 +663,8 @@ pub struct Canvas {
     reduced_motion: bool,
     /// The scroll bars (notation 2.6).
     bars: scroll::Bars,
+    /// The view that a gesture scrolls at the edges (notation 2.6, "Scrolling at an edge").
+    edge_scroll: edge_scroll::EdgeScroll,
     /// Where the lines of each enlarged array that scrolls are (notation 2.7, "Size").
     arrays: arrays::Arrays,
     painter: Painter,
@@ -903,6 +906,8 @@ struct Frame {
     values_edge: Option<usize>,
     /// What the drawing covers, in units, with the banner of the values (notation 6.1): the extent of the scroll bars.
     bounds: Rect,
+    /// Where the pointer is when a gesture scrolled the view in this frame (notation 2.6, "Scrolling at an edge").
+    scrolled: Option<Pos2>,
 }
 
 impl Frame {
@@ -960,6 +965,7 @@ impl Canvas {
             glide: None,
             reduced_motion: false,
             bars: scroll::Bars::default(),
+            edge_scroll: edge_scroll::EdgeScroll::default(),
             arrays: arrays::Arrays::default(),
             list: None,
             naming: None,
@@ -1546,6 +1552,7 @@ impl Canvas {
         let over_bar =
             self.viewport.fitted && self.bars.read_input(ui, response.id, rect, bounds, view, now, (shown.scroll_bars_always, self.reduced_motion));
         self.viewport.read_input(&ctx, response, rect, &drawing, room, under_wheel.is_some() || array_wheel, (pan, over_bar));
+        let scrolled = self.scroll_at_edge(&ctx, response, (rect, bounds), over_bar, now);
         if self.viewport.fitted && std::mem::take(&mut self.revealing) {
             let seen = self.viewport.seen(rect.size());
             let selected = select::areas(&drawing, &self.found);
@@ -1672,7 +1679,61 @@ impl Canvas {
             grip,
             values_edge,
             bounds,
+            scrolled,
         }
+    }
+
+    /// Scrolls the view while the pointer of a gesture is near an edge of the canvas `rect` (notation 2.6, "Scrolling at an
+    /// edge"), before the frame reads the gesture, whose end then stays under the pointer. `bounds`: what the drawing
+    /// covers, in units. Where the pointer is when the view moved: what it leads is now elsewhere on the drawing.
+    fn scroll_at_edge(&mut self, ctx: &egui::Context, response: &Response, (rect, bounds): (Rect, Rect), over_bar: bool, now: f64) -> Option<Pos2> {
+        let (from, latest, moved, clicks) = ctx.input(|input| {
+            let pointer = &input.pointer;
+            let clicks = pointer.any_down() || pointer.any_pressed() || pointer.any_released();
+            (pointer.press_origin(), pointer.latest_pos(), pointer.delta() != Vec2::ZERO, clicks)
+        });
+        // The drags that 2.6 names: not those of a terminal along its edge or of the values of a call.
+        let drags = matches!(self.drag, Some(Drag::Rectangle { .. }))
+            || self.wiring.as_ref().is_some_and(|wiring| wiring.state == wiring::State::Dragging)
+            || self.moving.as_ref().is_some_and(|moving| matches!(moving.state, moving::State::Dragging { .. }))
+            || self.rerouting.as_ref().is_some_and(|rerouting| rerouting.state == rerouting::State::Dragging)
+            || self.resizing.as_ref().is_some_and(|resizing| resizing.state == sizing::State::Dragging)
+            || self.lifting.as_ref().is_some_and(|lifting| lifting.state == sizing::State::Dragging);
+        let frames = self.frames_from_a_corner();
+        let at = if drags {
+            self.edge_scroll.drag(rect, from);
+            // Past the canvas too; not on the frame of the drop, which falls where the last frame showed it.
+            response.interact_pointer_pos().filter(|_| response.dragged_by(PointerButton::Primary))
+        } else if frames || self.wiring_by_clicks() {
+            // The corner of a structure, once dragged, scrolls as it goes.
+            if clicks && !response.dragged_by(PointerButton::Primary) {
+                self.edge_scroll.click(now + ctx.options(|options| options.input_options.max_double_click_delay));
+            }
+            // Over the canvas or its scroll bars only, so that the way to a menu takes nothing along; not under a list that has
+            // the keyboard.
+            let elsewhere = ctx.memory(|memory| memory.focused()).is_some_and(|focused| focused != response.id);
+            let leads = (frames || self.wiring.as_ref().is_some_and(|wiring| wiring.pointer)) && !elsewhere;
+            response.hover_pos().or(latest.filter(|_| over_bar)).filter(|_| leads)
+        } else {
+            self.edge_scroll.rest(rect, from.or(latest));
+            return None;
+        };
+        let (speed, seconds) = self.edge_scroll.pace(rect, at, moved, now);
+        let zoom = self.viewport.zoom;
+        let middle = self.viewport.seen(rect.size()).center();
+        if edge_scroll::within(bounds, middle, speed) == Vec2::ZERO {
+            self.edge_scroll.stop();
+            return None;
+        }
+        if let Some(left) = self.edge_scroll.held_for(now) {
+            self.edge_scroll.stop();
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            return None;
+        }
+        let by = edge_scroll::within(bounds, middle, speed * seconds / zoom);
+        self.viewport.origin += by;
+        ctx.request_repaint();
+        at.filter(|_| by != Vec2::ZERO)
     }
 
     /// The input of a frame: the tabs, the selectors and their fields, the selection by the pointer and the keys.
@@ -2044,10 +2105,10 @@ impl Canvas {
         self.alt_held &= modifiers.alt && self.wiring.is_some();
         let rules = self.rules_with(modifiers.alt);
         // A wire by clicks follows the pointer, and snaps to a terminal near it (notation 2.7); W and Tab lead it until the
-        // pointer moves.
+        // pointer moves. The view that scrolls under a still pointer moves it over the drawing too.
+        let moved = ctx.input(|input| input.pointer.delta() != Vec2::ZERO);
         if let Some(wiring) = self.wiring.as_mut().filter(|wiring| wiring.state == wiring::State::Clicks)
-            && ctx.input(|input| input.pointer.delta() != Vec2::ZERO)
-            && let Some(at) = response.hover_pos()
+            && let Some(at) = frame.scrolled.or(response.hover_pos().filter(|_| moved))
         {
             wiring.lead(drawing, unit_of(at), zoom, &visible);
             wiring.pointer = true;
@@ -3193,6 +3254,7 @@ impl Canvas {
                 (None, false) => takers.last(),
             };
             (wiring.over, wiring.notch) = (next.copied(), None);
+            self.edge_scroll.keys_lead();
             if let Some(port) = wiring.over.and_then(|over| drawing.ports.get(over)) {
                 wiring.at = wiring::centre(port);
             }

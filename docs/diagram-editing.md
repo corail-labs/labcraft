@@ -182,6 +182,8 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   a drag in a large function (architecture 12.4): nothing moves during the gesture, and its route comes with the drop,
   where the nodes placed automatically may move round it. Releasing it is one `wire.connect`
   ([commands.md](commands.md), 9.4), one step of undo.
+- **Out of the view**: near an edge of the canvas, the pointer scrolls the view, to end the wire on a terminal that did not
+  show (2.6, "Scrolling at an edge").
 - **Refused**: over an input that `wire.connect` would refuse, the wire turns to `mark.invalid`, dashed, and the reason
   sits where it would be dropped: the message of the refusal (`wire.type_mismatch`, `wire.cycle`, `wire.out_of_scope`,
   or `wire.occupied` when Alt is needed to replace). Releasing it writes nothing. With the setting "accept it" (2.4), a
@@ -376,6 +378,22 @@ or by the IDE (`Fit`, a zoom of the status bar), and a drag of a thumb or a clic
 only: no command, no step of undo. Their colours come from the theme (`ink.muted`, faint for the track). Setting:
 "scroll bars", `auto` by default: the bars show while the pointer is over the canvas or the view moves, and fade out a
 second after; `always` keeps them whenever the drawing goes past the view.
+
+**Scrolling at an edge.** During a gesture, the pointer near an edge of the canvas scrolls the view that way, both ways
+near a corner, and stops as soon as it moves away (#941): while a wire is drawn, by a drag or by clicks, while nodes, a
+segment of a wire or the box of a constant are dragged, while a frame, a text or an array is resized, while a structure
+is drawn from its first corner (2.7), and while a rectangle selects. It starts at 32 points from the edge and goes faster
+as the pointer comes closer, up to 1,200 points a second at the edge *(proposed)*, at any zoom. What the pointer holds
+stays under it; what is already placed, a bend or a first corner, keeps its place on the diagram.
+
+- An edge scrolls only once the pointer has been away from it during the gesture: a wire started from a terminal near an
+  edge does not run away.
+- A drag scrolls past the edge too, at the full speed. A wire by clicks and a structure scroll only while the pointer is
+  over the canvas, so that the way to a menu moves nothing, and not during a click nor for the time of a double-click
+  after it. A wire started with the keys, or that Tab took to a terminal, scrolls once the pointer moves.
+- The view stops when the edge of the drawing reaches the middle of the canvas; the wheel has no such limit.
+- It moves the view only: no command, no step of undo. Escape ends the gesture and leaves the view where it is. Reduced
+  motion does not stop it: the user moves the view.
 
 **The context menus.** A right click selects what it is on, unless that is selected already: what the menu
 will act on is what the user sees selected. A terminal of the frame, whose menu acts on one, is selected alone. What it is on is what a click there would take: a wire that passes behind a

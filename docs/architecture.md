@@ -1541,7 +1541,8 @@ the host's (12.6), the hover the canvas's own. No gesture folds a structure: `vi
 "Fold", in the menu of a construction of constants (notation 3.1), come back as `CanvasResponse::unfold`. The
 middle button pans, the wheel scrolls, the wheel with Ctrl or a pinch zooms around the pointer, between 5 % and
 400 %; the first drawing is fitted, at 100 % at most (notation 7), and a new one keeps the viewport. Scroll bars show where the
-view is and move it (notation 2.6, `editor::scroll`, #383). Tested without a
+view is and move it (notation 2.6, `editor::scroll`, #383). A gesture that holds the pointer near an edge scrolls
+the view before the frame reads that gesture (notation 2.6, `editor::edge_scroll`, #941). Tested without a
 window (`editor` tests, and every function of the repository painted in both themes, unfolded and in tabs, each arm
 shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand before a tag (11.6).
 
