@@ -290,3 +290,55 @@ fn a_click_takes_a_branch_only_where_no_other_runs() {
     }
     assert!(beside_unnamed, "no point that one named branch shares with one that no command names");
 }
+
+/// The paths of the wires of `x`, in units of the frame of the function: `x` at (120, 88), whose output is at the height 96, goes to a node
+/// `q0`, `q1`… with its input at each of these heights, then to the output `o` at 56, each through its waypoints.
+fn through_waypoints(nodes: &[(i64, &str)], output: Option<&str>) -> Vec<Vec<(i64, i64)>> {
+    let each = |line: &dyn Fn(usize, i64, &str) -> String| -> String {
+        nodes.iter().enumerate().map(|(at, &(height, via))| line(at, height, via)).collect()
+    };
+    let (o, given, routed) = match output {
+        Some(via) => ("o: f64, ", "    o = x\n", format!("    output o at 56\n    wire x -> o via {via}\n")),
+        None => ("", "", String::new()),
+    };
+    let outputs: Vec<String> = (0..nodes.len()).map(|at| format!("r{at}: f64")).collect();
+    let text = format!(
+        "labcraft 1\n\nuse core\n\nfn main(a: f64) -> ({o}{}) {{\n    x = core.neg(a)\n{}{given}{}}}\n\nlayout {{\n    frame size (640, 400)\n    \
+         node x at (120, 88)\n{}{routed}{}}}\n",
+        outputs.join(", "),
+        each(&|at, _, _| format!("    q{at} = core.abs(x)\n")),
+        each(&|at, _, _| format!("    r{at} = q{at}\n")),
+        each(&|at, height, _| format!("    node q{at} at (320, {})\n", height - 8)),
+        each(&|at, _, via| format!("    wire x -> q{at}.x via {via}\n")),
+    );
+    let drawing = drawing_of(&text);
+    let origin = drawing.bodies[0].origin;
+    let units = |&(x, y): &(i64, i64)| ((x - origin.0) / 100, (y - origin.1) / 100);
+    let wire = wire_of(&drawing, "x");
+    // In this order, whichever is drawn first.
+    let forms = (0..nodes.len()).map(|at| format!("q{at}.x")).chain(output.map(|_| "fn.o".to_owned()));
+    forms.map(|form| wire.readers[reader(wire, &form)].1.iter().map(units).collect()).collect()
+}
+
+/// #1199: a wire whose first waypoint lies on another of its value starts there also when that one comes after it in the function (notation
+/// 2.2): on the wire of the output, on a branch of it, and on one of two wires that start on each other, the first of which runs from `x`.
+#[test]
+fn a_branch_starts_on_a_wire_that_comes_after_it() {
+    let trunk = [(135, 96), (151, 96), (151, 72)];
+    let path = |start: &[(i64, i64)], rest: &[(i64, i64)]| [start, rest].concat();
+    let to_o = path(&trunk, &[(216, 72), (216, 56), (640, 56)]);
+    let on_o = path(&trunk, &[(184, 72), (184, 136), (320, 136)]);
+    let o = Some("(151, 72) (216, 56)");
+    assert_eq!(through_waypoints(&[(136, "(184, 72) (184, 136)")], o), [on_o.clone(), to_o.clone()]);
+    let on_the_branch = path(&trunk, &[(184, 72), (184, 200), (320, 200)]);
+    assert_eq!(through_waypoints(&[(200, "(184, 104)"), (136, "(184, 72) (184, 136)")], o), [on_the_branch, on_o, to_o]);
+    let circle = [(135, 96), (200, 96), (200, 40), (160, 40)];
+    assert_eq!(
+        through_waypoints(&[(136, "(160, 104)"), (240, "(200, 40) (160, 200)"), (304, "(160, 152) (200, 32)")], None),
+        [
+            path(&circle, &[(160, 136), (320, 136)]),
+            path(&circle, &[(160, 240), (320, 240)]),
+            path(&circle, &[(160, 152), (200, 152), (200, 32), (200, 304), (320, 304)]),
+        ]
+    );
+}

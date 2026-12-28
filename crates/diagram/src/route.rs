@@ -1738,8 +1738,8 @@ pub fn round_its_block(ends: &Ends, branch: Vec<(i64, i64)>) -> Vec<(i64, i64)> 
 }
 
 /// A wire with waypoints not routed yet: the wire, its ends, its points, and how many wires of its value it was held against,
-/// on none of which it starts.
-type Pending<'a> = (usize, Ends, &'a [(i64, i64)], usize);
+/// on none of which it starts; then its place among those of the body, below [`MAX_BRANCHES`] when they look for each other.
+type Pending<'a> = (usize, Ends, &'a [(i64, i64)], usize, usize);
 
 /// At most this many wires with waypoints in a body look for the wire of their value that their first point lies on
 /// *(proposed)*: past it, each runs from its source, so that the routing of many entries costs their number, not its
@@ -1755,7 +1755,7 @@ pub(crate) const CORNERS: usize = 1 << 20;
 /// next when only that crosses none of `walls`; down to the height of the reader from the last. Each joins the other
 /// wires of its value, so that the trunk is drawn once and a junction shows where it leaves them. A wire whose first point
 /// lies on a wire of its value is a branch of it (notation 2.4): it starts at that point, its junction; the others run
-/// from their source. A branch may start on another wire with waypoints: those run first.
+/// from their source. A branch may start on another wire with waypoints: those run first, whichever wire comes first here (#1199).
 fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: &[Extent]) {
     let last_column = plan.slots.len().saturating_sub(1);
     // The net of each source, by the point it starts at.
@@ -1766,8 +1766,10 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
         }
     }
     let mut pending: std::collections::VecDeque<Pending<'_>> =
-        plan.through.iter().filter_map(|(wire, points)| Some((*wire, ends.get(*wire).copied().flatten()?, points.as_slice(), 0))).collect();
+        plan.through.iter().filter_map(|(wire, points)| Some((*wire, ends.get(*wire).copied().flatten()?, points.as_slice(), 0, 0))).collect();
+    pending.iter_mut().enumerate().for_each(|(place, found)| found.4 = place);
     let look = pending.len() <= MAX_BRANCHES;
+    let starts_on = if look { starts_on(pending.make_contiguous(), walls) } else { Vec::new() };
     let mut corners = CORNERS;
     let mut touched = std::collections::BTreeSet::new();
     let mut join = |routed: &mut Vec<Routed>, hosts: &mut std::collections::HashMap<(i64, i64), usize>, wire: usize, found: &Ends, points| {
@@ -1788,12 +1790,12 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
         }
     };
     while !pending.is_empty() {
-        // Each that starts on a wire of its value drawn now, until none does; then the first left, from its source.
+        // Each that starts on a wire of its value drawn now, until none does; then one left, from its source.
         let mut attached = look;
         while attached {
             attached = false;
             let mut left = std::collections::VecDeque::with_capacity(pending.len());
-            while let Some((wire, found, waypoints, mut held)) = pending.pop_front() {
+            while let Some((wire, found, waypoints, mut held, place)) = pending.pop_front() {
                 let source = (found.from.x, found.from.y);
                 let prefix = waypoints.first().and_then(|&first| {
                     let host = routed.get(*hosts.get(&source)?)?;
@@ -1808,12 +1810,12 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
                         join(routed, &mut hosts, wire, &found, points);
                         attached = true;
                     }
-                    None => left.push_back((wire, found, waypoints, held)),
+                    None => left.push_back((wire, found, waypoints, held, place)),
                 }
             }
             pending = left;
         }
-        let Some((wire, found, waypoints, _)) = pending.pop_front() else { break };
+        let Some((wire, found, waypoints, ..)) = pending.remove(next_from_source(&pending, &starts_on)) else { break };
         let points = waypoints_from(vec![(found.from.x, found.from.y)], waypoints, &found, walls, &mut corners);
         join(routed, &mut hosts, wire, &found, points);
     }
@@ -1822,6 +1824,59 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
             found.junctions = junctions(&found.branches);
         }
     }
+}
+
+/// For each of `pending`, those that its first waypoint lies on past their own first, as a bit for each place: it runs along them once they are
+/// drawn. Up to its own first waypoint, a wire goes as one from the source to that point does, so there is nothing to wait for there.
+fn starts_on(pending: &[Pending<'_>], walls: &[Extent]) -> Vec<u64> {
+    // Its own budget: what is tried here takes none of the free corners from the wires drawn.
+    let mut corners = CORNERS;
+    let mut found = vec![0; pending.len()];
+    for (other, ends, waypoints, _, place) in pending {
+        let source = (ends.from.x, ends.from.y);
+        let on_its_net = |found: &Pending<'_>| found.0 != *other && (found.1.from.x, found.1.from.y) == source;
+        if !pending.iter().any(on_its_net) {
+            continue;
+        }
+        let route = waypoints_from(vec![source], waypoints, ends, walls, &mut corners);
+        let mut lead = vec![source];
+        through_points(&mut lead, waypoints.first());
+        for (waits, wire) in found.iter_mut().zip(pending).filter(|(_, wire)| on_its_net(wire)) {
+            if wire.2.first().is_some_and(|&first| prefix_to(&lead, first).is_none() && prefix_to(&route, first).is_some()) {
+                *waits |= bit(*place);
+            }
+        }
+    }
+    found
+}
+
+/// The place `place` in a set of at most [`MAX_BRANCHES`].
+fn bit(place: usize) -> u64 {
+    u32::try_from(place).ok().and_then(|place| 1_u64.checked_shl(place)).unwrap_or_default()
+}
+
+/// Which of `pending`, none of which starts on a wire drawn, runs from its source, by its index: the first, or the first of those that it
+/// starts on, through others too, that starts on none left. When wires start on each other, the first of them.
+fn next_from_source(pending: &std::collections::VecDeque<Pending<'_>>, starts_on: &[u64]) -> usize {
+    // Past the budget too, where many wires are left.
+    if pending.front().is_none_or(|first| starts_on.get(first.4).is_none_or(|on| *on == 0)) {
+        return 0;
+    }
+    let left = pending.iter().fold(0, |left, found| left | bit(found.4));
+    // The wire at `place` and those left that it starts on, through others too.
+    let reached = |place: usize| {
+        let (mut seen, mut last) = (bit(place), 0);
+        while seen != last {
+            last = seen;
+            let on = starts_on.iter().enumerate().filter(|(at, _)| last & bit(*at) != 0);
+            seen = on.fold(seen, |seen, (_, on)| seen | (on & left));
+        }
+        seen
+    };
+    let among = pending.front().map_or(0, |first| reached(first.4));
+    let those = pending.iter().enumerate().filter(|(_, found)| among & bit(found.4) != 0);
+    // A wire reaches all that those it starts on reach, and itself, so the fewest are of one that waits for none outside its circle.
+    those.min_by_key(|(_, found)| reached(found.4).count_ones()).map_or(0, |(at, _)| at)
 }
 
 /// The route from `start` (the source, or a branch up to its junction) through the waypoints to the reader. From the

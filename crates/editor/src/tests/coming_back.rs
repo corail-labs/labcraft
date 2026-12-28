@@ -160,3 +160,16 @@ fn a_horizontal_that_comes_back_over_a_terminal_on_the_top_edge_stays() {
     let what = wrong(&drawing, (0, there - 2, 1_600), drawn);
     assert!(what.is_none(), "{}", what.unwrap_or_default());
 }
+
+/// #1199: the horizontal that leaves `x` is shared by both wires, `q` first in the function. Dragged, it takes the first waypoint of `q` to the
+/// wire of `o`, on which `q` then starts (notation 2.2), so that the drop draws what the preview showed.
+#[test]
+fn the_first_segment_that_two_wires_share_is_dropped_as_it_is_shown() {
+    let drawn = |entries: &str| two_readers(128, entries);
+    let drawing = drawn("    wire x -> o via (216, 56)\n    wire x -> q via (184, 136)\n");
+    let found: Vec<String> = [(0, -2_400), (1, -2_400), (0, 1_600), (1, 1_600)]
+        .into_iter()
+        .filter_map(|(reader, by)| wrong(&drawing, (reader, 0, by), drawn).map(|what| format!("reader {reader} by {by}: {what}")))
+        .collect();
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
