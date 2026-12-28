@@ -684,7 +684,10 @@ impl Carried<'_, '_, '_> {
             let left = self.left.get_or_insert_with(|| outputs.once_gone(is_gone));
             read.is_some_and(is_inside) || left.names(from, to).map_or(end.is_some() || by_name_alone, |is_named| !is_named)
         } else {
-            made || end.is_some() || (self.second_names.contains(&name) && !from.node.is_label)
+            // The entry can write another name of the value that a line which goes gave to its wire.
+            let mut loses =
+                || moves && node.is_some_and(|node| self.left.get_or_insert_with(|| outputs.once_gone(is_gone)).loses(from, to, Some(node)));
+            made || end.is_some() || (self.second_names.contains(&name) && !from.node.is_label) || loses()
         };
         let Some(end) = end else { return (leaves, None) };
         let frame = self.outer.first().map_or(0, |loc| loc.body.len());
@@ -877,6 +880,55 @@ pub(crate) fn of_one_wire(edit: &Edit, judge: &dyn Judge, from: &TerminalRef, to
     let outputs = OutputWires::of(edit, judge, function, items());
     let asked = Asked { from: *from, to: *to, node: None };
     Ok(Left::of(&outputs, &entries_of).of_wires(function, &[asked], items()))
+}
+
+/// The node of each `wire`, `node` and `frame` entry that names one of these nodes by the name of its line, by the id of the entry, before a
+/// command renames the line and leaves the name to another value or to an output ([`follow_names`]). An entry that ends at an output is not
+/// among them, nor one that designates no node, or several.
+pub(crate) fn nodes_named(edit: &Edit, judge: &dyn Judge, is_renamed: impl Fn(Name) -> bool) -> Result<HashMap<Id, Loc>, EditError> {
+    let mut found = HashMap::new();
+    let Some(layout) = &edit.file.layout else { return Ok(found) };
+    let is_asked = |node: &NodeRef| !node.is_label && is_renamed(node.name);
+    let asked = |item: &LayoutItem| match &item.kind {
+        LayoutKind::Wire { to, .. } => is_asked(&to.node),
+        LayoutKind::Node { node, .. } | LayoutKind::Frame { node: Some(node), .. } => is_asked(node),
+        _ => false,
+    };
+    if !layout.items.iter().any(asked) {
+        return Ok(found);
+    }
+    let function = edit.body_function()?;
+    let entries_of = entry_index(function, &index(function));
+    let outputs = OutputWires::of(edit, judge, function, &layout.items);
+    let mut left = Left::of(&outputs, &entries_of);
+    for item in layout.items.iter().filter(|item| asked(item)) {
+        let node = match &item.kind {
+            LayoutKind::Wire { from, to, .. } => left.wire_into(from, to).map(|(loc, _)| loc),
+            LayoutKind::Node { node, .. } | LayoutKind::Frame { node: Some(node), .. } => named_by(&entries_of, node),
+            _ => None,
+        };
+        found.extend(node.map(|loc| (item.id, loc.clone())));
+    }
+    Ok(found)
+}
+
+/// Gives each entry of `nodes`, as [`nodes_named`] found them, the name that the line of its node has now.
+pub(crate) fn follow_names(edit: &mut Edit, nodes: &HashMap<Id, Loc>) -> Result<(), EditError> {
+    if nodes.is_empty() {
+        return Ok(());
+    }
+    let function = edit.body_function()?;
+    let name_of = |loc: &Loc| scope::statement(function, loc).and_then(scope::line_name);
+    let names: HashMap<Id, Name> = nodes.iter().filter_map(|(id, loc)| Some((*id, name_of(loc)?))).collect();
+    for item in edit.file.layout.iter_mut().flat_map(|layout| &mut layout.items) {
+        let Some(name) = names.get(&item.id) else { continue };
+        match &mut item.kind {
+            LayoutKind::Wire { to, .. } => to.node.name = *name,
+            LayoutKind::Node { node, .. } | LayoutKind::Frame { node: Some(node), .. } => node.name = *name,
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The `wire` entries to a name that several nodes have, before a command takes some nodes away: by the id of each that a wire to these nodes

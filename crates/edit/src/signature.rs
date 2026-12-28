@@ -208,6 +208,13 @@ fn gives_unread_output(edit: &Edit, judge: &dyn Judge, function: &labcraft_graph
         && readers(edit, judge, function, value, &[]).is_empty()
 }
 
+/// [`rename_target`], with the entries of `layout` that name the node of the line. Those that end at the output are left to [`wires_to_output`].
+fn rename_line(edit: &mut Edit, judge: &dyn Judge, value: &Value, to: Name) -> Result<(), EditError> {
+    let nodes = crate::fragment::nodes_named(edit, judge, |name| name == value.name)?;
+    rename_target(edit, value, to)?;
+    crate::fragment::follow_names(edit, &nodes)
+}
+
 /// The `wire` entries of `layout` that end at the output `from` (`wire e3 -> err`, spec 11): renamed to `to`, or taken out
 /// with none.
 fn wires_to_output(edit: &mut Edit, from: Name, to: Option<Name>) {
@@ -484,7 +491,7 @@ pub(crate) fn remove(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, ed
                     let back_name = edit.intern(&back);
                     // Beside the input of the same name, what reads `err` reads the input: only the line changes.
                     if shared {
-                        rename_target(edit, &value, back_name)?;
+                        rename_line(edit, judge, &value, back_name)?;
                     } else {
                         rename(edit, judge, &value, back_name)?;
                     }
@@ -575,7 +582,7 @@ fn rename_terminal(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, new:
             if let Some(value) = &given {
                 if shared {
                     // `err = e3` beside the input `err`: what reads `err` reads the input; only the line changes.
-                    rename_target(edit, value, to)?;
+                    rename_line(edit, judge, value, to)?;
                     wires_to_output(edit, from, Some(to));
                 } else {
                     // Onto the name of an input, the value of the output would be read in place of the input: only while

@@ -889,8 +889,8 @@ What all editing commands share (spec, section 11;
   wire that it named, in the same step: by its input when it must (`wire e -> m via …`, the wire outside, becomes
   `wire e -> m.e via …` once an arm of `m` yields `e`), and the new wire takes its automatic route. A second name of a value
   (`h = e`, spec 11) counts as that value: the entry changes in the same way once an arm of `m` yields `h`. The entry goes when the
-  command removed its wire and others still join the two, or when no entry can name that wire any more, a `yield` that a
-  second arm gives too. An entry that names its input keeps it when its wire is alone again; one that names more than 64
+  command removed its wire, whether others still join the two or not, or when no entry can name that wire any more, a `yield`
+  that a second arm gives too. An entry that names its input keeps it when its wire is alone again; one that names more than 64
   places of one value, in an array or a variadic parameter, stays as it is. So does one of several places whose route is too
   long: each place would take an entry with all its points, and one command copies at most 100,000 points in all.
 - **A junction follows its trunk.** After every editing command, whoever calls it, the first point of a branch that

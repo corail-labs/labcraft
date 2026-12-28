@@ -733,3 +733,82 @@ fn the_entries_of_a_node_deleted_go_beside_a_node_of_its_name() {
     let selector = "labcraft 1\n\nuse core\n\nfn h(x: f64, c: bool) -> (y: f64) {\n    w = core.not(c)\n    y = match c {\n        true => {\n            t = match w {\n                true => yield 1.0\n                false => yield x\n            }\n            yield t\n        }\n        false => {\n            t = core.not(w)\n            yield 2.0\n        }\n    }\n}\n";
     keeps(selector, &["wire w -> t via (8, 8)"], "node.delete", json!({ "nodes": ["@9"] }), &[]);
 }
+
+/// Runs [`keeps`], and `check` finds nothing in the file before the command nor after it.
+#[track_caller]
+fn keeps_right(body: &str, before: &[&str], command: &str, params: Value, after: &[&str]) {
+    assert_eq!(check(&with(body, before)), Vec::<String>::new(), "before {command}");
+    let now = keeps(body, before, command, params, after);
+    assert_eq!(check(&now), Vec::<String>::new(), "{now}");
+}
+
+/// Commands.md 9.1: the entries of a node follow the new name of its line, also when an input or a structure has the name that it leaves
+/// (#1224). `n -> v` ends at the node, whose only input has no name of its own there, and `n -> v.a` at one of two.
+#[test]
+fn the_entries_of_a_node_follow_its_name_beside_another_of_that_name() {
+    let add = |input: &str| format!("labcraft 1\n\nuse core\n\nfn h(n: i32, {input}: i32) -> (v: i32) {{\n    v = core.add(n, {input})\n}}\n");
+    let neg = "labcraft 1\n\nuse core\n\nfn h(n: i32, v: i32) -> (v: i32) {\n    v = core.neg(n)\n}\n";
+    let at = "node v at (200, 24)";
+    for input in ["v", "u"] {
+        let (name, body) = (format!("wire {input} -> v.b via (120, 80) (120, 96)"), add(input));
+        let before = [at, "wire n -> v.a via (120, 24) (120, 40)", &name];
+        let renamed = format!("wire {input} -> total.b via (120, 80) (120, 96)");
+        let after = ["node total at (200, 24)", "wire n -> total.a via (120, 24) (120, 40)", &renamed];
+        keeps_right(&body, &before, "signature.rename", json!({ "terminal": "output v", "name": "total" }), &after);
+        let left = format!("wire {input} -> sum.b via (120, 80) (120, 96)");
+        let after = ["node sum at (200, 24)", "wire n -> sum.a via (120, 24) (120, 40)", &left];
+        keeps(&body, &before, "signature.remove", json!({ "terminal": "output v" }), &after);
+    }
+    let one = ["wire n -> v via (120, 24) (120, 40)"];
+    let rename = json!({ "terminal": "output v", "name": "total" });
+    keeps_right(neg, &one, "signature.rename", rename, &["wire n -> total via (120, 24) (120, 40)"]);
+    keeps(neg, &one, "signature.remove", json!({ "terminal": "output v" }), &["wire n -> neg via (120, 24) (120, 40)"]);
+    let arm = "labcraft 1\n\nuse core\n\nfn h(k: i32, n: i32) -> (v: i32) {\n    v = match k {\n        1 => {\n            v = core.add(n, 8)\n            yield v\n        }\n        _ => yield n\n    }\n}\n";
+    let leave = json!({ "from": "v", "at": [496, 96], "inside": "@6", "arm": "1" });
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", with(arm, &["wire n -> v.a via (120, 24) (120, 40)"]).as_str());
+    let mut params = leave;
+    params["file"] = json!("h.lcf");
+    ok(&mut session, "wire.leave", params);
+    let now = text(&memory, "/p/h.lcf");
+    assert!(now.contains("    wire n -> v2.a via (120, 24) (120, 40)\n"), "{now}");
+    assert!(!check(&now).iter().any(|found| found.contains("LC5004")), "{now}");
+}
+
+/// Commands.md 9.1: the entry goes with the last wire of its value to the node (#1225), and stays while another is left.
+#[test]
+fn an_entry_goes_with_the_last_wire_that_it_can_name() {
+    let arms = |other: &str| {
+        format!(
+            "labcraft 1\n\nfn h(k: i32, n: i32, v: i32) -> (x: i32) {{\n    x = match k {{\n        1 => yield n\n        2 => yield {other}\n        _ => yield v\n    }}\n}}\n"
+        )
+    };
+    let each = |other: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn h(n: i32, ok: bool, v: i32) -> (x: i32) {{\n    x = loop carry c = v {{\n        z = core.add(n, 1)\n        w = core.add({other}, 2)\n        next c = v\n        until ok\n    }}\n}}\n"
+        )
+    };
+    let entry = "wire n -> x via (120, 24) (120, 40)";
+    let part = json!({ "structure": "x", "part": "1" });
+    keeps_right(&arms("v"), &[entry], "structure.remove_part", part, &[]);
+    let nodes = json!({ "nodes": ["z"] });
+    keeps_right(&each("v"), &[entry], "node.delete", nodes.clone(), &[]);
+    keeps_right(&each("n"), &[entry], "node.delete", nodes, &[entry]);
+    // No wire is left in the function.
+    let last = "labcraft 1\n\nuse core\n\nfn h(n: i32) -> (x: i32) {\n    x = loop carry c = 0 {\n        z = core.add(n, 1)\n        next c = 1\n        until true\n    }\n}\n";
+    keeps(last, &[entry], "node.delete", json!({ "nodes": ["z"] }), &[]);
+}
+
+/// Commands.md 9.8: the route of a wire that crossed the edge of the selection goes, by whatever name of its value the entry writes (#1226).
+/// The wire of `n` itself to another node keeps its own.
+#[test]
+fn an_entry_by_another_name_goes_when_the_second_name_moves_into_a_function() {
+    let body = "labcraft 1\n\nuse core\n\nfn h(n: i32) -> (m: i32, o: i32) {\n    b = n\n    m = core.add(b, 1)\n    o = core.neg(n)\n}\n";
+    let params = || json!({ "nodes": ["b"], "name": "made" });
+    let own = "wire n -> o via (8, 8)";
+    for start in ["n", "b"] {
+        let entry = format!("wire {start} -> m.a via (120, 24) (120, 40)");
+        assert_eq!(check(&with(body, &[&entry, own])), Vec::<String>::new());
+        keeps(body, &[&entry, own], "function.extract", params(), &[own]);
+    }
+}

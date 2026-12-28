@@ -121,7 +121,8 @@ struct Entry {
     reached: Rc<Inputs>,
     /// The wires that it named, among these.
     named: Rc<[usize]>,
-    lost_endpoint: bool,
+    /// Whether the node whose input the command replaced reads the value no more; none for another node.
+    lost_endpoint: Option<bool>,
     lost_read: bool,
 }
 
@@ -557,14 +558,26 @@ impl Ends<'_> {
 
     /// The entries that the command would make name another wire, each with the inputs of those that take its place, none when it
     /// goes. `copied`: as for [`copies`].
-    fn rewritten(&self, names: &Names, renamed: &HashMap<&str, &str>, copied: &mut usize) -> Vec<(Id, Vec<Option<String>>)> {
+    fn rewritten(
+        &self,
+        names: &Names,
+        renamed: &HashMap<&str, &str>,
+        copied: &mut usize,
+        is_read: &mut impl FnMut(&Entry) -> bool,
+    ) -> Vec<(Id, Vec<Option<String>>)> {
         let now = &self.now;
         if now.list.is_empty() {
-            // Replacing the last read drops its route. Other commands decide which disconnected entries to keep.
+            // The route goes with the last wire of its value to the node. An entry that named none stays, but for the read that was replaced.
             return self
                 .entries
                 .iter()
-                .filter(|entry| entry.lost_endpoint && (!entry.named.is_empty() || (entry.lost_read && entry.written.is_none())))
+                .filter(|entry| {
+                    if entry.named.is_empty() {
+                        entry.lost_read && entry.written.is_none()
+                    } else {
+                        entry.lost_endpoint.unwrap_or_else(|| !is_read(entry))
+                    }
+                })
                 .map(|entry| (entry.id, Vec::new()))
                 .collect();
         }
@@ -691,10 +704,10 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Entry>, Option<Vec<Wir
             .entry((Rc::as_ptr(&inputs), written.clone()))
             .or_insert_with(|| Rc::from(inputs.named(written.as_ref(), &reached.names).into_owned()))
             .clone();
-        let lost_endpoint = edit.replaced_input_of.as_ref() == Some(*loc)
-            && replaced_reads.as_ref().is_some_and(|(_, now)| edit.names.find(value).is_none_or(|name| !now.contains(&name)));
-        let lost_read =
-            lost_endpoint && replaced_reads.as_ref().is_some_and(|(was, _)| before.names.find(old_value).is_some_and(|name| was.contains(&name)));
+        let lost_endpoint = (edit.replaced_input_of.as_ref() == Some(*loc))
+            .then(|| replaced_reads.as_ref().is_some_and(|(_, now)| edit.names.find(value).is_none_or(|name| !now.contains(&name))));
+        let lost_read = lost_endpoint == Some(true)
+            && replaced_reads.as_ref().is_some_and(|(was, _)| before.names.find(old_value).is_some_and(|name| was.contains(&name)));
         touched.push(Entry {
             id: *id,
             value: (old_value.clone(), value.clone()),
@@ -770,7 +783,18 @@ pub(crate) fn routes(edit: &mut Edit, judge: &dyn Judge, renamed: &[Renamed]) ->
         }
     }
     let mut copied = edit.points_copied;
-    let to: HashMap<Id, Vec<Option<String>>> = ends.iter().flat_map(|of| of.rewritten(&reached.names, &renamed, &mut copied)).collect();
+    // A text that is not drawn shows no wire: what its nodes read tells which are left.
+    let mut read: HashMap<Rc<Loc>, HashSet<Name>> = HashMap::new();
+    let mut is_read = |entry: &Entry| {
+        drawn.is_empty() && {
+            let read = read.entry(Rc::clone(&entry.node)).or_insert_with(|| reads::of(&*edit, judge, function, &index, &entry.node));
+            edit.names.find(&entry.value.1).is_some_and(|name| read.contains(&name))
+        }
+    };
+    let mut to: HashMap<Id, Vec<Option<String>>> = HashMap::new();
+    for of in &ends {
+        to.extend(of.rewritten(&reached.names, &renamed, &mut copied, &mut is_read));
+    }
     edit.points_copied = copied;
     if !to.is_empty() {
         rewrite(edit, &to);

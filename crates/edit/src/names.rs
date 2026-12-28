@@ -231,6 +231,7 @@ type Reached = HashMap<(Name, (Name, bool)), HashSet<Option<Name>>>;
 /// their readers, the routes of the wires to those, and the input of a loop that a clause names. The values of a name in the
 /// other bodies keep it.
 pub(crate) fn rename_in_bodies(edit: &mut Edit, judge: &dyn Judge, renames: &Renames) -> Result<(), EditError> {
+    let nodes = crate::fragment::nodes_named(edit, judge, |name| renames.contains_key(&name))?;
     let function = edit.body_function()?.clone();
     // The bodies that bind each name: a reader sees the value of the nearest of them (R-3).
     let mut binders: HashMap<Name, HashSet<scope::BodyPath>> = HashMap::new();
@@ -382,7 +383,7 @@ pub(crate) fn rename_in_bodies(edit: &mut Edit, judge: &dyn Judge, renames: &Ren
             end.terminal = Some(Terminal::Name(*to));
         }
     }
-    Ok(())
+    crate::fragment::follow_names(edit, &nodes)
 }
 
 /// The arms of an `events` whose source is `from` wait on `to` (spec 6.5): a notifier whose value takes another name in a walk
