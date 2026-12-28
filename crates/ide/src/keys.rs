@@ -97,6 +97,9 @@ pub const RENAME: &str = "ide.rename";
 /// F12: on the canvas, the function of the call selected (notation 2.6); in the view `Text`, and by Ctrl+click there, where the
 /// name at the cursor is defined (ide.md 7).
 pub const DEFINITION: &str = "ide.go_to_definition";
+/// Shift+F12 (ide.md 4, `Search`): every use of the function, the type or the element that its parameters name, as those of
+/// `project.uses`; with none, of what the keyboard is on.
+pub const USES: &str = "ide.find_uses";
 /// Back and Forward (ide.md 3).
 pub const BACK: &str = "view.back";
 pub const FORWARD: &str = "view.forward";
@@ -519,7 +522,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
         Menu::new("File", groups(offers, file)).role(MenuRole::File),
         Menu::new("Edit", groups(offers, edit)).role(MenuRole::Edit),
         Menu::new("View", groups(offers, view)).role(MenuRole::View),
-        Menu::new("Go", groups(offers, vec![entries(&[BACK, FORWARD]), entries(&[DEFINITION])])),
+        Menu::new("Go", groups(offers, vec![entries(&[BACK, FORWARD]), entries(&[DEFINITION, USES])])),
         Menu::new("Run", groups(offers, run)),
         Menu::new("Help", groups(offers, help)).role(MenuRole::Help),
     ])
@@ -769,7 +772,7 @@ mod tests {
             assert!(edit.iter().any(|found| found == path), "{path}: {edit:?}");
         }
         assert!(!edit.iter().any(|found| found.contains("definition") || found.contains("palette")), "{edit:?}");
-        assert_eq!(paths(&DESKTOP, "Go"), ["Back", "Forward", "-", "Go to definition"]);
+        assert_eq!(paths(&DESKTOP, "Go"), ["Back", "Forward", "-", "Go to definition", "Find every use"]);
         let titles: Vec<String> = menus(&DESKTOP).menus.into_iter().map(|menu| menu.title).collect();
         assert_eq!(titles, ["File", "Edit", "View", "Go", "Run", "Help"]);
     }

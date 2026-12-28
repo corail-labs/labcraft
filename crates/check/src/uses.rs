@@ -1,5 +1,5 @@
 //! Where the files of a check use a type, or one of its members, a field or a variant (commands.md 6.7,
-//! `type.rename_member` and `type.uses`): from what passes 3 and 4 found out about each path, never from the text, so
+//! `type.rename_member` and `type.uses`), a function or an element of a panel (6.2, `project.uses`): from what passes 3 and 4 found out about each path, never from the text, so
 //! that a member of the same name in another type is left alone (architecture 15.2).
 //!
 //! Where pass 4 gave a value no type, what the text says of it is asked (`uses/values.rs`). A path that names the member
@@ -14,9 +14,10 @@ use labcraft_graph::{
     Arg, Arm, Body, Call, Clause, ClauseKind, Constant, Decl, Id, LayoutKind, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement,
     StatementKind, StructLit, Target, TypeExpr,
 };
-use labcraft_types::{Interner, Name, Ty, TyId};
+use labcraft_types::{Interner, Name, Span, Ty, TyId};
 
-use crate::{Checked, CheckedFile, Meaning, Resolved};
+use crate::primitives::{PrimitiveLibrary, primitive};
+use crate::{Checked, CheckedFile, DeclaredLibrary, Meaning, Resolved};
 
 mod values;
 
@@ -51,7 +52,7 @@ impl MemberPlaces {
     }
 }
 
-/// What uses a type in a file.
+/// What uses a type, a function or an element in a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum User {
     /// A node, as an editing command names it (commands.md 9.2): the name of its line, or its label; `@N` for a node with no
@@ -59,7 +60,7 @@ pub enum User {
     Node(String),
     /// A line that reads a field and draws no node (`k = step.low`, spec 11), by the value that it names.
     Value(Name),
-    /// An input of the function: its type or its default.
+    /// An input of the function: its type or its default, a function given as one included.
     Input(Name),
     /// An output of the function: its type, or what a line gives it without a node (`y = step.low`).
     Output(Name),
@@ -71,10 +72,20 @@ pub enum User {
 
 /// One use: its file, by its index in [`Checked::files`], and the line where what uses it starts, from 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TypeUse {
+pub struct Use {
     pub file: u32,
     pub user: User,
     pub line: u32,
+    /// Where the text of what uses it is.
+    pub span: Option<Span>,
+}
+
+/// What uses a function or an element of a panel, file by file, each node once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Uses {
+    pub uses: Vec<Use>,
+    /// There are more than the limit asked.
+    pub truncated: bool,
 }
 
 /// The places that name a member after a value whose type nothing tells, or in a construction or a variant of a type that
@@ -90,7 +101,7 @@ pub struct UnresolvedPlaces {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TypeUses {
     /// File by file, each node once.
-    pub uses: Vec<TypeUse>,
+    pub uses: Vec<Use>,
     /// There are more than the limit asked.
     pub truncated: bool,
     /// Of a member alone, and none while there are more uses than the limit.
@@ -149,7 +160,7 @@ impl Checked {
     /// Every place that names the member `member` of this type, by the index of its file: one entry per file that names it.
     pub fn places_of_member(&self, names: &Interner, of: TypeName, member: Name) -> Vec<(u32, MemberPlaces)> {
         let mut found = Vec::new();
-        let mut search = Search::new(self, names, of, Some(member), Asked::Places, 0);
+        let mut search = Search::of_type(self, names, of, Some(member), Asked::Places, 0);
         for (index, file) in self.files.iter().enumerate() {
             search.file(index, file);
             let places = std::mem::take(&mut search.places);
@@ -165,14 +176,66 @@ impl Checked {
     /// What uses this type, or its member `member`, file by file, each node once: at most `limit`, and as many unresolved
     /// places.
     pub fn uses_of_type(&self, names: &Interner, of: TypeName, member: Option<Name>, limit: usize) -> TypeUses {
-        let mut search = Search::new(self, names, of, member, Asked::Users, limit);
-        for (index, file) in self.files.iter().enumerate() {
-            if search.full {
-                break;
-            }
-            search.file(index, file);
-        }
+        let mut search = Search::of_type(self, names, of, member, Asked::Users, limit);
+        search.files(&self.files);
         TypeUses { uses: search.uses, truncated: search.full, unresolved: search.unresolved }
+    }
+
+    /// The function that a call from a file of the root names `name`: `settle`, `bench.width`, `core.add`. `None` when no
+    /// library that the check read declares it, and it is no primitive.
+    pub fn function_called(&self, names: &Interner, name: &str) -> Option<Meaning> {
+        let (library, own) = name.rsplit_once('.').unwrap_or(("", name));
+        let own = names.find(own)?;
+        if let Some(primitives) = PrimitiveLibrary::from_name(library).filter(|primitives| !self.replaces(*primitives)) {
+            return primitive(primitives, names.resolve(own)).map(|_| Meaning::Primitive { library: primitives, name: own });
+        }
+        let (index, found) = self.library_called(library)?;
+        found.functions.contains_key(&own).then_some(Meaning::Function { library: index, name: own })
+    }
+
+    /// The type that a file of the root names `name`: `Step`, `bench.Step`. `None` when no library that the check read declares it.
+    pub fn type_called(&self, names: &Interner, name: &str) -> Option<TypeName> {
+        let (library, own) = name.rsplit_once('.').unwrap_or(("", name));
+        let own = names.find(own)?;
+        let (index, found) = self.library_called(library)?;
+        found.types.contains_key(&own).then_some(TypeName { library: index, name: own })
+    }
+
+    /// The library that a file of the root names `library`: one of the project takes the name of a dependency, and of a primitive
+    /// library that gives way (`docs/cli.md`, section 3).
+    pub fn library_called(&self, library: &str) -> Option<(u32, &DeclaredLibrary)> {
+        let named = || self.libraries.iter().enumerate().filter(|(_, found)| found.name == library);
+        let (index, found) = named().find(|(_, found)| found.checked).or_else(|| named().next())?;
+        Some((u32::try_from(index).ok()?, found))
+    }
+
+    /// What calls this function or passes it by its name, at most `limit`: `function` is a [`Meaning::Function`] or a
+    /// [`Meaning::Primitive`].
+    pub fn uses_of_function(&self, names: &Interner, function: Meaning, limit: usize) -> Uses {
+        let mut search = Search::new(self, names, Asked::Users, limit);
+        search.meant = Some(function);
+        let declared = match function {
+            Meaning::Function { library, name } => self.libraries.get(library as usize).map(|found| (library, name, found.name.as_str())),
+            Meaning::Primitive { library, name } => Some((u32::MAX, name, library.as_str())),
+            _ => None,
+        };
+        if let Some((library, name, prefix)) = declared {
+            search.of = Some(TypeName { library, name });
+            search.prefix = segments(prefix);
+        }
+        search.files(&self.files);
+        Uses { uses: search.uses, truncated: search.full }
+    }
+
+    /// What names the element `element` of the panel of the function of this file, at most `limit`: `ui.get`, `ui.set`, an
+    /// argument, an arm of an `events`. `None` when the panel has no such element.
+    pub fn uses_of_element(&self, names: &Interner, file: usize, element: Name, limit: usize) -> Option<Uses> {
+        let found = self.files.get(file)?;
+        let item = found.file.panel.iter().flat_map(|panel| &panel.items).find(|item| item.name == element)?;
+        let mut search = Search::new(self, names, Asked::Users, limit);
+        search.meant = Some(Meaning::Element(item.id));
+        search.file(file, found);
+        Some(Uses { uses: search.uses, truncated: search.full })
     }
 }
 
@@ -227,7 +290,10 @@ struct Constructions {
 
 struct Search<'a> {
     names: &'a Interner,
-    of: TypeName,
+    /// Where the type or the function searched is declared; `None` for an element, and the library of no file for a primitive.
+    of: Option<TypeName>,
+    /// The function or the element searched, as a path that names it means it; `None` for a type.
+    meant: Option<Meaning>,
     member: Option<Name>,
     /// The type that its values have; `None` for an alias or an opaque type, which only its name uses.
     own: Option<TyId>,
@@ -241,7 +307,7 @@ struct Search<'a> {
     limit: usize,
     /// More uses than `limit`.
     full: bool,
-    uses: Vec<TypeUse>,
+    uses: Vec<Use>,
     places: MemberPlaces,
     unresolved: UnresolvedPlaces,
     unresolved_seen: HashSet<(u32, u32)>,
@@ -258,19 +324,30 @@ struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
-    fn new(checked: &'a Checked, names: &'a Interner, of: TypeName, member: Option<Name>, asked: Asked, limit: usize) -> Self {
-        let prefix = checked.libraries.get(of.library as usize).map_or("", |library| library.name.as_str());
+    fn of_type(checked: &'a Checked, names: &'a Interner, of: TypeName, member: Option<Name>, asked: Asked, limit: usize) -> Self {
+        let library = checked.libraries.get(of.library as usize);
         Search {
-            names,
-            of,
+            of: Some(of),
             member,
             own: checked.own_type(of),
-            is_struct: checked
-                .libraries
-                .get(of.library as usize)
+            is_struct: library
                 .and_then(|library| library.types.get(&of.name))
                 .is_some_and(|declared| matches!(checked.types.get(declared.definition), Ty::Struct(_))),
-            prefix: prefix.split('.').filter(|part| !part.is_empty()).collect(),
+            prefix: segments(library.map_or("", |library| library.name.as_str())),
+            ..Search::new(checked, names, asked, limit)
+        }
+    }
+
+    /// A search of nothing yet.
+    fn new(checked: &'a Checked, names: &'a Interner, asked: Asked, limit: usize) -> Self {
+        Search {
+            names,
+            of: None,
+            meant: None,
+            member: None,
+            own: None,
+            is_struct: false,
+            prefix: Vec::new(),
             types: Types::new(checked, names),
             asked,
             limit,
@@ -286,6 +363,16 @@ impl<'a> Search<'a> {
             line_names: None,
             constructions: Constructions::default(),
             values: None,
+        }
+    }
+
+    /// Each file, until there are more uses than the limit.
+    fn files(&mut self, files: &'a [CheckedFile]) {
+        for (index, file) in files.iter().enumerate() {
+            if self.full {
+                break;
+            }
+            self.file(index, file);
         }
     }
 
@@ -434,7 +521,15 @@ impl<'a> Search<'a> {
                     self.operand(value, holder);
                 }
             }
-            Operand::Number(..) | Operand::Text(..) | Operand::Bool(..) | Operand::None(_) | Operand::Bracket(..) | Operand::Hole(_) => {}
+            // `[f]`, an array of one function.
+            Operand::Bracket(id, _) => {
+                if let Some(Meaning::ArrayOfFunction { library, name }) = self.file.map(|file| file.resolved.of(*id))
+                    && self.meant == Some(Meaning::Function { library, name })
+                {
+                    self.used(holder);
+                }
+            }
+            Operand::Number(..) | Operand::Text(..) | Operand::Bool(..) | Operand::None(_) | Operand::Hole(_) => {}
         }
     }
 
@@ -473,7 +568,7 @@ impl<'a> Search<'a> {
         }
         // A type of a library that the file does not import, or one with an error: its name says which it is.
         match self.types.named(file.library, literal.path.first, &literal.path.rest) {
-            Some(named) if named == self.of && self.own.is_some() => Builds::This,
+            Some(named) if Some(named) == self.of && self.own.is_some() => Builds::This,
             Some(_) => Builds::Another,
             None => Builds::Unknown,
         }
@@ -500,8 +595,8 @@ impl<'a> Search<'a> {
     }
 
     fn type_expr(&mut self, ty: &TypeExpr, holder: Holder<'a>) {
-        // A type written names no member.
-        if self.member.is_some() {
+        // A type written names no member, no function and no element.
+        if self.member.is_some() || self.meant.is_some() {
             return;
         }
         match ty {
@@ -539,6 +634,13 @@ impl<'a> Search<'a> {
 
     /// A path that reads a value and its fields, or that names a variant, by what it means; `called`, what a call calls.
     fn named(&mut self, path: &Path, meaning: Meaning, called: bool, holder: Holder<'a>) {
+        if let Some(meant) = self.meant {
+            // `lib.f` too, in a file that does not import `lib`.
+            if meaning == meant || (meaning == Meaning::None && !path.rest.is_empty() && self.writes(path.first, &path.rest)) {
+                self.used(holder);
+            }
+            return;
+        }
         let Some((last, head)) = path.rest.split_last() else { return };
         match meaning {
             Meaning::Value(value) => self.fields_of(path, value, holder),
@@ -555,7 +657,7 @@ impl<'a> Search<'a> {
                     let library = self.file.map_or(u32::MAX, |file| file.library);
                     match self.types.named(library, path.first, head) {
                         // `lib.Verdict.Pass`, in a file that does not import `lib`.
-                        Some(named) if named == self.of && !self.is_struct && *last == member => {
+                        Some(named) if Some(named) == self.of && !self.is_struct && *last == member => {
                             self.places.segments.insert(path.id, path.rest.len());
                             self.used(holder);
                         }
@@ -624,11 +726,12 @@ impl<'a> Search<'a> {
     }
 
     fn writes(&self, first: Name, rest: &[Name]) -> bool {
+        let Some(of) = self.of else { return false };
         let (head, last) = match rest.split_last() {
-            None => return first == self.of.name && self.file.is_some_and(|file| file.library == self.of.library),
+            None => return first == of.name && self.file.is_some_and(|file| file.library == of.library),
             Some((last, middle)) => (middle, *last),
         };
-        last == self.of.name
+        last == of.name
             && self.prefix.len() == head.len() + 1
             && std::iter::once(&first).chain(head).zip(&self.prefix).all(|(name, part)| self.names.resolve(*name) == *part)
     }
@@ -641,7 +744,8 @@ impl<'a> Search<'a> {
             self.full = true;
             return;
         }
-        let line = self.line(holder.id());
+        let span = self.file.and_then(|file| file.source_map.span(holder.id()));
+        let line = span.map_or(0, |span| span.start.line);
         let user = match holder {
             Holder::Type(_) => User::Type,
             Holder::Input(_, name) => User::Input(name),
@@ -650,7 +754,7 @@ impl<'a> Search<'a> {
             Holder::Value(_, name) => User::Value(name),
             Holder::Node(statement) => User::Node(self.name_of(statement, line)),
         };
-        self.uses.push(TypeUse { file: self.index, user, line });
+        self.uses.push(Use { file: self.index, user, line, span });
     }
 
     fn line(&self, id: Id) -> u32 {
@@ -727,6 +831,11 @@ impl<'a> Search<'a> {
             }
         }
     }
+}
+
+/// The name of a library, segment by segment.
+fn segments(library: &str) -> Vec<&str> {
+    library.split('.').filter(|part| !part.is_empty()).collect()
 }
 
 /// The values that an operand reads, themselves or a field.

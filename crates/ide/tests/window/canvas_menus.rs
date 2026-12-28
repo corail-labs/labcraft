@@ -22,7 +22,7 @@ fn copy(harness: &mut Harness<'_, State>) -> String {
     copied(harness).expect("the text of the copy")
 }
 
-fn greyed(harness: &Harness<'_, State>, name: &str) -> bool {
+pub(super) fn greyed(harness: &Harness<'_, State>, name: &str) -> bool {
     use egui_kittest::kittest::NodeT as _;
     menu_entry(harness, name).accesskit_node().is_disabled()
 }

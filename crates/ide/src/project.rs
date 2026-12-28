@@ -17,6 +17,7 @@ use crate::context::{DELETE_KEY, RENAME_KEY, entry, named};
 use crate::help_on::{self, On, Topic};
 use crate::pane::Pane;
 use crate::panels::{self, Asked, Callable, Callables, Makes, NewFunction, Renaming, counted};
+use crate::search::{self, Sought};
 use crate::{keys, table};
 
 /// What the mark at the end of a line means.
@@ -368,6 +369,11 @@ impl Tree {
         self.chosen().filter(|_| self.has_keyboard(ctx))?.function().map(str::to_owned)
     }
 
+    /// The function or the type whose line has the keyboard: the one that the key of `Find every use` looks for.
+    pub fn sought(&self, ctx: &egui::Context, callables: &Callables) -> Option<Sought> {
+        self.chosen().filter(|_| self.has_keyboard(ctx)).and_then(|held| sought_of(held, callables))
+    }
+
     /// The folder of the line chosen, where the `+` of the header writes; the root for any other line.
     pub fn folder(&self) -> String {
         self.chosen().and_then(|held| folder_of(&held.what).or_else(|| Some(split_file(held.file()?).0))).unwrap_or_default().to_owned()
@@ -555,6 +561,7 @@ impl Tree {
             open: held.place.open,
             shown,
             mark: detached.then_some((Icon::DetachedMode, IN_ITS_WINDOW)),
+            tail: None,
         };
         if !held.place.stop {
             lines::title(ui, rect, &line);
@@ -613,6 +620,7 @@ impl Tree {
                         ui.separator();
                         new_menu(ui, split_file(file).0, given.new);
                         ui.separator();
+                        asked.extend(uses_entry(ui, held, given));
                         asked.extend(help_entry(ui, held, given));
                     });
                     if back {
@@ -634,6 +642,7 @@ impl Tree {
                         asked.extend(window_entry(ui, tab, detached, view));
                         ui.separator();
                     }
+                    asked.extend(uses_entry(ui, held, given));
                     asked.extend(help_entry(ui, held, given));
                 });
             }
@@ -662,6 +671,22 @@ fn window_entry(ui: &mut egui::Ui, tab: &Opened, detached: bool, view: &Publishe
     }
     let can = if view.in_windows { Err(crate::catalog::DOCKED_BY_THE_MODE.to_owned()) } else { Ok(()) };
     entry(ui, "view.dock", None, can).then(|| Asked::Command("view.dock".to_owned(), tab.params()))
+}
+
+/// `Find every use` of a line.
+fn uses_entry(ui: &mut egui::Ui, held: &Held, given: &Given<'_>) -> Option<Asked> {
+    let sought = sought_of(held, given.callables)?;
+    search::entry(ui, given.keymap).then(|| sought.asked())
+}
+
+/// The function or the type of a line, as `project.uses` names it.
+fn sought_of(held: &Held, callables: &Callables) -> Option<Sought> {
+    match &held.what {
+        What::Function(_) => held.function().map(|function| Sought::Function(function.to_owned())),
+        What::Type(_) => held.file().map(|file| Sought::Type(search::type_of_file(file))),
+        What::Callable(at) => callables.list.get(*at).and_then(search::of_callable),
+        _ => None,
+    }
 }
 
 /// `Help` of a line, what leads elsewhere last.

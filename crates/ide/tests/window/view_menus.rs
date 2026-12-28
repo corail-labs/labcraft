@@ -321,6 +321,7 @@ fn the_menu_of_the_text_of_a_shipped_library_greys_what_would_write() {
 const RENAME: &str = "Rename… F2";
 const FREE: &str = "Remove the fixed position";
 const DELETE: &str = "Delete Delete";
+const USES: &str = "Find every use Shift+F12";
 
 /// `y` fixed at (160, 0); `x`, free, is then placed 8 under its lowest edge, 48 (spec 11.5): at (0, 56).
 const HALF_FIXED: &str = "labcraft 1\n\nfn panelled(x: f64) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n    indicator y: numeric\n}\n\nlayout {\n    element y at (160, 0)\n}\n";
@@ -346,7 +347,7 @@ fn panel_file(harness: &Harness<'_, State>) -> String {
     text_of(harness, "/p/panelled.lcf")
 }
 
-/// ide.md 3: `Rename…` (F2) and `Remove the fixed position`, then `Delete`; the second greyed on an element placed
+/// ide.md 3: `Rename…` (F2) and `Remove the fixed position`, then `Delete`, then `Find every use`; the second greyed on an element placed
 /// automatically. A right click on an element outside the selection selects it.
 #[test]
 fn the_menu_of_an_element_selects_it_and_has_its_entries() {
@@ -365,13 +366,13 @@ fn the_menu_of_an_element_selects_it_and_has_its_entries() {
         assert_eq!(selected(&harness), ["x"]);
         menu_of(&mut harness, "y");
         assert_eq!(selected(&harness), ["y"], "selected by the right click");
-        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (FREE, true), (DELETE, true)]), "{theme}");
+        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (FREE, true), (DELETE, true), (USES, true)]), "{theme}");
         shot(&mut harness, &format!("view-menu-panel-{theme}"));
         harness.key_press(Key::Escape);
         steps(&mut harness, 3);
         menu_of(&mut harness, "x");
         assert_eq!(selected(&harness), ["x"]);
-        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (FREE, false), (DELETE, true)]), "{theme}");
+        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (FREE, false), (DELETE, true), (USES, true)]), "{theme}");
         assert_eq!(panel_file(&harness), HALF_FIXED, "a right click writes nothing");
     }
 }
@@ -440,7 +441,7 @@ fn the_menu_of_one_of_two_elements_selected_acts_on_both() {
     assert_eq!(selected(&harness), ["x", "y"]);
     menu_of(&mut harness, "y");
     assert_eq!(selected(&harness), ["x", "y"], "both stay selected");
-    assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, false), (FREE, false), (DELETE, true)]));
+    assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, false), (FREE, false), (DELETE, true), (USES, false)]));
     choose(&mut harness, DELETE, "");
     steps(&mut harness, 3);
     let text = panel_file(&harness);
@@ -459,7 +460,7 @@ fn remove_the_fixed_position_acts_on_the_elements_selected() {
     click(&mut harness, x.center());
     click_at(&mut harness, y.center(), Modifiers::COMMAND);
     menu_of(&mut harness, "x");
-    assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, false), (FREE, true), (DELETE, true)]));
+    assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, false), (FREE, true), (DELETE, true), (USES, false)]));
     choose(&mut harness, FREE, "");
     steps(&mut harness, 3);
     // Both free: the section `layout`, empty, is removed (spec 5.2).

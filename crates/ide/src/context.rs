@@ -38,21 +38,27 @@ pub fn menu_at_pointer(ui: &Ui, id: Id, clicked: bool, entries: impl FnOnce(&mut
     Popup::menu(&ui.response()).id(id).open_memory(opened).at_pointer_fixed().show(entries);
 }
 
-/// The menu of the lines of the list `of`, drawn once after them: `Copy`, and `Help`, with its key `help`, on a line that has one, which is
-/// given back once chosen. `clicked`, the text of the line right-clicked in this frame, and what its help is on: kept from the click,
-/// since the lines can go or change under the menu.
-pub fn line_menu(ui: &Ui, of: &str, clicked: Option<(String, Option<Topic>)>, help: Option<&str>) -> Option<Topic> {
-    let id = Id::unique(("labcraft-copy", of));
-    let (mut count, mut line) = ui.data(|data| data.get_temp::<(u64, (String, Option<Topic>))>(id)).unwrap_or_default();
+/// The menu of what a list drew, drawn once after it. `clicked`, what was right-clicked in this frame: kept from the click for `entries`,
+/// since the list can change under the menu.
+pub fn menu_of_clicked<T: Clone + Send + Sync + 'static>(ui: &Ui, id: Id, clicked: Option<T>, entries: impl FnOnce(&mut Ui, T)) {
     let opened = clicked.is_some();
     if let Some(clicked) = clicked {
         // A menu of its own for each click: egui closes an open one on a click, so a click on another line would only close it.
-        (count, line) = (count.wrapping_add(1), clicked);
-        ui.data_mut(|data| data.insert_temp(id, (count, line.clone())));
+        ui.data_mut(|data| {
+            let count = data.get_temp::<(u64, T)>(id).map_or(1, |(count, _)| count.wrapping_add(1));
+            data.insert_temp(id, (count, clicked));
+        });
     }
-    let (text, about) = line;
+    if let Some((count, kept)) = ui.data(|data| data.get_temp::<(u64, T)>(id)) {
+        menu_at_pointer(ui, id.with(count), opened, |ui| entries(ui, kept));
+    }
+}
+
+/// The menu of the lines of the list `of`, drawn once after them: `Copy`, and `Help`, with its key `help`, on a line that has one, which is
+/// given back once chosen. `clicked`, the text of the line right-clicked in this frame, and what its help is on.
+pub fn line_menu(ui: &Ui, of: &str, clicked: Option<(String, Option<Topic>)>, help: Option<&str>) -> Option<Topic> {
     let mut chosen = None;
-    menu_at_pointer(ui, id.with(count), opened, |ui| {
+    menu_of_clicked(ui, Id::unique(("labcraft-copy", of)), clicked, |ui, (text, about)| {
         if entry(ui, keys::COPY, None, Ok(())) {
             ui.ctx().copy_text(text);
         }

@@ -55,6 +55,15 @@ pub struct Line<'a> {
     pub shown: bool,
     /// A weak icon at the end of the line, and what it means, for the readers of the screen.
     pub mark: Option<(Icon, &'a str)>,
+    /// A short weak text at the end of the line, never cut: a count, or the number of a line.
+    pub tail: Option<&'a str>,
+}
+
+impl<'a> Line<'a> {
+    /// A plain line that nothing holds.
+    pub const fn new(icon: Icon, name: &'a str) -> Line<'a> {
+        Line { depth: 0, icon, name, note: None, tone: Tone::Plain, strong: false, open: None, shown: false, mark: None, tail: None }
+    }
 }
 
 /// Where a line is in its tree, for [`step`].
@@ -171,10 +180,7 @@ pub fn show(ui: &mut egui::Ui, id: Id, rect: Rect, line: &Line<'_>) -> Response 
         paint(ui, rect, line, response.hovered() || response.context_menu_opened(), response.has_focus());
     }
     response.widget_info(|| {
-        let name = match line.note {
-            Some(note) => format!("{}  {note}", line.name),
-            None => line.name.to_owned(),
-        };
+        let name = [line.note, line.tail].into_iter().flatten().fold(line.name.to_owned(), |name, more| format!("{name}  {more}"));
         egui::WidgetInfo::labeled(Role::TreeItem, true, name)
     });
     ui.ctx().accesskit_node_builder(id, |node| {
@@ -245,6 +251,13 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
     if let Some((mark, _)) = line.mark {
         icon::paint(ui, Rect::from_center_size(egui::pos2(end - 7.0, y), Vec2::splat(14.0)), mark, tokens.text_weak);
         end -= ICON;
+    }
+    if let Some(tail) = line.tail {
+        let tail = egui::WidgetText::from(egui::RichText::new(tail).small().color(tokens.text_weak));
+        let tail = tail.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Small);
+        end -= tail.size().x;
+        painter.galley(egui::pos2(end, y - tail.size().y / 2.0), tail, tokens.text_weak);
+        end -= MARGIN;
     }
     let note = line.note.map(|note| layout(note, f32::INFINITY));
     let kept = note.as_ref().map_or(0.0, |note| note.size().x + MARGIN);
@@ -318,7 +331,7 @@ mod tests {
     }
 
     fn line(name: &str) -> Line<'_> {
-        Line { depth: 0, icon: Icon::Folder, name, note: None, tone: Tone::Plain, strong: false, open: None, shown: false, mark: None }
+        Line::new(Icon::Folder, name)
     }
 
     /// A thousand lines in a panel of 240 points: the ten or eleven that show are drawn, one under the other with no space, over
@@ -363,7 +376,7 @@ mod tests {
                 if show(ui, Id::unique("folder"), place(room, 0), &folder).clicked() {
                     *open = !*open;
                 }
-                let held = Line { depth: 1, note: Some("(2 errors)"), shown: true, ..line("a_name_that_is_cut_by_the_edge") };
+                let held = Line { depth: 1, note: Some("(2 errors)"), tail: Some("7"), shown: true, ..line("a_name_that_is_cut_by_the_edge") };
                 show(ui, Id::unique("held"), place(room, 1), &held);
             },
             false,
@@ -375,7 +388,7 @@ mod tests {
             (node.role(), node.data().level(), node.data().is_expanded())
         };
         assert_eq!(said(&harness, "folder"), (NodeRole::TreeItem, Some(1), Some(false)));
-        assert_eq!(said(&harness, "a_name_that_is_cut_by_the_edge  (2 errors)"), (NodeRole::TreeItem, Some(2), None));
+        assert_eq!(said(&harness, "a_name_that_is_cut_by_the_edge  (2 errors)  7"), (NodeRole::TreeItem, Some(2), None));
         harness.get_by_label("folder").click_accesskit();
         harness.run();
         assert_eq!(said(&harness, "folder").2, Some(true));

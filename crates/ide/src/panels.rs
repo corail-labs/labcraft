@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
+use craft_keymap::{CommandRef, Keymap};
 use egui::RichText;
 use kit_shell::behind::{self, Behind};
 use kit_shell::icon::{self, Icon};
@@ -22,12 +23,14 @@ use labcraft_types::printed::{diagnostic_line, printable_line};
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
-use crate::context::{line_clicked, line_from, line_menu};
+use crate::context::{line_clicked, line_from, line_menu, menu_of_clicked, named, right_clicked};
 use crate::grid;
 use crate::help_on::{self, On, Said, Topic};
 use crate::host::{Host, Reply};
 use crate::messages::{Notice, Offer};
 use crate::running::RunOn;
+use crate::search::{self, of_callable};
+use crate::{keys, table};
 
 /// What a panel asks the window for.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +49,9 @@ pub enum Asked {
     /// Show this function, and in its view `Text` this place of its file, lines and columns from 1: a click in
     /// `Problems`.
     ShowAt { function: String, file: String, line: u32, column: u32 },
+    /// A use of the list of `Search`: its function shown, its node selected in the middle of the canvas; `keep`, in a tab that stays and
+    /// takes the keyboard.
+    ShowUse { found: Box<crate::search::Use>, keep: bool },
     /// Show the function or the type of this file on its view `Text`, which offers back the text kept of it.
     ShowText { file: String },
     /// `Open the file` of a line of LabCraft in `Problems`: this file of the disk.
@@ -728,7 +734,8 @@ pub struct Shows<'a> {
 /// with its name under it, or in a list, as the menu … after the search field chooses (ide.md 4); each dragged onto the
 /// canvas. A drop in a window of its own (ide.md 9) gets the ghost drawn in the file shown all the same: the same block
 /// but for a band, accepted. The structures come first (notation 2.7): the one clicked, if any, is given back.
-pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) -> Option<StructureKind> {
+/// With the structure taken, what the menu of a function or of a type asks.
+pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>, keymap: &Keymap) -> (Option<StructureKind>, Option<Asked>) {
     let Shows { file, drawn_in, theme, list } = shows;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -751,12 +758,16 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) -
     let Callables { list: callables_list, ghost, blocks, search, truncated, .. } = callables;
     blocks.file = drawn_in.map(str::to_owned);
     let grid = !*list;
+    let mut clicked = None;
     // `grouped`: under the title of their library, which the names of the grid leave out.
     let mut shown = |ui: &mut egui::Ui, callables: &mut dyn Iterator<Item = &Callable>, grouped: bool| {
         if grid {
             ui.horizontal_wrapped(|ui| {
                 for callable in callables {
                     let response = cell(ui, callable, (grouped, entry_of(&catalog, callable).is_some()), blocks, theme);
+                    if right_clicked(ui, response.rect) {
+                        clicked = Some(callable.clone());
+                    }
                     dragged(ui, response, callable, &catalog, ghost, file);
                 }
             });
@@ -766,6 +777,9 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) -
                 let sense = if entry_of(&catalog, callable).is_some() { egui::Sense::drag() } else { egui::Sense::hover() };
                 let call = call_of(callable);
                 let response = ui.add(egui::Label::new(RichText::new(&call).monospace()).selectable(false).sense(sense));
+                if right_clicked(ui, response.rect) {
+                    clicked = Some(callable.clone());
+                }
                 if let Some(operator) = insertion::operator_of(&call) {
                     let beside = response.rect.right_center() + egui::vec2(8.0, 0.0);
                     let font = egui::TextStyle::Monospace.resolve(ui.style());
@@ -798,7 +812,24 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>) -
     if blocks.waiting() {
         ui.ctx().request_repaint();
     }
-    taken
+    (taken, callable_menu(ui, clicked, keymap))
+}
+
+/// The menu of a function or of a type of the Palette, `clicked` in this frame: `Find every use`, and `Help`.
+fn callable_menu(ui: &egui::Ui, clicked: Option<Callable>, keymap: &Keymap) -> Option<Asked> {
+    let mut asked = None;
+    menu_of_clicked(ui, egui::Id::unique("labcraft-callable-menu"), clicked, |ui, callable| {
+        if let Some(sought) = of_callable(&callable)
+            && search::entry(ui, keymap)
+        {
+            asked = Some(sought.asked());
+        }
+        let key = keys::key_of(keymap, &CommandRef::new(keys::HELP));
+        if named(ui, table::HELP_HERE, key.as_deref(), Ok(())) {
+            asked = Some(Asked::Help(Box::new(Topic::callable(&callable))));
+        }
+    });
+    asked
 }
 
 /// The name of the callable, a function or a type, with its library: `visa.open`, `visa.Session`; `settle` for one of the root.

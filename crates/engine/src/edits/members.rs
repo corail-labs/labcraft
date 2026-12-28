@@ -3,12 +3,12 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use labcraft_check::{Checked, MemberPlaces, TypeName, TypeUses, UnresolvedPlaces, User};
-use labcraft_graph::Decl;
+use labcraft_check::{Checked, MemberPlaces, TypeName, TypeUses, UnresolvedPlaces};
 use labcraft_types::Interner;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::command_error;
+use super::uses::written;
 use crate::error::CommandError;
 use crate::files::{bytes_of, text_of};
 use crate::params::Params;
@@ -67,7 +67,7 @@ pub(super) fn add_unresolved(session: &Session, params: &Params, result: &mut Va
 }
 
 /// The programs of the project that the check did not read, which say nothing of what they use.
-fn unread(session: &Session, checked: Option<&Checked>) -> Vec<String> {
+pub(super) fn unread(session: &Session, checked: Option<&Checked>) -> Vec<String> {
     let root = &session.root;
     let walked = crate::walk::walk(&*session.ws, std::slice::from_ref(root), Some(root), &session.config.limits);
     let read: HashSet<&str> = checked
@@ -83,12 +83,17 @@ fn unread(session: &Session, checked: Option<&Checked>) -> Vec<String> {
 /// `type.uses`: what uses a type of the project or of a shipped library, or one of its members, in the project.
 pub(crate) fn uses(session: &mut Session, params: &Params) -> Result<Value, CommandError> {
     let place = paths::judge(&*session.ws, &session.root, params.text("file")?, "file", Wanted::File, true)?;
-    let (bytes, shown) = bytes_of(session, &place, "file")?;
+    uses_in(session, &place, params.str("member"), MAX_USES, false)
+}
+
+/// What `type.uses` returns for the type of this file, at most `limit` uses; `with_text`, each with its text, for
+/// `project.uses`.
+pub(super) fn uses_in(session: &mut Session, place: &Place, member: Option<&str>, limit: usize, with_text: bool) -> Result<Value, CommandError> {
+    let (bytes, shown) = bytes_of(session, place, "file")?;
     super::refuse_no_type(std::path::Path::new(&shown), &shown)?;
     let text = text_of(bytes, "file", &shown)?;
-    let member = params.str("member").map(str::to_owned);
     let members = labcraft_edit::members_of(&shown, &text, &session.config.limits).map_err(command_error)?;
-    if let Some(member) = &member {
+    if let Some(member) = member {
         let Some(known) = &members else {
             return Err(CommandError::of("params.invalid", "member", "the type is an alias or opaque: it has no member (spec 3.2)"));
         };
@@ -98,7 +103,7 @@ pub(crate) fn uses(session: &mut Session, params: &Params) -> Result<Value, Comm
         }
     }
     let root = session.root.clone();
-    let replaced = matches!(&place, Place::Shipped(_)) && replaces(session, &shown);
+    let replaced = matches!(place, Place::Shipped(_)) && replaces(session, &shown);
     session.checked(&root)?;
     let session = &*session;
     let kept = session.kept_root().and_then(|kept| kept.checked.checked.first());
@@ -109,51 +114,24 @@ pub(crate) fn uses(session: &mut Session, params: &Params) -> Result<Value, Comm
     let Some((checked, names)) = kept else {
         return Ok(json!({ "uses": [], "unresolved": [], "unread": unread, "truncated": truncated }));
     };
-    let of = match &place {
+    let of = match place {
         Place::Project { .. } => type_of(checked, &shown),
         Place::Shipped(_) if replaced => None,
         Place::Shipped(_) => shipped_type(checked, names, &shown),
     };
-    let of = match (of, &place) {
+    let of = match (of, place) {
         (Some(of), _) if members.is_none() || checked.knows_members_of(of) => Some(of),
         // A shipped type whose library nothing imports has no use.
         (None, Place::Shipped(_)) => None,
         _ => return Err(command_error(labcraft_edit::uses_unknown(&shown, fault(checked, names, &shown).as_deref()))),
     };
-    let found = match (of, member.as_deref().map(|member| names.find(member))) {
-        (Some(of), None) => checked.uses_of_type(names, of, None, MAX_USES),
-        (Some(of), Some(Some(member))) => checked.uses_of_type(names, of, Some(member), MAX_USES),
+    let found = match (of, member.map(|member| names.find(member))) {
+        (Some(of), None) => checked.uses_of_type(names, of, None, limit),
+        (Some(of), Some(Some(member))) => checked.uses_of_type(names, of, Some(member), limit),
         _ => TypeUses::default(),
     };
     truncated |= found.truncated || found.unresolved.truncated;
-    let uses: Vec<Value> = found
-        .uses
-        .into_iter()
-        .filter_map(|found| {
-            let file = checked.files.get(found.file as usize)?;
-            let library = checked.libraries.get(file.library as usize)?;
-            let (kind, name) = match &file.file.decl {
-                Decl::Function(function) => ("function", function.name),
-                Decl::Extern(function) => ("function", function.name),
-                Decl::Type(declared) => ("type", declared.name),
-            };
-            let name = names.resolve(name);
-            let name = if library.name.is_empty() { name.to_owned() } else { format!("{}.{name}", library.name) };
-            let mut written = Map::new();
-            written.insert(kind.to_owned(), json!(name));
-            written.insert("file".to_owned(), json!(file.shown));
-            match found.user {
-                User::Value(name) => written.insert("value".to_owned(), json!(names.resolve(name))),
-                User::Node(node) => written.insert("node".to_owned(), json!(node)),
-                User::Input(name) => written.insert("terminal".to_owned(), json!(format!("input {}", names.resolve(name)))),
-                User::Output(name) => written.insert("terminal".to_owned(), json!(format!("output {}", names.resolve(name)))),
-                User::Element(name) => written.insert("element".to_owned(), json!(names.resolve(name))),
-                User::Type => None,
-            };
-            written.insert("line".to_owned(), json!(found.line));
-            Some(Value::Object(written))
-        })
-        .collect();
+    let uses = written(session, checked, names, found.uses, with_text);
     let unresolved = unresolved_json(checked, &found.unresolved);
     Ok(json!({ "uses": uses, "unresolved": unresolved, "unread": unread, "truncated": truncated }))
 }

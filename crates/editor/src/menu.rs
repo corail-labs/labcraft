@@ -1,6 +1,6 @@
 //! The context menus of the canvas (notation 2.6, "The context menus"): what a right click is on, which is what a click
 //! would take, and the menu it opens, built as data from the drawing, then drawn. Every menu has the same order: the
-//! entries of the thing, the common group, "Go to definition" and "Help". The names and the keys of the entries are the host's
+//! entries of the thing, the common group, "Go to definition", "Find every use" and "Help". The names and the keys of the entries are the host's
 //! ([`Words`]); why one is greyed is said here.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -45,6 +45,8 @@ pub const NOTHING_GOES_INTO: &str = "No node goes into this wire";
 const NO_INDICATOR: &str = "No indicator of the front panel shows a value of this type";
 /// Why "Go to definition" does nothing on the canvas.
 pub const NO_CALL: &str = "Go to definition: select one call on the diagram, or put the cursor on a name in the view Text";
+/// Why "Find every use" does nothing on the canvas.
+const NO_USES: &str = "Find every use: select one call on the diagram, or nothing for the function shown";
 const NO_DEFINITION: &str = "No file that LabCraft can show defines it: a primitive of the language, or a function of a folder outside the project";
 
 macro_rules! entries {
@@ -149,6 +151,7 @@ entries! {
     Delete,
     // What leads elsewhere.
     Definition,
+    Uses,
     Help,
 }
 
@@ -468,6 +471,13 @@ fn definition(drawing: &Drawing, placed: usize) -> Option<Result<&str, &'static 
     Some(if node.opens.is_empty() { Err(NO_DEFINITION) } else { Ok(&node.opens) })
 }
 
+/// The function that the call `placed` calls: by the name that the IDE lists, else as the text writes it (a primitive); none for a
+/// node that is no call.
+fn called(drawing: &Drawing, placed: usize) -> Option<&str> {
+    let node = drawing.placed.get(placed).filter(|node| node.calls)?;
+    Some(if node.opens.is_empty() { &node.what } else { &node.opens })
+}
+
 impl Around<'_> {
     /// `Cut`, `Copy`, `Paste`, `Duplicate`, `Delete`, always in that order, on `selection`.
     fn common(&self, selection: &Selection, deletes: Deletes) -> Vec<Item> {
@@ -504,11 +514,12 @@ impl Around<'_> {
         self.drawing.placed.iter().filter(move |node| !node.name.is_empty() && nodes.contains(node.name.as_str()))
     }
 
-    /// "Go to definition" of a call; greyed on one that no file shown defines, absent on another node.
+    /// "Go to definition" of a call, greyed on one that no file shown defines, and "Find every use"; neither on another node.
     fn definition(&self, placed: usize) -> Vec<Item> {
         let Some(found) = definition(self.drawing, placed) else { return Vec::new() };
         let open = Intent::Open { function: found.unwrap_or_default().to_owned() };
-        vec![Item::intent(Entry::Definition, open).greyed(found.err())]
+        let uses = called(self.drawing, placed).map(|function| Item::intent(Entry::Uses, Intent::Uses { function: function.to_owned() }));
+        std::iter::once(Item::intent(Entry::Definition, open).greyed(found.err())).chain(uses).collect()
     }
 
     /// "Take a field ▸" on the value of the terminal `port`, when it is a struct (notation 2.7).
@@ -808,7 +819,7 @@ impl Around<'_> {
         };
         let help = Item::intent(Entry::Help, Intent::Help(about));
         match groups.last_mut() {
-            // After "Go to definition", in the group of what leads elsewhere.
+            // Last in the group of what leads elsewhere.
             Some(last) if matches!(target, Target::Port(_) | Target::Node { .. }) => last.push(help),
             _ => groups.push(vec![help]),
         }
@@ -821,15 +832,26 @@ impl Canvas {
     /// that the IDE lists, for F12 (notation 2.6); else why there is none.
     pub fn definition_of(&self, selection: &Selection) -> Result<String, &'static str> {
         let Some(drawing) = &self.drawing else { return Err(NO_CALL) };
-        let found = self.index.find(drawing, selection);
-        let placed = match (found.nodes.first(), found.nodes.len()) {
-            (Some(&placed), 1) => placed,
-            (None, _) if selection.is_empty() => {
-                self.port_focus.and_then(|port| drawing.ports.get(port)).and_then(|port| port.placed).ok_or(NO_CALL)?
-            }
-            _ => return Err(NO_CALL),
-        };
+        let placed = self.one_node(drawing, selection).ok_or(NO_CALL)?;
         definition(drawing, placed).unwrap_or(Err(NO_CALL)).map(str::to_owned)
+    }
+
+    /// The one node of `selection`, or with nothing selected that of the terminal in focus.
+    fn one_node(&self, drawing: &Drawing, selection: &Selection) -> Option<usize> {
+        let found = self.index.find(drawing, selection);
+        match (found.nodes.first(), found.nodes.len()) {
+            (Some(&placed), 1) => Some(placed),
+            (None, _) if selection.is_empty() => self.port_focus.and_then(|port| drawing.ports.get(port)).and_then(|port| port.placed),
+            _ => None,
+        }
+    }
+
+    /// The function whose uses Shift+F12 lists: that of the one call of `selection`, or of the terminal in focus, as
+    /// [`Canvas::definition_of`]; none with nothing selected, for the function shown; else why there is none.
+    pub fn called_by(&self, selection: &Selection) -> Result<Option<String>, &'static str> {
+        let Some(drawing) = &self.drawing else { return Ok(None) };
+        let called = self.one_node(drawing, selection).and_then(|placed| called(drawing, placed));
+        if called.is_none() && !selection.is_empty() { Err(NO_USES) } else { Ok(called.map(str::to_owned)) }
     }
 
     /// A right click selects what it is on, unless that is selected already, and opens its menu (notation 2.6); on the empty

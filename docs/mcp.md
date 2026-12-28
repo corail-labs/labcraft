@@ -110,7 +110,8 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
   (commands.md 9.4), as SolidCraft and VectorCraft do. The direct tools are those nineteen, which the skills name,
   and `commands_execute`, `commands_batch`, `node_add`, `node_delete`, `constant_add`, `wire_connect`,
   `wire_disconnect`, `input_set_constant`, `value_rename`, `history_undo`, `run_panel`, and `view_get_state` when attached:
-  about thirty ([architecture.md](architecture.md), 12.8), thirty without a window. Headless,
+  about thirty ([architecture.md](architecture.md), 12.8), thirty without a window. So `project.uses`, every use of a function,
+  a type or an element of a front panel before a change, is reached through `commands_execute`. Headless,
   `commands_execute` does not reach a command of the window either (`command.not_enabled`).
 - **The author of every call** is the client, by the `clientInfo.name` it gives at `initialize`: the history signs
   its steps with that name, and an agent undoes only its own ([commands.md](commands.md) 9.5).

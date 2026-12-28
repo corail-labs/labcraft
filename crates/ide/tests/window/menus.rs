@@ -50,7 +50,7 @@ fn each_menu_opens_on_its_rows() {
         (&["View", "Appearance"], &["Left area", "Bottom area", "Right area", "Dark theme", "Reset panels"]),
         (&["View", "Editor"], &["Diagram", "Text", "Block", "Panel", "Text beside the diagram", "Panel beside the diagram"]),
         (&["View", "Canvas"], &["Values on the wires", "Color wires by type"]),
-        (&["Go"], &["Go to definition"]),
+        (&["Go"], &["Go to definition", "Find every use"]),
         (&["Run"], &["Abort", "Build"]),
         (&["Help"], &["Install and run an example", "Draw your first program", "Give it a panel and run it", "About LabCraft"]),
     ];

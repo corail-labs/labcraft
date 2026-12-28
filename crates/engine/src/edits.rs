@@ -21,8 +21,11 @@ use serde_json::{Map, Value, json};
 
 mod mask;
 mod members;
+mod uses;
 pub(crate) use mask::set_mask;
+pub(crate) use members::MAX_USES;
 pub(crate) use members::uses;
+pub(crate) use uses::{MOST_USES, project_uses};
 
 use crate::drawings::Loaded;
 use crate::error::CommandError;

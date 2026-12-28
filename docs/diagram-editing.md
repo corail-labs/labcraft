@@ -406,11 +406,11 @@ menu has the same order, a line between the groups:
 2. **the common group**, always at the same places: `Cut`, `Copy`, `Paste`, `Duplicate`, `Delete`, those that do not apply
    greyed. `Paste` puts the clipboard at the pointer;
 3. **what leads elsewhere**: `Go to definition` (F12) on a call, the action of the same name in the view `Text`, greyed on
-   a primitive; `Help` (F1), of the thing itself ([ide.md](ide.md) 4), its node on a terminal of a node.
+   a primitive; `Find every use` (Shift+F12) on a call, a primitive included ([ide.md](ide.md) 4); `Help` (F1), of the thing itself ([ide.md](ide.md) 4), its node on a terminal of a node.
 
 An entry that belongs to another kind of thing is not there; one of this kind that cannot act now is greyed, its reason
 on hover. Each entry shows its key when it has one. In a function of a shipped library, which is read only, what would
-edit is greyed: `Copy`, `Go to definition`, `Help`, `Unfold` and `Fold`, `Select all` and `Fit` act, and a right click on the empty
+edit is greyed: `Copy`, `Go to definition`, `Find every use`, `Help`, `Unfold` and `Fold`, `Select all` and `Fit` act, and a right click on the empty
 canvas opens its menu whatever the setting. Outside the canvas, a menu has of the common group only what exists
 there ([ide.md](ide.md) 3 and 4).
 
@@ -427,7 +427,7 @@ there ([ide.md](ide.md) 3 and 4).
 
 - **On a terminal**, the common group would act on the node while the key Delete acts on the terminal: the menu has in its
   place one submenu, `Node`, with the name of the node (`Node scpi.query_f64 ▸`, `Node for ▸`), which holds the whole menu
-  of the node, but `Go to definition`, which is outside it. Its entries show no key, but F2: the others would act on the
+  of the node, but `Go to definition` and `Find every use`, which are outside it. Its entries show no key, but F2: the others would act on the
   terminal, or on the whole function.
 - **`Add to the front panel`** adds the usual element of the type of the terminal, whose kind the `Inspector` of the view
   `Panel` changes: for an input, `numeric` for a number, `text_box` for a text, `switch` for a boolean, `dropdown` for an
@@ -463,6 +463,7 @@ there ([ide.md](ide.md) 3 and 4).
 | Ctrl+0; Ctrl+1 | `Fit`: the whole function in the view, at 100 % at most; `Actual size`: 100 %, around the centre of the view; in the window that has focus, as the menu of the zoom of the status bar ([ide.md](ide.md) 2) |
 | Shift+Alt+F | Arrange (2.4): the selection, or the whole function when nothing is selected, as Format Document in VS Code |
 | F12 | `Go to definition`: opens the function that the call selected calls, or that of the terminal in focus, as a double-click on its body; the status bar says why when nothing opens |
+| Shift+F12 | `Find every use`: lists in `Search` the uses of the function that the call selected calls, or of the function shown when nothing is selected ([ide.md](ide.md) 4) |
 | Shift+Alt+Left, Shift+Alt+Right | Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; with Ctrl too, every level. An exception to the rule above, so that Alt+Left and Alt+Right are Back and Forward, as in the IDEs its users know (#445) |
 | Alt+Left, Alt+Right; on macOS, Ctrl+- and Ctrl+Shift+- | Back and Forward: to the function where the last jump started, with its selection, and to where Back left ([ide.md](ide.md) 3) |
 | Ctrl+P | The palette of the project: functions, types and files; `>` commands, `@` nodes, `:` a line ([ide.md](ide.md) 5) *(planned)* |

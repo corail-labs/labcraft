@@ -50,7 +50,7 @@ pub use passed_in::{MAX_PASSED_IN, PassedIn, passed_in};
 pub use reach::{Reach, Unresolved};
 pub use resolved::{Coercion, Meaning, PrimitiveLibrary, Resolved, ResolvedCall, Terminal};
 pub use terminals::{MAX_TERMINALS, Terminals, terminals};
-pub use uses::{LineNames, MemberPlaces, TypeName, TypeUse, TypeUses, UnresolvedPlaces, User};
+pub use uses::{LineNames, MemberPlaces, TypeName, TypeUses, UnresolvedPlaces, Use, User, Uses};
 
 /// Which rules of `docs/cli.md`, section 3, a library follows when it uses another: a library shipped with LabCraft
 /// sees only the primitives and the others that are shipped.
