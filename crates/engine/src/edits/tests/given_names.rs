@@ -445,3 +445,30 @@ fn the_field_value_of_a_struct_is_read_before_its_output() {
         assert!(done.main.contains("    y = core.neg(n.value)\n"), "{types:?}: {}", done.main);
     }
 }
+
+/// The drawing gives a `last` whose name another node has its line for a name, and `wire.connect` takes it (commands.md 9.2). In a batch,
+/// where a node added before moves that line, the name is that of the same `last` still (6.7): its loop, on line 8, gets a label.
+#[test]
+fn a_last_is_wired_under_the_name_that_the_drawing_gives_it() {
+    let program = |last: &str| {
+        format!(
+            "use core\n\nfn main(c: bool, x: f64, k: f64, xs: [f64]) -> (y: f64) {{\n    r = match c {{\n        true => {{\n            v = loop {{\n                last {last}\n                until c\n            }}\n            yield v\n        }}\n        false => {{\n            v = core.abs(x)\n            yield v\n        }}\n    }}\n    y = r\n}}\n"
+        )
+    };
+    let main = program("x");
+    let (mut session, memory) = project(&main, &[]);
+    let drawing = drawn(&mut session, "main.lcf", &format!("labcraft 1\n\n{main}"));
+    let to = &drawing.ports.iter().find(|port| port.input && port.frame && port.caption == "v" && port.arm.is_empty()).unwrap().name;
+    assert_eq!(to, "@9");
+    let connect = json!({ "file": "main.lcf", "from": "k", "to": to, "replace": true });
+    let done = run(&main, &[], "wire.connect", connect.clone());
+    assert_eq!((done.main, done.codes), (format!("labcraft 1\n\n{}", program("k")), Vec::new()));
+    let commands = json!([
+        { "id": "node.add", "params": { "file": "main.lcf", "call": "core.neg" } },
+        { "id": "wire.connect", "params": connect },
+    ]);
+    let result = ok(&mut session, "commands.batch", json!({ "commands": commands }));
+    let after = text(&memory, "/p/main.lcf");
+    assert!(after.contains("                last k\n") && after.contains("core.abs(x)\n"), "{after}");
+    assert_eq!(result["commands"][1]["renamed"][0]["from"], "@8", "{result}");
+}

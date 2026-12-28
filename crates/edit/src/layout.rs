@@ -828,7 +828,8 @@ pub(crate) fn arrange(
 /// Gives a label to each node that `lines` names by its line (`@N`) and that the `layout` section cannot name, in one
 /// pass over the text, so that the lines name the nodes of that text whatever canonical form then moves: what
 /// `commands.batch` does before its commands (commands.md 6.7; decision of the owner, 2026-11-17). Each line that names
-/// one node gives how a command names it now, `@N` first; a line that names none, or several, is left to the commands.
+/// one node gives how a command names it now, `@N` first; a line that names none, or several, is left to the commands. That of a `collect` or
+/// a `last` gives its loop, with its place there: `#n@0`.
 pub(crate) fn label_lines(edit: &mut Edit, judge: &dyn Judge, lines: &[u32]) -> Result<Vec<(String, String, bool)>, EditError> {
     let mut named = Vec::new();
     let mut labelled = Labelled::default();
@@ -836,6 +837,20 @@ pub(crate) fn label_lines(edit: &mut Edit, judge: &dyn Judge, lines: &[u32]) -> 
         let function = edit.body_function()?;
         let name = NodeName { text: format!("@{line}"), is_label: false, line: Some(line) };
         let found_here = refs::find_nodes(edit, function, &name);
+        // A `collect` or a `last` has no label: its loop gets one, and the line names it by its place there.
+        if let Some(gather) = crate::wire::gather_on(edit, function, line) {
+            let holder = crate::wire::loop_of(&gather)?;
+            let place = crate::wire::gathers_of(function, &holder).iter().position(|loc| *loc == gather).unwrap_or_default();
+            let holder_line = edit.lines.get(&holder).copied();
+            let before = labelled.given.len();
+            let designation = designate(edit, judge, &holder, &mut labelled)?;
+            let holder = shown(edit, designation);
+            named.push((format!("@{line}"), format!("{holder}@{place}"), false));
+            if let Some(holder_line) = holder_line.filter(|_| labelled.given.len() > before) {
+                named.push((format!("@{holder_line}"), holder, true));
+            }
+            continue;
+        }
         let [loc] = found_here.as_slice() else { continue };
         let loc = loc.clone();
         let before = labelled.given.len();

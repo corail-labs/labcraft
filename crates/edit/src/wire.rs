@@ -1194,19 +1194,23 @@ fn structure_wire(edit: &Edit, judge: &dyn Judge, function: &Function, from: &st
             })
         })
     };
-    let alone_collect = *part == Part::Alone
-        && !node_name.is_label
-        && node_name.line.is_none()
-        && collect_end(edit, function, &node_name.text).ok().flatten().is_some();
+    let collected = (*part == Part::Alone && !node_name.is_label && !node_name.text.contains('@'))
+        .then(|| gathers(edit, function, node_name))
+        .and_then(|found| <[Loc; 1]>::try_from(found).ok())
+        .map(|[one]| End::Slot(one, Slot::Collect));
     let until = *part == Part::Alone || *part == Part::Name("until".to_owned());
-    let structural = arm.is_some() || matches!(part, Part::Next(_)) || alone_collect || (until && is_loop());
+    let structural = arm.is_some() || matches!(part, Part::Next(_)) || collected.is_some() || (until && is_loop());
     if !structural {
         return Ok(None);
     }
-    let end = resolve_end(edit, judge, function, &name, None, arm).map_err(|error| match error.parameter {
-        Some("to") => error.of("wire"),
-        _ => error,
-    })?;
+    let end = match collected.filter(|_| arm.is_none()) {
+        // The wire is there already: another node of the name does not hide it.
+        Some(end) => end,
+        None => resolve_end(edit, judge, function, &name, None, arm).map_err(|error| match error.parameter {
+            Some("to") => error.of("wire"),
+            _ => error,
+        })?,
+    };
     let no_wire = || EditError::new("edit.unknown", format!("no wire `{from} -> {to}` in this function")).of("wire");
     let Some(value) = edit.names.find(from) else { return Err(no_wire()) };
     match end {
@@ -1703,15 +1707,36 @@ pub(crate) fn resolve_end(
             }
         }
     }
-    // A `collect`, by the output of the loop that it gives (9.2).
-    if !node_name.is_label
-        && node_name.line.is_none()
-        && *part == Part::Alone
-        && let Some(end) = collect_end(edit, function, &node_name.text)?
-    {
-        return Ok(end);
+    // A `collect` or a `last`, by the output of the loop that it gives, or by its line (9.2).
+    if *part == Part::Alone {
+        let found = gathers(edit, function, node_name);
+        if !found.is_empty() {
+            return alone(edit, judge, function, node_name, found);
+        }
     }
-    let loc = node(edit, function, node_name, "to")?;
+    node_end(edit, judge, function, node_name, part, node(edit, function, node_name, "to")?)
+}
+
+/// The one `collect` or `last` of `found`, which `name` names, unless the name is also that of a node which takes a wire by its name alone
+/// (9.2, "Names that fail"): each of them has a line that names it.
+fn alone(edit: &Edit, judge: &dyn Judge, function: &Function, name: &NodeName, mut found: Vec<Loc>) -> Result<End, EditError> {
+    let loops = found.iter().map(loop_of).collect::<Result<Vec<Loc>, EditError>>()?;
+    let nodes = crate::refs::find_nodes(edit, function, name)
+        .into_iter()
+        .filter(|loc| !loops.contains(loc) && node_end(edit, judge, function, name, &Part::Alone, loc.clone()).is_ok());
+    found.extend(nodes);
+    if let [one] = found.as_slice() {
+        return Ok(End::Slot(one.clone(), Slot::Collect));
+    }
+    let mut lines: Vec<Option<u32>> = found.iter().map(|loc| edit.lines.get(loc).copied()).collect();
+    lines.sort_unstable();
+    let expected = lines.into_iter().map(|line| line.map_or_else(|| name.shown(), |line| format!("@{line}"))).collect();
+    let message = format!("`{}` names {} inputs, one of them by the output of its loop: name the one meant by its line", name.shown(), found.len());
+    Err(EditError::new("edit.ambiguous", message).of("to").expecting(expected))
+}
+
+/// The input `part` of the node at `loc`, which `node_name` names.
+fn node_end(edit: &Edit, judge: &dyn Judge, function: &Function, node_name: &NodeName, part: &Part, loc: Loc) -> Result<End, EditError> {
     let statement = scope::statement(function, &loc).ok_or_else(|| EditError::internal("a node that went"))?;
     let unknown = |what: &str, known: Vec<String>| {
         EditError::new("edit.unknown", format!("`{}` has no input {what}", node_name.shown())).of("to").expecting(known)
@@ -1831,9 +1856,10 @@ pub(crate) fn resolve_end(
                 .ok_or_else(|| unknown("of that name", Vec::new()))
         }
         StatementKind::Binding { value: Rhs::Operand(_), .. } => Err(unknown("a wire can reach: it names a value or a constant", Vec::new())),
-        StatementKind::Gather(_, _) | StatementKind::Until(_) => {
-            Err(unknown("of that name: a `collect` or a `last` is named by the output of its loop, an `until` by the loop", Vec::new()))
-        }
+        StatementKind::Gather(_, _) | StatementKind::Until(_) => Err(unknown(
+            "of that name: a `collect` or a `last` is named by the output of its loop or by its line, an `until` by the loop",
+            Vec::new(),
+        )),
     }
 }
 
@@ -1909,35 +1935,62 @@ fn yield_end(edit: &Edit, function: &Function, node_name: &NodeName, part: &Part
     Ok(End::Slot(loc, Slot::Yield { arm: rank, index }))
 }
 
-/// The `collect` that gives the output `name` of a loop, when one does.
-fn collect_end(edit: &Edit, function: &Function, name: &str) -> Result<Option<End>, EditError> {
+/// The `collect` and `last` lines that `name` names (9.2): by the output of their loop, by the line where one starts, or by its place among
+/// those of its loop, `n@0`, as `layout::label_lines` names it for the commands of a batch.
+fn gathers(edit: &Edit, function: &Function, name: &NodeName) -> Vec<Loc> {
+    if let Some(line) = name.line {
+        return gather_on(edit, function, line).into_iter().collect();
+    }
+    if let Some((holder, place)) = name.text.split_once('@') {
+        let holder = NodeName { text: holder.to_owned(), ..name.clone() };
+        let loops = crate::refs::find_nodes(edit, function, &holder);
+        let one = loops.iter().find(|loc| crate::refs::designates(edit, function, &holder, loc));
+        let found = one.zip(place.parse::<usize>().ok()).and_then(|(loc, place)| gathers_of(function, loc).into_iter().nth(place));
+        return found.into_iter().collect();
+    }
     // A `collect` or a `last` whose output is also an output of the function is named by it no more (9.2): that name names the
     // output, or the `until` of its loop.
-    if is_output(edit, function, name) {
-        return Ok(None);
+    if name.is_label || is_output(edit, function, &name.text) {
+        return Vec::new();
     }
     let mut found = Vec::new();
-    for (loc, index) in structures_giving(edit, function, name) {
-        let Some(statement) = scope::statement(function, &loc) else { continue };
-        let (clauses, body) = match &statement.kind {
-            // `n` alone names the `collect` or the `last` whose output is `n`, before the `until` of `n` (9.2, decision of the owner,
-            // 2026-12-08): `n.until` names that one.
-            StatementKind::Binding { value: Rhs::For(each), .. } => (&each.clauses, &each.body),
-            StatementKind::Binding { value: Rhs::Loop(repeat), .. } => (&repeat.clauses, &repeat.body),
+    for (loc, index) in structures_giving(edit, function, &name.text) {
+        // `n` alone names the `collect` or the `last` whose output is `n`, before the `until` of `n` (9.2, decision of the owner,
+        // 2026-12-08): `n.until` names that one.
+        let clauses = match scope::statement(function, &loc).map(|line| &line.kind) {
+            Some(StatementKind::Binding { value: Rhs::For(each), .. }) => &each.clauses,
+            Some(StatementKind::Binding { value: Rhs::Loop(repeat), .. }) => &repeat.clauses,
             _ => continue,
         };
         // The outputs of a loop: its carries, then its `collect`, in order (spec 6.2).
         let carries = clauses.iter().filter(|clause| matches!(clause.kind, labcraft_graph::ClauseKind::Carry(_))).count();
-        let Some(rank) = index.checked_sub(carries) else { continue };
-        let at = body.statements.iter().enumerate().filter(|(_, line)| matches!(line.kind, StatementKind::Gather(_, _))).nth(rank);
-        if let Some((at, _)) = at {
-            found.push(End::Slot(Loc { body: loc.sub(0), index: at }, Slot::Collect));
-        }
+        found.extend(index.checked_sub(carries).and_then(|rank| gathers_of(function, &loc).into_iter().nth(rank)));
     }
-    match found.len() {
-        0 | 1 => Ok(found.pop()),
-        _ => Err(EditError::new("edit.ambiguous", format!("`{name}` is an output of several loops")).of("to")),
+    found
+}
+
+/// The `collect` or the `last` that starts on `line` of the file; none on the line of a node, which `@N` names.
+pub(crate) fn gather_on(edit: &Edit, function: &Function, line: u32) -> Option<Loc> {
+    let name = NodeName { text: format!("@{line}"), is_label: false, line: Some(line) };
+    if !crate::refs::find_nodes(edit, function, &name).is_empty() {
+        return None;
     }
+    edit.lines.iter().filter(|(loc, at)| **at == line && is_gather(function, loc)).map(|(loc, _)| loc).min().cloned()
+}
+
+/// Whether the line at `loc` is a `collect` or a `last`.
+pub(crate) fn is_gather(function: &Function, loc: &Loc) -> bool {
+    scope::statement(function, loc).is_some_and(|line| matches!(line.kind, StatementKind::Gather(_, _)))
+}
+
+/// The `collect` and `last` lines of the loop at `loc`, in order; none for another node.
+pub(crate) fn gathers_of(function: &Function, loc: &Loc) -> Vec<Loc> {
+    let body = match scope::statement(function, loc).map(|line| &line.kind) {
+        Some(StatementKind::Binding { value: Rhs::For(each), .. }) => &each.body,
+        Some(StatementKind::Binding { value: Rhs::Loop(repeat), .. }) => &repeat.body,
+        _ => return Vec::new(),
+    };
+    (0..body.statements.len()).map(|index| Loc { body: loc.sub(0), index }).filter(|line| is_gather(function, line)).collect()
 }
 
 /// The `next` of the carry `carry` of the loop at `loc`: the line `next carry = value` that sets it, or the place for one.

@@ -869,7 +869,7 @@ impl Wiring {
                 let routes = if !self.bends.is_empty() {
                     self.routes(drawing, port, &through).0
                 } else {
-                    self.branch_route(target).map(|(_, points)| (format!("{} -> {}", source.value, target.name), points)).into_iter().collect()
+                    self.branch_route(target).map(|(_, points)| (format!("{} -> {}", source.value, wire_end(target)), points)).into_iter().collect()
                 };
                 let from = match &self.field {
                     Some(field) => format!("{}.{}", start_name(drawing, source), field.path),
@@ -1125,7 +1125,11 @@ fn bound(drawing: &Drawing, body: usize, name: &str) -> Option<usize> {
 
 /// The end of a wire into `input` as `wire.disconnect` names it (commands.md 9.2): `node.input`, or an output of the
 /// function by its name.
-fn wire_end(input: &Port) -> String {
+pub(crate) fn wire_end(input: &Port) -> String {
+    // A `collect` or a `last` named by its line: a wire that is there has the output of its loop for its end.
+    if input.frame && input.name.starts_with('@') && !input.name.contains('.') {
+        return input.caption.clone();
+    }
     input.name.strip_prefix("output ").map_or_else(|| input.name.clone(), str::to_owned)
 }
 

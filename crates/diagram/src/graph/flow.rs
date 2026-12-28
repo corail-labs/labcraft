@@ -345,7 +345,9 @@ impl<'a> Builder<'a> {
                                 Gather::Last => (Edge::Last, "]"),
                             };
                             let name = targets.get(carries + collects).map_or_else(|| missing.to_owned(), |target| self.target_text(target));
-                            frame.right.push(self.filled_by(name, operand, edge));
+                            let mut terminal = self.filled_by(name, operand, edge);
+                            terminal.line = self.file.source_map.span(line.id).map_or(0, |span| span.start.line);
+                            frame.right.push(terminal);
                             collects += 1;
                         }
                         StatementKind::Until(_) => {}

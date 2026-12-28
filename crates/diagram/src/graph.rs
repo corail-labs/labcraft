@@ -406,11 +406,13 @@ pub struct FrameTerminal {
     /// For a notch, where the value whose name the notch shows starts: its body, and its terminal there. For a second name (`m = s`) the
     /// notch shows `s`, what the line reads, wherever that line is. None for another terminal.
     pub shows: Option<(usize, End)>,
+    /// For a `collect` or a `last`, the line of the file where it starts, from 1; 0 for another terminal, or when the file does not say.
+    pub line: u32,
 }
 
 impl FrameTerminal {
     pub fn new(terminal: Terminal, edge: Edge) -> FrameTerminal {
-        FrameTerminal { terminal, edge, start: None, two_points: false, bound: None, shows: None }
+        FrameTerminal { terminal, edge, start: None, two_points: false, bound: None, shows: None, line: 0 }
     }
 }
 

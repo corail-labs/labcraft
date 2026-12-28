@@ -65,6 +65,12 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
         })
         .unwrap_or_default();
     let outputs = &function_outputs;
+    // How many things a bare name can mean as the end of a wire: a `collect` or a `last` by the output of its loop, a node by its line.
+    let mut named: HashMap<&str, usize> = HashMap::new();
+    let gathers = graph.bodies.iter().flat_map(|of| &of.right).filter(|terminal| matches!(terminal.edge, Edge::Collect | Edge::Last));
+    for name in gathers.map(|terminal| terminal.terminal.name.as_str()).chain(graph.nodes.iter().map(|node| node.key.as_str())) {
+        *named.entry(name).or_default() += 1;
+    }
     // The pills of the fields that each input of a node reads (notation 3.3), in the order of its wires, which is that of the text.
     let mut pills: HashMap<(usize, usize), Vec<FieldPill>> = HashMap::new();
     // The group of the wires at each terminal, by their body and their end there, whatever name reads them: those that start there, and
@@ -353,7 +359,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                         (false, terminal.terminal.name.clone())
                     }
                     // What a body gives its structure: `next x` of a carry, a `collect`, a `last` and a `yield` by the output they
-                    // give, the `until` by the loop alone (commands.md 9.2).
+                    // give, the `until` by the loop alone (commands.md 9.2). A `collect` or a `last` by its line when that output has
+                    // the name of another loop's or of another node.
                     (Edge::Register, true) if !owner_name.is_empty() => {
                         let carry = terminal.terminal.name.strip_prefix("next ").unwrap_or(&terminal.terminal.name);
                         (true, format!("{owner_name}.next.{carry}"))
@@ -369,7 +376,11 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                             && !terminal.terminal.name.contains(' ')
                             && !outputs.contains(&terminal.terminal.name.as_str()) =>
                     {
-                        (true, terminal.terminal.name.clone())
+                        // Its own loop, when its line bears that name, leaves it to the `collect`.
+                        let output = terminal.terminal.name.as_str();
+                        let own = of.owner.and_then(|owner| graph.nodes.get(owner)).is_some_and(|owner| owner.key == output);
+                        let alone = named.get(output).copied().unwrap_or_default() <= 1 + usize::from(own);
+                        (true, if alone || terminal.line == 0 { output.to_owned() } else { format!("@{}", terminal.line) })
                     }
                     _ => (right, String::new()),
                 };

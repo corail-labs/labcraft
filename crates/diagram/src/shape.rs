@@ -833,7 +833,7 @@ pub struct Port {
     pub never: String,
     /// As `wire.connect` names it (commands.md 9.2): its `to` for an input (`sq.b`, `msg.parts.2`, `n.after`,
     /// `output y`, the selector `m`, the carry `total.sum`, `n.next.x`, the `until` of `n`, a `collect` or a `yield` by
-    /// the output it gives), its `from` for an output (a value, `dmm`, or `node.output`). Empty for what no command wires.
+    /// the output it gives, a `collect` by its line, `@9`, when that name is not its own), its `from` for an output (a value, `dmm`, or `node.output`). Empty for what no command wires.
     pub name: String,
     /// The arm of a `yield`, by its patterns as the text writes them (`true`, `_`): what `wire.connect` takes as `arm`.
     /// Empty for another terminal.

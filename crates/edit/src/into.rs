@@ -4,6 +4,7 @@
 //! `string.format`, a unit, an error category) never takes it. When no input takes the value, or no output goes where it
 //! went, nothing is written (`params.invalid`; decision of the owner, 2026-11-17).
 
+use labcraft_graph::Function;
 use labcraft_types::Limits;
 
 use crate::delete::Reader;
@@ -53,7 +54,14 @@ pub(crate) fn node(
             return Err(EditError::invalid("into", format!("`{into}` sets the `next` of a carry: wire the node to it instead")));
         }
     };
-    let (from, reader) = match found {
+    // A `collect` or a `last`, by its place among those of the function, which the new node does not change: its line does change, and the
+    // output of its loop can be the name of another node too.
+    let gathers = |function: &Function| scope::all(function).into_iter().filter(|loc| wire::is_gather(function, loc)).collect::<Vec<_>>();
+    let gathered = match &found {
+        Found::Reader { reader: Reader::Slot(loc, Slot::Collect), .. } => gathers(&function).iter().position(|found| found == loc),
+        _ => None,
+    };
+    let (from, mut reader) = match found {
         Found::Reader { label: true, .. } => {
             return Err(EditError::invalid("into", format!("`{into}` is an order wire: it carries no value for a node to take")));
         }
@@ -116,6 +124,11 @@ pub(crate) fn node(
     }
     if !entered {
         return Err(EditError::invalid("into", format!("no input of `{call}` takes `{from}` (of its first {TRIED})")));
+    }
+    if let Some(place) = gathered {
+        let edit = Edit::read(path, &now, limits)?;
+        let line = gathers(edit.body_function()?).get(place).and_then(|loc| edit.lines.get(loc).copied());
+        reader = line.map_or(reader, |line| format!("@{line}"));
     }
     // The first output that the reader takes goes where the wire went.
     for (rank, output) in callable.outputs.iter().enumerate().take(TRIED) {

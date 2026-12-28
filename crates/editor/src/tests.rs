@@ -2007,6 +2007,27 @@ fn ctrl_and_a_drag_takes_the_wire_of_an_input_that_reads_a_second_name() {
     }
 }
 
+/// A `last` whose name another node has takes a new wire by its line, on line 9, as `wire.connect` names it (commands.md 9.2). The wire that
+/// is there is named by the output of the loop: Delete, and Ctrl and a drag, take that one (notation 2.6).
+#[test]
+fn a_last_named_by_its_line_keeps_the_name_of_its_wire() {
+    let body = "    r = match c {\n        true => {\n            v = loop {\n                last x\n                until c\n            }\n            \
+                yield v\n        }\n        false => {\n            v = core.abs(x)\n            yield v\n        }\n    }\n    y = r\n    \
+                w = core.add(?, x)\n";
+    let drawn = drawn_with_limits("(c: bool, x: f64, k: f64) -> (y: f64, w: f64)", body);
+    let last = input_named(&drawn, "@9");
+    let (_, mut canvas) = canvas_of(&drawn);
+    canvas.port_focus = Some(last);
+    assert_eq!(canvas.wires_of_terminal(None), [WireName::new("x -> v")]);
+    let taken = wiring::Wiring::taking(&drawn, last, Pos2::ZERO);
+    let moved = taken.and_then(|wire| wire.intent(&drawn, input_named(&drawn, "w.a"), true, false, Vec::new()));
+    let expected =
+        Intent::Rewire { disconnect: vec![("x -> v".to_owned(), None)], connect: vec![("x".to_owned(), "w.a".to_owned(), true, false, None)] };
+    assert_eq!(moved, Some(expected));
+    let drawn_wire = wiring::Wiring::new(&drawn, start_of(&drawn, "k").unwrap(), Pos2::ZERO, wiring::State::Dragging);
+    assert_eq!(drawn_wire.and_then(|wire| wire.intent(&drawn, last, true, false, Vec::new())), Some(wiring_of("k", "@9", true)));
+}
+
 /// Notation 2.6: on an output, Ctrl and a drag takes every wire of that value, so that its readers read another output, also those that
 /// read it by a second name.
 #[test]

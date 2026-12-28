@@ -2328,7 +2328,8 @@ fn label_first(session: &mut Session, list: &mut [Value], texts: &mut Texts) -> 
             let new = labelled.lists.get("labelled").cloned().unwrap_or_default();
             for renamed in labelled.renamed.iter().filter(|renamed| new.contains(&renamed.from)) {
                 let line = renamed.from.trim_start_matches('@').parse::<u32>().unwrap_or_default();
-                if named.contains(&line) && said.insert(line) {
+                // A line that no command names is that of a loop, labelled for its `collect` or its `last`.
+                if (named.contains(&line) || (!named.is_empty() && !lines.contains(&line))) && said.insert(line) {
                     early.entry(index).or_default().push(json!({ "file": renamed.file, "from": renamed.from, "to": renamed.to }));
                 }
             }
