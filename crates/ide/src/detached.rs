@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use craft_behavior::dock::{Action, Floating};
-use craft_behavior::placement::{Placement, cascade};
+use craft_behavior::placement::{Defaults, Placement, cascade, place};
 use craft_host::target::WindowState;
 use craft_keymap::CommandRef;
 use craft_ui_contract::runtime::measure;
@@ -174,6 +174,11 @@ impl Opening {
         }
         moved
     }
+}
+
+/// Where a window of the system of `size` points, placed as `kept`, opens on the screens there are, as the dock places it.
+pub(crate) fn landing(ctx: &egui::Context, kept: &Placement, size: egui::Vec2) -> Placement {
+    place(Some(kept), &WindowHost::of(ctx).monitors(), None, &Defaults::new(size.into(), [1.0; 2]))
 }
 
 /// What the user asked for in one window.

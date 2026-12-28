@@ -426,8 +426,9 @@ the order reads the first group, then the second; a tab opened goes last of the 
 group when a command moves it. "To the right" and "the next tab" follow this order.
 
 **A project opened again** has what it had open when it was last shown: its tabs, in their order, each with its view and
-its split, the tab shown, its detached windows (section 9) and the zoom of each canvas. It is a setting of the user,
-`view.restore_tabs` ([commands.md](commands.md) 9.7), on by default. The desktop app keeps them with the settings of
+its split, the tab shown, its detached windows (section 9) and, for each canvas, the zoom that was chosen for it, by the
+wheel, a pinch, a menu or a key: a canvas that fits its drawing keeps none, and fits it again at the size it then has. It
+is a setting of the user, `view.restore_tabs` ([commands.md](commands.md) 9.7), on by default. The desktop app keeps them with the settings of
 the user, as they change, for each of the recent projects (section 10): nothing is written in the project. A preview is
 not kept: when it was the tab shown, the one after it is shown, else the one before it. A function or a type that is no
 longer there is left out, with no message; with none left, or the setting off, the project opens on its first function.
@@ -1006,7 +1007,7 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   window of the project, starts a run, or goes back to a detached window; the inspector of the window of the project stays on its function. Each window shows the values of the last run of its function.
 - **With their project** (section 3), the detached windows come back where they were, at their size, maximized when they
   were, and in front of the window of the project; one whose screen is no longer there comes to a screen that is,
-  whole. None takes the keyboard, which goes to the tab shown; while every function has its window, the last one takes it.
+  whole, and the project keeps its place on the screen that is gone until the user moves it or changes its size. None takes the keyboard, which goes to the tab shown; while every function has its window, the last one takes it.
 - **The status bar of a detached window** of the system has the middle of that of the window of the project (section 2,
   "The messages"), so that a refusal is said where the user works; then, on its right, the line and the column of the cursor
   in the view `Text`, and the zoom of its canvas, with its menu. The file, where a run would go and the colours by type stay in the

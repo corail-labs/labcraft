@@ -40,6 +40,9 @@ pub(crate) struct Reopening {
     pub windows: Vec<(Opened, Option<Place>)>,
     /// What the project has open now. The zoom of a canvas is that given back until the canvas is painted, then its own.
     now: LeftOpen,
+    /// The windows that came back somewhere else, their screen gone, each with the place that the project keeps for it until
+    /// the user moves it.
+    away: Vec<WindowPlace>,
     /// A frame has shown the project: `now` is what it has open.
     shown: bool,
 }
@@ -67,14 +70,28 @@ impl Reopening {
         self.now.zooms.get(function).copied()
     }
 
-    /// The canvas of `function` is painted at `zoom`.
-    pub fn painted(&mut self, function: &str, zoom: f32) {
+    /// The canvas of `function` is painted, at a zoom that was chosen, or fitting its drawing, which keeps none.
+    pub fn painted(&mut self, function: &str, chosen: Option<f32>) {
+        let Some(zoom) = chosen else {
+            self.now.zooms.remove(function);
+            return;
+        };
         match self.now.zooms.get_mut(function) {
             Some(kept) => *kept = zoom,
             None => {
                 self.now.zooms.insert(function.to_owned(), zoom);
             }
         }
+    }
+
+    /// The window that `kept` names opens somewhere else than there.
+    pub fn keep_away(&mut self, kept: WindowPlace) {
+        self.away.push(kept);
+    }
+
+    /// The user moved the window of `tab`: where it is now is what the project keeps.
+    pub fn moved(&mut self, tab: &Opened) {
+        self.away.retain(|kept| kept.tab != *tab);
     }
 }
 
@@ -95,11 +112,17 @@ impl Ide {
         if view.folder.is_none() {
             return;
         }
+        // A window closed or back in the window of the project has no place to keep.
+        self.reopening.away.retain(|kept| view.is_tab_detached(&kept.tab));
+        let away = |tab: &Opened| self.reopening.away.iter().find(|kept| kept.tab == *tab).map(|kept| kept.place.clone());
         let places = view
             .detached
             .iter()
             .filter_map(Shown::tab)
-            .filter_map(|tab| Some(WindowPlace { place: Place::of(pane::floating_window(self.workspace.layout(), &Pane::of(&tab))?), tab }))
+            .filter_map(|tab| {
+                let place = away(&tab).or_else(|| pane::floating_window(self.workspace.layout(), &Pane::of(&tab)).map(Place::of))?;
+                Some(WindowPlace { tab, place })
+            })
             .collect();
         self.reopening.now.zooms.retain(|function, _| view.has_tab(&Opened::Function(function.clone())));
         self.reopening.now.open = OpenTabs::of(view);

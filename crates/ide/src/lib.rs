@@ -3059,7 +3059,7 @@ impl Ide {
         let returns = back.is_some();
         let was = back.flatten();
         let placed = was.is_some();
-        let place = was.or_else(|| self.prefs.detached.clone());
+        let place = was.clone().or_else(|| self.prefs.detached.clone());
         // In the window of the project, kept within it: it may have shrunk since. A window of the system is not in it.
         let over = detached::opens_over(ctx);
         let rect = if in_windows && over && place.is_none() {
@@ -3073,6 +3073,18 @@ impl Ide {
         };
         // A window of the system opens where the last one was on the desktop, a second screen included.
         let placement = place.and_then(|place| place.placement).filter(|_| cfg!(feature = "native-windows"));
+        // A window that comes back to a screen that is gone opens on one that is there, and its project keeps where it was
+        // until the user moves it.
+        let placement = match (placement, was.zip(pane.tab())) {
+            (Some(kept), Some((place, tab))) => {
+                let landed = detached::landing(ctx, &kept, rect.size());
+                if landed.position_px != kept.position_px || landed.normal.size != kept.normal.size {
+                    self.reopening.keep_away(reopen::WindowPlace { tab, place });
+                }
+                Some(landed)
+            }
+            (placement, _) => placement,
+        };
         // A window that comes back goes where it was, counted from the dock already (`WindowPlace`), on top of another if
         // it was; it is not the user who moved it there, so it is noted as a cascade is.
         let (kept, placement, moved) = if placed { (rect, placement, true) } else { self.cascaded(ctx, rect.translate(-self.dock_at), placement) };
@@ -3095,9 +3107,12 @@ impl Ide {
         let detached = || self.workspace.layout().floating.iter().filter(|window| !pane::is_minimized(window) && window.panels().any(Pane::is_tab));
         // The window that moved, or that is new, since the frame before. One that a cascade placed is not where the user put it.
         let opening = &mut self.opening;
-        let moved = detached()
-            .find(|window| !self.places_seen.get(&window.id).is_some_and(|seen| same(seen, window)) && opening.moved_by_user(window))
-            .map(Place::of);
+        let moved =
+            detached().find(|window| !self.places_seen.get(&window.id).is_some_and(|seen| same(seen, window)) && opening.moved_by_user(window));
+        for tab in moved.iter().flat_map(|window| window.panels().filter_map(|pane| pane.tab())) {
+            self.reopening.moved(&tab);
+        }
+        let moved = moved.map(Place::of);
         if moved.is_none() && self.places_seen.len() == detached().count() {
             return;
         }
@@ -3735,8 +3750,8 @@ impl Ide {
                     drawn.zoom_given = Some(zoom);
                     host.set_zoom(function, zoom);
                 }
-                if let Some(zoom) = drawn.canvas.painted_zoom() {
-                    self.reopening.painted(function, zoom);
+                if let Some(chosen) = drawn.canvas.zoom_to_keep() {
+                    self.reopening.painted(function, chosen);
                 }
             }
         }

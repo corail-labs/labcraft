@@ -183,6 +183,19 @@ fn each_canvas_has_its_zoom_again() {
     assert_eq!(painted(&mut harness, "main"), 0.5);
 }
 
+/// A canvas that fits its drawing keeps no zoom: its project opened again, in a window of another size, fits that one.
+#[test]
+fn a_canvas_that_fits_keeps_no_zoom() {
+    let mut harness = harness_with(project(), Prefs::default());
+    assert!(left(&harness).zooms.is_empty());
+    harness.state_mut().ide.shown_canvas("main").unwrap().0.zoom_to(0.5);
+    steps(&mut harness, 4);
+    assert_eq!(left(&harness).zooms.get("main"), Some(&0.5));
+    harness.state_mut().ide.shown_canvas("main").unwrap().0.fit();
+    steps(&mut harness, 4);
+    assert!(left(&harness).zooms.is_empty());
+}
+
 /// The window of `helper`, detached where the user put their last window, comes back there, and not where the next one
 /// would open.
 #[test]
@@ -205,10 +218,51 @@ fn a_detached_window_comes_back_where_it_was() {
 /// With the feature of the desktop app: the windows of the system, drawn by [`super::detached::open_windows`].
 #[cfg(feature = "native-windows")]
 mod windows_of_the_system {
+    use craft_behavior::placement::Placement;
+    use craft_behavior::{Monitor, MonitorKey};
     use egui::{ViewportCommand, ViewportId};
+    use labcraft_ide::WindowPlace;
 
-    use super::super::detached::{ASKED, CHILDREN, FOCUSED, open_windows, tell};
+    use super::super::detached::{ASKED, CHILDREN, FOCUSED, PLACES, open_windows, tell, told};
     use super::*;
+
+    /// The window of `helper` was on a second screen, at the left of the only one there is now: it opens on that one, its
+    /// left edge at the left of the screen, and its project keeps where it was until the user moves it.
+    #[test]
+    fn a_window_whose_screen_is_gone_keeps_its_place_until_it_is_moved() {
+        let mut harness = harness_with(project(), Prefs::default());
+        open_windows(&harness.ctx);
+        run(&mut harness, "view.show_function", json!({ "function": "helper" }));
+        run(&mut harness, "view.detach", json!({ "function": "helper" }));
+        let mut kept = left(&harness);
+        let mut on_the_left = Placement::new([900.0, 600.0], 1.0);
+        on_the_left.position_px = Some([-1500, 100]);
+        on_the_left.normal.pos = [-1500.0, 100.0];
+        on_the_left.monitor = Some(MonitorKey::new("left", [1920, 1080]));
+        let place = Place { rect: [-1500.0, 100.0, 900.0, 600.0], placement: Some(on_the_left) };
+        kept.places = vec![WindowPlace { tab: function("helper"), place: place.clone() }];
+
+        SCREENS.set(vec![Monitor::new(MonitorKey::new("primary", [1920, 1080]), [0, 0], [1920, 1080], 1.0)]);
+        // Where the system opens a window asked there: moved right to the edge of the screen, at the same height.
+        PLACES.with_borrow_mut(|places| places.insert("helper".to_owned(), egui::pos2(0.0, 100.0)));
+        CHILDREN.with_borrow_mut(std::collections::BTreeMap::clear);
+        let mut harness = built_again(&kept, Prefs::default(), |_| {}, None, open_windows);
+        for _ in 0..4 {
+            told(&mut harness);
+        }
+        let shown = |harness: &Harness<'_, State>| harness.state().ide.layout().floating[0].native.as_ref().and_then(|at| at.position_px);
+        assert_eq!(shown(&harness), Some([0, 100]));
+        assert_eq!(left(&harness).places, kept.places);
+        assert_eq!(harness.state().ide.prefs().detached, None);
+
+        PLACES.with_borrow_mut(|places| places.insert("helper".to_owned(), egui::pos2(300.0, 200.0)));
+        for _ in 0..4 {
+            tell(&mut harness);
+            steps(&mut harness, 2);
+        }
+        let now = &left(&harness).places[0].place;
+        assert_eq!(now.placement.as_ref().and_then(|at| at.position_px), Some([300, 200]));
+    }
 
     /// The window that comes back takes the focus as the system opens it: the focus goes back to the window of the
     /// project, and the window that came back is brought in front again, without it.
