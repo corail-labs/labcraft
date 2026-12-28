@@ -8,6 +8,7 @@ use craft_behavior::dock::{Action, Node, SplitSize, Workspace};
 use craft_behavior::placement::monitor_of;
 use craft_host::target::WindowState;
 use craft_ui_contract::contract::keep_inside;
+use craft_ui_contract::runtime::measure;
 use craft_ui_contract::runtime::windows::{WindowAction, WindowFacts, WindowHost};
 use egui::{Rect, Vec2, ViewportId, pos2, vec2};
 use kit_shell::status::{Middle, Segment};
@@ -107,7 +108,10 @@ impl Ide {
         // The first frames of the app may come before the system says where its window is, and a minimized window is nowhere:
         // the change waits.
         let facts = facts.filter(|facts| facts.state != WindowState::Minimized);
+        // A run that only measures asks nothing of the system: the change waits for the run that shows, else the least size
+        // would stay that of a whole window.
         if on != self.column.on
+            && !measure::active(ctx)
             && let Some(facts) = &facts
         {
             self.column.on = on;
@@ -247,5 +251,42 @@ impl Ide {
             }
         }
         (left, middle, right)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use craft_behavior::dock::Action;
+    use craft_ui_contract::runtime::measure;
+    use egui::{RawInput, Rect, ViewportId, pos2, vec2};
+    use labcraft_engine::view::Published;
+
+    use crate::areas;
+    use crate::{Ide, Pane, Prefs};
+
+    /// ide.md 9: the column can be narrowed to its least size. A run that only measures asks nothing of the system, that
+    /// size included: it leaves the column to the run that shows.
+    #[test]
+    fn a_run_that_only_measures_does_not_make_the_column() {
+        let ctx = egui::Context::default();
+        let system = Arc::new(craft_window::system::NoWindows);
+        let spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), system);
+        assert!(craft_ui_contract::runtime::install(&ctx, spec).is_ok());
+        let mut ide = Ide::new(&ctx, Prefs::default());
+        // A window with no tab, as that of a project while every function has its window.
+        let _ = ide.dock_apply(Action::close(Pane::Start));
+        assert_eq!(areas::centre(ide.workspace.layout()), [Pane::Centre]);
+        let view = Published { in_windows: true, ..Published::default() };
+        let mut input = RawInput::default();
+        let window = input.viewports.entry(ViewportId::ROOT).or_default();
+        let place = Rect::from_min_size(pos2(0.0, 0.0), vec2(1400.0, 860.0));
+        (window.inner_rect, window.outer_rect, window.native_pixels_per_point) = (Some(place), Some(place), Some(1.0));
+        ctx.run_ui(input.clone(), |_| {}).textures_delta.clear();
+        ctx.run_ui(input.clone(), |ui| measure::run(ui.ctx(), || ide.follow_column(ui.ctx(), Some(&view)))).textures_delta.clear();
+        assert!(!ide.column.on);
+        ctx.run_ui(input, |ui| ide.follow_column(ui.ctx(), Some(&view))).textures_delta.clear();
+        assert!(ide.column.on);
     }
 }
