@@ -236,9 +236,13 @@ const PANEL_GAP: f32 = 6.0;
 /// The width of that line, in points.
 pub(crate) const EDGE: f32 = 1.0;
 
-/// The sizes of the runtime that the shell sets: the gap between the panels of the dock.
+/// The height of the top bar, in points, that of a detached window too.
+const TOP_BAR: f32 = 36.0;
+
+/// The sizes of the runtime that the shell sets: the gap between the panels of the dock, and the height of the top bar.
 pub fn sizes() -> AppSizes {
-    AppSizes { all: [("size.pane.gap".to_owned(), SizeValue::Number(PANEL_GAP - 2.0 * EDGE))].into(), ..AppSizes::default() }
+    let set = [("size.pane.gap", PANEL_GAP - 2.0 * EDGE), ("size.bar.title", TOP_BAR)];
+    AppSizes { all: set.map(|(name, size)| (name.to_owned(), SizeValue::Number(size))).into(), ..AppSizes::default() }
 }
 
 /// Rounds the corners of `panel`, drawn before in `ui` with square ones, inside the line that the dock draws: what is outside
@@ -270,16 +274,30 @@ fn cut_corners(ui: &egui::Ui, rect: Rect, outside: Color32) {
 /// Half the room between the plates of two tabs, in points.
 const TAB_MARGIN: f32 = 3.0;
 
-/// Finishes the button “…” that the dock drew at the end of the strip of `panel`, a square `side` wide against the edge of the
-/// panel, `strip` high: its ground, under the pointer or while its menu is open, keeps clear of the edge, around the same dots.
-/// Not while the keyboard is used, whose ring goes around the whole button.
-pub fn menu_plate(ui: &egui::Ui, panel: Rect, strip: f32, side: f32) {
-    let tokens = Tokens::of(ui.ctx());
-    let button = Rect::from_center_size(egui::pos2(panel.right() - side / 2.0, panel.top() + strip / 2.0), Vec2::splat(side));
+/// Where the dock puts the button “…” at the end of the strip of `panel`, `strip` high: a square `side` wide, against the edge.
+pub fn menu_button(panel: Rect, strip: f32, side: f32) -> Rect {
+    Rect::from_center_size(egui::pos2(panel.right() - side / 2.0, panel.top() + strip / 2.0), Vec2::splat(side))
+}
+
+/// Draws that button again over the one of the dock, as far from the edge of the panel as from its top. The press stays that of
+/// the dock. `open` while its menu is; with the `keyboard`, the ring that the runtime draws around its own button stays.
+pub fn draw_menu_button(ui: &egui::Ui, panel: Rect, strip: f32, side: f32, open: bool, keyboard: bool) {
+    let (painter, tokens) = (ui.painter(), Tokens::of(ui.ctx()));
+    let button = menu_button(panel, strip, side);
     let inside = button.intersect(panel.shrink(EDGE));
-    ui.painter().rect_filled(button.with_min_x(inside.right()), 0.0, tokens.window);
-    let around = Stroke::new(TAB_MARGIN + 4.0, tokens.chrome);
-    ui.painter().with_clip_rect(inside).rect_stroke(button.shrink(TAB_MARGIN), 4.0, around, egui::StrokeKind::Outside);
+    if keyboard {
+        painter.rect_filled(button.shrink(2.0), 0.0, tokens.chrome);
+    } else {
+        painter.rect_filled(button.with_min_x(inside.right()), 0.0, tokens.window);
+        painter.rect_filled(inside, 0.0, tokens.chrome);
+    }
+    let plate = button.translate(Vec2::new(-(strip - side) / 2.0, 0.0));
+    let hovered = ui.rect_contains_pointer(button);
+    if open || hovered {
+        painter.rect_filled(plate, f32::from(RADIUS), if open { tokens.accent_soft } else { tokens.hover });
+    }
+    let ink = if open || hovered { tokens.text } else { tokens.text_weak };
+    crate::icon::paint(ui, Rect::from_center_size(plate.center(), Vec2::splat(14.0)), crate::icon::Icon::More, ink);
 }
 
 /// How a tab is, for [`tab_plate`].

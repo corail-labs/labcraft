@@ -3597,6 +3597,7 @@ impl Ide {
                 }
             }
         });
+        let popups = craft_ui_contract::runtime::overlay::open_popups(ui.ctx());
         for (front, panel) in content.with_tabs.drain(..) {
             for source in &output.sources {
                 if let SourceKind::Tab(pane) = &source.kind
@@ -3607,9 +3608,9 @@ impl Ide {
                     kit_shell::theme::tab_plate(ui, panel, source.rect, height, tab);
                 }
             }
-            if !content.ide.by_keyboard {
-                kit_shell::theme::menu_plate(ui, panel, strip, height);
-            }
+            let button = kit_shell::theme::menu_button(panel, strip, height);
+            let open = popups.iter().any(|(_, anchor, _)| button.contains(anchor.center()));
+            kit_shell::theme::draw_menu_button(ui, panel, strip, height, open, content.ide.by_keyboard);
             kit_shell::theme::round_corners(ui, panel);
         }
         let ide = &mut *content.ide;

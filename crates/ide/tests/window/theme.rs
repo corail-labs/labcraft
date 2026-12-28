@@ -94,3 +94,32 @@ fn the_tab_shown_is_on_a_plate_and_the_window_shows_between_the_panels() {
         assert_eq!(tops[0], tops[1], "the tops of `Project` and of the centre, {look:?}, {theme}");
     }
 }
+
+/// The button “…” at the end of the tabs of the bottom area is as high as a tab, and its ground under the pointer is as far from
+/// the right of the panel as from its top (ide.md 2).
+#[test]
+fn the_button_of_the_menu_of_a_panel_keeps_equal_margins() {
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+        let tokens = Tokens::new(Look::Studio, theme == "dark");
+        let tabs = tab(&harness, "Debug").unwrap().rect();
+        // The dock's own button, against the edge of the panel: the first after the tabs that is no wider than an icon.
+        let on_line = |rect: &egui::Rect| (rect.center().y - tabs.center().y).abs() < 1.0 && rect.left() > tabs.right() && rect.width() < 24.0;
+        let button = harness
+            .query_all_by_role(egui::accesskit::Role::Button)
+            .map(|node| node.rect())
+            .filter(on_line)
+            .min_by(|a, b| a.left().total_cmp(&b.left()))
+            .unwrap();
+        harness.hover_at(button.center());
+        steps(&mut harness, 20);
+        let image = harness.render().unwrap();
+        // From a point of the ground, above the dots and where its edges are straight, to the first point of the window: how much is the ground, then the panel.
+        let (x, y) = (button.left() as u32 + 3, tabs.center().y as u32 - 3);
+        let count = |points: Vec<(u32, u32)>, colour| points.into_iter().filter(|(x, y)| painted(&image, *x, *y, colour)).count();
+        let right: Vec<_> = (x..x + 60).map(|x| (x, y)).take_while(|(x, y)| !painted(&image, *x, *y, tokens.window)).collect();
+        let up: Vec<_> = (0..60).map(|up| (x, y - up)).take_while(|(x, y)| !painted(&image, *x, *y, tokens.window)).collect();
+        assert!(count(right.clone(), tokens.hover) > 10, "the ground under the pointer, {theme}");
+        assert_eq!((count(right, tokens.chrome), count(up, tokens.chrome)), (3, 3), "right and top, {theme}");
+    }
+}
