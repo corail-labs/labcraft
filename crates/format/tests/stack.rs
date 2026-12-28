@@ -5,7 +5,7 @@
 //! told what to do by an environment variable.
 //!
 //! The tests are built with `opt-level = 1` (`Cargo.toml`), which takes far less stack than a debug build.
-//! `cargo xtask stack`, which `cargo xtask test` runs too, runs this file without optimization, the worst case, by
+//! `cargo xtask stack`, which `cargo xtask ci` runs too, runs this file without optimization, the worst case, by
 //! `CARGO_PROFILE_TEST_OPT_LEVEL=0`, and shows the figures.
 
 mod deep;

@@ -122,7 +122,7 @@ ci` runs the checks of the Rust code.
    `cargo xtask setup` installs what `cargo xtask ci` needs, except [Node.js](https://nodejs.org), which runs its WASM tests.
    When `ci` does not fit your machine (too little memory or time), run at least `cargo xtask lint` and `cargo test -p CRATE`
    for each crate you changed, and say in the pull request what you did not run. GitHub requires only the job `checks`
-   of the workflow `checks`, so that a broken nightly or runner can never block `main`, but a red job `windows`, a red
+   of the workflow `checks`, so that a broken nightly or runner can never block `main`, but a red job `windows` or `windows-stack`, a red
    `fuzz` workflow, a red `release` workflow or a red `pr-body` workflow also stops the merge unless a maintainer decides otherwise for that
    pull request ([fuzz/README.md](fuzz/README.md)). `pr-body` reads the description: every box of the checklist of
    the template must be there, its text kept (a note may follow it), the boxes of D-23 and of the licences ticked,

@@ -32,13 +32,13 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  ci        lint, test, bounds, wasm; stops at the first failure; --changed asks `.github/scripts/code-changed.sh`
+  ci        lint, stack, test, bounds, wasm; stops at the first failure; --changed asks `.github/scripts/code-changed.sh`
             whether the branch changes only prose, and then runs the lint of the documents alone
   setup     installs what ci needs and is missing (the WASM target, wasm-bindgen-test-runner), saying each command;
             checks Python and, on Windows, the path of the repository
   lint      fmt --check, layers, licences, libs, codes, commands, assets, clean-room, docs, packaging, clippy -D warnings
-  test      stack, then the tests of the workspace, through cargo-nextest when it is installed (the test-group clock
-            last, on its own), then the doctests
+  test      the tests of the workspace, through cargo-nextest when it is installed (the test-group clock last, on its
+            own), then the doctests
   stack     the stack that a file takes at the ceiling of nesting, without optimization: format and check within half of
             what a host gives, with the figures, and ir within all of it
   layers    a crate depends only on lower layers
@@ -90,7 +90,7 @@ fn main() -> ExitCode {
         Some("ci") => ci(&flags),
         Some("lint") => lint(),
         Some("test") => test(),
-        Some("stack") => stack(cargo()),
+        Some("stack") => stack(),
         Some("layers") => check_layers(),
         Some("licences") => check_licences(),
         Some("fuzz-licences") => check_fuzz_licences(),
@@ -139,10 +139,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// The whole gate. The workflow `checks` runs its parts in jobs of their own, side by side: `lint`, `test`, and `bounds`
-/// with `wasm`.
+/// The whole gate. The workflow `checks` runs its parts in jobs of their own, side by side: `lint`, `stack`, `test`, and
+/// `bounds` with `wasm`.
 fn whole() -> Result<(), String> {
     lint()?;
+    stack()?;
     test()?;
     bounds()?;
     wasm()
@@ -180,8 +181,8 @@ fn changed() -> Result<(), String> {
     match changes_code(&script, &files) {
         Ok(false) => {
             println!(
-                "ci --changed: the branch changes only prose, as `{}` says: fmt, layers, licences, libs, clippy, test, \
-                 bounds and wasm are skipped, and the workflow `checks` skips them too (#145)",
+                "ci --changed: the branch changes only prose, as `{}` says: fmt, layers, licences, libs, clippy, stack, \
+                 test, bounds and wasm are skipped, and the workflow `checks` skips them too (#145)",
                 script.display()
             );
             lint_documents()
@@ -315,13 +316,13 @@ fn lint() -> Result<(), String> {
 /// cargo-nextest runs the test binaries side by side, where `cargo test` runs them one after the other; without it the
 /// gate still runs every test. The test-group `clock` of `.config/nextest.toml`, the tests that bound a duration from
 /// above, runs last and on its own, so that nothing an earlier test left closing takes the processor while they read the
-/// clock (#420). nextest does not run doctests. `stack` runs first, with or without nextest. All these runs but the
-/// doctests go to the end, and the command says which failed.
+/// clock (#420). nextest does not run doctests. All these runs but the doctests go to the end, and the command says
+/// which failed.
 fn test() -> Result<(), String> {
     let nextest = cargo().args(["nextest", "--version"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     let cargo = cargo_of("test");
     let nextest = nextest.is_ok_and(|status| status.success());
-    let mut runs = vec![("the stack, without optimization", stack(cargo()))];
+    let mut runs = Vec::new();
     if nextest {
         for (what, filter) in [("every test but the group `clock`", "not group(clock)"), ("the group `clock`, last and alone", "group(clock)")] {
             runs.push((what, run_on(cargo(), &["nextest", "run", "--locked", "--workspace", "--no-fail-fast", "-E", filter])));
@@ -338,7 +339,7 @@ fn test() -> Result<(), String> {
 
 /// The `tests/stack.rs` of `format`, `check` and `ir` without optimization, the build that takes the most stack;
 /// `--nocapture` puts the figures of the first two in the log.
-fn stack(mut cargo: Command) -> Result<(), String> {
+fn stack() -> Result<(), String> {
     let args = [
         "test",
         "--locked",
@@ -357,7 +358,7 @@ fn stack(mut cargo: Command) -> Result<(), String> {
     let (variable, value) = NOT_OPTIMIZED;
     let what = format!("{variable}={value} cargo {}", args.join(" "));
     eprintln!("$ {what}");
-    let status = cargo.args(args).env(variable, value).status().map_err(|error| format!("{what}: {error}"))?;
+    let status = cargo().args(args).env(variable, value).status().map_err(|error| format!("{what}: {error}"))?;
     if status.success() { Ok(()) } else { Err(format!("{what}: {status}")) }
 }
 

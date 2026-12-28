@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The parts of `cargo xtask ci` run side by side, one job each, so that a pull request waits for the longest part only.
-# Each job keeps a cache of its own, since their builds differ (clippy, tests, release and WASM).
+# Each job but `stack` and `windows-stack` keeps a cache of its own, since their builds differ (clippy, tests, release and
+# WASM).
 jobs:
   # A pull request that changes only prose skips the jobs that build and run code; lint always runs, since it checks
   # the documents too. The rule is in the script.
@@ -115,6 +116,9 @@ jobs:
       - name: Tests
         run: cargo xtask test
         env:
+          # No line tables: our crates and their test binaries build and link faster. A panic still says its file and line;
+          # a backtrace loses its own. On the step, not on the job, where rust-cache would put it in its key.
+          CARGO_PROFILE_DEV_DEBUG: "0"
           LABCRAFT_PANEL_SNAPSHOTS: "1"
       # What a snapshot rendered when it differs from its reference, or has none yet, for a person to look at.
       - if: failure()
@@ -126,6 +130,25 @@ jobs:
             crates/*/tests/snapshots/*.diff.png
           if-no-files-found: ignore
           retention-days: 14
+
+  # The stack at the ceiling of nesting, without optimization: a build of its own, that `test` would wait for. No cache:
+  # it is done long before the longest job, and the caches are already past what GitHub keeps.
+  stack:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+      - name: The stack at the ceiling of nesting, without optimization
+        run: cargo xtask stack
 
   release:
     needs: changes
@@ -199,7 +222,7 @@ jobs:
   # A part may be skipped only when changes said the pull request is prose alone.
   checks:
     if: always()
-    needs: [changes, lint, test, release, web]
+    needs: [changes, lint, stack, test, release, web]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -208,22 +231,24 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           LINT: ${{ needs.lint.result }}
+          STACK: ${{ needs.stack.result }}
           TEST: ${{ needs.test.result }}
           RELEASE: ${{ needs.release.result }}
           WEB: ${{ needs.web.result }}
         run: |
-          echo "changes: $CHANGES (code: $CODE), lint: $LINT, test: $TEST, release: $RELEASE, web: $WEB"
+          echo "changes: $CHANGES (code: $CODE), lint: $LINT, stack: $STACK, test: $TEST, release: $RELEASE, web: $WEB"
           passed() { [ "$1" = success ] || { [ "$CODE" = false ] && [ "$1" = skipped ]; }; }
-          [ "$CHANGES" = success ] && [ "$LINT" = success ] && passed "$TEST" && passed "$RELEASE" && passed "$WEB"
+          [ "$CHANGES" = success ] && [ "$LINT" = success ] && passed "$STACK" && passed "$TEST" && passed "$RELEASE" && passed "$WEB"
 
-  # Paths, walking folders and atomic writes differ on Windows, and so does the stack that a file takes. The crates are
-  # the same everywhere, and the jobs above cover them, so this runs only what touches the file system, and the stack.
+  # Paths, walking folders and atomic writes differ on Windows, and so does the stack that a file takes
+  # (`windows-stack`). The crates are the same everywhere, and the jobs above cover them, so this runs only what touches
+  # the file system.
   windows:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     # 45, not 30, as for `test` (#714): a change of a `Cargo.toml` or of `Cargo.lock` gives a new key, and rust-cache
-    # then clears the dependencies it restored, so the step builds everything (19 to 24 minutes) before 8 to 10 of
+    # then clears the dependencies it restored, so the step builds everything (19 to 24 minutes) before 3 to 4 of
     # tests. Cancelled, the job saves no cache on `main`, and every run after it builds everything too (#871).
     timeout-minutes: 45
     env:
@@ -238,8 +263,39 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Runs the test binaries side by side, at the version of the job `test`.
+      - uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        with:
+          tool: cargo-nextest@0.9.150
+      # As `cargo xtask test` does: the test-group `clock` last and on its own, then the doctests, which nextest does not
+      # run. Every run goes to the end, and the step fails when one did.
       - name: Command line and viewer tests
-        run: cargo test --locked -p labcraft-cli -p labcraft-libs -p labcraft -- --include-ignored
-      # The job `test` runs it on Linux, in `cargo xtask test`.
+        shell: bash
+        env:
+          # As for `test`.
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          crates=(--locked -p labcraft-cli -p labcraft-libs -p labcraft)
+          failed=0
+          cargo nextest run "${crates[@]}" --run-ignored all --no-fail-fast -E 'not group(clock)' || failed=1
+          cargo nextest run "${crates[@]}" --run-ignored all --no-fail-fast -E 'group(clock)' || failed=1
+          cargo test "${crates[@]}" --doc -- --include-ignored || failed=1
+          exit "$failed"
+
+  # As the job `stack`, on Windows.
+  windows-stack:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
       - name: The stack at the ceiling of nesting, without optimization
         run: cargo xtask stack
