@@ -9,6 +9,7 @@ use egui::RichText;
 use kit_shell::behind::{self, Behind};
 use kit_shell::icon::{self, Icon};
 use kit_shell::icon_bar::Badge;
+use kit_shell::lines;
 use labcraft_diagram::{CallBlock, Drawing, StructureKind};
 use labcraft_editor::Dragged;
 use labcraft_editor::insertion::{self, Catalog, EntryKind};
@@ -122,14 +123,14 @@ fn corners_of_a_line(ui: &mut egui::Ui) {
 }
 
 /// The field of "New function" or "New type" in the tree of `Project` (ide.md 4): the folder it writes in, from the
-/// root of the project, the name typed, for a type its definition once the name is given, and why the last one was
-/// refused.
+/// root of the project, the name typed, for a type the choice of what it is once the name is given, and why the last one
+/// was refused.
 #[derive(Clone, Debug, Default)]
 pub struct NewFunction {
     pub folder: Option<String>,
     pub name: String,
-    /// A type: none while its name is typed, then its definition.
-    pub definition: Option<String>,
+    /// A type: none while its name is typed, then the choice of what it is.
+    choices: Option<Choices>,
     pub is_type: bool,
     pub error: Option<String>,
     /// Sent, and the answer not back yet.
@@ -140,17 +141,96 @@ pub struct NewFunction {
     behind: Behind,
 }
 
-impl NewFunction {
-    /// It holds a name or a definition typed and not written yet (the gesture lock, architecture 12.5).
-    pub fn typing(&self) -> bool {
-        self.folder.is_some()
-            && (self.pending || !self.name.trim().is_empty() || self.definition.as_ref().is_some_and(|text| !text.trim().is_empty()))
+/// What a new type is, one of [`CHOICES`], under its name.
+#[derive(Clone, Copy, Debug)]
+struct Choices {
+    /// The one that has the keyboard, or had it last.
+    at: usize,
+    keyboard: Keyboard,
+}
+
+/// Whether [`Choices`] have the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keyboard {
+    /// They take it once nothing is in front of them.
+    Wanted,
+    Held,
+    /// The user went elsewhere in the window.
+    Left,
+}
+
+/// The choices of a new type, and the definition that each writes: an alias takes its own in the list of types. The grammar
+/// wants a member in a struct and in an enum (spec 14).
+const CHOICES: [(&str, Icon, Option<&str>); 3] =
+    [("Struct", Icon::Table, Some("struct { value: f64 }")), ("Enum", Icon::Menu, Some("enum { Pass, Fail }")), ("Alias…", Icon::Forward, None)];
+
+/// The keys of [`Choices`]: Escape too, or egui would take the keyboard from them before they read it.
+const CHOICE_KEYS: egui::EventFilter = egui::EventFilter { tab: false, horizontal_arrows: true, vertical_arrows: true, escape: true };
+
+impl Choices {
+    /// The choices once the name is ended, in the frame that ends it. A click elsewhere ended it for what was clicked, which
+    /// keeps the keyboard: its next Enter or Space would write a type.
+    fn after_name(ui: &egui::Ui) -> Choices {
+        let clicked = ui.input(|input| input.pointer.any_pressed() || input.pointer.any_click());
+        Choices { at: 0, keyboard: if clicked { Keyboard::Left } else { Keyboard::Wanted } }
     }
 
-    /// `Save` (ide.md 2): enters the field at the next frame that shows it, with what is typed by then, as Enter does, or
-    /// Ctrl+Enter the definition of a type; `false` takes that back, when no frame showed it.
+    fn id(at: usize) -> egui::Id {
+        egui::Id::unique(("new-type-choice", at))
+    }
+
+    /// Follows who has the keyboard: the choices have it again after what came in front of them, a dialog, the command
+    /// palette or a list, and not after a click elsewhere. Whether they have it now.
+    fn follow(&mut self, ui: &egui::Ui) -> bool {
+        if let Some(at) = (0..CHOICES.len()).find(|at| ui.memory(|memory| memory.has_focus(Self::id(*at)))) {
+            (self.at, self.keyboard) = (at, Keyboard::Held);
+            return in_front(ui.ctx(), ui.layer_id());
+        }
+        if self.keyboard == Keyboard::Held {
+            let covered = !in_front(ui.ctx(), ui.layer_id()) || behind::taken(ui);
+            self.keyboard = if covered { Keyboard::Wanted } else { Keyboard::Left };
+        }
+        false
+    }
+
+    /// Gives the keyboard to the choice `at`, from the next frame on.
+    fn focus(&mut self, ui: &egui::Ui, at: usize) {
+        (self.at, self.keyboard) = (at, Keyboard::Held);
+        ui.memory_mut(|memory| memory.request_focus_with_filter(Self::id(at), CHOICE_KEYS));
+        ui.ctx().request_repaint();
+    }
+
+    /// The keys, while a choice has the keyboard: the choice taken, or `Err` for Escape.
+    fn keys(&mut self, ui: &egui::Ui) -> Result<Option<usize>, ()> {
+        let places = CHOICES.map(|_| lines::Place { depth: 0, open: None, stop: true });
+        while let Some((key, _, repeat)) = lines::next_key(ui, &[egui::Key::Enter, egui::Key::Space, egui::Key::Escape]) {
+            match key {
+                egui::Key::Escape => return Err(()),
+                // Not the Enter still held that ended the name.
+                egui::Key::Enter | egui::Key::Space if repeat => {}
+                egui::Key::Enter | egui::Key::Space => return Ok(Some(self.at)),
+                _ => {
+                    if let Some(lines::Step::Go(to)) = lines::step(&places, self.at, key, places.len()) {
+                        self.focus(ui, to);
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl NewFunction {
+    /// It holds a name typed and not written yet (the gesture lock, architecture 12.5). The choice of what a type is waits
+    /// for the user, and nothing typed waits with it.
+    pub fn typing(&self) -> bool {
+        self.folder.is_some() && (self.pending || (self.choices.is_none() && !self.name.trim().is_empty()))
+    }
+
+    /// `Save` (ide.md 2): enters the name at the next frame that shows its field, with what is typed by then, as Enter
+    /// does; `false` takes that back, when no frame showed it. It makes no choice for a type.
     pub fn enter(&mut self, enter: bool) {
-        self.entered = enter && self.folder.is_some() && !self.pending;
+        self.entered = enter && self.folder.is_some() && !self.pending && self.choices.is_none();
     }
 
     /// Entered, now or at the next frame, and the answer not back yet.
@@ -163,7 +243,7 @@ impl NewFunction {
         *self = NewFunction { folder: Some(folder.to_owned()), ..NewFunction::default() };
     }
 
-    /// Opens the field of a new type in `folder` (`""` for the root): its name, then its definition.
+    /// Opens the field of a new type in `folder` (`""` for the root): its name, then what it is.
     pub fn open_type(&mut self, folder: &str) {
         *self = NewFunction { folder: Some(folder.to_owned()), is_type: true, ..NewFunction::default() };
     }
@@ -172,10 +252,13 @@ impl NewFunction {
         *self = NewFunction::default();
     }
 
-    /// The command refused the name: the field stays, with the message.
+    /// The command refused the name: the field or the choices stay, with the message.
     pub fn refused(&mut self, message: &str) {
         self.pending = false;
         self.focused = false;
+        if let Some(choices) = &mut self.choices {
+            choices.keyboard = Keyboard::Wanted;
+        }
         self.error = Some(message.to_owned());
     }
 
@@ -187,70 +270,87 @@ impl NewFunction {
         if folder.is_empty() { file } else { format!("{folder}/{file}") }
     }
 
-    /// The definition of a new type, under its name: Ctrl+Enter or "Create" asks for it, "Pick a type…" makes it an
-    /// alias of a type of the list, Escape closes it.
-    fn definition_ui(&mut self, ui: &mut egui::Ui, folder: &str) -> Option<Asked> {
-        let mut asked = None;
-        let path = self.path(folder);
+    /// What a new type is, under its name: a click or Enter takes a choice, Up and Down go from one to the next, Escape
+    /// closes them.
+    fn choices_ui(&mut self, ui: &mut egui::Ui, folder: &str) -> Option<Asked> {
+        let mut choices = self.choices?;
         ui.horizontal(|ui| {
             icon::leading(ui, Icon::File, ui.visuals().text_color());
-            ui.label(format!("type {} =", self.name.trim()));
+            ui.label(format!("type {}", self.name.trim()));
         });
-        let definition = self.definition.get_or_insert_with(String::new);
-        let output = ui
-            .scope(|ui| {
-                corners_of_a_line(ui);
-                if self.pending {
-                    ui.disable();
+        let keyed = choices.follow(ui);
+        let mut taken = None;
+        if keyed && !self.pending {
+            match choices.keys(ui) {
+                Ok(chosen) => taken = chosen,
+                Err(()) => {
+                    self.close();
+                    return None;
                 }
-                egui::TextEdit::multiline(definition)
-                    .hint_text("struct { value: f64, ok: bool }\nenum { Pass, Fail }")
-                    .desired_rows(2)
-                    .desired_width(220.0)
-                    .show(ui)
-            })
-            .inner;
-        let response = &output.response.response;
-        // Opened under the command palette, or a list in use, which ended the name, it leaves its search the keyboard.
-        if !self.focused && in_front(ui.ctx(), ui.layer_id()) && !behind::taken(ui) {
-            response.request_focus();
-            self.focused = true;
-        }
-        let left = self.behind.follow(ui, &output);
-        let written = definition.trim().to_owned();
-        let entered = std::mem::take(&mut self.entered);
-        let (escape, create) =
-            ui.input(|input| (input.key_pressed(egui::Key::Escape), input.key_pressed(egui::Key::Enter) && input.modifiers.command));
-        // Escape takes the keyboard from a field that has it: one that has it here took it in this frame, and the key was for what was
-        // in front.
-        if escape && left {
-            self.close();
-            return None;
-        }
-        ui.horizontal(|ui| {
-            let ready = !self.pending && !written.is_empty();
-            if ui.add_enabled(ready, egui::Button::new("Create")).clicked() || (ready && (entered || (create && response.has_focus()))) {
-                asked = Some(Asked::NewType { path: path.clone(), definition: written.clone() });
             }
-            if ui.add_enabled(!self.pending, egui::Button::new("Pick a type…")).clicked() {
-                asked = Some(Asked::PickDefinition { path: path.clone() });
+        }
+        let group = egui::UiBuilder::new().accessibility_role(egui::accesskit::Role::Group);
+        ui.scope_builder(group, |ui| {
+            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| node.set_label(format!("What the type {} is", self.name.trim())));
+            if self.pending {
+                ui.disable();
+            }
+            let (room, _) = lines::room(ui, CHOICES.len());
+            for (at, (name, icon, _)) in CHOICES.into_iter().enumerate() {
+                let (depth, tone) = (0, lines::Tone::Plain);
+                let line = lines::Line { depth, icon, name, note: None, tone, strong: false, open: None, shown: false, mark: None };
+                let id = Choices::id(at);
+                let response = lines::show(ui, id, lines::place(room, at), &line);
+                // Not a line of the tree, for the readers of the screen.
+                ui.ctx().accesskit_node_builder(id, |node| {
+                    node.set_role(egui::accesskit::Role::Button);
+                    node.clear_level();
+                    node.clear_selected();
+                });
+                if response.has_focus() {
+                    ui.memory_mut(|memory| memory.set_focus_lock_filter(id, CHOICE_KEYS));
+                }
+                if response.clicked() {
+                    taken = Some(at);
+                }
+            }
+            // After they are drawn: the key that ended the name, or closed what was in front, is not for them.
+            if choices.keyboard == Keyboard::Wanted && in_front(ui.ctx(), ui.layer_id()) && !behind::taken(ui) && ui.input(|input| input.focused) {
+                choices.focus(ui, choices.at);
+                ui.scroll_to_rect(room, None);
+            }
+            // A click gives no keyboard by itself: it is here once the list of types is closed.
+            if let Some(at) = taken {
+                choices.focus(ui, at);
             }
         });
-        if matches!(asked, Some(Asked::NewType { .. })) {
-            self.pending = true;
-            self.error = None;
-        }
-        asked
+        self.choices = Some(choices);
+        let (_, _, definition) = CHOICES.get(taken?)?;
+        let path = self.path(folder);
+        self.error = None;
+        Some(match definition {
+            Some(definition) => {
+                self.pending = true;
+                Asked::NewType { path, definition: (*definition).to_owned() }
+            }
+            None => Asked::PickDefinition { path },
+        })
     }
 
-    /// The field, in the folder it is for: Enter asks for the function, or goes on to the definition of a type; Escape
+    /// The field, in the folder it is for: Enter asks for the function, or goes on to what a type is; Escape
     /// closes it.
     pub(crate) fn ui(&mut self, ui: &mut egui::Ui) -> Option<Asked> {
         let folder = self.folder.clone()?;
-        if self.definition.is_some() {
-            let asked = self.definition_ui(ui, &folder);
+        if self.choices.is_some() {
+            let waits = |new: &NewFunction| new.choices.is_some_and(|choices| choices.keyboard == Keyboard::Wanted);
+            let waited = waits(self);
+            let asked = self.choices_ui(ui, &folder);
             if let Some(error) = &self.error {
-                ui.label(RichText::new(error.as_str()).small().color(ui.visuals().error_fg_color));
+                let why = ui.label(RichText::new(error.as_str()).small().color(ui.visuals().error_fg_color));
+                // In sight with the choices, which take the keyboard back.
+                if waited && !waits(self) {
+                    why.scroll_to_me(None);
+                }
             }
             return asked;
         }
@@ -276,9 +376,8 @@ impl NewFunction {
                 if ui.input(|input| input.key_pressed(egui::Key::Escape)) || name.is_empty() {
                     self.close();
                 } else if self.is_type {
-                    // The definition next, under the name (decision of the owner, 2026-11-19).
-                    self.definition = Some(String::new());
-                    self.focused = false;
+                    // What it is next, under the name.
+                    self.choices = Some(Choices::after_name(ui));
                     self.error = None;
                 } else {
                     let path = self.path(&folder);

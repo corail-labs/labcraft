@@ -183,7 +183,7 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   one that the user started from. If not, it is not written, and the status bar of a window that stays says so. A list
   opened in front of the dialog, and in use when the dialog is closed, keeps the keyboard, and the edit of the field
   ends as on a click elsewhere; a field in place of the canvas, or that of a name in `Project` or on the panel, when
-  what it wrote is then refused, and that of the definition of a new type, which opens after its name, have the keyboard
+  what it wrote is then refused, and the choices of a new type, which open after its name, have the keyboard
   once the list is closed; the canvas has it then when its field in place is closed too. Out of the canvas, a text left as it was takes the value that an agent writes meanwhile, one
   that the user changed stays, and a field goes away with what it names or describes. A size typed or a colour picked
   for the block goes away with its view: it is dropped, not written, once another view or another function is shown in
@@ -643,9 +643,12 @@ not read opens on `Text`.
   (`type Step`), its file on hover. Its right click
   has the commands of its file (more below). `New function…` opens a field in place in the tree, in the folder clicked, at the root of the project from
   the root line or the room under the tree; Enter writes the function (`function.create`) and opens it. `New
-  type…` opens a field for its name, then one of several lines for its definition (`struct { … }`, `enum { … }`, or a type
-  of the language); Ctrl+Enter or "Create" writes it (`type.create`), and "Pick a type…" makes it an alias of a type of
-  the list of notation 2.4. `Rename…`, or F2 on a line, opens a field in place on it: Enter, or a click elsewhere,
+  type…` opens a field for its name, then three choices under the name. **Struct** writes `struct { value: f64 }` and
+  **Enum** writes `enum { Pass, Fail }` (`type.create`), whose members the form of the type then changes (section 3);
+  **Alias…** opens the list of types of notation 2.4, and the type is an alias of the one chosen. Struct has the keyboard
+  first, unless a click elsewhere ended the name, Up and Down go from one choice to the next, Enter takes it, Escape closes them and writes nothing. A refusal, as
+  that of a name taken, shows under the choices, which stay open. Nothing typed waits while they show: `Save` leaves them
+  open and writes nothing for them. `Rename…`, or F2 on a line, opens a field in place on it: Enter, or a click elsewhere,
   renames the function or the type and its file (`function.rename`, `type.rename`), and a tab or a window that shows the
   function follows it. After Enter or Escape, the keyboard is back on the line.
   A click on a type opens it in its tab (section 3), as a function opens.

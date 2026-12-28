@@ -242,3 +242,161 @@ fn a_type_of_a_shipped_library_that_a_folder_replaces_is_not_offered() {
     steps(&mut replaced, 2);
     assert!(!says(&replaced, "tool.Unit") && !says(&replaced, "tool.tool.Unit"), "the replaced shipped library's type must not be offered");
 }
+
+/// "New type…" at the root of the project that `harness` shows: the field of its name is open.
+fn new_type(mut harness: Harness<'static, State>) -> Harness<'static, State> {
+    harness.state_mut().ide.ask("type.create");
+    steps(&mut harness, 3);
+    harness
+}
+
+/// `name` is typed as that of a new type, beside `Step`: the choices are open.
+fn new_named(name: &str) -> Harness<'static, State> {
+    let mut harness = new_type(harness(fake_with(&[("/p/Step.lct", STEP)])));
+    type_in(&mut harness, name);
+    harness
+}
+
+/// The choice of a new type that has the keyboard, as a reader of the screen names it.
+pub(super) fn choice_keyed(harness: &Harness<'_, State>) -> Option<&'static str> {
+    let keyed = |name: &&str| with_role(harness, name, egui::accesskit::Role::Button).is_some_and(|node| node.is_focused());
+    ["Struct", "Enum", "Alias…"].into_iter().find(keyed)
+}
+
+fn reading(definition: &str) -> String {
+    format!("labcraft 1\n\ntype Reading = {definition}\n")
+}
+
+/// #1090: a click on a choice writes the type (ide.md 4), which opens in its tab, on the view `Type`.
+#[test]
+fn a_struct_and_an_enum_are_made_by_a_click() {
+    for (choice, definition, member) in [("Struct", "struct { value: f64 }", "Name of value"), ("Enum", "enum { Pass, Fail }", "Name of Pass")] {
+        let mut harness = new_named("Reading");
+        assert_eq!(file(&harness, "/p/Reading.lct"), None, "the name alone writes nothing");
+        click(&mut harness, choice);
+        settle(&mut harness);
+        assert_eq!(text_of(&harness, "/p/Reading.lct"), reading(definition));
+        assert_eq!(history_labels(&harness).len(), 1, "one step");
+        assert!(harness.query_by_label(member).is_some(), "{choice}: the form shows its members");
+        assert!(harness.query_by_label("Alias…").is_none(), "{choice}: the choices are closed");
+    }
+}
+
+/// #1090: Alias… opens the list of types. Escape there leaves the choices as they were, with the keyboard on Alias….
+#[test]
+fn an_alias_is_made_from_the_list() {
+    let mut harness = new_named("Reading");
+    click(&mut harness, "Alias…");
+    steps(&mut harness, 3);
+    let title = "The type that Reading.lct stands for";
+    assert!(says(&harness, title));
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 4);
+    assert!(!says(&harness, title), "the list is closed");
+    assert_eq!(choice_keyed(&harness), Some("Alias…"));
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    type_in(&mut harness, "f64");
+    assert_eq!(text_of(&harness, "/p/Reading.lct"), reading("f64"));
+}
+
+/// #1090: Struct has the keyboard first; Up and Down go from one choice to the next and stop at the ends, and the lines of
+/// `Project` stay as they were. The Enter that ends the name takes no choice, however long it is held.
+#[test]
+fn an_enum_is_made_with_the_keyboard_alone() {
+    let mut harness = new_type(harness(fake_with(&[("/p/Step.lct", STEP)])));
+    let held = |pressed: bool| egui::Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    harness.event(egui::Event::Text("Reading".to_owned()));
+    steps(&mut harness, 1);
+    for _ in 0..8 {
+        harness.event(held(true));
+        steps(&mut harness, 1);
+    }
+    harness.event(held(false));
+    steps(&mut harness, 2);
+    assert_eq!((sent(&harness, "type.create"), choice_keyed(&harness)), (0, Some("Struct")));
+    let chosen = [(Key::ArrowUp, "Struct"), (Key::ArrowDown, "Enum"), (Key::ArrowDown, "Alias…"), (Key::ArrowDown, "Alias…"), (Key::ArrowUp, "Enum")];
+    for (key, expected) in chosen {
+        harness.key_press(key);
+        steps(&mut harness, 2);
+        assert_eq!(choice_keyed(&harness), Some(expected), "{key:?}");
+        assert_eq!(super::project_lines::keyed(&harness), None, "no line of the tree has the keyboard");
+    }
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    assert_eq!(text_of(&harness, "/p/Reading.lct"), reading("enum { Pass, Fail }"));
+}
+
+/// #1090: Escape closes the choices and writes nothing. While they show, no agent waits for a text typed (architecture 12.5).
+#[test]
+fn escape_on_the_choices_writes_no_file() {
+    let mut harness = new_named("Reading");
+    assert_eq!(gesture(&harness), None);
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 3);
+    assert!(harness.query_by_label("Alias…").is_none(), "closed");
+    assert_eq!((sent(&harness, "type.create"), file(&harness, "/p/Reading.lct")), (0, None));
+}
+
+/// #1090: the name of a type that exists: the refusal shows under the choices, with the keyboard on the one taken, and the file
+/// is unchanged. The same from the list of Alias….
+#[test]
+fn a_name_taken_is_refused_under_the_choices() {
+    for alias in [false, true] {
+        let mut harness = new_named("Step");
+        let choice = if alias { "Alias…" } else { "Enum" };
+        click(&mut harness, choice);
+        if alias {
+            type_in(&mut harness, "f64");
+        }
+        settle(&mut harness);
+        assert_eq!(sent(&harness, "type.create"), 1, "{choice}");
+        assert_eq!(text_of(&harness, "/p/Step.lct"), STEP, "{choice}");
+        let under = with_role(&harness, "Alias…", egui::accesskit::Role::Button).expect("the choices are open").rect().bottom();
+        let refusal = harness.query_all_by_label_contains("exist").find(|node| node.rect().top() >= under);
+        assert!(refusal.is_some(), "{choice}: why, under the choices");
+        assert_eq!(choice_keyed(&harness), Some(choice));
+    }
+}
+
+/// #1090: a click elsewhere ends the name for what was clicked, which keeps the keyboard: its Space and its Enter write no type. The
+/// choices are open, and a click takes one.
+#[test]
+fn a_click_that_ends_the_name_gives_the_choices_no_keyboard() {
+    for on_canvas in [true, false] {
+        for key in [Key::Space, Key::Enter] {
+            let mut harness = new_type(harness(fake()));
+            harness.event(egui::Event::Text("Reading".to_owned()));
+            steps(&mut harness, 1);
+            let at = if on_canvas {
+                canvas_element(&harness, "a, core.mul").0 + egui::vec2(40.0, 200.0)
+            } else {
+                super::project_lines::line(&harness, "helper").expect("a line of the tree").center()
+            };
+            click_at(&mut harness, at, Modifiers::NONE);
+            steps(&mut harness, 3);
+            assert!(harness.query_by_label("Alias…").is_some(), "the choices are open, canvas {on_canvas}");
+            assert_eq!(choice_keyed(&harness), None, "canvas {on_canvas}");
+            harness.key_press(key);
+            steps(&mut harness, 4);
+            assert_eq!(sent(&harness, "type.create"), 0, "{key:?}, canvas {on_canvas}");
+            // Closes the list that Space opens over the canvas.
+            harness.key_press(Key::Escape);
+            steps(&mut harness, 3);
+            click(&mut harness, "Struct");
+            settle(&mut harness);
+            assert_eq!(text_of(&harness, "/p/Reading.lct"), reading("struct { value: f64 }"), "{key:?}, canvas {on_canvas}");
+        }
+    }
+}
+
+/// The picture of the three choices, in the light and the dark theme.
+#[test]
+fn the_choices_of_a_new_type_in_the_two_themes() {
+    for theme in ["light", "dark"] {
+        let mut harness = new_type(harness_with(fake(), prefs_with("appearance.theme", json!(theme))));
+        type_in(&mut harness, "Reading");
+        assert_eq!(choice_keyed(&harness), Some("Struct"));
+        shot(&mut harness, &format!("new-type-{theme}"));
+    }
+}

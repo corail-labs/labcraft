@@ -138,8 +138,8 @@ fn ctrl_s_on_a_field_unchanged_closes_it_and_answers() {
     assert_eq!((sent(&harness, "value.rename"), history_labels(&harness).len()), (0, 0), "nothing written");
 }
 
-/// The fields in place of `Project` (ide.md 4): "Rename" of a function; then a new type, whose name leads to its
-/// definition, which is not written yet, and whose definition Ctrl+S writes as Ctrl+Enter does.
+/// The fields in place of `Project` (ide.md 4): "Rename" of a function; then a new type, whose name leads to the
+/// choice of what it is. Nothing typed waits there: Ctrl+S answers, makes no choice, and leaves the choices open.
 #[test]
 fn ctrl_s_enters_the_fields_of_project() {
     let mut harness = harness(fake());
@@ -157,12 +157,17 @@ fn ctrl_s_enters_the_fields_of_project() {
     steps(&mut harness, 3);
     ctrl_s_after(&mut harness, [typed("Volts")]);
     steps(&mut harness, 3);
-    assert!(!already_written(&harness), "its definition is still to give");
-    assert_eq!(file(&harness, "/p/Volts.lct"), None);
-    ctrl_s_after(&mut harness, [typed("f64[V]")]);
-    steps(&mut harness, 3);
-    assert_eq!(file(&harness, "/p/Volts.lct").as_deref(), Some(VOLTS));
-    assert!(already_written(&harness), "the type is written");
+    for pressed in ["on the name", "on the choices"] {
+        assert!(harness.query_by_label("Struct").is_some(), "the choices are open, {pressed}");
+        assert_eq!((sent(&harness, "type.create"), file(&harness, "/p/Volts.lct")), (0, None), "{pressed}");
+        assert!(already_written(&harness), "{pressed}");
+        ctrl_s_after(&mut harness, []);
+        steps(&mut harness, 3);
+    }
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    let volts = "labcraft 1\n\ntype Volts = struct { value: f64 }\n";
+    assert_eq!(file(&harness, "/p/Volts.lct").as_deref(), Some(volts), "the choices have the keyboard still");
 }
 
 /// The name of a field of a struct, in the view `Type` (ide.md 3); a name taken is said, the field closed as on Enter, and
