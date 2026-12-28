@@ -261,6 +261,15 @@ fn the_list_of_types_adds_no_input() {
     refuses_the_choice(MAIN, "The type of input gain", opens, |harness| type_then_enter(harness, "bool"));
 }
 
+/// The type of an input, from the section `Terminals` of the `Inspector` with nothing selected.
+#[test]
+fn the_list_of_types_changes_no_input() {
+    let opens = |harness: &mut Harness<'_, State>| {
+        click_role(harness, "input x: f64", egui::accesskit::Role::Button);
+    };
+    refuses_the_choice(MAIN, "A new type for input x", opens, |harness| type_then_enter(harness, "bool"));
+}
+
 #[test]
 fn the_list_of_the_values_of_a_constant_writes_none() {
     let opens = |harness: &mut Harness<'_, State>| {

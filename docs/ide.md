@@ -789,7 +789,8 @@ not read opens on `Text`.
     parameter has none; an element parameter shows no default, and the type chosen in the list keeps `element`
     (#525);
   - nothing: the function itself, with its file, its problems and its signature; `Documentation`, a field
-    (`function.set_doc`), with the same limit as a description; `Terminals`; `Drawing`, its `frame size` and its number of
+    (`function.set_doc`), with the same limit as a description; `Terminals`, each input and output with its type, a field
+    as on the terminal selected (`signature.set_type`, which keeps `element`); `Drawing`, its `frame size` and its number of
     nodes. "Add input" and "Add output" under the terminals take a name and,
     for an input, a default, then the type from the list of types of notation 2.4 (`signature.add`), which opens on the
     type of the default (notation 2.6); the type of a terminal is chosen from that list too;

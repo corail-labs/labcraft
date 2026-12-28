@@ -374,7 +374,8 @@ fn show_value(ui: &mut egui::Ui, id: Id, rect: Rect, (label, shows): (&str, &Sho
         }
         Shows::Opens { key, value } => {
             let response = opens(ui, id.with(("opens", key)), rect, value, true);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), value));
+            // Several in one section can have the same value.
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), format!("{label}: {value}")));
             response.clicked().then(|| Answer::Pressed { key: key.clone() })
         }
         Shows::Text { key, value, hint } | Shows::Lines { key, value, hint } => {

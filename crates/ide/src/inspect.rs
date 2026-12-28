@@ -305,7 +305,11 @@ fn place_in_frame(drawing: &Drawing, at: usize) -> Option<(i64, i64)> {
     Some(((x + 50).div_euclid(100), (y + 50).div_euclid(100)))
 }
 
-/// The command of a field of the inspector of the function (notation 2.4): its documentation, a new terminal.
+/// What the key of the type of a terminal starts with in the inspector of the function, before the terminal.
+const TYPE_OF: &str = "type of ";
+
+/// The command of a field of the inspector of the function (notation 2.4): its documentation, the type of a terminal, a new
+/// terminal.
 fn function_asked(answer: inspector::Answer, file: &str) -> Option<Asked> {
     match answer {
         inspector::Answer::Text { key, value } if key == "doc" => {
@@ -320,6 +324,10 @@ fn function_asked(answer: inspector::Answer, file: &str) -> Option<Asked> {
         inspector::Answer::Text { key, value } if !value.trim().is_empty() => {
             let params = crate::terminal_params(file, key == "add input", &value);
             Some(Asked::Command("signature.add".to_owned(), params))
+        }
+        inspector::Answer::Pressed { key } => {
+            let terminal = key.strip_prefix(TYPE_OF)?.to_owned();
+            Some(Asked::PickType { file: file.to_owned(), terminal, default: None, add: false })
         }
         _ => None,
     }
@@ -409,7 +417,8 @@ fn terminal_asked(
     }
 }
 
-/// The inspector of the function itself: its documentation, which edits, and "Add input", "Add output" under its terminals.
+/// The inspector of the function itself: its documentation and the types of its terminals, which edit, and "Add input", "Add
+/// output" under them.
 fn of_function(
     ui: &mut egui::Ui,
     page: &mut Page<'_>,
@@ -439,7 +448,8 @@ fn of_function(
         let mut terminals = Vec::new();
         for (side, slots) in [("input", &callable.typed.inputs), ("output", &callable.typed.outputs)] {
             for slot in slots {
-                terminals.push(Field::code(format!("{side} {}", slot.name), slot.ty.as_str()));
+                let terminal = format!("{side} {}", slot.name);
+                terminals.push(Field::opens(&terminal, format!("{TYPE_OF}{terminal}"), slot.ty.as_str()));
             }
         }
         terminals.push(Field::text("Add input", "add input", "", "name, or name = 12 V"));

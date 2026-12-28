@@ -195,7 +195,7 @@ fn what_is_renamed_stays_selected_by_its_new_name() {
             assert_eq!(names(&harness), [after], "{case}");
             let field = with_role(&harness, "Name", field_role("Name")).and_then(|node| node.accesskit_node().value());
             assert_eq!(field.as_deref(), Some("power"), "{case}");
-            assert!(harness.query_by_label("choose").is_none(), "its type is known, {case}");
+            assert!(harness.query_by_label("Type: choose").is_none(), "its type is known, {case}");
         }
     }
 }
@@ -307,6 +307,49 @@ fn a_section_folded_stays_folded_whatever_is_selected() {
     assert!(shipped.query_by_label("Frame").is_some());
     press(&mut shipped, "Drawing");
     assert!(shipped.query_by_label("Frame").is_none());
+}
+
+/// The field of a type in the section `Terminals`, `named` as a reader of the screen says it.
+fn choose_type(harness: &mut Harness<'_, State>, named: &str, ty: &str) {
+    press(harness, named);
+    type_then_enter(harness, ty);
+    checked_again(harness);
+}
+
+/// With nothing selected, the type of an input, then of an output, is chosen in the section `Terminals`, each one step (#1092).
+/// The texts are written by hand from spec 4: the type after the name, the default and the comments as they were.
+#[test]
+fn the_types_of_the_terminals_are_chosen_with_nothing_selected() {
+    let mut harness = on(MAIN, Prefs { help_folded: true, ..Prefs::default() });
+    let cases = [
+        ("input gain: f64", "input gain: f32", MAIN.replace("    gain: f64 = 2.0", "    gain: f32 = 2.0")),
+        ("input volts: f64[V]", "input volts: bool", MAIN.replace("    volts: f64[V],", "    volts: bool,")),
+        ("output out: f64[V]", "output out: bool", MAIN.replace("(out: f64[V])", "(out: bool)")),
+    ];
+    for (before, after, written) in cases {
+        let ty = after.split_once(": ").unwrap().1;
+        choose_type(&mut harness, before, ty);
+        assert_eq!(text_of(&harness, path()), written, "{after}");
+        assert!(button(&harness, after).is_some(), "the field shows {after}");
+        assert!(selection(&harness).terminals.is_empty(), "nothing is selected, {after}");
+        undo(&mut harness);
+        checked_again(&mut harness);
+        assert_eq!(text_of(&harness, path()), MAIN, "{after}, undone");
+    }
+}
+
+/// An element parameter keeps `element` (spec 10.1), and a function of a shipped library shows its types and opens no list.
+#[test]
+fn the_type_of_an_element_keeps_element_and_that_of_a_shipped_function_does_not_edit() {
+    let text = "labcraft 1\n\nuse ui\n\nfn main(stop: element bool) -> () {\n    halt = ui.get(stop)\n}\n";
+    let mut harness = on(text, Prefs { help_folded: true, ..Prefs::default() });
+    choose_type(&mut harness, "input stop: element bool", "f64");
+    assert_eq!(text_of(&harness, path()), text.replace("element bool", "element f64"));
+
+    let mut shipped = harness_shipped();
+    fold_help(&mut shipped);
+    press(&mut shipped, "input x: f64");
+    assert!(shipped.query_by_label_contains("A new type for").is_none(), "no list of types");
 }
 
 fn harness_shipped() -> Harness<'static, State> {
