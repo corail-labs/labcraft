@@ -3551,8 +3551,7 @@ impl Ide {
             commands: Vec::new(),
             palette_chosen: None,
             keyed: None,
-            square: Vec::new(),
-            fronts: Vec::new(),
+            with_tabs: Vec::new(),
         };
         // The dock reports its gestures as actions, which the window applies below: what they change around them (the
         // centre, the session) is decided before (decision of the owner, 2026-11-16).
@@ -3583,17 +3582,20 @@ impl Ide {
                 DockArea::new(dock, Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui)
             })
             .inner;
-        let plate = craft_ui_contract::runtime::env::Env::of(ui).tokens.size.control.sm;
+        let height = craft_ui_contract::runtime::env::Env::of(ui).tokens.size.control.sm;
         let focused = craft_ui_contract::runtime::access::focused_node(ui.ctx());
-        for source in &output.sources {
-            // The tabs of the window of the project; a floating one is on a layer of its own.
-            if let SourceKind::Tab(pane) = &source.kind
-                && !pane::is_floating(content.ide.workspace.layout(), pane)
-            {
-                kit_shell::theme::tab_plate(ui, source.rect, plate, content.fronts.contains(pane), focused == Some(source.id));
+        for (front, panel) in content.with_tabs.drain(..) {
+            for source in &output.sources {
+                if let SourceKind::Tab(pane) = &source.kind
+                    && !pane::is_floating(content.ide.workspace.layout(), pane)
+                    && panel.contains(source.rect.center())
+                {
+                    let tab = kit_shell::theme::Tab { shown: *pane == front, focus: focused == Some(source.id) };
+                    kit_shell::theme::tab_plate(ui, panel, source.rect, height, tab);
+                }
             }
+            kit_shell::theme::round_corners(ui, panel);
         }
-        content.square.drain(..).for_each(|panel| kit_shell::theme::round_corners(ui, panel));
         let ide = &mut *content.ide;
         content.commands.extend(bars::dropped_on_area(ui, &ide.areas, ide.workspace.layout()));
         ide.areas.follow_drag(ui.ctx(), ide.workspace.layout());
@@ -6269,10 +6271,9 @@ struct Content<'a> {
     palette_chosen: Option<Chosen>,
     /// The pane that has the keyboard at this frame; none while no pane is drawn.
     keyed: Option<Option<Pane>>,
-    /// The panels that the dock drew with a strip of tabs, whose corners are square.
-    square: Vec<egui::Rect>,
-    /// The panes of these panels: the tabs shown.
-    fronts: Vec<Pane>,
+    /// The panels that the dock drew with a strip of tabs, each with the pane it shows. A floating one, on a layer of its own, is
+    /// not among them.
+    with_tabs: Vec<(Pane, egui::Rect)>,
 }
 
 /// What takes the keyboard in a view, when it is given to its tab.
@@ -6350,8 +6351,7 @@ impl DockPanels<Pane> for Content<'_> {
             self.ide.followers.push(whole);
         }
         if !pane::is_floating(self.ide.workspace.layout(), pane) {
-            self.square.push(whole);
-            self.fronts.push(pane.clone());
+            self.with_tabs.push((pane.clone(), whole));
         }
         self.body_with_margin(ui, pane);
     }

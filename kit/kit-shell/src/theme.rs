@@ -270,22 +270,36 @@ fn cut_corners(ui: &egui::Ui, rect: Rect, outside: Color32) {
 /// Half the room between the plates of two tabs, in points.
 const TAB_MARGIN: f32 = 3.0;
 
-/// Finishes the tab that the dock drew in `tab`. The dock lays the tabs against each other and against the edge of the panel,
+/// How a tab is, for [`tab_plate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tab {
+    /// Its panel shows it.
+    pub shown: bool,
+    /// It has the focus of the keyboard.
+    pub focus: bool,
+}
+
+/// Finishes the tab that the dock drew in `rect`, on a strip of `panel`. The dock lays the tabs against each other and against the edge of the panel,
 /// and draws a plate, `height` high, on the tab shown and on the one under the pointer alone. Here each tab gets a plate, apart
-/// from the others, and that of the tab `shown` an edge in the accent colour. All of it goes over the name, so nearly clear.
-/// Around a tab that has the `focus` without being shown, the ring that the runtime draws stays whole.
-pub fn tab_plate(ui: &egui::Ui, tab: Rect, height: f32, shown: bool, focus: bool) {
+/// from the others, and that of the tab shown an edge in the accent colour. All of it goes over the name, so nearly clear.
+/// Around a tab that has the focus without being shown, the ring that the runtime draws stays whole.
+pub fn tab_plate(ui: &egui::Ui, panel: Rect, rect: Rect, height: f32, Tab { shown, focus }: Tab) {
     let tokens = Tokens::of(ui.ctx());
-    let band = Rect::from_center_size(tab.center(), Vec2::new(tab.width(), height));
+    let drawn = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), height));
+    let band = drawn.intersect(panel.shrink(EDGE));
     let plate = band.shrink2(Vec2::new(TAB_MARGIN, 0.0));
     let painter = ui.painter();
+    // The plate of the first tab goes under the line of the dock, which covers it in part on a screen at 150 %.
+    if drawn.left() < band.left() {
+        painter.rect_filled(drawn.with_max_x(band.left()), 0.0, tokens.window);
+    }
     let beside = band.shrink2(Vec2::new(if focus && !shown { TAB_MARGIN - 1.0 } else { 0.0 }, 0.0));
     painter.rect_filled(beside.with_max_x(plate.left()), 0.0, tokens.chrome);
     painter.rect_filled(beside.with_min_x(plate.right()), 0.0, tokens.chrome);
     cut_corners(ui, plate, tokens.chrome);
     let edge = if shown { tokens.accent } else { tokens.border };
     // The dock drew a plate under the name already, for these two.
-    let fill = if shown || ui.rect_contains_pointer(tab) { Color32::TRANSPARENT } else { tokens.text.gamma_multiply(0.06) };
+    let fill = if shown || ui.rect_contains_pointer(rect) { Color32::TRANSPARENT } else { tokens.text.gamma_multiply(0.06) };
     painter.rect(plate, f32::from(RADIUS), fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
 }
 

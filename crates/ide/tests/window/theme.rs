@@ -70,7 +70,11 @@ fn the_tab_shown_is_on_a_plate_and_the_window_shows_between_the_panels() {
             let tab = tab(&harness, title).unwrap().rect();
             let (left, y) = (tab.left().round() as u32, tab.center().y as u32);
             assert!(painted(&image, left + 1, y, tokens.chrome), "beside {title}, {look:?}, {theme}");
-            assert!((left + 2..left + 5).any(|x| painted(&image, x, y, edge)), "the edge of {title}, {look:?}, {theme}");
+            // The first tab starts at the edge of its panel, where the line of the dock has the colour of the window.
+            if title == "main" || title == "Problems" {
+                assert!(painted(&image, left, y, tokens.window), "left of {title}, {look:?}, {theme}");
+            }
+            assert!((left + 2..left + 6).any(|x| painted(&image, x, y, edge)), "the edge of {title}, {look:?}, {theme}");
         }
         // The colour on the screen over the tabs of the bottom area: the background of the window for the height of the gap.
         let strip = tab(&harness, "Problems").unwrap().rect();
