@@ -506,7 +506,10 @@ function has no panel to show now: see Problems", as the view `Block` does: neve
   name of a node is); a kind that shows several types is written as it is, and `check` says `LC5010` until a `ui.set`,
   a `default:` or the element parameter it is passed to gives it its type, which a `ui.get` never does (spec 10). A click selects an element, a drag
   moves it and fixes it on the grid of 8 (`panel.move`), its handles resize it (`panel.resize`), Delete removes the
-  selection (`panel.delete`), and the keys of the selection and of the move are those of the canvas (notation 2.6). A
+  selection (`panel.delete`), and the keys of the selection and of the move are those of the canvas (notation 2.6). With
+  the diagram beside the panel, the drag of an element goes on over it: dropped on an input that names an element, or on a
+  `ui.get` or a `ui.set`, it names the one grabbed there (`input.set_element`), and anywhere on the diagram it leaves the
+  panel as it was (#575). A
   right click on an element has `Rename…` (F2) and `Remove the fixed position`, then `Delete`. It selects the element first, unless
   it is selected already: on one of several selected, `Delete` and `Remove the fixed position` act on them all, in one step, and
   `Rename…` is greyed. `Remove the fixed position` is greyed when they are all placed automatically. The empty panel has no menu,

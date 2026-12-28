@@ -6,7 +6,8 @@
 //! is the host's, given at each frame; a move or a resize asked is shown where it lands until the host gives the elements
 //! back changed, or [`Panel::cancel`] says it was refused.
 
-use egui::{Event, EventFilter, Id, Key, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{DragAndDrop, Event, EventFilter, Id, Key, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use labcraft_diagram::DraggedElement;
 use labcraft_types::panel::{GAP, OTHER_LEAST, OTHER_SIZE, Size};
 
 use crate::behind::{Behind, in_front, taken};
@@ -175,13 +176,16 @@ impl Panel {
     /// Shows the panel to edit it, outside a run, with `selected` the elements of the selection of the host. A control is
     /// not operated: a press selects it. The response is that of the ground, which has the keyboard of the panel. `menu`: the
     /// entries of the menu that a right click on an element opens, given the elements that it acts on, and whether one is chosen;
-    /// an element outside the selection is selected first.
+    /// an element outside the selection is selected first. `diagram`: the function, and where its diagram is on the screen, when
+    /// it shows beside the panel: a drag goes on there as a [`DraggedElement`], which names the element grabbed, and moves
+    /// nothing.
     pub fn edit(
         &mut self,
         ui: &mut Ui,
         elements: &[Element],
         theme: Theme,
         selected: &[String],
+        diagram: Option<(&str, Rect)>,
         menu: impl FnOnce(&mut Ui, &[String]) -> bool,
     ) -> (Vec<Intent>, egui::Response) {
         self.held = None;
@@ -192,6 +196,10 @@ impl Panel {
         // What the host gave back changed: a change asked is in the elements now, or was refused.
         if self.asked.as_ref().is_some_and(|asked| !asked.waits(elements)) {
             self.asked = None;
+        }
+        // Escape goes to the payload of a drag before the keys of the panel.
+        if DragAndDrop::aborted_by_escape(ui.ctx()) && matches!(self.gesture, Some(Gesture::Move { .. })) {
+            self.gesture = None;
         }
         // The elements that a gesture or a change asked moves, as they will be: those alone are copied, not a whole panel
         // whose `chart` may hold a long history.
@@ -284,6 +292,9 @@ impl Panel {
             };
             if !waiting {
                 self.gesture = Some(Gesture::Move { change: Change::Move { elements, by: (0, 0) }, from });
+                if let Some((function, _)) = diagram {
+                    DragAndDrop::set_payload(ui.ctx(), DraggedElement { function: function.to_owned(), element: element.name.clone() });
+                }
             }
         } else if ground_response.drag_started() && !right {
             self.gesture = Some(Gesture::Rectangle { from, to: from, adding });
@@ -293,7 +304,9 @@ impl Panel {
         let mut ends = None;
         match &mut self.gesture {
             Some(Gesture::Move { change: Change::Move { elements: moving, by }, from }) => {
-                *by = pointer.map(|pointer| landing(elements, moving, pointer - *from)).unwrap_or((0, 0));
+                // Over the diagram, the element stays where it was: the drop there is the canvas's.
+                let here = pointer.filter(|pointer| !diagram.is_some_and(|(_, area)| area.contains(*pointer)));
+                *by = here.map(|pointer| landing(elements, moving, pointer - *from)).unwrap_or((0, 0));
                 if released {
                     ends = Some((*by != (0, 0)).then(|| Change::Move { elements: moving.clone(), by: *by }));
                 }
@@ -350,7 +363,7 @@ impl Panel {
         }
 
         // A kind from the `Palette`: its ghost is the element itself, on the grid, and the release drops it.
-        let dragged = egui::DragAndDrop::payload::<Dragged>(ui.ctx());
+        let dragged = DragAndDrop::payload::<Dragged>(ui.ctx());
         let over = pointer.filter(|pointer| ground.contains(*pointer) && ui.rect_contains_pointer(ground));
         let ghost = dragged.as_deref().zip(over).map(|(dragged, pointer)| {
             let size = default_size(dragged.kind);
@@ -360,7 +373,7 @@ impl Panel {
         });
         if let Some((ghost, at)) = &ghost
             && released
-            && egui::DragAndDrop::take_payload::<Dragged>(ui.ctx()).is_some()
+            && DragAndDrop::take_payload::<Dragged>(ui.ctx()).is_some()
         {
             intents.push(Intent::Drop { kind: ghost.kind.clone(), control: ghost.control, at: *at });
         }

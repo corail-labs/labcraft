@@ -359,6 +359,7 @@ structure.
 | Click | the `+` after the tabs of a structure | "Add arm…" (below): the field of its patterns, or for an `events` the list of the arms it can take: `structure.add_arm` |
 | Click, twice, or drag | the canvas, with a structure chosen in the list or clicked in `Palette` | Draws the structure from corner to corner, around the nodes it touches: `structure.surround` with `at` and `size`. A double-click, or Enter, places it at its default size; Escape gives it up (2.7) |
 | Drop | from the panel `Palette` ([ide.md](ide.md), 4) | `node.add` with `at`, where it is dropped; over a wire, into it (2.5). A structure, at its default size: `structure.surround` (2.7) |
+| Drop | an element of the view `Panel` beside the diagram ([ide.md](ide.md), 3) | On an input of the same function that names an element, its terminal, its tag or its hole, or on the face of a `ui.get` or a `ui.set`: names it there (`input.set_element`), as the list of a double-click does. During the drag, the inputs that take the element are marked in `select.stroke`; one of another type under the pointer is marked in `mark.invalid`, with the reason, and takes nothing. Dropped anywhere else on the diagram, or given up by Escape, it does nothing, and the element stays where it was on the panel (#575) |
 
 **The hints.** The status bar names what the rows above do on what the pointer is over (a node, a wire, a terminal), and
 with a modifier held, the rows of that modifier; its texts are the rows of this table, kept once in the editor

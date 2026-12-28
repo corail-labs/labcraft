@@ -1959,6 +1959,7 @@ impl Canvas {
         self.show_field(frame, input);
         self.pinned_values(frame, input);
         let ghost_hint = self.palette_drop(response, frame, shown, input);
+        self.element_drop(response, frame, shown, input);
         // The tooltip of a terminal under the pointer: its name, its exact type, the default of an input that no argument
         // wires (notation 3.2, 4.1).
         input.hint = frame.at.filter(|_| self.wiring.is_none() || self.wiring_by_clicks()).and_then(|unit| {

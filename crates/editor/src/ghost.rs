@@ -17,6 +17,11 @@ const OPACITY: f32 = 0.5;
 /// A ring stands this many points outside the dot of its terminal *(proposed)*: it hugs it.
 const RING_GAP: f32 = 2.5;
 
+/// The radius of a ring that hugs a terminal at `zoom`: that of its dot, and a little more.
+pub(crate) fn ring_radius(zoom: f32) -> f32 {
+    style::terminal() as f32 / 200.0 * zoom + RING_GAP
+}
+
 /// What the ghost of `entry` shows over a wire of the value `wanted`: the input and the output that `node.add` with `into`
 /// uses, the first that takes the value and the first that gives it back (commands.md 9.2), as the catalog judges them,
 /// each by its position in the signature, as `functions.block` gives their terminals.
@@ -108,8 +113,7 @@ pub(crate) fn paint(
     let radius = style::scope(&block.style, || {
         // The holes, whole: what the drop leaves to do.
         Painted::of(ctx, block, holes, theme, zoom).paint(painter, origin, 1.0, zoom, true);
-        // A ring hugs each terminal the insertion uses: the radius of its dot, and a little more.
-        style::terminal() as f32 / 200.0 * zoom + RING_GAP
+        ring_radius(zoom)
     });
     dashed_box(Rect::from_min_max(origin + area.min.to_vec2() * zoom, origin + area.max.to_vec2() * zoom));
     let input = input.and_then(|input| *call.inputs.get(input)?);

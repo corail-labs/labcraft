@@ -214,6 +214,7 @@ const NOT_HINTED: &[(&str, &str)] = &[
     ("Click", "the `+` after the tabs"),
     ("Click, twice, or drag", "the canvas, with a structure chosen"),
     ("Drop", "from the panel"),
+    ("Drop", "an element of the view"),
 ];
 
 /// The hint of the status bar and the cursor of the pointer.

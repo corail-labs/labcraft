@@ -7153,11 +7153,13 @@ impl Content<'_> {
                 let shown = self.ide.divider_shown(function, tab);
                 let rect = ui.available_rect_before_wrap();
                 let [left, grip, right] = split::places(rect, shown.divider);
+                let places = [(left, first), (right, second)];
+                let diagram = places.iter().find(|(_, kind)| *kind == ViewKind::Diagram).map(|(place, _)| *place);
                 let mut at = KeysAt::Nowhere;
-                for (place, kind) in [(left, first), (right, second)] {
+                for (place, kind) in places {
                     let of_view = ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
                         ui.set_clip_rect(place.intersect(ui.clip_rect()));
-                        self.one_view(ui, function, kind, file.as_deref(), theme)
+                        self.one_view(ui, function, kind, (file.as_deref(), diagram), theme)
                     });
                     if at == KeysAt::Nowhere {
                         at = of_view.inner;
@@ -7188,12 +7190,19 @@ impl Content<'_> {
                 }
                 at
             }
-            Tab { view: kind, split: None, .. } => self.one_view(ui, function, kind, file.as_deref(), theme),
+            Tab { view: kind, split: None, .. } => self.one_view(ui, function, kind, (file.as_deref(), None), theme),
         }
     }
 
-    /// A view of a tab, and what takes the keyboard in it.
-    fn one_view(&mut self, ui: &mut egui::Ui, function: &str, kind: ViewKind, file: Option<&str>, theme: Theme) -> KeysAt {
+    /// A view of a tab, and what takes the keyboard in it. `diagram`: where the diagram is, in a split that shows it.
+    fn one_view(
+        &mut self,
+        ui: &mut egui::Ui,
+        function: &str,
+        kind: ViewKind,
+        (file, diagram): (Option<&str>, Option<egui::Rect>),
+        theme: Theme,
+    ) -> KeysAt {
         match kind {
             // A function has no view `Type` (`view.set_view` refuses it): its diagram.
             ViewKind::Diagram | ViewKind::Type => self.diagram(ui, function, theme),
@@ -7208,7 +7217,7 @@ impl Content<'_> {
                 self.block(ui, function, file, theme);
                 KeysAt::Nowhere
             }
-            ViewKind::Panel => self.panel(ui, function, theme),
+            ViewKind::Panel => self.panel(ui, function, diagram, theme),
         }
     }
 
@@ -7705,8 +7714,8 @@ impl Content<'_> {
     }
 
     /// The view `Panel` (ide.md 3): the front panel of the function, at its size, out of a run: its controls take no
-    /// gesture.
-    fn panel(&mut self, ui: &mut egui::Ui, function: &str, theme: Theme) -> KeysAt {
+    /// gesture. `diagram`: where the diagram is, in a split that shows it, for an element dragged onto it.
+    fn panel(&mut self, ui: &mut egui::Ui, function: &str, diagram: Option<egui::Rect>, theme: Theme) -> KeysAt {
         let Some(drawing) = self.ide.drawn.get(function).and_then(|drawn| drawn.canvas.drawing().cloned()) else {
             ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
             return KeysAt::awaited(self.view.window_of(function).is_some_and(|window| !window.kept));
@@ -7781,7 +7790,9 @@ impl Content<'_> {
                 chosen = panel_edit::menu(ui, names, elements).map(|chosen| (chosen, names.to_vec()));
                 chosen.is_some()
             };
-            let (intents, response) = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.edit(ui, shown, theme, selected, menu)).inner;
+            let diagram = diagram.map(|place| (drawing.function.as_str(), place));
+            let (intents, response) =
+                egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.edit(ui, shown, theme, selected, diagram, menu)).inner;
             // An empty panel says so, and how to fill it (decision 64 of the owner).
             if elements.is_empty() {
                 let hint = egui::Rect::from_center_size(response.rect.center(), egui::vec2(response.rect.width().min(420.0), 24.0));

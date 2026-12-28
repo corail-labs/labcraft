@@ -4007,3 +4007,64 @@ fn a_ui_node_and_a_terminal_in_focus_open_the_list_too() {
     frame_shown(&ctx, &mut canvas, 1.0, vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &Shown::default());
     assert_eq!(canvas.naming.as_ref().map(|naming| naming.to.as_str()), Some("reads.stop"));
 }
+
+/// An element of the view `Panel` dragged to `unit` (#575): what that frame paints, and what the release there asks for.
+fn element_dropped(drawn: &Arc<Drawing>, element: &str, unit: Pos2, shown: &Shown) -> (Vec<ClippedShape>, Vec<Intent>) {
+    let (ctx, mut canvas) = canvas_of(drawn);
+    let at = canvas.rect.min + unit.to_vec2();
+    let dragged = labcraft_diagram::DraggedElement { function: "main".to_owned(), element: element.to_owned() };
+    egui::DragAndDrop::set_payload(&ctx, dragged);
+    let (painted, _, intents) = frame_shown(&ctx, &mut canvas, 0.2, vec![egui::Event::PointerMoved(at)], shown);
+    assert!(intents.is_empty(), "{intents:?}");
+    let release = egui::Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE };
+    let (_, _, intents) = frame_shown(&ctx, &mut canvas, 0.3, vec![release], shown);
+    assert!(!egui::DragAndDrop::has_any_payload(&ctx));
+    (painted, intents)
+}
+
+/// The rings painted in `token`, each its centre and the width of its line, without the one of the terminal under the pointer.
+fn rings(painted: &[ClippedShape], token: &str) -> Vec<(Pos2, f32)> {
+    let ink = Theme::Light.color(token);
+    let ring = |shape: &Painted| match shape {
+        Painted::Circle(circle) if circle.fill == Color32::TRANSPARENT && circle.stroke.color == ink && circle.stroke.width != 1.5 => {
+            Some((circle.center, circle.stroke.width))
+        }
+        _ => None,
+    };
+    leaves(painted).iter().filter_map(ring).collect()
+}
+
+/// Notation 2.6, by hand from spec 10.1: `reads.stop` takes an `element bool`, so `lamp`, a `led`, on its terminal or on its
+/// tag; `count`, an `i32`, is refused there with the reason, and a `ui.set` takes every element. Beside them, nothing.
+#[test]
+fn an_element_dropped_on_an_input_that_takes_it_is_named_there() {
+    let drawn = drawing_of(&[("main.lcf", NAMES_MAIN), ("wait_for.lcf", NAMES_CALLEE)], &ViewState::default());
+    let shown = Shown::default();
+    let named = |to: &str, element: &str| [Intent::SetElement { to: to.to_owned(), element: Some(element.to_owned()) }];
+    let port = drawn.ports.iter().find(|port| port.name == "reads.stop").expect("the terminal");
+    let stop = wiring::centre(port);
+    let call = drawn.placed.iter().position(|node| node.name == "reads").expect("the call");
+    let tag = fields::texts_of(&drawn, call).into_iter().find(|written| written.text == "halt" && written.capsule != written.rect).expect("the tag");
+
+    let (painted, intents) = element_dropped(&drawn, "lamp", stop, &shown);
+    assert_eq!(intents, named("reads.stop", "lamp"));
+    assert!(matches!(rings(&painted, "select.stroke")[..], [(_, 2.0)]), "{:?}", rings(&painted, "select.stroke"));
+    assert_eq!(element_dropped(&drawn, "lamp", tag.capsule.center(), &shown).1, named("reads.stop", "lamp"));
+
+    let (painted, intents) = element_dropped(&drawn, "count", stop, &shown);
+    assert!(intents.is_empty(), "{intents:?}");
+    assert!(matches!(rings(&painted, "mark.invalid")[..], [(_, 2.0)]), "{:?}", rings(&painted, "mark.invalid"));
+    assert!(texts(&painted).iter().any(|text| text == "count is not of the type of this parameter"), "{:?}", texts(&painted));
+
+    let (painted, intents) = element_dropped(&drawn, "halt", centre_of(&drawn, "put"), &shown);
+    assert_eq!(intents, named("put.element", "halt"));
+    // The terminal that takes it too is marked, thinner.
+    assert!(matches!(rings(&painted, "select.stroke")[..], [(_, 1.0)]), "{:?}", rings(&painted, "select.stroke"));
+
+    let (_, intents) = element_dropped(&drawn, "lamp", centre_of(&drawn, "reads"), &shown);
+    assert!(intents.is_empty(), "{intents:?}");
+    let read_only = Shown { read_only: Some("read only"), ..Shown::default() };
+    let (painted, intents) = element_dropped(&drawn, "lamp", stop, &read_only);
+    assert!(intents.is_empty(), "{intents:?}");
+    assert!(rings(&painted, "select.stroke").is_empty());
+}

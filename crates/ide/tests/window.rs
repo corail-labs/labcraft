@@ -4517,6 +4517,22 @@ fn a_kind_dragged_from_the_palette_adds_an_element_named_in_place() {
 /// Reads the element `stop` of its panel.
 const GATE: &str = "labcraft 1\n\nuse ui\n\nfn gate() -> (halt: bool) {\n    halt = ui.get(stop)\n}\n\npanel {\n    control stop: button\n}\n";
 
+/// ide.md 3 and notation 2.6 (#575): `go` dragged from the panel onto the `ui.get` of the diagram beside it is named there,
+/// one step of the history, and stays where it was on the panel; dropped beside the node, it changes nothing.
+#[test]
+fn an_element_dragged_from_the_panel_onto_the_diagram_is_named_there() {
+    let text = GATE.replace("    control stop: button\n", "    control go: button\n    control stop: button\n");
+    let mut harness = panel_of("gate", &text);
+    let (get, _) = canvas_element(&harness, "halt, ui.get stop");
+    let go = element_rect(&harness, "go");
+    drag(&mut harness, go.center(), get + egui::vec2(0.0, 120.0), None);
+    assert_eq!(text_of(&harness, "/p/gate.lcf"), text);
+    drag(&mut harness, go.center(), get, Some("panel-element-dragged"));
+    steps(&mut harness, 3);
+    assert_eq!(text_of(&harness, "/p/gate.lcf"), text.replace("ui.get(stop)", "ui.get(go)"));
+    assert_eq!((sent(&harness, "input.set_element"), sent(&harness, "panel.move")), (1, 0));
+}
+
 /// Each diagnostic of the last check of the session: its code, its file and its message.
 fn codes(harness: &Harness<'_, State>) -> Vec<String> {
     let report = harness.state().host.snapshot().view.report.clone();

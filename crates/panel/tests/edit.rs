@@ -3,9 +3,10 @@
 
 mod common;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
+use egui::{DragAndDrop, Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{By, Queryable};
+use labcraft_diagram::DraggedElement;
 use labcraft_panel::{Element, Intent, Panel, Theme};
 
 use common::{context, element};
@@ -15,16 +16,19 @@ struct Editing {
     elements: Vec<Element>,
     selected: Vec<String>,
     intents: Vec<Intent>,
+    /// Where the diagram of `f` is, beside the panel.
+    diagram: Option<Rect>,
 }
 
 /// `a` at (0, 0) and `b` at (160, 0), two `numeric` of 144 by 48, on a ground with room under them.
 fn editing(selected: &[&str]) -> Harness<'static, Editing> {
     let elements = vec![element("a", "numeric", true, (0, 0), None), element("b", "numeric", false, (160, 0), None)];
-    let state =
-        Editing { panel: Panel::default(), elements, selected: selected.iter().map(|name| (*name).to_owned()).collect(), intents: Vec::new() };
+    let selected = selected.iter().map(|name| (*name).to_owned()).collect();
+    let state = Editing { panel: Panel::default(), elements, selected, intents: Vec::new(), diagram: None };
     let mut harness = Harness::builder().with_size(vec2(480.0, 240.0)).with_context(context()).with_pixels_per_point(1.0).build_ui_state(
         |ui, state: &mut Editing| {
-            let (intents, _) = state.panel.edit(ui, &state.elements, Theme::Light, &state.selected, |_, _| false);
+            let (intents, _) =
+                state.panel.edit(ui, &state.elements, Theme::Light, &state.selected, state.diagram.map(|area| ("f", area)), |_, _| false);
             for intent in intents {
                 if let Intent::Select(names) = &intent {
                     state.selected.clone_from(names);
@@ -148,5 +152,41 @@ fn a_drag_moves_the_element_on_the_grid() {
     let a = rect(&harness, "a").center();
     drag(&mut harness, a, a + vec2(83.0, 61.0), false);
     assert_eq!(changes(&mut harness), vec![Intent::Move { elements: vec!["a".to_owned()], by: (80, 64) }]);
+    assert_eq!(harness.state().selected, vec!["a".to_owned()]);
+}
+
+/// With the diagram beside the panel, over the right 160 of the window (#575): the drag carries the element grabbed, also when
+/// it is not the first of the selection. Released over the diagram, it moves nothing; on the panel, it moves as it does alone.
+#[test]
+fn a_drag_over_the_diagram_names_the_element_grabbed_and_moves_nothing() {
+    let mut harness = editing(&["a", "b"]);
+    harness.state_mut().diagram = Some(Rect::from_min_max(egui::pos2(320.0, 0.0), egui::pos2(480.0, 240.0)));
+    let (b, over) = (rect(&harness, "b"), egui::pos2(400.0, 120.0));
+    drag(&mut harness, b.center(), over, true);
+    let carried = DragAndDrop::payload::<DraggedElement>(&harness.ctx);
+    assert_eq!(carried.as_deref(), Some(&DraggedElement { function: "f".to_owned(), element: "b".to_owned() }));
+    assert_eq!(rect(&harness, "b"), b, "it is shown where it was");
+    press(&mut harness, over, false, Modifiers::NONE);
+    harness.run_steps(1);
+    assert_eq!(changes(&mut harness), vec![]);
+    assert!(!DragAndDrop::has_any_payload(&harness.ctx));
+
+    drag(&mut harness, b.center(), b.center() + vec2(0.0, 80.0), false);
+    assert_eq!(changes(&mut harness), vec![Intent::Move { elements: vec!["b".to_owned(), "a".to_owned()], by: (0, 80) }]);
+}
+
+/// Escape drops a drag that the diagram beside the panel could take too.
+#[test]
+fn escape_drops_a_drag_beside_the_diagram() {
+    let mut harness = editing(&["a"]);
+    harness.state_mut().diagram = Some(Rect::from_min_max(egui::pos2(320.0, 0.0), egui::pos2(480.0, 240.0)));
+    let a = rect(&harness, "a").center();
+    drag(&mut harness, a, a + vec2(80.0, 64.0), true);
+    harness.key_press(Key::Escape);
+    harness.run_steps(1);
+    assert!(!DragAndDrop::has_any_payload(&harness.ctx));
+    press(&mut harness, a + vec2(80.0, 64.0), false, Modifiers::NONE);
+    harness.run_steps(1);
+    assert_eq!(changes(&mut harness), vec![]);
     assert_eq!(harness.state().selected, vec!["a".to_owned()]);
 }

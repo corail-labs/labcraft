@@ -1325,6 +1325,16 @@ impl Nameable {
     }
 }
 
+/// An element dragged from the view `Panel` onto the diagram of its function (notation 2.6): the payload that the panel gives
+/// and the canvas takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraggedElement {
+    /// [`Drawing::function`] of the drawing that has the panel.
+    pub function: String,
+    /// Its name, one of [`Drawing::nameable`].
+    pub element: String,
+}
+
 /// An input that names an element (spec 10.1): what a list of the elements opens on (notation 2.6).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

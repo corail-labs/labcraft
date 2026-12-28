@@ -66,10 +66,10 @@ pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{Walls, leaving, on_segment, prefix_to, simplify, simplify_keeping, through_points, turns};
 pub use routing::Routing;
 pub use shape::{
-    Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing,
-    ElementBox, ElementInput, FieldOf, FieldPill, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, InBox, Mark,
-    Nameable, OpenPoints, Opening, Paint, Pattern, PillOf, Placed, Port, Run, Shape, Tab, TabKind, Taken, TerminalsOf, Token, WaitOutside, WireOf,
-    WireStyle, beads, chevrons, corners,
+    Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, DraggedElement,
+    Drawing, ElementBox, ElementInput, FieldOf, FieldPill, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, InBox,
+    Mark, Nameable, OpenPoints, Opening, Paint, Pattern, PillOf, Placed, Port, Run, Shape, Tab, TabKind, Taken, TerminalsOf, Token, WaitOutside,
+    WireOf, WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, OTHER, Surrounding, other_of, other_tab, previewed, short_of, surrounding};

@@ -1,14 +1,16 @@
 //! The list of the elements that an input can name (notation 2.6, #525): the argument of an element parameter, or the
 //! element of a `ui.get` or a `ui.set`. The elements that fit come first; the others are greyed, with their type, so the
-//! list says why they are not offered. A choice is `input.set_element`.
+//! list says why they are not offered. A choice is `input.set_element`, and so is the drop of an element dragged there
+//! from the view `Panel` (#575).
 
-use egui::{Pos2, RichText, Vec2};
-use labcraft_diagram::{Drawing, ElementInput, Holds};
+use egui::{DragAndDrop, Pos2, Rect, Response, RichText, Vec2};
+use labcraft_diagram::{DraggedElement, Drawing, ElementInput, Holds};
 
 use crate::fields::texts_of;
 use crate::select::node_rect;
 use crate::sources::{clicked_elsewhere, take_key};
-use crate::wiring::centre;
+use crate::wiring::{centre, reason_at};
+use crate::{Canvas, Frame, Input, Intent, Shown, ghost, paint_note, reach_on_a_node};
 
 /// How near its terminal the pointer finds an input, in units.
 pub(crate) const REACH: f32 = 6.0;
@@ -29,10 +31,7 @@ pub(crate) fn input_at(
     drawing.element_inputs.iter().position(|input| {
         let offset = offset_of(input.placed);
         let Some(port) = input.port.and_then(|port| drawing.ports.get(port)) else {
-            // A node of `ui` in an arm that is not shown takes no click.
-            let shown =
-                drawing.groups.iter().find(|group| group.placed == Some(input.placed) && group.is_node()).is_some_and(|group| visible(group.within));
-            return shown && node_rect(drawing, input.placed).is_some_and(|face| face.translate(offset).contains(unit));
+            return face_of(drawing, input.placed, visible).is_some_and(|face| face.translate(offset).contains(unit));
         };
         if !visible(port.within) {
             return false;
@@ -57,6 +56,12 @@ pub(crate) fn input_at(
     })
 }
 
+/// The face of a node of `ui`; none in an arm that is not shown, where it takes no click.
+fn face_of(drawing: &Drawing, placed: usize, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Rect> {
+    let group = drawing.groups.iter().find(|group| group.placed == Some(placed) && group.is_node())?;
+    visible(group.within).then(|| node_rect(drawing, placed)).flatten()
+}
+
 /// The input that names an element at the terminal `port`, by its index in [`Drawing::element_inputs`].
 pub(crate) fn of_port(drawing: &Drawing, port: usize) -> Option<usize> {
     drawing.element_inputs.iter().position(|input| input.port == Some(port))
@@ -67,6 +72,17 @@ pub(crate) fn of_port(drawing: &Drawing, port: usize) -> Option<usize> {
 pub(crate) fn clearable(drawing: &Drawing, input: &ElementInput) -> bool {
     let port = input.port.and_then(|port| drawing.ports.get(port));
     !input.named.is_empty() || port.is_some_and(|port| matches!(port.holds, Holds::Wire | Holds::Constant(_)))
+}
+
+/// Whether `input` takes the element `at` of [`Drawing::nameable`].
+fn fits(drawing: &Drawing, input: &ElementInput, at: usize) -> bool {
+    let fitting = input.fits.and_then(|fits| drawing.element_fits.get(fits));
+    fitting.is_none_or(|fitting| fitting.get(at).copied().unwrap_or(false))
+}
+
+/// Why an input does not take the element `name`.
+fn refusal(name: &str) -> String {
+    format!("{name} is not of the type of this parameter")
 }
 
 /// One row of the list.
@@ -147,11 +163,7 @@ impl Naming {
                     for (index, row) in rows.iter().enumerate() {
                         let text = RichText::new(format!("{}  {}", row.name, row.what)).monospace();
                         let response = ui.add_enabled(row.fits, egui::Button::selectable(index == self.chosen && row.fits, text));
-                        let response = if row.fits {
-                            response
-                        } else {
-                            response.on_disabled_hover_text(format!("{} is not of the type of this parameter", row.name))
-                        };
+                        let response = if row.fits { response } else { response.on_disabled_hover_text(refusal(&row.name)) };
                         if row.fits && index == self.chosen && (down || up) {
                             response.scroll_to_me(None);
                         }
@@ -182,20 +194,68 @@ fn names(named: &str, name: &str) -> bool {
 /// The rows of the list: the elements that fit, in the order of the function (its panel, then its element parameters),
 /// then the others.
 fn rows(drawing: &Drawing, input: &ElementInput) -> Vec<Row> {
-    let fitting = input.fits.and_then(|at| drawing.element_fits.get(at));
     let mut rows: Vec<Row> = drawing
         .nameable
         .iter()
         .enumerate()
         .map(|(at, found)| {
-            let fits = fitting.is_none_or(|fitting| fitting.get(at).copied().unwrap_or(false));
             let kind = if found.kind.is_empty() { "element parameter" } else { found.kind.as_str() };
             let what = if found.ty.is_empty() { kind.to_owned() } else { format!("{kind}, {}", found.ty) };
-            Row { name: found.name.clone(), what, fits }
+            Row { name: found.name.clone(), what, fits: fits(drawing, input, at) }
         })
         .collect();
     rows.sort_by_key(|row| !row.fits);
     rows
+}
+
+impl Canvas {
+    /// An element dragged from the view `Panel` of the same function (notation 2.6, #575): the inputs that take it are marked
+    /// in `select.stroke`, the one under the pointer thicker, and one there that does not take it in `mark.invalid`, with the
+    /// reason beside the pointer. The drop on an input that takes it names it there; anywhere else it does nothing.
+    pub(crate) fn element_drop(&self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) {
+        let Some(dragged) = DragAndDrop::payload::<DraggedElement>(&frame.ctx) else { return };
+        let drawing = &*frame.drawing;
+        if dragged.function != drawing.function || !response.enabled() || shown.read_only.is_some() {
+            return;
+        }
+        let Some(element) = drawing.nameable.iter().position(|found| found.name == dragged.element) else { return };
+        let zoom = self.viewport.zoom;
+        let visible = |within: Option<usize>| frame.visible(within);
+        let offset_of = |placed: usize| frame.offset_of(Some(placed));
+        let reach = |unit: Pos2| reach_on_a_node(drawing, &self.index, unit, zoom, &visible, REACH);
+        let pointer = frame.ctx.pointer_latest_pos().filter(|_| response.contains_pointer()).map(|at| self.unit_at(at));
+        let under = pointer.and_then(|unit| input_at(drawing, unit, reach(unit), &offset_of, &visible));
+        if response.dnd_release_payload::<DraggedElement>().is_some() {
+            let taken = under.and_then(|at| drawing.element_inputs.get(at)).filter(|found| fits(drawing, found, element));
+            input.intents.extend(taken.map(|found| Intent::SetElement { to: found.to.clone(), element: Some(dragged.element.clone()) }));
+            return;
+        }
+        let to_screen = |unit: Pos2| frame.rect.min + (unit.to_vec2() - self.viewport.origin) * zoom;
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("labcraft-element-drop"));
+        let painter = frame.ctx.layer_painter(layer).with_clip_rect(frame.rect);
+        let (select, invalid) = (frame.theme.color("select.stroke"), frame.theme.color("mark.invalid"));
+        for (at, found) in drawing.element_inputs.iter().enumerate() {
+            let (here, takes) = (under == Some(at), fits(drawing, found, element));
+            if !here && !takes {
+                continue;
+            }
+            let stroke = egui::Stroke::new(if here { 2.0 } else { 1.0 }, if takes { select } else { invalid });
+            let offset = offset_of(found.placed);
+            if let Some(port) = found.port.and_then(|port| drawing.ports.get(port)) {
+                // Not where the zoom leaves no terminal to drop on.
+                if visible(port.within) && reach(centre(port)).is_some() {
+                    painter.circle_stroke(to_screen(centre(port) + offset), ghost::ring_radius(zoom), stroke);
+                }
+            } else if let Some(face) = face_of(drawing, found.placed, &visible) {
+                let face = face.translate(offset);
+                let face = Rect::from_min_max(to_screen(face.min), to_screen(face.max));
+                painter.rect_stroke(face, 0.0, stroke, egui::StrokeKind::Outside);
+            }
+            if let Some(unit) = pointer.filter(|_| here && !takes) {
+                paint_note(&painter, frame.theme, to_screen(reason_at(unit)), refusal(&dragged.element), invalid);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
