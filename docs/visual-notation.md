@@ -278,8 +278,8 @@ are the nodes that a `layout` section does not place (spec 11).
   and by less than half the width of the block it leaves, takes a short way between the heights of its two ends (#880): under a
   structure where no other wire stands, out to the right, down, back to the left, down and in. It takes that way when it is
   free, 8 from the wires of other values, and more than 250 shorter than the one over the nodes, each crossing counted 160,
-  as long as the body has steps left for it (architecture 11.3). When a branch of its value ([2.4](diagram-editing.md)) starts
-  on the way over the nodes and not on the short one, the way over the nodes stays. A secondary error wire
+  as long as the body has steps left for it (architecture 11.3); several readers there share it as one trunk. When a
+  branch of its value ([2.4](diagram-editing.md)) starts on the way over the nodes and not on the short one, the way over the nodes stays. A secondary error wire
   runs 16 below the chain, or along the axis where the chain is free. In a channel, a wire that enters at the height where another leaves (within 8) has its vertical left of
   the other's; otherwise those that rise stand left of those that fall. Wires that must each stand left of the next,
   round a cycle, cannot all keep 8 apart: all but the first of the cycle jog, a vertical where they enter, across at a

@@ -1478,9 +1478,10 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
      its window could better. A way counts its length, 160 for each wire that it crosses, 32 times what it runs within 8
      of another wire or below the main chain, 4 times what it runs within 8 of a node or over a name, then its bends. A wire
      that crosses no node keeps its route, to the unit, but one that goes back a little to the left (notation 2.2): it has a
-     search too, once the others have had all of theirs, in a window between the heights of its two ends, and takes the way
-     found when that keeps 8 from the wires of other values and is more than 250 shorter than its route. That search does not
-     read the wires of its value with waypoints, so that a branch drawn from the short way does not move it; when one of them
+     search too, once the others have had all of theirs, in a window between the heights of its two ends, where nothing goes
+     within 8 beside the wires of other values and a way may start anywhere on the short ways that its value has there. It
+     takes the way found when that is more than 250 shorter than its route. That search does not read the wires of its
+     value with waypoints, so that a branch drawn from the short way does not move it; when one of them
      starts on the route and not on the way found, the route stays. A wire with waypoints that starts on a wire that has a way
      now (notation 2.4) starts there still, or at its source when that way leaves its first point.
      The names and the pills of the wires, `names.rs`, are placed where they cover nothing, tested against the

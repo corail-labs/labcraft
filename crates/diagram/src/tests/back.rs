@@ -5,7 +5,7 @@
 //! The lengths are worked out by hand from notation 2.2: a wire keeps 8 from the nodes and from their terminals, which reach
 //! up to 8 out of a node, so a vertical stands 8 to 16 from the edge that it passes.
 
-use super::{drawing_with_layout, placed_named, preview};
+use super::{drawing_of, drawing_with_layout, placed_named, preview};
 use crate::Drawing;
 use crate::route::prefix_to;
 
@@ -265,4 +265,114 @@ fn a_wire_that_goes_back_keeps_clear_of_the_branch_of_another_value() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The value of a loop goes to `count` nodes, one under the other, 40 apart, just under its right edge.
+fn stacked(count: usize) -> Drawing {
+    let nodes: String = (0..count).map(|k| format!("    n{k} = core.neg(l)\n")).collect();
+    let places: String = (0..count).map(|k| format!("    node n{k} at (352, {})\n", 240 + 40 * k)).collect();
+    drawing_of(&format!(
+        "labcraft 1
+
+use core
+
+fn main(x: f64) -> (y: f64) {{
+    l = loop carry c = x {{
+        next c = core.neg(c)
+        until true
+    }}
+{nodes}    y = n0
+}}
+
+layout {{
+    node l at (200, 80)
+{places}}}
+"
+    ))
+}
+
+/// Two readers of one value under a structure, then twelve: one trunk back under it and down (notation 2.2), which each wire but
+/// the last leaves at the height of its reader, with a junction there.
+#[test]
+fn the_readers_of_one_value_under_a_structure_share_one_trunk() {
+    for count in [2, 12] {
+        let drawing = stacked(count);
+        let ways: Vec<Vec<(i64, i64)>> = (0..count).map(|k| route(&drawing, "l", &format!("n{k}"))).collect();
+        let last = ways.last().unwrap();
+        for (k, way) in ways.iter().enumerate() {
+            let &[from, .., down, corner, to] = way.as_slice() else { panic!("n{k} of {count}: {way:?}") };
+            assert!(way.iter().all(|point| (from.1..=to.1).contains(&point.1)), "n{k} of {count}: {way:?}");
+            assert!(down.0 == corner.0 && corner.1 == to.1 && part_at(way, last, corner), "n{k} of {count}: {way:?} and {last:?}");
+        }
+    }
+}
+
+/// The function of #1055: `n25` stands just above the second `match`, near its right edge, and reads its value `n13`. The
+/// cheapest way between the two runs beside the wire of another value; the wire takes the next one, and not the 894 round the `match`.
+const BESIDE_ANOTHER: &str = "labcraft 1
+
+use core
+use time
+
+fn main(x: f64, u: f64, n: i64) -> (r0: f64, r1: f64) {
+    n1 = core.neg(x)
+    n2 = core.mul(x, 2.5)
+    n3 = core.neg(n2)
+    n4 = core.neg(u)
+    n5 = match n {
+        0 => {
+            n6 = core.neg(n4)
+            n7 = core.neg(n2)
+            n8 = core.add(n2, n1)
+            yield n8
+        }
+        _ => {
+            n9 = core.sub(n4, n1)
+            yield n9
+        }
+    }
+    n10 = core.neg(n3)
+    n11 = core.mul(n10, 2.5)
+    n12 = core.neg(n5)
+    n13 = match n {
+        0 => {
+            n14 = core.add(n10, n12)
+            n15 = core.neg(n11)
+            yield n15
+        }
+        _ => {
+            n16 = core.mul(n12, 2.5)
+            n17 = core.add(n11, n12)
+            n18 = core.sub(n12, n12)
+            yield n18
+        }
+    }
+    n19 = core.neg(n11)
+    n20 = loop carry c21 = n13 {
+        n23 = core.sub(c21, n13)
+        d22 = core.gt(n23, 5.0)
+        next c21 = n23
+        until d22
+    }
+    n24 = core.neg(n2)
+    n25 = core.neg(n13)
+    n26 = core.neg(n20)
+    r0 = n26
+    r1 = n13
+}
+
+layout {
+    node n13 at (472, 112)
+    node n20 at (712, 408)
+    node n25 at (672, 72)
+    node n26 at (720, 584)
+}
+";
+
+#[test]
+fn a_wire_takes_the_next_short_way_when_the_cheapest_runs_beside_another_value() {
+    let points = route(&drawing_of(BESIDE_ANOTHER), "n13", "n25");
+    let length: i64 = points.windows(2).map(|pair| (pair[0].0 - pair[1].0).abs() + (pair[0].1 - pair[1].1).abs()).sum();
+    let (from, to) = (points[0].1, points[points.len() - 1].1);
+    assert!(points.iter().all(|point| (to..=from).contains(&point.1)) && length < 100 * (894 - 250), "{length}: {points:?}");
 }
