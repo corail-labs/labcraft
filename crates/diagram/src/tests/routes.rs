@@ -187,3 +187,37 @@ fn an_entry_that_no_wire_or_several_match_routes_none() {
         mains.map(|(main, code)| (routed(&main), code, main)).filter(|(found, code, _)| *found != (vec![*code], Vec::new())).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Several wires match `x -> t`, or `x -> t.a` for a node `t` in each arm, one of them by the second name `v` of the value (spec 11): the
+/// entry routes none, whether one node or two have the name, and a hole elsewhere in the function (`LC2101`) changes nothing. An entry
+/// that one wire matches keeps its route beside that hole.
+#[test]
+fn an_entry_that_a_second_name_makes_ambiguous_routes_none_beside_a_hole_too() {
+    const ONE: &str = "v = x\nt = core.add(x, v)\nyield t";
+    const FIRST: &str = "t = core.add(x, 1)\nyield t";
+    const SECOND: &str = "v = x\nt = core.add(v, 1)\nyield t";
+    const NEG: &str = "u = core.neg(x)\nyield u";
+    let rows: [Row; 4] = [
+        ("f64", [ONE, NEG], &["x -> t", "v -> t"], &[]),
+        ("f64", [FIRST, SECOND], &["x -> t.a"], &[]),
+        ("f64", [ONE, NEG], &["x -> t.a"], &[(1, "t.a")]),
+        ("f64", [FIRST, NEG], &["x -> t"], &[(1, "t.a")]),
+    ];
+    let mut wrong = Vec::new();
+    for (ty, arms, entries, expected) in rows {
+        let expected: Vec<(usize, String)> = expected.iter().map(|&(body, reader)| (body, reader.to_owned())).collect();
+        let warned = if expected.is_empty() { vec!["LC5006"] } else { Vec::new() };
+        for entry in entries {
+            let whole = two_arms(ty, arms, entry);
+            let holed = whole.replace("(y: f64) {\n", "(y: f64, bad: f64) {\n    bad = core.abs(?)\n");
+            assert_ne!(whole, holed);
+            for (main, codes) in [(whole, warned.clone()), (holed, vec!["LC2101"])] {
+                let found = routed(&main);
+                if found != (codes.clone(), expected.clone()) {
+                    wrong.push(format!("{entry} in {arms:?}: {found:?}, not {codes:?} and {expected:?}\n{main}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

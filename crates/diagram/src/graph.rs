@@ -1371,7 +1371,7 @@ impl<'a> Builder<'a> {
             let several = flow.designations.get(&name).is_some_and(|nodes| nodes.len() > 1);
             // `check` also counts wires that the graph does not have under this name: those of a second name of the value, and of
             // a label from an outer body. It takes no start that names a terminal, nor an input that only the graph names.
-            if several && self.resolved().wire_refused(item.id) {
+            if self.resolved().wire_refused(item.id) {
                 continue;
             }
             let found = matched.entry((from.node.is_label, from.node.name, name, entry)).or_insert_with(|| {

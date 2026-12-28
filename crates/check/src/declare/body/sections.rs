@@ -4,6 +4,7 @@
 //! A `layout` entry is matched against the wires of the function, as the diagram draws them: a wire carries a value to an input of a
 //! node, and a value from outside a structure crosses each edge on its way, one wire per frame, each with its own route. The entries wait
 //! for the errors of the function, as the warnings of pass 5 do: a name with a mistake reads nothing, and its wire would seem to be missing.
+//! An entry that several wires match is kept for the drawing all the same, without a word: a mistake elsewhere takes none of them away.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -85,7 +86,7 @@ pub(super) fn judge_sections<'a>(
     // its body, so they count apart, as in pass 5.
     let faulty = context.declared.get(scope.library).and_then(|library| library.functions.get(&name)).is_none_or(|declared| declared.faulty);
     let clean = !faulty && pass.reports.get(scope.library).map_or(0, Report::errors) == pass.function_errors;
-    let mut sections = Sections { pass, scope, resolved };
+    let mut sections = Sections { pass, scope, resolved, clean };
     let file = &scope.model.file;
     if let Some(panel) = &file.panel {
         sections.panel(panel, signature);
@@ -99,7 +100,7 @@ pub(super) fn judge_sections<'a>(
         }
         match function {
             None => sections.no_diagram(layout),
-            Some(function) if clean => {
+            Some(function) if clean || layout.items.iter().any(|item| matches!(item.kind, LayoutKind::Wire { .. })) => {
                 let mut mentioned = HashSet::new();
                 for item in &layout.items {
                     if let LayoutKind::Wire { from, to, .. } = &item.kind {
@@ -112,9 +113,13 @@ pub(super) fn judge_sections<'a>(
                 }
                 let limit = scope.model.source_map.len().saturating_mul(WIRES_PER_PLACE).max(MIN_WIRES);
                 let wires = Wires::of(function, signature, sections.resolved, context, &mentioned, limit);
-                sections.pass.cut_short |= wires.overflow;
-                let sized = sized_nodes(layout, function, sections.resolved);
-                sections.layout(layout, &wires, signature, (&sized, &bound));
+                if clean {
+                    sections.pass.cut_short |= wires.overflow;
+                    let sized = sized_nodes(layout, function, sections.resolved);
+                    sections.layout(layout, &wires, signature, (&sized, &bound));
+                } else {
+                    sections.ambiguous_wires(layout, &wires);
+                }
             }
             Some(_) => {}
         }
@@ -158,6 +163,8 @@ struct Sections<'p, 'a> {
     pass: &'p mut Pass<'a>,
     scope: Scope<'a>,
     resolved: &'p mut Resolved,
+    /// The function has no error, so the entries say what they name.
+    clean: bool,
 }
 
 impl<'a> Sections<'_, 'a> {
@@ -375,8 +382,7 @@ impl<'a> Sections<'_, 'a> {
         let frame: (HashSet<Name>, HashSet<Name>) =
             (signature.params.iter().map(|param| param.name).collect(), signature.outputs.iter().map(|output| output.name).collect());
         let mut designated: HashMap<Designated, Id> = HashMap::with_capacity(layout.items.len());
-        let items = u64::try_from(layout.items.len().saturating_add(wires.list.len())).unwrap_or(u64::MAX);
-        let mut work = items.saturating_mul(WORK_PER_ITEM).max(MIN_WORK);
+        let mut work = work_on(layout, wires);
         // The wires at a place that an entry numbers, by the wire that they count as for an entry that does not (11).
         let mut numbered: HashMap<Counted, Id> = HashMap::new();
         for item in &layout.items {
@@ -431,6 +437,16 @@ impl<'a> Sections<'_, 'a> {
                 if let Some(key) = counted {
                     numbered.entry(key).or_insert(item.id);
                 }
+            }
+        }
+    }
+
+    /// The `wire` entries of a function with an error: only what several wires match is kept for the drawing, and nothing is said.
+    fn ambiguous_wires(&mut self, layout: &'a Layout, wires: &Wires) {
+        let mut work = work_on(layout, wires);
+        for item in &layout.items {
+            if let LayoutKind::Wire { from, to, .. } = &item.kind {
+                self.wire_entry(item, from, to, wires, &mut work);
             }
         }
     }
@@ -542,10 +558,12 @@ impl<'a> Sections<'_, 'a> {
         Some(Designated::Open(from, signed_coordinate(at.x, self.names())?, signed_coordinate(at.y, self.names())?))
     }
 
-    /// A `wire` entry that names no wire, or several: said, and kept for the drawing.
+    /// A `wire` entry that names no wire: said, and kept for the drawing. An error of the function can hide the wire.
     fn refuse_wire_entry(&mut self, code: Code, message: String, item: &LayoutItem) {
-        self.say(code, message, item.id, Vec::new());
-        self.resolved.refuse_wire(item.id);
+        if self.clean {
+            self.say(code, message, item.id, Vec::new());
+            self.resolved.refuse_wire(item.id);
+        }
     }
 
     /// What a `wire` entry designates, and the wire that a wire at a place counts as for an entry that does not number it. `Namesakes` of
@@ -596,7 +614,7 @@ impl<'a> Sections<'_, 'a> {
                 let cost = u64::try_from(list.len()).unwrap_or(u64::MAX).saturating_add(1);
                 if cost > *work {
                     *work = 0;
-                    self.pass.cut_short = true;
+                    self.pass.cut_short |= self.clean;
                     return None;
                 }
                 *work -= cost;
@@ -668,12 +686,21 @@ impl<'a> Sections<'_, 'a> {
                 inputs.dedup();
                 // Only when the names tell every wire apart: otherwise naming the input would not settle it.
                 let hint = if inputs.len() == count { format!(": name the input, {}", inputs.join(" or ")) } else { String::new() };
-                let message = format!("`wire {start} -> {end}` is ambiguous: {count} wires join them{hint} (11)");
-                self.refuse_wire_entry(Code::Lc5006, message, item);
+                if self.clean {
+                    let message = format!("`wire {start} -> {end}` is ambiguous: {count} wires join them{hint} (11)");
+                    self.say(Code::Lc5006, message, item.id, Vec::new());
+                }
+                self.resolved.refuse_wire(item.id);
                 None
             }
         }
     }
+}
+
+/// The work allowed on matching the entries of `layout` to `wires`.
+fn work_on(layout: &Layout, wires: &Wires) -> u64 {
+    let items = u64::try_from(layout.items.len().saturating_add(wires.list.len())).unwrap_or(u64::MAX);
+    items.saturating_mul(WORK_PER_ITEM).max(MIN_WORK)
 }
 
 /// A wire as an entry that does not number a place counts it: one value that reaches a node twice through inputs without a name is

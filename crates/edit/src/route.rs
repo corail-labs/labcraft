@@ -497,13 +497,15 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
         }
         NodeRef { id: edit.id(), is_label: designation.is_label, name: designation.name }
     };
-    // The notifier of an arm by its name, always: the input names the source (decision of the owner, 2026-12-09, #666).
-    let terminal = match input.as_deref() {
-        Some(input) if !alone || source => Some(crate::refs::entry_of(edit, input)),
-        _ => None,
-    };
     let from = TerminalRef { id: edit.id(), node: node_ref(edit, &value), terminal: None };
-    let to = TerminalRef { id: edit.id(), node: to_node, terminal };
+    let mut to = TerminalRef { id: edit.id(), node: to_node, terminal: None };
+    // The notifier of an arm by its name, always: the input names the source (decision of the owner, 2026-12-09, #666). The drawing gives a
+    // wire one name, so another one by a second name of the value is asked for apart.
+    if let Some(input) = input.as_deref()
+        && (!alone || source || fragment::needs_its_input(edit, judge, &from, &to)?)
+    {
+        to.terminal = Some(crate::refs::entry_of(edit, input));
+    }
     let points: Vec<labcraft_graph::Point> =
         via.iter().map(|point| labcraft_graph::Point { id: edit.id(), x: coordinate(edit, point.x), y: coordinate(edit, point.y) }).collect();
     let (layout_id, item_id) = (edit.id(), edit.id());

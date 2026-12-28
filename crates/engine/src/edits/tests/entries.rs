@@ -607,3 +607,46 @@ fn no_entry_ends_at_a_bound_of_a_range() {
     }
     assert_eq!(text(&memory, "/p/h.lcf"), routed);
 }
+
+/// Spec 11: `x -> t` and `x -> t.a` match two wires each here, one of them by `v`, the second name of `x`, so they designate neither, and
+/// "Arrange this wire" takes them away with neither (#1020). The entry that names one of the two wires goes with it.
+#[test]
+fn an_entry_that_a_second_name_makes_ambiguous_stays_when_one_wire_is_arranged() {
+    let one = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {\n    v = x\n    t = core.add(x, v)\n    y = t\n}\n";
+    let arms = "labcraft 1\n\nuse core\n\nfn h(x: f64, c: bool) -> (y: f64) {\n    y = match c {\n        true => {\n            t = core.add(x, 1)\n            yield t\n        }\n        false => {\n            v = x\n            t = core.add(v, 1)\n            yield t\n        }\n    }\n}\n";
+    let [alone, input] = ["wire x -> t via (16, 8)", "wire x -> t.a via (16, 8)"];
+    for (body, entry, wire) in [(one, alone, "x -> t.a"), (one, alone, "v -> t.b"), (arms, input, "x -> @8.a"), (arms, input, "v -> @13.a")] {
+        let (mut session, memory) = session();
+        let before = with(body, &[entry]);
+        memory.put("/p/h.lcf", before.as_str());
+        ok(&mut session, "layout.arrange", json!({ "file": "h.lcf", "wires": [wire] }));
+        assert_eq!(text(&memory, "/p/h.lcf"), before, "{wire}");
+    }
+    keeps(one, &[alone, input], "layout.arrange", json!({ "wires": ["x -> t.a"] }), &[alone]);
+}
+
+/// Spec 11: beside `v`, a second name of `x`, two wires join `x` and `t`, so the entry that `wire.route` writes names its input; else it
+/// would designate neither (`LC5006`), and the wire would keep its automatic route (#1020).
+#[test]
+fn a_wire_routed_beside_one_of_a_second_name_names_its_input() {
+    let one = "labcraft 1\n\nuse core\n\nfn h(x: f64) -> (y: f64) {\n    v = x\n    t = core.add(x, v)\n    y = t\n}\n";
+    for (wire, entry) in [("x -> t.a", "wire x -> t.a via (16, 8)"), ("v -> t.b", "wire v -> t.b via (16, 8)")] {
+        let now = keeps(one, &[], "wire.route", json!({ "wire": wire, "via": [[16, 8]] }), &[entry]);
+        assert_eq!(check(&now), Vec::<String>::new(), "{now}");
+    }
+}
+
+/// Commands.md 6.7: the entries of a node go with it, also when a node of another arm has its name (#1020), and so do those of a node
+/// that goes with its arm. The entry of the wire that is left stays, and so does one that matched no wire before.
+#[test]
+fn the_entries_of_a_node_deleted_go_beside_a_node_of_its_name() {
+    let arms = "labcraft 1\n\nuse core\n\nfn h(x: f64, c: bool) -> (y: f64) {\n    y = match c {\n        true => {\n            w = core.abs(x)\n            t = core.add(w, 1)\n            yield t\n        }\n        false => {\n            t = core.neg(x)\n            yield t\n        }\n    }\n}\n";
+    let [gone, none, left] = ["wire w -> t.a via (160, 24)", "wire w -> t.b via (24, 24)", "wire x -> t.x via (8, 8)"];
+    keeps(arms, &[gone, none, left], "node.delete", json!({ "nodes": ["@9"] }), &[none, left]);
+    keeps(arms, &[gone, left], "node.delete", json!({ "nodes": ["w"] }), &[left]);
+    keeps(arms, &[gone, left], "node.delete", json!({ "nodes": ["@13"] }), &[gone]);
+    keeps(arms, &[gone, left], "structure.remove_part", json!({ "structure": "y", "part": "true" }), &[left]);
+    // `w` goes to the selector of one `t`, which the entry designates, and to `t.x` of the other: that wire does not take the route.
+    let selector = "labcraft 1\n\nuse core\n\nfn h(x: f64, c: bool) -> (y: f64) {\n    w = core.not(c)\n    y = match c {\n        true => {\n            t = match w {\n                true => yield 1.0\n                false => yield x\n            }\n            yield t\n        }\n        false => {\n            t = core.not(w)\n            yield 2.0\n        }\n    }\n}\n";
+    keeps(selector, &["wire w -> t via (8, 8)"], "node.delete", json!({ "nodes": ["@9"] }), &[]);
+}

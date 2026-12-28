@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 use labcraft_graph::{Arg, Function, LayoutKind, OrderRef, Pattern, Rhs, Statement, StatementKind};
 use labcraft_types::Name;
 
+use crate::fragment;
 use crate::model::Edit;
 use crate::places::{Slot, args, args_mut, hole_where_read, leave_out_args, operand_mut, out_of_after, reads, slots_apart};
 use crate::refs::{NodeName, node};
@@ -216,6 +217,9 @@ pub(crate) fn nodes(edit: &mut Edit, judge: &dyn Judge, nodes: &[String]) -> Res
     // A node inside a structure that goes goes with it.
     let outer: Vec<Loc> = doomed.iter().filter(|loc| !doomed.iter().any(|other| other != *loc && inside(loc, other))).cloned().collect();
 
+    // The entries to a name that a node left has too (spec 11).
+    let shared = fragment::to_namesakes(edit, judge, &|loc| outer.iter().any(|gone| inside(loc, gone)))?;
+
     // What goes: the values and labels of the statements, and of everything they hold.
     let gone_values: Vec<Value> = scope::values(&function)
         .into_iter()
@@ -255,7 +259,7 @@ pub(crate) fn nodes(edit: &mut Edit, judge: &dyn Judge, nodes: &[String]) -> Res
     let mut gone: HashSet<Name> = gone_values.iter().map(|value| value.name).collect();
     gone.extend(gone_labels.iter().copied());
     forget_in_layout(edit, &gone)?;
-    Ok(())
+    fragment::forget_unwired(edit, judge, &shared)
 }
 
 /// Removes the entries of `layout` that name what is gone, when nothing of the function bears the name any more.

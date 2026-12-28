@@ -773,6 +773,7 @@ pub(crate) fn arrange(
     let function = edit.body_function()?;
     let entries_of = fragment::entry_index(function, &fragment::index(function));
     let outputs = OutputWires::of(edit, judge, function, &items);
+    let mut left = fragment::Left::of(&outputs, &entries_of);
     for (index, item) in items.iter_mut().enumerate() {
         match &mut item.kind {
             LayoutKind::Node { at, size, .. } => {
@@ -819,8 +820,10 @@ pub(crate) fn arrange(
             let between = named.contains(&from.node.name)
                 && named.contains(&to.node.name)
                 && fragment::end_of(&outputs, &entries_of, from, to).is_none_or(|end| end.node().is_some());
+            // The drawing gives a wire one name, so it does not tell that a second name of the value makes an entry ambiguous (spec 11).
             let routed = !resolved.is_empty()
-                && (undrawn.contains(&item.id) || drawing.designated_name(edit, from, to).is_some_and(|name| taken.contains(name)));
+                && (undrawn.contains(&item.id)
+                    || drawing.designated_name(edit, from, to).is_some_and(|name| taken.contains(name)) && !left.is_ambiguous(from, to));
             !(whole || between || routed)
         }
     });

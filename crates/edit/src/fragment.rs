@@ -656,14 +656,14 @@ impl Carried<'_, '_, '_> {
 
 /// The wires of a function, asked which of them the text leaves for an entry. The nodes of each name are read once, and the line that gives an
 /// output only when it is one of them.
-struct Left<'o, 'e, 'n> {
+pub(crate) struct Left<'o, 'e, 'n> {
     outputs: &'o OutputWires<'e>,
     entries_of: &'n Index,
     nodes: HashMap<(bool, Name), Namesakes<'o, 'e, 'n>>,
 }
 
 impl<'o, 'e, 'n> Left<'o, 'e, 'n> {
-    fn of(outputs: &'o OutputWires<'e>, entries_of: &'n Index) -> Left<'o, 'e, 'n> {
+    pub fn of(outputs: &'o OutputWires<'e>, entries_of: &'n Index) -> Left<'o, 'e, 'n> {
         Left { outputs, entries_of, nodes: HashMap::new() }
     }
 
@@ -701,6 +701,69 @@ impl<'o, 'e, 'n> Left<'o, 'e, 'n> {
     fn is_left(&mut self, from: &TerminalRef, to: &TerminalRef) -> bool {
         self.designated(from, to).is_none_or(|found| found.count > 0)
     }
+
+    /// Whether several wires match the entry, all to nodes, so that it designates none (`LC5006`). Past the budget, it is taken to
+    /// designate one.
+    pub fn is_ambiguous(&mut self, from: &TerminalRef, to: &TerminalRef) -> bool {
+        self.outputs.takes_by_name(from, to) == Some(false) && self.designated(from, to).is_some_and(|found| found.count > 1)
+    }
+}
+
+/// Whether the entry `from -> to`, without a terminal, has to name its input to designate a wire that has one: `check` matches several wires, by a
+/// second name of the value too, or one to an input without a name, which such an entry designates (spec 11).
+pub(crate) fn needs_its_input(edit: &Edit, judge: &dyn Judge, from: &TerminalRef, to: &TerminalRef) -> Result<bool, EditError> {
+    let function = edit.body_function()?;
+    let entries_of = entry_index(function, &index(function));
+    let outputs = OutputWires::of(edit, judge, function, edit.file.layout.iter().flat_map(|layout| &layout.items));
+    let found = Left::of(&outputs, &entries_of).designated(from, to);
+    Ok(found.is_some_and(|found| found.count > 1 || found.unnamed > 0))
+}
+
+/// The `wire` entries to a name that several nodes have, before a command takes some nodes away: by the id of each that a wire to these nodes
+/// matches, whether the node where that wire ends is one that `goes`. [`crate::keep`] follows the entries to the other names.
+pub(crate) fn to_namesakes(edit: &Edit, judge: &dyn Judge, goes: &dyn Fn(&Loc) -> bool) -> Result<HashMap<Id, bool>, EditError> {
+    let mut found = HashMap::new();
+    let Some(layout) = &edit.file.layout else { return Ok(found) };
+    let function = edit.body_function()?;
+    let entries_of = entry_index(function, &index(function));
+    let outputs = OutputWires::of(edit, judge, function, &layout.items);
+    let mut left = Left::of(&outputs, &entries_of);
+    for item in &layout.items {
+        let LayoutKind::Wire { from, to, .. } = &item.kind else { continue };
+        let is_shared = entries_of.get(&(to.node.is_label, to.node.name)).is_some_and(|nodes| nodes.len() > 1);
+        if !is_shared || outputs.takes_by_name(from, to) != Some(false) {
+            continue;
+        }
+        if left.designated(from, to).is_some_and(|matched| matched.count > 0) {
+            found.insert(item.id, left.end(from, to).is_some_and(goes));
+        }
+    }
+    Ok(found)
+}
+
+/// Takes out of `layout` the entries of `before`, as [`to_namesakes`] gave them, whose node went or that no wire matches any more.
+pub(crate) fn forget_unwired(edit: &mut Edit, judge: &dyn Judge, before: &HashMap<Id, bool>) -> Result<(), EditError> {
+    if before.is_empty() {
+        return Ok(());
+    }
+    let mut gone: HashSet<Id> = HashSet::new();
+    if let Some(layout) = &edit.file.layout {
+        let function = edit.body_function()?;
+        let entries_of = entry_index(function, &index(function));
+        let outputs = OutputWires::of(edit, judge, function, &layout.items);
+        let mut left = Left::of(&outputs, &entries_of);
+        for item in &layout.items {
+            if let (LayoutKind::Wire { from, to, .. }, Some(went)) = (&item.kind, before.get(&item.id))
+                && (*went || !left.is_left(from, to))
+            {
+                gone.insert(item.id);
+            }
+        }
+    }
+    if let Some(layout) = &mut edit.file.layout {
+        layout.items.retain(|item| !gone.contains(&item.id));
+    }
+    Ok(())
 }
 
 /// The nodes that `nodes` names, in one frame, as a function `clipboard`, for what they become.

@@ -9,6 +9,7 @@ use labcraft_graph::{Arm, Attached, Carry, Clause, ClauseKind, Gather, LayoutKin
 use labcraft_types::Name;
 
 use crate::delete::{Reader, forget_in_layout, label_readers, readers, refuse_sources, take_out};
+use crate::fragment;
 use crate::frame::Source;
 use crate::model::Edit;
 use crate::names::{fresh, given, taken, taken_for_a_value};
@@ -745,6 +746,7 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
     let function = edit.body_function()?.clone();
     let values = scope::values(&function);
     let mut gone: HashSet<Name> = HashSet::new();
+    let shared = fragment::to_namesakes(edit, judge, &|_| false)?;
     match part_of(part) {
         Part::Arm(text) => {
             let mut held = statement.clone();
@@ -905,7 +907,8 @@ pub(crate) fn remove_part(edit: &mut Edit, judge: &dyn Judge, structure: &str, p
     if let Some((name, _)) = line_name_at(edit, &loc) {
         gone.remove(&name);
     }
-    forget_in_layout(edit, &gone)
+    forget_in_layout(edit, &gone)?;
+    fragment::forget_unwired(edit, judge, &shared)
 }
 
 /// The carry of the loop that `text` names, by its rank among the carries, and its name.
