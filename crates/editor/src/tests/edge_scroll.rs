@@ -235,6 +235,49 @@ fn over_a_scroll_bar_a_wire_by_clicks_scrolls_too_and_its_end_follows() {
     near(canvas.wiring.as_ref().unwrap().at.to_vec2(), origin + Vec2::new(334.0, 50.0));
 }
 
+/// The view moved by the wheel, then by a zoom around the middle of the canvas, as a button asks for it (notation 2.7, "A
+/// wire by clicks"; #1218).
+#[test]
+fn a_view_that_moves_under_a_still_pointer_keeps_the_end_of_a_wire_by_clicks_there() {
+    let shown = on_wire();
+    let (ctx, mut canvas) = wire_by_clicks(&shown);
+    let bend = canvas.wiring.as_ref().unwrap().bends[0];
+    // Away from the edges.
+    let still = Pos2::new(600.0, 200.0);
+    frame_shown(&ctx, &mut canvas, 2.05, vec![egui::Event::PointerMoved(still)], &shown);
+    frame_shown(&ctx, &mut canvas, 2.1, vec![wheel(Vec2::new(-40.0, 80.0))], &shown);
+    hold(&ctx, &mut canvas, (2.1, 1.0), 50, &shown);
+    let (_, origin) = canvas.viewport();
+    // 40 points to the right and 80 up, at 400 %.
+    near(origin, VIEW + Vec2::new(10.0, -20.0));
+    let wiring = canvas.wiring.as_ref().unwrap();
+    near(wiring.at.to_vec2(), origin + Vec2::new(150.0, 50.0));
+    assert_eq!(wiring.bends, vec![bend]);
+
+    canvas.zoom_to(2.0);
+    hold(&ctx, &mut canvas, (3.2, 0.1), 2, &shown);
+    let (zoom, zoomed) = canvas.viewport();
+    assert_eq!(zoom, 2.0);
+    assert_ne!(zoomed, origin);
+    near(canvas.wiring.as_ref().unwrap().at.to_vec2(), zoomed + Vec2::new(300.0, 100.0));
+}
+
+#[test]
+fn after_tab_the_wheel_does_not_give_a_wire_back_to_the_pointer() {
+    let shown = on_wire();
+    let (ctx, mut canvas) = wire_by_clicks(&shown);
+    frame_shown(&ctx, &mut canvas, 2.05, vec![egui::Event::PointerMoved(Pos2::new(600.0, 200.0))], &shown);
+    frame_shown(&ctx, &mut canvas, 2.1, vec![key(egui::Key::Tab, egui::Modifiers::NONE)], &shown);
+    let (origin, wiring) = (canvas.viewport().1, canvas.wiring.as_ref().unwrap());
+    let (at, over) = (wiring.at, wiring.over);
+    assert!(over.is_some(), "Tab goes to a terminal that takes the wire");
+    frame_shown(&ctx, &mut canvas, 2.2, vec![wheel(Vec2::new(0.0, 80.0))], &shown);
+    hold(&ctx, &mut canvas, (2.2, 1.0), 50, &shown);
+    near(canvas.viewport().1, origin + Vec2::new(0.0, -20.0));
+    let wiring = canvas.wiring.as_ref().unwrap();
+    assert_eq!((wiring.at, wiring.over), (at, over));
+}
+
 #[test]
 fn after_tab_a_pointer_left_at_the_edge_neither_scrolls_nor_takes_the_wire_back() {
     let shown = on_wire();

@@ -1011,6 +1011,17 @@ fn the_bubble_of_another_wire_stays_under_a_value_at_an_input() {
     assert_eq!(painted_at(&selected, "40.5").len(), 1, "{:?}", texts(&selected));
 }
 
+/// A turn of the wheel by `delta`, in points.
+fn wheel(delta: Vec2) -> egui::Event {
+    egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
 /// The wheel turned up over a selector steps back, and never scrolls the canvas; down from the last, nothing.
 #[test]
 fn the_wheel_over_a_selector_steps_its_iterations_and_does_not_scroll() {
@@ -1024,16 +1035,9 @@ fn the_wheel_over_a_selector_steps_its_iterations_and_does_not_scroll() {
     canvas.set_values(Some(overlay.clone()), Some((trace, labcraft_diagram::Choice::default())));
     let selector = overlay.selectors.first().unwrap().clone();
     let at = middle(selector.number);
-    let wheel = |y: f32| egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: Vec2::new(0.0, y),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Unknown,
-        modifiers: egui::Modifiers::NONE,
-    };
     let turn = |canvas: &mut Canvas, y: f32, from: f64| {
         let mut asked = Vec::new();
-        let (_, first) = frame_with(&ctx, canvas, from, vec![egui::Event::PointerMoved(at), wheel(y)]);
+        let (_, first) = frame_with(&ctx, canvas, from, vec![egui::Event::PointerMoved(at), wheel(Vec2::new(0.0, y))]);
         asked.extend(first);
         // The smoothing of the wheel spreads it over the frames that follow.
         for frame in 1..40 {

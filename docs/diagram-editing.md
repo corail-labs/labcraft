@@ -887,6 +887,9 @@ written on a terminal, named ([3.1](visual-notation.md)), the default of an inpu
 back from an input, and the inputs that would take it are lit as for a drag (2.5). The first click selects the terminal,
 so that no wire starts unasked; the setting "click on a terminal" on `wire` starts it at the first (2.6, #741).
 
+- **The view.** When it moves under a still pointer, by the wheel, a scroll bar, a zoom or an edge (2.6), the end of the wire
+  stays under the pointer and the bends keep their places on the diagram. A wire that the keys lead (W, Tab) stays where they
+  put it until the pointer itself moves.
 - **Bends.** Each click on the empty canvas puts one on the grid of 8; Backspace takes the last one away. They are the
   `via` points of the wire, each in the entry of the frame where it was clicked (spec 11). A click on a node or a wire
   adds none, and the status bar says why. A bend in a frame that the finished wire does not cross, past a loop that it

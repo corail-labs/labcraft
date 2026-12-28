@@ -61,6 +61,11 @@ impl EdgeScroll {
         self.keys_lead = true;
     }
 
+    /// Whether the keys still lead the wire by clicks: the pointer did not move since.
+    pub fn led_by_keys(&self) -> bool {
+        self.keys_lead
+    }
+
     /// The speed of the view for the gesture under way, in points a second, and the time to count for this frame, in
     /// seconds. `at`: the pointer, none when it leads nothing; `moved`: whether it moved since the frame before.
     pub fn pace(&mut self, rect: Rect, at: Option<Pos2>, moved: bool, now: f64) -> (Vec2, f32) {

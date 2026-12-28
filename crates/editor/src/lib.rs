@@ -906,7 +906,8 @@ struct Frame {
     values_edge: Option<usize>,
     /// What the drawing covers, in units, with the banner of the values (notation 6.1): the extent of the scroll bars.
     bounds: Rect,
-    /// Where the pointer is when a gesture scrolled the view in this frame (notation 2.6, "Scrolling at an edge").
+    /// Where the pointer of a gesture is when the view moved in this frame, at an edge (notation 2.6, "Scrolling at an edge")
+    /// or under a wire by clicks (notation 2.7): what it leads is now elsewhere on the drawing.
     scrolled: Option<Pos2>,
 }
 
@@ -1548,11 +1549,12 @@ impl Canvas {
         let pan = response.dragged_by(PointerButton::Middle) || (response.dragged_by(PointerButton::Primary) && self.drag == Some(Drag::Pan));
         // The scroll bars first, over the canvas; the wheel pans over them too.
         let bounds = view::bounds(&drawing, room);
+        let before = (self.viewport.zoom, self.viewport.origin);
         let view = (self.viewport.zoom, &mut self.viewport.origin);
         let over_bar =
             self.viewport.fitted && self.bars.read_input(ui, response.id, rect, bounds, view, now, (shown.scroll_bars_always, self.reduced_motion));
         self.viewport.read_input(&ctx, response, rect, &drawing, room, under_wheel.is_some() || array_wheel, (pan, over_bar));
-        let scrolled = self.scroll_at_edge(&ctx, response, (rect, bounds), over_bar, now);
+        let at_edge = self.scroll_at_edge(&ctx, response, (rect, bounds), over_bar, now);
         if self.viewport.fitted && std::mem::take(&mut self.revealing) {
             let seen = self.viewport.seen(rect.size());
             let selected = select::areas(&drawing, &self.found);
@@ -1565,6 +1567,10 @@ impl Canvas {
                 self.viewport.centre_on(if fits { whole } else { first }, rect.size());
             }
         }
+        // The wheel, a scroll bar or a zoom moves the view under a still pointer too; not for a wire that the keys lead.
+        let leads = self.wiring.as_ref().is_some_and(|wiring| wiring.pointer) && !self.edge_scroll.led_by_keys();
+        let leads = leads && (self.viewport.zoom, self.viewport.origin) != before;
+        let scrolled = at_edge.or_else(|| pointer_over(&ctx, response, over_bar).filter(|_| leads));
         // A frame when the zoom has settled, to lay its texts out again at the zoom itself.
         if let Some(left) = self.viewport.settles_in(now) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
@@ -1713,7 +1719,7 @@ impl Canvas {
             // the keyboard.
             let elsewhere = ctx.memory(|memory| memory.focused()).is_some_and(|focused| focused != response.id);
             let leads = (frames || self.wiring.as_ref().is_some_and(|wiring| wiring.pointer)) && !elsewhere;
-            response.hover_pos().or(latest.filter(|_| over_bar)).filter(|_| leads)
+            pointer_over(ctx, response, over_bar).filter(|_| leads)
         } else {
             self.edge_scroll.rest(rect, from.or(latest));
             return None;
@@ -2106,7 +2112,7 @@ impl Canvas {
         self.alt_held &= modifiers.alt && self.wiring.is_some();
         let rules = self.rules_with(modifiers.alt);
         // A wire by clicks follows the pointer, and snaps to a terminal near it (notation 2.7); W and Tab lead it until the
-        // pointer moves. The view that scrolls under a still pointer moves it over the drawing too.
+        // pointer moves. The view that moves under a still pointer moves it over the drawing too.
         let moved = ctx.input(|input| input.pointer.delta() != Vec2::ZERO);
         if let Some(wiring) = self.wiring.as_mut().filter(|wiring| wiring.state == wiring::State::Clicks)
             && let Some(at) = frame.scrolled.or(response.hover_pos().filter(|_| moved))
@@ -4422,6 +4428,11 @@ fn describe_port(drawing: &Drawing, port: &labcraft_diagram::Port, node: &str) -
         name.push_str(&holds);
     }
     name
+}
+
+/// Where the pointer is over the canvas, its scroll bars included.
+fn pointer_over(ctx: &egui::Context, response: &Response, over_bar: bool) -> Option<Pos2> {
+    response.hover_pos().or_else(|| ctx.pointer_latest_pos().filter(|_| over_bar))
 }
 
 /// The settings of `shown` that a drop reads, with Alt.
