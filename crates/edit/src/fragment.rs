@@ -19,7 +19,7 @@ use labcraft_graph::{
 use labcraft_types::{Name, Report};
 
 use crate::add::{add_use, coordinate, in_range};
-use crate::bindings::{Bindings, Designated, InsideEnds, Namesakes, OutputWires, WiresLeft, elements};
+use crate::bindings::{Bindings, Designated, EntryInput, InsideEnds, Namesakes, OutputWires, WiresLeft, elements};
 use crate::delete::{label_readers, readers, sources, take_out};
 use crate::layout::{Designation, Look, node_item, point_of, shown, value_of};
 use crate::model::Edit;
@@ -684,6 +684,19 @@ impl<'o, 'e, 'n> Left<'o, 'e, 'n> {
         self.nodes.entry(end).or_insert_with(|| outputs.namesakes(nodes))
     }
 
+    /// Whether the entry, which designates `found`, stands for several places of its value in an array or in a variadic parameter (spec 11). Past
+    /// the budget, it can.
+    fn several_places(&mut self, from: &TerminalRef, to: &TerminalRef, found: &Designated) -> bool {
+        let node = TerminalRef { terminal: None, ..*to };
+        let Some(inputs) = self.namesakes(to).inputs(from, &node, found, usize::MAX) else { return true };
+        let is_meant = |input: &&EntryInput| match input {
+            EntryInput::Written(terminal) => to.terminal.is_none() || terminal.param().map(Terminal::Name) == to.terminal,
+            EntryInput::Unwritten(_) => to.terminal.is_none(),
+            EntryInput::Value(_) => false,
+        };
+        inputs.iter().filter(is_meant).count() > 1
+    }
+
     /// Whether a wire is left for the entry. Past the budget, one can be.
     fn is_left(&mut self, from: &TerminalRef, to: &TerminalRef) -> bool {
         self.designated(from, to).is_none_or(|found| found.count > 0)
@@ -993,6 +1006,55 @@ pub(crate) fn settle_routes(clip: &Edit, judge: &dyn Judge, items: &mut Vec<Kept
     }
     items.retain(|kept| !gone.contains(&kept.item.id));
     Ok(())
+}
+
+/// Takes out of the `layout` section each entry of `moved`, which a command has renamed, that designates a wire that another entry designates
+/// already (`LC5007`), whatever names of its value the two write. One that names several wires, or none, one that numbers no place of the several
+/// that its value reaches, whose place [`crate::keep`] writes, and one past the budget of [`Namesakes`], stay.
+pub(crate) fn one_per_wire(edit: &mut Edit, judge: &dyn Judge, moved: &HashSet<Id>) -> Result<(), EditError> {
+    let gone = named_twice(edit, judge, moved)?;
+    if let Some(layout) = &mut edit.file.layout {
+        layout.items.retain(|item| !gone.contains(&item.id));
+    }
+    Ok(())
+}
+
+/// The entries that [`one_per_wire`] takes out.
+fn named_twice(edit: &Edit, judge: &dyn Judge, moved: &HashSet<Id>) -> Result<HashSet<Id>, EditError> {
+    let mut gone: HashSet<Id> = HashSet::new();
+    let Some(layout) = &edit.file.layout else { return Ok(gone) };
+    let end_of = |item: &LayoutItem| match &item.kind {
+        LayoutKind::Wire { to, .. } => Some((to.node.is_label, to.node.name)),
+        _ => None,
+    };
+    let ends: HashSet<(bool, Name)> = layout.items.iter().filter(|item| moved.contains(&item.id)).filter_map(end_of).collect();
+    let asked: Vec<&LayoutItem> = layout.items.iter().filter(|item| end_of(item).is_some_and(|end| ends.contains(&end))).collect();
+    if asked.len() <= ends.len() {
+        // Each is alone at its end.
+        return Ok(gone);
+    }
+    let function = edit.body_function()?;
+    let entries_of = entry_index(function, &index(function));
+    let outputs = OutputWires::of(edit, judge, function, &layout.items);
+    let mut left = Left::of(&outputs, &entries_of);
+    let mut named: HashSet<(Id, usize, Option<Terminal>)> = HashSet::new();
+    // The entries that the command left as they were first: of two entries of one wire, the one renamed goes.
+    for is_moved in [false, true] {
+        for item in asked.iter().filter(|item| moved.contains(&item.id) == is_moved) {
+            let LayoutKind::Wire { from, to, .. } = &item.kind else { continue };
+            let Some(found) = left.designated(from, to) else { continue };
+            let nodes = entries_of.get(&(to.node.is_label, to.node.name)).map(Vec::as_slice).unwrap_or_default();
+            let (Some(wire), Some(loc)) = (found.wire, nodes.get(found.node)) else { continue };
+            let Some(node) = scope::statement(function, loc) else { continue };
+            if outputs.takes(from, to, Some(loc)) || left.several_places(from, to, &found) {
+                continue;
+            }
+            if !named.insert((node.id, wire, found.input)) && is_moved {
+                gone.insert(item.id);
+            }
+        }
+    }
+    Ok(gone)
 }
 
 /// The `layout` section of `edit`: the entries of `items`, or none.

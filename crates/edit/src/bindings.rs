@@ -980,14 +980,14 @@ pub(crate) struct Designated {
     /// The wire that the entry designates, as [`OutputWires::wire_read`] gives it; none when `count` is not 1.
     pub wire: Option<usize>,
     /// The input that the entry has to name beside its wire: two entries that have the same `wire` and the same `input` designate one wire
-    /// (`LC5007`).
+    /// (`LC5007`). The edge of a structure, which has each name of the wire, is given by one of them, the same for all.
     pub input: Option<Terminal>,
     /// How many inputs without a name the wires of its start reach, whatever input it names.
     pub unnamed: usize,
     /// Whether these wires reach the node at all. An argument of an unknown callee has no input that an entry can name.
     pub reaches: bool,
     /// The node where `wire` ends, by its place among those asked about.
-    node: usize,
+    pub node: usize,
 }
 
 /// An input of a node, as an entry names it after the node. It holds no text, which many entries would hold again.
@@ -1063,6 +1063,7 @@ impl<'n> Namesakes<'_, '_, 'n> {
         };
         // The name of the only input adds nothing.
         let input = to.terminal.filter(|terminal| all.count > 1 || terminal.name().is_none());
+        let input = input.map(|terminal| if matched.count == 1 { self.edge(&reached, terminal, matched.wire) } else { terminal });
         // Of several wires, the last one depends on the order of a set, and `Matches` names a wire even when none matches.
         let wire = (matched.count == 1).then_some(matched.wire);
         Some(Designated { count: matched.count, wire, input, unnamed: unnamed.count, reaches: !reached.ends.is_empty(), node: matched.node })
@@ -1206,6 +1207,14 @@ impl<'n> Namesakes<'_, '_, 'n> {
             crossed.into_iter().for_each(|matches| found.add(matches.count, matches.node, matches.wire));
         }
         Some(found)
+    }
+
+    /// The input `terminal` of the one wire that it matches ([`Namesakes::at_input`]): at the edge of a structure, the name of the first value
+    /// of the wire, whichever of its names the entry writes.
+    fn edge(&self, reached: &Reached, terminal: Terminal, wire: usize) -> Terminal {
+        let is_written = reached.inputs.get().is_none_or(|inputs| inputs.by_terminal.contains_key(&terminal));
+        let first = self.outputs.found().bindings.values.get(wire).filter(|_| !is_written);
+        first.map_or(terminal, |value| Terminal::Name(value.name))
     }
 
     fn named_inputs(&self, ends: &[(usize, usize)]) -> NamedInputs {

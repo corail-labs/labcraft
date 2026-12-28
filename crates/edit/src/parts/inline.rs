@@ -3,11 +3,12 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use labcraft_graph::{ClauseKind, LayoutKind, Operand, OrderRef, Path, Rhs, Statement, StatementKind, Target, Terminal};
+use labcraft_graph::{ClauseKind, Id, LayoutKind, Operand, OrderRef, Path, Rhs, Statement, StatementKind, Target, Terminal};
 use labcraft_types::Name;
 
 use super::{carry_param, clauses_of, follow_name, line_name_at, put_back, remove_target, structure_at, take_values_out};
 use crate::delete::{Reader, forget_in_layout, label_readers, readers, take_out};
+use crate::fragment::one_per_wire;
 use crate::model::Edit;
 use crate::names::{fresh, rename_after, rename_sources, taken_for_a_value};
 use crate::places::{args_mut, operand_mut, reads, rename_read, slots};
@@ -93,10 +94,11 @@ pub(crate) fn inline_carry(edit: &mut Edit, judge: &dyn Judge, structure: &str, 
     if read.first != name || !read.rest.is_empty() {
         read_instead(edit, &found, name, &read)?;
     }
+    let mut moved = HashSet::new();
     if let Some(holder) = holder {
         let outputs = output.iter().map(|value| value.name).collect();
         let carried = !found.is_empty();
-        Routes { holder, name, outer: outer.as_ref().map(|path| path.first), now: read.first, inside, structures, outputs, read: carried }
+        moved = Routes { holder, name, outer: outer.as_ref().map(|path| path.first), now: read.first, inside, structures, outputs, read: carried }
             .follow(edit);
     }
     follow_name(edit, &loc, before)?;
@@ -116,7 +118,9 @@ pub(crate) fn inline_carry(edit: &mut Edit, judge: &dyn Judge, structure: &str, 
         body.statements.insert(loc.index.min(body.statements.len()), constant);
         edited.names.insert("value", edit.text(line).to_owned());
     }
-    forget_in_layout(edit, &gone)
+    forget_in_layout(edit, &gone)?;
+    // The value read now can have a second name, by which another entry names the same wire.
+    one_per_wire(edit, judge, &moved)
 }
 
 /// Why a carry whose text writes its type cannot become a named constant; the IDE greys its entry with the same text.
@@ -325,10 +329,10 @@ impl Routes {
     /// The wire of the initial value, an outer value, is now the one by which that value enters the loop, named after it,
     /// its route kept; the wires to the `next` go, and so do those from the output to its readers outside, which lost it.
     /// The wires inside, from the carry to the nodes of the body and to the loop itself (an `until`, a `collect`), are
-    /// those of the value read now, into a structure of the body by the name of that value. An entry that would name a
-    /// wire that another entry names already goes: one entry per wire (`LC5007`).
-    fn follow(&self, edit: &mut Edit) {
-        let Some(layout) = &mut edit.file.layout else { return };
+    /// those of the value read now, into a structure of the body by the name of that value. An entry that would say what
+    /// another entry says already goes: one entry per wire (`LC5007`). Gives the entries renamed, by their ids.
+    fn follow(&self, edit: &mut Edit) -> HashSet<Id> {
+        let Some(layout) = &mut edit.file.layout else { return HashSet::new() };
         let node_of = |node: &labcraft_graph::NodeRef| (node.name, node.is_label);
         let (mut moved, mut dropped) = (HashSet::new(), HashSet::new());
         for (index, item) in layout.items.iter_mut().enumerate() {
@@ -374,11 +378,13 @@ impl Routes {
         };
         let untouched = |index: &usize| !moved.contains(index) && !dropped.contains(index);
         let mut seen: HashSet<_> = layout.items.iter().enumerate().filter(|(index, _)| untouched(index)).filter_map(|(_, item)| key(item)).collect();
+        let renamed = layout.items.iter().enumerate().filter(|(index, _)| moved.contains(index)).map(|(_, item)| item.id).collect();
         let mut index = 0;
         layout.items.retain(|item| {
             let kept = !dropped.contains(&index) && (!moved.contains(&index) || key(item).is_none_or(|found| seen.insert(found)));
             index += 1;
             kept
         });
+        renamed
     }
 }

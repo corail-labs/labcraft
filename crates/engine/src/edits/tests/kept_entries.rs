@@ -472,7 +472,7 @@ fn entries(text: &str) -> Vec<&str> {
 }
 
 /// What `check` says of `h.lcf` with this text, each code with its message.
-fn check(program: &str) -> Vec<String> {
+pub(super) fn check(program: &str) -> Vec<String> {
     let (mut session, memory) = session();
     memory.put("/p/Step.lct", "labcraft 1\n\ntype Step = struct { low: f64 }\n");
     memory.put("/p/h.lcf", program);
