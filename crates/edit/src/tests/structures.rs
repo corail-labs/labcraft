@@ -2465,6 +2465,16 @@ fn an_entry_reads_the_inputs_of_a_node_of_a_new_function() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Spec 11: `d = step.low` gives a field of an input a second name, in the new function as in the old one, so `node d` is the call's in both.
+#[test]
+fn an_extracted_node_keeps_its_entry_beside_a_second_name_of_a_field() {
+    let judge = typed(&[("ok", TypeKind::Bool), ("x", TypeKind::Other), ("step", TypeKind::Other), ("m", TypeKind::Other)]);
+    let before = "use core\n\nfn f(x: f64, ok: bool, step: Step) -> (y: f64) {\n    m = match ok {\n        true => {\n            d = core.add(x, 1)\n            yield d\n        }\n        false => {\n            d = step.low\n            yield d\n        }\n    }\n    y = core.abs(m)\n}\n\nlayout {\n    node d at (16, 24)\n    node m at (40, 80)\n}\n";
+    let edited = extracted(&judge, before, &["m"], "made", "made.lcf");
+    let made = edited.texts.get("made.lcf").map(String::as_str).unwrap_or_default();
+    assert!(made.contains("            d = step.low\n") && made.contains("    node d at (16, 24)\n"), "{made}");
+}
+
 /// Commands.md 9.8: the call takes the name of the node extracted, which `d = x` has too, and so its label; it has one entry
 /// (`LC5007`), and the wire into the node loses its route.
 #[test]

@@ -23,7 +23,7 @@ use crate::bindings::{Bindings, Designated, EntryInput, InsideEnds, Namesakes, O
 use crate::delete::{label_readers, readers, sources, take_out};
 use crate::layout::{Designation, Look, node_item, point_of, shown, value_of};
 use crate::model::Edit;
-use crate::names::{fresh, fresh_copy, rename_each_source, rename_target, taken, taken_for_a_value};
+use crate::names::{Renames, fresh, fresh_copy, rename_each_source, rename_in_bodies, rename_target, taken, taken_for_a_value};
 use crate::places::{Slot, args, args_mut, bracket_name, operand, operand_mut, slots, value_places, value_slots};
 use crate::refs::{NodeName, is_node_line, node};
 use crate::scope::{self, BodyPath, Bound, Loc, Step, Value};
@@ -65,9 +65,14 @@ pub(crate) fn index(function: &Function) -> Index {
 /// where it names several lines.
 pub(crate) fn entry_index(function: &Function, index: &Index) -> Index {
     let (values, outputs) = (scope::value_names(function), scope::output_names(function));
+    index_without(function, index, |loc, line| scope::is_no_node(loc, line, &values, &outputs))
+}
+
+/// [`entry_index`], where `is_no_node` says which lines are no node.
+fn index_without(function: &Function, index: &Index, is_no_node: impl Fn(&Loc, &Statement) -> bool) -> Index {
     let mut found = index.clone();
     for ((is_label, _), locs) in found.iter_mut().filter(|(_, locs)| locs.len() > 1) {
-        let keeps = |loc: &Loc, line: &Statement| (*is_label || line.label.is_none()) && !scope::is_no_node(loc, line, &values, &outputs);
+        let keeps = |loc: &Loc, line: &Statement| (*is_label || line.label.is_none()) && !is_no_node(loc, line);
         locs.retain(|loc| scope::statement(function, loc).is_some_and(|line| keeps(loc, line)));
     }
     found
@@ -366,13 +371,15 @@ pub(crate) fn loop_only(statement: &labcraft_graph::Statement) -> bool {
 
 /// `fragment.copy`: the text of the function `clipboard` that holds the nodes named, and what they hold.
 pub(crate) fn copy(edit: &Edit, judge: &dyn Judge, nodes: &[String]) -> Result<String, EditError> {
-    let Clipped { mut clip, outside, heard, waited, mut items, .. } = clip(edit, judge, nodes, Becomes::Copy)?;
+    let Clipped { mut clip, outside, heard, waited, mut items, second, .. } = clip(edit, judge, nodes, Becomes::Copy)?;
     // What the selection reads from outside: left out, or a hole (9.1). A value that a node outside reads is no output.
     take_out_all(&mut clip, judge, outside, waited)?;
     rename_givers(&mut clip, edit, judge, &heard, &mut items)?;
     // The route of a wire goes with what read its value.
     settle_routes(&clip, judge, &mut items, Becomes::Copy)?;
     set_layout(&mut clip, items);
+    let mut avoided = avoided_in_a_copy(&clip, edit, judge)?;
+    holes_apart(&mut clip, judge, &second, &mut avoided)?;
     // The `use` lines that it needs: those of the file whose library the text names.
     clip.file.uses = needed(&clip, &edit.file.uses)?;
     if let Some(own) = judge.shipped_library(&edit.path)
@@ -387,6 +394,56 @@ pub(crate) fn copy(edit: &Edit, judge: &dyn Judge, nodes: &[String]) -> Result<S
     Ok(text)
 }
 
+/// What a new name in the copy `clip` of nodes of `edit` cannot be: it is free in the text (N-14), with the libraries that it can name.
+fn avoided_in_a_copy(clip: &Edit, edit: &Edit, judge: &dyn Judge) -> Result<BTreeSet<String>, EditError> {
+    let mut avoided = taken_for_a_value(clip, judge);
+    avoided.extend(names_in_text(clip, clip.body_function()?));
+    avoided.extend(crate::imports::imported(edit));
+    Ok(avoided)
+}
+
+/// The lines that only give a second name (`d = x`, spec 11), which designate no node. `unbound` are the values that the function reads and
+/// does not bind.
+fn lines_of_second_names(function: &Function, unbound: &[Name]) -> HashSet<Id> {
+    let mut values = scope::value_names(function);
+    values.extend(unbound);
+    let lines = scope::all(function).into_iter().filter_map(|loc| scope::statement(function, &loc));
+    lines.filter(|line| scope::only_names(line, &values)).map(|line| line.id).collect()
+}
+
+/// Gives a suffix to each line of `second` ([`lines_of_second_names`], found before the values from outside were taken out) that is now a
+/// hole, a node (`d = ?`), and shares its name with the one node that the name designated: the entries of `layout` still name that node
+/// (spec 11). What reads the line follows. Each new name is free among `avoided`, which takes it. Gives the old and the new names.
+fn holes_apart(edit: &mut Edit, judge: &dyn Judge, second: &HashSet<Id>, avoided: &mut BTreeSet<String>) -> Result<Vec<(String, String)>, EditError> {
+    let function = edit.body_function()?;
+    let is_second = |loc: &&Loc| scope::statement(function, loc).is_some_and(|line| second.contains(&line.id));
+    let mut found: Vec<(Name, Loc)> = Vec::new();
+    for ((is_label, name), locs) in entry_index(function, &index(function)) {
+        let (holes, nodes): (Vec<&Loc>, Vec<&Loc>) = locs.iter().partition(is_second);
+        // Two lines of one body with one name (R-1), in a file under repair, stay as they are.
+        if let ([node], false) = (nodes.as_slice(), is_label) {
+            found.extend(holes.into_iter().filter(|hole| hole.body != node.body).map(|hole| (name, hole.clone())));
+        }
+    }
+    found.sort_by(|(_, a), (_, b)| a.cmp(b));
+    let mut renames: Renames = HashMap::new();
+    let mut renamed = Vec::with_capacity(found.len());
+    // The last name given for each: `avoided` holds those before it, so the next one is looked for after it.
+    let mut last: HashMap<Name, String> = HashMap::new();
+    for (name, hole) in found {
+        let from = edit.text(name).to_owned();
+        let to = last.get(&name).and_then(|last| fresh_copy(last, &from, avoided)).unwrap_or_else(|| fresh(&from, avoided));
+        avoided.insert(to.clone());
+        last.insert(name, to.clone());
+        renames.entry(name).or_default().insert(hole.body, edit.intern(&to));
+        renamed.push((from, to));
+    }
+    if !renames.is_empty() {
+        rename_in_bodies(edit, judge, &renames)?;
+    }
+    Ok(renamed)
+}
+
 /// Gives a suffix to each line of the copy `clip` that gives an output of a name in `heard`. An arm of the copy waits on the input of that name (R-2),
 /// which the text does not bind, so the arm would read the line. No place of the function `edit` reads that line: only the entries of `layout` that
 /// name its node follow.
@@ -397,10 +454,7 @@ fn rename_givers(clip: &mut Edit, edit: &Edit, judge: &dyn Judge, heard: &HashSe
     if givers.is_empty() {
         return Ok(());
     }
-    // Free in the text (N-14), with the libraries that it can name.
-    let mut avoided = taken_for_a_value(clip, judge);
-    avoided.extend(names_in_text(clip, function));
-    avoided.extend(crate::imports::imported(edit));
+    let mut avoided = avoided_in_a_copy(clip, edit, judge)?;
     let mut renamed: HashMap<(Id, Name), Name> = HashMap::new();
     for value in givers {
         let to = fresh(clip.text(value.name), &avoided);
@@ -516,6 +570,8 @@ pub(crate) struct Clipped {
     pub origin: Point,
     /// Whether the drawing placed a node of the selection: `origin` is then where it was.
     pub drawn: bool,
+    /// The lines of the function that only give a second name ([`lines_of_second_names`]).
+    pub second: HashSet<Id>,
 }
 
 /// The names that the lines at `outer` give a wire a second time (`x = y`, spec 11): a call in their place gives a value of its own under each.
@@ -1071,7 +1127,9 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], becomes: Be
 
     // Its `layout`: a `node … at` entry for each node that has a name, and the routes of the wires between them.
     let clip_function = clip.body_function()?.clone();
-    let clip_nodes = entry_index(&clip_function, &index(&clip_function));
+    // A second name of a value that stays behind is still one here (`d = step.low`), though nothing binds `step` any more.
+    let second = lines_of_second_names(function, &[]);
+    let clip_nodes = index_without(&clip_function, &index(&clip_function), |_, line| second.contains(&line.id));
     let mut items = Vec::new();
     let drawn = at.iter().any(|(loc, _, _)| loc.body.len() == frame);
     for (loc, point, look) in at {
@@ -1117,7 +1175,7 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], becomes: Be
         }
         items.push(wire);
     }
-    Ok(Clipped { clip, outer, held, bindings, inside, outside, heard, entering, waited: labels, items, leaves, origin, drawn })
+    Ok(Clipped { clip, outer, held, bindings, inside, outside, heard, entering, waited: labels, items, leaves, origin, drawn, second })
 }
 
 /// Takes out of `items` the entries that have no wire in the function of `clip` as it is written. A copy asks only of the unsure ones, whose
@@ -1492,7 +1550,13 @@ fn prepare(
     let held = constants(edit, judge, edit.body_function()?);
     let unchosen_here = unchosen(edit, judge, &held)?;
     let (values, waited) = unbound(edit.body_function()?);
+    let second = lines_of_second_names(edit.body_function()?, &values);
     take_out_all(edit, judge, values, waited)?;
+    let mut avoided: BTreeSet<String> = taken.union(refused).cloned().collect();
+    avoided.extend(crate::names::taken(edit));
+    avoided.extend(names_in_text(edit, edit.body_function()?));
+    let apart = holes_apart(edit, judge, &second, &mut avoided)?;
+    edited.renamed.extend(apart.into_iter().map(|(from, to)| Renamed { file: file.to_owned(), from, to }));
     crate::open::heads_alone(edit, judge, (taken, refused), left_open, edited, file)?;
 
     // A name of a line or a label already taken in the function gets a suffix, and its readers in the fragment follow

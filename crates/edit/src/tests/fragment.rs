@@ -247,6 +247,64 @@ fn a_copy_keeps_the_route_of_an_order_wire() {
     }
 }
 
+/// The body of `f`: `node d` and `wire w -> d.a` are the entries of the call, since `d = SECOND` designates nothing (spec 11).
+const BESIDE_A_SECOND_NAME: &str = "use core\n\nfn f(x: f64, c: bool, step: Step) -> () {\n    m = match c {\n        true => {\n            w = core.abs(x)\n            d = core.add(w, 1)\n            yield d\n        }\n        false => {\n            d = SECOND\n            e = core.abs(d)\n            yield e\n        }\n    }\n}\n\nlayout {\n    node d at (16, 24) view compact\n    node e at (64, 24)\n    node m at (40, 80)\n    wire d -> e via (32, 40)\n    wire w -> d.a via (8, 48)\n}\n";
+
+/// #956, commands.md 6.7: `x` and `step` stay behind, so the second name `d` of a value of theirs becomes a hole, a node (9.1). It takes a
+/// suffix, its reader and the route of its wire follow, and the entries of `layout` still name the call. The text of the function itself
+/// pastes as its copy does, but that the paste gives the suffix, and says it.
+#[test]
+fn a_node_keeps_its_entries_beside_a_hole_that_had_its_name() {
+    let holds = "    m = match ? {\n        true => {\n            w = core.abs()\n            d = core.add(w, 1)\n            yield d\n        }\n        false => {\n            d2 = ?\n            e = core.abs(d2)\n            yield e\n        }\n    }\n";
+    let layout = |at: &str| {
+        format!(
+            "\nlayout {{\n    node d at (16, 24) view compact\n    node e at (64, 24)\n    node m at {at}\n    wire d2 -> e via (32, 40)\n    wire w -> d.a via (8, 48)\n}}\n"
+        )
+    };
+    let copied = format!("labcraft 1\n\nuse core\n\nfn clipboard() -> () {{\n{holds}}}\n{}", layout("(0, 0)"));
+    let pasted = format!(
+        "use core\n\nfn f(x: f64) -> (y: f64) {{\n    a = core.add(x, 1)\n    b = core.mul(a, 2)\n{holds}    y = b\n}}\n{}",
+        layout("(400, 200)")
+    );
+    for second in ["x", "step.low"] {
+        let before = BESIDE_A_SECOND_NAME.replace("SECOND", second);
+        assert_eq!(copy(&before, &["m"]).as_deref(), Ok(copied.as_str()), "d = {second}");
+        for (fragment, names) in [(&copied, &[][..]), (&text(&before), &[("d", "d2")][..])] {
+            let edited = gives(TWO, paste(fragment, 400, 200), &pasted);
+            assert_eq!(edited.renamed, renamed(names), "d = {second}");
+        }
+    }
+}
+
+/// The hole can be the line outside, and the node the one in the arm, which hides it there (R-3).
+#[test]
+fn a_node_in_an_arm_keeps_its_entry_beside_a_hole_outside() {
+    let arm = "    m = match true {\n        true => {\n            d = core.add(1, 2)\n            yield d\n        }\n        false => yield 1.0\n    }\n";
+    let fragment = format!(
+        "labcraft 1\n\nuse core\n\nfn g(x: f64) -> () {{\n    d = x\n{arm}    t = core.abs(d)\n}}\n\nlayout {{\n    node d at (16, 24)\n    node m at (40, 80)\n}}\n"
+    );
+    let edited = super::run(&text(TWO), paste(&fragment, 40, 80)).unwrap_or_else(|error| panic!("{error:?}"));
+    let after = edited.texts.get(FILE).map(String::as_str).unwrap_or_default();
+    for kept in ["    d2 = ?\n", arm, "    t = core.abs(d2)\n", "    node d at (16, 24)\n"] {
+        assert!(after.contains(kept), "{kept:?} in {after}");
+    }
+}
+
+/// Two arms have such a line, and `d3` is a value of the text: the holes are `d2` and `d4`, in the order of the arms (N-14).
+#[test]
+fn each_hole_beside_one_node_takes_the_next_free_name() {
+    let before = "use core\n\nfn f(x: f64, n: i64) -> () {\n    m = match n {\n        0 => {\n            d = x\n            a = core.abs(d)\n            yield a\n        }\n        1 => {\n            d = x\n            b = core.abs(d)\n            yield b\n        }\n        _ => {\n            d3 = core.abs(1.0)\n            d = core.add(d3, 1)\n            yield d\n        }\n    }\n}\n\nlayout {\n    node d at (16, 24)\n    node m at (40, 80)\n}\n";
+    let copied = copy(before, &["m"]).unwrap_or_else(|error| panic!("{error:?}"));
+    for kept in [
+        "    d2 = ?\n            a = core.abs(d2)\n",
+        "    d4 = ?\n            b = core.abs(d4)\n",
+        "    d = core.add(d3, 1)\n",
+        "    node d at (16, 24)\n",
+    ] {
+        assert!(copied.contains(kept), "{kept:?} in {copied}");
+    }
+}
+
 /// The value `k` that `t` reads stays behind, so the route of its wire does too (commands.md 6.7). The `k` that the arm of `n` binds is
 /// another value (R-3), and comes with `n`.
 #[test]
