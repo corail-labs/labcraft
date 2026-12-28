@@ -165,9 +165,11 @@ fn terminals(signature: &Signature) -> (Vec<Name>, Vec<Name>) {
 
 #[cfg(test)]
 mod tests {
+    use labcraft_graph::{Generic, Path, TypeExpr};
+
     use super::*;
     use crate::outline::Read;
-    use crate::primitives::{ParamKind, primitive};
+    use crate::primitives::{ParamKind, PrimitiveOutput, primitive};
 
     /// Each file reads, names its primitive, and gives the terminals of the table in their order: the names of its
     /// inputs (its unit, `kind unit`, is no terminal) and of its outputs (spec A.1).
@@ -184,6 +186,48 @@ mod tests {
             assert_eq!(text(&inputs), wanted, "{name}");
             assert_eq!(text(&outputs), table.outputs.unwrap_or_default().to_vec(), "{name}");
             assert!(block(library, name).is_some(), "{name}");
+        }
+    }
+
+    /// The type variables of each file, their bounds and the types of its terminals are those of the table. The grammar
+    /// cannot write the type of some outputs (3.3), and there the file writes something else: `mul`, `div` and `sqrt`
+    /// declare one more variable, `pow` gives the type of `x`, and `with_unit` leaves the unit out.
+    #[test]
+    fn each_file_writes_the_types_of_its_primitive() {
+        for &(library, name, text) in FILES {
+            let Some((file, names)) = parse(text) else { panic!("{name}") };
+            let Some((_, signature)) = declared(&file) else { panic!("{name}") };
+            let table = primitive(library, name).unwrap_or_else(|| panic!("{name}: no primitive of this name"));
+            let variables = table.variables;
+            let bound = |variable: &str| variables.bound.map_or_else(|| variable.to_owned(), |bound| format!("{variable}: {}", bound.as_str()));
+            let mut generics: Vec<String> = variables.names.iter().map(|variable| bound(variable)).collect();
+            let mut outputs = Vec::new();
+            for output in table.results {
+                outputs.push(match output {
+                    PrimitiveOutput::Is(ty) => ty.text(variables.names),
+                    PrimitiveOutput::Slice => "[T]".to_owned(),
+                    PrimitiveOutput::Product | PrimitiveOutput::Quotient | PrimitiveOutput::Root => {
+                        generics.push("R: Number".to_owned());
+                        "R".to_owned()
+                    }
+                    PrimitiveOutput::Power => "T".to_owned(),
+                    PrimitiveOutput::WithUnit => "f64".to_owned(),
+                });
+            }
+            let params = table.params.iter().filter(|param| param.kind == ParamKind::Value);
+            let inputs: Vec<(String, bool)> = params.map(|param| (param.ty.text(variables.names), param.variadic)).collect();
+
+            let written = |ty: &TypeExpr| labcraft_format::write_type(ty, &names, usize::MAX);
+            let segments = |path: &Path| path.segments().map(|segment| names.resolve(segment)).collect::<Vec<_>>().join(".");
+            let generic = |generic: &Generic| {
+                let variable = names.resolve(generic.name);
+                generic.bound.as_ref().map_or_else(|| variable.to_owned(), |bound| format!("{variable}: {}", segments(bound)))
+            };
+            assert_eq!(signature.generics.iter().map(generic).collect::<Vec<_>>(), generics, "{library:?} {name}: its type variables");
+            let types: Vec<(String, bool)> = signature.params.iter().map(|param| (written(&param.ty), param.variadic)).collect();
+            assert_eq!(types, inputs, "{library:?} {name}: its inputs");
+            let types: Vec<String> = signature.outputs.iter().map(|output| written(&output.ty)).collect();
+            assert_eq!(types, outputs, "{library:?} {name}: its outputs");
         }
     }
 
