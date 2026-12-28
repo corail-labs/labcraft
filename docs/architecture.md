@@ -1091,7 +1091,7 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
   file), then runs it on a thread of `format::STACK_SIZE` and returns its report, or `running` after `wait`; one run at a
   time per session; the last 16 reports are kept. **A caller waits on the run, not in the session**: the runs are an
   `engine::Runs`, shared, which `Session::runs` hands out, and `Runs::execute` answers `run.wait`, `run.status`,
-  `run.panel`, `run.abort`, `run.set_element` and `run.trace` without the session, so the MCP server (10.9) answers them while another
+  `run.panel`, `run.queues`, `run.abort`, `run.set_element` and `run.trace` without the session, so the MCP server (10.9) answers them while another
   request holds it. A waiter blocks on the condition of the runs; `run.abort`, `run.set_element` and Ctrl-C reach the
   scheduler through `runtime::run::Control`, which also asks the run where it is (`wants_progress`, `progress`), and wake
   it when it waits in real time: the scheduler writes the `running` report, with its clock and its loops, only when someone
@@ -2662,6 +2662,12 @@ not asleep, but waiting in a table, and what frees it makes it ready at the time
   task waits. `queue.close` makes every waiter ready with `queue.closed`, the readers once the values are gone. A
   primitive that changes another task cannot be an `Outcome` of `Host` alone (`primitives/mod.rs`): these are
   operations of the `Machine`, as taking a lock is.
+- **How full a queue is**, for whoever watches the run (`run.queues`, commands.md 6.4), is in a store of its own beside that of
+  the panel (13.3), `runtime::run::QueueStore`, which `engine` gives each run and keeps until the next one: each queue open,
+  where it was made, its capacity, and an atomic that the run writes after each change of its values. The lock of the store is
+  taken as a queue is made or closed and by a reader, which copies at most 1,000 queues, so that a queue that is used costs no
+  lock and the run never waits for a window that is slow or gone. `ide::queue_depths` calls it once per frame while the panel
+  `Run` shows a run with an open queue, and every 0.25 s otherwise.
 - **A notifier** is an entry of the same kind: its value, a counter of its sends, and the tasks
   that wait on it. Each `notifier.wait` keeps the count it saw in its frame, by its node, the iteration of a `for parallel`
   around it and the notifier it saw it on, so that a node in a loop remembers it from one iteration to the next, two

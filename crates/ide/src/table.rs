@@ -442,7 +442,7 @@ mod tests {
         ("file", "read write rename delete format"),
         ("library", "check set_mask"),
         ("simulation", "describe"),
-        ("run", "start wait status panel set_element abort trace"),
+        ("run", "start wait status panel set_element abort trace queues"),
         ("diagram", "svg"),
         ("commands", "list describe execute batch"),
         ("history", "list"),

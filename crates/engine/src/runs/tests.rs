@@ -1604,3 +1604,4 @@ fn the_values_a_trace_sets_are_bounded_by_the_size_of_a_file() {
 
 mod from_panel;
 mod panel;
+mod queues;

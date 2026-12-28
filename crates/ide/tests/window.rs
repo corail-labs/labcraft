@@ -3621,7 +3621,7 @@ fn each_example_runs_on_its_own_bench_until_one_is_chosen() {
         let start = sent.iter().find(|(id, _)| id == "run.start").map(|(_, params)| params.clone()).expect("run.start");
         assert_eq!((&start["function"], &start["sim"]), (&json!(function), &json!(file)), "{start}");
         // One run at a time: this one ends first.
-        harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::F5);
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::F5);
         steps(&mut harness, 8);
     }
     from_palette(&mut harness, "ide.real_hardware");
@@ -3768,6 +3768,49 @@ fn the_clock_of_the_toolbar_gives_the_mode_of_the_run() {
             assert!(report["clock"]["real_ms"].as_u64().is_some_and(|real| real < 1500), "at once: {report}");
         }
     }
+}
+
+/// Puts two values in a queue of eight, then waits a minute.
+const FILL: &str = "labcraft 1
+
+use queue
+use time
+
+fn fill() -> (err: error) {
+    readings, e0 = queue.new<f64>(capacity: 8)
+    e1 = queue.enqueue(readings, 1.0, err: e0)
+    e2 = queue.enqueue(readings, 2.0, err: e1)
+    waited = time.wait(60 s, err: e2)
+    err = queue.close(readings, err: waited)
+}
+";
+
+/// Issue 637, ide.md 4: while a run goes, the panel `Run` says how full each of its queues is; it is no longer said once the run
+/// ends. Two values of eight, by hand from [`FILL`].
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn the_panel_run_says_how_full_the_queues_of_a_run_are() {
+    let mut harness = harness(fake_on(&[("/p/fill.lcf", FILL)], Arc::new(Real(std::time::Instant::now()))));
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"fill\"}");
+    steps(&mut harness, 4);
+    click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
+    steps(&mut harness, 3);
+    harness.key_press(Key::F5);
+    let line = "Queue readings: 2 of 8";
+    for _ in 0..1000 {
+        steps(&mut harness, 1);
+        if harness.query_by_label(line).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(harness.query_by_label(line).is_some(), "the panel says how full `readings` is");
+    shot(&mut harness, "queue-depth");
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::F5);
+    let report = final_report(&mut harness);
+    assert_eq!(report["status"], "aborted", "{report}");
+    steps(&mut harness, 40);
+    assert!(harness.query_by_label(line).is_none(), "the run ended");
 }
 
 /// #578, acceptance: Real hardware on the simulated clock is the pure computation: `run.start` goes with no `sim` and no

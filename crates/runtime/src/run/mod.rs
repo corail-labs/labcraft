@@ -23,6 +23,7 @@ use crate::native::{ConsoleLines, Context, HandleInfo, InstrumentLog, Logs, Nati
 pub use crate::pool::Pool;
 use crate::value::{Handle, Place, Value};
 
+mod depths;
 mod machine;
 mod memory;
 mod nodes;
@@ -32,6 +33,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+pub use depths::{QueueStore, QueuesRead};
 pub use memory::NODE_COST;
 pub use store::{Changed, PanelRead, PanelStore, Points};
 
@@ -73,6 +75,8 @@ pub struct Settings {
     /// Where the run keeps the panel of its top-level call for whoever watches it while it goes (architecture 13.3); none for a
     /// run that no one watches.
     pub store: Option<PanelStore>,
+    /// Where the run says how many values its queues hold, for whoever watches it while it goes (architecture 14.2).
+    pub queues: Option<QueueStore>,
 }
 
 /// What a run in real time is given (spec 8, cli.md 6.2): the pool for the work that blocks, what wakes its scheduler, and the
@@ -155,6 +159,7 @@ impl Default for Settings {
             panel: Vec::new(),
             real_time: None,
             store: None,
+            queues: None,
         }
     }
 }
@@ -376,12 +381,14 @@ pub struct MadeAt {
     pub origin: Option<Id>,
 }
 
-/// A queue that was never closed when the run ended (commands.md 7, `queues`).
+/// A queue that is not closed: as the run ended (commands.md 7, `queues`), or as a read of the [`QueueStore`] found it.
 #[derive(Clone, Debug)]
 pub struct OpenQueue {
     pub made: MadeAt,
     /// How many values it still held.
     pub items: u64,
+    /// How many it can hold.
+    pub capacity: u64,
 }
 
 /// What a task waited for when the run ended (commands.md 7, `waits`).

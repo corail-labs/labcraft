@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use labcraft_ir::Program;
-use labcraft_runtime::run::{AbortBy, PanelStore, Pool, Wake};
+use labcraft_runtime::run::{AbortBy, PanelStore, Pool, QueueStore, Wake};
 use labcraft_types::Interner;
 use serde_json::{Value as Json, json};
 
@@ -116,15 +116,16 @@ struct State {
     ended: VecDeque<Ended>,
     /// The run whose trace is the last of its file, by the file from the root.
     traces: HashMap<String, String>,
-    /// The panel of the last run that ran, kept until the next run (commands.md 9.9).
+    /// The panel and the queues of the last run that ran, kept until the next run (commands.md 9.9).
     panel: Option<Shown>,
 }
 
-/// The panel of a run, as `run.panel` reads it: its store, and what writes its values.
+/// The panel of a run, as `run.panel` reads it, and its queues, as `run.queues` does: their stores, and what writes their answers.
 #[derive(Clone)]
 struct Shown {
     run: String,
     store: PanelStore,
+    queues: QueueStore,
     program: Arc<Program>,
     names: Arc<Interner>,
 }
@@ -161,6 +162,14 @@ struct Going {
     shared: Arc<Shared>,
     /// The question of the window, for a run of an agent: an abort takes its question away (io.md 4).
     consent: Mutex<Option<Arc<dyn labcraft_runtime::io::Consent>>>,
+}
+
+/// What a session has of a run whose panel or queues are read.
+enum Kept {
+    /// Its stores, and whether it ended.
+    Shown(Shown, bool),
+    /// It is still judged, and has none yet.
+    Judged(String),
 }
 
 /// The settings of `run.set_element` given to a run, which it takes between two nodes, and what it answered for each.
@@ -366,7 +375,7 @@ fn trace_name(mode: prepare::TraceMode) -> &'static str {
 }
 
 impl Runs {
-    /// The commands of runs that need no session: `run.wait`, `run.status`, `run.panel`, `run.abort`, `run.set_element` and `run.trace`, judged against
+    /// The commands of runs that need no session: `run.wait`, `run.status`, `run.panel`, `run.queues`, `run.abort`, `run.set_element` and `run.trace`, judged against
     /// the registry and bounded as [`Session::execute`] bounds a result. `run.trace` reads through the workspace.
     pub fn execute(&self, ws: &dyn crate::workspace::Workspace, root: &std::path::Path, id: &str, params: &Json) -> Result<Json, CommandError> {
         self.execute_waiting(ws, root, id, params, &Patient)
@@ -382,9 +391,9 @@ impl Runs {
         params: &Json,
         waiter: &dyn Waiter,
     ) -> Result<Json, CommandError> {
-        let Some(command) = registry::command(id)
-            .filter(|command| matches!(command.id, "run.wait" | "run.status" | "run.panel" | "run.abort" | "run.trace" | "run.set_element"))
-        else {
+        let Some(command) = registry::command(id).filter(|command| {
+            matches!(command.id, "run.wait" | "run.status" | "run.panel" | "run.queues" | "run.abort" | "run.trace" | "run.set_element")
+        }) else {
             return Err(CommandError::new("command.unknown", format!("`{id}` is not a command of runs that answers without the session")));
         };
         if let Some(planned) = not_enabled_here() {
@@ -417,6 +426,7 @@ impl Runs {
             "run.wait" => self.wait(run, wait_param(params, max_nesting)?, waiter),
             "run.status" => self.status(run),
             "run.panel" => self.panel(run, params.u64("since").unwrap_or(0)),
+            "run.queues" => self.queues(run),
             "run.abort" => self.abort(run),
             "run.set_element" => self.set_element(run, params),
             "run.trace" => read::trace(self, ws, root, params),
@@ -534,6 +544,29 @@ impl Runs {
     /// The elements of the panel of a run that changed after `since` (commands.md 9.9): a copy of its store, written outside its
     /// lock, so that the run never waits for it. A run still judged has no panel yet, and gives none.
     fn panel(&self, id: Option<&str>, since: u64) -> Result<Json, CommandError> {
+        let shown = match self.shown(id, "panel")? {
+            Kept::Shown(shown, _) => shown,
+            Kept::Judged(run) => return Ok(json!({ "run": run, "seq": since, "ended": false, "more": false, "elements": [] })),
+        };
+        let read = shown.store.read(since, labcraft_runtime::report::RESULT_MAX);
+        let answer = labcraft_runtime::report::panel_answer(&shown.program, &shown.names, &shown.run, &read, labcraft_runtime::report::RESULT_MAX);
+        serde_json::from_str(&answer).map_err(|error| CommandError::internal(format!("the answer of `run.panel` is not JSON: {error}")))
+    }
+
+    /// The queues of a run (commands.md 6.4), those open with how many values each holds: a copy of its store, which the run never
+    /// waits for. A run still judged has made none.
+    fn queues(&self, id: Option<&str>) -> Result<Json, CommandError> {
+        let (shown, ended) = match self.shown(id, "queues")? {
+            Kept::Shown(shown, ended) => (shown, ended),
+            Kept::Judged(run) => return Ok(json!({ "run": run, "ended": false, "made": 0, "open": [] })),
+        };
+        let read = shown.queues.read(labcraft_runtime::report::CHANNELS_MAX);
+        let answer = labcraft_runtime::report::queues_answer(&shown.program, &shown.names, &shown.run, ended, &read);
+        serde_json::from_str(&answer).map_err(|error| CommandError::internal(format!("the answer of `run.queues` is not JSON: {error}")))
+    }
+
+    /// What is kept of the run `id`, or of the last one, to read its panel or its queues (`what`).
+    fn shown(&self, id: Option<&str>, what: &str) -> Result<Kept, CommandError> {
         let state = self.shared.lock();
         let going = state.going.as_ref().map(|going| going.id.clone());
         let Some(run) = id.map(str::to_owned).or_else(|| going.clone()).or_else(|| state.panel.as_ref().map(|shown| shown.run.clone())) else {
@@ -541,15 +574,15 @@ impl Runs {
         };
         let shown = state.panel.clone().filter(|shown| shown.run == run);
         drop(state);
-        let Some(shown) = shown else {
-            if going.as_deref() == Some(run.as_str()) {
-                return Ok(json!({ "run": run, "seq": since, "ended": false, "more": false, "elements": [] }));
-            }
-            return Err(unknown(format!("the panel of `{run}` is not kept: a session keeps the panel of its last run, until the next one")));
-        };
-        let read = shown.store.read(since, labcraft_runtime::report::RESULT_MAX);
-        let answer = labcraft_runtime::report::panel_answer(&shown.program, &shown.names, &shown.run, &read, labcraft_runtime::report::RESULT_MAX);
-        serde_json::from_str(&answer).map_err(|error| CommandError::internal(format!("the answer of `run.panel` is not JSON: {error}")))
+        let is_going = going.as_deref() == Some(run.as_str());
+        match shown {
+            Some(shown) => Ok(Kept::Shown(shown, !is_going)),
+            None if is_going => Ok(Kept::Judged(run)),
+            None => Err(unknown(format!(
+                "the {what} of `{run}` {} not kept: a session keeps the {what} of its last run, until the next one",
+                if what == "panel" { "is" } else { "are" }
+            ))),
+        }
     }
 
     /// Sets a panel element of the run going, in real time (commands.md 6.4): the run judges it as `set` is judged, applies it
@@ -726,7 +759,10 @@ impl Runs {
         };
         let store = PanelStore::default();
         prepared.settings.store = Some(store.clone());
-        let shown = Shown { run: going.id.clone(), store: store.clone(), program: Arc::clone(&prepared.program), names: Arc::clone(&prepared.names) };
+        let queues = QueueStore::default();
+        prepared.settings.queues = Some(queues.clone());
+        let shown =
+            Shown { run: going.id.clone(), store: store.clone(), queues, program: Arc::clone(&prepared.program), names: Arc::clone(&prepared.names) };
         self.shared.lock().panel = Some(shown);
         let tag = Tag { process: session.config.process, session: self.shared.session };
         *going.partial.lock().unwrap_or_else(PoisonError::into_inner) = Some(task::partial_of(&prepared.trace_file, tag, &going.id));

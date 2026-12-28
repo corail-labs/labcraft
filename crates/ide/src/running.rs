@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::console::Console;
 use crate::host::{Host, Reply, Texts};
+use crate::queue_depths::QueueDepths;
 
 /// How often the window asks how the run goes.
 pub const EVERY: f64 = 0.25;
@@ -141,6 +142,8 @@ pub struct Running {
     record: bool,
     /// The lines the run wrote so far, as its last report gave them (io.md 5): empty when it starts.
     console: Console,
+    /// Its queues, for the tab `Run`.
+    pub queues: QueueDepths,
     /// The run that ended, and the texts of its outputs, which the session gives at a later frame.
     finishing: Option<Finishing>,
     /// Started with `mode: "real_time"`.
@@ -229,6 +232,7 @@ impl Running {
             started: now,
             record,
             console: Console::default(),
+            queues: QueueDepths::default(),
             finishing: None,
             real_time,
             by_operator,
@@ -252,6 +256,11 @@ impl Running {
     /// Asks to stop the run.
     pub fn stop(&mut self) {
         self.stop = true;
+    }
+
+    /// Reads how full its queues are, when the panel `Run` wants them (`run.queues`): whether to look again at the next frame.
+    pub fn follow_queues(&mut self, host: &dyn Host, now: f64) -> bool {
+        self.run.as_deref().is_some_and(|run| self.queues.follow(host, run, &self.function, now))
     }
 
     /// The lines the run wrote so far (io.md 5), for the tab `Console`.

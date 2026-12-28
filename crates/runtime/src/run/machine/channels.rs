@@ -8,6 +8,8 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use labcraft_graph::Id;
 use labcraft_ir::{FunctionId, Skip, Static};
@@ -46,6 +48,21 @@ pub(in crate::run) struct QueueEntry {
     /// timeouts of a busy queue cost no more than its waits.
     stale: usize,
     made: MadeAt,
+    /// How many values it holds, for whoever watches the run (`QueueStore`).
+    depth: Option<Arc<AtomicU64>>,
+}
+
+impl QueueEntry {
+    fn items(&self) -> u64 {
+        u64::try_from(self.values.len()).unwrap_or(u64::MAX)
+    }
+
+    /// Says how many values it holds now, after each change of them.
+    fn tell(&self) {
+        if let Some(depth) = &self.depth {
+            depth.store(self.items(), Ordering::Relaxed);
+        }
+    }
 }
 
 pub(in crate::run) struct NotifierEntry {
@@ -190,6 +207,7 @@ impl<'p> Machine<'p, '_> {
             }
             let made = self.made_at(instance, node);
             let capacity = usize::try_from(*capacity).unwrap_or(usize::MAX);
+            let depth = self.settings.queues.as_ref().map(|store| store.open(self.queues.len(), made.clone(), capacity));
             let entry = QueueEntry {
                 capacity,
                 values: VecDeque::new(),
@@ -198,6 +216,7 @@ impl<'p> Machine<'p, '_> {
                 writers: BinaryHeap::new(),
                 stale: 0,
                 made,
+                depth,
             };
             self.queues.push(entry);
             return Ok(Now::Done(vec![Value::Channel(Channel::of_index(self.queues.len().saturating_sub(1))), Value::NONE]));
@@ -349,6 +368,7 @@ impl<'p> Machine<'p, '_> {
         }
         if let Some(entry) = self.queues.get_mut(index) {
             entry.values.push_back(value);
+            entry.tell();
         }
         Ok(())
     }
@@ -373,6 +393,10 @@ impl<'p> Machine<'p, '_> {
             self.resolve(writer.task, Ok(vec![Value::NONE]));
             break;
         }
+        // Once, after the value of a writer took the room, so that a full queue is not seen with room it does not have.
+        if let Some(entry) = self.queues.get(index) {
+            entry.tell();
+        }
         Some(value)
     }
 
@@ -393,6 +417,9 @@ impl<'p> Machine<'p, '_> {
     fn close(&mut self, index: usize) {
         let Some(entry) = self.queues.get_mut(index).filter(|entry| !entry.closed) else { return };
         entry.closed = true;
+        if let Some(store) = &self.settings.queues {
+            store.close(index);
+        }
         let mut waiting: Vec<LockWaiter> = std::mem::take(&mut entry.writers).into_vec();
         waiting.extend(std::mem::take(&mut entry.readers).into_vec());
         waiting.sort_by(|a, b| b.cmp(a));
@@ -779,7 +806,7 @@ impl<'p> Machine<'p, '_> {
         self.queues
             .iter()
             .filter(|entry| !entry.closed)
-            .map(|entry| OpenQueue { made: entry.made.clone(), items: u64::try_from(entry.values.len()).unwrap_or(u64::MAX) })
+            .map(|entry| OpenQueue { made: entry.made.clone(), items: entry.items(), capacity: u64::try_from(entry.capacity).unwrap_or(u64::MAX) })
             .collect()
     }
 

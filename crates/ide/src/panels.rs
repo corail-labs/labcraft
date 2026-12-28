@@ -1042,6 +1042,8 @@ pub struct RunSaid {
     pub said: String,
     /// It ran and wrote no trace (`Record values` off): a trace shown is of an earlier run.
     pub unrecorded: bool,
+    /// While it goes, how full each of its queues is, a line each.
+    pub queues: Vec<String>,
 }
 
 /// What the panel `Run` is given besides the window shown.
@@ -1168,6 +1170,9 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
     };
     if let Some(said) = said {
         ui.label(RichText::new(&said.said).strong());
+        for queue in &said.queues {
+            ui.label(queue);
+        }
     }
     let unrecorded = said.is_some_and(|said| said.unrecorded);
     match &shown.trace {

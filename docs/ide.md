@@ -809,7 +809,8 @@ not read opens on `Text`.
   time, real names reach the hardware ([io.md](io.md) 3 and 9), and a tinted line says so; on the simulated clock,
   Real hardware is the pure computation of a run with no simulation file, a real name giving `io.needs_real_time`,
   and the panel says No simulation. Where the host has no native library (the web), the bench with no file is said No
-  simulation. It has a tab `Console`, with the lines the run writes with
+  simulation. While a run goes, it says how full each of its queues is, in a line of its own (`Queue readings: 2 of 8`), at most
+  100 of them (`run.queues`, [commands.md](commands.md) 6.4). It has a tab `Console`, with the lines the run writes with
   `console.write_line`, as they come, each with its time; a new run of the function starts it again ([io.md](io.md) 5);
   a right click on a line has `Copy`, which copies the whole text that the program wrote at once, on several lines or not, without its
   time; a text that the report cuts ([commands.md](commands.md) 5) ends with `…`, in the row and in the copy. `Values of the last run` is beside `Open a trace…`, and goes back from a trace opened to the values of the last run; it is

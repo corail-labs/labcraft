@@ -94,6 +94,7 @@ mod picks;
 mod pill;
 mod planned;
 mod project;
+mod queue_depths;
 mod running;
 pub mod service;
 mod settings_dialog;
@@ -2501,7 +2502,11 @@ impl Ide {
         let Some(running) = &mut self.running else { return };
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(running::EVERY));
         let function = running.function.clone();
-        let heard = running.follow(host, ctx.input(|input| input.time));
+        let now = ctx.input(|input| input.time);
+        let heard = running.follow(host, now);
+        if running.follow_queues(host, now) {
+            ctx.request_repaint();
+        }
         // A run that ends at its first answer still has its values to read, after it.
         if let Some(run) = running.run()
             && self.panel_values.as_ref().is_none_or(|values| values.run != run)
@@ -2638,9 +2643,13 @@ impl Ide {
             Some(running) if running.function == function => {
                 let stopping = if running.stopping() { ", stopping" } else { "" };
                 let said = format!("Running{stopping}… {:.0} s", (now - running.started).max(0.0));
-                Some(panels::RunSaid { said, unrecorded: false })
+                Some(panels::RunSaid { said, unrecorded: false, queues: running.queues.lines().to_vec() })
             }
-            _ => self.outcomes.get(function).map(|outcome| panels::RunSaid { said: outcome.said.clone(), unrecorded: outcome.unrecorded }),
+            _ => self.outcomes.get(function).map(|outcome| panels::RunSaid {
+                said: outcome.said.clone(),
+                unrecorded: outcome.unrecorded,
+                queues: Vec::new(),
+            }),
         }
     }
 
@@ -6823,6 +6832,9 @@ impl Content<'_> {
             Pane::Run => {
                 let said = self.ide.run_said(focused.function.as_deref(), ui.input(|input| input.time));
                 self.ide.run_panel_shown = true;
+                if let Some(running) = &mut self.ide.running {
+                    running.queues.wanted = self.ide.run_tab == RunTab::Run && focused.function.as_ref() == Some(&running.function);
+                }
                 // Without the native libraries (the web), no simulation file.
                 let on = self.ide.bench(focused.function.as_deref());
                 let files = if self.ide.reaches_hardware { self.ide.simulations.files.as_slice() } else { [].as_slice() };

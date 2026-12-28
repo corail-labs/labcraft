@@ -22,7 +22,7 @@ use labcraft_types::{Interner, Name, TyId};
 use crate::convert::Env;
 use crate::json::{Describe, Json, write_callers};
 use crate::native::{ConsoleLines, HandleInfo, LogEntry};
-use crate::run::{AbortBy, Applied, LoopAt, MadeAt, Native, PanelRead, Points, Progress, Resource, RunEnd, SetBy, Status, WaitFor};
+use crate::run::{AbortBy, Applied, LoopAt, MadeAt, Native, PanelRead, Points, Progress, QueuesRead, Resource, RunEnd, SetBy, Status, WaitFor};
 use crate::trace::status_text;
 use crate::value::{Handle, Value};
 
@@ -584,6 +584,26 @@ fn queues(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
         out.push_str(",\"truncated\":true");
     }
     out.push('}');
+}
+
+/// The answer of `run.queues` (commands.md 6.4) for what a read of the store gave: how many queues the run made, and those open, each
+/// named by where it was made, as `waits` of the report names one, with how many values it holds and how many it can.
+pub fn queues_answer(program: &Program, names: &Interner, run: &str, ended: bool, read: &QueuesRead) -> String {
+    let mut out = format!("{{\"run\":{},\"ended\":{ended},\"made\":{},\"open\":[", quoted(run), read.made);
+    for (index, queue) in read.open.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let function = program.functions.get(queue.made.function.0 as usize).map_or("", |function| &*function.shown);
+        let node = queue.made.node.map_or_else(|| "null".to_owned(), |node| quoted(&cut(names.resolve(node))));
+        let _ = write!(out, "{{\"function\":{},\"node\":{node},\"items\":{},\"capacity\":{}}}", quoted(&cut(function)), queue.items, queue.capacity);
+    }
+    out.push(']');
+    if read.more > 0 {
+        let _ = write!(out, ",\"open_more\":{}", read.more);
+    }
+    out.push('}');
+    out
 }
 
 /// `,"events":[…]` (spec 6.5): each `events` that dropped events past the bound of its queue, with where it is, the number of its
