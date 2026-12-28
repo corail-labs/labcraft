@@ -379,7 +379,7 @@ impl TypeList {
         self.chosen = self.chosen.min(rows.len().saturating_sub(1));
         let mut clicked = None;
         // The frame where the list opens still sees the click that opened it, on a row of quick insertion (#328): that
-        // click does not close it. Nor does the Enter that wrote the name of a new terminal choose a row: the list opens on
+        // click does not close it. Nor does the Enter that wrote the name of a new terminal or of an alias choose a row: the list of a terminal opens on
         // the type of its default, which another Enter takes (#827).
         let first = !self.focused;
         let title = match &self.purpose {
@@ -433,7 +433,7 @@ impl TypeList {
                 });
             });
         });
-        let opening_enter = first && matches!(self.purpose, Purpose::Add { .. });
+        let opening_enter = first && matches!(self.purpose, Purpose::Add { .. } | Purpose::Define);
         let picked = clicked.or((enter && !opening_enter).then_some(self.chosen)).and_then(|at| rows.get(at));
         if let Some(ty) = picked {
             return self.chosen(ty);

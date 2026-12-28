@@ -1653,6 +1653,11 @@ struct Other {
     text: String,
 }
 
+/// Why a new file is refused when `shown` is there: `path.exists`.
+fn exists_already(shown: &str) -> String {
+    format!("`{shown}` exists already: open it, or choose another name")
+}
+
 /// `function.create` (commands.md 6.7): a new `.lcf` holding `fn name() -> () {}`, named after its file (R-22), one
 /// step of history. An existing file is `path.exists`; a name of a library that a file of its library imports is
 /// `name.taken` (R-1).
@@ -1663,7 +1668,7 @@ pub(crate) fn create_function(session: &mut Session, author: &Author, command: &
         return Err(CommandError::of("path.invalid", "path", format!("`{shown}` is not a `.lcf`: a function is written in a `.lcf` named after it")));
     }
     if exists {
-        return Err(CommandError::of("path.exists", "path", format!("`{shown}` exists already: open it, or choose another name")));
+        return Err(CommandError::of("path.exists", "path", exists_already(&shown)));
     }
     crate::files::refuse_case_twin(session, &path, &shown, "path", None)?;
     let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1699,6 +1704,26 @@ pub(crate) fn create_function(session: &mut Session, author: &Author, command: &
     result(session, step, &changes, false, &before, extra)
 }
 
+/// Why `type.create` would refuse the new type of `path` for its name alone, `files` the types of the project: for a window that
+/// asks for the name before the definition. The command judges it again, on the files as they are then.
+pub fn new_type_refused<'a>(path: &str, files: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let split = |path: &'a str| path.rsplit_once('/').unwrap_or(("", path));
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let key = labcraft_check::case_key(name);
+    let mut twin = None;
+    for file in files {
+        if file == path {
+            return Some(exists_already(path));
+        }
+        let (its_folder, its_name) = split(file);
+        if its_folder == folder && labcraft_check::case_key(its_name) == key {
+            twin = Some(crate::files::case_twin(path, its_name));
+        }
+    }
+    let stem = name.strip_suffix(".lct").unwrap_or(name);
+    twin.or_else(|| labcraft_edit::new_type(stem, "bool", None, &labcraft_types::Limits::default()).err().map(|error| error.message))
+}
+
 /// `type.create` (commands.md 6.7): a new `.lct` holding `type Name = definition`, named after its file (R-22), one step
 /// of history. An existing file is `path.exists`.
 pub(crate) fn create_type(session: &mut Session, author: &Author, command: &Command, params: &Params) -> Result<Value, CommandError> {
@@ -1708,7 +1733,7 @@ pub(crate) fn create_type(session: &mut Session, author: &Author, command: &Comm
         return Err(CommandError::of("path.invalid", "path", format!("`{shown}` is not a `.lct`: a type is written in a `.lct` named after it")));
     }
     if exists {
-        return Err(CommandError::of("path.exists", "path", format!("`{shown}` exists already: open it, or choose another name")));
+        return Err(CommandError::of("path.exists", "path", exists_already(&shown)));
     }
     crate::files::refuse_case_twin(session, &path, &shown, "path", None)?;
     let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();

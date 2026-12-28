@@ -10,7 +10,6 @@
 use super::dialogs::{
     ASKED, another_window_has_the_focus, close_question, on_a_button, open_palette, press, question, says, the_window_has_the_focus_again, typed,
 };
-use super::types::choice_keyed;
 use super::*;
 use egui::accesskit::Role;
 
@@ -792,11 +791,12 @@ fn function_renamed() -> Harness<'static, State> {
     harness
 }
 
-/// The choice of what the new type `Plan` is, once its name is given.
-fn choices_of_a_type() -> Harness<'static, State> {
-    let mut harness = new_in_project("New type");
-    typed(&mut harness, "Plan");
-    press(&mut harness, &[Key::Enter]);
+/// `New type ▸ Struct…` of the menu of the root line.
+fn new_struct() -> Harness<'static, State> {
+    let mut harness = harness(fake());
+    let root = harness.get_by_label("p").rect();
+    click_with(&mut harness, root.center(), egui::PointerButton::Secondary, Modifiers::NONE);
+    super::types::new_type(&mut harness, "Struct…");
     harness
 }
 
@@ -883,6 +883,12 @@ fn outside() -> Vec<Outside> {
         },
         Outside { saved: true, ..field("the name of a function", function_renamed, ("main2", "3"), "function.rename", renamed_to) },
         Outside { saved: true, ..field("the name of a new function", || new_in_project("New function"), ("fresh", "t"), "function.create", created) },
+        Outside {
+            saved: true,
+            ..field("the name of a new type", new_struct, ("Fresh", "er"), "type.create", |name| {
+                only(&format!("/p/{name}.lct"), format!("labcraft 1\n\ntype {name} = struct {{ value: f64 }}\n"))
+            })
+        },
         field("the top size of a block", top_of_a_block, ("7", "9"), "block.set_size", |top| {
             only("/p/psu/set.lcf", SET.replace("    top 5\n", &format!("    top {top}\n")))
         }),
@@ -1913,64 +1919,6 @@ fn a_name_refused_under_the_palette_leaves_it_the_keyboard() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// `Plan` is the enum that the choice writes (ide.md 4), by one command.
-fn assert_enum_made(harness: &Harness<'_, State>, why: &str) {
-    let found = (file(harness, "/p/Plan.lct"), sent(harness, "type.create"));
-    assert_eq!(found, (Some("labcraft 1\n\ntype Plan = enum { Pass, Fail }\n".to_owned()), 1), "{why}");
-}
-
-/// The command palette over the name of a new type ends it, as Enter does, and the choices open under the palette: they leave
-/// the search the keyboard, and have it once the palette is closed. The Escape that closes it does not close them.
-#[test]
-fn the_choices_of_a_type_opened_under_the_palette_leave_it_the_keyboard() {
-    let mut harness = new_in_project("New type");
-    typed(&mut harness, "Plan");
-    open_palette(&mut harness);
-    steps(&mut harness, 4);
-    assert!(says(&harness, "Enum"), "CONTROL: the choices are open");
-    assert!(palette_field(&harness).is_focused(), "the search has the keyboard");
-    press(&mut harness, &[Key::Escape]);
-    steps(&mut harness, 2);
-    assert_eq!(choice_keyed(&harness), Some("Struct"), "the first choice has the keyboard");
-    press(&mut harness, &[Key::ArrowDown]);
-    press(&mut harness, &[Key::Enter]);
-    steps(&mut harness, 4);
-    assert_enum_made(&harness, "by the keyboard");
-}
-
-/// Behind a question, and behind the palette, no key takes a choice, moves to another or closes them; the choice that had the
-/// keyboard has it again after.
-#[test]
-fn the_choices_of_a_type_wait_behind_what_is_in_front() {
-    // The palette takes Enter and Escape for itself, and its search takes Space.
-    let behind = [(false, Key::Enter), (false, Key::Space), (false, Key::ArrowUp), (false, Key::Escape), (true, Key::ArrowUp)];
-    for (palette, key) in behind {
-        let mut harness = choices_of_a_type();
-        press(&mut harness, &[Key::ArrowDown]);
-        assert_eq!(choice_keyed(&harness), Some("Enum"), "CONTROL: Down goes to the second");
-        if palette {
-            open_palette(&mut harness);
-        } else {
-            question(&mut harness);
-        }
-        steps(&mut harness, 4);
-        press(&mut harness, &[key]);
-        steps(&mut harness, 3);
-        assert!(says(&harness, "Alias…"), "{key:?}, palette {palette}: the choices are open");
-        assert_eq!(sent(&harness, "type.create"), 0, "{key:?}, palette {palette}");
-        if palette {
-            press(&mut harness, &[Key::Escape]);
-        } else {
-            close_question(&mut harness);
-        }
-        steps(&mut harness, 3);
-        assert_eq!(choice_keyed(&harness), Some("Enum"), "{key:?}, palette {palette}: the same choice has the keyboard");
-        press(&mut harness, &[Key::Enter]);
-        steps(&mut harness, 4);
-        assert_enum_made(&harness, "once nothing is in front");
-    }
-}
-
 /// The question goes away with a list in use in front of it, which has `mul` in its search: `zz` typed then goes there too.
 fn typed_in_the_list(harness: &mut Harness<'static, State>, name: &str) -> bool {
     question(harness);
@@ -2013,23 +1961,6 @@ fn a_name_refused_under_a_list_in_use_leaves_it_the_keyboard() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-/// The name of a new type ends in the same way, and its choices open under the list: they leave it the keyboard, and have it once
-/// the list is closed.
-#[test]
-fn the_choices_of_a_type_opened_under_a_list_in_use_leave_it_the_keyboard() {
-    let mut harness = new_in_project("New type");
-    typed(&mut harness, "Plan");
-    let kept = typed_in_the_list(&mut harness, "the name of a new type");
-    assert!(says(&harness, "Alias…"), "CONTROL: the choices are open");
-    assert!(kept, "the list has the keyboard, and what is typed");
-    close_the_list(&mut harness, "the choices of a new type");
-    steps(&mut harness, 2);
-    press(&mut harness, &[Key::ArrowDown]);
-    press(&mut harness, &[Key::Enter]);
-    steps(&mut harness, 4);
-    assert_enum_made(&harness, "once the list is closed");
 }
 
 /// The command palette over a field takes the keyboard for its search, which writes the field, as a click elsewhere does.
