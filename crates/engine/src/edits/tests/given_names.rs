@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::{bench, ok, text};
+use super::{bench, drawn, ok, text};
 use crate::{Memory, Session};
 
 /// `main.lcf` in the tests of `node.add`: `y` alone.
@@ -395,4 +395,53 @@ fn a_name_that_the_caller_gives_and_a_label_keep_the_name_of_a_type() {
     let done = run(labelled, &[beep[0], ty, q2], "fragment.paste", fragment);
     assert!(done.main.contains("    #q2: dev.x()\n") && done.main.contains("    #x: dev.x()\n"), "{}", done.main);
     assert_eq!(done.codes, Vec::<String>::new(), "{}", done.main);
+}
+
+/// The one output of a node that is no call, and of a variant, is drawn as `value`: the canvas offers that name as the start of a wire, and
+/// `wire.connect` and `structure.surround` take it (commands.md 9.2, `node.output`; 9.6). Without a name it gets one (N-14): that
+/// of its type for a construction, `constant` for a constant and for an array.
+#[test]
+fn an_output_without_a_name_is_taken_under_the_name_that_the_drawing_gives_it() {
+    let types = [("State.lct", "type State = enum { Value(f64), Missing }\n"), ("StepResult.lct", "type StepResult = struct { high: f64 }\n")];
+    // The value of the line, the parameters of the function that takes it, its name after the command, and the structure that takes it.
+    let cases = [
+        ("State.Value(1.0)", "State", "state", Some(("match", "selector"))),
+        ("StepResult { high: 1.0 }", "StepResult", "step_result", None),
+        ("true", "bool", "constant", Some(("match", "selector"))),
+        ("[x, 2.0]", "[f64]", "constant", Some(("for", "over"))),
+    ];
+    for (value, ty, name, structure) in cases {
+        let main = format!("use dev\n\nfn main(x: f64) -> (y: f64) {{\n    #n: _ = {value}\n    y = dev.take(?)\n}}\n");
+        let take = format!("fn take(a: {ty}) -> (out: f64) {{\n    out = 1.0\n}}\n");
+        let others = [&types[..], &[("dev/take.lcf", take.as_str())]].concat();
+        let (mut session, _) = project(&main, &others);
+        let drawing = drawn(&mut session, "main.lcf", &format!("labcraft 1\n\n{main}"));
+        let output = |port: &&labcraft_diagram::Port| {
+            !port.input && port.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|placed| placed.name == "#n")
+        };
+        let from = drawing.ports.iter().find(output).unwrap().name.as_str();
+        assert_eq!(from, "#n.value", "{value}");
+        let named = format!("    #n: {name} = {value}\n");
+        let done = run(&main, &others, "wire.connect", json!({ "from": from, "to": "y.a" }));
+        assert!(done.main.contains(&named) && done.main.contains(&format!("    y = dev.take({name})\n")), "{value}: {}", done.main);
+        assert_eq!(done.result["names"]["output"], name, "{value}");
+        if let Some((kind, reads)) = structure {
+            let done = run(&main, &others, "structure.surround", json!({ "kind": kind, reads: from }));
+            let head = if kind == "for" { format!(" in {name} ") } else { format!("match {name} ") };
+            assert!(done.main.contains(&named) && done.main.contains(&head), "{value}: {}", done.main);
+        }
+        // With a name of its own, the output keeps it.
+        let done = run(&main.replace("#n: _", "#n: kept"), &others, "wire.connect", json!({ "from": from, "to": "y.a" }));
+        assert!(done.main.contains("    y = dev.take(kept)\n"), "{value}: {}", done.main);
+    }
+}
+
+/// `n.value` of a struct with a field `value` is that field (commands.md 9.11), also when the type of the struct is not known.
+#[test]
+fn the_field_value_of_a_struct_is_read_before_its_output() {
+    let main = "use core\n\nfn main(x: f64) -> (y: f64) {\n    n = Reading { value: x }\n    y = core.neg(?)\n}\n";
+    for types in [&[("Reading.lct", "type Reading = struct { value: f64 }\n")][..], &[]] {
+        let done = run(main, types, "wire.connect", json!({ "from": "n.value", "to": "y.x" }));
+        assert!(done.main.contains("    y = core.neg(n.value)\n"), "{types:?}: {}", done.main);
+    }
 }

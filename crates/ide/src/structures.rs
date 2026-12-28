@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use labcraft_diagram::{FIRST_EVENT, Head, StructureKind};
+use labcraft_diagram::{ARRAY, FIRST_EVENT, Head, StructureKind};
 use labcraft_edit::{TypeKind, VariantShape, element_of, match_arms, of_function_output, of_type};
 use labcraft_editor::insertion::{Catalog, Wanted};
 use labcraft_editor::sources::with_value;
@@ -98,8 +98,8 @@ fn is_named(ty: &str) -> bool {
 /// The structure of `kind` chosen from a wire of the value `from`, as a command names it, of the type of `wanted`: its
 /// title, its tabs and what it reads, for the tool of two points. `named`: the name that the value has, none for an output
 /// without one, which the command names first (commands.md 9.6). `call`: the title of the node of that output, which for a call is
-/// the function as the text writes it, and empty when the drawing has none; the title of another node changes nothing, since only
-/// a call has an output `result` without a name. The names given, that of the output too, leave those `taken` (N-14).
+/// the function as the text writes it, and empty when the drawing has none. The names given, that of the output too, leave
+/// those `taken` (N-14).
 #[allow(clippy::too_many_arguments)]
 pub fn on_a_wire(
     kind: StructureKind,
@@ -114,9 +114,9 @@ pub fn on_a_wire(
     let mut taken = taken.clone();
     let name = match (named, from.rsplit_once('.')) {
         (Some(name), _) => name.to_owned(),
-        // `n.err` gets the name of its output, `n.result` that of its function.
+        // `n.err` gets the name of its output, `n.result` that of its function, `n.value` of a construction that of its type.
         (None, Some((_, output))) => {
-            let name = fresh(&of_function_output(output, call), &taken);
+            let name = fresh(&of_unnamed(output, call), &taken);
             taken.insert(name.clone());
             name
         }
@@ -133,6 +133,17 @@ pub fn on_a_wire(
         }
         StructureKind::Events => on(&name, &[with_value(&name, &taken)], with_value(from, &taken)),
         StructureKind::Loop => NewStructure::of_a_hole(kind, &taken),
+    }
+}
+
+/// The base of the name that a command gives to the output `output`, which has none, of the node of title `title` (N-14).
+fn of_unnamed(output: &str, title: &str) -> String {
+    match title.split('.').find(|segment| is_named(segment)) {
+        _ if output != "value" => of_function_output(output, title),
+        // `_ = 5`, whose text may hold a type, and an array of wires.
+        _ if title == ARRAY || title.contains(" = ") => "constant".to_owned(),
+        Some(of_the_type) => of_type(of_the_type),
+        None => output.to_owned(),
     }
 }
 
@@ -299,6 +310,24 @@ mod tests {
             (events.head.tabs.as_slice(), events.reads.as_deref(), events.head.channel),
             (&["level(x)".to_owned()][..], Some("level(x)"), true)
         );
+    }
+
+    /// An output without a name is previewed under the name that the command gives it. By hand from N-14 and commands.md 9.2: `n.value`
+    /// of a construction after its type, of a constant and of an array `constant`, of a call the name of that output.
+    #[test]
+    fn a_structure_chosen_from_an_output_without_a_name_says_the_name_that_it_gets() {
+        let title = |call: &str, ty: &str| {
+            on_a_wire(StructureKind::Match, "#n.value", None, call, &wire(None, ty), &catalog(), "", &BTreeSet::new()).head.title
+        };
+        for (call, ty, expected) in [
+            ("Mode.Custom", "Mode", "match mode"),
+            ("stations.StepResult", "stations.StepResult", "match step_result"),
+            ("_ = Mode.Fast", "Mode", "match constant"),
+            (ARRAY, "[f64]", "match constant"),
+            ("dev.mode", "Mode", "match value"),
+        ] {
+            assert_eq!(title(call, ty), expected, "{call}");
+        }
     }
 
     /// The head of a structure chosen from a wire is the one that `structure.surround` writes (notation 2.7, "The preview is

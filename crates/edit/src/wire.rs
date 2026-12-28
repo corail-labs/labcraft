@@ -216,7 +216,18 @@ fn field_path(edit: &Edit, judge: &dyn Judge, from: &str) -> Result<Option<Field
     let Some(name) = edit.names.find(head) else { return Ok(None) };
     let Some(value) = scope::values(function).into_iter().find(|value| value.name == name) else { return Ok(None) };
     let known = fields_of_value(edit, judge, &value);
-    let has = |path: &[&str]| known.iter().flat_map(|list| &list.fields).any(|field| field.path.iter().map(String::as_str).eq(path.iter().copied()));
+    // A struct whose type is not known has the fields that its line writes.
+    let written = match &value.bound {
+        Bound::Line(loc, _) if known.is_none() => scope::statement(function, loc).and_then(|statement| match &statement.kind {
+            StatementKind::Binding { value: Rhs::Struct(construction), .. } => Some(&construction.fields),
+            _ => None,
+        }),
+        _ => None,
+    };
+    let has = |path: &[&str]| {
+        known.iter().flat_map(|list| &list.fields).any(|field| field.path.iter().map(String::as_str).eq(path.iter().copied()))
+            || matches!(path, [only] if written.is_some_and(|fields| fields.iter().any(|field| edit.text(field.name) == *only)))
+    };
     let node_text = NodeName::parse(head);
     let names_a_node = !crate::refs::find_nodes(edit, function, &node_text).is_empty();
     let of_node = |output: &str| if names_a_node { output_of_node(edit, judge, function, &node_text, output) } else { None };
@@ -262,19 +273,31 @@ struct NodeOutput {
 fn output_of_node(edit: &Edit, judge: &dyn Judge, function: &Function, node_text: &NodeName, output: &str) -> Option<NodeOutput> {
     let loc = node(edit, function, node_text, "from").ok()?;
     let statement = scope::statement(function, &loc)?;
-    let StatementKind::Binding { targets, value } = &statement.kind else { return None };
-    let index = match value {
-        Rhs::Call(_) => callee(edit, judge, statement)?.outputs.iter().position(|name| name == output)?,
-        _ => targets.iter().enumerate().position(|(index, target)| {
-            matches!(target, Target::Name(_, name) if edit.text(*name) == output)
-                || (output == "value" && index == 0 && matches!(value, Rhs::Operand(_)))
-        })?,
-    };
+    let StatementKind::Binding { targets, .. } = &statement.kind else { return None };
+    let index = place_of_output(edit, callee(edit, judge, statement).as_ref(), statement, output)?;
     let name = match targets.get(index) {
         Some(Target::Name(_, name)) => Some(*name),
         _ => None,
     };
     Some(NodeOutput { loc, index, name })
+}
+
+/// The place, among the targets of `statement`, of its output `output` (9.2): of a call, by its name in the signature of `callable`;
+/// of another node, by the name that the line gives it. The one output of a constant, of an array and of a construction, a struct
+/// or a variant, is also `value`, as the drawing names it.
+fn place_of_output(edit: &Edit, callable: Option<&crate::Callable>, statement: &Statement, output: &str) -> Option<usize> {
+    let (named, is_a_value) = match &statement.kind {
+        StatementKind::Call(_) | StatementKind::Binding { value: Rhs::Call(_), .. } => {
+            let callable = callable?;
+            (callable.outputs.iter().position(|name| name == output), callable.kind == Kind::Variant)
+        }
+        StatementKind::Binding { targets, value } => (
+            targets.iter().position(|target| matches!(target, Target::Name(_, name) if edit.text(*name) == output)),
+            matches!(value, Rhs::Operand(_) | Rhs::Struct(_)),
+        ),
+        _ => return None,
+    };
+    named.or_else(|| (is_a_value && output == "value").then_some(0))
 }
 
 /// The fields of the value that an output of a node gives, when it has a name; none for `_`, whose type the check gives
@@ -1378,24 +1401,19 @@ fn bound_by_name(edit: &Edit, function: &Function, output: &str) -> Option<Value
 /// The name that a node would have had, had it not been bound to an output (N-14), numbered against the names `taken`.
 pub(crate) fn node_name_of(edit: &Edit, judge: &dyn Judge, function: &Function, value: &Value, taken: &BTreeSet<String>) -> String {
     let Bound::Line(loc, index) = &value.bound else { return fresh("value", taken) };
-    let base = scope::statement(function, loc)
-        .and_then(|statement| {
-            let callable = callee(edit, judge, statement)?;
-            let StatementKind::Binding { value: Rhs::Call(call), .. } = &statement.kind else { return None };
-            let text = edit_node_text(edit, call);
-            of_output(&callable, &text, *index)
-        })
-        .or_else(|| {
-            scope::statement(function, loc).and_then(|statement| match &statement.kind {
-                StatementKind::Binding { value: Rhs::Struct(construction), .. } => {
-                    Some(crate::names::of_type(edit.text(construction.path.segments().last().unwrap_or(construction.path.first))))
-                }
-                StatementKind::Binding { value: Rhs::Operand(_), .. } => Some("constant".to_owned()),
-                _ => None,
-            })
-        })
-        .unwrap_or_else(|| "value".to_owned());
-    fresh(&base, taken)
+    let base = scope::statement(function, loc).and_then(|statement| base_of_output(edit, callee(edit, judge, statement).as_ref(), statement, *index));
+    fresh(base.as_deref().unwrap_or("value"), taken)
+}
+
+/// The base of the name of the output `index` of the node of `statement`, a call of `callable` or another node (N-14).
+fn base_of_output(edit: &Edit, callable: Option<&crate::Callable>, statement: &Statement, index: usize) -> Option<String> {
+    let StatementKind::Binding { value, .. } = &statement.kind else { return None };
+    match value {
+        Rhs::Call(call) => of_output(callable?, &edit_node_text(edit, call), index),
+        Rhs::Struct(construction) => Some(crate::names::of_type(edit.text(construction.path.segments().last().unwrap_or(construction.path.first)))),
+        Rhs::Operand(_) => Some("constant".to_owned()),
+        _ => None,
+    }
 }
 
 /// Wires a value to an output of the function (visual notation 2.4).
@@ -2072,44 +2090,24 @@ pub(crate) fn resolve_start(
         // `node.output`: an output of a node by its name in the signature; `_` gets a name (N-14).
         let loc = node(edit, function, &NodeName::parse(node_text), "from")?;
         let statement = scope::statement(function, &loc).cloned().ok_or_else(|| EditError::internal("a node that went"))?;
-        // A node that is no call: a constant gives `value`, a structure its outputs by their names.
-        if let StatementKind::Binding { targets, value } = &statement.kind
-            && !matches!(value, Rhs::Call(_))
-        {
-            let found = targets.iter().enumerate().find_map(|(index, target)| match target {
-                Target::Name(_, name) if edit.text(*name) == output || (output == "value" && index == 0 && matches!(value, Rhs::Operand(_))) => {
-                    Some((index, *name))
-                }
-                _ => None,
-            });
-            let Some((index, name)) = found else {
-                return Err(EditError::new("edit.unknown", format!("`{node_text}` has no output `{output}`")).of("from"));
-            };
-            let value = scope::values(function)
-                .into_iter()
-                .find(|value| value.name == name && matches!(&value.bound, Bound::Line(at, i) if *at == loc && *i == index))
-                .ok_or_else(|| EditError::internal("an output that went"))?;
-            if !scope::sees(function, &value, reader) {
-                return Err(unseen(function, from, &value, reader));
-            }
-            return Ok(Start::Value(value));
+        let callable = callee(edit, judge, &statement);
+        let is_a_call = matches!(&statement.kind, StatementKind::Call(_) | StatementKind::Binding { value: Rhs::Call(_), .. });
+        if is_a_call && callable.is_none() {
+            return Err(EditError::new("edit.unknown", format!("the outputs of `{node_text}` are not known")).of("from"));
         }
-        let callable = callee(edit, judge, &statement)
-            .ok_or_else(|| EditError::new("edit.unknown", format!("the outputs of `{node_text}` are not known")).of("from"))?;
-        let Some(index) = callable.outputs.iter().position(|name| name == output) else {
+        let Some(index) = place_of_output(edit, callable.as_ref(), &statement, output) else {
             return Err(EditError::new("edit.unknown", format!("`{node_text}` has no output `{output}`"))
                 .of("from")
-                .expecting(callable.outputs.clone()));
+                .expecting(callable.map_or_else(Vec::new, |callable| callable.outputs)));
         };
-        let StatementKind::Binding { targets, value: Rhs::Call(call) } = &statement.kind else {
+        let StatementKind::Binding { targets, .. } = &statement.kind else {
             return Err(EditError::new("edit.unknown", format!("`{node_text}` binds none of its outputs")).of("from"));
         };
         let target = targets.get(index).copied();
         let name = match target {
             Some(Target::Name(_, name)) => name,
             Some(Target::Skip(_)) => {
-                let text = edit_node_text(edit, call);
-                let base = of_output(&callable, &text, index).unwrap_or_else(|| output.to_owned());
+                let base = base_of_output(edit, callable.as_ref(), &statement, index).unwrap_or_else(|| output.to_owned());
                 let given = fresh(&base, &taken_for_a_value(edit, judge));
                 let name = edit.intern(&given);
                 let id = edit.id();

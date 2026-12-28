@@ -960,7 +960,8 @@ file and calls a command uses one vocabulary.
   - a value: a name that the body binds (an input of the function, a line, a carry, an `in` clause, a pattern),
     or a label for an order wire;
   - `node.output`, an output of a node by its name in the signature. If that output has no name (`_`), it gets
-    one (N-14), which the result gives.
+    one (N-14), which the result gives. The one output of a constant, of an array and of a construction (a struct, a
+    variant) is `value`, as the diagram names it.
 - **Names that fail.** A name that names nothing is `edit.unknown`, and `expected` gives the nearest names. A name
   that names several things, such as a name defined in two arms, is `edit.ambiguous`, and `expected` lists them: a
   label, its line (`@N`) or the name of the input settles it. A node that has no name, such as a call statement
