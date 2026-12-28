@@ -427,7 +427,7 @@ group when a command moves it. "To the right" and "the next tab" follow this ord
 
 **A project opened again** has what it had open when it was last shown: its tabs, in their order, each with its view and
 its split, the tab shown, its detached windows (section 9) and, for each canvas, the zoom that was chosen for it, by the
-wheel, a pinch, a menu or a key: a canvas that fits its drawing keeps none, and fits it again at the size it then has. It
+wheel with Ctrl, a pinch, a menu, a key or `view.zoom`: a canvas that fits its drawing keeps none, and fits it again at the size it then has. It
 is a setting of the user, `view.restore_tabs` ([commands.md](commands.md) 9.7), on by default. The desktop app keeps them with the settings of
 the user, as they change, for each of the recent projects (section 10): nothing is written in the project. A preview is
 not kept: when it was the tab shown, the one after it is shown, else the one before it. A function or a type that is no
