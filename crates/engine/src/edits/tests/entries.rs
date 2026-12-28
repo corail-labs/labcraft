@@ -636,6 +636,47 @@ fn a_wire_routed_beside_one_of_a_second_name_names_its_input() {
     }
 }
 
+/// Lines of a function, its entries before a wire is routed, that wire, and the entries after.
+type Row<'a> = (&'a str, &'a [&'a str], &'a str, &'a [&'a str]);
+
+/// Spec 11: the names of a value are those of one wire, so the entry that `wire.route` writes takes the place of one that writes another name
+/// (#1204): into an input, to an output, to a selector, by its place too, and to the edge of a structure. The entry of another wire stays.
+#[test]
+fn a_wire_routed_takes_the_place_of_its_entry_by_another_name() {
+    let one = |line: &str| format!("labcraft 1\n\nuse core\n\nfn h(x: f64, c: bool) -> (y: f64, z: f64) {{\n    v = x\n    d = c\n{line}}}\n");
+    let two_arms = "    z = core.neg(x)\n    m = match c {\n        true => {\n            a = core.neg(x)\n            yield a\n        }\n        false => yield 1.0\n    }\n    y = m\n";
+    // The `x` of the arm is another value than that of `v`, whose wire goes to `t.b` alone (R-3).
+    let hidden = "    y = match c {\n        true => {\n            x = core.abs(v)\n            t = core.add(x, v)\n            yield t\n        }\n        false => yield 1.0\n    }\n    z = core.neg(1.0)\n";
+    let rows: [Row; 7] = [
+        ("    t = core.neg(x)\n    y = t\n    z = 1.0\n", &["wire v -> t via (160, 24)"], "x -> t", &["wire x -> t via (200, 64)"]),
+        (
+            "    t = core.add(x, v)\n    y = t\n    z = 1.0\n",
+            &["wire v -> t.a via (160, 24)", "wire v -> t.b via (8, 8)"],
+            "x -> t.a",
+            &["wire v -> t.b via (8, 8)", "wire x -> t.a via (200, 64)"],
+        ),
+        (
+            "    y = x\n    z = core.neg(x)\n",
+            &["wire v -> y via (160, 24)", "wire v -> z via (8, 8)"],
+            "x -> y",
+            &["wire v -> z via (8, 8)", "wire x -> y via (200, 64)"],
+        ),
+        (two_arms, &["wire d -> m via (160, 24)"], "c -> m", &["wire c -> m via (200, 64)"]),
+        (two_arms, &["wire d -> m.0 via (160, 24)"], "c -> m", &["wire c -> m via (200, 64)"]),
+        (two_arms, &["wire d -> m via (8, 8)", "wire v -> m.v via (160, 24)"], "x -> m.x", &["wire d -> m via (8, 8)", "wire x -> m via (200, 64)"]),
+        (
+            hidden,
+            &["wire x -> t.a via (8, 8)", "wire x -> t.b via (160, 24)"],
+            "v -> t.b",
+            &["wire v -> t via (200, 64)", "wire x -> t.a via (8, 8)"],
+        ),
+    ];
+    for (lines, before, wire, after) in rows {
+        let now = keeps(&one(lines), before, "wire.route", json!({ "wire": wire, "via": [[200, 64]] }), after);
+        assert_eq!(check(&now), Vec::<String>::new(), "{now}");
+    }
+}
+
 /// Commands.md 6.7: the entries of a node go with it, also when a node of another arm has its name (#1020), and so do those of a node
 /// that goes with its arm. The entry of the wire that is left stays, and so does one that matched no wire before.
 #[test]

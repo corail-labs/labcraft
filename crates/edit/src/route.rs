@@ -509,6 +509,8 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
     let points: Vec<labcraft_graph::Point> =
         via.iter().map(|point| labcraft_graph::Point { id: edit.id(), x: coordinate(edit, point.x), y: coordinate(edit, point.y) }).collect();
     let (layout_id, item_id) = (edit.id(), edit.id());
+    // Those that write another name of its value too, by which the drawing does not know the wire.
+    let same = fragment::of_one_wire(edit, judge, &from, &to)?;
     let mut layout = edit.file.layout.take().unwrap_or(Layout { id: layout_id, comments: Attached::default(), items: Vec::new(), end: Vec::new() });
     // The entries that designate this wire go: a wire has one entry (`LC5007`); the new one takes the place of the first.
     // An entry without its input designates the wire that spec 11 gives it, not every wire of its value to that node. The node
@@ -519,7 +521,7 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
     layout.items.retain(|item| {
         let keep = match &item.kind {
             LayoutKind::Wire { from: old_from, to: old_to, .. } => {
-                wires.designated_name(edit, old_from, old_to).is_none_or(|other| other != found.name)
+                !same.contains(&item.id) && wires.designated_name(edit, old_from, old_to).is_none_or(|other| other != found.name)
             }
             LayoutKind::Node { .. }
             | LayoutKind::OpenWire { .. }

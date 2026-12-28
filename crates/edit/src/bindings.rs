@@ -1061,8 +1061,11 @@ impl<'n> Namesakes<'_, '_, 'n> {
             None => all,
             Some(terminal) => self.at_input(&reached, terminal)?,
         };
-        // The name of the only input adds nothing.
-        let input = to.terminal.filter(|terminal| all.count > 1 || terminal.name().is_none());
+        // The name of the only input adds nothing, also when another wire of the name of the start reaches the nodes.
+        let is_only =
+            |wire: usize| self.outputs.spend(self.reads_of(wire, matched.node).len()) && self.all_inputs(&[(wire, matched.node)]).count == 1;
+        let adds = all.count > 1 && !(reached.ends.len() > 1 && matched.count == 1 && to.terminal.is_some() && is_only(matched.wire));
+        let input = to.terminal.filter(|terminal| adds || terminal.name().is_none());
         let input = input.map(|terminal| if matched.count == 1 { self.edge(&reached, terminal, matched.wire) } else { terminal });
         // Of several wires, the last one depends on the order of a set, and `Matches` names a wire even when none matches.
         let wire = (matched.count == 1).then_some(matched.wire);

@@ -654,6 +654,9 @@ impl Carried<'_, '_, '_> {
     }
 }
 
+/// The line of a node, a wire that ends there, and its input as [`Designated::input`] gives it: two entries with the same are `LC5007`.
+type NodeWire = (Id, usize, Option<Terminal>);
+
 /// The wires of a function, asked which of them the text leaves for an entry. The nodes of each name are read once, and the line that gives an
 /// output only when it is one of them.
 pub(crate) struct Left<'o, 'e, 'n> {
@@ -697,6 +700,17 @@ impl<'o, 'e, 'n> Left<'o, 'e, 'n> {
         inputs.iter().filter(is_meant).count() > 1
     }
 
+    /// The one wire into a node of `function` that the entry designates. None for an entry that designates several wires, or none, for one that
+    /// ends at an output or numbers no place of the several that its value reaches, and past the budget.
+    fn node_wire(&mut self, function: &Function, from: &TerminalRef, to: &TerminalRef) -> Option<NodeWire> {
+        let found = self.designated(from, to)?;
+        let nodes = self.entries_of.get(&(to.node.is_label, to.node.name)).map(Vec::as_slice).unwrap_or_default();
+        let (wire, loc) = (found.wire?, nodes.get(found.node)?);
+        let node = scope::statement(function, loc)?.id;
+        let is_one = !self.outputs.takes(from, to, Some(loc)) && !self.several_places(from, to, &found);
+        is_one.then_some((node, wire, found.input))
+    }
+
     /// Whether a wire is left for the entry. Past the budget, one can be.
     fn is_left(&mut self, from: &TerminalRef, to: &TerminalRef) -> bool {
         self.designated(from, to).is_none_or(|found| found.count > 0)
@@ -717,6 +731,41 @@ pub(crate) fn needs_its_input(edit: &Edit, judge: &dyn Judge, from: &TerminalRef
     let outputs = OutputWires::of(edit, judge, function, edit.file.layout.iter().flat_map(|layout| &layout.items));
     let found = Left::of(&outputs, &entries_of).designated(from, to);
     Ok(found.is_some_and(|found| found.count > 1 || found.unnamed > 0))
+}
+
+/// The `wire` entries that designate the wire of the entry `from -> to`, whatever names of its value they write (`LC5007`). None when that entry
+/// designates several wires, or none. An entry past the budget of [`Namesakes`] is not among them.
+pub(crate) fn of_one_wire(edit: &Edit, judge: &dyn Judge, from: &TerminalRef, to: &TerminalRef) -> Result<HashSet<Id>, EditError> {
+    let end = |to: &TerminalRef| (to.node.is_label, to.node.name);
+    let at_its_end = |item: &LayoutItem| matches!(&item.kind, LayoutKind::Wire { to: other, .. } if end(other) == end(to));
+    let items = || edit.file.layout.iter().flat_map(|layout| &layout.items);
+    if !items().any(at_its_end) {
+        return Ok(HashSet::new());
+    }
+    let function = edit.body_function()?;
+    let entries_of = entry_index(function, &index(function));
+    let outputs = OutputWires::of(edit, judge, function, items());
+    let given = outputs.given_by(to.node.name).map(|(line, _)| line);
+    let at_output = |from: &TerminalRef, to: &TerminalRef| to.terminal.is_none() && given.is_some_and(|line| outputs.takes(from, to, Some(line)));
+    let mut left = Left::of(&outputs, &entries_of);
+    let wire = left.node_wire(function, from, to);
+    let mut is_it = |other_from: &TerminalRef, other_to: &TerminalRef| match (wire, left.node_wire(function, other_from, other_to)) {
+        // The selector of a structure, which has no name, is its place 0 too.
+        (Some((node, wire, input)), Some((other_node, other_wire, other))) => {
+            (node, wire) == (other_node, other_wire) && (input == other || (input.is_none() && matches!(other, Some(Terminal::Place(_)))))
+        }
+        (None, None) => at_output(from, to) && at_output(other_from, other_to),
+        _ => false,
+    };
+    let mut found = HashSet::new();
+    for item in items().filter(|item| at_its_end(item)) {
+        if let LayoutKind::Wire { from, to, .. } = &item.kind
+            && is_it(from, to)
+        {
+            found.insert(item.id);
+        }
+    }
+    Ok(found)
 }
 
 /// The `wire` entries to a name that several nodes have, before a command takes some nodes away: by the id of each that a wire to these nodes
@@ -1100,19 +1149,13 @@ fn named_twice(edit: &Edit, judge: &dyn Judge, moved: &HashSet<Id>) -> Result<Ha
     let entries_of = entry_index(function, &index(function));
     let outputs = OutputWires::of(edit, judge, function, &layout.items);
     let mut left = Left::of(&outputs, &entries_of);
-    let mut named: HashSet<(Id, usize, Option<Terminal>)> = HashSet::new();
+    let mut named: HashSet<NodeWire> = HashSet::new();
     // The entries that the command left as they were first: of two entries of one wire, the one renamed goes.
     for is_moved in [false, true] {
         for item in asked.iter().filter(|item| moved.contains(&item.id) == is_moved) {
             let LayoutKind::Wire { from, to, .. } = &item.kind else { continue };
-            let Some(found) = left.designated(from, to) else { continue };
-            let nodes = entries_of.get(&(to.node.is_label, to.node.name)).map(Vec::as_slice).unwrap_or_default();
-            let (Some(wire), Some(loc)) = (found.wire, nodes.get(found.node)) else { continue };
-            let Some(node) = scope::statement(function, loc) else { continue };
-            if outputs.takes(from, to, Some(loc)) || left.several_places(from, to, &found) {
-                continue;
-            }
-            if !named.insert((node.id, wire, found.input)) && is_moved {
+            let Some(wire) = left.node_wire(function, from, to) else { continue };
+            if !named.insert(wire) && is_moved {
                 gone.insert(item.id);
             }
         }
