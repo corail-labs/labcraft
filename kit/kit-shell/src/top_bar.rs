@@ -23,7 +23,7 @@ use crate::status::Segment;
 
 /// What the bar shows.
 pub struct Bar<'a> {
-    /// The mark of the IDE, an image drawn 16 points square before its name; none shows only the name. An SVG or a PNG
+    /// The mark of the IDE, an image drawn 20 points square before its name; none shows only the name. An SVG or a PNG
     /// needs the loaders of [`crate::icon::install`].
     pub mark: Option<egui::ImageSource<'a>>,
     /// The name of the IDE, shown first.
@@ -332,9 +332,9 @@ fn jumps(ui: &mut egui::Ui, bar: &Bar, answers: &mut Vec<Answer>) {
     }
 }
 
-/// The mark of the IDE, 16 points square, named `NAME logo` for the readers of the screen.
+/// The mark of the IDE, 20 points square as the icons of the bars at the sides, named `NAME logo` for the readers of the screen.
 pub(crate) fn mark(ui: &mut egui::Ui, mark: &egui::ImageSource<'_>, name: &str) {
-    ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(16.0)).alt_text(format!("{name} logo")));
+    ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(20.0)).alt_text(format!("{name} logo")));
 }
 
 /// The start of the bar: the mark, the name, the house, the menus, undo and redo, Back and Forward; then, in

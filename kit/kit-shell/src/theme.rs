@@ -270,6 +270,18 @@ fn cut_corners(ui: &egui::Ui, rect: Rect, outside: Color32) {
 /// Half the room between the plates of two tabs, in points.
 const TAB_MARGIN: f32 = 3.0;
 
+/// Finishes the button “…” that the dock drew at the end of the strip of `panel`, a square `side` wide against the edge of the
+/// panel, `strip` high: its ground, under the pointer or while its menu is open, keeps clear of the edge, around the same dots.
+/// Not while the keyboard is used, whose ring goes around the whole button.
+pub fn menu_plate(ui: &egui::Ui, panel: Rect, strip: f32, side: f32) {
+    let tokens = Tokens::of(ui.ctx());
+    let button = Rect::from_center_size(egui::pos2(panel.right() - side / 2.0, panel.top() + strip / 2.0), Vec2::splat(side));
+    let inside = button.intersect(panel.shrink(EDGE));
+    ui.painter().rect_filled(button.with_min_x(inside.right()), 0.0, tokens.window);
+    let around = Stroke::new(TAB_MARGIN + 4.0, tokens.chrome);
+    ui.painter().with_clip_rect(inside).rect_stroke(button.shrink(TAB_MARGIN), 4.0, around, egui::StrokeKind::Outside);
+}
+
 /// How a tab is, for [`tab_plate`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tab {

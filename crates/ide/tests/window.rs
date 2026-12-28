@@ -391,7 +391,7 @@ fn a_project_opens_with_its_panels_and_the_function_shown_in_its_tab() {
     // The top bar starts with the logo: its mark, then the name (ide.md 2).
     let mark = harness.get_by_label("labcraft logo").rect();
     let name = harness.get_by_label("labcraft").rect();
-    assert!(mark.width() >= 15.0 && mark.right() <= name.left() && mark.top() < 40.0, "mark {mark:?}, name {name:?}");
+    assert!(mark.width() == 20.0 && mark.right() <= name.left() && mark.top() < 40.0, "mark {mark:?}, name {name:?}");
     shot(&mut harness, "project");
 }
 

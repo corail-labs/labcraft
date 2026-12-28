@@ -615,6 +615,8 @@ pub struct Ide {
     canvas_focus: Option<(String, egui::Id)>,
     /// The pane of the dock that has the keyboard: a line under its header says so (ide.md 2).
     keyboard: Option<Pane>,
+    /// The last thing the user touched is a key, not the pointer.
+    by_keyboard: bool,
     /// The tab opened from `Project` by Enter or a double click, or by Back or Forward: it takes the keyboard once it shows,
     /// unless the keyboard left the pane given with it or went to another line of `Project` before.
     keys_to: Option<(Opened, Option<Pane>)>,
@@ -841,6 +843,7 @@ impl Ide {
             canvas_rect: None,
             canvas_focus: None,
             keyboard: None,
+            by_keyboard: false,
             keys_to: None,
             landed: None,
             keys_on: None,
@@ -3583,7 +3586,17 @@ impl Ide {
             })
             .inner;
         let height = craft_ui_contract::runtime::env::Env::of(ui).tokens.size.control.sm;
+        let strip = DockSizes::of_scope(ui).strip;
         let focused = craft_ui_contract::runtime::access::focused_node(ui.ctx());
+        ui.input(|input| {
+            for event in &input.events {
+                match event {
+                    egui::Event::Key { .. } => content.ide.by_keyboard = true,
+                    egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } => content.ide.by_keyboard = false,
+                    _ => {}
+                }
+            }
+        });
         for (front, panel) in content.with_tabs.drain(..) {
             for source in &output.sources {
                 if let SourceKind::Tab(pane) = &source.kind
@@ -3593,6 +3606,9 @@ impl Ide {
                     let tab = kit_shell::theme::Tab { shown: *pane == front, focus: focused == Some(source.id) };
                     kit_shell::theme::tab_plate(ui, panel, source.rect, height, tab);
                 }
+            }
+            if !content.ide.by_keyboard {
+                kit_shell::theme::menu_plate(ui, panel, strip, height);
             }
             kit_shell::theme::round_corners(ui, panel);
         }
