@@ -596,8 +596,9 @@ user and off by default, makes a run write its trace (`trace: file`, commands.md
 (`Real time` or `Simulated`), kept in the settings of the user (`run.real_time`) and on by default, is the clock of a
 run of the window (#578): on, `run.start` has `mode: "real_time"`, and a wait lasts
 as long as it says; off, the simulated clock, on which a wait costs nothing. While a run in real time goes, LabCraft
-asks the system not to go to sleep because it is idle. The screen may still turn off and lock, and closing the lid or
-choosing `Sleep` still puts the computer to sleep, as can Windows on battery (cli.md 6.1). `Real time` belongs to the run, its subfunctions
+asks the system not to go to sleep because it is idle. The screen may still turn off and lock, except on KDE, and
+closing the lid or choosing `Sleep` still puts the computer to sleep, as can GNOME when it is idle and Windows on battery
+(cli.md 6.1). `Real time` belongs to the run, its subfunctions
 included, and nothing of it is written in the file; it is the command `ide.real_time`, and `Run > Real time` in the
 menu. The window's own: `run.start` keeps `deterministic` as its default, for agents, the command line and the corpora,
 which stay reproducible; the operator window runs in real time whatever it says (section 9).
