@@ -660,22 +660,13 @@ impl<'a> Builder<'a> {
                     }
                     OrderRef::Label(label) => {
                         let Meaning::Label(id) = self.resolved().of(label.id) else { continue };
-                        if let Some(&from) = flow.label_node.get(&id)
-                            && graph.nodes.get(from).is_some_and(|found| found.body == body)
-                        {
-                            push(
-                                graph,
-                                body,
-                                Wire {
-                                    from: End::Order(from),
-                                    to: End::Order(node),
-                                    family: Family::ORDER,
-                                    name: format!("#{}", self.text(label.name)),
-                                    read: None,
-                                    way: None,
-                                    by_output: false,
-                                },
-                            );
+                        let Some(&from) = flow.label_node.get(&id) else { continue };
+                        let name = format!("#{}", self.text(label.name));
+                        if graph.nodes.get(from).is_some_and(|found| found.body == body) {
+                            let (from, to, family) = (End::Order(from), End::Order(node), Family::ORDER);
+                            push(graph, body, Wire { from, to, family, name, read: None, way: None, by_output: false });
+                        } else {
+                            graph.waits_outside.push((node, from, name));
                         }
                     }
                 }

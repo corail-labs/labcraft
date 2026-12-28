@@ -597,6 +597,9 @@ pub struct Graph<'a> {
     /// The names that lines bind without drawing a node, by the body that holds them, and what the notch of each shows, as
     /// `BodyDrawn::undrawn_names` says.
     pub undrawn_names: HashMap<usize, BTreeMap<String, (String, Option<String>)>>,
+    /// The waits for a label of a body around (R-17), which no wire of the graph shows: the node that waits, the one that bears the label, and
+    /// the label.
+    pub waits_outside: Vec<(usize, usize, String)>,
     /// The size of the frame of the function that `frame size` sets (spec 11), in hundredths, from its origin.
     pub frame_size: Option<(i64, i64)>,
     /// The heights of the terminals of the frame of the function that `input x at y` and `output x at y` set (spec 11).
@@ -913,6 +916,7 @@ impl<'a> Builder<'a> {
             vias: HashMap::new(),
             opens: HashMap::new(),
             undrawn_names: HashMap::new(),
+            waits_outside: Vec::new(),
             frame_size,
             terminals_at,
             band_texts: HashMap::new(),
@@ -1070,6 +1074,7 @@ impl<'a> Builder<'a> {
             vias: HashMap::new(),
             opens: HashMap::new(),
             undrawn_names: HashMap::new(),
+            waits_outside: Vec::new(),
             frame_size: None,
             terminals_at: TerminalsAt::default(),
             band_texts: self
@@ -1101,6 +1106,7 @@ impl<'a> Builder<'a> {
             vias: HashMap::new(),
             opens: HashMap::new(),
             undrawn_names: HashMap::new(),
+            waits_outside: Vec::new(),
             frame_size: None,
             terminals_at: self.terminal_entries(&self.file.file, &function.signature),
             band_texts: self

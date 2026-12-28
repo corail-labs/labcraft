@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::ports::{Refusal, around, chain, is_plain, outward, value_of};
 use crate::route::strongly_connected;
-use crate::shape::{Drawing, Holds, Port};
+use crate::shape::{Drawing, Holds, Port, WaitOutside};
 
 /// What a frame would do with nodes dropped into it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -507,8 +507,8 @@ fn line_read(body: usize, shown: &str) -> Read<'_> {
 /// The reads of the order wires, each with the node it waits for, the value when no node makes it, or the line of the second name it waits for.
 pub(crate) fn waits<'d>(drawing: &'d Drawing, names: &Names<'d>) -> Vec<Read<'d>> {
     // The `after:` of each node, by its name, at which the entry of an order wire ends: `z.after`, `@6.after` (`command_names`).
-    let orders = drawing.ports.iter().enumerate().filter(|(_, port)| port.order && !port.latent);
-    let orders: HashMap<&str, usize> = orders.map(|(index, port)| (port.name.as_str(), index)).collect();
+    let ports = || drawing.ports.iter().enumerate().filter(|(_, port)| port.order && !port.latent);
+    let orders: HashMap<&str, usize> = ports().map(|(index, port)| (port.name.as_str(), index)).collect();
     if orders.is_empty() {
         return Vec::new();
     }
@@ -530,6 +530,14 @@ pub(crate) fn waits<'d>(drawing: &'d Drawing, names: &Names<'d>) -> Vec<Read<'d>
             };
             found.push(Read { port: Some(port), body: wire.body, name, whole: true, waits: Some(source) });
         }
+    }
+    // The labels of the bodies around, which no wire shows.
+    if !drawing.waits_outside.is_empty() {
+        let of_node: HashMap<usize, (usize, usize)> = ports().filter_map(|(index, port)| Some((port.placed?, (index, port.body)))).collect();
+        found.extend(drawing.waits_outside.iter().filter_map(|WaitOutside { waiter, waited, label }| {
+            let &(port, body) = of_node.get(waiter)?;
+            Some(Read { port: Some(port), body, name: label, whole: true, waits: Some(Source::Node(*waited)) })
+        }));
     }
     found
 }

@@ -68,8 +68,8 @@ pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing,
     ElementBox, ElementInput, FieldOf, FieldPill, Ground, Group, Hint, Holds, Home, IconDrawing, IconDrawn, IconItem, IconShape, InBox, Mark,
-    Nameable, OpenPoints, Opening, Paint, Pattern, PillOf, Placed, Port, Run, Shape, Tab, TabKind, Taken, TerminalsOf, Token, WireOf, WireStyle,
-    beads, chevrons, corners,
+    Nameable, OpenPoints, Opening, Paint, Pattern, PillOf, Placed, Port, Run, Shape, Tab, TabKind, Taken, TerminalsOf, Token, WaitOutside, WireOf,
+    WireStyle, beads, chevrons, corners,
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, OTHER, Surrounding, other_of, other_tab, previewed, short_of, surrounding};
@@ -511,6 +511,11 @@ fn shapes(
                 count - 1
             })
         })
+        .collect();
+    let index_of = |node: usize| placed_of.get(node).copied().flatten();
+    let outside = graph.waits_outside.iter();
+    drawing.waits_outside = outside
+        .filter_map(|(waiter, waited, label)| Some(WaitOutside { waiter: index_of(*waiter)?, waited: index_of(*waited)?, label: label.clone() }))
         .collect();
     let (plan, sources) = values::plan(graph, placement, &placed_of);
     drawing.trace = plan;

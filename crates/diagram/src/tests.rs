@@ -3573,6 +3573,16 @@ fn a_wire_out_of_an_arm_to_what_feeds_its_structure_is_a_cycle() {
     assert_eq!(code_of(&verdict_of(&drawing, "d", "s.b")), "wire.cycle");
 }
 
+/// Spec 5.2: a structure waits for the node whose label an `after:` inside it names (R-17), which no wire shows. A wire from what the structure
+/// gives, or from a node inside it, to that node closes a cycle.
+#[test]
+fn a_wire_to_the_node_that_a_structure_waits_for_by_its_label_is_a_cycle() {
+    let main = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool) -> (y: f64) {\n    #a: a = core.abs(x)\n    b = core.neg(x)\n    w = match on {\n        true => {\n            t = core.neg(x, after: #a)\n            yield t\n        }\n        false => yield x\n    }\n    y = core.add(w, b)\n}\n";
+    let drawing = drawing_of(main);
+    let said = [("w", "a.x"), ("t", "a.x"), ("w", "b.x")].map(|(from, to)| code_of(&verdict_of(&drawing, from, to)));
+    assert_eq!(said, ["wire.cycle", "wire.cycle", "takes"]);
+}
+
 /// What the drawing says of a wire between each notch that shows `shown` and the input named `to`, drawn from the notch, then from the input.
 fn said_from_notches(drawing: &crate::Drawing, shown: &str, to: &str) -> Vec<&'static str> {
     let end = drawing.ports.iter().position(|port| port.input && port.name == to).unwrap_or_else(|| panic!("no input {to}"));

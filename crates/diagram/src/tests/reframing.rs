@@ -912,6 +912,50 @@ fn an_order_wire_counts_in_a_cycle_as_a_value_does() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// R-17: an `after:` sees a label of its own body or of one around, not one inside a structure beside it. No wire shows a wait for a label of a
+/// body around, which counts where the node waited for moves, where the one that waits does, and in a cycle (spec 5.2).
+#[test]
+fn a_wait_for_a_label_of_a_body_around_counts() {
+    const LABELLED: &str = "    #a: a = core.abs(x)\n";
+    let waits = "            t = core.neg(x, after: #a)\n            yield x\n";
+    let deeper = "            v = match on {\n                true => {\n                    t = core.neg(x, after: #LABEL)\n                    yield x\n                }\n                false => yield x\n            }\n            yield v\n";
+    let beside = format!("{LABELLED}{}{}", matched("y", waits), matched("w", "            yield x\n"));
+    let around = format!("{LABELLED}{}", matched("y", &deeper.replace("LABEL", "a")));
+    let within = matched("y", &format!("            #s: s = core.abs(x)\n{}", deeper.replace("LABEL", "s")));
+    // `y` waits for `a`, which reads `z`.
+    let chained =
+        |b: &str| format!("{}    #a: a = core.abs(z)\n{}    b = core.neg({b})\n", matched("z", "            yield x\n"), matched("y", waits));
+    let of_a_structure = format!("{}{}", matched("#a: w", "            yield x\n"), matched("y", waits));
+    let rows = [
+        // The node waited for.
+        (&beside, "a", "y true", "takes"),
+        (&beside, "a", "y false", "wire.out_of_scope"),
+        (&beside, "a", "w true", "wire.out_of_scope"),
+        (&around, "a", "y true", "takes"),
+        (&around, "a", "v true", "takes"),
+        (&around, "a", "v false", "wire.out_of_scope"),
+        // The node that waits.
+        (&beside, "t", "", "takes"),
+        (&beside, "t", "w true", "takes"),
+        (&within, "t", "y true", "takes"),
+        (&within, "t", "", "wire.out_of_scope"),
+        (&within, "t", "y false", "wire.out_of_scope"),
+        // `t` would wait for the structure that holds it.
+        (&of_a_structure, "t", "w true", "wire.cycle"),
+        // In `z`, `b` would make `z` read `y`.
+        (&chained("y"), "b", "z true", "wire.cycle"),
+        (&chained("x"), "b", "z true", "takes"),
+    ];
+    let mut wrong = Vec::new();
+    for (lines, node, into, expected) in rows {
+        let said = dragged(ONE, lines, node, into);
+        if said != expected {
+            wrong.push(format!("{lines}`{node}` into `{into}`: {said}, not {expected}\n"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Spec R-3: a line reads the nearest value of its name, as a node does. A node moved between the line and that value, in the frame of the line or in
 /// one around the line, would hide the value; so would a value that stands between the line and the new place of the node that the line reads.
 #[test]

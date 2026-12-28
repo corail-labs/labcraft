@@ -6055,6 +6055,32 @@ fn a_node_does_not_go_where_an_order_wire_closes_a_cycle() {
     assert!(matches!(&verdict, labcraft_diagram::Reframing::Refused(refusal) if refusal.code == "wire.cycle"), "the canvas: {verdict:?}");
 }
 
+/// The canvas sees an `after:` that waits, inside a structure, for the label of a node beside that structure (R-17), as the commands do: `a` goes
+/// into no structure beside `w`, and takes no wire from `w`, which waits for `a`.
+#[test]
+fn the_canvas_and_the_commands_agree_on_a_wait_for_a_label_of_a_body_around() {
+    let text = "labcraft 1\n\nuse core\n\nfn h(x: f64, on: bool) -> (y: f64, z: f64) {\n    #l: a = core.abs(x)\n    w = for i in 0..3, carry s = 0.0 {\n        next s = core.neg(s, after: #l)\n    }\n    y = match on {\n        true => yield x\n        false => yield 2.0\n    }\n    z = core.neg(w)\n}\n";
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", text);
+    let drawing = drawn(&mut session, "h.lcf", text);
+    let params = json!({ "file": "h.lcf", "nodes": ["a"], "inside": "y", "arm": "true" });
+    let error = refused(&mut session, &Author::User, "node.reframe", params);
+    assert_eq!(error.code, "wire.out_of_scope", "the command: {}", error.message);
+    let node = drawing.placed.iter().position(|placed| placed.name == "a").unwrap();
+    let body = drawing.bodies.iter().position(|body| body.arm == "true").unwrap();
+    let verdict = labcraft_diagram::reframing(&drawing, &[node], body);
+    assert!(
+        matches!(&verdict, labcraft_diagram::Reframing::Refused(refusal) if refusal.code == "wire.out_of_scope" && error.message == refusal.message),
+        "the canvas: {verdict:?}"
+    );
+    let params = json!({ "file": "h.lcf", "from": "w", "to": "a.x", "replace": true });
+    let error = refused(&mut session, &Author::User, "wire.connect", params);
+    assert_eq!(error.code, "wire.cycle", "the command: {}", error.message);
+    let port = |name: &str, input: bool| drawing.ports.iter().position(|port| port.input == input && port.name == name).unwrap();
+    let verdict = labcraft_diagram::wiring(&drawing, port("w", false)).swap_remove(port("a.x", true));
+    assert!(matches!(&verdict, Some(labcraft_diagram::Verdict::Refused { refusal, .. }) if refusal.code == "wire.cycle"), "the canvas: {verdict:?}");
+}
+
 /// What the canvas says of nodes dragged into another frame is what `node.reframe` does at the drop (notation 2.4). A value that a line of a
 /// second name takes through the edge of a loop leaves this loop: `k`, which `b` reads, when `b` goes out of the `for`; `a`, which `k = a` reads,
 /// when `a` goes into the `for`. The command refuses a move that does not say how (commands.md 6.7, `through`), so the canvas does not take

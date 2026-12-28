@@ -1189,6 +1189,9 @@ pub struct Drawing {
     pub placed: Vec<Placed>,
     /// What the checker of the rules of routing needs of each body (notation 2.2). Not in the SVG.
     pub bodies: Vec<BodyDrawn>,
+    /// The waits for a label of a body around (`after: #close`, R-17), which no wire shows. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub waits_outside: Vec<WaitOutside>,
     /// What the routes of each body were made from, by body, so that the preview of a drag routes them again
     /// (architecture 12.4). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -1389,6 +1392,17 @@ impl Drawing {
         }
         false
     }
+}
+
+/// A node that waits for a label of a body around its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct WaitOutside {
+    /// The node that waits, and the one that bears the label, by their index in [`Drawing::placed`].
+    pub waiter: usize,
+    pub waited: usize,
+    /// The label, as a wire from it is named: `#close`.
+    pub label: String,
 }
 
 /// The mark of a diagnostic: what shows where it is, and its code.

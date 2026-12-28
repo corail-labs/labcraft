@@ -1273,7 +1273,7 @@ fn lifted(drawing: &Drawing, placed: usize, body: usize) -> Option<usize> {
 }
 
 /// What depends on what, between the nodes of one body, a structure standing for what it holds: the wires of the
-/// drawing, order wires included.
+/// drawing, order wires included, and the waits that no wire shows.
 struct Dependencies {
     /// By node, the nodes of its body that read it.
     readers: Vec<Vec<usize>>,
@@ -1298,6 +1298,17 @@ impl Dependencies {
                     if let Some(list) = sources.get_mut(to) {
                         list.push(from);
                     }
+                }
+            }
+        }
+        for wait in &drawing.waits_outside {
+            let holder = drawing.placed.get(wait.waited).and_then(|waited| lifted(drawing, wait.waiter, waited.body));
+            if let Some(holder) = holder.filter(|&holder| holder != wait.waited) {
+                if let Some(list) = readers.get_mut(wait.waited) {
+                    list.push(holder);
+                }
+                if let Some(list) = sources.get_mut(holder) {
+                    list.push(wait.waited);
                 }
             }
         }
