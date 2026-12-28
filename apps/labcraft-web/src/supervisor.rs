@@ -536,6 +536,7 @@ impl Supervisor {
             // Nor is whether it is `extern`: that too only a run asks.
             external: false,
             live: false,
+            panel: false,
         };
         let functions = self.listing.functions.iter().map(listed).collect();
         self.published = Arc::new(Published {

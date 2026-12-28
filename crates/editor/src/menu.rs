@@ -24,7 +24,7 @@ const FLAT_BRANCHES: usize = 5;
 
 const ONLY_NODES: &str = "Only nodes are cut, copied and duplicated";
 const NOTHING_SELECTED: &str = "Nothing is selected";
-const NOT_FIXED: &str = "Nothing here is fixed: the automatic placement already places it";
+pub const NOT_FIXED: &str = "Nothing here is fixed: the automatic placement already places it";
 const AUTOMATIC_ROUTE: &str = "Its route is automatic already";
 const AUTOMATIC_SIZE: &str = "Its size is automatic already";
 const AUTOMATIC_PLACE: &str = "Its place is automatic already";

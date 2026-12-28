@@ -69,6 +69,7 @@ mod clipboard;
 mod column;
 mod connect;
 mod console;
+mod context;
 mod detached;
 mod dispatch;
 mod field_list;
@@ -4745,18 +4746,36 @@ impl Ide {
         let selected = panel_selected(view, function);
         match id {
             keys::DELETE if selected.is_empty() => self.say("Delete removes the elements selected: select one"),
-            keys::DELETE => {
-                let (id, params) = panel_edit::delete(selected, &file, elements);
-                let reply = host.send(&id, params);
-                self.panel_edits.push((function.to_owned(), reply, PanelAsked::Other));
-            }
-            keys::RENAME => match selected {
-                [one] => self.panels.entry(function.to_owned()).or_default().name(one, one),
-                _ => self.say("F2 renames the element selected: select one"),
-            },
+            keys::DELETE => self.panel_chose(host, function, &file, elements, selected, panel_edit::Chosen::Delete),
+            keys::RENAME if selected.len() != 1 => self.say("F2 renames the element selected: select one"),
+            keys::RENAME => self.panel_chose(host, function, &file, elements, selected, panel_edit::Chosen::Rename),
             keys::SELECT_ALL => self.ask_panel_select(host, function, elements.iter().map(|element| element.name.clone()).collect()),
             _ => self.say("This key acts on the diagram: click it first"),
         }
+    }
+
+    /// What a key or the menu of an element does to `names`, elements of the panel of `function`, whose file is `file`.
+    fn panel_chose(
+        &mut self,
+        host: &dyn Host,
+        function: &str,
+        file: &str,
+        elements: &[labcraft_panel::Element],
+        names: &[String],
+        chosen: panel_edit::Chosen,
+    ) {
+        let (id, params) = match chosen {
+            panel_edit::Chosen::Rename => {
+                if let [one] = names {
+                    self.panels.entry(function.to_owned()).or_default().name(one, one);
+                }
+                return;
+            }
+            panel_edit::Chosen::Free => panel_edit::free(names, file, elements),
+            panel_edit::Chosen::Delete => panel_edit::delete(names, file, elements),
+        };
+        let reply = host.send(&id, params);
+        self.panel_edits.push((function.to_owned(), reply, PanelAsked::Other));
     }
 
     /// The file of the view `Text` that a key or a menu acts on: the one that has the keyboard, else that of the function
@@ -6048,6 +6067,16 @@ fn reads_live(view: &Published, function: &str) -> bool {
     view.functions.iter().any(|listed| listed.function == function && listed.live)
 }
 
+/// Why the operator window cannot open on `function` from its toolbar, when it cannot: no run starts at a function of a shipped
+/// library, and one without a panel has nothing to show an operator (ide.md 3).
+fn no_operator_window(view: &Published, function: &str) -> Option<&'static str> {
+    if view.is_shipped(function) {
+        return Some(SHIPPED_READ_ONLY);
+    }
+    let panel = view.functions.iter().any(|listed| listed.function == function && listed.panel);
+    (!panel).then_some("This function has no panel to show")
+}
+
 /// The row of the toolbar of a tab, over the whole width of the tab: a margin around its buttons, and the line under it.
 /// What follows starts at that line, with no space between: a canvas keeps the whole of its tab.
 fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
@@ -6617,6 +6646,13 @@ impl Content<'_> {
             if icon::button(ui, Icon::Fit, live && zoom.is_some(), hover_of(keys::FIT, key(keys::FIT).as_deref())).clicked() {
                 self.ide.focus = detached.then(|| Opened::Function(function.to_owned()));
                 asked = Some(panels::Asked::Window(keys::FIT));
+            }
+            // In every view: it is of the function, as `View > Operator window` is.
+            let name = table::name("view.operator_window");
+            let refused = no_operator_window(view, function);
+            let hover = refused.map_or_else(|| hover_of("view.operator_window", None), |why| Hover::new(name, None).says(why));
+            if icon::named_button(ui, Icon::DetachedMode, refused.is_none(), name, hover).clicked() {
+                asked = Some(panels::Asked::Command("view.operator_window".to_owned(), json!({ "function": function })));
             }
             if detached {
                 if icon::button(ui, Icon::Dock, !self.view.in_windows, dock_hover(self.view)).clicked() {
@@ -7417,7 +7453,12 @@ impl Content<'_> {
                 pane.name(element, element);
                 self.ide.panel_naming.remove(function);
             }
-            let (intents, response) = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.edit(ui, shown, theme, selected)).inner;
+            let mut chosen = None;
+            let menu = |ui: &mut egui::Ui, names: &[String]| {
+                chosen = panel_edit::menu(ui, names, elements).map(|chosen| (chosen, names.to_vec()));
+                chosen.is_some()
+            };
+            let (intents, response) = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.edit(ui, shown, theme, selected, menu)).inner;
             // An empty panel says so, and how to fill it (decision 64 of the owner).
             if elements.is_empty() {
                 let hint = egui::Rect::from_center_size(response.rect.center(), egui::vec2(response.rect.width().min(420.0), 24.0));
@@ -7436,6 +7477,11 @@ impl Content<'_> {
             }
             for intent in intents {
                 self.ide.panel_intent(self.host, self.view, function, intent, elements);
+            }
+            if let Some((chosen, names)) = chosen
+                && let Some(file) = file_of(self.view, function)
+            {
+                self.ide.panel_chose(self.host, function, &file, elements, &names, chosen);
             }
             return KeysAt::View(response.id);
         }
@@ -7467,7 +7513,7 @@ impl Content<'_> {
         let drawing =
             function.and_then(|function| self.ide.drawn.get(function)).and_then(|drawn| drawn.canvas.drawing()).map(|drawing| drawing.as_ref());
         let known = text::Known { callables: &self.ide.callables.list, functions: &self.view.functions, types: &self.view.types, drawing };
-        let said = editing.show(ui, dark, select, &tints, &known);
+        let said = editing.show(ui, (dark, select), &tints, &known, &self.ide.keymap);
         // No field while the text is being read, and none when it could not be.
         let at = match editing.field_id {
             _ if editing.failure.is_some() => KeysAt::Nowhere,
@@ -7477,12 +7523,19 @@ impl Content<'_> {
         if let Some(asked) = said.asked {
             editing.answer(self.host, asked);
         }
+        let refused = if said.format { editing.format(self.host) } else { None };
         match said.definition.and_then(|found| going(self.view, file, found)) {
             Some(Going::Here(at)) => editing.reveal = Some(kit_text::offset_of(&editing.code.field, at)),
             Some(Going::Function(function)) => self.asked.push(panels::Asked::Show { function, preview: false }),
             Some(Going::Type { file }) => self.asked.push(panels::Asked::ShowFile { file, preview: false }),
             None if said.nowhere => self.ide.say("Go to definition: no definition of a value, a function or a type of the project there"),
             None => {}
+        }
+        if let Some(why) = refused {
+            self.ide.say(why);
+        }
+        if said.paste {
+            self.ide.ask_paste_text(file.to_owned());
         }
         at
     }

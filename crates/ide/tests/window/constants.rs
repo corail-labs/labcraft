@@ -550,28 +550,9 @@ fn choose(harness: &mut Harness<'_, State>, path: &[&str], clipboard: &str) -> (
     for &label in path {
         let row = menu_item(harness, label).unwrap_or_else(|| panic!("no row {label}")).rect();
         let at = egui::pos2(row.min.x + 12.0, row.center().y);
-        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-        for frame in 0..14 {
-            let events = &mut harness.input_mut().events;
-            match frame {
-                0 => events.push(egui::Event::PointerMoved(at)),
-                2 => events.push(button(true)),
-                3 => events.push(button(false)),
-                _ => {}
-            }
-            steps(harness, 1);
-            let output = harness.output();
-            for command in &output.platform_output.commands {
-                if let egui::OutputCommand::CopyText(text) = command {
-                    copied = Some(text.clone());
-                }
-            }
-            let commands = || output.viewport_output.values().flat_map(|viewport| &viewport.commands);
-            if commands().any(|command| matches!(command, egui::ViewportCommand::RequestPaste)) {
-                asked = true;
-                harness.input_mut().events.push(egui::Event::Paste(clipboard.to_owned()));
-            }
-        }
+        let (text, paste) = click_watching(harness, at, clipboard);
+        copied = text.or(copied);
+        asked |= paste;
     }
     (copied, asked)
 }

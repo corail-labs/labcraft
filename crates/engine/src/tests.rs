@@ -2663,7 +2663,7 @@ fn the_panel_of_a_file_with_errors_is_read() {
 /// worked out by hand from commands.md 5 and spec 5.4: 230 V in an `f64[V]` is `"230.0 V"`, and `.1 kV` writes 0.23 kV
 /// with one decimal.
 #[test]
-fn the_view_panel_shows_the_starting_values_and_the_list_says_who_reads_live() {
+fn the_view_panel_shows_the_starting_values_and_the_list_says_who_reads_live_and_who_has_a_panel() {
     let memory = Memory::new();
     memory.put(
         "/p/a.lcf",
@@ -2672,6 +2672,7 @@ fn the_view_panel_shows_the_starting_values_and_the_list_says_who_reads_live() {
          indicator y: numeric\n}\n",
     );
     memory.put("/p/b.lcf", "labcraft 1\n\nfn b(x: f64 = 1.0) -> (y: f64) {\n    y = x\n}\n\npanel {\n    control x: numeric\n}\n");
+    memory.put("/p/c.lcf", "labcraft 1\n\nfn c(x: f64 = 1.0) -> (y: f64) {\n    y = x\n}\n");
     let mut session = session_on(Arc::new(memory));
     session.with_window();
     ok(&mut session, "view.open", json!({ "folder": "." }));
@@ -2689,8 +2690,9 @@ fn the_view_panel_shows_the_starting_values_and_the_list_says_who_reads_live() {
             ("y", Some(json!(0.0)), None),
         ]
     );
-    let live: Vec<(&str, bool)> = session.view().functions.iter().map(|listed| (listed.function.as_str(), listed.live)).collect();
-    assert_eq!(live, [("a", true), ("b", false)], "`a` reads `gain`, which is no input; `b` reads its input at the start");
+    let listed: Vec<_> = session.view().functions.iter().map(|listed| (listed.function.as_str(), listed.live, listed.panel)).collect();
+    let expected = [("a", true, true), ("b", false, true), ("c", false, false)];
+    assert_eq!(listed, expected, "`a` reads `gain`, which is no input; `b` reads its input at the start; `c` has no panel");
 }
 
 /// The operator window (ide.md 9, commands.md 9.9): one per project, of a function whatever its tabs, with its panel at its

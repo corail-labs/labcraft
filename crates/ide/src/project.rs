@@ -13,13 +13,10 @@ use labcraft_editor::insertion::Catalog;
 use labcraft_editor::own_name;
 use labcraft_engine::view::{Listed, ListedType, Opened, Published};
 
+use crate::context::{DELETE_KEY, RENAME_KEY, entry};
+use crate::keys;
 use crate::pane::Pane;
 use crate::panels::{Asked, Callable, Callables, NewFunction, Renaming, counted};
-use crate::{keys, table};
-
-/// The keys of a line that has the keyboard, whatever the keymap gives to the canvas.
-const RENAME_KEY: &str = "F2";
-const DELETE_KEY: &str = "Delete";
 
 /// What the mark at the end of a line means.
 const IN_ITS_WINDOW: &str = "Open in a window of its own";
@@ -654,22 +651,6 @@ fn window_entry(ui: &mut egui::Ui, tab: &Opened, detached: bool, view: &Publishe
     entry(ui, "view.dock", None, can).then(|| Asked::Command("view.dock".to_owned(), tab.params()))
 }
 
-/// An entry of the menu of a line, by the name of its command, greyed with the reason on hover when it cannot be done now.
-/// Whether it is chosen, which closes the menu.
-fn entry(ui: &mut egui::Ui, id: &str, key: Option<&str>, can: Result<(), String>) -> bool {
-    let button = egui::Button::new(table::name(id));
-    let button = if let Some(key) = key { button.shortcut_text(key) } else { button };
-    let response = ui.add_enabled(can.is_ok(), button);
-    let chosen = response.clicked();
-    if let Err(why) = can {
-        response.on_disabled_hover_text(why);
-    }
-    if chosen {
-        ui.close();
-    }
-    chosen
-}
-
 /// `New function…` and `New type…`, in `folder`.
 pub fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
     if entry(ui, "function.create", None, Ok(())) {
@@ -745,6 +726,7 @@ mod tests {
             inputs: Vec::new(),
             external: false,
             live: false,
+            panel: false,
         }
     }
 

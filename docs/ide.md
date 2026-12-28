@@ -22,8 +22,7 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 - **Nothing hidden.** Every gesture has its entry in a menu with its key (notation 2.6), every panel its entry in
   `View`, every command its line in the command palette.
 - **One name for one thing**. A command has one name, in the menus, the command palette, the hover of its icon and
-  the context menus of the canvas, *(planned)* in the other context menus too, with a capital on its first word alone (`Close others`); a longer sentence goes in its
-  hover. In a submenu whose title says the rest, the name is shorter: `match…` in `Surround with ▸`, `Surround with match…`
+  the context menus, with a capital on its first word alone (`Close others`); a longer sentence goes in its hover. In a submenu whose title says the rest, the name is shorter: `match…` in `Surround with ▸`, `Surround with match…`
   in the command palette. `Delete` takes the thing itself away; `Remove …` takes something off it, and says what (`Remove the constant`).
   Two icons say more than a name: that of the theme says the one a click gives (`Light theme`), and `Undo` says what it undoes.
 - **What is planned is visible.** A big feature to come has a real panel at its place, marked Planned, which says what it
@@ -498,7 +497,10 @@ function has no panel to show now: see Problems", as the view `Block` does: neve
   a `default:` or the element parameter it is passed to gives it its type, which a `ui.get` never does (spec 10). A click selects an element, a drag
   moves it and fixes it on the grid of 8 (`panel.move`), its handles resize it (`panel.resize`), Delete removes the
   selection (`panel.delete`), and the keys of the selection and of the move are those of the canvas (notation 2.6). A
-  right click on an element has *(planned)* `Rename…` (F2) and `Remove the fixed position`, then `Delete`. A
+  right click on an element has `Rename…` (F2) and `Remove the fixed position`, then `Delete`. It selects the element first, unless
+  it is selected already: on one of several selected, `Delete` and `Remove the fixed position` act on them all, in one step, and
+  `Rename…` is greyed. `Remove the fixed position` is greyed when they are all placed automatically. The empty panel has no menu,
+  and neither has a panel that cannot be edited now, during a run for instance. A
   drop, a move, a resize, a delete, a change of kind or of position (`Automatic`, `Fixed`) also fixes the free elements exactly
   where they are, in the same step: nothing jumps but what the gesture moves (spec 11.5). The `Inspector` shows the element selected: its name (`panel.rename`),
   its kind among those that show its type and its direction (`panel.set_kind`): every kind of its direction when its
@@ -580,8 +582,8 @@ as long as it says; off, the simulated clock, on which a wait costs nothing. It 
 included, and nothing of it is written in the file; it is the command `ide.real_time`, and `Run > Real time` in the
 menu. The window's own: `run.start` keeps `deterministic` as its default, for agents, the command line and the corpora,
 which stay reproducible; the operator window runs in real time whatever it says (section 9).
-Then the actions on the function shown: `Fit`, then detaching (section 9); *(planned)* in the view `Panel`, an icon opens
-the operator window (section 9). To arrange has no button: Shift+Alt+F, the menu `Edit` and the context menus
+Then the actions on the function shown: `Fit`, then detaching (section 9); between them, in every view, an icon opens
+the operator window (section 9). It is greyed for a function of a shipped library, at which no run starts, and for one without a panel. To arrange has no button: Shift+Alt+F, the menu `Edit` and the context menus
 of the canvas do it. In a detached window, the toggles of its own palette and inspector follow (section 9); the window of
 the project has them on its bars of icons (section 2). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
 the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where running a program is
@@ -600,8 +602,8 @@ not read opens on `Text`.
   variant".
 - **An alias** is one picker of type (`type.set_alias`).
 - **Order.** The grip at the head of a line drags it (`type.move_member`); Delete removes the line selected
-  (`type.remove_member`). The context menu of a line has both, "Move up", "Move down" and "Remove", with their keys;
-  *(planned)* "Remove" becomes `Delete`, since it takes the line itself away.
+  (`type.remove_member`). The context menu of a line, on any of its cells, has `Move up`, `Move down`, `Rename…` (F2) and `Delete`,
+  with their keys; that of a type held by a variant has `Remove the value`.
 - **`Used`** counts the uses in the project (`type.uses`), and says `new` for a member that nothing uses yet. A click on
   it lists the nodes; a click on one opens its function and selects it.
 - **A change that breaks uses** is done at once, without a dialog: the column said how many there are, the status bar says
@@ -756,8 +758,9 @@ not read opens on `Text`.
   link alone is missing.
 - **`Problems`**: the diagnostics of the project, by file, error first; a click opens the function and selects the
   node, or the line in the `Text` view. A filter by severity, and one for the function shown. The problems of
-  LabCraft itself come first (section 2, "The messages"), whatever the filters, and the header counts them. *(planned)* A
-  right click on a line has `Copy`, which copies its code, its place and its message.
+  LabCraft itself come first (section 2, "The messages"), whatever the filters, and the header counts them. A
+  right click on a line has `Copy`, which copies its place, its code and its message on one line, as `labcraft-cli check` writes them
+  ([cli.md](cli.md) 4.1); a text not written yet and a problem of LabCraft have no code: their file, if they have one, with the line of an error of the text, and their message.
 - **`Run`**: the run of the function shown, its status, its report and its trace, and the choice of the bench alone (#578; the clock is the toggle of the toolbar, section 3):
   a simulation file of the project or of `<labcraft>/`, or **Real hardware**, which runs without a simulation file.
   Until the user chooses, the first simulation file of the project, or Real hardware when it has none, so that a
@@ -768,8 +771,9 @@ not read opens on `Text`.
   and the panel says No simulation. Where the host has no native library (the web), the bench with no file is said No
   simulation. It has a tab `Console`, with the lines the run writes with
   `console.write_line`, as they come, each with its time; a new run of the function starts it again ([io.md](io.md) 5);
-  *(planned)* a right click on a line has `Copy`. *(planned)* `Values of the last run` is there too, beside
-  `Open a trace…`. When the user starts a run in the window (F5, the button, the menu, the command palette, `Run` of a line
+  a right click on a line has `Copy`, which copies the whole text that the program wrote at once, on several lines or not, without its
+  time; a text that the report cuts ([commands.md](commands.md) 5) ends with `…`, in the row and in the copy. `Values of the last run` is beside `Open a trace…`, and goes back from a trace opened to the values of the last run; it is
+  greyed otherwise, since they are shown already, or no run wrote a trace. When the user starts a run in the window (F5, the button, the menu, the command palette, `Run` of a line
   of `Project`), the panel comes in front of the others of its area; an area that is folded stays folded, and the status bar
   says how the run ended (section 2). A run of an agent, or of the operator window, leaves the panels as they are.
 
@@ -844,8 +848,10 @@ value or to the tab of a function or of a type of the project; "Format file" (Sh
 Cmd+Shift+F on a Mac, `file.format`) once the text typed is written; one
 cursor; the keys of a text field (notation 2.6). Between two checks, the diagnostics underlined follow what is typed,
 and the error of a text that does not parse is underlined and in `Problems` too.
-Multiple cursors, folding and search come later. *(planned)* A right click has `Cut`, `Copy`, `Paste` and `Select all`,
-then `Go to definition`, then `Format file`.
+A right click has `Cut`, `Copy`, `Paste` and `Select all`, then `Go to definition`, then `Format file`, each as its key does it. It
+puts the cursor where it is, unless it is on the selection, which it keeps. In a text that is read only, `Cut`, `Paste` and `Format
+file` are greyed and say why.
+Multiple cursors, folding and search come later.
 
 It is a component of its own (section 11): a core with no egui (the text, the selection, the undo of the field,
 and two traits, one that colours a line and one, the language service, that gives diagnostics, completions, hover and

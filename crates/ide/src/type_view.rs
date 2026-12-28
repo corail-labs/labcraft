@@ -15,9 +15,11 @@ use labcraft_editor::sources::in_front;
 use labcraft_types::Limits;
 use serde_json::{Value, json};
 
+use crate::context::{DELETE_KEY, RENAME_KEY, entry, menu_at_pointer, named, right_clicked};
 use crate::host::{Host, Reply};
 use crate::text::Editing;
 use crate::types::Purpose;
+use crate::{keys, table};
 
 /// How long the close of LabCraft waits for the session to read a file *(proposed)*.
 const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -575,7 +577,7 @@ impl TypeView {
                         asked.push(Line::Rename(member.name.clone()));
                     }
                 }
-                if is_struct {
+                let on_value = if is_struct {
                     let ty = cell(ui, selected, &member.base, &format!("Type of {}: {}", member.name, member.ty), false);
                     if ty.clicked() {
                         asked.push(Line::Select(member.name.clone()));
@@ -601,39 +603,38 @@ impl TypeView {
                         }
                     }
                     row = row.union(ty.rect).union(unit_cell.rect);
+                    false
                 } else {
-                    let values = self.values(ui, member, selected, wanted, &mut asked);
+                    let (values, on_value) = self.values(ui, member, selected, wanted, &mut asked);
                     row = row.union(values);
-                }
+                    on_value
+                };
                 let used = self.used_cell(ui, &member.name, selected);
                 row = row.union(used.rect);
                 if used.clicked() {
                     asked.push(Line::Select(member.name.clone()));
                     self.listed = Some((member.name.clone(), used.rect.left_bottom()));
                 }
-                // The context menu of a line: "Move up", "Move down" and "Remove", with their keys.
+                // The context menu of a line, on all its cells, the empty ones too, with the keys that the line reads (`keys`); a value has its own.
                 if !self.fixed() {
-                    for response in [&grip, &name_cell, &used] {
-                        response.context_menu(|ui| {
-                            asked.push(Line::Select(member.name.clone()));
-                            if ui.add_enabled(at > 0, egui::Button::new("Move up").shortcut_text("Alt+Up")).clicked() {
-                                asked.push(Line::Move(member.name.clone(), at.saturating_sub(1)));
-                                ui.close();
-                            }
-                            if ui.add_enabled(at + 1 < form.members.len(), egui::Button::new("Move down").shortcut_text("Alt+Down")).clicked() {
-                                asked.push(Line::Move(member.name.clone(), at + 1));
-                                ui.close();
-                            }
-                            if ui.button("Rename").clicked() {
-                                asked.push(Line::Rename(member.name.clone()));
-                                ui.close();
-                            }
-                            if ui.add(egui::Button::new("Remove").shortcut_text("Delete")).clicked() {
-                                asked.push(Line::Remove(member.name.clone()));
-                                ui.close();
-                            }
-                        });
-                    }
+                    let clicked = !on_value && right_clicked(ui, row);
+                    menu_at_pointer(ui, grip.id.with("menu"), clicked, |ui| {
+                        asked.push(Line::Select(member.name.clone()));
+                        let up = if at > 0 { Ok(()) } else { Err("It is the first line".to_owned()) };
+                        if named(ui, table::MOVE_UP, Some("Alt+Up"), up) {
+                            asked.push(Line::Move(member.name.clone(), at.saturating_sub(1)));
+                        }
+                        let down = if at + 1 < form.members.len() { Ok(()) } else { Err("It is the last line".to_owned()) };
+                        if named(ui, table::MOVE_DOWN, Some("Alt+Down"), down) {
+                            asked.push(Line::Move(member.name.clone(), at + 1));
+                        }
+                        if entry(ui, keys::RENAME, Some(RENAME_KEY), Ok(())) {
+                            asked.push(Line::Rename(member.name.clone()));
+                        }
+                        if entry(ui, keys::DELETE, Some(DELETE_KEY), Ok(())) {
+                            asked.push(Line::Remove(member.name.clone()));
+                        }
+                    });
                 }
                 lines.push(row);
                 ui.end_row();
@@ -666,7 +667,8 @@ impl TypeView {
         selected: bool,
         wanted: &mut Vec<Wanted>,
         asked: &mut Vec<Line>,
-    ) -> egui::Rect {
+    ) -> (egui::Rect, bool) {
+        let mut on_value = false;
         let inner = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let mut rect = egui::Rect::NOTHING;
@@ -681,12 +683,12 @@ impl TypeView {
                     }
                 }
                 if !self.fixed() {
+                    on_value |= button.secondary_clicked();
                     button.context_menu(|ui| {
-                        if ui.button("Remove the value").clicked() {
+                        if named(ui, table::REMOVE_THE_VALUE, None, Ok(())) {
                             let mut values = member.values.clone();
                             values.remove(index);
                             asked.push(Line::Values(member.name.clone(), values));
-                            ui.close();
                         }
                     });
                 }
@@ -708,7 +710,7 @@ impl TypeView {
             }
             rect
         });
-        inner.inner.union(inner.response.rect)
+        (inner.inner.union(inner.response.rect), on_value)
     }
 
     /// `Used`: how many uses, `new` for none, `…` while asked.

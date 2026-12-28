@@ -5,7 +5,8 @@
 //! A command of the session that has no row here has the name and the sentence of the registry of `engine`; a command that
 //! turns a setting on and off has the title and the help of its setting.
 //!
-//! The entries of the context menus of the canvas have their names here too ([`menu_words`]).
+//! The entries of the context menus of the canvas have their names here too ([`menu_words`]), and so have those of the other
+//! context menus that run no command of the window ([`MOVE_UP`] and the next).
 //!
 //! A name and a sentence are whole texts, never put together from pieces, so that a translation can give each one (#263).
 
@@ -283,6 +284,13 @@ pub fn name(id: &str) -> &'static str {
     row_of(id).map(|row| row.name).or_else(|| registry::command(id).map(|command| command.label)).unwrap_or_default()
 }
 
+/// The entries of a line of the view `Type` (ide.md 3).
+pub const MOVE_UP: &str = "Move up";
+pub const MOVE_DOWN: &str = "Move down";
+pub const REMOVE_THE_VALUE: &str = "Remove the value";
+/// Of a node, a terminal or an element of a panel, which is then placed automatically.
+pub const REMOVE_THE_POSITION: &str = "Remove the fixed position";
+
 /// What an entry of a context menu of the canvas is called.
 enum Named {
     /// As the command that it runs, whose key it shows.
@@ -355,7 +363,7 @@ fn entry_name(entry: Entry) -> Named {
         Entry::Default => Own("Default…"),
         Entry::MakeRequired => Own("Make required"),
         Entry::OnPanel => Own("Add to the front panel"),
-        Entry::RemovePlace => Own("Remove the fixed position"),
+        Entry::RemovePlace => Own(REMOVE_THE_POSITION),
         Entry::AddInput => Own("Add input"),
         Entry::AddOutput => Own("Add output"),
         Entry::AddNode => Command(keys::QUICK_INSERT),

@@ -24,7 +24,7 @@ fn editing(selected: &[&str]) -> Harness<'static, Editing> {
         Editing { panel: Panel::default(), elements, selected: selected.iter().map(|name| (*name).to_owned()).collect(), intents: Vec::new() };
     let mut harness = Harness::builder().with_size(vec2(480.0, 240.0)).with_context(context()).with_pixels_per_point(1.0).build_ui_state(
         |ui, state: &mut Editing| {
-            let (intents, _) = state.panel.edit(ui, &state.elements, Theme::Light, &state.selected);
+            let (intents, _) = state.panel.edit(ui, &state.elements, Theme::Light, &state.selected, |_, _| false);
             for intent in intents {
                 if let Intent::Select(names) = &intent {
                     state.selected.clone_from(names);

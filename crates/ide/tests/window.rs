@@ -1405,6 +1405,35 @@ fn click_with(harness: &mut Harness<'_, State>, at: egui::Pos2, button: egui::Po
     steps(harness, 3);
 }
 
+/// A click at `at`, frame by frame: what was put on the clipboard meanwhile, and whether the platform was asked for its text,
+/// which gets `clipboard`.
+fn click_watching(harness: &mut Harness<'_, State>, at: egui::Pos2, clipboard: &str) -> (Option<String>, bool) {
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    let (mut copied, mut asked) = (None, false);
+    for frame in 0..14 {
+        let events = &mut harness.input_mut().events;
+        match frame {
+            0 => events.push(egui::Event::PointerMoved(at)),
+            2 => events.push(button(true)),
+            3 => events.push(button(false)),
+            _ => {}
+        }
+        steps(harness, 1);
+        let output = harness.output();
+        for command in &output.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                copied = Some(text.clone());
+            }
+        }
+        let mut commands = output.viewport_output.values().flat_map(|viewport| &viewport.commands);
+        if commands.any(|command| matches!(command, egui::ViewportCommand::RequestPaste)) {
+            asked = true;
+            harness.input_mut().events.push(egui::Event::Paste(clipboard.to_owned()));
+        }
+    }
+    (copied, asked)
+}
+
 /// A right click at `at`, on the screen, and the frames that open its menu.
 fn right_click(harness: &mut Harness<'_, State>, at: egui::Pos2) {
     click_with(harness, at, egui::PointerButton::Secondary, egui::Modifiers::NONE);
@@ -5631,6 +5660,8 @@ mod type_names;
 mod types;
 #[path = "window/units.rs"]
 mod units;
+#[path = "window/view_menus.rs"]
+mod view_menus;
 #[path = "window/where_constants_go.rs"]
 mod where_constants_go;
 #[path = "window/wires.rs"]

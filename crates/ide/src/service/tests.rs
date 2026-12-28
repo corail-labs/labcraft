@@ -73,6 +73,7 @@ impl Asked {
             inputs: Vec::new(),
             external: false,
             live: false,
+            panel: false,
         };
         Asked {
             callables: callables(),

@@ -18,9 +18,11 @@ use labcraft_engine::settings::Stores;
 use labcraft_engine::view::{Opened, Published, Shown};
 use labcraft_types::Severity;
 use labcraft_types::listing::Typed;
+use labcraft_types::printed::{diagnostic_line, printable_line};
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
+use crate::context::{copy_menu, line_clicked};
 use crate::grid;
 use crate::host::{Host, Reply};
 use crate::messages::{Notice, Offer};
@@ -915,10 +917,11 @@ pub fn badge(errors: u64, lasting: usize) -> Option<Badge> {
 }
 
 /// The problems of LabCraft itself, at the top of `Problems` whatever its filters (ide.md 4): each with what it offers.
-fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice]) -> Option<Asked> {
+fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], copied: &mut Option<String>) -> Option<Asked> {
     let mut asked = None;
     ui.label(RichText::new("LabCraft").strong().small());
     for notice in lasting {
+        let top = ui.cursor().top();
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(&notice.text).color(ui.visuals().warn_fg_color));
             match &notice.offer {
@@ -929,6 +932,9 @@ fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice]) -> Option<Asked> {
                 _ => {}
             }
         });
+        if line_clicked(ui, top) {
+            *copied = Some(notice.to_copy());
+        }
     }
     asked
 }
@@ -966,9 +972,10 @@ pub fn problems(
         .map(|listed| listed.file.as_str());
     let function_of = |file: &str| published.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone());
     let diagnostics: &[labcraft_types::Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
+    let mut copied = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if !lasting.is_empty() {
-            asked = of_labcraft(ui, lasting);
+            asked = of_labcraft(ui, lasting, &mut copied);
         }
         let mut by_file: BTreeMap<&str, Vec<&labcraft_types::Diagnostic>> = BTreeMap::new();
         let typed: Vec<&Unparsed<'_>> = unparsed.iter().filter(|text| !filter.shown_only || shown_file == Some(text.file)).collect();
@@ -989,12 +996,17 @@ pub fn problems(
             ui.label(RichText::new(if file.is_empty() { "(the project)" } else { file }).strong().small());
             for text in typed.iter().filter(|text| text.file == file) {
                 let at = text.line.map(|line| format!(":{line}")).unwrap_or_default();
-                let said = format!("error, not written{at}  The text typed does not read: {}", text.message);
+                let top = ui.cursor().top();
+                let message = format!("The text typed does not read: {}", text.message);
+                let said = format!("error, not written{at}  {message}");
                 let response = ui.add(egui::Label::new(RichText::new(said).color(ui.visuals().error_fg_color)).sense(egui::Sense::click()).wrap());
                 if response.clicked()
                     && let Some(function) = function_of(file)
                 {
                     asked = Some(Asked::ShowAt { function, file: file.to_owned(), line: text.line.unwrap_or(1), column: 1 });
+                }
+                if line_clicked(ui, top) {
+                    copied = Some(printable_line(&format!("{file}{at}: error: {message}")));
                 }
             }
             for diagnostic in diagnostics {
@@ -1002,6 +1014,7 @@ pub fn problems(
                 let at = diagnostic.span.map(|span| format!(":{}:{}", span.start.line, span.start.column)).unwrap_or_default();
                 let text = RichText::new(format!("{} {}{at}  {}", diagnostic.severity().as_str(), diagnostic.code().as_str(), diagnostic.message))
                     .color(colour);
+                let top = ui.cursor().top();
                 let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()).wrap());
                 if response.clicked() {
                     let function = diagnostic.function.clone().or_else(|| function_of(&diagnostic.file));
@@ -1016,12 +1029,16 @@ pub fn problems(
                         asked = Some(Asked::ShowTypeAt { file: diagnostic.file.clone(), at });
                     }
                 }
+                if line_clicked(ui, top) {
+                    copied = Some(diagnostic_line(diagnostic));
+                }
             }
         }
         if diagnostics.is_empty() && typed.is_empty() && lasting.is_empty() {
             ui.label(RichText::new("No problem").weak());
         }
     });
+    copy_menu(ui, "problems", copied);
     asked
 }
 
@@ -1077,7 +1094,7 @@ pub fn run(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPane
 }
 
 /// The tab `Console`: a row for each line where it is shown, its time then its text, in the font of code, and what the run did not
-/// keep.
+/// keep. `Copy` of a row takes the whole text that the program wrote with it, without its time.
 fn console(ui: &mut egui::Ui, function: bool, ran: bool, console: &Console) {
     if !function {
         ui.label(RichText::new("No function shown").weak());
@@ -1091,15 +1108,23 @@ fn console(ui: &mut egui::Ui, function: bool, ran: bool, console: &Console) {
     // Up to 10,000 lines: only the rows in view are laid out, each frame.
     let count = console.row_count();
     let height = ui.text_style_height(&egui::TextStyle::Monospace);
+    let mut copied = None;
     let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(true);
     scroll.show_rows(ui, height, count + usize::from(console.more > 0), |ui, shown| {
         let spacing = ui.spacing().item_spacing.y;
         egui::Grid::new("ide-console").num_columns(2).spacing([12.0, spacing]).show(ui, |ui| {
-            for (time, text) in (shown.start..shown.end.min(count)).filter_map(|index| console.row(index)) {
+            for index in shown.start..shown.end.min(count) {
+                let Some((time, text)) = console.row(index) else { continue };
                 let time = time.map(crate::console::time_text).unwrap_or_default();
+                let top = ui.cursor().top();
                 ui.label(RichText::new(time).monospace().weak());
                 ui.label(RichText::new(text).monospace());
                 ui.end_row();
+                if line_clicked(ui, top)
+                    && let Some(line) = console.line_of(index)
+                {
+                    copied = Some(line.text.clone());
+                }
             }
         });
         if console.more > 0 && shown.end > count {
@@ -1107,6 +1132,7 @@ fn console(ui: &mut egui::Ui, function: bool, ran: bool, console: &Console) {
             ui.label(RichText::new(more).color(ui.visuals().warn_fg_color));
         }
     });
+    copy_menu(ui, "console", copied);
 }
 
 /// `Run`: the bench the runs of the window run on, a simulation file among `simulations` or Real hardware (ide.md 4), the trace of the function shown and how its
@@ -1154,7 +1180,9 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
         Some(trace) => {
             ui.horizontal(|ui| {
                 ui.label(format!("{}: {}", if shown.trace_opened { "Trace" } else { "Last run" }, trace.file));
-                if shown.trace_opened && kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, "Back to the last run").clicked() {
+                if shown.trace_opened
+                    && kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, crate::table::name("view.open_trace")).clicked()
+                {
                     asked = Some(Asked::Command("view.open_trace".to_owned(), json!({ "function": function })));
                 }
             });
@@ -1174,11 +1202,22 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
             ui.label(RichText::new("No run of this function yet").weak());
         }
     }
-    ui.horizontal(|ui| {
-        let mut shown = values_shown;
-        if ui.checkbox(&mut shown, crate::table::name(crate::keys::VALUES)).changed() {
+    // Under one another in a narrow area.
+    ui.horizontal_wrapped(|ui| {
+        let mut on_wires = values_shown;
+        if ui.checkbox(&mut on_wires, crate::table::name(crate::keys::VALUES)).changed() {
             asked = Some(Asked::Window(crate::keys::VALUES));
         }
+        // Back from a trace opened by hand: the values of the last run show by themselves otherwise.
+        let last = ui.add_enabled(shown.trace_opened, egui::Button::new(crate::table::name("view.open_trace")));
+        if last.clicked() {
+            asked = Some(Asked::Command("view.open_trace".to_owned(), json!({ "function": function })));
+        }
+        last.on_disabled_hover_text(if shown.trace.is_some() {
+            "The values shown are those of the last run recorded: this goes back to them from a trace opened by hand"
+        } else {
+            "No trace of a run of this function: a run writes one with Record values on"
+        });
         if ui.button(crate::table::name(crate::keys::OPEN_TRACE)).clicked() {
             asked = Some(Asked::Window(crate::keys::OPEN_TRACE));
         }

@@ -2287,7 +2287,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   `fragment.copy`, then a `commands.batch` ("Duplicate") of `fragment.paste` at the corner of the selection
   (`Canvas::selection_corner`) plus 16 and 16, the clipboard untouched. Ctrl+V brings its text (`Hit::pasted`); the menu asks egui for it
   (`ViewportCommand::RequestPaste`) and takes the Paste event that comes back, or gives up after a second, egui sending
-  none for a clipboard without text. A paste falls under the
+  none for a clipboard without text; that of the view `Text` asks in the same way, and the text goes to the field of its file (`PasteInto`). A paste falls under the
   pointer on the canvas, else in the middle of what the view shows of the frame, on the grid of 8 (`Canvas::paste_at`), and what it names becomes the selection. In `edit`, `fragment.rs`: the copy is
   the function `clipboard` made of the statements selected, the values and labels read from outside taken out as
   `node.delete` takes them (9.1), a `node … at` entry for each node that has a name (its entry, or where the drawing

@@ -8,9 +8,11 @@ use labcraft_panel::{Dragged, Element, Intent};
 use labcraft_types::panel::{Kind, Shows, Takes, kinds};
 use serde_json::{Value, json};
 
+use crate::context::{DELETE_KEY, RENAME_KEY, entry, named};
 use crate::grid;
 use crate::inspect::{PLACEMENT, in_turn, position_field, position_of};
 use crate::panels::{Asked, counted};
+use crate::{keys, table};
 
 /// `Palette` while the view `Panel` has the focus (ide.md 4; decisions of the owner, 2026-12-04 and 2026-12-05): the
 /// kinds of spec 10 in two groups, Controls then Indicators, each drawn as it is on the panel at its least size, its name
@@ -184,7 +186,11 @@ fn asked_of(
     if let Some(fixed) = position_of(&answer) {
         // Fixed where it is, as a move by nothing fixes it.
         let fix = || gesture(Intent::Move { elements: vec![element.name.clone()], by: (0, 0) });
-        return if fixed { fix() } else { placing("panel.free", json!({ "elements": [element.name] }), "Remove fixed position") };
+        if fixed {
+            return fix();
+        }
+        let (id, params) = free(std::slice::from_ref(&element.name), file, elements);
+        return Some(Asked::Command(id, params));
     }
     match answer {
         inspector::Answer::Text { key, value } if key == "name" => {
@@ -281,6 +287,38 @@ fn with_file(mut params: Value, file: &str) -> Value {
 /// `panel.delete` of the elements selected, after the free ones are fixed.
 pub fn delete(selected: &[String], file: &str, elements: &[Element]) -> (String, Value) {
     fixing("panel.delete", json!({ "elements": selected }), "Delete elements", file, elements)
+}
+
+/// `panel.free` of `names`, which are then placed automatically, after the free ones are fixed.
+pub fn free(names: &[String], file: &str, elements: &[Element]) -> (String, Value) {
+    fixing("panel.free", json!({ "elements": names }), "Remove fixed position", file, elements)
+}
+
+/// What an entry of the menu of an element does (ide.md 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chosen {
+    Rename,
+    Free,
+    Delete,
+}
+
+/// The menu of a right click on an element of the panel, which acts on `names`: the entry chosen.
+pub fn menu(ui: &mut egui::Ui, names: &[String], elements: &[Element]) -> Option<Chosen> {
+    let mut chosen = None;
+    let one = if names.len() == 1 { Ok(()) } else { Err("One element is renamed at a time".to_owned()) };
+    if entry(ui, keys::RENAME, Some(RENAME_KEY), one) {
+        chosen = Some(Chosen::Rename);
+    }
+    let fixed = elements.iter().any(|element| element.fixed && names.contains(&element.name));
+    let fixed = if fixed { Ok(()) } else { Err(labcraft_editor::NOT_FIXED.to_owned()) };
+    if named(ui, table::REMOVE_THE_POSITION, None, fixed) {
+        chosen = Some(Chosen::Free);
+    }
+    ui.separator();
+    if entry(ui, keys::DELETE, Some(DELETE_KEY), Ok(())) {
+        chosen = Some(Chosen::Delete);
+    }
+    chosen
 }
 
 /// `id` after a `panel.move` by nothing of every free element, which fixes them where they are (commands.md 9.9), in one

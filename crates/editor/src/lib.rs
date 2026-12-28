@@ -66,7 +66,7 @@ pub use frames::{InFrame, Seen};
 pub use framing::{NewStructure, paint_structure_mark};
 pub use ghost::{call_size, paint_call, primitive_size};
 pub use hints::{ALT, CTRL};
-pub use menu::{Entry, NO_CALL, NOTHING_GOES_INTO, Word, Words};
+pub use menu::{Entry, NO_CALL, NOT_FIXED, NOTHING_GOES_INTO, Word, Words};
 pub use open::{Leave, OpenEnd};
 pub use parts::PartAsked;
 pub use quick::{Bends, Dragged, FrameBends, Quick, Source, centred};
