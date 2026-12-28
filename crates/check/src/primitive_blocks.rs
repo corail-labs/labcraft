@@ -269,7 +269,7 @@ mod tests {
         let known = |text: &str| is_block_file("libs/core/pow.lcf", text.as_bytes(), &Limits::default());
         assert!(known(&format!("\u{FEFF}{pow}")), "a byte order mark");
         assert!(known(&pow.replace('\n', "\r\n")), "CR LF");
-        assert!(known(&pow.replacen("x: N, exponent", "x: N,  exponent", 1)), "a space more");
+        assert!(known(&pow.replacen("x: T, exponent", "x: T,  exponent", 1)), "a space more");
         assert!(known(&format!("{pow}\n")), "a line feed more at the end");
         assert!(!known(&pow.replacen("exponent: i32", "exponent: f64", 1)), "another type");
         assert!(!known(&pow.replacen("a constant.", "a constant!", 1)), "another comment");

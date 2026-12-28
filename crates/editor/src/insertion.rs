@@ -49,9 +49,9 @@ pub enum SlotTy {
     Named(String),
     /// A type that holds type variables, by its text and theirs (`queue<T>`): any type of that form.
     Generic { shape: String, variables: Vec<String> },
-    /// A type variable bound to numbers (`N: Number`), or what such numbers give (`A·B`, `√N`).
+    /// A type variable bound to numbers (`T: Number`), or what such numbers give (`A·B`, `√T`).
     Numbers,
-    /// A type variable bound to the integers without a unit (`I: Integer`), or to them and `bool` (`B: Bits`, spec 3.5).
+    /// A type variable bound to the integers without a unit (`T: Integer`), or to them and `bool` (`T: Bits`, spec 3.5).
     Bounded(Bound),
     /// A type variable without a bound, or a type the catalog cannot read: anything.
     Any,

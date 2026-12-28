@@ -2890,9 +2890,9 @@ What the grammar alone does not say:
 The signatures of the library functions that this document and `examples/` use, written as
 declarations without a body. Conventions:
 
-- `N` is a type variable bound by `Number` and `T` a variable without a bound (3.5); each stands
-  for a whole type, unit included. When the unit of a result follows a rule of 3.3, the result type
-  says it informally (`A·B`, `√N`) and a comment gives the rule.
+- A signature with one type variable names it `T`, with a bound or without one (3.5); `core.mul` and `core.div`, whose
+  two inputs can differ, name theirs `A` and `B`. Each stands for a whole type, unit included. When the unit of a
+  result follows a rule of 3.3, the result type says it informally (`A·B`, `√T`) and a comment gives the rule.
 - A parameter of kind *unit*, *category* or *element* (R-1, R-5) shows its kind in place of a type:
   `unit: kind unit`.
 - `after:` (R-15) exists on every call and is not repeated.
@@ -2900,29 +2900,29 @@ declarations without a body. Conventions:
 ### A.1 `core`
 
 ```text
-fn core.add<N: Number>(a: N, b: N) -> (result: N)               // same dimension; unit of `a` (3.3); an integer that overflows: a fault (8.2)
-fn core.sub<N: Number>(a: N, b: N) -> (result: N)               // same dimension; unit of `a`
+fn core.add<T: Number>(a: T, b: T) -> (result: T)               // same dimension; unit of `a` (3.3); an integer that overflows: a fault (8.2)
+fn core.sub<T: Number>(a: T, b: T) -> (result: T)               // same dimension; unit of `a`
 fn core.mul<A: Number, B: Number>(a: A, b: B) -> (result: A·B)  // exponents add
 fn core.div<A: Number, B: Number>(a: A, b: B) -> (result: A/B)  // exponents subtract; integers give f64 (3.4); x/0: inf or nan
-fn core.abs<N: Number>(x: N) -> (result: N)                     // of a complex number: its magnitude, with no imaginary part
-fn core.neg<N: Number>(x: N) -> (result: N)
-fn core.sqrt<N: Number>(x: N) -> (result: √N)                   // exponents halved; rejected if odd; integers give f64
-fn core.pow<N: Number>(x: N, exponent: i32) -> (result: N^exponent)   // constant exponent; integers give f64; by squaring
-fn core.min<N: Number>(a: N, b: N) -> (result: N)               // same dimension; nan gives nan, -0 is below 0
-fn core.max<N: Number>(a: N, b: N) -> (result: N)               // same dimension
+fn core.abs<T: Number>(x: T) -> (result: T)                     // of a complex number: its magnitude, with no imaginary part
+fn core.neg<T: Number>(x: T) -> (result: T)
+fn core.sqrt<T: Number>(x: T) -> (result: √T)                   // exponents halved; rejected if odd; integers give f64
+fn core.pow<T: Number>(x: T, exponent: i32) -> (result: T^exponent)   // constant exponent; integers give f64; by squaring
+fn core.min<T: Number>(a: T, b: T) -> (result: T)               // same dimension; nan gives nan, -0 is below 0
+fn core.max<T: Number>(a: T, b: T) -> (result: T)               // same dimension
 
-fn core.lt<N: Number>(a: N, b: N) -> (result: bool)             // same for le, gt, ge; no complex numbers
+fn core.lt<T: Number>(a: T, b: T) -> (result: bool)             // same for le, gt, ge; no complex numbers
 fn core.eq<T>(a: T, b: T) -> (result: bool)                     // same for ne
-fn core.and<B: Bits>(a: B, b: B) -> (result: B)                 // same for or, xor; logical on bool, bit by bit on an integer
-fn core.not<B: Bits>(a: B) -> (result: B)
-fn core.shl<I: Integer>(x: I, count: i32) -> (result: I)        // bits out are lost
-fn core.shr<I: Integer>(x: I, count: i32) -> (result: I)        // a signed type copies its sign bit
-fn core.quotient<I: Integer>(a: I, b: I) -> (result: I)         // rounded toward −∞; by 0: a fault
-fn core.remainder<I: Integer>(a: I, b: I) -> (result: I)        // a − b × quotient: the sign of b
+fn core.and<T: Bits>(a: T, b: T) -> (result: T)                 // same for or, xor; logical on bool, bit by bit on an integer
+fn core.not<T: Bits>(a: T) -> (result: T)
+fn core.shl<T: Integer>(x: T, count: i32) -> (result: T)        // bits out are lost
+fn core.shr<T: Integer>(x: T, count: i32) -> (result: T)        // a signed type copies its sign bit
+fn core.quotient<T: Integer>(a: T, b: T) -> (result: T)         // rounded toward −∞; by 0: a fault
+fn core.remainder<T: Integer>(a: T, b: T) -> (result: T)        // a − b × quotient: the sign of b
 fn core.select<T>(condition: bool, if_true: T, if_false: T) -> (result: T)
 
 fn core.with_unit(x: f64, unit: kind unit) -> (result: f64[unit])     // `core.with_unit(raw, [V])`
-fn core.unitless<N: Number>(x: N, unit: kind unit) -> (result: f64)   // unit of the dimension of `x`
+fn core.unitless<T: Number>(x: T, unit: kind unit) -> (result: f64)   // unit of the dimension of `x`
 fn core.to_i32(x: f64) -> (result: i32)                         // narrowing (3.4), toward zero
 fn core.round_to_i32(x: f64) -> (result: i32)                   // to the nearest, a half to even
 fn core.to_f32(x: f64) -> (result: f32)
@@ -2966,8 +2966,8 @@ as a D has its file in `libs/core`, holding these sections; its glyph stays in t
 of its family (visual notation 3.2), except the unit of `with_unit`
 and `unitless`, which the call gives and which stays a text; `core.call`, without a glyph, has the ordinary block. The
 file declares the terminals of the primitive,
-`extern rust(crate: "labcraft-runtime", function: "add")` then `fn add<N: Number>(a: N, b: N) -> (result: N)`, with the
-types that the grammar writes: the signature that counts is the one above, whose `A·B`, `√N` and `unit: kind unit`
+`extern rust(crate: "labcraft-runtime", function: "add")` then `fn add<T: Number>(a: T, b: T) -> (result: T)`, with the
+types that the grammar writes: the signature that counts is the one above, whose `A·B`, `√T` and `unit: kind unit`
 no file writes (a type variable stands for them, and `unit`, which is no terminal, is left out). These files are no
 library: `use core` names the primitives, and `check` says nothing of them, since a file of `libs/core` as LabCraft
 embeds it, known by its name and its canonical form (5.2, under the limits of the command) in whatever folder `check`
@@ -3047,7 +3047,7 @@ fn array.slice<T>(array: [T], start: i32 = 0, length: i32 = …,
                   err: error = none) -> (array: [T], err: error)
 fn array.from_rows<T>(rows: [[T]], err: error = none) -> (array: [T; 2], err: error)
 fn array.to_rows<T>(array: [T; 2]) -> (rows: [[T]])
-fn array.sum<N: Number>(values: [N]) -> (sum: N)
+fn array.sum<T: Number>(values: [T]) -> (sum: T)
 
 fn string.concat(parts: string...) -> (text: string)       // 5.4
 fn string.join(parts: [string]) -> (text: string)

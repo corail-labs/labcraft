@@ -388,7 +388,7 @@ fn part(ui: &mut egui::Ui, title: &str) {
     ui.label(RichText::new(title).strong());
 }
 
-/// What each type variable of these terminals stands for, once each: `B` of `core.and`, which only the signature says otherwise.
+/// What each type variable of these terminals stands for, once each: `T` of `core.and`, which only the signature says otherwise.
 fn variables<'a>(ui: &mut egui::Ui, slots: impl Iterator<Item = &'a Slot>, tokens: &Tokens) {
     let mut said: Vec<&str> = Vec::new();
     for slot in slots {

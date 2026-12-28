@@ -85,14 +85,14 @@ fn output_text(output: PrimitiveOutput, variables: &[&str]) -> String {
         PrimitiveOutput::Is(ty) => type_text(ty, variables),
         PrimitiveOutput::Product => "A·B".to_owned(),
         PrimitiveOutput::Quotient => "A/B".to_owned(),
-        PrimitiveOutput::Root => "√N".to_owned(),
-        PrimitiveOutput::Power => "N^exponent".to_owned(),
+        PrimitiveOutput::Root => "√T".to_owned(),
+        PrimitiveOutput::Power => "T^exponent".to_owned(),
         PrimitiveOutput::WithUnit => "f64[unit]".to_owned(),
         PrimitiveOutput::Slice => "[T]".to_owned(),
     }
 }
 
-/// `fn core.add<N: Number>(a: N, b: N) -> (result: N)`, as appendix A writes it.
+/// `fn core.add<T: Number>(a: T, b: T) -> (result: T)`, as appendix A writes it.
 pub fn primitive_signature(primitive: &Primitive) -> String {
     let variables = primitive.variables.names;
     let generics = if variables.is_empty() {

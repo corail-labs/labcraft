@@ -308,9 +308,9 @@ writes it, and `fit` what the rule of fit (spec 3.3, 3.4) judges it by, which ho
 
 - `{ "number": "f64", "unit": "mV" }`: a number, its kind and its unit, `unit` absent for a number without one;
 - `{ "base": "duration" }`: `bool`, `string`, `bytes`, `timestamp`, `duration` or `error`;
-- `{ "variable": "N", "bound": "Number" }`: a type variable of the signature, `bound` absent when it has none;
+- `{ "variable": "T", "bound": "Number" }`: a type variable of the signature, `bound` absent when it has none;
 - `{ "numbers": ["A", "B"] }`: a number that the call works out from the type variables or the parameters it names
-  (`A·B`, `√N`, `f64[unit]`);
+  (`A·B`, `√T`, `f64[unit]`);
 - `{ "array": { "variable": "T" }, "dimensions": 2 }`: an array of a type variable, `dimensions` absent when the type
   does not write them; any other array is a `shape`, and so is one in more than 16 arrays;
 - `{ "shape": "visa.Session" }`: any other type, by its text; two such types match when their texts are equal, a `…`

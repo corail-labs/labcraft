@@ -772,7 +772,7 @@ not read opens on `Text`.
   It says:
   - of a node: the node drawn as on the canvas, a wire and a name at each of its terminals; the documentation of the
     function it calls; then its inputs and its outputs, each with its name, its type, its default and its description, and what a
-    type variable of a terminal stands for (`B` of `core.and`: a bool or an integer without a unit). A
+    type variable of a terminal stands for (`T` of `core.and`: a bool or an integer without a unit). A
     node that makes a value of a type has the documentation of the type, with its fields or its variants;
   - of a structure, a wire, a constant or a terminal of the function: what it is and what can be done with it, a wire by what it
     carries;

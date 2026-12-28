@@ -462,7 +462,7 @@ fn a_terminal_selected_is_marked_in_the_help_of_its_node() {
         assert_eq!(marked(&harness), [mark], "{name}");
         shot(&mut harness, &format!("help-terminal-{mark}"));
     }
-    assert!(help_starts(&harness, "B stands for a type: a bool or an integer without a unit. Each call has its own."), "{:?}", texts(&harness));
+    assert!(help_starts(&harness, "T stands for a type: a bool or an integer without a unit. Each call has its own."), "{:?}", texts(&harness));
     f1(&mut harness);
     assert!(has_keyboard(&harness, "core.and") && marked(&harness) == ["result"], "F1 keeps it");
     f1(&mut harness);

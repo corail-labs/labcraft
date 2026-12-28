@@ -3417,19 +3417,19 @@ fn drawing_and_block(files: &[(&str, &str)], call: &str, view: &ViewState) -> (A
 
 /// The entry of `core.add` as `functions.list` gives it.
 fn add_listed() -> insertion::Listed {
-    let number = serde_json::json!({ "variable": "N", "bound": "Number" });
+    let number = serde_json::json!({ "variable": "T", "bound": "Number" });
     let typed = serde_json::json!({
         "inputs": [
-            { "name": "a", "type": "N", "fit": number, "required": true },
-            { "name": "b", "type": "N", "fit": number, "required": true },
+            { "name": "a", "type": "T", "fit": number, "required": true },
+            { "name": "b", "type": "T", "fit": number, "required": true },
         ],
-        "outputs": [{ "name": "result", "type": "N", "fit": number }],
+        "outputs": [{ "name": "result", "type": "T", "fit": number }],
     });
     insertion::Listed {
         name: "core.add".to_owned(),
         library: "core".to_owned(),
         kind: "function".to_owned(),
-        signature: "fn core.add<N: Number>(a: N, b: N) -> (result: N)".to_owned(),
+        signature: "fn core.add<T: Number>(a: T, b: T) -> (result: T)".to_owned(),
         typed: serde_json::from_value(typed).unwrap(),
     }
 }

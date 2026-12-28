@@ -4,7 +4,7 @@ labcraft 1
 /// The block of a primitive of `core` (appendix A.1): this file gives its terminals and its outline; its signature
 /// is that of appendix A.1, which this one follows as far as the grammar writes it.
 extern rust(crate: "labcraft-runtime", function: "unitless")
-fn unitless<N: Number>(x: N) -> (result: f64)
+fn unitless<T: Number>(x: T) -> (result: f64)
 
 terminals {
     top 2
