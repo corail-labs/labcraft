@@ -290,6 +290,16 @@ impl<'a> Wires<'a> {
         }
     }
 
+    /// `wire`, as a command names it, by a name that [`Wires::resolve`] takes: the wire into a `collect` or a `last` by its loop, as an entry of
+    /// `layout` names it (spec 11), when its own name designates no node, or is one of `several`.
+    pub fn as_entry<'w>(&self, edit: &Edit, judge: &dyn Judge, several: &HashSet<Name>, wire: &'w str, arm: Option<&str>) -> Cow<'w, str> {
+        if self.resolve(edit, wire).is_some_and(|drawn| !by_one_of(edit, several, wire, drawn)) {
+            return Cow::Borrowed(wire);
+        }
+        let found = edit.body_function().and_then(|function| crate::wire::find_in_arm(edit, judge, function, wire, arm));
+        found.map_or(Cow::Borrowed(wire), |found| crate::wire::by_its_loop(edit, wire, &found))
+    }
+
     /// The wire drawn that an entry designates, read as spec 11 reads it: none when it designates none, or several.
     fn designated(&self, edit: &Edit, (value, node, input): &Texts) -> Option<&'a WireDrawn> {
         match self.named(edit, (value, node, input.as_deref()), Writer::Entry, 2).as_slice() {
@@ -411,6 +421,8 @@ pub(crate) fn check_via(via: &[Point]) -> Result<(), EditError> {
 pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<&str>, via: &[Point], edited: &mut Edited) -> Result<(), EditError> {
     check_via(via)?;
     let function = edit.body_function()?.clone();
+    // Several lines of the name take the value (9.2).
+    let mut shared = None;
     match arm {
         // Named with its arm, as `wire.disconnect` names it.
         Some(arm) => {
@@ -420,9 +432,11 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
         None => {
             if let Err(error) = crate::wire::find(edit, judge, &function, wire)
                 && error.code == "edit.ambiguous"
-                && error.parameter == Some("arm")
             {
-                return Err(error);
+                if error.parameter == Some("arm") {
+                    return Err(error);
+                }
+                shared = Some(error);
             }
         }
     }
@@ -431,6 +445,7 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
         return Err(EditError::invalid("wire", "the function is not drawn now, so no wire of it can be routed"));
     }
     let wires = Wires::of(edit, &drawn);
+    let wire = &*wires.as_entry(edit, judge, &crate::fragment::names_of_several(&function), wire, arm);
     let found = match wires.chosen(edit, wire) {
         // A `yield` that the name of its `layout` entry would not tell apart: from the other arms, or from the selector.
         Err(error) if arm.is_some() && error.code == "edit.ambiguous" => {
@@ -444,6 +459,8 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
                 format!("`{}` {why}: the `layout` section keeps the automatic route of such a wire (spec 11)", crate::cut(wire)),
             ));
         }
+        // The drawing names each of those lines by itself.
+        Err(error) if error.code == "edit.unknown" => return Err(shared.unwrap_or(error)),
         found => found?.clone(),
     };
     // The wire is found also by a name that the other lines leave to its node. A name of several lines names no node for a command, all

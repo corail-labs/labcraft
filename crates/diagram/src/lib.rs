@@ -515,7 +515,7 @@ fn shapes(
     let (plan, sources) = values::plan(graph, placement, &placed_of);
     drawing.trace = plan;
     let command_names = command_names(graph);
-    let twice = yields_named_twice(graph, &command_names);
+    let twice = Twice { yields: yields_named_twice(graph, &command_names), gathers: gathers_named_twice(graph) };
     // The function's frame, then each node, a structure with its frame before what it holds.
     if let (Some(body), Some(frame)) = (graph.bodies.first(), placement.frames.first()) {
         drawing.loose = frame_shapes(
@@ -1877,7 +1877,7 @@ fn wire_groups(
     sized: &[size::Sized],
     sources: &values::Sources,
     names: &[Option<String>],
-    twice: &HashSet<String>,
+    twice: &Twice,
 ) -> (Vec<GroupOfWires>, PillsPlaced) {
     let (Some(of), Some(routes)) = (graph.bodies.get(body), routes.get(body)) else { return (Vec::new(), HashMap::new()) };
     let core = frame_fill(placement.frames.get(body).map_or(0, |frame| frame.depth));
@@ -2566,19 +2566,60 @@ fn stable_of(graph: &Graph<'_>, end: &graph::End) -> Option<String> {
 
 /// A wire as an editing command names it ([`command_wire`]), with its arm when it is a `yield` that the name alone does
 /// not tell apart.
-fn wire_name(
-    graph: &Graph<'_>,
-    of: &graph::BodyOf,
-    body: usize,
-    wire: &graph::Wire,
-    names: &[Option<String>],
-    twice: &HashSet<String>,
-) -> Option<WireName> {
-    let name = command_wire(graph, of, body, wire, names)?;
-    Some(match is_yield(of, wire) && twice.contains(&name) {
+fn wire_name(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph::Wire, names: &[Option<String>], twice: &Twice) -> Option<WireName> {
+    let (value, end) = command_ends(graph, of, body, wire, names)?;
+    if let graph::End::Right(index) = wire.to
+        && twice.gathers.contains(&(body, index))
+        && let Some(line) = of.right.get(index).map(|terminal| terminal.line).filter(|line| *line > 0)
+    {
+        return Some(WireName::new(format!("{value} -> @{line}")));
+    }
+    let name = format!("{value} -> {end}");
+    Some(match is_yield(of, wire) && twice.yields.contains(&name) {
         true => WireName::in_arm(name, of.traced.clone()),
         false => WireName::new(name),
     })
+}
+
+/// The wires whose name alone does not tell them apart (commands.md 9.2).
+struct Twice {
+    /// The names of those into a `yield`, which its arm tells apart: [`yields_named_twice`].
+    yields: HashSet<String>,
+    /// The terminals of those into a `collect` or a `last`, which its line tells apart: [`gathers_named_twice`].
+    gathers: HashSet<(usize, usize)>,
+}
+
+/// The `collect` and `last` terminals, by their body and their place on its right, whose wire has the name of another one: the same value
+/// goes to a node of that name, or to the `yield`, the `collect` or the `last` that gives an output of that name.
+fn gathers_named_twice(graph: &Graph<'_>) -> HashSet<(usize, usize)> {
+    /// The nodes that a value enters under one name, and the gathers among them.
+    type Entered = (HashSet<usize>, Vec<(usize, usize)>);
+    let mut entered: HashMap<(&str, &str), Entered> = HashMap::new();
+    for (body, of) in graph.bodies.iter().enumerate() {
+        for wire in &of.wires {
+            let value = wire.name.split('.').next().unwrap_or_default();
+            match wire.to {
+                graph::End::Node { node, terminal } => {
+                    let Some(found) = graph.nodes.get(node) else { continue };
+                    // An outer value that crosses the edge of a structure enters none of its inputs.
+                    if !matches!(&found.kind, Kind::Structure(structure) if terminal >= structure.own_inputs) {
+                        entered.entry((value, found.key.as_str())).or_default().0.insert(node);
+                    }
+                }
+                graph::End::Right(index) => {
+                    let (Some(owner), Some(terminal)) = (of.owner, of.right.get(index)) else { continue };
+                    let gathers = matches!(terminal.edge, graph::Edge::Collect | graph::Edge::Last);
+                    if gathers || terminal.edge == graph::Edge::Yield {
+                        let entry = entered.entry((value, terminal.terminal.name.as_str())).or_default();
+                        entry.0.insert(owner);
+                        entry.1.extend(gathers.then_some((body, index)));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    entered.into_values().filter(|(nodes, _)| nodes.len() > 1).flat_map(|(_, gathers)| gathers).collect()
 }
 
 /// Whether a wire goes to the `yield` of its arm.

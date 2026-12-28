@@ -472,3 +472,57 @@ fn a_last_is_wired_under_the_name_that_the_drawing_gives_it() {
     assert!(after.contains("                last k\n") && after.contains("core.abs(x)\n"), "{after}");
     assert_eq!(result["commands"][1]["renamed"][0]["from"], "@8", "{result}");
 }
+
+/// The wire into a `last` whose name another node has, as the drawing names it: by the output of its loop, or by its line, 9, when its value
+/// goes into that node too (commands.md 9.2). That name selects it, routes it, also in a batch where a node added before moves the line, and
+/// arranges it. Its entry names the loop, by the label that the command gives it (spec 11).
+#[test]
+fn the_wire_into_a_last_is_selected_routed_and_arranged_by_the_name_of_the_drawing() {
+    for (last, name) in [("k", "k -> v"), ("x", "x -> @9")] {
+        let main = format!(
+            "use core\n\nfn main(c: bool, x: f64, k: f64) -> (y: f64) {{\n    r = match c {{\n        true => {{\n            v = loop {{\n                last {last}\n                until c\n            }}\n            yield v\n        }}\n        false => {{\n            v = core.abs(x)\n            yield v\n        }}\n    }}\n    y = r\n}}\n"
+        );
+        let (mut session, memory) = project(&main, &[]);
+        session.with_window();
+        let drawing = drawn(&mut session, "main.lcf", &format!("labcraft 1\n\n{main}"));
+        let named: Vec<String> =
+            drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| &wire.named).map(ToString::to_string).collect();
+        assert_eq!(named.iter().filter(|wire| *wire == name).count(), 1, "{name}: {named:?}");
+        ok(&mut session, "view.open", json!({ "folder": "." }));
+        ok(&mut session, "view.show_function", json!({ "function": "main" }));
+        assert_eq!(ok(&mut session, "view.select", json!({ "function": "main", "wires": [name] })), json!({ "selected": 1 }), "{name}");
+
+        let route = json!({ "file": "main.lcf", "wire": name, "via": [[24, 40]] });
+        let entry = format!("    wire {last} -> #v via (24, 40)\n");
+        ok(&mut session, "wire.route", route.clone());
+        let routed = text(&memory, "/p/main.lcf");
+        assert!(routed.contains("            #v: v = loop {\n") && routed.contains(&entry), "{name}: {routed}");
+        ok(&mut session, "layout.arrange", json!({ "file": "main.lcf", "wires": [name] }));
+        let arranged = text(&memory, "/p/main.lcf");
+        assert!(!arranged.contains(" via "), "{name}: {arranged}");
+
+        let (mut session, memory) = project(&main, &[]);
+        let commands = json!([
+            { "id": "node.add", "params": { "file": "main.lcf", "call": "core.neg" } },
+            { "id": "wire.route", "params": route },
+        ]);
+        ok(&mut session, "commands.batch", json!({ "commands": commands }));
+        let routed = text(&memory, "/p/main.lcf");
+        assert!(routed.contains("            #v: v = loop {\n") && routed.contains(&entry), "{name}, in a batch: {routed}");
+    }
+}
+
+/// A new wire drawn with a bend into a `last` whose name another node has: the window connects it and writes its route in one batch, both by
+/// the line of the `last`.
+#[test]
+fn a_wire_drawn_with_a_bend_into_a_last_beside_a_node_of_its_name_has_its_route() {
+    let main = "use core\n\nfn main(c: bool, x: f64, k: f64) -> (y: f64) {\n    r = match c {\n        true => {\n            v = loop {\n                last ?\n                until c\n            }\n            yield v\n        }\n        false => {\n            v = core.abs(k)\n            yield v\n        }\n    }\n    y = r\n}\n";
+    let (mut session, memory) = project(main, &[]);
+    let commands = json!([
+        { "id": "wire.connect", "params": { "file": "main.lcf", "from": "k", "to": "@9" } },
+        { "id": "wire.route", "params": { "file": "main.lcf", "wire": "k -> @9", "via": [[24, 40]] } },
+    ]);
+    ok(&mut session, "commands.batch", json!({ "commands": commands }));
+    let after = text(&memory, "/p/main.lcf");
+    assert!(after.contains("                last k\n") && after.contains("    wire k -> #v via (24, 40)\n"), "{after}");
+}

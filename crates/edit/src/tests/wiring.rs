@@ -333,6 +333,24 @@ fn the_output_of_a_loop_and_a_node_of_its_name_are_ambiguous() {
     gives(&before, constant("@4"), &a_match_and_a_loop("true", "on"));
 }
 
+/// A wire that is there is found by the value that it carries: `off` goes into the selector alone, though the `collect` gives the name too.
+#[test]
+fn a_wire_into_a_selector_is_removed_beside_a_loop_that_gives_the_name() {
+    gives(&a_match_and_a_loop("off", "on"), disconnect("off -> b"), &a_match_and_a_loop("?", "on"));
+}
+
+/// A value that goes into both is `edit.ambiguous` under their name (commands.md 9.2, "Names that fail"): the line tells its wires apart.
+#[test]
+fn a_wire_that_two_lines_of_a_name_read_is_named_by_the_line() {
+    let before = a_match_and_a_loop("on", "on");
+    let error = refused(&before, disconnect("on -> b"), "edit.ambiguous");
+    assert_eq!((error.parameter, error.expected), (Some("wire"), vec!["on -> @4".to_owned(), "on -> @11".to_owned()]));
+    gives(&before, disconnect("on -> @11"), &a_match_and_a_loop("on", "?"));
+    gives(&before, disconnect("on -> @4"), &a_match_and_a_loop("?", "on"));
+    // The line of the `collect`, which does not read `off`.
+    refused(&a_match_and_a_loop("off", "on"), disconnect("off -> @11"), "edit.unknown");
+}
+
 /// A wire that is there names the `collect` still, by the value that it carries.
 #[test]
 fn a_wire_into_a_collect_is_removed_beside_a_node_of_the_name() {
@@ -370,11 +388,16 @@ fn a_last_is_named_by_its_line() {
     refused(&before, replace("c", "@10"), "edit.unknown");
 }
 
-/// A node goes into the wire of a `last` whose name another node has: the line of the `last` moves with the new node.
+/// A node goes into the wire of a `last` whose name another node has: the line of the `last` moves with the new node. The name is enough
+/// where that node reads another value.
 #[test]
 fn a_node_goes_into_the_wire_of_a_last_beside_a_node_of_its_name() {
-    let after = a_last_and_a_node("abs", "x").replace("            v = loop {\n", "            v = loop {\n                abs = core.abs(x)\n");
-    gives(&a_last_and_a_node("x", "x"), into("core.abs", "x -> v"), &after);
+    for (read, wire) in [("k", "x -> v"), ("x", "x -> @9")] {
+        let after = a_last_and_a_node("abs", read).replace("            v = loop {\n", "            v = loop {\n                abs = core.abs(x)\n");
+        gives(&a_last_and_a_node("x", read), into("core.abs", wire), &after);
+    }
+    let error = refused(&a_last_and_a_node("x", "x"), into("core.abs", "x -> v"), "edit.ambiguous");
+    assert_eq!((error.parameter, error.expected), (Some("into"), vec!["x -> @9".to_owned(), "x -> @15".to_owned()]));
 }
 
 /// Two loops that give one name: `expected` has the line of each `collect`.

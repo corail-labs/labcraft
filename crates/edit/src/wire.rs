@@ -2,6 +2,7 @@
 //! the value at the input, disconnecting takes it out as `node.delete` does. A value wired to an output of the function
 //! takes the name of the output, and gives it back when unwired (visual notation 2.4).
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_graph::{Arg, Function, Gather, Label, LayoutKind, Operand, OrderRef, Path, Pattern, Rhs, Statement, StatementKind, Target};
@@ -1035,11 +1036,22 @@ fn find_wire(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &str, ar
     if let Some(output) = output {
         return from_output(edit, function, &from, &output);
     }
-    if let Some(found) = structure_wire(edit, judge, function, &from, &to, arm)? {
+    // A name of a `collect` or a `last`: the one line that the wire enters, among all those that bear it.
+    let entered = match &end_name {
+        InputName::Node(name, Part::Alone) if arm.is_none() => entered(edit, judge, function, &from, name)?,
+        _ => None,
+    };
+    let gathered = entered.as_ref().filter(|loc| is_gather(function, loc));
+    if (entered.is_none() || gathered.is_some())
+        && let Some(found) = structure_wire(edit, judge, function, (&from, &to), arm, gathered)?
+    {
         return Ok(found);
     }
     let InputName::Node(node_name, part) = end_name else { return Err(EditError::internal("an output")) };
-    let loc = node(edit, function, &node_name, "wire")?;
+    let loc = match entered {
+        Some(loc) => loc,
+        None => node(edit, function, &node_name, "wire")?,
+    };
     let statement = scope::statement(function, &loc).cloned().ok_or_else(|| EditError::internal("a node that went"))?;
     let (name, label) = match from.strip_prefix('#') {
         Some(label) => (edit.names.find(label), true),
@@ -1148,14 +1160,77 @@ fn find_wire(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &str, ar
     }
 }
 
-/// A wire to a part of a structure: a `yield` (with `arm`), a `collect`, the `until` of a loop or the `next` of a carry,
-/// as `wire.connect` names them (commands.md 9.2); none for a wire to anything else.
-fn structure_wire(edit: &Edit, judge: &dyn Judge, function: &Function, from: &str, to: &str, arm: Option<&str>) -> Result<Option<Found>, EditError> {
+/// The line that the wire of `from` enters, when `name` is that of a `collect` or a `last` (commands.md 9.2): this one, or another node of the
+/// name, whichever reads the value. `edit.ambiguous` when several do, `edit.unknown` when none does. None when no `collect` or `last` has the name.
+fn entered(edit: &Edit, judge: &dyn Judge, function: &Function, from: &str, name: &NodeName) -> Result<Option<Loc>, EditError> {
+    let gathers = gathers(edit, function, name);
+    if gathers.is_empty() {
+        return Ok(None);
+    }
+    let loops = gathers.iter().map(loop_of).collect::<Result<Vec<Loc>, EditError>>()?;
+    let value = edit.names.find(from);
+    let mut found = gathers;
+    // The nodes of the name, by any input, and the structures that give an output of the name, by the `yield` that gives it.
+    let nodes = crate::refs::find_nodes(edit, function, name);
+    let giving = structures_giving(edit, function, &name.text);
+    let others: BTreeSet<&Loc> = nodes.iter().chain(giving.iter().map(|(loc, _)| loc)).filter(|loc| !loops.contains(loc)).collect();
+    found.extend(others.into_iter().cloned());
+    found.retain(|loc| {
+        let (Some(value), Some(statement)) = (value, scope::statement(function, loc)) else { return false };
+        if let Some(operand) = operand(statement, Slot::Collect) {
+            return reads(operand, value);
+        }
+        // `b = x` draws no node, so no wire enters it.
+        if matches!(statement.kind, StatementKind::Binding { value: Rhs::Operand(Operand::Path(_)), .. }) {
+            return false;
+        }
+        let (bears, given) = (nodes.contains(loc), giving.iter().find(|(other, _)| other == loc).map(|(_, index)| *index));
+        slots_apart(edit, judge, statement, loc, |input| input.literal.is_some(), |read, _| read == value).iter().any(|(slot, _)| match slot {
+            Slot::Yield { index, .. } => given == Some(*index),
+            _ => bears,
+        })
+    });
+    match found.len() {
+        0 => Err(EditError::new("edit.unknown", format!("no wire `{from} -> {}` in this function", name.shown())).of("wire")),
+        1 => Ok(found.pop()),
+        count => {
+            let mut lines: Vec<Option<u32>> = found.iter().map(|loc| edit.lines.get(loc).copied()).collect();
+            lines.sort_unstable();
+            let named = |line: Option<u32>| format!("{from} -> {}", line.map_or_else(|| name.shown(), |line| format!("@{line}")));
+            let message = format!("`{from}` reaches {count} lines of the name `{}`: name the one meant by its line", name.shown());
+            Err(EditError::new("edit.ambiguous", message).of("wire").expecting(lines.into_iter().map(named).collect()))
+        }
+    }
+}
+
+/// `wire`, which is `found`, as an entry of `layout` names it (spec 11): the wire into a `collect` or a `last` by its loop, here by the line of
+/// that loop, which no other node has; another wire as it is.
+pub(crate) fn by_its_loop<'w>(edit: &Edit, wire: &'w str, found: &Found) -> Cow<'w, str> {
+    let line = match found {
+        Found::Reader { reader: Reader::Slot(loc, Slot::Collect), .. } => loop_of(loc).ok().and_then(|outer| edit.lines.get(&outer).copied()),
+        _ => None,
+    };
+    match (line, wire.split_once("->")) {
+        (Some(line), Some((from, _))) => Cow::Owned(format!("{} -> @{line}", from.trim())),
+        _ => Cow::Borrowed(wire),
+    }
+}
+
+/// A wire to a part of a structure: a `yield` (with `arm`), a `collect` (`gathered`, as [`entered`] finds it), the `until` of a loop or the
+/// `next` of a carry, as `wire.connect` names them (commands.md 9.2); none for a wire to anything else.
+fn structure_wire(
+    edit: &Edit,
+    judge: &dyn Judge,
+    function: &Function,
+    (from, to): (&str, &str),
+    arm: Option<&str>,
+    gathered: Option<&Loc>,
+) -> Result<Option<Found>, EditError> {
     let name = InputName::parse(to, "wire")?;
     let InputName::Node(node_name, part) = &name else { return Ok(None) };
     // A `yield` named without its arm: the one arm whose `yield` reads the value, when the selector does not (9.2).
     let inferred: Option<String> = match (arm, part) {
-        (None, Part::Alone) if !node_name.is_label && node_name.line.is_none() => {
+        (None, Part::Alone) if gathered.is_none() && !node_name.is_label && node_name.line.is_none() => {
             let value = edit.names.find(from);
             structures_giving(edit, function, &node_name.text).into_iter().find_map(|(loc, index)| {
                 let statement = scope::statement(function, &loc)?;
@@ -1194,18 +1269,14 @@ fn structure_wire(edit: &Edit, judge: &dyn Judge, function: &Function, from: &st
             })
         })
     };
-    let collected = (*part == Part::Alone && !node_name.is_label && !node_name.text.contains('@'))
-        .then(|| gathers(edit, function, node_name))
-        .and_then(|found| <[Loc; 1]>::try_from(found).ok())
-        .map(|[one]| End::Slot(one, Slot::Collect));
     let until = *part == Part::Alone || *part == Part::Name("until".to_owned());
-    let structural = arm.is_some() || matches!(part, Part::Next(_)) || collected.is_some() || (until && is_loop());
+    let structural = arm.is_some() || matches!(part, Part::Next(_)) || gathered.is_some() || (until && is_loop());
     if !structural {
         return Ok(None);
     }
-    let end = match collected.filter(|_| arm.is_none()) {
+    let end = match gathered {
         // The wire is there already: another node of the name does not hide it.
-        Some(end) => end,
+        Some(loc) => End::Slot(loc.clone(), Slot::Collect),
         None => resolve_end(edit, judge, function, &name, None, arm).map_err(|error| match error.parameter {
             Some("to") => error.of("wire"),
             _ => error,

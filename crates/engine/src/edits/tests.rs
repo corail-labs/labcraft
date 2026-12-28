@@ -928,7 +928,7 @@ fn a_name_of_two_nodes_names_none_and_an_entry_of_two_wires_stays() {
     let routed = "    wire w -> t.a via (160, 24)\n";
     let of_two_wires = "            w = core.neg(x)\n            t = core.add(w, 2)\n";
     for (second, entries, id, params, expected) in [
-        (WITHOUT_W, routed, "wire.route", json!({ "wire": "w -> t.a", "via": [[160, 40]] }), Err(("edit.unknown", Some("wire")))),
+        (WITHOUT_W, routed, "wire.route", json!({ "wire": "w -> t.a", "via": [[160, 40]] }), Err(("edit.ambiguous", Some("wire")))),
         (WITHOUT_W, "    node w at (40, 80)\n", "layout.arrange", json!({ "wires": ["w -> t.a"] }), Err(("edit.ambiguous", Some("wires")))),
         (of_two_wires, routed, "layout.arrange", json!({ "wires": ["w -> @9.a"] }), Ok(())),
         (of_two_wires, routed, "layout.arrange", json!({ "wires": ["w -> @14.a"] }), Ok(())),

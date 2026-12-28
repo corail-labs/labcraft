@@ -945,8 +945,10 @@ file and calls a command uses one vocabulary.
     output is also an output of the function is named by it no more: that name names the output. A command that writes an
     input also takes a `collect` or a `last` by its own line, `@9`, as it takes a node. Where another loop gives the name, or
     another node bears it and takes a wire by it alone (the selector of a `match`), the name is `edit.ambiguous` for such a
-    command, and `expected` gives the line of each (`@4`, `@9`); a wire that is there is named by the output still. The
-    `layout` section has no such name (spec 11);
+    command, and `expected` gives the line of each (`@4`, `@9`). A wire that is there is named by the output still, and the value
+    that it carries tells which line it enters: only when that value goes to several lines of the name is it `edit.ambiguous`, and
+    `expected` gives each by its line (`on -> @4`, `on -> @9`), as the drawing then names the wire into the `collect` or the
+    `last`. The `layout` section has no such name (spec 11);
   - the `until` of a loop `n`, by `n.until`, which stays one name when `n` is also an output of the function (`until`
     is a keyword, so no carry bears that name), or by `n` alone when no `collect` or `last` of `n` gives an output named
     `n`: one that does is what `n` alone names. The `until` of a `for`

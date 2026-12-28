@@ -370,7 +370,7 @@ impl Canvas {
             return wiring::groups_of(drawing, at).into_iter().filter_map(wire_of).flat_map(|wire| wire.named.iter().cloned()).collect();
         }
         let Some(wire) = port.group.and_then(wire_of) else { return Vec::new() };
-        let end = wiring::wire_end(port);
+        let end = wiring::drawn_end(drawing, port);
         wire.named
             .iter()
             .filter(|named| named.wire.rsplit_once("->").is_some_and(|(_, to)| to.trim() == end || to.trim() == port.name))

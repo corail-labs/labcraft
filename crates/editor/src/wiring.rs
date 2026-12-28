@@ -894,7 +894,7 @@ impl Wiring {
                 }
                 let arm = |port: &Port| (!port.arm.is_empty()).then(|| port.arm.clone());
                 crate::Intent::Rewire {
-                    disconnect: vec![(format!("{} -> {}", old.value, wire_end(old)), arm(old))],
+                    disconnect: vec![(format!("{} -> {}", old.value, drawn_end(drawing, old)), arm(old))],
                     connect: vec![(source.name.clone(), target.name.clone(), replace, accept_mismatch, arm(target))],
                 }
             }
@@ -1123,14 +1123,21 @@ fn bound(drawing: &Drawing, body: usize, name: &str) -> Option<usize> {
     None
 }
 
-/// The end of a wire into `input` as `wire.disconnect` names it (commands.md 9.2): `node.input`, or an output of the
-/// function by its name.
-pub(crate) fn wire_end(input: &Port) -> String {
-    // A `collect` or a `last` named by its line: a wire that is there has the output of its loop for its end.
-    if input.frame && input.name.starts_with('@') && !input.name.contains('.') {
-        return input.caption.clone();
-    }
+/// The end of a new wire into `input` as a command names it (commands.md 9.2): `node.input`, or an output of the function by its name.
+fn wire_end(input: &Port) -> String {
     input.name.strip_prefix("output ").map_or_else(|| input.name.clone(), str::to_owned)
+}
+
+/// The end of the wire that `input` has, as the drawing names it: that of a new one, but for a `collect` or a `last` named by its line,
+/// whose wire has the output of its loop for its end where that name tells it apart.
+pub(crate) fn drawn_end(drawing: &Drawing, input: &Port) -> String {
+    let by_line = input.frame && input.name.starts_with('@') && !input.name.contains('.');
+    let wire = input.group.and_then(|group| drawing.groups.get(group)?.wire.as_ref());
+    let ends_there = |named: &labcraft_types::WireName| named.wire.rsplit_once("->").is_some_and(|(_, to)| to.trim() == input.name);
+    match by_line && !wire.is_some_and(|wire| wire.named.iter().any(ends_there)) {
+        true => input.caption.clone(),
+        false => wire_end(input),
+    }
 }
 
 /// The output whose value the input reads, whole, the one it sees. None when a line takes a field of it (`k = s.low`): no wire from the output

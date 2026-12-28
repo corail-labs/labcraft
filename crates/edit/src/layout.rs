@@ -2,6 +2,7 @@
 //! node, set its view or route a wire (spec 11), and nothing else of the file, but the label that a node gets when the
 //! section cannot name it otherwise (decision of the owner, 2026-11-17).
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_graph::{Attached, Function, Id, Label, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Rhs, StatementKind, View};
@@ -712,14 +713,18 @@ pub(crate) fn arrange(
     // routes, into a structure or to its `until` too. Each name stands for the wire drawn that it designates (spec 11).
     let drawn = if wires.is_empty() { Vec::new() } else { judge.wires(&edit.path, &edit.original) };
     let drawing = crate::route::Wires::of(edit, &drawn);
+    // A name of several nodes names none for a command (commands.md 9.2): the wire found by it is taken only when an entry has that name.
+    let several = if drawn.is_empty() { HashSet::new() } else { crate::fragment::names_of_several(function) };
+    let names: Vec<Cow<str>> = match drawn.is_empty() {
+        true => wires.iter().map(|wire| Cow::Borrowed(wire.wire.as_str())).collect(),
+        false => wires.iter().map(|wire| drawing.as_entry(edit, judge, &several, &wire.wire, wire.arm.as_deref())).collect(),
+    };
     // A `yield` named with its arm keeps its automatic route (spec 11): no entry names it, and the arm settles which.
-    let resolved: Vec<(&String, Option<&str>)> = wires.iter().map(|wire| (&wire.wire, drawing.resolve(edit, &wire.wire))).collect();
+    let resolved: Vec<(&str, Option<&str>)> = names.iter().map(|name| (&**name, drawing.resolve(edit, name))).collect();
     let taken: HashSet<&str> = resolved.iter().filter_map(|(_, drawn)| *drawn).collect();
     // A wire that the drawing does not give stands for the entries that write it.
     let written = std::cell::LazyCell::new(|| crate::route::Written::of(edit));
     let mut undrawn: HashSet<Id> = HashSet::new();
-    // A name of several nodes names none for a command (commands.md 9.2): the wire found by it is taken only when an entry has that name.
-    let several = if drawn.is_empty() { HashSet::new() } else { crate::fragment::names_of_several(function) };
     for (wire, (name, drawn)) in wires.iter().zip(&resolved) {
         refs::split_wire(name).map_err(|error| error.of("wires"))?;
         let is_drawn = drawn.is_some_and(|drawn| !crate::route::by_one_of(edit, &several, name, drawn));
