@@ -146,3 +146,25 @@ fn a_number_mistyped_is_refused_and_not_made_a_text() {
         );
     }
 }
+
+/// #1110: in `Inspector`, `Add input` says that it takes a default (`name, or name = 12 V`), typing `voltage = 12 V` opens
+/// the list of types on `f64[V]`, Enter adds `voltage: f64[V] = 12 V`, and `Add output` keeps its hint.
+#[test]
+fn inspector_add_input_hint_says_it_takes_a_default() {
+    use egui_kittest::kittest::NodeT as _;
+    let mut harness = bench("light");
+    let field = harness.get_by_role_and_label(egui::accesskit::Role::TextInput, "Add input");
+    assert_eq!(field.accesskit_node().placeholder(), Some("name, or name = 12 V"));
+    let output = harness.get_by_role_and_label(egui::accesskit::Role::TextInput, "Add output");
+    assert_eq!(output.accesskit_node().placeholder(), Some("name, then Enter"));
+    let at = field.rect().center();
+    click_at(&mut harness, at, Modifiers::NONE);
+    harness.input_mut().events.push(egui::Event::Text("voltage = 12 V".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    assert!(harness.query_by_label_contains("The type of input voltage").is_some(), "the list of types is open for `voltage = 12 V`");
+    take(&mut harness);
+    let text = text_of(&harness, "/p/main.lcf");
+    assert!(text.contains("voltage: f64[V] = 12 V"), "{text}");
+}

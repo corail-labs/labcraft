@@ -573,8 +573,9 @@ fn text(ui: &mut egui::Ui, id: Id, (key, value, lines): (&str, &str, bool), hint
         field.hint_text(hint)
     });
     if !lines && !response.has_focus() {
-        let fits = width_of(ui, RichText::new(value)) <= response.rect.width() - 2.0 * INSET;
-        whole_on_hover(response, fits, value);
+        let shown = if value.is_empty() { hint } else { value };
+        let fits = width_of(ui, RichText::new(shown)) <= response.rect.width() - 2.0 * INSET;
+        whole_on_hover(response, fits, shown);
     }
     Some(Answer::Text { key: key.to_owned(), value: given?.trim_end().to_owned() })
 }
