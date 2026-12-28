@@ -442,7 +442,7 @@ fn of_function(
                 terminals.push(Field::code(format!("{side} {}", slot.name), slot.ty.as_str()));
             }
         }
-        terminals.push(Field::text("Add input", "add input", "", "name, then Enter"));
+        terminals.push(Field::text("Add input", "add input", "", "name, or name = 12 V"));
         terminals.push(Field::text("Add output", "add output", "", "name, then Enter"));
         sections.push(Section::titled("Terminals", terminals));
     }
