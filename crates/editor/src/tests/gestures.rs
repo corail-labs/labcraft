@@ -585,17 +585,53 @@ fn a_wire_from_a_notch_keeps_its_start_in_a_new_drawing() {
 }
 
 /// The whole square of a notch is its start (notation 5): a second click gives the wire up on its middle, 8 right of the
-/// terminal outside, as on that terminal; 16 above the square, it does not.
+/// terminal outside, as on that terminal; 16 above the square, it does not. So it is for an arm, and for a loop.
 #[test]
 fn a_second_click_on_the_square_of_a_notch_gives_the_wire_up() {
-    let drawn = drawing(READ_IN_AN_ARM, &ViewState::default());
-    let notch = notch_of(&drawn, "y", "x");
-    for (first, second, gone) in [((0.0, 0.0), (8.0, 0.0), true), ((8.0, 0.0), (8.0, 4.0), true), ((8.0, 0.0), (8.0, -22.0), false)] {
+    let of_a_loop = "labcraft 1\n\nuse core\n\nfn main(x: f64, xs: [f64]) -> (y: f64) {\n    y = for v in xs {\n        a = core.add(v, x)\n        last a\n    }\n}\n";
+    for text in [READ_IN_AN_ARM, of_a_loop] {
+        let drawn = drawing(text, &ViewState::default());
+        let notch = notch_of(&drawn, "y", "x");
+        for (first, second, gone) in [((0.0, 0.0), (8.0, 0.0), true), ((8.0, 0.0), (8.0, 4.0), true), ((8.0, 0.0), (8.0, -22.0), false)] {
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            click_with(&ctx, &mut canvas, notch + Vec2::from(first), 0.2, egui::Modifiers::NONE, &on_wire());
+            assert!(canvas.wiring.is_some(), "{first:?}");
+            click_with(&ctx, &mut canvas, notch + Vec2::from(second), 1.0, egui::Modifiers::NONE, &on_wire());
+            assert_eq!(canvas.wiring.is_none(), gone, "{first:?} then {second:?}\n{text}");
+        }
+    }
+}
+
+/// The whole square of a carry takes a wire (notation 5): one from outside for its first value, one from inside for its `next`, across the
+/// 12 of the square; beside it, the edge of a `for` still takes a clause.
+#[test]
+fn the_whole_square_of_a_carry_takes_a_wire() {
+    let drawn = drawing(CARRY, &ViewState::default());
+    let (first, next) = (of_the_loop(&drawn, false, true, "n.n"), of_the_loop(&drawn, true, true, "n.next.n"));
+    let cases = [
+        ("s", port_of(&drawn, "s", false), first + Vec2::new(8.0, 0.0), "n.n"),
+        ("w", port_of(&drawn, "w", false), next + Vec2::new(8.0, 0.0), "n.next.n"),
+    ];
+    for (source, from, middle, reader) in cases {
+        for across in [-5.0, 0.0, 5.0] {
+            let (ctx, mut canvas) = canvas_of(&drawn);
+            let intents = drag_with(&ctx, &mut canvas, (from, middle + Vec2::new(across, 0.0)), 0.2, &on_wire());
+            let wired = intents.iter().any(|intent| matches!(intent, Intent::Wire { from, to, .. } if from == source && to == reader));
+            assert!(wired, "{source}, {across} from the middle: {intents:?}");
+        }
+    }
+}
+
+/// A double-click on the square of a carry opens the field of its first value (notation 2.7), as on its terminal outside.
+#[test]
+fn a_double_click_on_the_square_of_a_carry_opens_its_first_value() {
+    let drawn = drawing(CARRY, &ViewState::default());
+    let first = of_the_loop(&drawn, false, true, "n.n");
+    for across in [0.0, 8.0, 13.0] {
         let (ctx, mut canvas) = canvas_of(&drawn);
-        click_with(&ctx, &mut canvas, notch + Vec2::from(first), 0.2, egui::Modifiers::NONE, &on_wire());
-        assert!(canvas.wiring.is_some(), "{first:?}");
-        click_with(&ctx, &mut canvas, notch + Vec2::from(second), 1.0, egui::Modifiers::NONE, &on_wire());
-        assert_eq!(canvas.wiring.is_none(), gone, "{first:?} then {second:?}");
+        double_click(&ctx, &mut canvas, first + Vec2::new(across, 0.0), 0.2);
+        let kind = canvas.field.as_ref().map(|field| field.kind.clone());
+        assert_eq!(kind, Some(FieldKind::Constant { to: "n.n".to_owned(), arm: None, held: true }), "{across}");
     }
 }
 

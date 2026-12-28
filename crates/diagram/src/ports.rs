@@ -102,8 +102,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
     for (index, node) in graph.nodes.iter().enumerate() {
         let (Some(Some(at)), Some(&Some(placed))) = (context.terminals.get(index), context.placed_of.get(index)) else { continue };
         let structure = matches!(node.kind, Kind::Structure(_));
-        // The squares of a loop are those of the terminals inside, which its frame gives; those of another structure are of
-        // its own terminals, its arms having none.
+        // The squares of a loop are found with its frame, below, for its two terminals; those of another structure are its own.
         let (of_a_loop, of_arms) = match &node.kind {
             Kind::Structure(found) if found.kind.loops() => (Some(found), None),
             Kind::Structure(found) => (None, Some(found)),
@@ -478,7 +477,15 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     frame: true,
                     leads: groups.get(&(body, end)).copied().filter(|_| terminal.edge == Edge::Notch),
                     facing: crossing.as_ref().and_then(|_| outside.get(&(body, right, index)).copied()),
-                    square: crossing.map(|crossing| crossing.area((edge, frame.y + height))),
+                    // Of a loop, on the edge of its frame; an arm in tabs shares that of its structure.
+                    square: match (&crossing, shared) {
+                        (Some(crossing), _) => Some(crossing.area((edge, frame.y + height))),
+                        (None, Some((x, y))) => {
+                            let edge = if right { x + crossing::terminal_at() } else { x - crossing::terminal_at() };
+                            Some(Crossing::passing(&terminal.terminal).area((edge, y)))
+                        }
+                        (None, None) => None,
+                    },
                     notch: terminal.edge == Edge::Notch,
                     family: family_key(terminal.terminal.family),
                     // An element parameter is no value: its `ui.get` and `ui.set` nodes name it (spec 10.1).
@@ -540,7 +547,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 };
                 let inside = ports.len();
                 if let Some(other) = port.facing.and_then(|other| ports.get_mut(other)) {
-                    other.facing = Some(inside);
+                    (other.facing, other.square) = (Some(inside), port.square);
                 }
                 ports.push(port);
             }

@@ -843,7 +843,7 @@ pub struct Port {
     #[cfg_attr(feature = "serde", serde(default))]
     pub frame: bool,
     /// The box of the square on the edge of a structure that it is a terminal of, where a value crosses (notation 5), in
-    /// hundredths: of its two terminals, the one that a click on the square takes. None for another terminal.
+    /// hundredths: its two terminals share it. None for another terminal, that of an arm unfolded too, which is not beside it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub square: Option<Area>,
     /// The terminal on the other side of its square on the edge of a loop (notation 5), by its index in [`Drawing::ports`]: that

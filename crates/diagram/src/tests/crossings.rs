@@ -101,7 +101,7 @@ fn a_range_grows_outside_and_has_a_terminal_for_each_wired_bound() {
         let mut expected = vec![from - 200; outside];
         expected.push(800);
         assert_eq!(circles(&drawn.fine), expected, "{text}");
-        assert_eq!(crossing.outside_at(), 200 - from, "{text}");
+        assert_eq!(crossing.outside_at(), if outside == 0 { 0 } else { 200 - from }, "{text}");
         let Shape::Rect { height, .. } = drawn.square[0] else { panic!() };
         assert_eq!(height, if outside == 2 { 2000 } else { 1200 }, "{text}");
     }

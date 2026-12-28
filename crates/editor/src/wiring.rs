@@ -758,9 +758,8 @@ impl Wiring {
             .iter()
             .enumerate()
             .filter(|(index, port)| visible(port.within) && Some(*index) != start)
-            .map(|(index, port)| (index, distance(port, at)))
-            .filter(|(index, distance)| *distance <= reach && self.verdicts.get(*index).is_some_and(Option::is_some))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|(index, port)| self.verdicts.get(*index).is_some_and(Option::is_some) && distance(port, at) <= reach)
+            .min_by(|a, b| nearer(a.1, b.1, at))
             .map(|(index, _)| index);
         self.notch = None;
         // No terminal there: a notch on the edge of a structure stands for the value that enters by it.
@@ -1081,6 +1080,14 @@ pub(crate) fn distance(port: &Port, at: Pos2) -> f32 {
     if on_it { 0.0 } else { centre(port).distance(at) }
 }
 
+/// Which of two terminals is nearer `at`: by [`distance`], then, on the square that they share, by their centres, the one inside of
+/// the structure first on its middle.
+pub(crate) fn nearer(a: &Port, b: &Port, at: Pos2) -> std::cmp::Ordering {
+    let of = |port: &Port| (distance(port, at), centre(port).distance(at));
+    let ((a_near, a_centre), (b_near, b_centre)) = (of(a), of(b));
+    a_near.total_cmp(&b_near).then(a_centre.total_cmp(&b_centre)).then(b.frame.cmp(&a.frame))
+}
+
 /// The notches of the drawing (notation 5, "Outer values"), each with the value it lets in as its caption.
 fn notches(drawing: &Drawing) -> impl Iterator<Item = &Port> {
     drawing.ports.iter().filter(|port| is_notch(drawing, port))
@@ -1103,11 +1110,7 @@ pub(crate) fn notch_again(old: &Drawing, new: &Drawing, start: Pos2) -> Option<P
 /// The notch within `reach` units of `at` where a value enters a structure (notation 5, "Outer values"): the terminal of
 /// that value, and the notch, which has no name and which no command wires.
 pub(crate) fn notch_near<'d>(drawing: &'d Drawing, at: Pos2, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, &'d Port)> {
-    let (notch, _) = notches(drawing)
-        .filter(|port| visible(port.within))
-        .map(|port| (port, distance(port, at)))
-        .filter(|(_, distance)| *distance <= reach)
-        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let notch = notches(drawing).filter(|port| visible(port.within) && distance(port, at) <= reach).min_by(|a, b| nearer(a, b, at))?;
     // The value of that name in the body that binds it, which the notch says.
     Some((bound(drawing, notch.body, &notch.caption)?, notch))
 }

@@ -4626,11 +4626,10 @@ fn port_at(drawing: &Drawing, at: Pos2, reach: f32, visible: &dyn Fn(Option<usiz
         .real_ports()
         .iter()
         .enumerate()
-        .filter(|(_, port)| (!port.name.is_empty() || port.square.is_some()) && visible(port.within))
-        .map(|(index, port)| (index, wiring::distance(port, at)))
-        .filter(|(_, distance)| *distance <= reach)
-        .filter_map(|(index, distance)| Some((wiring::named_of_its_square(drawing, index)?, distance)))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .filter(|(_, port)| (!port.name.is_empty() || port.frame && port.square.is_some()) && visible(port.within))
+        .filter(|(_, port)| wiring::distance(port, at) <= reach)
+        .filter_map(|(index, port)| Some((wiring::named_of_its_square(drawing, index)?, port)))
+        .min_by(|a, b| wiring::nearer(a.1, b.1, at))
         .map(|(index, _)| index)
 }
 

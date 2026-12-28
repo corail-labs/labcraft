@@ -89,8 +89,11 @@ impl<'t> Crossing<'t> {
         Some((text, width))
     }
 
-    /// How far outside the edge the centre of its terminal outside is.
+    /// How far outside the edge the centre of its terminal outside is; on the edge for a range written whole, which has none.
     pub fn outside_at(&self) -> i64 {
+        if self.bounds.is_some_and(|(_, wired)| wired == 0) {
+            return 0;
+        }
         let grown = self.range().map_or(0, |(_, width)| width - style::crossing());
         terminal_at() + grown
     }

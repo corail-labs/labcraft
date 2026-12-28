@@ -426,7 +426,8 @@ pub(crate) fn input_under(
         let pill = box_of(port, offset);
         let distance = match pill {
             Some(rect) if rect.expand(2.0).contains(unit) => 0.0,
-            _ => point.distance(unit),
+            // The whole square on the edge of a structure stands for its terminals (notation 5).
+            _ => crate::wiring::distance(port, unit - offset),
         };
         if distance > reach || near.as_ref().is_some_and(|(best, ..)| *best <= distance) {
             continue;
