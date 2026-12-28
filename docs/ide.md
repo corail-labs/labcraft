@@ -67,8 +67,8 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
   draws the frame: on Windows the IDE, as the other Craft apps and VS Code do (its buttons at the right end of the
   bar, its edges resize the window); on macOS the system, its title bar see-through over the top bar; elsewhere
   `craft-window` decides. `LABCRAFT_TITLEBAR=system` keeps the frame of the system, `=app` asks for the IDE's.
-- **Left: what the user takes.** `Project` (the tree of the folder), `Palette` (the functions to place), and `Search` and
-  `Build`, which are to come (section 6), one shown at a time.
+- **Left: what the user takes.** `Project` (the tree of the folder), `Palette` (the functions to place), `Search` (the uses
+  of a function, section 4), and `Build`, which is to come (section 6), one shown at a time.
 - **Centre: the tabs of the functions**, each with its views (section 3).
 - **Right: what is selected.** `Inspector` (section 4), and `Agent`, which is to come.
 - **Bottom: what happens.** `Problems`, `Run`, and `Debug`, which is to come, three tabs.
@@ -216,13 +216,13 @@ View
   Operator window
 ```
 
-- `Help` shows the help under the `Inspector`, which shows with it, or folds it (section 4). `Search`, `Build`, `Debug` and `Agent` are the panels of section 6; with AI off
+- `Help` shows the help under the `Inspector`, which shows with it, or folds it (section 4). `Build`, `Debug` and `Agent` are the panels of section 6; with AI off
   (section 8), there is no `Agent`.
 - `Editor ▸` lists the views of the tab shown: `Type` and `Text` for a type.
 - **An entry with a state** shows it with a mark: an area shown, a view on the screen, the view of the tab, a setting that
   is on. An area with no view is greyed.
 - **`Go`**, between `View` and `Run`: `Back` and `Forward` (section 3), and `Go to definition` (F12), of the call selected on the canvas (notation 2.6) or of the name
-  at the cursor of the view `Text` (section 7), of the one that had the keyboard last when the tab shows both.
+  at the cursor of the view `Text` (section 7), of the one that had the keyboard last when the tab shows both; then `Find every use` (Shift+F12), listed in `Search` (section 4).
 - **`Edit`** groups what is not for everything: `Select ▸` (`Select all`, and upstream and downstream), `Surround with ▸`
   (the five structures) and `Structure ▸` (`Add arm…`, `Add carry…`, `Add clause…`, `Continue on error`, `Parallel`).
 - **`Run`** has `Run` and `Abort`, what a run does (`Record values`, `Real time`), the traces, `Real hardware`, and `Build`,
@@ -240,7 +240,7 @@ View
 | Ctrl+Alt+B | Shows or folds the right area |
 | Ctrl+Shift+E | Shows `Project` |
 | Ctrl+Shift+M | Shows `Problems` |
-| Ctrl+Shift+F | Shows `Search` (section 6); on macOS, where the view `Text` that has the keyboard formats its file with it and the menu shows no key for `Format file`, everywhere else |
+| Ctrl+Shift+F | Shows `Search` (section 4); on macOS, where the view `Text` that has the keyboard formats its file with it and the menu shows no key for `Format file`, everywhere else |
 | F1 | Shows the help of what is selected, or of what the pointer is on in a panel, with the keyboard, or gives the keyboard back (section 4) |
 
 On the web, a key that the browser keeps for itself leaves the icon, the toggle and the menu.
@@ -374,7 +374,8 @@ function has its window (section 9).
 
 **Closing tabs and moving between them** (#445):
 
-- **The menu of a tab**, a right click on its title: Close the tab (Ctrl+W), Close others, Close to the right, Close all. Each
+- **The menu of a tab**, a right click on its title: Close the tab (Ctrl+W), Close others, Close to the right, Close all, then
+  `Find every use` (section 4) of its function or its type. Each of the first four
   closes the tabs as Ctrl+W closes one; the tabs of the detached windows are not among them. *(planned)* The menu is
   `Close`, `Close others`, `Close to the right`, `Close all`, then, apart, `Open in a window`
   (`view.detach`).
@@ -395,7 +396,7 @@ function has its window (section 9).
   a field; the arrows of the top bar, the menu `Go` and the two buttons of the side of a mouse do the same. A browser keeps
   Alt+Left, Alt+Right and these buttons for itself: there, the arrows and the menu do it.
   - **A jump** is what opens another function or another type because the user asked for it: a double click on a call,
-    `Go to definition` (section 7), a click in `Problems` or on the message of a run, a double click, Enter, `Run` or
+    `Go to definition` (section 7), a click in `Problems`, in `Search` or on the message of a run, a double click, Enter, `Run` or
     `Open in a window` on a line of `Project`, a new function or a new type, the command palette, `Show` on the notice of an
     agent, `labcraft FILE` while the project is open, but not the file that the project opens on; and *(planned)* Ctrl+P
     (section 5) and the list of a breadcrumb. A click on the title of a tab, Ctrl+Tab, or a node chosen in the same function,
@@ -524,7 +525,8 @@ function has no panel to show now: see Problems", as the view `Block` does: neve
   the diagram beside the panel, the drag of an element goes on over it: dropped on an input that names an element, or on a
   `ui.get` or a `ui.set`, it names the one grabbed there (`input.set_element`), and anywhere on the diagram it leaves the
   panel as it was (#575). A
-  right click on an element has `Rename…` (F2) and `Remove the fixed position`, then `Delete`. It selects the element first, unless
+  right click on an element has `Rename…` (F2) and `Remove the fixed position`, then `Delete`, then `Find every use` (section 4),
+  greyed when several are selected. It selects the element first, unless
   it is selected already: on one of several selected, `Delete` and `Remove the fixed position` act on them all, in one step, and
   `Rename…` is greyed. `Remove the fixed position` is greyed when they are all placed automatically. The empty panel has no menu,
   and neither has a panel that cannot be edited now, during a run for instance. A
@@ -659,7 +661,7 @@ not read opens on `Text`.
   its types (`type Address`), each with its help on hover, its signature and its documentation, which `Inspector` shows too once its tab is
   open (#697). They are read only: a click opens the function or the type in its tab,
   as one of the project opens (`view.show_function`, `view.show_file`), read only with the line that says why (section
-  3); the right click has only Open and Open in a window (or `Dock`), each a command, and nothing that writes. A function of a
+  3); the right click has only Open, Open in a window (or `Dock`) and `Find every use`, each a command, and nothing that writes. A function of a
   primitive library (`core`, `string`…) has no file to open: its line gives its help on hover, and no click opens it. The types of a folder follow its functions, a line each
   (`type Step`), its file on hover. Its right click
   has the commands of its file (more below). `New function…` opens a field in place in the tree, in the folder clicked, at the root of the project from
@@ -698,8 +700,8 @@ not read opens on `Text`.
 
   The panel does with the mouse all that a file needs:
   - the right click of a function has `Run` (F5), `Open in a window` (`Dock` for one that has a window of its own), `Rename…` (F2) and `Delete`, then `New function…` and
-    `New type ▸`, then `Help` (F1); that of a type has no `Run`; that of a function or a type of a shipped library has `Open`,
-    `Open in a window` and `Help`, and that of a primitive `Help` alone. The line clicked takes the keyboard;
+    `New type ▸`, then `Find every use` (Shift+F12) and `Help` (F1); that of a type has no `Run`; that of a function or a type of a shipped library has `Open`,
+    `Open in a window`, `Find every use` and `Help`, and that of a primitive the last two. The line clicked takes the keyboard;
   - `Run` opens the function and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no
     default, the web), with the reason on hover. On the line of a function that has the keyboard, F5 runs that function; on any
     other line, the function shown;
@@ -737,6 +739,29 @@ not read opens on `Text`.
   it at its default size (notation 2.7). *(planned)* The group `Constants` follows it: four tiles, `number`, `text`,
   `true / false` and `array`; one dragged onto the canvas is a named constant there, its field open
   (`constant.add`).
+- **`Search`**: every use of a function, of a type or of an element of a front panel in the project, from `Find every use`
+  (Shift+F12, `ide.find_uses`). It gives what the check resolves (`project.uses`), never a search in the text: not a function
+  of the same name in another library, nor a name in a comment. A function passed by its name counts, and so do a type in a
+  signature and an element named by `ui.get`, `ui.set` or an argument.
+  - **Where it is asked.** The entry is in the menu of a right click: on a function or a type in `Project`, those of a shipped
+    library and a primitive included, whose uses are those of the project; on a function or a type in `Palette`; on the title of a tab; on
+    a node that calls a function; on the header of a type in the view `Type`; on an element in the view `Panel`. The key takes the
+    line of `Project` that has the keyboard. Else it takes, as the menu `Go` and the command palette do, the element selected on the panel that has
+    the keyboard; the call selected on the canvas; in the view `Text`, the function or the type at the cursor; else the function or the type
+    that the tab shows. With something else selected on the canvas, or several elements on the panel, the status bar says why nothing is looked for.
+  - **The list** starts with what is looked for, how many uses it has and in how many functions and types. Then a line for each
+    function or type that has some, with their number, which folds; under it a line for each node, with the first line of its
+    text and the number of that line. A type or an output of the signature, and what draws no node, have a line too. 1000 uses at most are
+    listed, and the first line says when there are more. The files that do not read are listed at the end: their uses are missing.
+  - **A click on a use** shows its function in preview (section 3), selects the node alone and puts it in the middle of the
+    canvas, once the arm that hides it is shown. A tab that shows the diagram, the panel or the text keeps its view, and `Text`
+    goes to the line; one that shows neither what is selected nor the text goes to `Diagram`, or to `Panel` for an element. A double click, or Enter, keeps the
+    tab and gives it the keyboard. The keys go through the list as through that of `Project`; it has the keyboard once the uses are found.
+  - **After a change of the project**, the list stays as it was found, and says so, with `Search again`: it never moves
+    under the pointer by itself. A click on a node with no name, which the list knows by its line, then shows its function
+    alone, since another node can be on that line; the status bar says so.
+  - Before any search, the panel says how to make one. *(planned)* It finds a name, a constant or a word of the
+    documentation in the whole project (#1039).
 - **`Git`** *(proposed)* (#445): the branch, the files changed and the commit, its icon in
   the bar on the left (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
   text of a `.lcf` makes possible; its own issue when it comes. A folder that is not in a repository shows a line that
@@ -859,12 +884,11 @@ searches (notation 2.6).
 
 ## 6. What is planned
 
-**What is planned has a panel.** Four features to come have their place in the window, a real panel that opens, moves and
+**What is planned has a panel.** Three features to come have their place in the window, a real panel that opens, moves and
 folds as the others do:
 
 | Panel | Where | What it will do | What can be done today |
 |---|---|---|---|
-| `Search` | The left area, its icon in the bar on the left, after that of `Palette` | Find a name, a constant or a word of the documentation in the whole project, and every use of a function, a type or a panel element (#1039) | Find a function by its name in `Palette`; go to the definition of a call |
 | `Build` | The left area, its icon in the bar on the left | Make a program that starts without LabCraft; keep a list of targets, each saying where the program runs (D-24, #932) | Open the operator window (section 9) |
 | `Debug` | The bottom area, a tab beside `Run`, since one debugs with the diagram in view; no icon there (section 2) | Stop a run at a node, then go on step by step; watch a value while the program runs (#933) | Show the values on the wires; show the values of the last run |
 | `Agent` | The right area, its icon in the bar on the right | Talk with an AI agent in the window; see what it changes on the diagram, and undo it (#788) | Connect an AI agent over MCP (section 8) |
@@ -877,8 +901,7 @@ default, "Today" is beside "What it will do", so that its buttons show without s
 command palette is greyed because it is planned.
 
 A button has the name, the key and the sentence of its command, and acts on the function that the menus act on (section 9). One that turns something on and off shows its state; one
-that cannot run now is greyed, and its hover says why. In the view `Text`, `Go to definition` looks at the cursor when it is
-pressed, and says then that there is nothing to follow. In `Agent`, "Today" names the agents that work on the project, with
+that cannot run now is greyed, and its hover says why. In `Agent`, "Today" names the agents that work on the project, with
 a button that opens their menu (section 8); on the web, which connects none, it says to connect one from the desktop app.
 With AI off, `Agent` is nowhere, and its command says why.
 
@@ -901,7 +924,8 @@ lexer of LabCraft itself, so that it never disagrees with `check`; the diagnosti
 hover and in `Problems`; completion of names (functions, values, types, keywords of the section it is in) in a popup,
 opened by typing or by Ctrl+Space, taken with Enter or Tab; the name under the pointer at rest (the signature of a
 function, the type of a value) on hover; "Go to definition" (F12, or Ctrl+click, Cmd+click on a Mac), to the line that binds a
-value or to the tab of a function or of a type of the project; "Format file" (Shift+Alt+F,
+value or to the tab of a function or of a type of the project; "Find every use" (Shift+F12) of the function or of the type at the cursor, listed in
+`Search` (section 4); "Format file" (Shift+Alt+F,
 Cmd+Shift+F on a Mac, `file.format`) once the text typed is written; one
 cursor; the keys of a text field (notation 2.6). Between two checks, the diagnostics underlined follow what is typed,
 and the error of a text that does not parse is underlined and in `Problems` too.

@@ -6011,6 +6011,8 @@ mod reopen;
 mod right_click_node;
 #[path = "window/save.rs"]
 mod save;
+#[path = "window/search.rs"]
+mod search;
 #[path = "window/start_page.rs"]
 mod start_page;
 #[path = "window/structures.rs"]

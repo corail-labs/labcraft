@@ -566,12 +566,16 @@ pub enum Intent {
     Open {
         function: String,
     },
+    /// "Find every use" of the menu of a call (notation 2.6): the host lists the uses of the function called.
+    Uses {
+        function: String,
+    },
 }
 
 impl Intent {
     /// Whether it edits nothing: a function that is only read takes it too.
     pub fn only_reads(&self) -> bool {
-        matches!(self, Intent::Select(_) | Intent::Copy(_) | Intent::Open { .. } | Intent::Help(_))
+        matches!(self, Intent::Select(_) | Intent::Copy(_) | Intent::Open { .. } | Intent::Uses { .. } | Intent::Help(_))
     }
 }
 
@@ -650,6 +654,15 @@ enum Drag {
     Held,
 }
 
+/// How a selection comes into view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reveal {
+    /// Only when nothing of it is seen ([`Canvas::reveal_selection`]).
+    Unseen,
+    /// In the middle of the view, seen already or not ([`Canvas::centre_selection`]).
+    Centred,
+}
+
 /// The canvas: the drawing shown, its viewport, its caches, the glide.
 pub struct Canvas {
     drawing: Option<Arc<Drawing>>,
@@ -687,8 +700,8 @@ pub struct Canvas {
     series: HashMap<usize, Option<Arc<Series>>>,
     /// The selection of the host found on the drawing, and the selection it was found for.
     found: Found,
-    /// The host asked for the selection to come into view ([`Canvas::reveal_selection`]).
-    revealing: bool,
+    /// How the host asked for the selection to come into view.
+    revealing: Option<Reveal>,
     found_for: Option<Selection>,
     /// The selection asked for last, until the host's changes: what Shift, Ctrl or a rectangle adds to, so that a second
     /// click before the host answers keeps the first.
@@ -978,7 +991,7 @@ impl Canvas {
             run: None,
             series: HashMap::new(),
             found: Found::default(),
-            revealing: false,
+            revealing: None,
             found_for: None,
             asked_found: None,
             pinned: None,
@@ -1218,7 +1231,32 @@ impl Canvas {
 
     /// Brings the selection into view at the next frame, when nothing of it is seen: the view moves, the zoom stays.
     pub fn reveal_selection(&mut self) {
-        self.revealing = true;
+        self.revealing = Some(Reveal::Unseen);
+    }
+
+    /// The arms in tabs that hold the node that a command names `name`, each by the key of its structure and its rank: what the view
+    /// state shows for the node to be seen (notation 5.2).
+    pub fn arms_around(&self, name: &str) -> Vec<(String, usize)> {
+        let Some(drawing) = &self.drawing else { return Vec::new() };
+        let mut arms = Vec::new();
+        let mut held = drawing.placed.iter().find(|node| !name.is_empty() && node.name == name);
+        while let Some(node) = held {
+            let holds = |around: &&labcraft_diagram::Placed| around.holds.contains(&node.body);
+            let around = drawing.placed.iter().find(holds);
+            if let Some(around) = around
+                && let Some(rank) = around.holds.iter().position(|body| *body == node.body)
+                && drawing.arms.iter().any(|arm| arm.structure == around.key)
+            {
+                arms.push((around.key.clone(), rank));
+            }
+            held = around;
+        }
+        arms
+    }
+
+    /// Brings the selection to the middle of the view at the next frame, seen already or not; the zoom stays.
+    pub fn centre_selection(&mut self) {
+        self.revealing = Some(Reveal::Centred);
     }
 
     /// `zoom` (1 for 100 %) around the centre of the canvas, at the next frame (notation 7): the point at the centre stays
@@ -1562,11 +1600,13 @@ impl Canvas {
             self.viewport.fitted && self.bars.read_input(ui, response.id, rect, bounds, view, now, (shown.scroll_bars_always, self.reduced_motion));
         self.viewport.read_input(&ctx, response, rect, &drawing, room, under_wheel.is_some() || array_wheel, (pan, over_bar));
         let at_edge = self.scroll_at_edge(&ctx, response, (rect, bounds), over_bar, now);
-        if self.viewport.fitted && std::mem::take(&mut self.revealing) {
+        if self.viewport.fitted
+            && let Some(reveal) = self.revealing.take()
+        {
             let seen = self.viewport.seen(rect.size());
             let selected = select::areas(&drawing, &self.found);
             if let Some(&first) = selected.first()
-                && !selected.iter().any(|area| seen.intersects(*area))
+                && (reveal == Reveal::Centred || !selected.iter().any(|area| seen.intersects(*area)))
             {
                 // The middle of a selection larger than the view may be empty: its first part then.
                 let whole = selected.iter().copied().fold(first, Rect::union);

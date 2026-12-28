@@ -21,7 +21,7 @@ struct Planned {
     /// What does it today; empty when the buttons say it all.
     today: &'static str,
     /// The commands of the buttons.
-    ways: &'static [Does],
+    ways: &'static [&'static str],
     /// What it says in place of `today` where the window has none of these commands.
     without: &'static str,
     /// Its issue.
@@ -29,44 +29,12 @@ struct Planned {
     sketch: Sketch<'static>,
 }
 
-/// What a button of a panel to come does.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Does {
-    Runs(&'static str),
-    /// It shows this panel.
-    Shows(&'static str),
-}
-
-impl Does {
-    fn command(self) -> CommandRef {
-        match self {
-            Does::Runs(id) => CommandRef::new(id),
-            Does::Shows(panel) => keys::show_panel(panel),
-        }
-    }
-}
-
 const PLANNED: &[Planned] = &[
-    Planned {
-        pane: Pane::Search,
-        will: &[
-            "Find a name, a constant or a word of the documentation in the whole project.",
-            "Find every use of a function, a type or a panel element.",
-        ],
-        today: "The field of the Palette finds a function by its name. Go to definition opens what the call selected calls.",
-        ways: &[Does::Shows("palette"), Does::Runs(keys::DEFINITION)],
-        without: "",
-        link: "https://github.com/corail-labs/labcraft/issues/1039",
-        sketch: Sketch {
-            says: "a field to type in, over three lines found",
-            rows: &[Row::Field("Find in the project"), Row::Value("voltage", 0.3), Row::Value("read_voltage", 0.22), Row::Value("limits", 0.36)],
-        },
-    },
     Planned {
         pane: Pane::Build,
         will: &["Make a program that starts without LabCraft.", "Keep a list of targets: each says where the program runs."],
         today: "Open the front panel in a window of its own: the person who runs the bench sees the panel, and nothing else.",
-        ways: &[Does::Runs("view.operator_window")],
+        ways: &["view.operator_window"],
         without: "",
         link: "https://github.com/corail-labs/labcraft/issues/932",
         sketch: Sketch {
@@ -82,7 +50,7 @@ const PLANNED: &[Planned] = &[
         pane: Pane::Debug,
         will: &["Stop a run at a node, then go on step by step.", "Watch a value while the program runs."],
         today: "",
-        ways: &[Does::Runs(keys::VALUES), Does::Runs("view.open_trace")],
+        ways: &[keys::VALUES, "view.open_trace"],
         without: "",
         link: "https://github.com/corail-labs/labcraft/issues/933",
         sketch: Sketch {
@@ -94,7 +62,7 @@ const PLANNED: &[Planned] = &[
         pane: Pane::Agent,
         will: &["Talk with an AI agent here, in the window.", "See what it changes on the diagram, and undo it."],
         today: "An agent such as Claude Code or Codex can already read and edit this project, beside you, from its own window.",
-        ways: &[Does::Runs(keys::CONNECT_AGENT)],
+        ways: &[keys::CONNECT_AGENT],
         without: "An agent such as Claude Code or Codex can already read and edit a project, beside you, from its own window: connect it from \
                   the LabCraft app of your computer.",
         link: "https://github.com/corail-labs/labcraft/issues/788",
@@ -111,8 +79,8 @@ pub(crate) fn will(pane: &Pane) -> &'static [&'static str] {
 }
 
 /// The icon of a button that has one.
-fn icon(does: Does) -> Option<Icon> {
-    (does == Does::Runs("view.operator_window")).then_some(Icon::DetachedMode)
+fn icon(id: &str) -> Option<Icon> {
+    (id == "view.operator_window").then_some(Icon::DetachedMode)
 }
 
 /// Who works on the project now, for the panel `Agent`; none when nobody does.
@@ -147,8 +115,8 @@ impl Ide {
     pub(crate) fn planned_panel(&mut self, ui: &mut egui::Ui, pane: &Pane, view: &Published) -> Option<panels::Asked> {
         let shown = PLANNED.iter().find(|planned| planned.pane == *pane)?;
         let offers = self.offers(self.target(view), view);
-        let commands: Vec<(Does, CommandRef)> =
-            shown.ways.iter().map(|does| (*does, does.command())).filter(|(_, command)| offers.has(command)).collect();
+        let commands: Vec<(&str, CommandRef)> =
+            shown.ways.iter().map(|id| (*id, CommandRef::new(*id))).filter(|(_, command)| offers.has(command)).collect();
         let items = self.menu_bar.items();
         let states: Vec<_> =
             commands.iter().map(|(_, command)| (self.state_of(&items, command, view), keys::key_of(&self.keymap, command))).collect();
@@ -159,9 +127,9 @@ impl Ide {
             ways.push(Way { icon: None, name: "Agents connected…", key: None, says, on: None, refused: None });
         }
         let first = ways.len();
-        for ((does, command), ((refused, on), key)) in commands.iter().zip(&states) {
+        for ((id, command), ((refused, on), key)) in commands.iter().zip(&states) {
             let (name, says) = table::said(command);
-            ways.push(Way { icon: icon(*does), name, key: key.as_deref(), says, on: *on, refused: refused.as_deref() });
+            ways.push(Way { icon: icon(id), name, key: key.as_deref(), says, on: *on, refused: refused.as_deref() });
         }
         let today = if commands.is_empty() { shown.without } else { shown.today };
         let title = pane.title();
@@ -183,10 +151,10 @@ impl Ide {
                 self.agent_view.pill.toggle(below);
                 None
             }
-            planned::Asked::Way(at, _) => match commands.get(at - first)?.0 {
-                Does::Runs(id) => Some(panels::Asked::Command(id.to_owned(), Value::Null)),
-                Does::Shows(panel) => Pane::panel(panel).map(panels::Asked::Reveal),
-            },
+            planned::Asked::Way(at, _) => {
+                let (id, _) = commands.get(at - first)?;
+                Some(panels::Asked::Command((*id).to_owned(), Value::Null))
+            }
         }
     }
 }
@@ -210,12 +178,12 @@ mod tests {
                     "{text}"
                 );
             }
-            for does in planned.ways {
-                assert_ne!(table::said(&does.command()), ("", ""), "{does:?}");
+            for id in planned.ways {
+                assert_ne!(table::said(&CommandRef::new(*id)), ("", ""), "{id}");
             }
         }
         let issues: Vec<_> = PLANNED.iter().map(|planned| (planned.pane.title(), planned.link.rsplit('/').next().unwrap())).collect();
-        let expected = [("Search", "1039"), ("Build", "932"), ("Debug", "933"), ("Agent", "788")];
+        let expected = [("Build", "932"), ("Debug", "933"), ("Agent", "788")];
         assert_eq!(issues, expected.map(|(name, issue)| (name.to_owned(), issue)));
     }
 

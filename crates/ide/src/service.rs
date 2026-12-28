@@ -841,6 +841,11 @@ impl Named {
     }
 }
 
+/// The path of the name at `offset`, none where a line of the function binds it.
+pub fn name_at(scan: Arc<Scan>, offset: usize) -> Option<String> {
+    Named::at(scan, offset).filter(|named| named.binding().is_none()).map(|named| named.path)
+}
+
 /// `carry name:` before a position: the type of a carry is written there (spec 14.5).
 fn is_carry_type(scan: &Scan, at: usize) -> bool {
     let Some(colon) = scan.token_before(at) else { return false };

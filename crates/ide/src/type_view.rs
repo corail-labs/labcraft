@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use craft_keymap::Keymap;
 use egui::{Key, Modifiers, RichText};
 use kit_shell::behind::{self, Behind};
 use kit_shell::lines;
@@ -20,7 +21,7 @@ use crate::context::{DELETE_KEY, RENAME_KEY, entry, menu_at_pointer, named, righ
 use crate::host::{Host, Reply};
 use crate::text::Editing;
 use crate::types::Purpose;
-use crate::{keys, table};
+use crate::{keys, search, table};
 
 /// How long the close of LabCraft waits for the session to read a file *(proposed)*.
 const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -149,6 +150,8 @@ pub(crate) enum Wanted {
     Go(Use),
     /// The view `Text` of the tab: the file does not read.
     ShowText,
+    /// "Find every use" of the type.
+    Uses,
 }
 
 /// The view `Type` of the tab of one `.lct`.
@@ -460,7 +463,7 @@ impl TypeView {
 
     /// The view, in `ui`, of the file as `editing` last read or wrote it (nothing while it is read), for the check
     /// `checks`. `list_open`: the list of types, or of the units, is open.
-    pub fn show(&mut self, ui: &mut egui::Ui, host: &dyn Host, editing: &Editing, checks: u64, list_open: bool) -> Vec<Wanted> {
+    pub fn show(&mut self, ui: &mut egui::Ui, host: &dyn Host, editing: &Editing, (checks, list_open): (u64, bool), keymap: &Keymap) -> Vec<Wanted> {
         self.read(editing);
         self.unwritten = editing.dirty();
         let mut wanted = Vec::new();
@@ -484,7 +487,7 @@ impl TypeView {
         self.ask_uses(host, checks);
         let area = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(6.0);
-            self.head(ui, host, &form);
+            wanted.extend(self.head(ui, host, &form, keymap));
             ui.add_space(8.0);
             match form.kind {
                 FormKind::Struct | FormKind::Enum => self.table(ui, host, &form, &mut wanted),
@@ -509,9 +512,9 @@ impl TypeView {
         wanted
     }
 
-    /// `struct Step`, and its documentation in a field (`type.set_doc`).
-    fn head(&mut self, ui: &mut egui::Ui, host: &dyn Host, form: &Form) {
-        ui.horizontal(|ui| {
+    /// `struct Step`, whose menu lists the uses of the type, and its documentation in a field (`type.set_doc`).
+    fn head(&mut self, ui: &mut egui::Ui, host: &dyn Host, form: &Form, keymap: &Keymap) -> Option<Wanted> {
+        let row = ui.horizontal(|ui| {
             ui.label(RichText::new(form.kind.word()).monospace().weak());
             ui.label(RichText::new(&form.name).heading().strong());
             if self.read_only {
@@ -520,6 +523,18 @@ impl TypeView {
                 ui.label(RichText::new("Text holds changes not written yet: read only until they are").weak());
             }
         });
+        let mut wanted = None;
+        let line = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), row.response.rect.y_range());
+        menu_at_pointer(ui, ui.scope_id().with(("type-menu", &self.file)), right_clicked(ui, line), |ui| {
+            if search::entry(ui, keymap) {
+                wanted = Some(Wanted::Uses);
+            }
+        });
+        self.documentation(ui, host, form);
+        wanted
+    }
+
+    fn documentation(&mut self, ui: &mut egui::Ui, host: &dyn Host, form: &Form) {
         if self.fixed() {
             if !form.doc.is_empty() {
                 ui.label(&form.doc);

@@ -12,8 +12,7 @@ use super::bars::{click_icon, icons, listed, press};
 use super::*;
 
 /// Each panel to come: its name, a line of what it will do, and the number of its issue.
-const PLANNED: [(&str, &str, u32); 4] = [
-    ("Search", "Find every use of a function, a type or a panel element.", 1039),
+const PLANNED: [(&str, &str, u32); 3] = [
     ("Build", "Make a program that starts without LabCraft.", 932),
     ("Debug", "Stop a run at a node, then go on step by step.", 933),
     ("Agent", "Talk with an AI agent here, in the window.", 788),
@@ -48,7 +47,7 @@ fn texts(harness: &Harness<'_, State>) -> Vec<String> {
         .collect()
 }
 
-/// By `View`, by `Run`, by its icon and by its key; `Debug`, which has no icon at the bottom, by its tab.
+/// By `View`, by `Run` and by its icon; `Debug`, which has no icon at the bottom, by its tab.
 #[test]
 fn each_panel_to_come_opens_by_its_ways() {
     for (name, ..) in PLANNED {
@@ -63,7 +62,7 @@ fn each_panel_to_come_opens_by_its_ways() {
     assert!(shows(&harness, "Build"));
     menus::open(&mut harness, &["Run", "Build"]);
     assert!(shows(&harness, "Build"), "`Run` never folds it");
-    for name in ["Search", "Build", "Agent"] {
+    for name in ["Build", "Agent"] {
         click_icon(&mut harness, "Project");
         click_icon(&mut harness, name);
         assert!(shows(&harness, name), "{name}, by its icon");
@@ -72,11 +71,6 @@ fn each_panel_to_come_opens_by_its_ways() {
     click_at(&mut harness, tab, Modifiers::NONE);
     steps(&mut harness, 3);
     assert!(shows(&harness, "Debug"));
-    click_icon(&mut harness, "Project");
-    for _ in 0..2 {
-        press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::F);
-        assert!(shows(&harness, "Search"), "its key shows it, and never folds");
-    }
 }
 
 /// What a panel says: the word Planned, what it will do, `Today`, a sketch said to be one, and its issue; no date, no milestone.
@@ -108,19 +102,10 @@ fn a_panel_to_come_says_so_and_follows_its_issue() {
     }
 }
 
-/// The commands of `Today` run; greyed, a button does nothing and says why.
+/// The commands of `Today` run.
 #[test]
 fn the_buttons_of_today_run_their_commands() {
     let mut harness = harness(fake());
-    show(&mut harness, "Search");
-    assert!(button(&harness, "Go to definition").accesskit_node().is_disabled(), "nothing selected");
-    let at = button(&harness, "Go to definition").rect().center();
-    hover(&mut harness, at, Modifiers::NONE);
-    steps(&mut harness, 60);
-    assert!(harness.query_by_label_contains("select one call on the diagram").is_some(), "it says why");
-    click(&mut harness, "Palette");
-    assert!(header(&harness, "Palette").is_some());
-
     show(&mut harness, "Debug");
     let on = |harness: &Harness<'_, State>| button(harness, "Values on the wires").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
     assert!(on(&harness), "on by default");
@@ -150,22 +135,6 @@ fn the_buttons_of_debug_show_in_a_low_area() {
             assert!(harness.get_by_label(shown).rect().bottom() < bottom, "{shown}, {width} wide");
         }
     }
-}
-
-#[test]
-fn a_call_selected_can_be_followed_from_search() {
-    let host = fake_with(&[
-        ("/p/main.lcf", "labcraft 1\n\nfn main() -> (y: f64) {\n    y = helper()\n}\n"),
-        ("/p/helper.lcf", "labcraft 1\n\nfn helper() -> (y: f64) {\n    y = 1.0\n}\n"),
-    ]);
-    let mut harness = harness(host);
-    let (call, _) = canvas_element(&harness, "y, helper");
-    click_at(&mut harness, call, Modifiers::NONE);
-    steps(&mut harness, 4);
-    show(&mut harness, "Search");
-    click(&mut harness, "Go to definition");
-    steps(&mut harness, 4);
-    assert_eq!(shown_tab(&harness), "helper");
 }
 
 /// With no function shown, what needs one is greyed.
@@ -260,7 +229,7 @@ fn debug_has_an_icon_out_of_the_bottom_area_only() {
     assert!(harness.state().ide.prefs().icons_off.is_empty());
 }
 
-/// `Reset panels` puts the four back, and a window under 1,000 points wide shows each.
+/// `Reset panels` puts them back, `Search` too, and a window under 1,000 points wide shows each.
 #[test]
 fn the_panels_to_come_reset_and_show_in_a_narrow_window() {
     let mut harness = harness(fake());

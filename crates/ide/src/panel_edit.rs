@@ -1,6 +1,7 @@
 //! The view `Panel` edited (ide.md 3, 4): the `Palette` of the kinds of spec 10, the inspector of an element, and the
 //! commands of the gestures of `labcraft_panel`, each a `panel.*` command of commands.md 9.9, or one batch of them.
 
+use craft_keymap::{CommandRef, Keymap};
 use egui::RichText;
 use kit_shell::inspector::{self, Field, Page, Section};
 use labcraft_engine::view::{Published, Shown};
@@ -300,10 +301,12 @@ pub enum Chosen {
     Rename,
     Free,
     Delete,
+    /// "Find every use" of the one element.
+    Uses,
 }
 
 /// The menu of a right click on an element of the panel, which acts on `names`: the entry chosen.
-pub fn menu(ui: &mut egui::Ui, names: &[String], elements: &[Element]) -> Option<Chosen> {
+pub fn menu(ui: &mut egui::Ui, names: &[String], elements: &[Element], keymap: &Keymap) -> Option<Chosen> {
     let mut chosen = None;
     let one = if names.len() == 1 { Ok(()) } else { Err("One element is renamed at a time".to_owned()) };
     if entry(ui, keys::RENAME, Some(RENAME_KEY), one) {
@@ -317,6 +320,11 @@ pub fn menu(ui: &mut egui::Ui, names: &[String], elements: &[Element]) -> Option
     ui.separator();
     if entry(ui, keys::DELETE, Some(DELETE_KEY), Ok(())) {
         chosen = Some(Chosen::Delete);
+    }
+    ui.separator();
+    let one = if names.len() == 1 { Ok(()) } else { Err("The uses of one element are listed at a time".to_owned()) };
+    if entry(ui, keys::USES, keys::key_of(keymap, &CommandRef::new(keys::USES)).as_deref(), one) {
+        chosen = Some(Chosen::Uses);
     }
     chosen
 }

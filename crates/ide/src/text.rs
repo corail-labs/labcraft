@@ -276,6 +276,8 @@ pub struct Editing {
     scanned: Scanned,
     /// Show this position of the text, scrolled into view, at the next frame: a click in `Problems`, a definition.
     pub reveal: Option<usize>,
+    /// A line to show once the text is read, from 1.
+    pub line_asked: Option<u32>,
     /// "Format file" waits for the text typed to be written.
     format_asked: bool,
     /// F12 asks where the name at the cursor is defined, at the next frame of the view.
@@ -342,6 +344,7 @@ impl Editing {
             checked: None,
             scanned: Scanned::default(),
             reveal: None,
+            line_asked: None,
             format_asked: false,
             go_to_definition: false,
             act: None,
@@ -693,6 +696,11 @@ impl Editing {
         marked.map_or_else(|| kit_text::offset_of(&self.code.field, at), |mark| mark.range.start)
     }
 
+    /// The name under the cursor, with what the text writes before it (`bench.width`); none on a value that the function binds.
+    pub fn name_at_cursor(&mut self) -> Option<String> {
+        service::name_at(self.scanned.of(&self.code.field), self.code.field.selection().head)
+    }
+
     /// Where the cursor is, its line and its column in characters, from 1, as `check` counts them; none while the text is read.
     pub fn cursor(&self) -> Option<(usize, usize)> {
         if self.loading() || self.failure.is_some() {
@@ -773,6 +781,9 @@ impl Editing {
         }
         let style = style(dark, select, ui.visuals());
         let label = format!("Text of {}", self.file);
+        if let Some(line) = self.line_asked.take() {
+            self.reveal = Some(self.place_of(line, 1));
+        }
         let shown = kit_text_egui::Shown { read_only: self.read_only(), tints, reveal: self.reveal.take(), act: self.act.take(), label: &label };
         let mut service = Service { file: &self.file, known, published: &mut self.published, scanned: &mut self.scanned };
         let output = kit_text_egui::show(ui, ("ide-text", &self.file), &mut self.code, &mut service, &style, &shown);

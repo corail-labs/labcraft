@@ -97,6 +97,7 @@ mod project;
 mod queue_depths;
 mod reopen;
 mod running;
+mod search;
 pub mod service;
 mod settings_dialog;
 mod split;
@@ -558,6 +559,8 @@ pub struct Ide {
     new_function: panels::NewFunction,
     /// The lines of `Project`.
     project_tree: project::Tree,
+    /// The uses that `Search` lists.
+    search: search::Search,
     creating: Option<Reply>,
     /// The field of "Rename" in `Project`, and the answer it waits for (ide.md 4).
     renaming: panels::Renaming,
@@ -827,6 +830,7 @@ impl Ide {
             problems: panels::ProblemsFilter::default(),
             new_function: panels::NewFunction::default(),
             project_tree: project::Tree::default(),
+            search: search::Search::default(),
             renaming: panels::Renaming::default(),
             renamed: None,
             deleting: Vec::new(),
@@ -1509,6 +1513,7 @@ impl Ide {
             || self.panel_focus.is_some()
             || self.keys_on.is_some()
             || self.project_tree.has_keyboard(ctx)
+            || self.search.has_keyboard(ctx)
             || self.form_has_keyboard(ctx);
         ctx.egui_wants_keyboard_input() && !no_text
     }
@@ -1621,6 +1626,10 @@ impl Ide {
         if let Some(host) = host {
             self.take_replies(host, &view);
             self.follow_type_views(host, &view, ui.ctx());
+            self.search.stays(ui.ctx(), self.now);
+            if self.search.follow() {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+            }
             self.follow_save(&view);
             self.follow_texts(host, &view, ui.ctx());
             self.take_clips(ui.ctx(), host, &view);
@@ -1676,6 +1685,12 @@ impl Ide {
         let on_line = if runs { self.project_tree.function_with_keyboard(ui.ctx()) } else { None };
         if on_line.is_some() {
             hits.retain(|command| command.id != keys::RUN);
+        }
+        // That of `Find every use`, on the line of a function or of a type, looks for that one.
+        for command in hits.iter_mut().filter(|command| command.id == keys::USES) {
+            if let Some(sought) = self.project_tree.sought(ui.ctx(), &self.callables) {
+                command.params = sought.params();
+            }
         }
         // The menu of the system asks here, and runs its own entry on a key that it shows.
         hits.append(&mut self.asked);
@@ -2143,6 +2158,7 @@ impl Ide {
         self.outcomes.clear();
         self.deleting.clear();
         self.project_tree.new_project();
+        self.search = search::Search::default();
     }
 
     /// The texts of the views `Text`, shown or not: their replies, a read after a check, a write after a pause of the keys
@@ -4039,6 +4055,7 @@ impl Ide {
                 self.keys_to = Some((tab.clone(), Some(Pane::Project)));
                 self.panel_asked(panels::Asked::show(&tab, false), host, view, outward);
             }
+            panels::Asked::ShowUse { found, keep } => self.show_use(&found, keep, host, view, outward),
             // A place of a file: in its view Text, when its tab shows one.
             panels::Asked::ShowAt { function, file, line, column } => {
                 // Only in a view Text shown: a place kept for later would move the cursor unasked.
@@ -4914,9 +4931,80 @@ impl Ide {
         Ok(panels::Asked::Show { function, preview: false })
     }
 
-    /// What `Go to definition` does now, or why nothing: the call selected on the canvas that has the keyboard, or had it last;
-    /// else the name at the cursor of the view `Text`.
-    fn definition(&self, view: &Published) -> Result<Definition, String> {
+    /// Shows a use of the list of `Search`: its function, in preview unless `keep`, what the drawing selects of it, in the middle of
+    /// the canvas, and in a view `Text` shown its line. A tab that shows neither goes to the view that has it.
+    fn show_use(&mut self, found: &search::Use, keep: bool, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
+        if keep {
+            self.keys_to = Some((found.tab.clone(), Some(Pane::Search)));
+        }
+        let shows = |kind: ViewKind| match &found.tab {
+            Opened::Function(function) => {
+                let tab = tab_of(view, function);
+                tab.view == kind || tab.split == Some(kind)
+            }
+            Opened::Type(file) => view_of_type(view, file) == kind,
+        };
+        let in_text = shows(ViewKind::Text);
+        if in_text {
+            self.texts.entry(found.file.clone()).or_insert_with(|| text::Editing::new(&found.file)).line_asked = Some(found.line);
+        }
+        self.panel_asked(panels::Asked::show(&found.tab, !keep && self.settings.preview_tabs), host, view, outward);
+        let Some(function) = found.tab.function() else { return };
+        let Some((part, name)) = &found.select else {
+            if !in_text {
+                self.tell(format!("Line {} of {} draws no node: the view Text shows it", found.line, found.file));
+            }
+            return;
+        };
+        // `@8` is the line 8 of what the search read: another node can be there now.
+        if name.starts_with('@') && !self.search.is_of(view.checks) {
+            self.tell(format!("{} changed since this search: search again to find this node", found.file));
+            return;
+        }
+        let kind = if *part == search::Part::Element { ViewKind::Panel } else { ViewKind::Diagram };
+        if !shows(kind) && (kind == ViewKind::Panel || !in_text) {
+            self.run(CommandRef::with_params("view.set_view", json!({ "function": function, "view": kind.as_str() })), host, view, outward);
+        }
+        let mut params = Map::new();
+        params.insert("function".to_owned(), json!(function));
+        params.insert(part.selected().to_owned(), json!([name]));
+        self.run(CommandRef::with_params("view.select", Value::Object(params)), host, view, outward);
+        if kind == ViewKind::Diagram {
+            self.search.comes(function, (*part, name.clone()), self.now);
+        }
+    }
+
+    /// What `Find every use` looks for with no name given, or why nothing: the element selected on the panel that has the keyboard;
+    /// the call selected on the canvas, or the name at the cursor of the view `Text`, whichever had the keyboard last; else the
+    /// function or the type of the tab.
+    fn sought(&mut self, view: &Published) -> Result<search::Sought, String> {
+        if let Some((function, _)) = &self.panel_focus {
+            match panel_selected(view, function) {
+                [] => {}
+                [element] => return Ok(search::Sought::Element { function: function.clone(), element: element.clone() }),
+                _ => return Err("Find every use: select one element of the panel, or none for the function shown".to_owned()),
+            }
+        }
+        let found = match self.last_view(view) {
+            LastView::Text(file) => {
+                let name = self.texts.get_mut(&file).and_then(text::Editing::name_at_cursor);
+                let named = name.and_then(|name| search::named(&name, &file, view, &self.callables.list));
+                named.or_else(|| view.tab_of_file(&file).as_ref().map(search::Sought::of_tab))
+            }
+            LastView::Canvas(Some(function)) => {
+                let selection = self.selection_of(view, &function).unwrap_or_default();
+                let called = self.drawn.get(&function).map_or(Ok(None), |drawn| drawn.canvas.called_by(&selection))?;
+                Some(search::Sought::Function(called.unwrap_or(function)))
+            }
+            LastView::Canvas(None) => None,
+        };
+        found
+            .or_else(|| self.target(view).tab().as_ref().map(search::Sought::of_tab))
+            .ok_or_else(|| "Find every use: open a function or a type first, or right-click one in Project".to_owned())
+    }
+
+    /// The view `Text` or the canvas that has the keyboard, or had it last.
+    fn last_view(&self, view: &Published) -> LastView {
         let shown = self.target(view).function.clone();
         let drawn = |function: &String| {
             let tab = tab_of(view, function);
@@ -4924,11 +5012,20 @@ impl Ide {
         };
         let focused = self.canvas_focus.as_ref().map(|(function, _)| function.clone());
         let on_canvas = focused.is_some() || (!self.text_last && shown.as_ref().is_some_and(drawn));
-        if let Some(file) = self.text_file(view).filter(|_| !on_canvas) {
-            return Ok(Definition::InText(file));
+        match self.text_file(view).filter(|_| !on_canvas) {
+            Some(file) => LastView::Text(file),
+            // Not a selection of a diagram that no view shows.
+            None => LastView::Canvas(focused.or(shown.filter(drawn))),
         }
-        // Not a selection of a diagram that no view shows.
-        let function = focused.or(shown.filter(drawn));
+    }
+
+    /// What `Go to definition` does now, or why nothing: the call selected on the canvas that has the keyboard, or had it last;
+    /// else the name at the cursor of the view `Text`.
+    fn definition(&self, view: &Published) -> Result<Definition, String> {
+        let function = match self.last_view(view) {
+            LastView::Text(file) => return Ok(Definition::InText(file)),
+            LastView::Canvas(function) => function,
+        };
         let selection = function.as_deref().and_then(|function| self.selection_of(view, function)).unwrap_or_default();
         let canvas = function.and_then(|function| self.drawn.get(&function)).map(|drawn| &drawn.canvas);
         let called = canvas.map_or(Err(labcraft_editor::NO_CALL), |canvas| canvas.definition_of(&selection))?;
@@ -5125,6 +5222,13 @@ impl Ide {
             panel_edit::Chosen::Rename => {
                 if let [one] = names {
                     self.panels.entry(function.to_owned()).or_default().name(one, one);
+                }
+                return;
+            }
+            panel_edit::Chosen::Uses => {
+                if let [element] = names {
+                    let sought = search::Sought::Element { function: function.to_owned(), element: element.clone() };
+                    self.asked.push(CommandRef::with_params(keys::USES, sought.params()));
                 }
                 return;
             }
@@ -5561,6 +5665,20 @@ impl Ide {
                         if let Some(editing) = self.texts.get_mut(&file) {
                             editing.go_to_definition = true;
                         }
+                    }
+                    Err(why) => self.say(why),
+                }
+            }
+            // Shift+F12, or the entry of a menu, which names what it is on.
+            keys::USES => {
+                let Some(host) = host else {
+                    self.say("Find every use: open a project first");
+                    return;
+                };
+                match search::Sought::of(&params).map_or_else(|| self.sought(view), Ok) {
+                    Ok(sought) => {
+                        self.search.ask(host, sought, view.checks);
+                        self.show_view(&Pane::Search);
                     }
                     Err(why) => self.say(why),
                 }
@@ -6435,6 +6553,14 @@ impl KeysAt {
     }
 }
 
+/// The view that a command on a name or on a call acts on ([`Ide::last_view`]).
+enum LastView {
+    /// The view `Text` of this file.
+    Text(String),
+    /// The canvas of this function; none when no canvas shows.
+    Canvas(Option<String>),
+}
+
 /// What `Go to definition` does ([`Ide::definition`]).
 enum Definition {
     /// The function of the call selected shows.
@@ -6554,6 +6680,7 @@ impl DockPanels<Pane> for Content<'_> {
                 PanelRow::Command(CommandRef::new("view.close_all")),
             ]);
         }
+        rows.push(PanelRow::Command(CommandRef::with_params(keys::USES, search::Sought::of_tab(&tab).params())));
         rows
     }
 }
@@ -6653,7 +6780,7 @@ impl Content<'_> {
                 Pane::Function(_) | Pane::Type(_) if floating => return self.detached_body(ui, pane),
                 Pane::Function(_) | Pane::Type(_) => return self.body_inside(ui, pane),
                 // Its lines are lit from edge to edge.
-                Pane::Project => egui::Margin::symmetric(4, 6),
+                Pane::Project | Pane::Search => egui::Margin::symmetric(4, 6),
                 Pane::Inspector => INSPECTOR_MARGIN,
                 _ => egui::Margin::symmetric(10, 8),
             };
@@ -6847,7 +6974,8 @@ impl Content<'_> {
             let before = self.ide.prefs.palette_list;
             let theme = self.ide.theme();
             let shows = panels::Shows { file: file.as_deref(), drawn_in, theme, list: &mut self.ide.prefs.palette_list };
-            let taken = panels::palette(ui, &mut self.ide.callables, shows);
+            let (taken, asked) = panels::palette(ui, &mut self.ide.callables, shows, &self.ide.keymap);
+            self.asked.extend(asked);
             self.ide.prefs_changed |= before != self.ide.prefs.palette_list;
             if let Some(kind) = taken {
                 self.ide.take_structure(self.view, function, kind);
@@ -6935,7 +7063,17 @@ impl Content<'_> {
                 self.ide.run_tab = tab;
                 asked
             }
-            Pane::Search | Pane::Build | Pane::Debug | Pane::Agent => self.ide.planned_panel(ui, pane, view),
+            Pane::Search => {
+                let given = search::Given { view, keymap: &self.ide.keymap, host: self.host };
+                let asked = self.ide.search.show(ui, &given);
+                // Another line is on: the tab opened before is no more where the keyboard goes.
+                if std::mem::take(&mut self.ide.search.moved) || !asked.is_empty() {
+                    self.ide.keys_to = None;
+                }
+                self.asked.extend(asked);
+                None
+            }
+            Pane::Build | Pane::Debug | Pane::Agent => self.ide.planned_panel(ui, pane, view),
             Pane::Start => {
                 if let Some(chosen) = self.ide.start_page(ui, self.start, false) {
                     self.chosen = Some(chosen);
@@ -7146,7 +7284,7 @@ impl Content<'_> {
 
     /// The view `Type` of the tab of a type (ide.md 3): its form, made from the text that the view `Text` reads of its file.
     fn type_form(&mut self, ui: &mut egui::Ui, file: &str) -> KeysAt {
-        let Ide { texts, type_views, types, now, .. } = &mut *self.ide;
+        let Ide { texts, type_views, types, now, keymap, .. } = &mut *self.ide;
         let editing = texts.entry(file.to_owned()).or_insert_with(|| text::Editing::new(file));
         if editing.loading() {
             editing.update(self.host, self.view.checks, self.view.report.as_ref(), *now, false);
@@ -7154,7 +7292,7 @@ impl Content<'_> {
         let form = type_views.entry(file.to_owned()).or_insert_with(|| type_view::TypeView::new(file));
         let wanted = egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(12, 4))
-            .show(ui, |ui| form.show(ui, self.host, editing, self.view.checks, types.is_some()))
+            .show(ui, |ui| form.show(ui, self.host, editing, (self.view.checks, types.is_some()), keymap))
             .inner;
         let at = match form.line_for_keys() {
             Some(line) => KeysAt::View(line),
@@ -7173,6 +7311,7 @@ impl Content<'_> {
                     let params = json!({ "file": file, "view": "text" });
                     self.asked.push(panels::Asked::Command("view.set_view".to_owned(), params));
                 }
+                type_view::Wanted::Uses => self.asked.push(search::Sought::Type(search::type_of_file(file)).asked()),
                 type_view::Wanted::Go(found) => match &found.function {
                     Some(function) => {
                         self.asked.push(panels::Asked::Show { function: function.clone(), preview: false });
@@ -7434,6 +7573,8 @@ impl Content<'_> {
         {
             drawn.canvas.reveal_selection();
         }
+        // A use of the list of `Search`, once the session selected it.
+        self.asked.extend(self.ide.search.land(function, &mut drawn.canvas, &shown));
         // Either way the drawing is not the file: no gesture edits it.
         let read_only = locked || kept || shipped;
         // No gesture edits it, so the status bar names none.
@@ -7787,6 +7928,7 @@ impl Content<'_> {
                     Ok(asked) => self.asked.push(asked),
                     Err(why) => self.ide.say(why),
                 },
+                Intent::Uses { function } => self.asked.push(search::Sought::Function(function).asked()),
                 Intent::Help(about) => {
                     let topic = match about {
                         Helped::OpenWire => help_on::Topic::OpenWire,
@@ -7970,8 +8112,9 @@ impl Content<'_> {
                 self.ide.panel_naming.remove(function);
             }
             let mut chosen = None;
+            let keymap = &self.ide.keymap;
             let menu = |ui: &mut egui::Ui, names: &[String]| {
-                chosen = panel_edit::menu(ui, names, elements).map(|chosen| (chosen, names.to_vec()));
+                chosen = panel_edit::menu(ui, names, elements, keymap).map(|chosen| (chosen, names.to_vec()));
                 chosen.is_some()
             };
             let diagram = diagram.map(|place| (drawing.function.as_str(), place));

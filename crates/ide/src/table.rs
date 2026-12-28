@@ -124,7 +124,7 @@ fn view_says(name: &str) -> &'static str {
     match name {
         "project" => "Show the functions and the types of the project",
         "palette" => "Show the functions and the structures to place",
-        "search" => "Planned: find a name, a constant or a use in the whole project",
+        "search" => "Show where a function, a type or an element of a panel is used in the project",
         "build" => "Planned: make a program that starts without LabCraft",
         "debug" => "Planned: stop a run at a node, then go on step by step",
         "agent" => "Planned: talk with an AI agent here, in the window",
@@ -190,6 +190,8 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         // The call selected on the canvas, or the name at the cursor of the view `Text`: the window tells which.
         row(DEFINITION, "Go to definition", "Open the function of the call selected, or show where the name at the cursor is defined")
             .keyed(&["F12"]),
+        row(USES, "Find every use", "List every use of the call selected, of the element selected, or of the function or the type shown")
+            .keyed(&["Shift+F12"]),
         // The window.
         row(PALETTE, "Command palette…", "Search every command, and run it").keyed(&["Cmd+Shift+P"]),
         area(Area::Left, "Show the left area, or fold it").keyed(&["Cmd+B"]),
@@ -390,6 +392,7 @@ fn entry_name(entry: Entry) -> Named {
         Entry::Duplicate => Command(keys::DUPLICATE),
         Entry::Delete => Command(keys::DELETE),
         Entry::Definition => Command(keys::DEFINITION),
+        Entry::Uses => Command(keys::USES),
         Entry::Help => Called(keys::HELP, HELP_HERE),
     }
 }
@@ -423,7 +426,8 @@ pub fn menu_words(keymap: &Keymap) -> Words {
 }
 
 /// The commands of the menu of the tab of a function or of a type (ide.md 3).
-pub const TAB_MENU: &[&str] = &["view.detach", "view.dock", "view.close_function", "view.close_others", "view.close_to_the_right", "view.close_all"];
+pub const TAB_MENU: &[&str] =
+    &["view.detach", "view.dock", "view.close_function", "view.close_others", "view.close_to_the_right", "view.close_all", keys::USES];
 
 #[cfg(test)]
 mod tests {
@@ -438,7 +442,7 @@ mod tests {
         ("ide", "save detached_inspector detached_palette"),
         ("guide", "read"),
         ("functions", "list block"),
-        ("project", "describe"),
+        ("project", "describe uses"),
         ("file", "read write rename delete format"),
         ("library", "check set_mask"),
         ("simulation", "describe"),
@@ -548,6 +552,7 @@ mod tests {
             (Entry::Cut, "Cut", Some("Ctrl+X")),
             (Entry::Delete, "Delete", Some("Delete")),
             (Entry::Definition, "Go to definition", Some("F12")),
+            (Entry::Uses, "Find every use", Some("Shift+F12")),
             (Entry::AddNode, "Add a node…", Some("Space")),
             (Entry::Extract, "Make a function…", None),
             // Its submenu says the rest.

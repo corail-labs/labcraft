@@ -58,7 +58,7 @@ fn the_menu_of_a_node_has_its_entries_the_common_group_and_the_definition() {
     let (target, menu) = right_clicked(&drawn, centre_of(&drawn, "a"));
     assert!(matches!(target, Target::Node { arm: None, .. }), "{target:?}");
     let own = "Rename, Label, Type, RemoveTypes!, Arrange!, SurroundWith, Extract";
-    assert_eq!(said(&menu), groups(&[own, COMMON, "Definition!, Help"]));
+    assert_eq!(said(&menu), groups(&[own, COMMON, "Definition!, Uses, Help"]));
     let surround = line_of(&menu, Entry::SurroundWith);
     assert_eq!(said(&surround.inside), groups(&["Match, Handle, For, Loop, Events"]));
     // Each greyed entry says why.
@@ -77,14 +77,14 @@ fn the_menu_of_a_terminal_has_its_node_in_a_submenu() {
     let terminal = drawn.ports.iter().position(|port| port.name == "a.b").unwrap();
     let (target, menu) = right_clicked(&drawn, port_of(&drawn, "a.b", true));
     assert_eq!(target, Target::Port(terminal));
-    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire, RemoveConstant, DetachConstant", "OfNode core.add", "Definition!, Help"]));
+    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire, RemoveConstant, DetachConstant", "OfNode core.add", "Definition!, Uses, Help"]));
     let node = line_of(&menu, Entry::OfNode);
     assert_eq!(said(&node.inside), groups(&["Rename, Label, Type, RemoveTypes!, Arrange!, SurroundWith, Extract", COMMON]));
     // On an output, and on an input that holds a wire.
     let (_, menu) = right_clicked(&drawn, port_of(&drawn, "a", false));
-    assert_eq!(said(&menu), groups(&["AddNode, StartWire", "OfNode core.add", "Definition!, Help"]));
+    assert_eq!(said(&menu), groups(&["AddNode, StartWire", "OfNode core.add", "Definition!, Uses, Help"]));
     let (_, menu) = right_clicked(&drawn, port_of(&drawn, "b.a", true));
-    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire", "OfNode core.mul", "Definition!, Help"]));
+    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire", "OfNode core.mul", "Definition!, Uses, Help"]));
 }
 
 /// The terminal of a carry is a terminal: its own entries, then the loop in a submenu. The header of the loop has the menu
@@ -408,7 +408,7 @@ fn the_menu_of_the_empty_canvas_clears_the_selection() {
     assert!(intents.iter().any(|intent| matches!(intent, Intent::QuickInsert(_))), "{intents:?}");
 }
 
-/// A function that is only read: what edits is greyed and says so; `Copy`, "Go to definition" and `Help` act.
+/// A function that is only read: what edits is greyed and says so; `Copy`, "Go to definition", "Find every use" and `Help` act.
 #[test]
 fn a_function_only_read_greys_what_edits() {
     let drawn = drawing_of(&[("main.lcf", BLOCK_MAIN), ("g.lcf", BLOCK_CALLEE)], &ViewState::default());
@@ -416,7 +416,7 @@ fn a_function_only_read_greys_what_edits() {
     let (canvas, _) = right_click_on(&drawn, centre_of(&drawn, "r"), &shown);
     let menu = canvas.menu_shown();
     let acts: Vec<Entry> = menu.iter().flatten().filter(|line| line.why.is_none()).map(|line| line.entry).collect();
-    assert_eq!(acts, [Entry::Copy, Entry::Definition, Entry::Help]);
+    assert_eq!(acts, [Entry::Copy, Entry::Definition, Entry::Uses, Entry::Help]);
     assert_eq!(line_of(&menu, Entry::Rename).why.as_deref(), Some("read only"));
     // The submenu of the node of a terminal opens, for its `Copy`.
     let (canvas, _) = right_click_on(&drawn, port_of(&drawn, "r.x", true), &shown);

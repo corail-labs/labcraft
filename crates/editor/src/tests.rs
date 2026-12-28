@@ -567,6 +567,50 @@ fn the_selection_comes_into_view_only_when_nothing_of_it_is_seen() {
     }
 }
 
+/// A use found is brought to the middle of the canvas, seen already or not, at the zoom that the canvas has.
+#[test]
+fn a_selection_centred_moves_though_it_is_seen() {
+    let ctx = context();
+    let mut canvas = Canvas::new();
+    let drawn = drawing(ARMS, &ViewState::default());
+    canvas.set_drawing(drawn.clone(), true);
+    let shown = Shown { selection: Selection { nodes: vec!["b".to_owned()], ..Selection::default() }, ..Shown::default() };
+    frame(&ctx, &mut canvas, &shown, input(0.0));
+    let (zoom, _) = canvas.viewport();
+    let b = centre_of(&drawn, "b");
+    for (time, away) in [(1.0, 30.0), (2.0, 5000.0)] {
+        canvas.viewport.origin += Vec2::splat(away);
+        canvas.centre_selection();
+        frame(&ctx, &mut canvas, &shown, input(time));
+        let (now, origin) = canvas.viewport();
+        let middle = origin.to_pos2() + Vec2::new(1340.0, 560.0) / now / 2.0;
+        assert!(now == zoom && (middle - b).length() < 1.0, "{middle:?}, {b:?}");
+    }
+}
+
+/// The arms in tabs around a node: that of its structure, and none unfolded or outside a structure.
+#[test]
+fn the_arms_around_a_node_are_those_of_its_tabs() {
+    let mut canvas = Canvas::new();
+    let tabs = drawing(ARMS, &ViewState { tabs: true, ..ViewState::default() });
+    canvas.set_drawing(tabs.clone(), true);
+    assert_eq!(canvas.arms_around("b"), [(tabs.arms[1].structure.clone(), 1)]);
+    for outside in ["y", "nothing", ""] {
+        assert!(canvas.arms_around(outside).is_empty(), "{outside}");
+    }
+}
+
+/// The function whose uses are looked for: that of the one call selected, a primitive too; none with nothing selected; else why.
+#[test]
+fn the_uses_looked_for_are_those_of_the_call_selected() {
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawing(ARMS, &ViewState::default()), true);
+    let of = |nodes: &[&str]| canvas.called_by(&Selection { nodes: nodes.iter().map(|&name| name.to_owned()).collect(), ..Selection::default() });
+    assert_eq!(of(&["a"]), Ok(Some("core.add".to_owned())));
+    assert_eq!(of(&[]), Ok(None));
+    assert!(of(&["a", "b"]).is_err() && of(&["y"]).is_err());
+}
+
 /// A path of an icon: its curves in points, closed where it closes.
 #[test]
 fn a_path_is_flattened_into_its_subpaths() {

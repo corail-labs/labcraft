@@ -1,4 +1,5 @@
-//! What uses a type and its members (commands.md 6.7, `type.uses`), on a small project. The uses expected are worked out
+//! What uses a type and its members (commands.md 6.7, `type.uses`), a function and an element of a panel (6.2,
+//! `project.uses`), on a small project. The uses expected are worked out
 //! by hand from the text: each line that names the type or reads the member, once per node, in the order of the file.
 
 use std::borrow::Cow;
@@ -60,7 +61,11 @@ fn at(checked: &Checked, shown: &str) -> usize {
 fn uses(checked: &Checked, names: &Interner, shown: &str, member: Option<&str>, limit: usize) -> (Vec<String>, bool) {
     let of = checked.type_of_file(at(checked, shown)).unwrap();
     let found = checked.uses_of_type(names, of, member.map(|member| names.find(member).unwrap()), limit);
-    let shown = found.uses.into_iter().map(|found| {
+    (said(checked, names, found.uses), found.truncated)
+}
+
+fn said(checked: &Checked, names: &Interner, uses: Vec<crate::Use>) -> Vec<String> {
+    let one = |found: crate::Use| {
         let user = match found.user {
             User::Node(node) => node,
             User::Value(name) => format!("value {}", names.resolve(name)),
@@ -70,8 +75,8 @@ fn uses(checked: &Checked, names: &Interner, shown: &str, member: Option<&str>, 
             User::Type => "type".to_owned(),
         };
         format!("{}:{} {user}", checked.files[found.file as usize].shown, found.line)
-    });
-    (shown.collect(), found.truncated)
+    };
+    uses.into_iter().map(one).collect()
 }
 
 #[test]
@@ -319,4 +324,99 @@ fn a_long_chain_of_lines_is_followed_without_going_deep() {
     let text = format!("labcraft 1\n\nuse core\n\nfn f<T>(v0: Step, x: T) -> () {{\n{lines}    #n: core.neg(v{}.low)\n}}\n", count - 1);
     let (checked, names) = checked(vec![file("Step.lct", ONE_STEP), file("f.lcf", &text)], Vec::new());
     assert_eq!(told(&checked, &names, "Step.lct", "low"), (vec![format!("f.lcf:{}", count + 5)], Vec::new()));
+}
+
+const READ: &str = "labcraft 1\n\nuse core\n\nfn read(x: f64) -> (y: f64) {\n    y = core.neg(x)\n}\n";
+
+/// Each use of a function, as `file:line user`.
+fn called(checked: &Checked, names: &Interner, function: &str, limit: usize) -> (Vec<String>, bool) {
+    let found = checked.uses_of_function(names, checked.function_called(names, function).unwrap(), limit);
+    (said(checked, names, found.uses), found.truncated)
+}
+
+#[test]
+fn a_function_is_used_where_it_is_called_or_passed_by_its_name() {
+    let apply = "labcraft 1\n\nuse core\n\nfn apply(f: fn(f64) -> (f64), x: f64) -> (y: f64) {\n    y = core.call(f, x)\n}\n";
+    // By hand: `lab.read` is called on line 9, called twice in one line of a loop (13, one node), passed on 16, and read by a
+    // `match` on 17; line 10 calls the `read` of the root, and the comment of line 6 calls nothing.
+    let text = "labcraft 1
+
+use core
+use lab
+
+// `lab.read(x)` of a comment, and `read`.
+fn main(x: f64, go: bool) -> (y: f64, z: f64) {
+    // lab.read
+    a = lab.read(x)
+    b = read(a)
+    all = for v in [a, b] {
+        w = core.neg(v)
+        #in: lab.read(w)
+        collect w
+    }
+    c = apply(lab.read, b)
+    y = apply(read, c)
+    z = core.neg(y)
+}
+";
+    // It does not import `lab` (`LC2005`), and its call is one all the same.
+    let forgot = "labcraft 1\n\nfn forgot(x: f64) -> (y: f64) {\n    y = lab.read(x)\n}\n";
+    let files = vec![file("apply.lcf", apply), file("forgot.lcf", forgot), file("main.lcf", text), file("read.lcf", READ)];
+    let (checked, names) = checked(files, vec![file("lab/read.lcf", READ)]);
+    let expected = ["forgot.lcf:4 y", "main.lcf:9 a", "main.lcf:13 #in", "main.lcf:16 c"].map(str::to_owned).to_vec();
+    assert_eq!(called(&checked, &names, "lab.read", 200), (expected.clone(), false));
+    assert_eq!(called(&checked, &names, "lab.read", 2), (expected[..2].to_vec(), true));
+    assert_eq!(called(&checked, &names, "lab.read", 4), (expected, false));
+    assert_eq!(called(&checked, &names, "read", 200).0, ["main.lcf:10 b", "main.lcf:17 y"]);
+    // A primitive, wherever it is called.
+    let negated = ["lab/read.lcf:6 y", "main.lcf:12 w", "main.lcf:18 z", "read.lcf:6 y"];
+    let mut found = called(&checked, &names, "core.neg", 200).0;
+    found.sort_unstable();
+    assert_eq!(found, negated);
+    assert_eq!(called(&checked, &names, "core.call", 200).0, ["apply.lcf:6 y"]);
+    for name in ["main.read", "lab", "lab.main", "core.nothing", "nothing", ""] {
+        assert_eq!(checked.function_called(&names, name), None, "{name}");
+    }
+}
+
+#[test]
+fn an_element_is_used_by_the_nodes_that_name_it() {
+    let show = "labcraft 1\n\nuse ui\n\nfn show(to: element f64, x: f64) -> () {\n    #set: ui.set(to, x)\n}\n";
+    // By hand: `level` is read on 7, passed on 8 and heard by the `events` of 9; `other`, set on 15, is an element too. The
+    // `level` of another function is not this one.
+    let text = "labcraft 1
+
+use core
+use ui
+
+fn main() -> (y: f64) {
+    a = ui.get(level)
+    #pass: show(level, a)
+    y = events {
+        level(v) => {
+            w = core.neg(v)
+            yield w
+        }
+    }
+    #out: ui.set(other, a)
+}
+
+panel {
+    control level: numeric()
+    indicator other: numeric()
+}
+";
+    let twin = "labcraft 1\n\nuse ui\n\nfn twin() -> (y: f64) {\n    y = ui.get(level)\n}\n\npanel {\n    control level: numeric()\n}\n";
+    let (checked, names) = checked(vec![file("main.lcf", text), file("show.lcf", show), file("twin.lcf", twin)], Vec::new());
+    let of = |file: &str, element: &str, limit: usize| {
+        let found = checked.uses_of_element(&names, at(&checked, file), names.find(element)?, limit)?;
+        Some((said(&checked, &names, found.uses), found.truncated))
+    };
+    let all = ["main.lcf:7 a", "main.lcf:8 #pass", "main.lcf:9 y"].map(str::to_owned).to_vec();
+    assert_eq!(of("main.lcf", "level", 200), Some((all.clone(), false)));
+    assert_eq!(of("main.lcf", "level", 1), Some((all[..1].to_vec(), true)));
+    assert_eq!(of("main.lcf", "other", 200), Some((vec!["main.lcf:15 #out".to_owned()], false)));
+    assert_eq!(of("twin.lcf", "level", 200), Some((vec!["twin.lcf:6 y".to_owned()], false)));
+    assert_eq!(of("main.lcf", "a", 200), None, "a value is no element");
+    assert_eq!(of("show.lcf", "level", 200), None);
 }

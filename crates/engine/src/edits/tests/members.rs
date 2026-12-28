@@ -264,7 +264,7 @@ fn the_uses_of_a_type_of_a_shipped_library_are_those_of_the_project() {
 const PLAIN: &str = "labcraft 1\n\ntype Step = struct { name: string, low: f64, high: f64 }\n";
 
 /// A project of these files alone, at the root.
-fn project(files: &[(&str, &str)]) -> (Session, Arc<Memory>) {
+pub(super) fn project(files: &[(&str, &str)]) -> (Session, Arc<Memory>) {
     let memory = Arc::new(Memory::new());
     for (file, text) in files {
         memory.put(format!("/p/{file}"), *text);
