@@ -363,6 +363,14 @@ fn step_named(step: &Value) -> Option<String> {
     Some(format!("{} · {}", text("label")?, text("author")?))
 }
 
+/// A `run.set_element` sent from a panel, whose answer is to come.
+struct SettingAsked {
+    element: String,
+    /// The function of the operator window that sent it, which says a refusal itself; none, a view `Panel`.
+    operator: Option<String>,
+    reply: Reply,
+}
+
 /// A tab moved or closed by a gesture on the dock, asked of the session: the dock leaves it where the gesture put it
 /// until the view the window reads shows it done, not only until the session answers, which can come before.
 struct Placing {
@@ -670,8 +678,8 @@ pub struct Ide {
     running: Option<running::Running>,
     /// The values of the panel of the last run the window started, kept until it starts another (architecture 13.3).
     panel_values: Option<panel_values::PanelValues>,
-    /// The `run.set_element` sent from the panel, by element, whose answers are to come.
-    settings_asked: Vec<(String, Reply)>,
+    /// The `run.set_element` sent from the panel, whose answers are to come.
+    settings_asked: Vec<SettingAsked>,
     /// By function, the elements of its panel with the values of the run, and what they were merged from: the run, the
     /// answers taken of it and the drawing.
     panel_shown: HashMap<String, (MergedFrom, Arc<[labcraft_panel::Element]>)>,
@@ -2471,8 +2479,9 @@ impl Ide {
         running.run().map(str::to_owned)
     }
 
-    /// A control operated on the panel of the run going: `run.set_element`, as an agent does it (ide.md 3).
-    fn set_element(&mut self, host: &dyn Host, run: &str, intent: labcraft_panel::Intent) {
+    /// A control operated on the panel of the run going: `run.set_element`, as an agent does it (ide.md 3). `operator`, the
+    /// function of the operator window when it is operated there.
+    fn set_element(&mut self, host: &dyn Host, run: &str, intent: labcraft_panel::Intent, operator: Option<&str>) {
         let (element, act) = match intent {
             labcraft_panel::Intent::Operate { element, act } => (element, act),
             labcraft_panel::Intent::Say(text) => {
@@ -2487,24 +2496,30 @@ impl Ide {
             labcraft_panel::Act::Release => Value::Bool(false),
         };
         let reply = host.send("run.set_element", json!({ "run": run, "element": element, "value": value }));
-        self.settings_asked.push((element, reply.asked_in(self.messages.here.clone())));
+        let reply = reply.asked_in(self.messages.here.clone());
+        self.settings_asked.push(SettingAsked { element, operator: operator.map(str::to_owned), reply });
     }
 
-    /// Takes the answers of `run.set_element`: a refusal is said, as the window says what a command refused.
+    /// Takes the answers of `run.set_element`: a refusal is said, as the window says what a command refused, by the operator
+    /// window for what was set there, unless it was closed since.
     fn take_settings(&mut self) {
         let mut said = Vec::new();
-        self.settings_asked.retain(|(element, reply)| match reply.take() {
+        self.settings_asked.retain(|SettingAsked { element, operator, reply }| match reply.take() {
             None => true,
             Some(Ok(_)) => false,
             // The run ended before the value came: nothing to say.
             Some(Err(error)) if matches!(error.code, "run.not_running" | "run.unknown") => false,
             Some(Err(error)) => {
-                said.push((reply.window(), format!("{element}: {}", error.message)));
+                said.push((operator.clone(), reply.window(), format!("{element}: {}", error.message)));
                 false
             }
         });
-        for (window, text) in said {
-            self.messages.say_in(window, Kind::Refusal, text);
+        for (operator, window, text) in said {
+            if operator.is_some_and(|function| self.operator.is_of(&function)) {
+                self.operator.refuse(text);
+            } else {
+                self.messages.say_in(window, Kind::Refusal, text);
+            }
         }
     }
 
@@ -2544,6 +2559,7 @@ impl Ide {
         self.led = None;
         self.outcomes.remove(&function);
         self.messages.take_back_run();
+        self.operator.take_back_refusal();
         self.run_from.clone_from(&self.messages.here);
         if !given.by_operator() {
             self.prefs_changed |= self.areas.bring_forward(Arc::make_mut(&mut self.workspace), &Pane::Run);
@@ -2622,7 +2638,11 @@ impl Ide {
             return;
         }
         match asked {
-            Some(panels::Asked::Window(keys::RUN)) => self.operator_run(host, view, &published),
+            Some(panels::Asked::Window(keys::RUN)) => {
+                self.operator_run(host, view, &published);
+                // Its bar was drawn before: it says a refusal at the next frame.
+                ctx.request_repaint();
+            }
             Some(asked) => self.panel_asked(asked, Some(host), view, outward),
             None => {}
         }
@@ -2675,11 +2695,21 @@ impl Ide {
                 // It runs in real time, whatever the toolbar says (ide.md 9).
                 ui.label(RichText::new(format!("On: {}", self.bench_label(function, true))).weak());
                 ui.separator();
-                // How the run goes, or what keeps `Run` greyed.
-                match (self.run_said(Some(function), self.now), &refused) {
-                    (Some(said), _) if self.running.as_ref().is_some_and(|running| running.function == function) => {
-                        ui.label(said.said);
-                    }
+                // How the run goes, then why the last value was refused, or else what keeps `Run` greyed.
+                let going = self.running.as_ref().is_some_and(|running| running.function == function);
+                let said = self.run_said(Some(function), self.now);
+                if let Some(said) = said.as_ref().filter(|_| going) {
+                    ui.label(&said.said);
+                }
+                if let Some(why) = self.operator.refusal() {
+                    // On one line: the hover of a text cut by the edge says all of it.
+                    let label = ui.add(egui::Label::new(RichText::new(why).color(ui.visuals().warn_fg_color)).truncate());
+                    // The readers of the screen announce it, as they do a refusal in the status bar.
+                    ui.ctx().accesskit_node_builder(label.id, |node| node.set_live(egui::accesskit::Live::Polite));
+                    return;
+                }
+                match (said, &refused) {
+                    _ if going => {}
                     (_, Err(why)) => {
                         ui.label(RichText::new(why).color(ui.visuals().warn_fg_color));
                     }
@@ -2711,13 +2741,20 @@ impl Ide {
         let operated = self.operated_run(function);
         let pane = &mut self.operator.pane;
         let intents = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| pane.show(ui, &elements, theme, true)).inner;
+        self.operator.follow_typing(&elements);
+        let mut why = None;
         for intent in intents {
             if let labcraft_panel::Intent::Say(text) = intent {
-                self.say(text);
+                why = Some(text);
                 continue;
             }
             match &operated {
-                Some(run) => self.set_element(host, run, intent),
+                Some(run) => {
+                    if matches!(intent, labcraft_panel::Intent::Operate { act: labcraft_panel::Act::Set(_), .. }) {
+                        self.operator.take_back_refusal();
+                    }
+                    self.set_element(host, run, intent, Some(function));
+                }
                 // A run of the function that is not operated (it has not given its id yet): nothing is set.
                 None if self.running.as_ref().is_some_and(|running| running.function == function)
                     || self.starting.as_ref().is_some_and(|(starting, _, _)| *starting == function) => {}
@@ -2726,6 +2763,11 @@ impl Ide {
                     self.operator.operate(&elements, &element, act);
                 }
             }
+        }
+        // After the others: the gesture on another control that entered the value refused does not take the reason away.
+        if let Some(why) = why {
+            self.operator.refuse(why);
+            ui.ctx().request_repaint();
         }
         asked
     }
@@ -2752,9 +2794,9 @@ impl Ide {
     fn operator_run(&mut self, host: &dyn Host, view: &Published, published: &labcraft_engine::view::Operator) {
         let function = published.function.clone();
         let elements = self.operator_elements(published);
-        if let Err(why) = self.operator_refused(view, &function, elements.as_deref()) {
-            // A refused `Run` leaves what is typed alone: the field enters it when the focus leaves it, as the window does.
-            self.say(why);
+        if self.operator_refused(view, &function, elements.as_deref()).is_err() {
+            // Its bar says why. A refused `Run` leaves what is typed alone: the field enters it when the focus leaves it, as the
+            // window does.
             return;
         }
         let Some(mut elements) = elements.filter(|_| view.functions.iter().any(|listed| listed.function == function)) else { return };
@@ -2767,7 +2809,7 @@ impl Ide {
                     labcraft_panel::Intent::Operate { element, act } => self.operator.operate(&elements, &element, act),
                     // A unit that spells two (#610): said, and no run starts on a value the operator did not mean.
                     labcraft_panel::Intent::Say(text) => {
-                        self.say(text);
+                        self.operator.refuse(text);
                         return;
                     }
                     _ => {}
@@ -7618,7 +7660,7 @@ impl Content<'_> {
         // Out of a run in real time, no control is operated: the panel asks nothing.
         if let Some(run) = operated {
             for intent in intents {
-                self.ide.set_element(self.host, &run, intent);
+                self.ide.set_element(self.host, &run, intent, None);
             }
         }
         KeysAt::Nowhere

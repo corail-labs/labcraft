@@ -39,6 +39,10 @@ pub struct OperatorWindow {
     pub raised: u64,
     /// What the panel draws, with the state of a gesture in progress.
     pub pane: labcraft_panel::Panel,
+    /// Why the last value set was refused: the bar says it until the operator changes a value or a run starts (ide.md 9).
+    refusal: Option<String>,
+    /// At the frame before, a value was typed and not entered yet.
+    typing: bool,
     /// The elements merged last, and what they were merged from: merged again only when it changes, so that a `chart` of
     /// 100,000 values is not copied at each frame.
     merged: Option<(Merged, Arc<[Element]>)>,
@@ -84,6 +88,35 @@ impl OperatorWindow {
         *self = OperatorWindow { open: self.open, ..OperatorWindow::default() };
         self.function = Some(function.to_owned());
         true
+    }
+
+    /// Whether the window is open on `function`.
+    pub fn is_of(&self, function: &str) -> bool {
+        self.function.as_deref() == Some(function)
+    }
+
+    /// A value was refused: `why` is said in the bar.
+    pub fn refuse(&mut self, why: String) {
+        self.refusal = Some(why);
+    }
+
+    /// Why the last value was refused, while the bar says it.
+    pub fn refusal(&self) -> Option<&str> {
+        self.refusal.as_deref()
+    }
+
+    /// The operator changes a value, or a run starts: what was refused is past.
+    pub fn take_back_refusal(&mut self) {
+        self.refusal = None;
+    }
+
+    /// Whether a value is typed and not entered yet at this frame: to start typing one changes a value.
+    pub fn follow_typing(&mut self, elements: &[Element]) {
+        let typing = self.pane.pending(elements).is_some();
+        if typing && !self.typing {
+            self.take_back_refusal();
+        }
+        self.typing = typing;
     }
 
     /// The window is closed: what the operator set goes with it.
@@ -145,6 +178,7 @@ impl OperatorWindow {
         let Act::Set(value) = act else { return };
         if elements.iter().any(|shown| shown.name == element && shown.control && shown.kind != BUTTON) {
             self.set.insert(element.to_owned(), value);
+            self.take_back_refusal();
             self.revision = self.revision.wrapping_add(1);
         }
     }

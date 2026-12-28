@@ -5017,6 +5017,152 @@ fn run_gives_the_default_of_a_field_whose_typing_was_cancelled() {
     assert_eq!(last_start(&harness)["panel"]["times"].as_f64(), Some(1.0));
 }
 
+/// A function with a control in volts that is an input with no default, and another one that has a default; `stop` ends it.
+const DRIVE: &str = "labcraft 1
+
+use core
+use ui
+
+fn drive(level: f64[V]) -> (n: f64[V]) {
+    n = loop carry i = 0 V {
+        m = core.add(i, level)
+        shown = ui.set(count, m)
+        halt = ui.get(stop, after: shown)
+        next i = m
+        until halt
+    }
+}
+
+panel {
+    control level: numeric
+    control trim: numeric(default: 1 V)
+    control stop: button
+    indicator count: numeric
+}
+";
+
+/// The operator window of `drive`, open.
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn drive_window() -> Harness<'static, State> {
+    let fake = fake_on(
+        &[("/p/drive.lcf", DRIVE), ("/p/.labcraft/config.toml", "[panel]\noperator_window = \"drive\"\n")],
+        Arc::new(Real(std::time::Instant::now())),
+    );
+    fake.session.borrow_mut().execute("view.open", &json!({ "folder": "." })).unwrap();
+    let mut harness = harness_with(fake, simulated(Prefs::default()));
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label_contains("drive: operator").is_some(), "the window opens with the project");
+    harness
+}
+
+/// Where a text that holds `part` shows: in the status bar of the window of the project, or above it, in the operator window.
+fn said_in(harness: &Harness<'_, State>, part: &str) -> Vec<&'static str> {
+    let bottom = harness.ctx.content_rect().bottom();
+    let shown = harness.query_all_by_label_contains(part).filter(|node| node.rect().width() > 0.0);
+    shown.map(|node| if messages::in_bar(node.rect(), bottom) { "project" } else { "operator" }).collect()
+}
+
+/// Whether a run was asked since the requests were cleared.
+fn run_asked(harness: &Harness<'_, State>) -> bool {
+    harness.state().host.sent.borrow().iter().any(|(id, _)| id == "run.start")
+}
+
+/// ide.md 9: a value that `Run` refuses is said in the bar of the operator window, not in the window of the project, and no run
+/// starts. It stays, past the 8 s of a message of the status bar, until the operator types another value.
+#[test]
+fn the_operator_window_says_why_run_refuses_a_value() {
+    let mut harness = drive_window();
+    type_into(&mut harness, "level", "2 pa");
+    harness.state().host.sent.borrow_mut().clear();
+    harness.get_by_label("Run drive").click();
+    steps(&mut harness, 3);
+    let why = "level: `pa` may be `Pa` or `pA`: type the unit as it is written";
+    assert_eq!(said_in(&harness, why), ["operator"]);
+    assert!(!run_asked(&harness), "no run starts");
+    shot(&mut harness, "operator-refused");
+    // A frame is 1/60 s: 10 s.
+    steps(&mut harness, 600);
+    assert_eq!(said_in(&harness, why), ["operator"], "it stays");
+    type_into(&mut harness, "level", "2 V");
+    assert!(said_in(&harness, why).is_empty(), "another value takes it away");
+    harness.get_by_label("Run drive").click();
+    steps(&mut harness, 3);
+    assert_eq!(last_start(&harness)["panel"]["level"], json!("2 V"));
+}
+
+/// The same for a value entered with Enter, which a run that starts takes away, and for one that the run refuses
+/// (`run.set_element`), beside how the run goes. A click on `stop` with a value typed enters it first: its reason stays.
+#[test]
+fn the_operator_window_says_why_a_run_refuses_a_value() {
+    let mut harness = drive_window();
+    type_into(&mut harness, "level", "2 V");
+    harness.key_press(Key::Enter);
+    type_into(&mut harness, "trim", "2 pa");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    assert_eq!(said_in(&harness, "trim: `pa` may be"), ["operator"]);
+    harness.get_by_label("Run drive").click();
+    steps(&mut harness, 3);
+    assert!(said_in(&harness, "trim: ").is_empty(), "a run that starts takes it away");
+    // Another dimension than volts, judged by the run: `LC8105`.
+    let mut said = Vec::new();
+    for _ in 0..10 {
+        type_into(&mut harness, "trim", "3 A");
+        harness.key_press(Key::Enter);
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            steps(&mut harness, 1);
+        }
+        said = said_in(&harness, "trim: LC8105");
+        if !said.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(said, ["operator"]);
+    let reason = harness.get_by_label_contains("trim: LC8105").rect().center().y;
+    let beside = harness.query_all_by_label_contains("Running…").any(|node| (node.rect().center().y - reason).abs() < 2.0);
+    assert!(beside, "beside how the run goes");
+    type_into(&mut harness, "trim", "3 V");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    assert!(said_in(&harness, "trim: ").is_empty(), "a value changed takes it away");
+    type_into(&mut harness, "trim", "4 pa");
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 3);
+    assert_eq!(said_in(&harness, "trim: `pa` may be"), ["operator"]);
+    assert_eq!(ended(&mut harness).as_deref(), Some("ok"), "Stop ends the run cleanly");
+    steps(&mut harness, 30);
+    assert_eq!(said_in(&harness, "trim: `pa` may be"), ["operator"], "it stays after the run");
+}
+
+/// A value refused in the view `Panel` of the project is said in the window of the project.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn the_window_of_the_project_says_why_its_panel_refuses_a_value() {
+    let drive = DRIVE.replace("level: f64[V]", "level: f64[V] = 1 V");
+    let mut harness = harness(fake_on(&[("/p/drive.lcf", &drive)], Arc::new(Real(std::time::Instant::now()))));
+    let host = &harness.state().host;
+    host.send("view.show_function", json!({ "function": "drive" })).take().unwrap().unwrap();
+    host.send("view.set_view", json!({ "function": "drive", "view": "panel" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    let counted = |harness: &Harness<'_, State>| spoken(harness, "count").filter(|count| !count.starts_with("0"));
+    harness.key_press(Key::F5);
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        steps(&mut harness, 1);
+        if counted(&harness).is_some() {
+            break;
+        }
+    }
+    assert!(counted(&harness).is_some(), "the run goes");
+    type_into(&mut harness, "trim", "2 pa");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    assert_eq!(said_in(&harness, "trim: `pa` may be"), ["project"]);
+    harness.get_by_label("stop").click();
+    assert_eq!(ended(&mut harness).as_deref(), Some("ok"), "Stop ends the run cleanly");
+}
+
 /// The `run.set_element` sent so far, by element, in order.
 fn set_elements(harness: &Harness<'_, State>) -> Vec<String> {
     let sent = harness.state().host.sent.borrow().clone();
