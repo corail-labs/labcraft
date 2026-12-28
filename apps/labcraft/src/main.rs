@@ -210,6 +210,12 @@ fn open() -> ExitCode {
     // Who draws the frame (ide.md 2, "the top bar is the title bar"): the app's bar where the desktop allows it, as VS
     // Code does; `LABCRAFT_TITLEBAR=system` (or `app`) overrides it.
     let backend = craft_host::target::Backend::from_env();
+    #[cfg(target_os = "linux")]
+    if let Some((library, package)) = missing_library(backend) {
+        return cannot_start(&format!(
+            "the window needs the library `{library}`, which does not load; on Debian and Ubuntu, the package `{package}` has it"
+        ));
+    }
     let decision = craft_window::policy::decide_for(craft_window::Prefix::new("LABCRAFT"), backend, craft_window::policy::TitleBarPref::Integrated);
     let viewport =
         egui::ViewportBuilder::default().with_title("LabCraft").with_inner_size([1400.0, 860.0]).with_min_inner_size(labcraft_ide::LEAST_SIZE);
@@ -243,12 +249,29 @@ fn open() -> ExitCode {
     );
     match started {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            let said = format!("labcraft: {error}\n");
-            let _ = write!(std::io::stderr(), "{said}");
-            tell(&said);
-            ExitCode::FAILURE
-        }
+        Err(error) => cannot_start(&error.to_string()),
+    }
+}
+
+/// A window that cannot start (cli.md 8): why, on stderr and on Windows in a message box too, exit 1.
+fn cannot_start(why: &str) -> ExitCode {
+    let said = format!("labcraft: {why}\n");
+    let _ = write!(std::io::stderr(), "{said}");
+    tell(&said);
+    ExitCode::FAILURE
+}
+
+/// The library of the keyboard that the window needs and that does not load, and the package of Debian and Ubuntu that
+/// has it (#1124). winit panics without it; this loads it by the same functions, so both find it or neither does.
+#[cfg(target_os = "linux")]
+fn missing_library(backend: craft_host::target::Backend) -> Option<(&'static str, &'static str)> {
+    use craft_host::target::Backend;
+    match backend {
+        // With no display at all, winit says so.
+        Backend::X11 if std::env::var_os("DISPLAY").is_none_or(|display| display.is_empty()) => None,
+        Backend::X11 if xkbcommon_dl::x11::xkbcommon_x11_option().is_none() => Some(("libxkbcommon-x11.so.0", "libxkbcommon-x11-0")),
+        _ if xkbcommon_dl::xkbcommon_option().is_none() => Some(("libxkbcommon.so.0", "libxkbcommon0")),
+        _ => None,
     }
 }
 

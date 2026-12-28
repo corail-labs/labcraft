@@ -35,6 +35,31 @@ fn wrong_usage_exits_with_2_and_says_why() {
     let _ = std::fs::remove_file(&notes);
 }
 
+/// A library of the keyboard that does not load (#1124): the window does not start, the message names the library, and
+/// the exit code is 1; 101 is for a bug. A file that is no library stands before the one of the system, and the display
+/// does not exist, so no window opens.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_library_that_the_window_lacks_is_named() {
+    let scratch = std::env::temp_dir().join(format!("labcraft-no-library-{}", std::process::id()));
+    for (display, library) in [("DISPLAY", "libxkbcommon-x11.so"), ("WAYLAND_DISPLAY", "libxkbcommon.so")] {
+        let folder = scratch.join(library);
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in [library.to_owned(), format!("{library}.0")] {
+            std::fs::write(folder.join(name), "no library\n").unwrap();
+        }
+        let mut command = Command::new(env!("CARGO_BIN_EXE_labcraft"));
+        for unset in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
+            command.env_remove(unset);
+        }
+        let output = command.env(display, "none").env("LD_LIBRARY_PATH", &folder).output().unwrap();
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{err}");
+        assert!(err.starts_with(&format!("labcraft: the window needs the library `{library}.0`, which does not load")), "{err}");
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
 /// `labcraft FILE` for a project that a window shows (cli.md 8): the file goes to that window, from the root of the
 /// project, and the process ends with 0, opening no window of its own. The window is played by the test: the file of
 /// its channel, and its side of the proofs.

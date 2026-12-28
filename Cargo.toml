@@ -66,6 +66,8 @@ egui = { version = "0.37", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "wayland", "wgpu", "x11"] }
 # The windowing of eframe, for the monitors the desktop app lists (`apps/labcraft/src/monitors.rs`).
 winit = { version = "0.30", default-features = false }
+# What winit loads the keyboard with on Linux, at its version, to say which library is missing (`apps/labcraft/src/main.rs`).
+xkbcommon-dl = { version = "0.4.2", features = ["x11"] }
 
 # foundation
 ctrlc = "3.4"

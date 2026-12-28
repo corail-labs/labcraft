@@ -35,6 +35,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 winit = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The libraries of the keyboard, loaded as winit loads them: a missing one is named, where winit panics (cli.md 8).
+xkbcommon-dl = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 # `App Paths\labcraft.exe`, which the MSI writes: the copy that `Install now` updates (ide.md 2).
 winreg = { workspace = true }

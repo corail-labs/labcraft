@@ -3462,6 +3462,7 @@ dependencies = [
  "winit",
  "winreg",
  "winresource",
+ "xkbcommon-dl",
 ]
 
 [[package]]
