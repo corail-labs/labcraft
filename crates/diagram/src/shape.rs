@@ -318,17 +318,13 @@ pub fn corners(points: &[(i64, i64)]) -> Vec<Corner> {
 /// The chevrons cut into an error wire along its polyline: each three points, pointing in the direction of the flow,
 /// 1.8 long and 2.8 across, so that with their stroke they stay inside a wire of 4.
 pub fn chevrons(points: &[(i64, i64)]) -> Vec<[(i64, i64); 3]> {
-    along(points, style::chevron_step())
-        .into_iter()
-        .map(|((x, y), (dx, dy))| {
-            let (back, side) = (90, 140);
-            [
-                (x - dx * back - dy * side, y - dy * back + dx * side),
-                (x + dx * back, y + dy * back),
-                (x - dx * back + dy * side, y - dy * back - dx * side),
-            ]
-        })
-        .collect()
+    rows(points, style::chevron_step()).iter().flat_map(Row::marks).map(|(at, way)| chevron(at, way)).collect()
+}
+
+/// The chevron at a point of a wire that runs that way.
+pub(crate) fn chevron((x, y): (i64, i64), (dx, dy): (i64, i64)) -> [(i64, i64); 3] {
+    let (back, side) = (90, 140);
+    [(x - dx * back - dy * side, y - dy * back + dx * side), (x + dx * back, y + dy * back), (x - dx * back + dy * side, y - dy * back - dx * side)]
 }
 
 /// The diameter of a bead in the core of a queue wire, in hundredths of a unit (notation 4.1).
@@ -337,12 +333,30 @@ pub const BEAD: i64 = 160;
 /// The centres of the beads in the core of a queue wire along its polyline, every `wire.bead_step`, as the chevrons of
 /// an error are placed: none within `wire.radius` of a bend or an end (notation 4.1).
 pub fn beads(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
-    along(points, style::bead_step()).into_iter().map(|(point, _)| point).collect()
+    rows(points, style::bead_step()).iter().flat_map(Row::marks).map(|(at, _)| at).collect()
 }
 
-/// The points of a polyline every `step`, the first at half a step, with the direction of the flow there: none within
-/// `wire.radius` of a bend or an end, where the wire bends.
-fn along(points: &[(i64, i64)], step: i64) -> Vec<((i64, i64), (i64, i64))> {
+/// The marks on one straight stretch of a wire: where the first is, the way that the wire runs there, and how many follow
+/// it every `step`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Row {
+    pub first: (i64, i64),
+    pub way: (i64, i64),
+    pub count: i64,
+    pub step: i64,
+}
+
+impl Row {
+    /// Each mark, with the way that the wire runs there.
+    pub fn marks(&self) -> impl Iterator<Item = ((i64, i64), (i64, i64))> + use<> {
+        let Row { first: (x, y), way: (dx, dy), count, step } = *self;
+        (0..count).map(move |index| ((x + dx * step * index, y + dy * step * index), (dx, dy)))
+    }
+}
+
+/// The marks of a polyline every `step`, the first at half a step: none within `wire.radius` of a bend or an end, where the
+/// wire bends.
+pub(crate) fn rows(points: &[(i64, i64)], step: i64) -> Vec<Row> {
     let mut found = Vec::new();
     if step <= 0 {
         return found;
@@ -354,15 +368,18 @@ fn along(points: &[(i64, i64)], step: i64) -> Vec<((i64, i64), (i64, i64))> {
         let (dx, dy) = ((x1 - x0).signum(), (y1 - y0).signum());
         let length = (x1 - x0).abs() + (y1 - y0).abs();
         // Not on a corner, where the wire bends.
-        while next <= walked + length - style::wire_radius() {
-            let offset = next - walked;
-            if offset >= style::wire_radius() {
-                found.push(((x0 + dx * offset, y0 + dy * offset), (dx, dy)));
-            }
+        let radius = style::wire_radius();
+        while next < walked + radius && next <= walked + length - radius {
             next += step;
         }
+        let room = walked + length - radius - next;
+        if room >= 0 {
+            let (offset, count) = (next - walked, room / step + 1);
+            found.push(Row { first: (x0 + dx * offset, y0 + dy * offset), way: (dx, dy), count, step });
+            next += step * count;
+        }
         walked += length;
-        next = next.max(walked + style::wire_radius());
+        next = next.max(walked + radius);
     }
     found
 }

@@ -962,6 +962,9 @@ does not exist or cannot be read, is data: `LC7004` for each function, `LC7101` 
   `<use>`s; its id is `icon-` and a 64-bit hash of what it draws, so that two SVGs inlined in one page share a symbol
   when they draw the same icon. The hash is not cryptographic: two icons built on purpose to meet could show each
   other's in one page, never in one SVG.
+- **The marks of a long wire once.** Where a wire runs straight past more than 512 chevrons of an error, or beads of a
+  queue (notation 4.1), they are one `<rect>` filled with a `<pattern>` of one mark, in `<defs>`, so that the size of an
+  SVG does not follow the length of its wires; its id is `marks-` and such a hash. They stand where each would be drawn alone.
 - **What is stable** (section 4.4): the `data-` attributes and the names of the CSS variables, under
   `labcraft-diagram/1`; a reader ignores those it does not know. The geometry is not: a change of the
   drawing is a reviewed change of the snapshots of CI.

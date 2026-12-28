@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use crate::shape::{Colour, Corner, Drawing, IconItem, IconShape, Paint, Pattern, Run, Shape, WireStyle, chevrons, corners};
+use crate::shape::{Colour, Corner, Drawing, IconItem, IconShape, Paint, Pattern, Row, Run, Shape, WireStyle, corners};
 use crate::style;
 use crate::theme::{TOKENS, variable};
 use crate::values::Overlay;
@@ -99,15 +99,20 @@ fn colour_variable(colour: Colour) -> String {
     }
 }
 
-/// The colours that files write, which the shapes of a drawing and of its overlay paint, each once, in order.
-fn written_colours(drawing: &Drawing, overlay: Option<&Overlay>) -> std::collections::BTreeSet<(style::Rgb, style::Rgb)> {
-    let mut found = std::collections::BTreeSet::new();
+/// Every shape of a drawing and of its overlay.
+fn shapes<'a>(drawing: &'a Drawing, overlay: Option<&'a Overlay>) -> impl Iterator<Item = &'a Shape> {
     let over = overlay.into_iter().flat_map(|overlay| {
         let under = overlay.under.iter().flat_map(|layer| &layer.shapes);
         under.chain(&overlay.banner).chain(overlay.bubbles.iter().flat_map(|bubble| &bubble.layer.shapes))
     });
     let shapes = drawing.loose.iter().chain(drawing.groups.iter().flat_map(|group| &group.shapes));
-    for shape in shapes.chain(drawing.marks.iter().flat_map(|mark| &mark.shapes)).chain(over) {
+    shapes.chain(drawing.marks.iter().flat_map(|mark| &mark.shapes)).chain(over)
+}
+
+/// The colours that files write, which the shapes of a drawing and of its overlay paint, each once, in order.
+fn written_colours(drawing: &Drawing, overlay: Option<&Overlay>) -> std::collections::BTreeSet<(style::Rgb, style::Rgb)> {
+    let mut found = std::collections::BTreeSet::new();
+    for shape in shapes(drawing, overlay) {
         if let Shape::Rect { paint, .. } | Shape::Circle { paint, .. } | Shape::Poly { paint, .. } | Shape::Outline { paint, .. } = shape {
             for colour in [paint.fill, paint.stroke].into_iter().flatten() {
                 if let Colour::Written(light, dark) = colour {
@@ -192,6 +197,7 @@ pub fn svg_with(drawing: &Drawing, overlay: Option<&Overlay>, theme: Theme) -> S
     }
     let icons = icons(drawing, &mut out);
     outlines(drawing, &mut out);
+    tiles(drawing, overlay, &mut out);
     for shape in &drawing.loose {
         write_shape(shape, &icons, &mut out);
     }
@@ -292,6 +298,95 @@ fn runs(runs: &[Run], out: &mut String) {
             }
         }
     }
+}
+
+/// The most marks that one straight stretch of a wire writes one by one. A longer one is a `<rect>` filled with a
+/// `<pattern>` of one mark, so that the SVG does not grow with the length of its wires. Those of a drawing that a person
+/// lays out stay below it.
+const MARKS: i64 = 512;
+
+/// The marks along a wire, its chevrons or its beads; none for another pattern.
+fn rows(points: &[(i64, i64)], style: &WireStyle) -> Vec<Row> {
+    match style.pattern {
+        Pattern::Chevrons => crate::shape::rows(points, style::chevron_step()),
+        Pattern::Beads => crate::shape::rows(points, style::bead_step()),
+        Pattern::Solid | Pattern::Dotted | Pattern::DashDot | Pattern::Dashed => Vec::new(),
+    }
+}
+
+/// Adds to the data of a path one mark of a wire that runs that way: a bead is a circle of `BEAD`, as two arcs.
+fn mark(at: (i64, i64), way: (i64, i64), style: &WireStyle, data: &mut String) {
+    if style.pattern == Pattern::Beads {
+        let radius = crate::shape::BEAD / 2;
+        let (r, d) = (n(radius), n(crate::shape::BEAD));
+        let _ = write!(data, "M{} {} a{r} {r} 0 1 0 {d} 0 a{r} {r} 0 1 0 -{d} 0 ", n(at.0 - radius), n(at.1));
+    } else {
+        let [a, b, c] = crate::shape::chevron(at, way);
+        let _ = write!(data, "M{} {} L{} {} L{} {} ", n(a.0), n(a.1), n(b.0), n(b.1), n(c.0), n(c.1));
+    }
+}
+
+/// The path of the marks of a wire.
+fn marks_path(data: &str, style: &WireStyle) -> String {
+    let paint = if style.pattern == Pattern::Beads {
+        format!("fill: var({}); stroke: none", variable(style.token))
+    } else {
+        format!("fill: none; stroke: var({}); stroke-width: {}", variable(style.ground), n(crate::shape::CHEVRON_STROKE))
+    };
+    format!("<path d=\"{}\" style=\"{paint}\"/>", data.trim_end())
+}
+
+/// The `<pattern>` of the marks of a wire that runs right, one mark in the middle of a tile as wide as the wire: its id, a
+/// hash of what it draws as that of an icon, and the element after it.
+fn tile(row: &Row, style: &WireStyle) -> (String, String) {
+    let mut data = String::new();
+    mark((row.step / 2, style.width / 2), (1, 0), style, &mut data);
+    let (width, height) = (n(row.step), n(style.width));
+    let body = format!(" patternUnits=\"userSpaceOnUse\" width=\"{width}\" height=\"{height}\">{}</pattern>", marks_path(&data, style));
+    (format!("marks-{:016x}", fnv(body.as_bytes())), body)
+}
+
+/// The patterns that the long stretches of the wires use, each once.
+fn tiles(drawing: &Drawing, overlay: Option<&Overlay>, out: &mut String) {
+    let mut found = std::collections::BTreeMap::new();
+    for shape in shapes(drawing, overlay) {
+        if let Shape::Wire { points, style } = shape
+            && let Some(row) = rows(points, style).iter().find(|row| row.count > MARKS)
+        {
+            found.extend([tile(row, style)]);
+        }
+    }
+    if found.is_empty() {
+        return;
+    }
+    out.push_str("<defs>\n");
+    for (id, body) in found {
+        let _ = writeln!(out, "<pattern id=\"{id}\"{body}");
+    }
+    out.push_str("</defs>\n");
+}
+
+/// The marks of one long stretch: a rectangle from half a step before the first to half a step after the last, turned the
+/// way that the wire runs, whose corner is that of the first tile.
+fn long_row(row: &Row, style: &WireStyle, out: &mut String) {
+    let Row { first: (x, y), way: (dx, dy), count, step } = *row;
+    let (along, across) = (step / 2, style.width / 2);
+    let corner = (x - dx * along + dy * across, y - dy * along - dx * across);
+    let turn = match (dx, dy) {
+        (0, 1) => " rotate(90)",
+        (-1, _) => " rotate(180)",
+        (0, -1) => " rotate(270)",
+        _ => "",
+    };
+    let _ = writeln!(
+        out,
+        "<rect width=\"{}\" height=\"{}\" transform=\"translate({} {}){turn}\" style=\"fill: url(#{})\"/>",
+        n(step * count),
+        n(style.width),
+        n(corner.0),
+        n(corner.1),
+        tile(row, style).0
+    );
 }
 
 /// Each icon once, as a `<symbol>` that the nodes `<use>`, so that an SVG holds an icon once however many calls show
@@ -439,33 +534,16 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, out: &mut String) {
             n(style.width)
         );
     }
-    if style.pattern == Pattern::Beads {
-        // Each bead a circle of `BEAD`, as two arcs of one path.
-        let radius = crate::shape::BEAD / 2;
-        let (r, d) = (n(radius), n(crate::shape::BEAD));
-        let mut data = String::new();
-        for (x, y) in crate::shape::beads(points) {
-            let _ = write!(data, "M{} {} a{r} {r} 0 1 0 {d} 0 a{r} {r} 0 1 0 -{d} 0 ", n(x - radius), n(y));
-        }
-        if !data.is_empty() {
-            let _ = writeln!(out, "<path d=\"{}\" style=\"fill: var({}); stroke: none\"/>", data.trim_end(), variable(style.token));
-        }
+    let (long, short): (Vec<Row>, Vec<Row>) = rows(points, style).into_iter().partition(|row| row.count > MARKS);
+    let mut data = String::new();
+    for (at, way) in short.iter().flat_map(Row::marks) {
+        mark(at, way, style, &mut data);
     }
-    if style.pattern == Pattern::Chevrons {
-        let marks = chevrons(points);
-        if !marks.is_empty() {
-            let mut data = String::new();
-            for [a, b, c] in marks {
-                let _ = write!(data, "M{} {} L{} {} L{} {} ", n(a.0), n(a.1), n(b.0), n(b.1), n(c.0), n(c.1));
-            }
-            let _ = writeln!(
-                out,
-                "<path d=\"{}\" style=\"fill: none; stroke: var({}); stroke-width: {}\"/>",
-                data.trim_end(),
-                variable(style.ground),
-                n(crate::shape::CHEVRON_STROKE)
-            );
-        }
+    if !data.is_empty() {
+        let _ = writeln!(out, "{}", marks_path(&data, style));
+    }
+    for row in &long {
+        long_row(row, style, out);
     }
 }
 
@@ -549,5 +627,26 @@ mod tests {
         let mut out = String::new();
         escape("a<b>&\"'\u{0}\u{FFFF}\t", &mut out);
         assert_eq!(out, "a&lt;b&gt;&amp;&quot;&apos;\u{27E8}U+0000\u{27E9}\u{27E8}U+FFFF\u{27E9}&#9;");
+    }
+
+    /// An error wire of 4,800 from the origin, each way, worked by hand: its first chevron at 12, the last at 4,788, so 598 of
+    /// them every 8. The rectangle is 4 across and 4,784 long, and starts 4 before the first; turned about its corner, the
+    /// middle of its first tile, (4, 2), comes to the first chevron.
+    #[test]
+    fn a_long_row_of_marks_is_a_rectangle_along_its_wire() {
+        let style = WireStyle { token: "wire.error", width: 400, pattern: Pattern::Chevrons, core: None, ticks: 0, ground: "canvas.fill" };
+        let transforms = [
+            ((1, 0), "translate(8 -2)"),
+            ((0, 1), "translate(2 8) rotate(90)"),
+            ((-1, 0), "translate(-8 2) rotate(180)"),
+            ((0, -1), "translate(-2 -8) rotate(270)"),
+        ];
+        for ((dx, dy), transform) in transforms {
+            let mut out = String::new();
+            wire(&[(0, 0), (dx * 480_000, dy * 480_000)], &style, &mut out);
+            let rows: Vec<&str> = out.lines().skip(1).collect();
+            let [row] = rows.as_slice() else { panic!("{out}") };
+            assert!(row.starts_with(&format!("<rect width=\"4784\" height=\"4\" transform=\"{transform}\" style=\"fill: url(#marks-")), "{row}");
+        }
     }
 }

@@ -7492,6 +7492,21 @@ fn the_beads_are_drawn_and_the_channel_colour_is_the_users() {
     assert_eq!(mine.groups, plain.groups);
 }
 
+/// The marks of a wire are not written one by one where it runs far (#1049): with the nodes that read the queue and the errors
+/// ten times further, an SVG has some digits more. The beads and the chevrons there are two patterns, each once.
+#[test]
+fn an_svg_does_not_grow_with_the_length_of_its_wires() {
+    let far = |x: i64| svg(&drawing_with_layout(CHANNELS, &format!("node e2 at ({x}, 200)")), crate::Theme::Light);
+    let (near, far) = (far(2_000), far(20_000));
+    assert!(far.len() < near.len() + 1_000, "{} bytes, and {} ten times further", near.len(), far.len());
+    let ids = |start: &str, end: char| -> std::collections::BTreeSet<String> {
+        far.split(start).skip(1).filter_map(|rest| rest.split(end).next()).map(str::to_owned).collect()
+    };
+    let defined = ids("<pattern id=\"", '"');
+    assert_eq!((defined.len(), far.matches("<pattern ").count()), (2, 2), "{defined:?}");
+    assert_eq!(ids("url(#", ')'), defined);
+}
+
 const HOLES: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n    _ = match ? {\n        _ => {}\n    }\n    _ = handle ? {\n        ok => {}\n        _ => {}\n    }\n    _ = for item in ? {}\n    _ = loop {\n        until ?\n    }\n    k = \"?\"\n    y = core.add(x, ?)\n}\n";
 
 /// Notation 2.5 and 2.7: a hole is a pill `?` dashed in `mark.invalid`, wherever nothing feeds a place yet: an input, what a

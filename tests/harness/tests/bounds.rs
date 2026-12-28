@@ -304,6 +304,7 @@ const CASES: &[Case] = &[
     Case { name: "drawn-readers-placed-anywhere", folders: drawn_readers_placed_anywhere, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-readers-along-a-track", folders: drawn_readers_along_a_track, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-crowded-loops", folders: drawn_crowded_loops, fmt: false, diagram: true, seconds: SECONDS, codes: None },
+    Case { name: "drawn-loops-in-one-column", folders: drawn_loops_in_one_column, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-heaps-of-nodes", folders: drawn_heaps_of_nodes, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-match-of-many-arms", folders: drawn_match_of_many_arms, fmt: false, diagram: true, seconds: SECONDS, codes: None },
     Case { name: "drawn-calls-of-huge-icons", folders: drawn_calls_of_huge_icons, fmt: false, diagram: true, seconds: SECONDS, codes: None },
@@ -1660,6 +1661,22 @@ fn drawn_crowded_loops() -> Vec<Folder> {
         }
     }
     alone("f.lcf", format!("{HEAD}fn f(x: f64) -> () {{\n{lines}}}\n\nlayout {{\n{entries}}}\n"))
+}
+
+/// Loops one under the other, each with a node just under its right edge, which reads its error: past the budget of the
+/// short ways, each of these wires goes round over the whole column, with a chevron every 8 (#1049).
+fn drawn_loops_in_one_column() -> Vec<Folder> {
+    let mut lines = String::new();
+    let mut entries = String::new();
+    for k in 0..1_000 {
+        lines.push_str(&format!(
+            "    n{k}, e{k} = loop carry v = a, carry e = err {{\n        w{k} = core.neg(v)\n        next e = time.wait(1 ms, err: e)\n        next v = w{k}\n        until c\n    }}\n    r{k} = time.wait(1 ms, err: e{k})\n"
+        ));
+        let y = 80 + 344 * k;
+        entries.push_str(&format!("    node n{k} at (160, {y})\n    node r{k} at (376, {})\n", y + 232));
+    }
+    let start = "labcraft 1\n\nuse core\nuse time\n\nfn f(a: f64, c: bool, err: error = none) -> () {\n";
+    alone("f.lcf", format!("{start}{lines}}}\n\nlayout {{\n{entries}}}\n"))
 }
 
 /// Nodes in heaps, 16 wide: half of them at one place, read by the others, which touch them or stand lower, so that the
