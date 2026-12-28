@@ -182,9 +182,9 @@ pub enum PrimitiveOutput {
     Product,
     /// `A/B`: the exponents subtract, and integers give an `f64` (3.4).
     Quotient,
-    /// `√N`: the exponents are halved, and integers give an `f64`.
+    /// `√T`: the exponents are halved, and integers give an `f64`.
     Root,
-    /// `N^exponent`, and integers give an `f64`.
+    /// `T^exponent`, and integers give an `f64`.
     Power,
     /// `f64[unit]`
     WithUnit,
@@ -276,11 +276,11 @@ impl Variables {
 }
 
 const NO_VARIABLE: Variables = Variables { names: &[], bound: None };
-const N: Variables = Variables { names: &["N"], bound: Some(Bound::Number) };
+const T_NUMBER: Variables = Variables { names: &["T"], bound: Some(Bound::Number) };
 const AB_NUMBERS: Variables = Variables { names: &["A", "B"], bound: Some(Bound::Number) };
 const T: Variables = Variables { names: &["T"], bound: None };
-const B: Variables = Variables { names: &["B"], bound: Some(Bound::Bits) };
-const I: Variables = Variables { names: &["I"], bound: Some(Bound::Integer) };
+const T_BITS: Variables = Variables { names: &["T"], bound: Some(Bound::Bits) };
+const T_INTEGER: Variables = Variables { names: &["T"], bound: Some(Bound::Integer) };
 
 #[derive(Clone, Copy, Debug)]
 pub struct Primitive {
@@ -365,33 +365,33 @@ const FROM: &[PrimitiveParam] = &[value("value", I64), default("little_endian", 
 
 /// Every primitive of the language, in the order of appendix A.
 pub const PRIMITIVES: &[Primitive] = &[
-    f(Core, "add", N, SAME_TWICE, RESULT, GIVES_V0),
-    f(Core, "sub", N, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "add", T_NUMBER, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "sub", T_NUMBER, SAME_TWICE, RESULT, GIVES_V0),
     f(Core, "mul", AB_NUMBERS, &[value("a", V0), value("b", Var(1))], RESULT, &[Product]),
     f(Core, "div", AB_NUMBERS, &[value("a", V0), value("b", Var(1))], RESULT, &[Quotient]),
-    f(Core, "abs", N, ONE_VALUE, RESULT, GIVES_V0),
-    f(Core, "neg", N, ONE_VALUE, RESULT, GIVES_V0),
-    f(Core, "sqrt", N, ONE_VALUE, RESULT, &[Root]),
-    f(Core, "pow", N, &[value("x", V0), value("exponent", I32)], RESULT, &[Power]),
-    f(Core, "min", N, SAME_TWICE, RESULT, GIVES_V0),
-    f(Core, "max", N, SAME_TWICE, RESULT, GIVES_V0),
-    f(Core, "lt", N, SAME_TWICE, RESULT, GIVES_BOOL),
-    f(Core, "le", N, SAME_TWICE, RESULT, GIVES_BOOL),
-    f(Core, "gt", N, SAME_TWICE, RESULT, GIVES_BOOL),
-    f(Core, "ge", N, SAME_TWICE, RESULT, GIVES_BOOL),
+    f(Core, "abs", T_NUMBER, ONE_VALUE, RESULT, GIVES_V0),
+    f(Core, "neg", T_NUMBER, ONE_VALUE, RESULT, GIVES_V0),
+    f(Core, "sqrt", T_NUMBER, ONE_VALUE, RESULT, &[Root]),
+    f(Core, "pow", T_NUMBER, &[value("x", V0), value("exponent", I32)], RESULT, &[Power]),
+    f(Core, "min", T_NUMBER, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "max", T_NUMBER, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "lt", T_NUMBER, SAME_TWICE, RESULT, GIVES_BOOL),
+    f(Core, "le", T_NUMBER, SAME_TWICE, RESULT, GIVES_BOOL),
+    f(Core, "gt", T_NUMBER, SAME_TWICE, RESULT, GIVES_BOOL),
+    f(Core, "ge", T_NUMBER, SAME_TWICE, RESULT, GIVES_BOOL),
     f(Core, "eq", T, SAME_TWICE, RESULT, GIVES_BOOL),
     f(Core, "ne", T, SAME_TWICE, RESULT, GIVES_BOOL),
-    f(Core, "and", B, SAME_TWICE, RESULT, GIVES_V0),
-    f(Core, "or", B, SAME_TWICE, RESULT, GIVES_V0),
-    f(Core, "xor", B, SAME_TWICE, RESULT, GIVES_V0),
-    f(Core, "not", B, &[value("a", V0)], RESULT, GIVES_V0),
-    f(Core, "shl", I, SHIFT, RESULT, GIVES_V0),
-    f(Core, "shr", I, SHIFT, RESULT, GIVES_V0),
-    f(Core, "quotient", I, SAME_TWICE, RESULT, GIVES_V0),
-    f(Core, "remainder", I, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "and", T_BITS, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "or", T_BITS, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "xor", T_BITS, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "not", T_BITS, &[value("a", V0)], RESULT, GIVES_V0),
+    f(Core, "shl", T_INTEGER, SHIFT, RESULT, GIVES_V0),
+    f(Core, "shr", T_INTEGER, SHIFT, RESULT, GIVES_V0),
+    f(Core, "quotient", T_INTEGER, SAME_TWICE, RESULT, GIVES_V0),
+    f(Core, "remainder", T_INTEGER, SAME_TWICE, RESULT, GIVES_V0),
     f(Core, "select", T, &[value("condition", Bool), value("if_true", V0), value("if_false", V0)], RESULT, GIVES_V0),
     f(Core, "with_unit", NO_VARIABLE, &[value("x", F64), unit("unit")], RESULT, &[WithUnit]),
-    f(Core, "unitless", N, &[value("x", V0), unit("unit")], RESULT, GIVES_F64),
+    f(Core, "unitless", T_NUMBER, &[value("x", V0), unit("unit")], RESULT, GIVES_F64),
     f(Core, "to_i32", NO_VARIABLE, ONE_F64, RESULT, GIVES_I32),
     f(Core, "round_to_i32", NO_VARIABLE, ONE_F64, RESULT, GIVES_I32),
     f(Core, "to_f32", NO_VARIABLE, ONE_F64, RESULT, &[Is(F32)]),
@@ -427,7 +427,7 @@ pub const PRIMITIVES: &[Primitive] = &[
     ),
     f(Array, "from_rows", T, &[value("rows", Rows(0)), default("err", Error, NoError)], ARRAY_ERR, &[Is(Rectangle(0)), Is(Error)]),
     f(Array, "to_rows", T, &[value("array", Rectangle(0))], &["rows"], &[Is(Rows(0))]),
-    f(Array, "sum", N, &[value("values", ArrayOf(0))], &["sum"], GIVES_V0),
+    f(Array, "sum", T_NUMBER, &[value("values", ArrayOf(0))], &["sum"], GIVES_V0),
     f(Strings, "concat", NO_VARIABLE, &[variadic("parts", Text)], &["text"], GIVES_TEXT),
     f(Strings, "join", NO_VARIABLE, &[value("parts", Texts)], &["text"], GIVES_TEXT),
     Primitive {
@@ -662,14 +662,14 @@ mod tests {
             Is(ty) => type_text(ty, variables),
             Product => "A·B".to_owned(),
             Quotient => "A/B".to_owned(),
-            Root => "√N".to_owned(),
-            Power => "N^exponent".to_owned(),
+            Root => "√T".to_owned(),
+            Power => "T^exponent".to_owned(),
             WithUnit => "f64[unit]".to_owned(),
             Slice => "[T]".to_owned(),
         }
     }
 
-    /// `a: N`, `err: error = none`, `parts: string...`: the type alone.
+    /// `a: T`, `err: error = none`, `parts: string...`: the type alone.
     fn written_type(param: &str) -> String {
         let (_, ty) = param.split_once(':').unwrap_or((param, ""));
         let ty = ty.trim();

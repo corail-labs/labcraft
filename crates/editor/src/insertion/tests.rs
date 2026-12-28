@@ -40,24 +40,24 @@ fn catalog() -> Catalog {
             "core",
             "core.add",
             "function",
-            "fn core.add<N: Number>(a: N, b: N) -> (result: N)",
+            "fn core.add<T: Number>(a: T, b: T) -> (result: T)",
             json!({
                 "inputs": [
-                    { "name": "a", "type": "N", "fit": numbers("N"), "required": true },
-                    { "name": "b", "type": "N", "fit": numbers("N"), "required": true },
+                    { "name": "a", "type": "T", "fit": numbers("T"), "required": true },
+                    { "name": "b", "type": "T", "fit": numbers("T"), "required": true },
                 ],
-                "outputs": [{ "name": "result", "type": "N", "fit": numbers("N") }],
+                "outputs": [{ "name": "result", "type": "T", "fit": numbers("T") }],
             }),
         ),
         listed(
             "core",
             "core.lt",
             "function",
-            "fn core.lt<N: Number>(a: N, b: N) -> (result: bool)",
+            "fn core.lt<T: Number>(a: T, b: T) -> (result: bool)",
             json!({
                 "inputs": [
-                    { "name": "a", "type": "N", "fit": numbers("N"), "required": true },
-                    { "name": "b", "type": "N", "fit": numbers("N"), "required": true },
+                    { "name": "a", "type": "T", "fit": numbers("T"), "required": true },
+                    { "name": "b", "type": "T", "fit": numbers("T"), "required": true },
                 ],
                 "outputs": [{ "name": "result", "type": "bool", "fit": { "base": "bool" } }],
             }),
@@ -423,15 +423,15 @@ fn a_wire_of_a_queue_or_of_a_notifier_lists_what_takes_it() {
 #[test]
 fn bits_and_integers_take_what_their_bound_holds() {
     let bounded = |name: &str, bound: &str| {
-        let fit = json!({ "variable": "B", "bound": bound });
+        let fit = json!({ "variable": "T", "bound": bound });
         listed(
             "core",
             name,
             "function",
             "",
             json!({
-                "inputs": [{ "name": "a", "type": "B", "fit": fit, "required": true }],
-                "outputs": [{ "name": "result", "type": "B", "fit": fit }],
+                "inputs": [{ "name": "a", "type": "T", "fit": fit, "required": true }],
+                "outputs": [{ "name": "result", "type": "T", "fit": fit }],
             }),
         )
     };

@@ -364,7 +364,7 @@ fn a_for_with_an_until_or_parallel_has_no_corner() {
 }
 
 /// The drawing says what "Type…" and "Remove the types" read: the variable of `notifier.new` (spec A.5) and the type it
-/// writes; `core.gt`, of numbers of one variable `N` (A.1), writes none; `core.with_unit` has no variable.
+/// writes; `core.gt`, of numbers of one variable `T` (A.1), writes none; `core.with_unit` has no variable.
 #[test]
 fn a_call_says_its_type_variables_and_its_types() {
     let drawn = drawing(BENCH, &ViewState::default());
@@ -372,7 +372,7 @@ fn a_call_says_its_type_variables_and_its_types() {
     assert_eq!((quit.generics.as_slice(), quit.types.as_slice()), (["T".to_owned()].as_slice(), ["bool".to_owned()].as_slice()));
     let each = drawing(EACH, &ViewState::default());
     let big = &each.placed[placed_named(&each, "big")];
-    assert_eq!((big.generics.as_slice(), big.types.len()), (["N".to_owned()].as_slice(), 0));
+    assert_eq!((big.generics.as_slice(), big.types.len()), (["T".to_owned()].as_slice(), 0));
     let volts = drawing(
         "labcraft 1
 

@@ -23,7 +23,7 @@ pub enum SlotFit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bound: Option<String>,
     },
-    /// A number that the call works out from the type variables or the parameters it names: `A·B`, `√N`, `f64[unit]`.
+    /// A number that the call works out from the type variables or the parameters it names: `A·B`, `√T`, `f64[unit]`.
     Numbers { numbers: Vec<String> },
     /// An array of a type variable (`[T]`, `[[T]]`, `[T; 2]`): any array of its element, with its number of dimensions
     /// when it is written.
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(written, serde_json::json!({ "name": "limit", "type": "f64[V]", "fit": { "number": "f64", "unit": "V" }, "required": true }));
         for fit in [
             serde_json::json!({ "base": "duration" }),
-            serde_json::json!({ "variable": "N", "bound": "Number" }),
+            serde_json::json!({ "variable": "T", "bound": "Number" }),
             serde_json::json!({ "numbers": ["A", "B"] }),
             serde_json::json!({ "array": { "variable": "T" }, "dimensions": 2 }),
             serde_json::json!({ "shape": "visa.Session" }),
