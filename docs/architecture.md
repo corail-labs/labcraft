@@ -2218,10 +2218,12 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   and `Content::keyboard_of` draws the line under its header: the rule that the dock has for its current group does not
   follow a widget of egui, and the headers of the left and the right area are the window's. `Asked::Enter` opens a tab,
   kept in `Ide::keys_to` until the tab shows. Each view then says what takes the keyboard in it (`KeysAt`: its canvas, its
-  panel or its text, or that it is still to come), and `Content::give_keys` gives it, or gives it to the toggle of the
+  panel, its text or a line of its form, or that it is still to come), and `Content::give_keys` gives it, or gives it to the toggle of the
   view when nothing in the view takes the keys. It is given up when the keyboard leaves `Project` before, or goes to
   another line. Neither a line nor that toggle is a text field: `Ide::key_hits` leaves the window all its keys, Ctrl+Z
-  included.
+  included. A line of the view `Type` is a widget of egui over its cells, named by the file and its member (`TypeView::line`):
+  the form reads its keys while a line has the keyboard, and `TypeView::take_back` gives it back once a field, a list or a dialog that
+  took it is closed, unless another widget has it.
 - **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which draws nothing.
   `Messages` holds the message that passes, one at a time for all the windows, with the window that says it and its kind (a refusal, a tip, the end of a run, the answer
   of `Save`, the step that an undo undid), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip

@@ -96,6 +96,8 @@ pub struct Given<'a> {
     /// The field of "Rename".
     pub renaming: &'a mut Renaming,
     pub keymap: &'a Keymap,
+    /// A line of the form of a type has the keyboard: F2 is its own, wherever the pointer rests.
+    pub form_has_keys: bool,
     /// Of a function, as `Run` of its tab.
     pub can_run: Can<'a>,
     /// Of a file.
@@ -616,7 +618,7 @@ impl Tree {
                     if back {
                         lines::focus(ui, id);
                     }
-                    if response.hovered() && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2)) {
+                    if response.hovered() && !given.form_has_keys && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2)) {
                         given.renaming.open(file, name);
                     }
                 }

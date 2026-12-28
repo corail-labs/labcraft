@@ -9,9 +9,10 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use egui::{Key, Modifiers, RichText};
-use kit_shell::behind::Behind;
+use kit_shell::behind::{self, Behind};
+use kit_shell::lines;
 use labcraft_edit::{Form, FormKind};
-use labcraft_editor::sources::in_front;
+use labcraft_editor::sources::{ARROWS, in_front};
 use labcraft_types::Limits;
 use serde_json::{Value, json};
 
@@ -91,6 +92,10 @@ enum Sent {
     Left {
         overtaken: bool,
     },
+    /// `type.rename_member` of a member.
+    Renamed {
+        member: String,
+    },
     Other,
 }
 
@@ -164,8 +169,8 @@ pub(crate) struct TypeView {
     sent: Vec<(Sent, Reply)>,
     /// The member of the line selected.
     selected: Option<String>,
-    /// The keys are the form's: a line was clicked, and nothing else since.
-    focused: bool,
+    /// The line selected takes the keyboard back once a field, a list or a dialog that took it is closed.
+    back: bool,
     typed: Option<Typed>,
     /// The documentation typed, while its edit goes on ([`Behind::goes_on`]), and while no frame draws its field.
     doc: Option<Doc>,
@@ -174,8 +179,6 @@ pub(crate) struct TypeView {
     listed: Option<(String, egui::Pos2)>,
     /// The member whose grip is dragged.
     dragged: Option<String>,
-    /// The frame it was last drawn in.
-    drawn: Option<u64>,
     /// The pass of egui that drew the field of the documentation last.
     field_drawn: Option<u64>,
 }
@@ -193,13 +196,12 @@ impl TypeView {
             asking: Vec::new(),
             sent: Vec::new(),
             selected: None,
-            focused: false,
+            back: false,
             typed: None,
             doc: None,
             leaving: Vec::new(),
             listed: None,
             dragged: None,
-            drawn: None,
             field_drawn: None,
         }
     }
@@ -278,6 +280,10 @@ impl TypeView {
                 false
             }
             Some(Err(error)) => {
+                // The line keeps its name, and the selection.
+                if let Sent::Renamed { member } = sent {
+                    self.selected = Some(member.clone());
+                }
                 said.push(Err(match (sent, error.code) {
                     (Sent::Left { overtaken: true }, "file.stale") => OVERTAKEN.to_owned(),
                     (Sent::Left { .. }, "path.not_found") => GONE.to_owned(),
@@ -391,12 +397,14 @@ impl TypeView {
     }
 
     /// `type.remove_member` of `member`, which the status bar says once it is done.
-    fn remove(&mut self, host: &dyn Host, member: &str) {
+    fn remove(&mut self, ui: &egui::Ui, host: &dyn Host, member: &str) {
         let (uses, more) = match self.uses.get(member) {
             Some(Used::Known { uses, more }) => (Some(uses.len()), *more),
             _ => (None, false),
         };
         self.send(host, "type.remove_member", json!({ "member": member }), Sent::Removed { member: member.to_owned(), uses, more });
+        // The line is drawn until the file is written, and takes no more keys.
+        ui.memory_mut(|memory| memory.surrender_focus(self.line_id(member)));
         self.selected = None;
     }
 
@@ -408,17 +416,53 @@ impl TypeView {
         }
     }
 
+    /// The widget of the line of `member`.
+    fn line_id(&self, member: &str) -> egui::Id {
+        egui::Id::unique(("labcraft-type-line", &self.file, member))
+    }
+
+    /// The line that takes the keyboard when it is given to the tab: the one selected, else the first. None in a form with no
+    /// line that takes the keys.
+    pub fn line_for_keys(&self) -> Option<egui::Id> {
+        let members = self.members();
+        let selected = members.iter().find(|member| self.selected.as_ref() == Some(&member.name));
+        selected.or(members.first()).filter(|_| !self.fixed()).map(|member| self.line_id(&member.name))
+    }
+
+    /// The file is not read yet.
+    pub fn is_reading(&self) -> bool {
+        self.form.is_none()
+    }
+
+    /// Whether a line has the keyboard: it takes no text, and leaves the window its keys.
+    pub fn has_keyboard(&self, ctx: &egui::Context) -> bool {
+        ctx.memory(|memory| self.members().iter().any(|member| memory.has_focus(self.line_id(&member.name))))
+    }
+
+    /// Gives the keyboard back to the line selected ([`TypeView::back`]), unless another widget took it meanwhile. `list_open`:
+    /// a list opened from the form is still there.
+    fn take_back(&mut self, ui: &egui::Ui, list_open: bool) {
+        let waits = list_open || self.typed.is_some() || self.doc.is_some() || !in_front(ui.ctx(), ui.layer_id()) || behind::taken(ui);
+        if !self.back || waits {
+            return;
+        }
+        let free = ui.memory(|memory| memory.focused().is_none());
+        let Some(member) = self.selected.as_ref().filter(|_| free) else {
+            self.back = false;
+            return;
+        };
+        // A new name is there once the session has written it.
+        if self.names().contains(member) {
+            lines::focus(ui, self.line_id(member));
+            self.back = false;
+        }
+    }
+
     /// The view, in `ui`, of the file as `editing` last read or wrote it (nothing while it is read), for the check
-    /// `checks`.
-    pub fn show(&mut self, ui: &mut egui::Ui, host: &dyn Host, editing: &Editing, checks: u64) -> Vec<Wanted> {
+    /// `checks`. `list_open`: the list of types, or of the units, is open.
+    pub fn show(&mut self, ui: &mut egui::Ui, host: &dyn Host, editing: &Editing, checks: u64, list_open: bool) -> Vec<Wanted> {
         self.read(editing);
         self.unwritten = editing.dirty();
-        // A frame without it (another tab shown) gives the keys back to the window.
-        let frame = ui.ctx().cumulative_frame_nr();
-        if self.drawn.is_some_and(|drawn| drawn + 1 < frame) {
-            self.focused = false;
-        }
-        self.drawn = Some(frame);
         let mut wanted = Vec::new();
         let form = match &self.form {
             None => {
@@ -450,15 +494,15 @@ impl TypeView {
                 }
             }
         });
-        // A click elsewhere gives the keys back to the window.
-        let clicked_elsewhere = ui.input(|input| input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten());
-        if clicked_elsewhere.is_some_and(|at| !area.inner_rect.contains(at)) {
-            self.focused = false;
+        // A click elsewhere in the window leaves the keyboard there; one in a list in front is the list's.
+        let pressed = ui.input(|input| input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten());
+        if !list_open && pressed.is_some_and(|at| !area.inner_rect.contains(at)) && in_front(ui.ctx(), ui.layer_id()) {
+            self.back = false;
         }
-        // A field of the window that has the keyboard (the list of types, the palette) takes its keys, and so does a dialog in
-        // front of the form.
-        let front = in_front(ui.ctx(), ui.layer_id());
-        if self.focused && front && !self.fixed() && self.typed.is_none() && self.doc.is_none() && !ui.ctx().text_edit_focused() {
+        // A list asked for in this frame opens after it, and takes the keyboard then.
+        let list_open = list_open || wanted.iter().any(|wanted| matches!(wanted, Wanted::Types { .. }));
+        self.take_back(ui, list_open);
+        if self.has_keyboard(ui.ctx()) && in_front(ui.ctx(), ui.layer_id()) && !self.fixed() && self.typed.is_none() {
             self.keys(ui, host);
         }
         self.uses_list(ui.ctx(), &mut wanted);
@@ -618,8 +662,13 @@ impl TypeView {
                 // The context menu of a line, on all its cells, the empty ones too, with the keys that the line reads (`keys`); a value has its own.
                 if !self.fixed() {
                     let clicked = !on_value && right_clicked(ui, row);
-                    menu_at_pointer(ui, grip.id.with("menu"), clicked, |ui| {
+                    if clicked {
                         asked.push(Line::Select(member.name.clone()));
+                    }
+                    let menu = grip.id.with("menu");
+                    // Escape closes the menu, and egui takes the keyboard away with it.
+                    self.back |= egui::Popup::is_id_open(ui.ctx(), menu);
+                    menu_at_pointer(ui, menu, clicked, |ui| {
                         let up = if at > 0 { Ok(()) } else { Err("It is the first line".to_owned()) };
                         if named(ui, table::MOVE_UP, Some("Alt+Up"), up) {
                             asked.push(Line::Move(member.name.clone(), at.saturating_sub(1)));
@@ -636,6 +685,7 @@ impl TypeView {
                         }
                     });
                 }
+                self.line(ui, row, &member.name, is_struct);
                 lines.push(row);
                 ui.end_row();
             }
@@ -656,6 +706,23 @@ impl TypeView {
         }
         for line in asked {
             self.line_asked(host, line, is_struct, ui, wanted);
+        }
+        self.back |= wanted.iter().any(|wanted| matches!(wanted, Wanted::Types { .. }));
+    }
+
+    /// The widget of a whole line, just drawn over `row`, which takes the keyboard for its keys. A line that has it is the one selected.
+    fn line(&mut self, ui: &egui::Ui, row: egui::Rect, member: &str, is_struct: bool) {
+        if self.fixed() {
+            return;
+        }
+        let id = self.line_id(member);
+        let line = ui.interact(row, id, egui::Sense::focusable_noninteractive());
+        let kind = if is_struct { "Field" } else { "Variant" };
+        line.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Row, true, format!("{kind} {member}")));
+        self.back |= behind::shut_out(ui, id);
+        if ui.memory(|memory| memory.has_focus(id)) {
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(id, ARROWS));
+            self.selected = Some(member.to_owned());
         }
     }
 
@@ -802,7 +869,7 @@ impl TypeView {
             )
         });
         if delete {
-            self.remove(host, &member);
+            self.remove(ui, host, &member);
         } else if up && at > 0 {
             self.move_to(host, &member, at - 1);
         } else if down {
@@ -816,19 +883,22 @@ impl TypeView {
     fn line_asked(&mut self, host: &dyn Host, line: Line, is_struct: bool, ui: &egui::Ui, wanted: &mut Vec<Wanted>) {
         match line {
             Line::Select(member) => {
+                if !self.fixed() {
+                    lines::focus(ui, self.line_id(&member));
+                }
                 self.selected = Some(member);
-                self.focused = true;
             }
             Line::Rename(member) => self.typed = Typed::of(Some(member)),
             Line::Move(member, position) => self.move_to(host, &member, position),
-            Line::Remove(member) => self.remove(host, &member),
+            Line::Remove(member) => self.remove(ui, host, &member),
             Line::Values(member, values) => self.send(host, "type.set_member", json!({ "member": member, "values": values }), Sent::Other),
-            Line::Unnamed => self.typed = None,
+            Line::Unnamed => (self.typed, self.back) = (None, true),
             Line::Named(member, name) => {
-                self.typed = None;
+                (self.typed, self.back) = (None, true);
                 match member {
                     Some(member) if member != name && !name.is_empty() => {
-                        self.send(host, "type.rename_member", json!({ "member": member, "name": name }), Sent::Other);
+                        let params = json!({ "member": member, "name": name });
+                        self.send(host, "type.rename_member", params, Sent::Renamed { member });
                         self.selected = Some(name);
                     }
                     Some(_) => {}
@@ -881,6 +951,8 @@ impl TypeView {
         // Behind a dialog, its keys and its clicks are the dialog's (ide.md 2).
         let front = in_front(ctx, area.response.layer_id);
         let opened_now = area.response.rect.min == at && ctx.input(|input| input.pointer.any_released());
+        // Escape takes the keyboard from the line, as from any widget.
+        self.back |= front && escape;
         if let Some(found) = chosen {
             self.listed = None;
             wanted.push(Wanted::Go(found));

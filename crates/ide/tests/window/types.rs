@@ -4,6 +4,8 @@
 //! lists them. Each text expected is written by hand from commands.md 6.7 (`type.*`) and the canonical form of spec 5.2: a
 //! struct or an enum on one line while it fits in 100 characters and holds no comment.
 
+use egui_kittest::kittest::NodeT as _;
+
 use super::*;
 
 const STEP: &str = "labcraft 1\n\ntype Step = struct { voltage: f64[V], low: f64[V], high: f64[V] }\n";
@@ -181,6 +183,99 @@ fn a_field_used_is_removed_at_once_and_ctrl_z_puts_it_back() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     settle(&mut harness);
     assert_eq!(all(&harness), [STEP, VERDICT, JUDGE, WIDTH]);
+}
+
+/// The widget that has the keyboard, as a reader of the screen names it.
+fn focused(harness: &Harness<'_, State>) -> Option<String> {
+    let node = harness.root().children_recursive().find(|node| node.accesskit_node().is_focused())?;
+    node.accesskit_node().label()
+}
+
+/// Where the thin lines are that say which view has the keyboard (ide.md 2).
+fn accent_lines(harness: &Harness<'_, State>) -> Vec<egui::Rect> {
+    let accent = kit_shell::theme::Tokens::of(&harness.ctx).accent;
+    let line = |shape: &egui::Shape| match shape {
+        egui::Shape::Rect(shape) if shape.fill == accent && shape.rect.height() == 1.0 => Some(shape.rect),
+        _ => None,
+    };
+    harness.output().shapes.iter().filter_map(|clipped| line(&clipped.shape)).collect()
+}
+
+/// #1057: a click on a line of the form gives it the keyboard, which the accent line says under the tabs of the centre, and no
+/// longer under the header of `Project`. Ctrl+Z is the window's still.
+#[test]
+fn a_line_clicked_has_the_keyboard_and_the_accent_line_says_so() {
+    let mut harness = bench("Step.lct");
+    click(&mut harness, "Move low");
+    harness.key_press(Key::Delete);
+    settle(&mut harness);
+    assert_ne!(text_of(&harness, "/p/Step.lct"), STEP, "CONTROL: removed");
+    project_lines::click_line(&mut harness, "p");
+    let project = project_lines::line(&harness, "p").unwrap();
+    assert!(matches!(accent_lines(&harness)[..], [line] if line.x_range().contains(project.center().x)), "CONTROL: `Project` has it");
+    click(&mut harness, "Move high");
+    let high = harness.get_by_label("Move high").rect();
+    assert!(matches!(accent_lines(&harness)[..], [line] if line.x_range().contains(high.center().x) && line.bottom() < high.top()));
+    assert_eq!(focused(&harness).as_deref(), Some("Field high"));
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, "/p/Step.lct"), STEP);
+}
+
+/// #1057: Enter on a type in `Project` gives the keyboard to the first line of its form; an alias has none, and leaves it to the
+/// toggle of the view.
+#[test]
+fn enter_in_project_gives_the_keyboard_to_the_first_line_of_the_form() {
+    let level = "labcraft 1\n\ntype Level = f64[V]\n";
+    for (ty, line, name) in [("type Step", "Field voltage", "voltage"), ("type Verdict", "Variant Pass", "Pass")] {
+        let mut harness = harness(fake_with(&[("/p/Step.lct", STEP), ("/p/Verdict.lct", VERDICT), ("/p/Level.lct", level)]));
+        project_lines::click_line(&mut harness, ty);
+        project_lines::press(&mut harness, Key::Enter);
+        settle(&mut harness);
+        assert_eq!(focused(&harness).as_deref(), Some(line));
+        project_lines::press(&mut harness, Key::F2);
+        assert!(field_holds(&harness, name), "{ty}: the name of its first line is open");
+        project_lines::press(&mut harness, Key::Escape);
+        project_lines::click_line(&mut harness, "type Level");
+        project_lines::press(&mut harness, Key::Enter);
+        settle(&mut harness);
+        assert!(focused(&harness).is_some_and(|label| label.starts_with("Type")), "{:?}", focused(&harness));
+    }
+}
+
+/// #1057: the keys of the form go with the keyboard: Delete after a click in `Project` removes no member.
+#[test]
+fn delete_after_a_click_in_project_removes_no_member() {
+    let mut harness = bench("Step.lct");
+    click(&mut harness, "Move low");
+    project_lines::click_line(&mut harness, "p");
+    project_lines::press(&mut harness, Key::Delete);
+    settle(&mut harness);
+    assert_eq!(all(&harness), [STEP, VERDICT, JUDGE, WIDTH]);
+}
+
+/// #1057: after F2, then Enter or Escape, the keyboard is back on the line, as in `Project`, and so it is once a list opened from the
+/// line is closed. The arrows leave it there.
+#[test]
+fn the_keyboard_is_back_on_the_line_once_its_field_or_its_list_is_closed() {
+    let mut harness = bench("Step.lct");
+    click(&mut harness, "Move low");
+    project_lines::press(&mut harness, Key::F2);
+    assert!(field_holds(&harness, "low"));
+    project_lines::press(&mut harness, Key::Escape);
+    assert_eq!(focused(&harness).as_deref(), Some("Field low"), "after Escape");
+    project_lines::press(&mut harness, Key::F2);
+    type_in(&mut harness, "least");
+    assert_eq!(focused(&harness).as_deref(), Some("Field least"), "after Enter, under its new name");
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    settle(&mut harness);
+    assert!(text_of(&harness, "/p/Step.lct").contains("{ least: f64[V], voltage"), "moved by its key");
+    assert_eq!(focused(&harness).as_deref(), Some("Field least"), "after a move");
+    click(&mut harness, "Type of least: f64[V]");
+    type_in(&mut harness, "f32");
+    assert_eq!(focused(&harness).as_deref(), Some("Field least"), "after the list");
+    harness.key_press(Key::Delete);
+    settle(&mut harness);
+    assert_eq!(text_of(&harness, "/p/Step.lct"), "labcraft 1\n\ntype Step = struct { voltage: f64[V], high: f64[V] }\n");
 }
 
 /// Scenario 8, point 4: `Used` counts the uses of each member, `new` for none; a click lists them, and a click on one opens

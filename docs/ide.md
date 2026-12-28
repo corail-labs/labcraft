@@ -623,6 +623,10 @@ not read opens on `Text`.
 - **Order.** The grip at the head of a line drags it (`type.move_member`); Delete removes the line selected
   (`type.remove_member`). The context menu of a line, on any of its cells, has `Move up`, `Move down`, `Rename…` (F2) and `Delete`,
   with their keys; that of a type held by a variant has `Remove the value`.
+- **The keyboard.** A line clicked has it, and the keys act on it while it does. A type opened by Enter or a double click in `Project`
+  gives it to the line selected, else to the first one; an alias, a type with no member and a type that is read only leave it
+  to the toggle of the view. After Enter or Escape in a field, or in a list that the line opened, it is back on the line. A screen reader
+  names the line (`Field low`, `Variant Pass`).
 - **`Used`** counts the uses in the project (`type.uses`), and says `new` for a member that nothing uses yet. A click on
   it lists the nodes; a click on one opens its function and selects it.
 - **A change that breaks uses** is done at once, without a dialog: the column said how many there are, the status bar says

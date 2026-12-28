@@ -1397,7 +1397,7 @@ impl Ide {
         if self.panel_focus.as_ref().is_some_and(|(_, id)| !ctx.memory(|memory| memory.has_focus(*id))) {
             self.panel_focus = None;
         }
-        // Neither a line of `Project` nor the toggle of a view takes text.
+        // Neither a line of `Project` or of the form of a type nor the toggle of a view takes text.
         self.keys_on = self.keys_on.filter(|id| ctx.memory(|memory| memory.has_focus(*id)));
         self.help_on.follow(ctx, self.project_tree.has_keyboard(ctx), self.palette.is_open());
         let typing = self.typing(ctx);
@@ -1466,8 +1466,17 @@ impl Ide {
 
     /// Whether a text field has the keyboard.
     fn typing(&self, ctx: &egui::Context) -> bool {
-        let no_text = self.canvas_focus.is_some() || self.panel_focus.is_some() || self.keys_on.is_some() || self.project_tree.has_keyboard(ctx);
+        let no_text = self.canvas_focus.is_some()
+            || self.panel_focus.is_some()
+            || self.keys_on.is_some()
+            || self.project_tree.has_keyboard(ctx)
+            || self.form_has_keyboard(ctx);
         ctx.egui_wants_keyboard_input() && !no_text
+    }
+
+    /// Whether a line of the form of a type has the keyboard.
+    fn form_has_keyboard(&self, ctx: &egui::Context) -> bool {
+        self.type_views.values().any(|form| form.has_keyboard(ctx))
     }
 
     /// A field open in the viewport of `ctx` when these commands take the user back or forward is left as by a click elsewhere: it
@@ -6342,7 +6351,7 @@ enum KeysAt {
     Nowhere,
     /// What it shows is still to come.
     Later,
-    /// Its canvas, its panel or its text.
+    /// Its canvas, its panel, its text or a line of its form.
     View(egui::Id),
 }
 
@@ -6798,6 +6807,7 @@ impl Content<'_> {
                     new: &mut new,
                     renaming: &mut renaming,
                     keymap: &self.ide.keymap,
+                    form_has_keys: self.ide.form_has_keyboard(ui.ctx()),
                     can_run: &|function| self.ide.can_run(view, Some(function)),
                     can_delete: &|file| self.ide.can_delete(view, file),
                 };
@@ -7007,8 +7017,7 @@ impl Content<'_> {
     fn type_tab(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
         let (asked, toggle) = self.type_toolbar(ui, file, detached);
         let at = if view_of_type(self.view, file) == ViewKind::Type {
-            self.type_form(ui, file);
-            KeysAt::Nowhere
+            self.type_form(ui, file)
         } else {
             let theme = self.ide.theme();
             self.text(ui, None, file, theme)
@@ -7063,15 +7072,21 @@ impl Content<'_> {
     }
 
     /// The view `Type` of the tab of a type (ide.md 3): its form, made from the text that the view `Text` reads of its file.
-    fn type_form(&mut self, ui: &mut egui::Ui, file: &str) {
-        let Ide { texts, type_views, now, .. } = &mut *self.ide;
+    fn type_form(&mut self, ui: &mut egui::Ui, file: &str) -> KeysAt {
+        let Ide { texts, type_views, types, now, .. } = &mut *self.ide;
         let editing = texts.entry(file.to_owned()).or_insert_with(|| text::Editing::new(file));
         if editing.loading() {
             editing.update(self.host, self.view.checks, self.view.report.as_ref(), *now, false);
         }
         let form = type_views.entry(file.to_owned()).or_insert_with(|| type_view::TypeView::new(file));
-        let wanted =
-            egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| form.show(ui, self.host, editing, self.view.checks)).inner;
+        let wanted = egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(12, 4))
+            .show(ui, |ui| form.show(ui, self.host, editing, self.view.checks, types.is_some()))
+            .inner;
+        let at = match form.line_for_keys() {
+            Some(line) => KeysAt::View(line),
+            None => KeysAt::awaited(form.is_reading() && editing.failure.is_none()),
+        };
         let revision = editing.revision().map(str::to_owned);
         for wanted in wanted {
             match wanted {
@@ -7100,6 +7115,7 @@ impl Content<'_> {
                 },
             }
         }
+        at
     }
 
     /// The tab of a function among the tabs of the project: its toolbar, and the view or the two of a split.
