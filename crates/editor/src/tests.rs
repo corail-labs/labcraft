@@ -4065,3 +4065,22 @@ fn a_redraw_that_moves_a_body_keeps_the_wire_and_the_focus_on_its_terminal() {
     let focus = canvas.port_focus.and_then(|at| after.ports.get(at));
     assert!(focus.is_some_and(|port| port.name == "t" && Some(port.body) == body), "the focus on t was dropped or moved");
 }
+
+/// Issue #1001, review: the other way round, a redraw that removes the structure before the loop moves the body of `t`
+/// back; the wire under way and the focus on `t` both stay on `t`, in its new body.
+#[test]
+fn a_redraw_that_removes_a_body_keeps_the_wire_and_the_focus_on_its_terminal() {
+    let added = match_t_added();
+    let from = terminal_t(&added);
+    let (_, mut canvas) = canvas_of(&added);
+    canvas.wiring = Wiring::new(&added, from, wiring::centre(&added.ports[from]), wiring::State::Clicks);
+    canvas.port_focus = Some(from);
+    canvas.set_drawing(drawing(MATCH_T, &ViewState::default()), false);
+    let after = canvas.drawing.clone().unwrap();
+    let body = wiring::body_again(&added, &after, added.ports[from].body);
+    assert_ne!(body, Some(added.ports[from].body), "the body of t should have moved");
+    let wire = canvas.wiring.as_ref().and_then(|wiring| after.ports.get(wiring.from));
+    assert!(wire.is_some_and(|port| port.name == "t" && Some(port.body) == body), "the wire under way was dropped or moved");
+    let focus = canvas.port_focus.and_then(|at| after.ports.get(at));
+    assert!(focus.is_some_and(|port| port.name == "t" && Some(port.body) == body), "the focus on t was dropped or moved");
+}
