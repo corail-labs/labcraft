@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use labcraft_diagram::{Drawing, StructureKind};
-use labcraft_types::listing::{Slot as ListedSlot, SlotFit, Typed, VariantSlots};
+use labcraft_types::listing::{Slot as ListedSlot, SlotFit, Typed, VariantSlots, has_shape};
 use labcraft_types::{Bound, Fit, FitKey, MAX_NESTING, NumberKind, Ty, Unit, parse_unit};
 
 use crate::Source;
@@ -47,6 +47,8 @@ pub enum SlotTy {
     Key(FitKey),
     /// Any other type, by its text with its aliases followed (`relays.Bank` is a `visa.Session`).
     Named(String),
+    /// A type that holds type variables, by its text and theirs (`queue<T>`): any type of that form.
+    Generic { shape: String, variables: Vec<String> },
     /// A type variable bound to numbers (`N: Number`), or what such numbers give (`A·B`, `√N`).
     Numbers,
     /// A type variable bound to the integers without a unit (`I: Integer`), or to them and `bool` (`B: Bits`, spec 3.5).
@@ -196,7 +198,7 @@ impl Catalog {
                 }
             } else if let Some(is) = &typed.is {
                 let named = match &is.fit {
-                    Some(SlotFit::Shape { shape }) => shape.clone(),
+                    Some(SlotFit::Shape { shape, .. }) => shape.clone(),
                     _ => is.ty.clone(),
                 };
                 aliases.insert(name, named);
@@ -260,6 +262,7 @@ impl Catalog {
                 _ => wanted.text.is_empty(),
             },
             SlotTy::Named(text) => wanted.text.is_empty() || follow(&self.aliases, &wanted.text) == *text,
+            SlotTy::Generic { shape, variables } => wanted.text.is_empty() || has_shape(&follow(&self.aliases, &wanted.text), shape, variables),
         }
     }
 
@@ -279,6 +282,7 @@ impl Catalog {
                 None => wanted.family.is_empty() || family_of(found).is_none_or(|family| wanted.family.starts_with(family)),
             },
             SlotTy::Named(text) => wanted.text.is_empty() || follow(&self.aliases, &wanted.text) == *text,
+            SlotTy::Generic { shape, variables } => wanted.text.is_empty() || has_shape(&follow(&self.aliases, &wanted.text), shape, variables),
         }
     }
 
@@ -551,7 +555,8 @@ fn slot_ty(listed: &ListedSlot) -> SlotTy {
         },
         Some(SlotFit::Numbers { .. }) => SlotTy::Numbers,
         Some(SlotFit::Array { .. }) => SlotTy::AnyArray,
-        Some(SlotFit::Shape { shape }) => SlotTy::Named(shape.clone()),
+        Some(SlotFit::Shape { shape, variables }) if variables.is_empty() => SlotTy::Named(shape.clone()),
+        Some(SlotFit::Shape { shape, variables }) => SlotTy::Generic { shape: shape.clone(), variables: variables.clone() },
     }
 }
 

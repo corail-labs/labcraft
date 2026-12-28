@@ -314,7 +314,9 @@ writes it, and `fit` what the rule of fit (spec 3.3, 3.4) judges it by, which ho
 - `{ "array": { "variable": "T" }, "dimensions": 2 }`: an array of a type variable, `dimensions` absent when the type
   does not write them; any other array is a `shape`, and so is one in more than 16 arrays;
 - `{ "shape": "visa.Session" }`: any other type, by its text; two such types match when their texts are equal, a `…`
-  matching any part (`fn(…) -> (…)`, the input of `core.call`, takes any function). An alias
+  matching any part (`fn(…) -> (…)`, the input of `core.call`, takes any function). A shape that writes type variables of
+  the signature names them, `{ "shape": "queue<T>", "variables": ["T"] }`: each stands for one type, the same at each
+  place, so `queue<T>` takes `queue<f64[A]>`. An alias
   is followed to what it names, across libraries: an output of type `psu.Session`, an alias of `visa.Session`, has the
   fit `{ "shape": "visa.Session" }`, and one of an alias of `f64[mV]` the fit of that number.
 

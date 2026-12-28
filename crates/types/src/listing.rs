@@ -33,8 +33,13 @@ pub enum SlotFit {
         dimensions: Option<u32>,
     },
     /// Any other type, by its text, an alias followed to what it names: two such types match when their texts are equal,
-    /// a `…` matching any part (`fn(…) -> (…)` takes any function).
-    Shape { shape: String },
+    /// a `…` matching any part (`fn(…) -> (…)` takes any function), and each of `variables`, the type variables of the
+    /// signature that the text writes (`T` in `queue<T>`), standing for any type ([`has_shape`]).
+    Shape {
+        shape: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        variables: Vec<String>,
+    },
 }
 
 fn is_false(value: &bool) -> bool {
@@ -99,6 +104,12 @@ pub struct Typed {
 }
 
 impl SlotFit {
+    /// The fit of any other type, written `shape`, with those of the type variables `in_scope` that it writes.
+    pub fn shape<'a>(shape: String, in_scope: impl IntoIterator<Item = &'a str>) -> SlotFit {
+        let variables = in_scope.into_iter().filter(|variable| writes(&shape, variable)).map(str::to_owned).collect();
+        SlotFit::Shape { shape, variables }
+    }
+
     /// The fit of a type of no parts written as the language writes it (`f64`, `duration`), unit apart: None for any other.
     pub fn of_base(text: &str) -> Option<SlotFit> {
         if NumberKind::from_name(text).is_some() {
@@ -132,6 +143,77 @@ impl SlotFit {
     }
 }
 
+/// Whether the type written `text` has the form of `shape`, each of `variables` standing there for one type, the same at each
+/// place: `queue<T>` takes `queue<f64[A]>`, and no `notifier<bool>` (spec 3.5).
+pub fn has_shape(text: &str, shape: &str, variables: &[String]) -> bool {
+    let mut bound: Vec<(&str, &str)> = Vec::new();
+    let (mut text, mut shape) = (text, shape);
+    // A name after a `.` is that of a type of a library, never a variable.
+    let mut after_dot = false;
+    loop {
+        let (word, after) = shape.split_at(word_end(shape));
+        if word.is_empty() {
+            let (mut found, mut expected) = (text.chars(), shape.chars());
+            match (found.next(), expected.next()) {
+                (None, None) => return true,
+                (Some(a), Some(b)) if a == b => after_dot = a == '.',
+                _ => return false,
+            }
+            (text, shape) = (found.as_str(), expected.as_str());
+            continue;
+        }
+        let variable = !after_dot && variables.iter().any(|variable| variable == word);
+        let (part, rest) = text.split_at(if variable { type_end(text) } else { word_end(text) });
+        let expected = if variable { bound.iter().find(|(name, _)| *name == word).map_or(part, |&(_, known)| known) } else { word };
+        if part.is_empty() || part != expected {
+            return false;
+        }
+        if variable {
+            bound.push((word, part));
+        }
+        (text, shape, after_dot) = (rest, after, false);
+    }
+}
+
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Where the word that starts `text` ends.
+fn word_end(text: &str) -> usize {
+    text.find(|c: char| !in_word(c)).unwrap_or(text.len())
+}
+
+/// Where the type that starts `text` ends: at the `,`, the `;` or the bracket that closes what it is written in.
+fn type_end(text: &str) -> usize {
+    let mut depth = 0_usize;
+    let mut before = ' ';
+    for (at, c) in text.char_indices() {
+        match c {
+            // The arrow of a function type closes nothing.
+            '>' if before == '-' => {}
+            '<' | '(' | '[' | '{' => depth += 1,
+            ',' | ';' if depth == 0 => return at,
+            '>' | ')' | ']' | '}' => match depth.checked_sub(1) {
+                Some(outside) => depth = outside,
+                None => return at,
+            },
+            _ => {}
+        }
+        before = c;
+    }
+    text.len()
+}
+
+/// Whether `text` writes `name` as a word of its own, not after a `.`.
+fn writes(text: &str, name: &str) -> bool {
+    text.match_indices(name).any(|(at, _)| {
+        let before = text.get(..at).and_then(|before| before.chars().next_back());
+        let after = text.get(at + name.len()..).and_then(|after| after.chars().next());
+        !before.is_some_and(|c| in_word(c) || c == '.') && !after.is_some_and(in_word)
+    })
+}
+
 /// The types of no parts other than the numbers, as [`SlotFit::Base`] names them.
 const BASES: [&str; 6] = ["bool", "string", "bytes", "timestamp", "duration", "error"];
 
@@ -156,9 +238,45 @@ mod tests {
             serde_json::json!({ "numbers": ["A", "B"] }),
             serde_json::json!({ "array": { "variable": "T" }, "dimensions": 2 }),
             serde_json::json!({ "shape": "visa.Session" }),
+            serde_json::json!({ "shape": "queue<T>", "variables": ["T"] }),
         ] {
             let read: Option<SlotFit> = serde_json::from_value(fit.clone()).ok();
             assert_eq!(read.and_then(|read| serde_json::to_value(read).ok()), Some(fit));
         }
+    }
+
+    /// Worked by hand from spec 3.5: a type variable binds a whole type, the same one at each place.
+    #[test]
+    fn a_shape_takes_the_types_of_its_form() {
+        for (shape, text, takes) in [
+            ("queue<T>", "queue<f64[A]>", true),
+            ("queue<T>", "queue<[visa.Session; 2]>", true),
+            ("queue<T>", "queue<fn(f64, bool) -> (f64)>", true),
+            ("queue<T>", "queue<queue<bool>>", true),
+            ("queue<T>", "notifier<bool>", false),
+            ("queue<T>", "queue<>", false),
+            ("queue<T>", "queue<bool", false),
+            ("queue<T>", "f64", false),
+            ("fn(T, queue<T>) -> (U)", "fn([bool], queue<[bool]>) -> (f64[V])", true),
+            ("fn(T, queue<T>) -> (U)", "fn(bool, queue<string>) -> (bool)", false),
+            // A type of a library named as the variable is no variable.
+            ("queue<lab.T>", "queue<lab.T>", true),
+            ("queue<lab.T>", "queue<lab.cell>", false),
+            ("visa.Session", "visa.Session", true),
+            ("visa.Session", "visa.Sessions", false),
+        ] {
+            assert_eq!(has_shape(text, shape, &["T".to_owned(), "U".to_owned()]), takes, "{shape} {text}");
+        }
+    }
+
+    #[test]
+    fn a_shape_names_the_variables_that_it_writes() {
+        let variables = |text: &str| match SlotFit::shape(text.to_owned(), ["T", "U"]) {
+            SlotFit::Shape { variables, .. } => variables,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(variables("queue<T>"), ["T"]);
+        assert_eq!(variables("fn(U) -> (T)"), ["T", "U"]);
+        assert!(variables("queue<lab.T>").is_empty() && variables("notifier<Type>").is_empty());
     }
 }

@@ -1093,7 +1093,21 @@ fn functions_list_bounds_the_typed_parts_of_an_entry() {
     assert!(serde_json::to_string(&entry).unwrap().len() < 2 * crate::functions::MAX_TYPED);
     let listed = ok(&mut session, "functions.list", json!({ "filter": "deep" }));
     let deep = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == "deep").cloned().unwrap();
-    assert_eq!(deep["inputs"][0]["fit"], json!({ "shape": format!("{}T{}", "[".repeat(20), "]".repeat(20)) }));
+    assert_eq!(deep["inputs"][0]["fit"], json!({ "shape": format!("{}T{}", "[".repeat(20), "]".repeat(20)), "variables": ["T"] }));
+}
+
+/// A `shape` names the type variables that it writes (commands.md 6.1): those of the channels, from appendix A.5.
+#[test]
+fn functions_list_names_the_type_variables_of_a_shape() {
+    let (mut session, _) = session();
+    let mut fit = |name: &str, slots: &str| {
+        let listed = ok(&mut session, "functions.list", json!({ "filter": name }));
+        let entry = listed["entries"].as_array().unwrap().iter().find(|entry| entry["name"] == name).cloned().unwrap();
+        entry[slots][0]["fit"].clone()
+    };
+    assert_eq!(fit("queue.close", "inputs"), json!({ "shape": "queue<T>", "variables": ["T"] }));
+    assert_eq!(fit("queue.new", "outputs"), json!({ "shape": "queue<T>", "variables": ["T"] }));
+    assert_eq!(fit("notifier.send", "inputs"), json!({ "shape": "notifier<T>", "variables": ["T"] }));
 }
 
 /// Every declaration of appendix A, sections A.1 and A.2, is the signature that `functions.list` gives of its primitive,

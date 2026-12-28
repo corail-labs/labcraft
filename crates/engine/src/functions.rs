@@ -152,7 +152,7 @@ fn primitive_fit(ty: PrimitiveTy, variables: &Variables) -> Option<SlotFit> {
         },
         PrimitiveTy::Rectangle(index) => SlotFit::Array { array: Box::new(primitive_variable(variables, index)), dimensions: Some(2) },
         PrimitiveTy::Texts | PrimitiveTy::U8s | PrimitiveTy::QueueOf(_) | PrimitiveTy::NotifierOf(_) | PrimitiveTy::Function => {
-            SlotFit::Shape { shape: ty.text(variables.names) }
+            SlotFit::shape(ty.text(variables.names), variables.names.iter().copied())
         }
         // The numbers, above.
         PrimitiveTy::I32
@@ -252,7 +252,7 @@ impl Scope<'_> {
                         SlotFit::Number { number, unit: unit.as_ref().map(|unit| labcraft_format::write_unit(unit, self.names, MAX_SIGNATURE)) }
                     }
                     Some(fit) if unit.is_none() => fit,
-                    _ => SlotFit::Shape { shape: self.text(ty) },
+                    _ => self.shape(ty),
                 }
             }
             TypeExpr::Array(array) if depth < MAX_ARRAYS => match self.fit_at(&array.element, depth + 1) {
@@ -260,10 +260,14 @@ impl Scope<'_> {
                     array: Box::new(element),
                     dimensions: array.dimensions.and_then(|dimensions| self.names.resolve(dimensions).parse().ok()),
                 },
-                _ => SlotFit::Shape { shape: self.text(ty) },
+                _ => self.shape(ty),
             },
-            _ => SlotFit::Shape { shape: self.text(ty) },
+            _ => self.shape(ty),
         }
+    }
+
+    fn shape(&self, ty: &TypeExpr) -> SlotFit {
+        SlotFit::shape(self.text(ty), self.generics.iter().map(|generic| self.names.resolve(generic.name)))
     }
 
     fn slot(&self, name: Option<labcraft_types::Name>, ty: &TypeExpr) -> Slot {
@@ -348,7 +352,7 @@ fn resolve<'a>(aliases: &'a HashMap<String, SlotFit>, fit: &'a SlotFit) -> &'a S
     let mut now = fit;
     for _ in 0..16 {
         match now {
-            SlotFit::Shape { shape } => match aliases.get(shape.as_str()) {
+            SlotFit::Shape { shape, .. } => match aliases.get(shape.as_str()) {
                 Some(next) if next != now => now = next,
                 _ => break,
             },
@@ -366,7 +370,7 @@ fn fit_size(fit: &SlotFit) -> usize {
         SlotFit::Variable { variable, bound } => variable.len() + bound.as_ref().map_or(0, String::len),
         SlotFit::Numbers { numbers } => numbers.iter().map(|name| name.len() + 4).sum(),
         SlotFit::Array { array, .. } => fit_size(array),
-        SlotFit::Shape { shape } => shape.len(),
+        SlotFit::Shape { shape, variables } => shape.len() + variables.iter().map(|name| name.len() + 4).sum::<usize>(),
     }
 }
 

@@ -367,6 +367,57 @@ fn an_input_of_an_alias_of_a_number_takes_a_wire_of_that_dimension() {
     assert!(catalog.rows("", Some(&amperes), &[]).is_empty());
 }
 
+/// #879: an input or an output of a generic type takes a wire of any type of that form (spec 3.5), and of no other. The
+/// signatures are those of appendix A.5; `drain` is a function of the project whose input is a queue of amperes.
+#[test]
+fn a_wire_of_a_queue_or_of_a_notifier_lists_what_takes_it() {
+    let shape = |name: &str| json!({ "name": name, "type": format!("{name}<T>"), "fit": { "shape": format!("{name}<T>"), "variables": ["T"] } });
+    let value = || json!({ "name": "value", "type": "T", "fit": { "variable": "T" } });
+    let required = |mut slot: Value| {
+        slot["required"] = json!(true);
+        slot
+    };
+    let function = |library: &str, name: &str, inputs: Vec<Value>, outputs: Vec<Value>| {
+        listed(library, name, "function", "", json!({ "inputs": inputs, "outputs": outputs }))
+    };
+    let capacity = json!({ "name": "capacity", "type": "i32", "fit": { "number": "i32" }, "required": true });
+    let amperes = json!({ "name": "currents", "type": "queue<f64[A]>", "fit": { "shape": "queue<f64[A]>" }, "required": true });
+    let catalog = Catalog::new(&[
+        function("queue", "queue.new", vec![capacity, error_input()], vec![shape("queue"), error_output()]),
+        function("queue", "queue.enqueue", vec![required(shape("queue")), required(value()), error_input()], vec![error_output()]),
+        function("queue", "queue.dequeue", vec![required(shape("queue")), error_input()], vec![value(), error_output()]),
+        function("queue", "queue.close", vec![required(shape("queue")), error_input()], vec![error_output()]),
+        function(
+            "notifier",
+            "notifier.new",
+            vec![required(json!({ "name": "initial", "type": "T", "fit": { "variable": "T" } }))],
+            vec![shape("notifier")],
+        ),
+        function("notifier", "notifier.send", vec![required(shape("notifier")), required(value()), error_input()], vec![error_output()]),
+        function("notifier", "notifier.latest", vec![required(shape("notifier"))], vec![value()]),
+        function("", "drain", vec![amperes], vec![error_output()]),
+    ]);
+    let wire =
+        |from_output: bool, text: &str| Wanted { from_output, key: Some(FitKey::Shape(7)), text: text.to_owned(), family: "Queue/0".to_owned() };
+    // What a row takes the wire at, or gives it from: the first input or output that has the type.
+    let at = |call: &str, wanted: &Wanted| catalog.entry(call).and_then(|entry| catalog.fits(entry, wanted));
+    let currents = wire(true, "queue<f64[A]>");
+    // Those whose first required input takes it, then `notifier.send` by its `value`, which any wire goes to.
+    assert_eq!(
+        calls(&catalog, &catalog.rows("", Some(&currents), &[])),
+        ["drain", "notifier.new", "queue.close", "queue.dequeue", "queue.enqueue", "notifier.send"]
+    );
+    assert_eq!((at("queue.enqueue", &currents), at("notifier.send", &currents)), (Some(0), Some(1)));
+    let stop = wire(true, "notifier<bool>");
+    assert_eq!(calls(&catalog, &catalog.rows("", Some(&stop), &[])), ["notifier.latest", "notifier.new", "notifier.send", "queue.enqueue"]);
+    assert_eq!((at("notifier.send", &stop), at("queue.enqueue", &stop)), (Some(0), Some(1)));
+    let counts = wire(true, "queue<i32>");
+    assert_eq!((at("notifier.latest", &counts), at("drain", &counts), at("queue.close", &counts)), (None, None, Some(0)));
+    // Drawn back from the input of `drain`: what makes a queue, and what gives a value of any type.
+    let back = wire(false, "queue<f64[A]>");
+    assert_eq!(calls(&catalog, &catalog.rows("", Some(&back), &[])), ["notifier.latest", "queue.dequeue", "queue.new"]);
+}
+
 /// Spec 3.5 (#229): `Bits` takes `bool` and the integers without a unit, `Integer` the integers alone, never a real number
 /// nor an integer with a unit.
 #[test]
