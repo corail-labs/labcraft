@@ -207,6 +207,7 @@ fn spawn(folder: &std::path::Path, lib_paths: Vec<std::path::PathBuf>, style: Op
         style,
         new: false,
         function: None,
+        tabs: None,
         windows: false,
         gesture_wait: labcraft_engine::gesture::WAIT,
     };

@@ -31,8 +31,10 @@ use crate::walk::slashed;
 use crate::workspace::Workspace;
 
 pub mod jumps;
+mod open_tabs;
 pub mod window;
 
+pub use open_tabs::{OpenTab, OpenTabs};
 pub use window::{Opened, Selection, Tab, ViewKind, views_of};
 
 /// The view state of a function that its file does not hold (notation 2.1), kept for the session only, by its file,
@@ -349,6 +351,8 @@ pub struct View {
     /// The function that the next `view.open` shows instead of the first one, when the folder has it (architecture
     /// 11.5).
     pub(crate) open_on: Option<String>,
+    /// The tabs and the windows that the next `view.open` puts back, where the setting `view.restore_tabs` is on.
+    pub(crate) reopen: Option<OpenTabs>,
     /// Called with the name of each function just before it is drawn: the worker of the web viewer tells its page, so
     /// that a trap while drawing is put down to that function (architecture 11.5).
     pub(crate) before_drawing: Option<fn(&str)>,
@@ -631,10 +635,15 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     {
         open_operator(view, function.to_owned());
     }
-    // The function the app asked for, else the first one, so that the window shows something.
+    // What the project had open, when the host gave it (ide.md 3); then the function the app asked for, in front of it.
+    // With nothing to put back, that function, else the first one, so that the window shows something.
+    let left = view.reopen.take().filter(|_| session.settings.drawn().values().restore_tabs);
+    let reopened = left.is_some_and(|left| open_tabs::reopen(session, left));
+    let view = &mut session.view;
     let functions = &view.now.functions;
     let asked = view.open_on.take().filter(|asked| functions.iter().any(|listed| listed.function == *asked));
-    if let Some(first) = asked.or_else(|| functions.first().map(|listed| listed.function.clone()))
+    let first = functions.first().map(|listed| listed.function.clone()).filter(|_| !reopened);
+    if let Some(first) = asked.or(first)
         && !window::show_in_window(view, &Opened::Function(first.clone()))
     {
         choose(view, &first);
@@ -650,12 +659,7 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
 pub fn show_function(session: &mut Session, author: &Author, params: &Params) -> Result<Value, CommandError> {
     let name = params.text("function")?;
     read_again_if_stale(session);
-    // A function of the folder first: a shipped library is checked only for one of its own.
-    if !session.view.now.functions.iter().any(|listed| listed.function == name)
-        && let Some((library, _)) = name.rsplit_once('.')
-    {
-        open_shipped(session, library);
-    }
+    open_library_of(session, &Opened::Function(name.to_owned()));
     let view = &mut session.view;
     known(view, name)?;
     // What an agent shows is no jump of the user.
@@ -682,10 +686,7 @@ fn show_a_function(view: &mut View, name: &str, preview: bool) -> Value {
 pub fn show_file(session: &mut Session, author: &Author, params: &Params) -> Result<Value, CommandError> {
     let file = params.text("file")?;
     read_again_if_stale(session);
-    if let Some(library) = session.config.shipped.library_of_file(file) {
-        let library = library.name;
-        open_shipped(session, library);
-    }
+    open_library_of(session, &Opened::Type(file.to_owned()));
     let view = &mut session.view;
     let tab = window::named(view, params)?;
     let preview = params.bool("preview");
@@ -834,6 +835,21 @@ pub(crate) fn shipped_of(session: &mut Session, file: &str) -> Option<Arc<Loaded
     let library = session.config.shipped.library_of_file(file)?.name;
     open_shipped(session, library);
     session.view.loaded_of(file).cloned()
+}
+
+/// Checks the shipped library of what a tab shows, when it shows something of one.
+fn open_library_of(session: &mut Session, tab: &Opened) {
+    let library = match tab {
+        // A function of the folder first: a shipped library is checked only for one of its own.
+        Opened::Function(name) if !session.view.now.functions.iter().any(|listed| listed.function == *name) => {
+            name.rsplit_once('.').map(|(library, _)| library)
+        }
+        Opened::Function(_) => None,
+        Opened::Type(file) => session.config.shipped.library_of_file(file).map(|library| library.name),
+    };
+    if let Some(library) = library {
+        open_shipped(session, library);
+    }
 }
 
 /// Checks the shipped library `library` once for the session, when it is one, and lists its functions and its types with

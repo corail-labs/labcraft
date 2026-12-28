@@ -77,7 +77,8 @@ pub const RUN_BY_THE_WINDOW: &[&str] = &[
 pub const MAX_SELECTED: usize = 1_000;
 
 /// A view of a tab (ide.md 3).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ViewKind {
     #[default]
     Diagram,
@@ -372,11 +373,7 @@ pub(super) fn open_windows(view: &mut View) {
     let shown = view.main.shown.tab();
     let main = std::mem::take(&mut view.main);
     for tab in std::mem::take(&mut view.now.opened).into_iter().filter(|tab| shown.as_ref() != Some(tab)) {
-        let window = window_for(view, &tab);
-        push_window(view, window);
-        if let Opened::Function(name) = tab {
-            draw_one(view, &Which::Detached(name), false);
-        }
+        add_window(view, &tab);
     }
     if shown.is_some() {
         push_window(view, main);
@@ -384,6 +381,15 @@ pub(super) fn open_windows(view: &mut View) {
     forget_closed(view);
     compose_report(view);
     view.publish();
+}
+
+/// One more window, on a tab that no window shows, its function drawn.
+pub(super) fn add_window(view: &mut View, tab: &Opened) {
+    let window = window_for(view, tab);
+    push_window(view, window);
+    if let Opened::Function(name) = tab {
+        draw_one(view, &Which::Detached(name.clone()), false);
+    }
 }
 
 /// One more detached window, with a number of its own.

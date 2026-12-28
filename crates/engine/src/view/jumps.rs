@@ -148,7 +148,7 @@ impl History {
 }
 
 /// Whether the folder, or a shipped library read, still has what the tab shows.
-fn exists(now: &Published, tab: &Opened) -> bool {
+pub(super) fn exists(now: &Published, tab: &Opened) -> bool {
     match tab {
         Opened::Function(name) => now.functions.iter().chain(&now.shipped).any(|listed| listed.function == *name),
         Opened::Type(file) => now.types.iter().chain(&now.shipped_types).any(|listed| listed.file == *file),

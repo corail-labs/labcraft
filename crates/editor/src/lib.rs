@@ -1187,6 +1187,12 @@ impl Canvas {
         (self.viewport.zoom, self.viewport.origin)
     }
 
+    /// The zoom that the canvas was painted at; none while it was not painted yet, or a fit or a zoom asked waits for the
+    /// next frame.
+    pub fn painted_zoom(&self) -> Option<f32> {
+        (self.viewport.fitted && self.viewport.asked.is_none()).then_some(self.viewport.zoom)
+    }
+
     pub fn set_viewport(&mut self, zoom: f32, origin: Vec2) {
         self.viewport.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         self.viewport.origin = origin;

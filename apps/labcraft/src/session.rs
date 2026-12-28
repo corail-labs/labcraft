@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use labcraft_cli::disk::Disk;
 use labcraft_diagram::style::Style;
+use labcraft_engine::view::OpenTabs;
 use labcraft_engine::{Config, gesture};
 use labcraft_ide::{Host, Notice, Reply, Snapshot};
 use labcraft_types::Limits;
@@ -240,6 +241,8 @@ pub struct Opening {
     pub new: bool,
     /// The function shown first, when the folder has it, instead of its first one (`labcraft FILE`, cli.md 8).
     pub function: Option<String>,
+    /// The tabs and the windows that the project had open (ide.md 3): put back in place of its first function.
+    pub tabs: Option<OpenTabs>,
     /// The window can open each function in a window of the system (`labcraft_ide::opens_windows`).
     pub windows: bool,
     /// How long an editing command of an agent waits for the end of a gesture: `gesture::WAIT`, shorter in the tests.
@@ -276,6 +279,7 @@ impl Handle {
                 if let Some(path) = opening.style {
                     session.watch_style(path);
                 }
+                session.engine.reopen(opening.tabs);
                 Ok(session)
             });
             let mut session = match made {
