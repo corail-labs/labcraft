@@ -13,6 +13,7 @@ craft-settings = { workspace = true }
 ctrlc = { workspace = true }
 dirs = { workspace = true }
 getrandom = { workspace = true }
+keepawake = { workspace = true }
 labcraft-check = { workspace = true }
 labcraft-diagram = { workspace = true }
 labcraft-engine = { workspace = true }

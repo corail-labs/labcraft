@@ -575,7 +575,11 @@ current folder, as for `check`.
    signature could be read, so that one report gives every problem. A problem is a diagnostic with a
    code (6.6), and the status is `refused`.
 3. **Runs** the function, in deterministic mode unless `--real-time` is given (spec 8), and ends in one
-   of the statuses of spec 8.2: `ok`, `error`, `aborted`, `fault`.
+   of the statuses of spec 8.2: `ok`, `error`, `aborted`, `fault`. While a run in real time goes, LabCraft asks the
+   system not to go to sleep because it is idle, whoever started the run (the command line, an agent or the window). The
+   screen may still turn off and lock. Closing the lid or choosing `Sleep` still puts the computer to sleep, and so can
+   Windows on battery. A system that refuses, or has no such service (Linux without `systemd-logind`), changes nothing for
+   the run or its report.
 4. **Reports**: the human-readable form (6.7), or `labcraft-run/1` with `--json`. The report is written
    once, at the end; nothing else goes to stdout. The run id of a command-line run is `r1`. The lines
    that the program writes with `console.write_line` go to stderr as they come, with `--json` too, and the report

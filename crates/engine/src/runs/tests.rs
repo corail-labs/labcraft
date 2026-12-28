@@ -770,6 +770,9 @@ const POLL: &str = "labcraft 1\n\nuse core\nuse time\nuse ui\n\n/// Counts until
 /// Waits 10 s.
 const SLEEP: &str = "labcraft 1\n\nuse time\n\n/// Waits 10 s.\nfn sleep() -> (err: error) {\n    err = time.wait(10 s)\n}\n";
 
+/// Waits 10 ms, then fails.
+const FAILS: &str = "labcraft 1\n\nuse errors\nuse time\n\n/// Waits, then fails.\nfn fails() -> (err: error) {\n    e1 = time.wait(10 ms)\n    e2 = errors.make(code: 7, message: \"no\", category: io.timeout)\n    err = errors.merge(e1, e2)\n}\n";
+
 /// The real clock, for runs in real time.
 struct Real(std::time::Instant);
 
@@ -790,6 +793,11 @@ fn real_session() -> Session {
 /// A session in real time, with these files besides `poll` and `sleep`.
 #[expect(clippy::disallowed_methods, reason = "a test of real time, natively")]
 fn real_session_with(files: &[(&str, String)]) -> Session {
+    session_on(Arc::new(Real(std::time::Instant::now())), files)
+}
+
+/// As [`real_session_with`], on this clock.
+fn session_on(clock: Arc<dyn crate::Clock>, files: &[(&str, String)]) -> Session {
     let memory = Memory::new();
     memory.put("/p/poll.lcf", POLL);
     memory.put("/p/sleep.lcf", SLEEP);
@@ -802,10 +810,129 @@ fn real_session_with(files: &[(&str, String)]) -> Session {
         limits: Limits::default(),
         shipped: Shipped::default(),
         natives: Vec::new(),
-        clock: Arc::new(Real(std::time::Instant::now())),
+        clock,
         process: 7,
     };
     Session::new(Arc::new(memory) as Arc<dyn Workspace>, config, false).unwrap()
+}
+
+/// What a run asked of the system, in the order it came.
+#[derive(Debug, PartialEq, Eq)]
+enum Power {
+    Held,
+    Released,
+    Refused,
+}
+
+/// A request not to sleep, which says when it ends.
+struct Request(std::sync::mpsc::Sender<Power>);
+
+impl Drop for Request {
+    fn drop(&mut self) {
+        let _ = self.0.send(Power::Released);
+    }
+}
+
+/// The real clock, of a system that says what is asked of it; with `answer`, one that says nothing until told, then refuses.
+struct Powered {
+    clock: Real,
+    said: std::sync::mpsc::Sender<Power>,
+    answer: Option<std::sync::Mutex<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl crate::Clock for Powered {
+    fn real_ns(&self) -> u64 {
+        self.clock.real_ns()
+    }
+    fn utc_ns(&self) -> i64 {
+        self.clock.utc_ns()
+    }
+    fn stay_awake(&self) -> Option<Box<dyn std::any::Any>> {
+        if let Some(answer) = &self.answer {
+            let _ = answer.lock().unwrap().recv();
+            let _ = self.said.send(Power::Refused);
+            return None;
+        }
+        let _ = self.said.send(Power::Held);
+        Some(Box::new(Request(self.said.clone())))
+    }
+}
+
+/// A session on a system that says on the channel what is asked of it.
+#[expect(clippy::disallowed_methods, reason = "a test of real time, natively")]
+fn powered_session(answer: Option<std::sync::mpsc::Receiver<()>>) -> (Session, std::sync::mpsc::Receiver<Power>) {
+    let (said, heard) = std::sync::mpsc::channel();
+    let clock = Powered { clock: Real(std::time::Instant::now()), said, answer: answer.map(std::sync::Mutex::new) };
+    (session_on(Arc::new(clock), &[("fails.lcf", FAILS.to_owned())]), heard)
+}
+
+/// All that was asked, once the session is gone and every request with it: a request that nobody releases is no end.
+fn all_asked(session: Session, heard: &std::sync::mpsc::Receiver<Power>) -> Vec<Power> {
+    use std::sync::mpsc::RecvTimeoutError;
+    drop(session);
+    let mut asked = Vec::new();
+    loop {
+        match heard.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(power) => asked.push(power),
+            Err(RecvTimeoutError::Disconnected) => return asked,
+            Err(RecvTimeoutError::Timeout) => panic!("a request is still held after {asked:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_run_in_real_time_keeps_the_system_awake_until_it_ends_however_it_ends() {
+    let patience = std::time::Duration::from_secs(10);
+    for (function, limits, status) in
+        [("poll", json!({}), "ok"), ("fails", json!({}), "error"), ("sleep", json!({}), "aborted"), ("poll", json!({ "max_iterations": 3 }), "fault")]
+    {
+        let (mut session, heard) = powered_session(None);
+        let mut params = json!({ "function": function, "mode": "real_time", "wait": "0 s", "trace": "none" });
+        params.as_object_mut().unwrap().extend(limits.as_object().unwrap().clone());
+        ok(&mut session, "run.start", params);
+        assert_eq!(heard.recv_timeout(patience), Ok(Power::Held), "{status}");
+        match status {
+            // These two go on until they are told: the request is held meanwhile.
+            "ok" => {
+                assert!(heard.try_recv().is_err(), "released while the run goes");
+                ok(&mut session, "run.set_element", json!({ "element": "stop_switch", "value": true }));
+            }
+            "aborted" => {
+                assert!(heard.try_recv().is_err(), "released while the run goes");
+                ok(&mut session, "run.abort", json!({}));
+            }
+            _ => {}
+        }
+        let report = ok(&mut session, "run.wait", json!({ "wait": "10 s" }));
+        assert_eq!(report["status"], status, "{report}");
+        // The session is still there: the request ends with the run.
+        assert_eq!(heard.recv_timeout(patience), Ok(Power::Released), "{status}");
+        assert_eq!(all_asked(session, &heard), [], "{status}");
+    }
+}
+
+#[test]
+fn a_run_in_deterministic_mode_asks_nothing_of_the_system() {
+    let (mut session, heard) = powered_session(None);
+    assert_eq!(ok(&mut session, "run.start", json!({ "function": "sleep", "trace": "none" }))["status"], "ok");
+    assert_eq!(all_asked(session, &heard), []);
+}
+
+#[test]
+fn a_system_that_answers_late_and_refuses_to_stay_awake_changes_nothing_for_the_run() {
+    let (answer, told) = std::sync::mpsc::channel();
+    let (mut session, heard) = powered_session(Some(told));
+    let start = json!({ "function": "fails", "mode": "real_time", "wait": "10 s", "trace": "none" });
+    // The report is there while the system has not answered.
+    let mut report = ok(&mut session, "run.start", start.clone());
+    answer.send(()).unwrap();
+    assert_eq!(all_asked(session, &heard), [Power::Refused]);
+    let mut without = ok(&mut real_session_with(&[("fails.lcf", FAILS.to_owned())]), "run.start", start);
+    for report in [&mut report, &mut without] {
+        assert_eq!(report["status"], "error", "{report}");
+        report["clock"]["real_ms"] = json!(0);
+    }
+    assert_eq!(report, without);
 }
 
 #[test]

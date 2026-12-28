@@ -51,6 +51,12 @@ pub trait Clock: Send + Sync {
     fn moves(&self) -> bool {
         true
     }
+    /// Asks the system not to sleep because it is idle, as long as what this gives is kept: a run in real time does, on a
+    /// thread that waits for nothing else, on which it is dropped too. `None` where the system refuses or has no such service,
+    /// which changes nothing for the run.
+    fn stay_awake(&self) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
 }
 
 /// A clock that never moves: tests and the corpus of runs, whose reports then say `real_ms: 0`.

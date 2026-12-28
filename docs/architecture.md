@@ -1105,7 +1105,8 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
   session aborts it (commands.md 4). The kept reports are held as text. The app gives the real clock
   (`engine::Clock`, with the UTC time for `time.now` in real time; `engine::Still` in tests, whose reports say
   `real_ms: 0`, and on which `run.start` refuses a run in real time, `command.not_enabled`, since its clock would never
-  move: `Clock::moves`) and the id of the process,
+  move: `Clock::moves`), the request to the system not to sleep during a run in real time (`Clock::stay_awake`, made and
+  dropped on a thread of its own beside that of the run, so that a system slow to answer never delays it) and the id of the process,
   which names the `.partial` of a trace. `engine::run_to_end`, without threads, refuses a run in real time
   (`command.not_enabled`).
 - **What a run is given** is converted by `engine::runs::convert` (cli.md 6.3, 6.4), a value read against its type as a
@@ -1198,7 +1199,7 @@ terminal. The human form (cli.md 6.7) writes each output as the language writes 
 a value: `runtime::constant_text`, the writer of `string.format` with its cuts, which `engine` keeps with the report
 when the command line asks for it (`CommandLine::texts`, `Runs::output_texts`), at most 16 KiB for an output and 1 MiB
 for all; past that, an output shows its JSON form. It implements `Workspace` (its locks through `File::try_lock` of `std`) and the real `Clock`
-(`engine::Clock`), and gives the id of its process, which names the `.partial` of a trace and its lock (10.8). It gives
+(`engine::Clock`), whose `stay_awake` goes through the `keepawake` crate (MIT), and gives the id of its process, which names the `.partial` of a trace and its lock (10.8). It gives
 the session the native crates it links (those of `labcraft_libs::natives()`, 10.6, and `labcraft-results-log`), and turns Ctrl-C into an abort
 (`Runs::abort_going`), a second one into the end of the grace period (`Runs::end_grace`, which
 `runtime::run::Control::grace_over` gives the scheduler; cli.md 6.5), through the `ctrlc` crate (MIT OR Apache-2.0).

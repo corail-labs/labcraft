@@ -1,4 +1,4 @@
-//! The real clock of the command line (`docs/architecture.md`, 10.10), which `run` and `mcp` give their session.
+//! The real clock of the command line (`docs/architecture.md`, 10.10), which `run`, `mcp` and the window give their session.
 
 use std::time::Instant;
 
@@ -29,5 +29,12 @@ impl Clock for Real {
     fn utc_ns(&self) -> i64 {
         let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
+    }
+
+    /// Against the sleep of an idle computer alone: the screen still turns off, and `Sleep` chosen by hand still works.
+    fn stay_awake(&self) -> Option<Box<dyn std::any::Any>> {
+        let mut request = keepawake::Builder::default();
+        request.idle(true).reason("LabCraft: a program is running in real time").app_name("LabCraft");
+        Some(Box::new(request.create().ok()?))
     }
 }

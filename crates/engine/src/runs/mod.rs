@@ -735,9 +735,11 @@ impl Runs {
         let clock = Arc::clone(&session.config.clock);
         let shared = Arc::clone(&self.shared);
         let running = Arc::clone(&going);
+        let awake = given.real_time.then(|| stay_awake(&clock));
         let work = move || {
             let pool = &shared.pool;
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| execute(*prepared, &ws, &root, &*clock, &*running, tag, pool)));
+            drop(awake);
             // A run that a bug of the runtime ended has not said so to its store.
             store.end();
             let finished = outcome.unwrap_or_else(|_| Finished {
@@ -774,6 +776,21 @@ impl Runs {
     pub(crate) fn session_number(&self) -> u64 {
         self.shared.session
     }
+}
+
+/// Asks the system to stay awake until what this gives is dropped, on a thread of its own: a request of Windows belongs to
+/// the thread that makes it, and a system slow to answer never delays the run. Without that thread, the run goes on as
+/// where the system refuses.
+#[cfg(not(target_arch = "wasm32"))]
+fn stay_awake(clock: &Arc<dyn Clock>) -> std::sync::mpsc::Sender<()> {
+    let (held, ended) = std::sync::mpsc::channel();
+    let clock = Arc::clone(clock);
+    let _ = std::thread::Builder::new().name("stay awake".to_owned()).spawn(move || {
+        let _request = clock.stay_awake();
+        // Nothing is ever sent: this ends as the run drops its side.
+        let _ = ended.recv();
+    });
+    held
 }
 
 /// Why a text is not the JSON it should be.
