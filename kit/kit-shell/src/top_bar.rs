@@ -37,8 +37,10 @@ pub struct Bar<'a> {
     /// Whether Back and Forward have somewhere to go, and what their arrows say on hover.
     pub back: (bool, Hover<'a>),
     pub forward: (bool, Hover<'a>),
-    /// The project open, none on the start page.
+    /// The name of the project open, none on the start page.
     pub project: Option<&'a str>,
+    /// The whole path of that project, which the hover of its name adds.
+    pub path: Option<&'a str>,
     /// The key of the command palette, shown in its field.
     pub palette_key: Option<&'a str>,
     /// The segments of the right. Where the bar has no room, one that opens a menu is among the last parts to leave, one with
@@ -251,10 +253,10 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
     answers
 }
 
-/// Shows the bar of a window as narrow as a column, in rows: the mark, the name of the project, which `says` in whole on
+/// Shows the bar of a window as narrow as a column, in rows: the mark, the name of the project, with its whole path on
 /// hover, and the buttons of the window; the menus, then undo and redo where they have room, else before the next; the arrows of Back and Forward, the field of the
 /// palette, then the tools; and, when there are some, the segments of [`Bar::right`]. It has no house and no toggles of the areas.
-pub fn column(ui: &mut egui::Ui, bar: &Bar, says: &str) -> Vec<Answer> {
+pub fn column(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
     let mut answers = Vec::new();
     let closes = title_alone(ui, |ui| {
         TitleBar::new()
@@ -266,7 +268,8 @@ pub fn column(ui: &mut egui::Ui, bar: &Bar, says: &str) -> Vec<Answer> {
                         mark(ui, shown, bar.name);
                     }
                     let name = RichText::new(bar.project.unwrap_or(bar.name)).strong();
-                    ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::hover())).on_hover_text(says);
+                    ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::hover()))
+                        .on_hover_text(bar.path.unwrap_or_default());
                 });
             })
             .output
@@ -375,7 +378,7 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
         drawn.leading = ui.cursor().left() - from;
         // The middle: the project, and the field of the palette.
         // Centred on the window as in VS Code, and narrow enough to leave empty bar on both sides to move the window.
-        let hover = Hover::new(SEARCH, bar.palette_key);
+        let hover = Hover { says: bar.path, ..Hover::new(SEARCH, bar.palette_key) };
         let room = ui.available_rect_before_wrap();
         // An icon too where the field has no room, in a window that is not narrow: the search is always on the bar.
         let clicked = match field_rect(room, ui.ctx().content_rect().center().x).filter(|_| whole && !bar.narrow) {

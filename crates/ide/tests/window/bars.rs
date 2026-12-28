@@ -515,3 +515,39 @@ fn every_function_in_its_window_is_greyed_without_windows() {
     let view = harness.state().host.snapshot().view;
     assert_eq!((view.opened.len(), view.detached.len()), (2, 0));
 }
+
+/// ide.md 2 (#1167): the field in the middle of the top bar has the name of the folder of the project, and its hover adds the
+/// whole path to what the field does; with no project open, both say what the field does alone.
+#[test]
+fn the_field_of_the_top_bar_names_the_folder_and_its_hover_gives_the_path() {
+    const PATH: &str = "C:/work/benches/2026/power supplies/bench_check";
+    const SEARCH: &str = "Search or run a command";
+    // Read from the shapes: the field paints its text, and tells the readers of the screen what it does.
+    let painted = |harness: &Harness<'_, State>, field: egui::Rect| -> Vec<String> {
+        let texts = harness.output().shapes.iter().filter_map(|found| match &found.shape {
+            egui::Shape::Text(text) if field.contains(text.pos) => Some(text.galley.text().to_owned()),
+            _ => None,
+        });
+        texts.collect()
+    };
+    let mut harness = harness(Fake { folder: PATH, ..fake() });
+    let field = with_role(&harness, SEARCH, Role::Button).expect("the field").rect();
+    let texts = painted(&harness, field);
+    assert!(texts.iter().any(|text| text == "bench_check"), "{texts:?}");
+    assert!(!texts.iter().any(|text| text.contains("benches")), "{texts:?}");
+    assert!(harness.query_by_label(PATH).is_none());
+    harness.hover_at(field.center());
+    steps(&mut harness, 60);
+    assert!(harness.query_by_label(PATH).is_some(), "the hover gives the path");
+    assert!(with_role(&harness, SEARCH, Role::Label).is_some(), "the hover says what the field does");
+    shot(&mut harness, "folder-name");
+
+    // The project closes: the pointer still rests on the field.
+    harness.state_mut().closed = true;
+    steps(&mut harness, 60);
+    let field = with_role(&harness, SEARCH, Role::Button).expect("the field").rect();
+    let texts = painted(&harness, field);
+    assert!(texts.iter().any(|text| text == SEARCH) && !texts.iter().any(|text| text == "bench_check"), "{texts:?}");
+    assert!(harness.query_by_label(PATH).is_none());
+    assert!(with_role(&harness, SEARCH, Role::Label).is_some(), "the hover says what the field does");
+}
