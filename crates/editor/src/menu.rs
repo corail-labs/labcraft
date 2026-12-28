@@ -1,6 +1,6 @@
 //! The context menus of the canvas (notation 2.6, "The context menus"): what a right click is on, which is what a click
 //! would take, and the menu it opens, built as data from the drawing, then drawn. Every menu has the same order: the
-//! entries of the thing, the common group, "Go to definition". The names and the keys of the entries are the host's
+//! entries of the thing, the common group, "Go to definition" and "Help". The names and the keys of the entries are the host's
 //! ([`Words`]); why one is greyed is said here.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -16,7 +16,8 @@ use crate::open::OpenEnd;
 use crate::parts::PartsMenu;
 use crate::select::Hit;
 use crate::{
-    Canvas, Frame, Input, Intent, Quick, Selection, Shown, Source, Wiring, fields, lifting, naming, open, paths, select, signature, values, wiring,
+    Canvas, Frame, Helped, Input, Intent, OfNode, Quick, Selection, Shown, Source, Wiring, fields, lifting, naming, open, paths, select, signature,
+    values, wiring,
 };
 
 /// More branches than this on a trunk go in a submenu, "Remove a branch ▸".
@@ -148,6 +149,7 @@ entries! {
     Delete,
     // What leads elsewhere.
     Definition,
+    Help,
 }
 
 /// What the host calls an entry: its name, `{}` where a value goes, and the key of its action, as the platform writes it.
@@ -379,15 +381,63 @@ pub(crate) enum Target {
     Nodes,
 }
 
-/// The menu that a right click opened, until it closes or another drawing comes.
+/// What a menu is on, by its name, which tells it on another drawing: a terminal, a wire or a node. Any other menu ends with its drawing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum On {
+    /// Its name, its arm, and whether it is an input.
+    Terminal(String, String, bool),
+    /// The value it carries.
+    Wire(String),
+    Node(String),
+}
+
+impl On {
+    fn of(drawing: &Drawing, target: &Target) -> Option<On> {
+        let on = match target {
+            Target::Port(port) | Target::Terminal(port) => {
+                let port = drawing.ports.get(*port)?;
+                On::Terminal(port.name.clone(), port.arm.clone(), port.input)
+            }
+            Target::Wire { group, .. } => On::Wire(drawing.groups.get(*group)?.wire.as_ref()?.value.clone()),
+            Target::Node { placed, arm: None } => On::Node(drawing.placed.get(*placed)?.name.clone()),
+            _ => return None,
+        };
+        let (On::Terminal(name, ..) | On::Wire(name) | On::Node(name)) = &on;
+        (!name.is_empty()).then_some(on)
+    }
+
+    /// The same thing on `drawing`, wherever it is now: none when it is gone, or when two have its name, in two arms.
+    fn again(&self, drawing: &Drawing) -> Option<Target> {
+        let target = |port: usize| {
+            let framed = drawing.ports.get(port).and_then(signature::frame_terminal).is_some();
+            if framed { Target::Terminal(port) } else { Target::Port(port) }
+        };
+        let count = match self {
+            On::Terminal(..) => drawing.ports.len(),
+            On::Wire(_) => drawing.groups.len(),
+            On::Node(_) => drawing.placed.len(),
+        };
+        let mut same = (0..count)
+            .map(|at| match self {
+                On::Terminal(..) => target(at),
+                On::Wire(_) => Target::Wire { group: at, whole: false },
+                On::Node(_) => Target::Node { placed: at, arm: None },
+            })
+            .filter(|target| On::of(drawing, target).as_ref() == Some(self));
+        same.next().filter(|_| same.next().is_none())
+    }
+}
+
+/// The menu that a right click opened, until it closes, or another drawing comes without what it is [`On`].
 #[derive(Debug)]
 pub(crate) struct Menu {
+    pub on: Option<On>,
     #[cfg(test)]
     pub target: Target,
     /// What it acts on, lit while it is open (notation 2.5); none for several nodes, which the selection shows.
     pub lit: Option<Clicked>,
     /// Where the click was, in units: where a field of the menu opens and where "Paste" puts the clipboard.
-    at: Pos2,
+    pub at: Pos2,
     /// Built once: the window shows them on each frame.
     groups: Vec<Vec<Item>>,
 }
@@ -407,7 +457,7 @@ enum Deletes {
 }
 
 /// The name of a node for a command, none when its line does not read.
-fn named(node: &Placed) -> Vec<String> {
+pub(crate) fn named(node: &Placed) -> Vec<String> {
     if node.name.is_empty() { Vec::new() } else { vec![node.name.clone()] }
 }
 
@@ -633,13 +683,18 @@ impl Around<'_> {
         notch.is_some_and(|notch| wiring::notch_near(self.drawing, wiring::centre(notch), 1.0, &|_| true).is_some())
     }
 
+    /// The node of the terminal `at`, alone.
+    fn node_of(&self, at: usize) -> Selection {
+        let node = self.drawing.ports.get(at).and_then(|port| self.drawing.placed.get(port.placed?));
+        Selection { nodes: node.map(named).unwrap_or_default(), ..Selection::default() }
+    }
+
     /// The menu of the terminal `at` of a node: its entries, then its node in a submenu, in place of the common group, which
     /// would act on the node while the key Delete acts on the terminal.
     fn port_menu(&self, at: usize) -> Vec<Vec<Item>> {
         let Some((port, placed)) = self.drawing.ports.get(at).and_then(|port| Some((port, port.placed?))) else { return Vec::new() };
         let Some(node) = self.drawing.placed.get(placed) else { return Vec::new() };
-        let alone = Selection { nodes: named(node), ..Selection::default() };
-        let mut groups = vec![self.of_a_node(placed, None), self.common_of_a_node(placed, &alone)];
+        let mut groups = vec![self.of_a_node(placed, None), self.common_of_a_node(placed, &self.node_of(at))];
         // The keys act on the terminal, which has the focus, or on the whole function; F2 alone acts on its node.
         let other = groups.iter_mut().flatten().filter(|item| !matches!(item.entry, Entry::Rename | Entry::Label));
         other.for_each(|item| item.key = Keyed::Nothing);
@@ -715,7 +770,7 @@ impl Around<'_> {
     /// selected once the click has selected its target.
     fn groups(&self, target: &Target, selection: &Selection) -> Vec<Vec<Item>> {
         let common = || self.common(selection, Deletes::Selection);
-        match target {
+        let mut groups = match target {
             Target::Empty => {
                 let arrange = Item::intent(Entry::Arrange, Intent::Arrange(Selection::default()));
                 let own = vec![
@@ -744,7 +799,20 @@ impl Around<'_> {
             Target::Port(at) => self.port_menu(*at),
             Target::Node { placed, arm } => vec![self.of_a_node(*placed, *arm), self.common_of_a_node(*placed, selection), self.definition(*placed)],
             Target::Nodes => vec![self.on_nodes(&selection.nodes, Vec::new()), common()],
+        };
+        let about = match target {
+            Target::OpenWire(_) => Helped::OpenWire,
+            // The click selects no node: the help is that of the node all the same, its terminal marked.
+            Target::Port(at) => OfNode::of(self.drawing, *at).map_or_else(|| Helped::Selection(self.node_of(*at)), Helped::Terminal),
+            _ => Helped::Selection(selection.clone()),
+        };
+        let help = Item::intent(Entry::Help, Intent::Help(about));
+        match groups.last_mut() {
+            // After "Go to definition", in the group of what leads elsewhere.
+            Some(last) if matches!(target, Target::Port(_) | Target::Node { .. }) => last.push(help),
+            _ => groups.push(vec![help]),
         }
+        groups
     }
 }
 
@@ -776,7 +844,15 @@ impl Canvas {
                 }
                 return;
             }
-            self.open_menu(response, frame, shown, input);
+            self.menu_again = None;
+            if let Some(at) = frame.ctx.input(|input| input.pointer.interact_pos()) {
+                let at = self.unit_at(at);
+                self.open_menu(response, frame, shown, (at, self.under_a_right_click(frame, at)), input);
+            }
+        } else if let Some((on, at)) = self.menu_again.take()
+            && let Some(target) = on.again(&frame.drawing)
+        {
+            self.open_menu(response, frame, shown, (at, target), input);
         }
         let Some(menu) = self.menu.take() else { return };
         let mut chosen = None;
@@ -789,13 +865,11 @@ impl Canvas {
         }
     }
 
-    fn open_menu(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) {
+    /// Opens the menu of `target`, for a click at `at`, in units.
+    fn open_menu(&mut self, response: &Response, frame: &Frame, shown: &Shown, (at, target): (Pos2, Target), input: &mut Input) {
         self.menu = None;
-        let Some(at) = frame.ctx.input(|input| input.pointer.interact_pos()) else { return };
-        let at = self.unit_at(at);
         response.request_focus();
         let drawing = &frame.drawing;
-        let target = self.under_a_right_click(frame, at);
         // While nodes glide, or wait at the place of a drop, they are drawn away from their place: what looks empty may not be.
         if target == Target::Empty && frame.offsets.is_some() {
             return;
@@ -880,6 +954,7 @@ impl Canvas {
         }
         let lit = self.lit_by_a_menu(frame, at, &target);
         self.menu = Some(Menu {
+            on: On::of(drawing, &target),
             #[cfg(test)]
             target,
             lit,

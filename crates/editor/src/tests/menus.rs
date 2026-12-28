@@ -58,7 +58,7 @@ fn the_menu_of_a_node_has_its_entries_the_common_group_and_the_definition() {
     let (target, menu) = right_clicked(&drawn, centre_of(&drawn, "a"));
     assert!(matches!(target, Target::Node { arm: None, .. }), "{target:?}");
     let own = "Rename, Label, Type, RemoveTypes!, Arrange!, SurroundWith, Extract";
-    assert_eq!(said(&menu), groups(&[own, COMMON, "Definition!"]));
+    assert_eq!(said(&menu), groups(&[own, COMMON, "Definition!, Help"]));
     let surround = line_of(&menu, Entry::SurroundWith);
     assert_eq!(said(&surround.inside), groups(&["Match, Handle, For, Loop, Events"]));
     // Each greyed entry says why.
@@ -77,14 +77,14 @@ fn the_menu_of_a_terminal_has_its_node_in_a_submenu() {
     let terminal = drawn.ports.iter().position(|port| port.name == "a.b").unwrap();
     let (target, menu) = right_clicked(&drawn, port_of(&drawn, "a.b", true));
     assert_eq!(target, Target::Port(terminal));
-    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire, RemoveConstant, DetachConstant", "OfNode core.add", "Definition!"]));
+    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire, RemoveConstant, DetachConstant", "OfNode core.add", "Definition!, Help"]));
     let node = line_of(&menu, Entry::OfNode);
     assert_eq!(said(&node.inside), groups(&["Rename, Label, Type, RemoveTypes!, Arrange!, SurroundWith, Extract", COMMON]));
     // On an output, and on an input that holds a wire.
     let (_, menu) = right_clicked(&drawn, port_of(&drawn, "a", false));
-    assert_eq!(said(&menu), groups(&["AddNode, StartWire", "OfNode core.add", "Definition!"]));
+    assert_eq!(said(&menu), groups(&["AddNode, StartWire", "OfNode core.add", "Definition!, Help"]));
     let (_, menu) = right_clicked(&drawn, port_of(&drawn, "b.a", true));
-    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire", "OfNode core.mul", "Definition!"]));
+    assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire", "OfNode core.mul", "Definition!, Help"]));
 }
 
 /// The terminal of a carry is a terminal: its own entries, then the loop in a submenu. The header of the loop has the menu
@@ -103,7 +103,7 @@ fn the_terminal_of_a_part_has_its_entries_then_its_structure() {
     let header = Pos2::new(placed.x as f32, placed.y as f32) / 100.0 + Vec2::new(60.0, 8.0);
     let (target, menu) = right_clicked(&drawn, header);
     assert!(matches!(target, Target::Node { .. }), "{target:?}");
-    assert_eq!(said(&menu), groups(&[own, COMMON, ""]));
+    assert_eq!(said(&menu), groups(&[own, COMMON, "Help"]));
 }
 
 /// What a structure has but cannot do now is greyed: a `for parallel` takes no carry and no `until`, a `match` of one arm
@@ -131,7 +131,7 @@ fn a_right_click_on_a_node_selected_with_others_keeps_the_three() {
     let (canvas, intents) = right_click_on(&drawn, centre_of(&drawn, "b"), &shown);
     assert!(intents.iter().all(|intent| !matches!(intent, Intent::Select(_))), "the selection stays: {intents:?}");
     assert_eq!(canvas.menu.as_ref().unwrap().target, Target::Nodes);
-    assert_eq!(said(&canvas.menu_shown()), groups(&["Arrange!, SurroundWith, Extract", COMMON]));
+    assert_eq!(said(&canvas.menu_shown()), groups(&["Arrange!, SurroundWith, Extract", COMMON, "Help"]));
     // On a node out of the selection, that node alone.
     let shown = showing(&selecting(&["a", "b"], &[], &[]));
     let (canvas, intents) = right_click_on(&drawn, centre_of(&drawn, "c"), &shown);
@@ -150,7 +150,7 @@ fn the_menu_of_a_wire_has_its_branch_when_the_whole_wire_is_selected() {
     };
     let (target, menu) = right_clicked(&drawn, between("a", "b.a"));
     assert!(matches!(target, Target::Wire { .. }), "{target:?}");
-    assert_eq!(said(&menu), groups(&["InsertNode, BranchToNode, ArrangeWire!", "Cut!, Copy!, Paste, Duplicate!, Delete"]));
+    assert_eq!(said(&menu), groups(&["InsertNode, BranchToNode, ArrangeWire!", "Cut!, Copy!, Paste, Duplicate!, Delete", "Help"]));
     // The branch of `x` that goes to `c`, alone, then with the whole wire selected.
     let (canvas, intents) = right_click_on(&drawn, between("x", "c.x"), &Shown::default());
     let branch = WireName::new("x -> c.x");
@@ -168,14 +168,14 @@ fn a_terminal_of_the_frame_and_its_edge_have_their_menus() {
     assert!(matches!(target, Target::Terminal(_)), "{target:?}");
     let own = "AddNode, Rename, Type, Default, MakeRequired!, OnPanel, RemovePlace!, AddInput, AddOutput";
     let common = "Cut!, Copy!, Paste, Duplicate!, Delete";
-    assert_eq!(said(&menu), groups(&[own, common]));
+    assert_eq!(said(&menu), groups(&[own, common, "Help"]));
     let (_, menu) = right_clicked(&drawn, port_of(&drawn, "output y", true));
-    assert_eq!(said(&menu), groups(&["AddNode, Rename, Type, OnPanel, RemovePlace!, AddInput, AddOutput", common]));
+    assert_eq!(said(&menu), groups(&["AddNode, Rename, Type, OnPanel, RemovePlace!, AddInput, AddOutput", common, "Help"]));
     let (x, y, _, height) = drawn.bodies[0].frame;
     let edge = Pos2::new(x as f32, (y + height) as f32 - 1000.0) / 100.0;
     let (target, menu) = right_clicked(&drawn, edge);
     assert_eq!(target, Target::Edge);
-    assert_eq!(said(&menu), groups(&["AddInput, AddOutput, RemoveSize!", NOTHING_SELECTED]));
+    assert_eq!(said(&menu), groups(&["AddInput, AddOutput, RemoveSize!", NOTHING_SELECTED, "Help"]));
 }
 
 /// The catalog of one function `f`, whose input `a` and output `b` are of these types.
@@ -400,7 +400,7 @@ fn the_menu_of_the_empty_canvas_clears_the_selection() {
     let at = Pos2::new(2.0, 500.0);
     let (canvas, intents) = right_click_on(&drawn, at, &shown);
     assert!(intents.contains(&selecting(&[], &[], &[])), "{intents:?}");
-    assert_eq!(said(&canvas.menu_shown()), groups(&["AddNode, SelectAll, Arrange, Fit", NOTHING_SELECTED]));
+    assert_eq!(said(&canvas.menu_shown()), groups(&["AddNode, SelectAll, Arrange, Fit", NOTHING_SELECTED, "Help"]));
     // On `list`, the list of quick insertion, and the selection goes too.
     let shown = showing(&selecting(&["a"], &[], &[]));
     let (canvas, intents) = right_click_on(&drawn, at, &shown);
@@ -408,7 +408,7 @@ fn the_menu_of_the_empty_canvas_clears_the_selection() {
     assert!(intents.iter().any(|intent| matches!(intent, Intent::QuickInsert(_))), "{intents:?}");
 }
 
-/// A function that is only read: what edits is greyed and says so; `Copy` and "Go to definition" act.
+/// A function that is only read: what edits is greyed and says so; `Copy`, "Go to definition" and `Help` act.
 #[test]
 fn a_function_only_read_greys_what_edits() {
     let drawn = drawing_of(&[("main.lcf", BLOCK_MAIN), ("g.lcf", BLOCK_CALLEE)], &ViewState::default());
@@ -416,7 +416,7 @@ fn a_function_only_read_greys_what_edits() {
     let (canvas, _) = right_click_on(&drawn, centre_of(&drawn, "r"), &shown);
     let menu = canvas.menu_shown();
     let acts: Vec<Entry> = menu.iter().flatten().filter(|line| line.why.is_none()).map(|line| line.entry).collect();
-    assert_eq!(acts, [Entry::Copy, Entry::Definition]);
+    assert_eq!(acts, [Entry::Copy, Entry::Definition, Entry::Help]);
     assert_eq!(line_of(&menu, Entry::Rename).why.as_deref(), Some("read only"));
     // The submenu of the node of a terminal opens, for its `Copy`.
     let (canvas, _) = right_click_on(&drawn, port_of(&drawn, "r.x", true), &shown);
@@ -426,7 +426,7 @@ fn a_function_only_read_greys_what_edits() {
     let (canvas, _) = right_click_on(&drawn, Pos2::new(2.0, 500.0), &shown);
     let menu = canvas.menu_shown();
     let acts: Vec<Entry> = menu.iter().flatten().filter(|line| line.why.is_none()).map(|line| line.entry).collect();
-    assert_eq!(acts, [Entry::SelectAll, Entry::Fit]);
+    assert_eq!(acts, [Entry::SelectAll, Entry::Fit, Entry::Help]);
 }
 
 /// "Arrange" acts on a node when all that the file fixes of it is the route of its open wire, which `layout.arrange` makes
@@ -464,6 +464,32 @@ fn a_menu_closed_is_forgotten() {
     frame_shown(&ctx, &mut canvas, 0.4, Vec::new(), &shown);
     assert!(canvas.menu.is_none());
     assert_eq!(canvas.port_focus, drawn.ports.iter().position(|port| port.name == "a.b"));
+}
+
+/// A new drawing keeps the menu open while what it is on is still there, its entries made from that drawing: a value half typed is
+/// written by the right click itself. It closes when the terminal is gone.
+#[test]
+fn a_menu_stays_open_over_a_new_drawing() {
+    let drawn = drawing(THREE, &ViewState::default());
+    let at = port_of(&drawn, "b.b", true);
+    for (text, stays) in [(THREE.replace("mul(a, 2.0)", "mul(a, x)"), true), (THREE.replace("core.mul(a, 2.0)", "core.abs(a)"), false)] {
+        let shown = Shown::default();
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        frame_shown(&ctx, &mut canvas, 0.05, Vec::new(), &shown);
+        let button =
+            |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+        frame_shown(&ctx, &mut canvas, 0.1, vec![egui::Event::PointerMoved(at), button(true)], &shown);
+        frame_shown(&ctx, &mut canvas, 0.15, vec![button(false)], &shown);
+        let before = said(&canvas.menu_shown());
+        canvas.set_drawing(drawing(&text, &ViewState::default()), false);
+        for time in [0.2, 0.25, 0.3] {
+            frame_shown(&ctx, &mut canvas, time, Vec::new(), &shown);
+        }
+        assert_eq!(canvas.menu.is_some(), stays, "{text}");
+        if stays {
+            assert_ne!(said(&canvas.menu_shown()), before, "a wire there now, no constant");
+        }
+    }
 }
 
 /// A right click is on what a click there would take: on a grid of points over nodes, constants, wires, an open wire, notches
@@ -537,7 +563,7 @@ fn nodes_of_two_frames_are_not_copied() {
     let shown = showing(&selecting(&["a", "t"], &[], &[]));
     let (canvas, _) = right_click_on(&drawn, centre_of(&drawn, "a"), &shown);
     let menu = canvas.menu_shown();
-    assert_eq!(said(&menu), groups(&["Arrange!, SurroundWith!, Extract!", "Cut!, Copy!, Paste, Duplicate!, Delete"]));
+    assert_eq!(said(&menu), groups(&["Arrange!, SurroundWith!, Extract!", "Cut!, Copy!, Paste, Duplicate!, Delete", "Help"]));
     assert!(line_of(&menu, Entry::Copy).why.is_some_and(|why| why.contains("in one frame")));
 }
 

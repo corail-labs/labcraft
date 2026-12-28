@@ -4,6 +4,7 @@
 
 use egui::{Id, Popup, Rect, SetOpenCommand, Ui};
 
+use crate::help_on::Topic;
 use crate::{keys, table};
 
 /// The keys that a line or an element which has the keyboard reads itself, whatever the keymap gives to the canvas.
@@ -37,22 +38,32 @@ pub fn menu_at_pointer(ui: &Ui, id: Id, clicked: bool, entries: impl FnOnce(&mut
     Popup::menu(&ui.response()).id(id).open_memory(opened).at_pointer_fixed().show(entries);
 }
 
-/// The menu `Copy` of the lines of the list `of`, drawn once after them: `clicked`, the text of the line right-clicked in this frame. It
-/// is kept from the click, since the lines can go or change under the menu.
-pub fn copy_menu(ui: &Ui, of: &str, clicked: Option<String>) {
+/// The menu of the lines of the list `of`, drawn once after them: `Copy`, and `Help`, with its key `help`, on a line that has one, which is
+/// given back once chosen. `clicked`, the text of the line right-clicked in this frame, and what its help is on: kept from the click,
+/// since the lines can go or change under the menu.
+pub fn line_menu(ui: &Ui, of: &str, clicked: Option<(String, Option<Topic>)>, help: Option<&str>) -> Option<Topic> {
     let id = Id::unique(("labcraft-copy", of));
-    let (mut count, mut text) = ui.data(|data| data.get_temp::<(u64, String)>(id)).unwrap_or_default();
+    let (mut count, mut line) = ui.data(|data| data.get_temp::<(u64, (String, Option<Topic>))>(id)).unwrap_or_default();
     let opened = clicked.is_some();
     if let Some(clicked) = clicked {
         // A menu of its own for each click: egui closes an open one on a click, so a click on another line would only close it.
-        (count, text) = (count.wrapping_add(1), clicked);
-        ui.data_mut(|data| data.insert_temp(id, (count, text.clone())));
+        (count, line) = (count.wrapping_add(1), clicked);
+        ui.data_mut(|data| data.insert_temp(id, (count, line.clone())));
     }
+    let (text, about) = line;
+    let mut chosen = None;
     menu_at_pointer(ui, id.with(count), opened, |ui| {
         if entry(ui, keys::COPY, None, Ok(())) {
             ui.ctx().copy_text(text);
         }
+        if let Some(about) = about {
+            ui.separator();
+            if named(ui, table::HELP_HERE, help, Ok(())) {
+                chosen = Some(about);
+            }
+        }
     });
+    chosen
 }
 
 /// Whether `area`, of a line made of several widgets, was right-clicked in this frame.
@@ -60,8 +71,12 @@ pub fn right_clicked(ui: &Ui, area: Rect) -> bool {
     ui.input(|input| input.pointer.secondary_clicked()) && ui.rect_contains_pointer(area)
 }
 
-/// Whether the line drawn from `top` down to the cursor of `ui` was right-clicked in this frame: anywhere on it, its blank end
-/// included.
+/// The line drawn from `top` down to the cursor of `ui`, its blank end included.
+pub fn line_from(ui: &Ui, top: f32) -> Rect {
+    Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top())
+}
+
+/// Whether that line was right-clicked in this frame, anywhere on it.
 pub fn line_clicked(ui: &Ui, top: f32) -> bool {
-    right_clicked(ui, Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top()))
+    right_clicked(ui, line_from(ui, top))
 }

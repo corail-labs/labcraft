@@ -2240,7 +2240,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   (`node.place`), its position (`node.place` where it is drawn, or `layout.arrange`) and its view (`node.set_view`); for
   several, the last two, each one step. The sections folded are a preference of the window (`Prefs::folded_sections`).
 - **The help** (ide.md 4). `foot` of `kit-shell` draws a panel at the foot of another: its line, its header, and its body, which
-  scrolls. The module `help` of `ide` says what it holds: `Subject::of` reads the selection, a function is what
+  scrolls. The module `help` of `ide` says what it holds: `Subject::of` reads what F1 pinned, else the selection. Each panel
+  notes what the pointer is on as it is drawn (`help_on::note`), and `help_on::Follow` keeps what was touched last and the pin,
+  which the next selection takes away. The texts are in `help_texts`; what a code means is read from the table of
+  [cli.md](cli.md) 5, built into the app. A function is what
   `functions.list` gives of it, and its block is one of those of the grid of `Palette` (`Callables::want_block`), asked in the
   same batches, its room kept until it comes. `NamedCall` of `editor` lays the names and the wires out around that
   drawing, each wire in the style that its `Port` has: nothing draws a block a second time. `foot::Keyboard` keeps the

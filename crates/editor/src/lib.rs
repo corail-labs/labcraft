@@ -237,6 +237,8 @@ pub enum Intent {
     Cut(Selection),
     Copy(Selection),
     Duplicate(Selection),
+    /// The help of this (ide.md 4), shown by the host.
+    Help(Helped),
     Delete(Selection),
     /// `wire.connect` from an output to an input, as a command names them (commands.md 9.2): a wire dropped, or wired
     /// with Enter (notation 2.6). `replace` when the input holds something that it replaces (notation 2.4).
@@ -568,7 +570,37 @@ pub enum Intent {
 impl Intent {
     /// Whether it edits nothing: a function that is only read takes it too.
     pub fn only_reads(&self) -> bool {
-        matches!(self, Intent::Select(_) | Intent::Copy(_) | Intent::Open { .. })
+        matches!(self, Intent::Select(_) | Intent::Copy(_) | Intent::Open { .. } | Intent::Help(_))
+    }
+}
+
+/// What the entry `Help` of a context menu is on (notation 2.6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Helped {
+    /// What this selection names; the function itself when it is empty.
+    Selection(Selection),
+    /// A terminal of a node, which no selection names.
+    Terminal(OfNode),
+    /// A wire that goes nowhere yet, which no selection names.
+    OpenWire,
+}
+
+/// A terminal of a node.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfNode {
+    /// The node, as a selection names it.
+    pub node: Selection,
+    /// Its name in the node (`high`): that of the parameter, for each value of one that takes several.
+    pub terminal: String,
+    pub input: bool,
+}
+
+impl OfNode {
+    /// The terminal `at` of [`Drawing::ports`]: none for one of the frame of the function, or of a node that no selection names.
+    fn of(drawing: &Drawing, at: usize) -> Option<OfNode> {
+        let port = drawing.ports.get(at)?;
+        let node = Selection { nodes: menu::named(drawing.placed.get(port.placed?)?), ..Selection::default() };
+        (!node.is_empty()).then(|| OfNode { node, terminal: port.caption.clone(), input: port.input })
     }
 }
 
@@ -674,6 +706,9 @@ pub struct Canvas {
     moving: Option<Moving>,
     /// The menu that a right click opened (notation 2.6).
     menu: Option<menu::Menu>,
+    /// What the menu open was on when a new drawing came, and where, in units: the next frame opens it again there, if that is still
+    /// there.
+    menu_again: Option<(menu::On, Pos2)>,
     /// A wire being drawn, or asked of the host and not drawn yet.
     wiring: Option<Wiring>,
     /// The terminal that has the focus, by its index in [`Drawing::ports`]: Enter on a node goes to its terminals
@@ -946,6 +981,7 @@ impl Canvas {
             asked: None,
             moving: None,
             menu: None,
+            menu_again: None,
             wiring: None,
             port_focus: None,
             focus_after: None,
@@ -1033,7 +1069,9 @@ impl Canvas {
             self.viewport.origin += Vec2::new(dx as f32, dy as f32) / 100.0;
         }
         self.framing_again(&drawing, shift.map_or(Vec2::ZERO, |(dx, dy)| Vec2::new(dx as f32, dy as f32) / 100.0));
-        self.menu = None;
+        let by = shift.map_or(Vec2::ZERO, |(dx, dy)| Vec2::new(dx as f32, dy as f32) / 100.0);
+        // An entry holds what it was made from: the menu is made again on the new drawing.
+        self.menu_again = self.menu.take().and_then(|menu| Some((menu.on?, menu.at + by))).or(self.menu_again.take());
         // A size asked for is in the new drawing; a resize under way ends, its frame drawn anew. So does a terminal moved,
         // and the values of a block.
         self.resizing = None;
@@ -1285,6 +1323,11 @@ impl Canvas {
     pub fn port_focus(&self) -> Option<(String, bool)> {
         let port = self.drawing.as_ref()?.ports.get(self.port_focus?)?;
         Some((port.name.clone(), port.input))
+    }
+
+    /// The same terminal, by its node.
+    pub fn terminal_in_focus(&self) -> Option<OfNode> {
+        OfNode::of(self.drawing.as_ref()?, self.port_focus?)
     }
 
     /// Ends a run of presses of Ctrl and an arrow now (notation 2.6: another key ends it): the move it asks for, if any.

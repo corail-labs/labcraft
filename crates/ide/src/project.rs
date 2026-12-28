@@ -13,10 +13,11 @@ use labcraft_editor::insertion::Catalog;
 use labcraft_editor::own_name;
 use labcraft_engine::view::{Listed, ListedType, Opened, Published};
 
-use crate::context::{DELETE_KEY, RENAME_KEY, entry};
-use crate::keys;
+use crate::context::{DELETE_KEY, RENAME_KEY, entry, named};
+use crate::help_on::{self, On, Topic};
 use crate::pane::Pane;
 use crate::panels::{Asked, Callable, Callables, NewFunction, Renaming, counted};
+use crate::{keys, table};
 
 /// What the mark at the end of a line means.
 const IN_ITS_WINDOW: &str = "Open in a window of its own";
@@ -354,6 +355,11 @@ impl Tree {
         self.chosen().is_some_and(|held| ctx.memory(|memory| memory.has_focus(id_of(&held.key))))
     }
 
+    /// What the help says of the line that has the keyboard, or had it last.
+    pub fn topic(&self, view: &Published, callables: &Callables) -> Option<Topic> {
+        self.chosen().map(|held| topic_of(held, view, callables))
+    }
+
     /// The function whose line has the keyboard: the one that the key of `Run` runs. As its line says it, not by its place in the
     /// functions, which may have changed since the line was made.
     pub fn function_with_keyboard(&self, ctx: &egui::Context) -> Option<String> {
@@ -554,6 +560,7 @@ impl Tree {
         }
         let id = id_of(&held.key);
         let mut response = lines::show(ui, id, rect, &line);
+        help_on::note(ui, rect, || On::Topic(topic_of(held, view, given.callables)));
         if response.hovered()
             && let Some(mut says) = says(&held.what, given)
         {
@@ -603,6 +610,8 @@ impl Tree {
                         }
                         ui.separator();
                         new_menu(ui, split_file(file).0, given.new);
+                        ui.separator();
+                        asked.extend(help_entry(ui, held, given));
                     });
                     if back {
                         lines::focus(ui, id);
@@ -614,15 +623,17 @@ impl Tree {
             }
             // Read only: nothing that writes. A primitive opens nothing.
             What::Callable(_) => {
-                if let Some(tab) = &tab {
-                    response.context_menu(|ui| {
+                response.context_menu(|ui| {
+                    if let Some(tab) = &tab {
                         if ui.button("Open").clicked() {
                             asked.push(Asked::show(tab, false));
                             ui.close();
                         }
                         asked.extend(window_entry(ui, tab, detached, view));
-                    });
-                }
+                        ui.separator();
+                    }
+                    asked.extend(help_entry(ui, held, given));
+                });
             }
             What::Other => {}
         }
@@ -649,6 +660,30 @@ fn window_entry(ui: &mut egui::Ui, tab: &Opened, detached: bool, view: &Publishe
     }
     let can = if view.in_windows { Err(crate::catalog::DOCKED_BY_THE_MODE.to_owned()) } else { Ok(()) };
     entry(ui, "view.dock", None, can).then(|| Asked::Command("view.dock".to_owned(), tab.params()))
+}
+
+/// `Help` of a line, what leads elsewhere last.
+fn help_entry(ui: &mut egui::Ui, held: &Held, given: &Given<'_>) -> Option<Asked> {
+    let key = keys::key_of(given.keymap, &CommandRef::new(keys::HELP));
+    named(ui, table::HELP_HERE, key.as_deref(), Ok(())).then(|| Asked::Help(Box::new(topic_of(held, given.view, given.callables))))
+}
+
+/// What the help says of a line: a function or a type, a folder, a shipped library, or the panel itself.
+fn topic_of(held: &Held, view: &Published, callables: &Callables) -> Topic {
+    let panel = || Topic::Panel(Pane::Project);
+    match &held.what {
+        What::Root => panel(),
+        What::Folder(folder) => Topic::Folder(folder.replace('/', ".")),
+        What::Function(at) => {
+            view.functions.get(*at).map_or_else(panel, |listed| Topic::Callable { name: listed.function.clone(), file: Some(listed.file.clone()) })
+        }
+        What::Type(at) => view.types.get(*at).map_or_else(panel, |listed| {
+            let known = callables.list.iter().find(|callable| callable.kind == "type" && callable.file.as_deref() == Some(listed.file.as_str()));
+            known.map_or_else(|| Topic::Callable { name: listed.name.clone(), file: Some(listed.file.clone()) }, Topic::callable)
+        }),
+        What::Callable(at) => callables.list.get(*at).map_or_else(panel, Topic::callable),
+        What::Other => Topic::Library(held.name.clone()),
+    }
 }
 
 /// `New function…` and `New type…`, in `folder`.

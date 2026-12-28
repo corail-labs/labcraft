@@ -761,7 +761,7 @@ mod tests {
     fn only_prose_is_the_answer_of_the_script_of_the_workflow() {
         use super::{Why, changes_code, root};
         let script = root().join(".github/scripts/code-changed.sh");
-        match changes_code(&script, &["docs/ide.md".to_owned()]) {
+        match changes_code(&script, &["docs/vision.md".to_owned()]) {
             Ok(prose) => {
                 assert!(!prose, "a Markdown document that no Rust string names is prose");
                 let code = |file: &str| changes_code(&script, &[file.to_owned()]).map_err(|why| why.to_string());

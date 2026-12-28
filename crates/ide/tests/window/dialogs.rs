@@ -352,7 +352,7 @@ fn window(files: &[(&str, &str)]) -> Harness<'static, State> {
 
 /// The terminal `name` on the screen, an input or an output, from the box of `node`: the name of the node, and what the canvas calls
 /// the node.
-fn port_at(harness: &Harness<'_, State>, node: (&str, &str), (name, input): (&str, bool)) -> egui::Pos2 {
+pub(super) fn port_at(harness: &Harness<'_, State>, node: (&str, &str), (name, input): (&str, bool)) -> egui::Pos2 {
     let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
     let port = drawing.ports.iter().find(|port| port.name == name && port.input == input).unwrap();
     screen_of(harness, node.0, node.1)(egui::pos2(port.x as f32, port.y as f32) / 100.0)

@@ -105,6 +105,11 @@ const PLANNED: &[Planned] = &[
     },
 ];
 
+/// What the panel to come of `pane` will do, for its help; empty for a panel that is there.
+pub(crate) fn will(pane: &Pane) -> &'static [&'static str] {
+    PLANNED.iter().find(|planned| planned.pane == *pane).map_or(&[], |planned| planned.will)
+}
+
 /// The icon of a button that has one.
 fn icon(does: Does) -> Option<Icon> {
     (does == Does::Runs("view.operator_window")).then_some(Icon::DetachedMode)

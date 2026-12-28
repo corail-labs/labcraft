@@ -38,6 +38,7 @@ use craft_ui_panels::docking::{
 use craft_ui_patterns::patterns::dock::DockArea;
 use craft_ui_widgets::menu::PanelRow;
 use egui::{FontId, RichText};
+use help_on::On;
 use kit_shell::card::{Card, Note};
 use kit_shell::foot;
 use kit_shell::icon::{self, Icon};
@@ -47,7 +48,7 @@ use kit_shell::palette::{self, Chosen, Palette};
 use kit_shell::start::{self, Example, Recent};
 use kit_shell::status::{Entry, Middle, Segment};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
-use labcraft_editor::{Canvas, Intent, Selection, Shown, Step, Theme};
+use labcraft_editor::{Canvas, Helped, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::settings::{self as keyed, Stores, Values};
 use labcraft_engine::view::jumps::{self, Way};
 use labcraft_engine::view::{
@@ -76,6 +77,8 @@ mod dispatch;
 mod field_list;
 mod grid;
 mod help;
+mod help_on;
+mod help_texts;
 pub mod host;
 mod insert;
 mod inspect;
@@ -154,7 +157,7 @@ pub struct Prefs {
     /// The help under the `Inspector` is folded, in every window (ide.md 4).
     #[serde(deserialize_with = "or_default", skip_serializing_if = "is_default")]
     pub help_folded: bool,
-    /// The part of the room of the `Inspector` and of the help that the help takes; none, the lower half.
+    /// The part of the room of the `Inspector` and of the help that the help takes; none, [`foot::PART`].
     #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
     pub help_part: Option<f32>,
     /// The insertions of this user, the most recent first, which order quick insertion (notation 2.6): kept on their
@@ -532,6 +535,8 @@ pub struct Ide {
     /// The node that the `Inspector` showed last, by function.
     inspected: HashMap<String, inspect::Inspected>,
     help: foot::Keyboard,
+    /// What F1 is on, and what it made the help speak of.
+    help_on: help_on::Follow,
     problems: panels::ProblemsFilter,
     /// The field of "New function" in `Project`, and the answer it waits for (ide.md 4).
     new_function: panels::NewFunction,
@@ -796,6 +801,7 @@ impl Ide {
             callables: panels::Callables::default(),
             inspected: HashMap::new(),
             help: foot::Keyboard::default(),
+            help_on: help_on::Follow::default(),
             problems: panels::ProblemsFilter::default(),
             new_function: panels::NewFunction::default(),
             project_tree: project::Tree::default(),
@@ -1372,7 +1378,7 @@ impl Ide {
 
     /// The commands of the keys pressed in the viewport of `ctx`: the window of the project, or a detached window of the
     /// system.
-    fn key_hits(&mut self, ctx: &egui::Context) -> Vec<CommandRef> {
+    fn key_hits(&mut self, ctx: &egui::Context, view: &Published) -> Vec<CommandRef> {
         // The canvas takes the keyboard, but is no text field: its keys are the window's (notation 2.6). Asked of egui each
         // frame, since another widget, a tab or a window can take the focus without the canvas being drawn again.
         if self.canvas_focus.as_ref().is_some_and(|(_, id)| !ctx.memory(|memory| memory.has_focus(*id))) {
@@ -1383,6 +1389,7 @@ impl Ide {
         }
         // Neither a line of `Project` nor the toggle of a view takes text.
         self.keys_on = self.keys_on.filter(|id| ctx.memory(|memory| memory.has_focus(*id)));
+        self.help_on.follow(ctx, self.project_tree.has_keyboard(ctx), self.palette.is_open());
         let typing = self.typing(ctx);
         self.text_focus = self.text_in_focus(ctx).map(str::to_owned);
         self.text_last = self.text_focus.is_some() || (self.text_last && self.canvas_focus.is_none());
@@ -1423,6 +1430,15 @@ impl Ide {
             _ => !dialog,
         };
         let hits = ctx.input_mut(|input| self.dispatcher.dispatch(input, &self.keymap, &Active { panel, contexts: &[], typing }, &accept));
+        if hits.iter().any(|hit| hit.command.id == keys::HELP) {
+            let window = self.focused(view);
+            let line = self.line_on(view);
+            self.help_on.ask(ctx, window.as_deref(), line);
+        }
+        if hits.iter().any(|hit| hit.command.id == keys::PALETTE) {
+            let line = self.line_on(view);
+            self.help_on.palette_opened(line);
+        }
         let by_mouse = if dialog { None } else { mouse_jump(ctx) };
         // Ctrl+V brings the text of the clipboard with it.
         let commands = hits.into_iter().map(|hit| match hit.pasted {
@@ -1596,7 +1612,7 @@ impl Ide {
         // Escape on the question of a run of an agent is its, and reaches nothing else.
         give_back_escape(ui.ctx());
         self.consent_questions.take_escape(ui.ctx());
-        let mut hits = self.key_hits(ui.ctx());
+        let mut hits = self.key_hits(ui.ctx(), &view);
         // The key of `Run` on the line of a function in `Project` runs that one.
         let runs = hits.iter().any(|command| command.id == keys::RUN);
         let on_line = if runs { self.project_tree.function_with_keyboard(ui.ctx()) } else { None };
@@ -1955,20 +1971,64 @@ impl Ide {
         inspector && !self.prefs.help_folded
     }
 
-    /// Shows the help of the window that has the focus, with the `Inspector` that it is under: whether that window has one.
-    fn show_help(&mut self, view: &Published) -> bool {
-        if self.focused(view).is_some() {
-            self.prefs.detached_inspector = true;
-        } else {
+    /// Shows the help of the window that has the focus, with the `Inspector` that it is under: the window, the detached one of a
+    /// function or none for that of the project. While every function has its window, that of the project has no `Inspector`, and the
+    /// help is in the one of the function used last (ide.md 9); with none open, nothing shows, and the status bar says so.
+    fn show_help(&mut self, view: &Published) -> Option<Option<String>> {
+        let mut window = self.focused(view);
+        if window.is_none() && self.areas.has_view(&Pane::Inspector) {
             // From the window of a type, which has no `Inspector`, the window of the project comes to the front.
             self.show_view(&Pane::Inspector);
-            if !self.areas.has_view(&Pane::Inspector) {
-                return false;
+        } else {
+            if window.is_none() {
+                let last = || view.detached.iter().rev().find_map(|shown| shown.function.clone());
+                let Some(function) = self.working_function(view).or_else(last) else {
+                    self.say("Help: open a function first, its window has the help");
+                    return None;
+                };
+                self.show_window_of(Opened::Function(function.clone()), false, view);
+                window = Some(function);
             }
+            self.prefs.detached_inspector = true;
         }
         self.prefs.help_folded = false;
         self.prefs_changed = true;
-        true
+        Some(window)
+    }
+
+    /// What the help says of the line of `Project` that has the keyboard.
+    fn line_on(&self, view: &Published) -> Option<help_on::Topic> {
+        self.help_on.on_line.then(|| self.project_tree.topic(view, &self.callables)).flatten()
+    }
+
+    /// The terminal of a node in focus on the canvas of the window `shown`, when nothing is selected there: the canvas alone holds it.
+    fn terminal_on(&self, shown: &WindowShown) -> Option<help_on::Topic> {
+        let function = shown.function.as_deref()?;
+        let nothing = shown.selection.is_empty() || shown.selection.function != function;
+        let canvas = &self.drawn.get(function).filter(|_| nothing)?.canvas;
+        Some(help_on::Topic::terminal(function, canvas.terminal_in_focus()?))
+    }
+
+    /// `Help for this panel` (ide.md 4): the help shows what is `wanted`, else the selection, with the keyboard; when it has the
+    /// keyboard, it goes on to another thing under the pointer, or gives the keyboard back.
+    fn explain(&mut self, wanted: help_on::Wanted, view: &Published) {
+        let Some(window) = self.show_help(view) else { return };
+        let window = window.as_deref();
+        let shown = window.and_then(|function| view.window_of(function)).unwrap_or(&view.main);
+        let terminal = self.terminal_on(shown);
+        // Over the `Inspector`, the help is that of what is selected.
+        let of_selection =
+            |topic: &help_on::Topic| *topic == help_on::Topic::Panel(Pane::Inspector) && (!shown.selection.is_empty() || terminal.is_some());
+        let topic = wanted.topic.filter(|topic| !of_selection(topic));
+        if wanted.has_it {
+            if topic.is_some() && topic.as_ref() != self.help_on.pinned(window, shown, terminal.as_ref()).as_deref() {
+                self.help_on.pin(window, topic, shown, terminal);
+                return;
+            }
+        } else if topic.is_some() || !wanted.by_menu {
+            self.help_on.pin(window, topic, shown, terminal);
+        }
+        self.help.ask(help::panel_id(window), self.now);
     }
 
     fn open_palette(&mut self, view: &Published) {
@@ -2686,13 +2746,14 @@ impl Ide {
         }
         // Its keys while it has focus, in a window of the system: Run and Abort; nothing else acts from it.
         if ui.ctx().viewport_id() != egui::ViewportId::ROOT && ui.input(|input| input.viewport().focused.unwrap_or(false)) {
-            for command in self.key_hits(ui.ctx()) {
+            for command in self.key_hits(ui.ctx(), view) {
                 match command.id.as_str() {
                     keys::RUN => asked = Some(panels::Asked::Window(keys::RUN)),
                     // As its button: a run of another function is not its to abort.
                     keys::STOP if self.running.as_ref().is_some_and(|running| running.function == function) => {
                         asked = Some(panels::Asked::Window(keys::STOP));
                     }
+                    keys::HELP => self.help_on.forget_wanted(),
                     _ => {}
                 }
             }
@@ -3920,6 +3981,18 @@ impl Ide {
                 self.focus = Some(tab);
             }
             panels::Asked::Window(id) => self.run(CommandRef::new(id), host, view, outward),
+            panels::Asked::Help(topic) => {
+                if let Some(window) = self.show_help(view) {
+                    let window = window.as_deref();
+                    let shown = window.and_then(|function| view.window_of(function)).unwrap_or(&view.main);
+                    let terminal = self.terminal_on(shown);
+                    self.help_on.pin(window, Some(*topic), shown, terminal);
+                    // The help that has the keyboard already keeps it.
+                    if self.keys_on != Some(help::panel_id(window)) {
+                        self.help.ask(help::panel_id(window), self.now);
+                    }
+                }
+            }
             panels::Asked::Link(address) => outward.push(Outward::OpenLink(address)),
             panels::Asked::RunOn(on) => self.choose_bench(self.followed(view).function.as_deref(), on),
             panels::Asked::Reveal(pane) => self.show_view(&pane),
@@ -5106,11 +5179,14 @@ impl Ide {
             keys::DOWNLOAD if host.is_none() => self.say("Download: open a project first"),
             keys::DOWNLOAD => outward.push(Outward::Download),
             keys::PALETTE => self.open_palette(view),
-            keys::HELP if host.is_none() => self.say("Help: open a project first"),
+            keys::HELP if host.is_none() => {
+                self.help_on.forget_wanted();
+                self.say("Help: open a project first");
+            }
             keys::HELP => {
-                if self.show_help(view) {
-                    self.help.ask(help::panel_id(self.focused(view).as_deref()), self.now);
-                }
+                let line = self.line_on(view);
+                let wanted = self.help_on.take_wanted(line);
+                self.explain(wanted, view);
             }
             keys::HOME => {
                 if host.is_some() {
@@ -6533,7 +6609,7 @@ impl Content<'_> {
         let Opened::Function(function) = drawn else {
             if ctx.input(|input| input.viewport().focused.unwrap_or(false)) {
                 self.ide.focus = Some(drawn);
-                let mut hits = self.ide.key_hits(&ctx);
+                let mut hits = self.ide.key_hits(&ctx, self.view);
                 hits.retain(|command| command.id != keys::PALETTE);
                 self.ide.leave_field(&ctx, &hits, self.view);
                 self.commands.append(&mut hits);
@@ -6545,7 +6621,7 @@ impl Content<'_> {
             self.ide.focus = Some(Opened::Function(function.clone()));
             // Where quick insertion falls is read in the frame of this window.
             self.ide.pointer = ctx.pointer_latest_pos();
-            let hits = self.ide.key_hits(&ctx);
+            let hits = self.ide.key_hits(&ctx, self.view);
             self.ide.leave_field(&ctx, &hits, self.view);
             for command in hits {
                 if command.id == keys::PALETTE {
@@ -6585,6 +6661,7 @@ impl Content<'_> {
             tab.view == ViewKind::Panel || tab.split == Some(ViewKind::Panel)
         });
         if panel {
+            help_on::note(ui, ui.max_rect(), || On::Topic(help_on::Topic::View(ViewKind::Panel)));
             let theme = if self.ide.theme() == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
             let before = self.ide.prefs.panel_palette_list;
             panel_edit::palette(ui, theme, &mut self.ide.prefs.panel_palette_list);
@@ -6607,6 +6684,11 @@ impl Content<'_> {
     /// What a pane shows.
     fn body_inside(&mut self, ui: &mut egui::Ui, pane: &Pane) {
         let view = self.view;
+        // A canvas or another view of a tab is on what is selected there.
+        help_on::note(ui, ui.max_rect(), || match pane.panel_name() {
+            Some(_) => On::Topic(help_on::Topic::Panel(pane.clone())),
+            None => On::Selection,
+        });
         let focused = if matches!(pane, Pane::Run | Pane::Problems) { self.ide.followed(view) } else { self.ide.target(view) };
         let asked = match pane {
             Pane::Project => {
@@ -6652,7 +6734,8 @@ impl Content<'_> {
                     .values()
                     .filter_map(|editing| editing.unparsed().map(|(message, line)| panels::Unparsed { file: &editing.file, message, line }))
                     .collect();
-                panels::problems(ui, view, focused, &mut self.ide.problems, &self.ide.lasting, &unparsed)
+                let help = keys::key_of(&self.ide.keymap, &CommandRef::new(keys::HELP));
+                panels::problems(ui, view, focused, &mut self.ide.problems, &self.ide.lasting, &unparsed, help.as_deref())
             }
             Pane::Run => {
                 let said = self.ide.run_said(focused.function.as_deref(), ui.input(|input| input.time));
@@ -6943,14 +7026,17 @@ impl Content<'_> {
     fn inspector_and_help(&mut self, ui: &mut egui::Ui, shown: &WindowShown, editable_panel: bool, detached: Option<&str>) {
         let view = self.view;
         let ide = &mut *self.ide;
-        let subject = help::Subject::of(view, shown, &ide.callables);
+        let terminal = ide.terminal_on(shown);
+        let topic = ide.help_on.pinned(detached, shown, terminal.as_ref()).or_else(|| terminal.map(Arc::new));
+        let subject = help::Subject::of(topic.as_deref(), view, shown, &ide.callables);
         let (about, wanted) = (subject.about(), matches!(subject, help::Subject::Node(callable) if callable.kind == "function"));
         let key = keys::key_of(&ide.keymap, &CommandRef::new(keys::HELP));
-        let part = ide.prefs.help_part.filter(|part| part.is_finite()).unwrap_or(foot::HALF);
+        let part = ide.prefs.help_part.filter(|part| part.is_finite()).unwrap_or(foot::PART);
         let id = help::panel_id(detached);
         let panel = foot::Foot {
             title: help::TITLE,
             about: &about,
+            page: egui::Id::unique((&about, topic.as_ref().map(|topic| topic.apart()))),
             key: key.as_deref(),
             folded: ide.prefs.help_folded,
             part,
@@ -6986,10 +7072,17 @@ impl Content<'_> {
                 None => block = Some(None),
             }
         }
-        let subject = help::Subject::of(view, shown, &ide.callables);
-        let given = help::Given { block, keymap: &ide.keymap, theme: ide.theme() };
+        let subject = help::Subject::of(topic.as_deref(), view, shown, &ide.callables);
+        let given = help::Given { block, comes: false, marked: help::Marked::of(topic.as_deref()), keymap: &ide.keymap, theme: ide.theme() };
+        // The line of the terminal comes into view once: when another is marked, and when the block above it takes its room.
+        let now = given.marked.and(topic.clone()).map(|topic| (topic, block.is_some()));
+        let last = id.with("marked");
+        let comes = ui.data(|data| data.get_temp::<Option<(Arc<help_on::Topic>, bool)>>(last)).flatten() != now;
+        ui.data_mut(|data| data.insert_temp(last, now));
+        let given = help::Given { comes, ..given };
         let mut asked = None;
         foot::body(ui, &panel, room, |ui| asked = help::show(ui, &subject, &given));
+        help_on::note(ui, room, || On::Help);
         if ui.memory(|memory| memory.has_focus(id)) {
             // It takes no text: the window keeps its keys.
             ide.keys_on = Some(id);
@@ -7028,10 +7121,17 @@ impl Content<'_> {
         }
         if self.ide.prefs.detached_palette {
             egui::Panel::left(("ide-detached-palette", function)).resizable(true).default_size(220.0).show(ui, |ui| {
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| self.palette(ui, Some(function)));
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                    help_on::note(ui, ui.max_rect(), || On::Topic(help_on::Topic::Panel(Pane::Palette)));
+                    self.palette(ui, Some(function));
+                });
             });
         }
-        let at = egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| self.views(ui, function, true)).inner;
+        let at = egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            help_on::note(ui, ui.max_rect(), || On::Selection);
+            self.views(ui, function, true)
+        });
+        let at = at.inner;
         self.give_keys(ui, &Opened::Function(function.to_owned()), at, toggle);
     }
 
@@ -7494,6 +7594,20 @@ impl Content<'_> {
                     Ok(asked) => self.asked.push(asked),
                     Err(why) => self.ide.say(why),
                 },
+                Intent::Help(about) => {
+                    let topic = match about {
+                        Helped::OpenWire => help_on::Topic::OpenWire,
+                        Helped::Terminal(terminal) => help_on::Topic::terminal(function, terminal),
+                        Helped::Selection(selection) => help_on::Topic::Selected(labcraft_engine::view::Selection {
+                            function: function.to_owned(),
+                            nodes: selection.nodes,
+                            wires: selection.wires,
+                            terminals: selection.terminals,
+                            elements: Vec::new(),
+                        }),
+                    };
+                    self.asked.push(panels::Asked::Help(Box::new(topic)));
+                }
                 Intent::ResetBlock { file } => {
                     self.ide.send_block(self.host, view, function, &file, "block.reset", json!({ "file": file }));
                 }

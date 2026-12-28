@@ -30,7 +30,11 @@ fn select(harness: &mut Harness<'_, State>, node: &str) {
 fn the_help_of_a_node_says_what_the_function_called_is() {
     let mut harness = bench();
     let called = [
-        ("a, core.mul", ["a", "A: Number", "b", "B: Number", "result", "A·B"].as_slice(), None),
+        (
+            "a, core.mul",
+            ["a", "A", "A stands for a type: a number or a duration. Each call has its own.", "b", "B", "result", "A·B"].as_slice(),
+            None,
+        ),
         ("b, driver.scale", &["volts", "f64", "scaled"], Some("Scales a voltage.\nTwice.")),
         ("c, tool.probe", &["x", "f64", "y"], Some("Gives its input.")),
         ("y, read", &["raw", "f64", "level"], Some("Reads at the root.")),

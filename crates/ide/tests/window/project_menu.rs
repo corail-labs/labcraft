@@ -37,7 +37,7 @@ pub(super) fn open_menu(harness: &mut Harness<'_, State>, name: &str) {
 
 /// The entries of the menu open, from the top: the name with its key, and whether it can be chosen.
 fn entries(harness: &Harness<'_, State>) -> Vec<(String, bool)> {
-    const NAMES: [&str; 8] = ["Run", "Open", "Rename…", "Delete", "New function…", "New type…", "Open in a window", "Dock"];
+    const NAMES: [&str; 9] = ["Run", "Open", "Rename…", "Delete", "New function…", "New type…", "Open in a window", "Dock", "Help"];
     let last = harness.query_all_by_label("New type…").last().map(|node| node.rect()).expect("no menu is open");
     let mut found: Vec<(f32, String, bool)> = harness
         .query_all_by_role(Role::Button)
@@ -105,7 +105,7 @@ fn the_menu_of_a_function_and_of_a_type() {
         let mut harness = harness_with(fake_with(&BENCH), beside);
         detach(&mut harness, "psu.level");
         open_menu(&mut harness, "set_voltage");
-        let expected = ["Run F5", "Open in a window", "Rename… F2", "Delete Delete", "New function…", "New type…"];
+        let expected = ["Run F5", "Open in a window", "Rename… F2", "Delete Delete", "New function…", "New type…", "Help F1"];
         let expected: Vec<(String, bool)> = expected.into_iter().map(|name| (name.to_owned(), true)).collect();
         assert_eq!(entries(&harness), expected);
         shot(&mut harness, &format!("project-menu-{theme}"));
@@ -122,7 +122,7 @@ fn the_menu_docks_what_has_its_window() {
     detach(&mut harness, "psu.level");
     open_menu(&mut harness, "level");
     let names: Vec<String> = entries(&harness).into_iter().map(|(name, _)| name).collect();
-    assert_eq!(names, ["Run F5", "Dock", "Rename… F2", "Delete Delete", "New function…", "New type…"]);
+    assert_eq!(names, ["Run F5", "Dock", "Rename… F2", "Delete Delete", "New function…", "New type…", "Help F1"]);
     choose_entry(&mut harness, "Dock");
     let view = harness.state().host.snapshot().view;
     assert_eq!((view.detached.len(), view.main.function.as_deref()), (0, Some("psu.level")));

@@ -101,7 +101,7 @@ fn f1_again_gives_the_keyboard_back() {
     assert_ne!(text_of(&harness, "/p/main.lcf"), MAIN);
 }
 
-/// From a line of `Project`, and back to it.
+/// From a line of `Project`, whose function it explains, and back to it.
 #[test]
 fn f1_goes_back_to_the_line_of_project_it_came_from() {
     let mut harness = on(Prefs::default());
@@ -112,7 +112,7 @@ fn f1_goes_back_to_the_line_of_project_it_came_from() {
     let before = focused(&harness);
     assert!(before.is_some(), "CONTROL: the line has the keyboard");
     f1(&mut harness);
-    assert!(has_keyboard(&harness, "Diagram"));
+    assert!(has_keyboard(&harness, "scale") && says(&harness, "What to scale."));
     f1(&mut harness);
     assert_eq!(focused(&harness), before);
 }
@@ -176,8 +176,8 @@ fn f1_does_nothing_behind_a_dialog() {
 fn the_help_keeps_its_height_and_stays_folded() {
     let mut harness = on(Prefs::default());
     let top = header(&harness).top();
-    // Half of the room between the header of the Inspector and the end of the panel.
-    assert!((top - (74.0 + 756.0) / 2.0).abs() < 16.0, "{top}");
+    // The lower 40 % of the room between the header of the Inspector and the end of the panel, at 74 and 756: 756 - 0.4 * 682.
+    assert!((top - 483.2).abs() < 16.0, "{top}");
     for node in ["raw", "out"] {
         click_node(&mut harness, node);
         assert_eq!(header(&harness).top(), top, "{node}");
@@ -194,7 +194,7 @@ fn the_help_keeps_its_height_and_stays_folded() {
     assert_eq!(header(&harness).top(), folded, "the user's, for the next window");
 }
 
-/// The line over it, dragged, changes its height, which is kept; a double click gives the half back.
+/// The line over it, dragged, changes its height, which is kept; a double click gives the first one back.
 #[test]
 fn the_line_over_the_help_changes_its_height() {
     let mut harness = on(Prefs::default());
@@ -205,7 +205,7 @@ fn the_line_over_the_help_changes_its_height() {
     steps(&mut harness, 3);
     let lower = header(&harness).top();
     assert!((lower - top - 100.0).abs() < 2.0, "{top} {lower}");
-    assert!(harness.state().ide.prefs().help_part.is_some_and(|part| part < 0.5));
+    assert!(harness.state().ide.prefs().help_part.is_some_and(|part| part < 0.4));
     super::open::double_click(&mut harness, egui::pos2(from.x, lower));
     assert_eq!(header(&harness).top(), top);
 }
@@ -238,6 +238,10 @@ fn a_canvas_with_nothing_selected_has_the_first_gestures() {
         }
         assert!(harness.query_by_label("Space").is_some(), "the key of `Add a node…`");
         shot(&mut harness, &format!("help-nothing-{theme}"));
+        // At the end of the help, which End reaches.
+        f1(&mut harness);
+        harness.key_press(Key::End);
+        steps(&mut harness, 3);
         harness.get_by_label("Read more on GitHub").click();
         steps(&mut harness, 3);
         let page = "https://github.com/corail-labs/labcraft/blob/main/docs/help/2-draw-your-first-program.md";
@@ -263,7 +267,7 @@ fn the_link_of_a_shipped_function_is_the_page_of_its_library() {
     assert_eq!(harness.state().outward, [Outward::OpenLink(page.to_owned())]);
 }
 
-/// `View > Help` shows it, marked, then folds it; `Reset panels` shows it again at its half.
+/// `View > Help` shows it, marked, then folds it; `Reset panels` shows it again.
 #[test]
 fn the_menu_shows_the_help_and_folds_it() {
     let mut harness = on(Prefs::default());
@@ -418,4 +422,317 @@ fn a_node_that_makes_a_value_says_what_its_type_holds() {
             assert!(help_says(&harness, text), "{node}: `{text}` in {:?}", texts(&harness));
         }
     }
+}
+
+/// Selects `what` of `function`, as `view.select` names it.
+fn select(harness: &mut Harness<'_, State>, function: &str, what: Value) {
+    let mut params = json!({ "function": function });
+    params.as_object_mut().unwrap().extend(what.as_object().unwrap().clone());
+    harness.state().host.send("view.select", params).take().unwrap().unwrap();
+    harness.state().host.session.borrow_mut().files_changed();
+    steps(harness, 6);
+}
+
+/// The wire of the value `value`, as `view.select` takes it.
+fn wire(harness: &Harness<'_, State>, value: &str) -> Value {
+    let drawing = harness.state().host.snapshot().view.main.drawing.clone().unwrap();
+    let named = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).filter(|wire| wire.value == value).find_map(|wire| wire.named.first());
+    json!({ "wires": [named.unwrap_or_else(|| panic!("no wire {value}"))] })
+}
+
+/// The names of the terminals that the help marks.
+fn marked(harness: &Harness<'_, State>) -> Vec<String> {
+    let labels = harness.query_all_by_role(Role::Label).filter(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True));
+    labels.filter_map(|node| node.accesskit_node().label().or_else(|| node.accesskit_node().value())).collect()
+}
+
+/// A terminal of a node keeps the help of its node and is marked there, by a click, then by the keys; what the type variable of
+/// `core.and` takes is that of appendix A.1 of the spec. Another node selected marks nothing.
+#[test]
+fn a_terminal_selected_is_marked_in_the_help_of_its_node() {
+    let main =
+        "labcraft 1\n\nuse core\n\nfn main(on: bool, ready: bool) -> (y: bool, z: bool) {\n    y = core.and(on, ready)\n    z = core.not(y)\n}\n";
+    let mut harness = on_files(&[("/p/main.lcf", main)], Prefs::default());
+    let node = ("y", "y, core.and");
+    for (name, input, mark) in [("y.a", true, "a"), ("y.b", true, "b"), ("y", false, "result")] {
+        let at = super::dialogs::port_at(&harness, node, (name, input));
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 4);
+        assert!(harness.query_by_label("Help core.and").is_some(), "{name}: {:?}", texts(&harness));
+        assert_eq!(marked(&harness), [mark], "{name}");
+        shot(&mut harness, &format!("help-terminal-{mark}"));
+    }
+    assert!(help_starts(&harness, "B stands for a type: a bool or an integer without a unit. Each call has its own."), "{:?}", texts(&harness));
+    f1(&mut harness);
+    assert!(has_keyboard(&harness, "core.and") && marked(&harness) == ["result"], "F1 keeps it");
+    f1(&mut harness);
+    // Over the `Inspector`, it is on what is selected.
+    let at = header(&harness).center() - egui::vec2(0.0, 100.0);
+    hover(&mut harness, at);
+    f1(&mut harness);
+    assert!(has_keyboard(&harness, "core.and") && marked(&harness) == ["result"], "{:?}", texts(&harness));
+    f1(&mut harness);
+    let (at, _) = canvas_element(&harness, "z, core.not");
+    click_at(&mut harness, at, Modifiers::NONE);
+    steps(&mut harness, 4);
+    assert!(harness.query_by_label("Help core.not").is_some() && marked(&harness).is_empty());
+    let at = super::dialogs::port_at(&harness, node, ("y.b", true));
+    right_click(&mut harness, at);
+    super::canvas_menus::choose(&mut harness, "Help F1");
+    assert!(has_keyboard(&harness, "core.and") && marked(&harness) == ["b"], "{:?}", marked(&harness));
+}
+
+/// Whether a text of the help starts so.
+fn help_starts(harness: &Harness<'_, State>, start: &str) -> bool {
+    let line = harness.get_by_label("Height of Help").rect();
+    let below = |rect: egui::Rect| rect.top() > line.top() && line.x_range().contains(rect.left());
+    harness.query_all_by_role(Role::Label).any(|node| below(node.rect()) && node.accesskit_node().value().is_some_and(|text| text.starts_with(start)))
+}
+
+fn hover(harness: &mut Harness<'_, State>, at: egui::Pos2) {
+    harness.hover_at(at);
+    steps(harness, 2);
+}
+
+/// Of the canvas, each thing selected has its help: a structure of each kind, a wire by what it carries, a constant, a terminal,
+/// several.
+#[test]
+fn each_thing_selected_on_the_canvas_has_its_help() {
+    let main = "labcraft 1\n\nuse core\nuse errors\n\nfn main(volts: f64[V], xs: [f64], on: bool, err: error = none) -> (y: f64, all: [f64], n: f64, code: f64, raw: f64[V]) {\n    k = 2.0\n    y = match on {\n        true => yield k\n        false => yield 0.0\n    }\n    all = for x in xs {\n        t = core.mul(x, k)\n        collect t\n    }\n    n = loop carry c = 0.0 {\n        d = core.add(c, 1.0)\n        next c = d\n        until on\n    }\n    code = handle err {\n        ok => yield 0.0\n        _ => yield y\n    }\n    raw = core.abs(volts)\n}\n";
+    let mut harness = on_files(&[("/p/main.lcf", main)], Prefs::default());
+    let expected = [
+        (json!({ "nodes": ["y"] }), "match", "Runs one of its arms, chosen by the value"),
+        (json!({ "nodes": ["all"] }), "for", "Runs its body once for each element"),
+        (json!({ "nodes": ["n"] }), "loop", "Runs its body at least once"),
+        (json!({ "nodes": ["code"] }), "handle", "Runs one of its arms, chosen by an error"),
+        (json!({ "nodes": ["k"] }), "k", "A value written on the canvas."),
+        (wire(&harness, "volts"), "f64[V]", "A number in V."),
+        (wire(&harness, "y"), "f64", "A number without a unit."),
+        (wire(&harness, "on"), "bool", "True or false."),
+        (wire(&harness, "xs"), "[f64]", "A list of values of one type."),
+        (wire(&harness, "err"), "error", "An error, or none."),
+        (json!({ "terminals": ["input volts"] }), "input volts", "What the function receives"),
+        (json!({ "terminals": ["output y"] }), "output y", "What the function gives back"),
+        (json!({ "nodes": ["y", "all"] }), "selection", "What you do now acts on all"),
+    ];
+    for (what, about, start) in expected {
+        select(&mut harness, "main", what.clone());
+        let has = harness.query_by_label(&format!("Help {about}")).is_some();
+        assert!(has && help_starts(&harness, start), "{what}: {:?}", texts(&harness));
+    }
+    select(&mut harness, "main", json!({ "nodes": ["y"] }));
+    shot(&mut harness, "help-structure");
+}
+
+/// The line of `Problems` that has this text.
+fn problem(harness: &Harness<'_, State>, text: &str) -> egui::Pos2 {
+    let line = harness.query_all_by_label_contains(text).find(|node| node.rect().top() > 500.0);
+    line.unwrap_or_else(|| panic!("no line {text}")).rect().left_center() + egui::vec2(40.0, 0.0)
+}
+
+/// Two problems: an input left without a wire, and in `broken`, a file of every test, a name that nothing has.
+fn on_two_problems(prefs: Prefs) -> Harness<'static, State> {
+    let main = "labcraft 1\n\nuse core\n\nfn main(a: f64) -> (y: f64, z: f64) {\n    y = core.add(a, 1.0)\n    z = core.add(a, ?)\n}\n";
+    on_files(&[("/p/main.lcf", main)], prefs)
+}
+
+/// Scenario 6, point 3: the message, what to do, what the code means. F1 goes on from one line to the other, then gives the keyboard
+/// back.
+#[test]
+fn f1_on_a_line_of_problems_says_what_its_code_means() {
+    for theme in ["light", "dark"] {
+        let mut harness = on_two_problems(Prefs { help_folded: true, ..prefs_with("appearance.theme", json!(theme)) });
+        let (name, input) = (problem(&harness, "LC2001"), problem(&harness, "LC2101"));
+        hover(&mut harness, name);
+        f1(&mut harness);
+        assert!(has_keyboard(&harness, "LC2001"), "{:?}", texts(&harness));
+        for start in ["What to do", "What the code means", "Unknown value, also a path"] {
+            assert!(help_starts(&harness, start), "{start}: {:?}", texts(&harness));
+        }
+        shot(&mut harness, &format!("help-problem-{theme}"));
+        hover(&mut harness, input);
+        f1(&mut harness);
+        assert!(has_keyboard(&harness, "LC2101"), "the next line, the keyboard still there");
+        assert!(help_starts(&harness, "Look at the inputs of this node"), "{:?}", texts(&harness));
+        f1(&mut harness);
+        assert!(!has_keyboard(&harness, "LC2101") && harness.query_by_label("Help LC2101").is_some(), "the keyboard back, the help stays");
+    }
+}
+
+/// The line clicked last, when the pointer went to the canvas to see its node; the help goes back to the selection with the next one.
+#[test]
+fn f1_is_on_the_problem_clicked_last_until_another_selection() {
+    let mut harness = on_two_problems(Prefs::default());
+    let line = problem(&harness, "LC2101");
+    click_at(&mut harness, line, Modifiers::NONE);
+    steps(&mut harness, 6);
+    let canvas = harness.query_by_label("z, core.add").map_or(egui::pos2(640.0, 200.0), |node| node.rect().center());
+    hover(&mut harness, canvas);
+    f1(&mut harness);
+    assert!(has_keyboard(&harness, "LC2101"));
+    select(&mut harness, "main", json!({ "nodes": ["y"] }));
+    assert!(harness.query_by_label("Help core.add").is_some(), "{:?}", texts(&harness));
+}
+
+/// A press in the help leaves it what it says: its link opens the page of the code, not that of the selection. The menu and the
+/// command palette are on the line clicked last too.
+#[test]
+fn a_press_in_the_help_and_a_menu_keep_what_it_says() {
+    let mut harness = on_two_problems(Prefs { help_part: Some(0.7), ..Prefs::default() });
+    let line = problem(&harness, "LC2101");
+    hover(&mut harness, line);
+    f1(&mut harness);
+    harness.key_press(Key::End);
+    steps(&mut harness, 3);
+    let link = harness.get_by_label("Read more on GitHub").rect().center();
+    click_at(&mut harness, link, Modifiers::NONE);
+    steps(&mut harness, 3);
+    let page = "https://github.com/corail-labs/labcraft/blob/main/docs/cli.md#calls-lc21";
+    assert_eq!(harness.state().outward, [Outward::OpenLink(page.to_owned())]);
+    assert!(harness.query_by_label("Help LC2101").is_some());
+
+    let mut harness = on_two_problems(Prefs::default());
+    let line = problem(&harness, "LC2101");
+    click_at(&mut harness, line, Modifiers::NONE);
+    steps(&mut harness, 4);
+    run_in_palette(&mut harness, "Help for this panel");
+    assert!(harness.query_by_label("Help LC2101").is_some(), "{:?}", texts(&harness));
+}
+
+/// A wire by the type of its value, and one that only orders two nodes: the texts are those of ide.md 4, by the families of
+/// notation 4.1.
+#[test]
+fn a_wire_has_the_help_of_what_it_carries() {
+    let step = "labcraft 1\n\ntype Step = struct { high: f64 }\n";
+    let mode = "labcraft 1\n\ntype Mode = enum { Fast, Slow }\n";
+    let main = "labcraft 1\n\nuse core\nuse time\n\nfn main(s: Step, m: Mode, d: duration, t: timestamp, x: string, b: bytes, w: waveform<f64>, q: queue<f64>, n: notifier<f64>, f: fn(f64) -> (f64), e: error, a: f64) -> (s2: Step, m2: Mode, d2: duration, t2: timestamp, x2: string, b2: bytes, w2: waveform<f64>, q2: queue<f64>, n2: notifier<f64>, f2: fn(f64) -> (f64), e2: error, now: timestamp) {\n    s2 = s\n    m2 = m\n    d2 = d\n    t2 = t\n    x2 = x\n    b2 = b\n    w2 = w\n    q2 = q\n    n2 = n\n    f2 = f\n    e2 = e\n    now = time.now(after: a)\n}\n";
+    let mut harness = on_files(&[("/p/main.lcf", main), ("/p/Step.lct", step), ("/p/Mode.lct", mode)], Prefs::default());
+    let expected = [
+        ("s", "Several values together"),
+        ("m", "One value of a list."),
+        ("d", "A length of time."),
+        ("t", "A date and a time."),
+        ("x", "A text."),
+        ("b", "Raw bytes"),
+        ("w", "Samples at a regular interval"),
+        ("q", "A queue between loops"),
+        ("n", "A signal between loops"),
+        ("f", "A function given as a value."),
+        ("e", "An error, or none."),
+        ("a", "It carries no value"),
+    ];
+    for (value, start) in expected {
+        let what = wire(&harness, value);
+        select(&mut harness, "main", what);
+        assert!(help_starts(&harness, start), "{value}: {:?}", texts(&harness));
+    }
+}
+
+/// A pointer left over a panel takes nothing from who works with the keys: F1 is on the selection.
+#[test]
+fn a_pointer_that_rests_on_a_panel_leaves_f1_to_the_selection() {
+    let mut harness = on(Prefs::default());
+    click_node(&mut harness, "raw");
+    let project = harness.get_all_by_label("helper").next().unwrap().rect().center();
+    hover(&mut harness, project);
+    harness.key_press(Key::ArrowRight);
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 2);
+    select(&mut harness, "main", json!({ "nodes": ["raw"] }));
+    f1(&mut harness);
+    assert!(has_keyboard(&harness, "scale"));
+}
+
+/// The pointer on a line of `Project`, a tile or a function of `Palette`, and a panel.
+#[test]
+fn f1_is_on_what_the_pointer_is_on_in_a_panel() {
+    let files = [("/p/main.lcf", MAIN), ("/p/psu/scale.lcf", SCALE)];
+    let mut harness = on_files(&files, Prefs { help_folded: true, ..Prefs::default() });
+    let explains = |harness: &mut Harness<'_, State>, at: egui::Pos2, about: &str, start: &str| {
+        hover(harness, at);
+        f1(harness);
+        assert!(harness.query_by_label(&format!("Help {about}")).is_some() && help_starts(harness, start), "{about}: {:?}", texts(harness));
+    };
+    let of = |harness: &Harness<'_, State>, label: &str| harness.get_all_by_label(label).next().unwrap().rect().center();
+    let at = of(&harness, "psu");
+    explains(&mut harness, at, "psu", "A library of your project.");
+    let at = of(&harness, "scale");
+    explains(&mut harness, at, "psu.scale", "Multiplies a voltage");
+    let at = of(&harness, "p");
+    explains(&mut harness, at, "Project", "The functions and the types of your project");
+    let at = of(&harness, "Shipped libraries");
+    explains(&mut harness, at, "Shipped libraries", "A library that comes with LabCraft.");
+    let at = of(&harness, "Errors only");
+    explains(&mut harness, at, "Problems", "The errors, which keep");
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"palette\", \"on\": true}");
+    let at = of(&harness, "match");
+    explains(&mut harness, at, "match", "Runs one of its arms");
+    run_in_palette(&mut harness, "view.toggle_panel {\"panel\": \"build\", \"on\": true}");
+    let at = of(&harness, "What it will do:");
+    explains(&mut harness, at, "Build", "Still to come.");
+}
+
+/// `Help` of the context menus: on the canvas, of a line of `Problems`, of a function of the project.
+#[test]
+fn help_of_a_context_menu_shows_the_help_of_what_it_is_on() {
+    let folded = || Prefs { help_folded: true, ..Prefs::default() };
+    let mut harness = on(folded());
+    let (at, _) = canvas_element(&harness, "raw, scale");
+    right_click(&mut harness, at);
+    super::canvas_menus::choose(&mut harness, "Help F1");
+    assert!(has_keyboard(&harness, "scale"));
+    let line = harness.get_all_by_label("helper").next().unwrap().rect().center();
+    right_click(&mut harness, line);
+    super::project_menu::choose_entry(&mut harness, "Help F1");
+    assert!(harness.query_by_label("Help helper").is_some(), "{:?}", texts(&harness));
+    let mut harness = on_two_problems(folded());
+    let line = problem(&harness, "LC2101");
+    right_click(&mut harness, line);
+    super::project_menu::choose_entry(&mut harness, "Help F1");
+    assert!(has_keyboard(&harness, "LC2101"));
+}
+
+/// The line of a terminal low in a long help comes into view, the first time that this help shows too, and again after another
+/// selection; each value of an input that takes several marks its line.
+#[test]
+fn the_line_of_a_terminal_comes_into_view() {
+    let inputs: Vec<String> = (1..=14).map(|at| format!("input_{at}: f64 = 0.0")).collect();
+    let many = format!("labcraft 1\n\nfn many({}) -> (last: f64) {{\n    last = input_1\n}}\n", inputs.join(", "));
+    let main = "labcraft 1\n\nuse string\n\nfn main(x: f64) -> (y: f64, t: string) {\n    y = many(x)\n    t = string.concat(\"a\", \"b\")\n}\n";
+    let mut harness = on_files(&[("/p/main.lcf", main), ("/p/many.lcf", &many)], Prefs::default());
+    let visible = |harness: &Harness<'_, State>| {
+        // The status bar is under 756, in a window of 800.
+        let (top, bottom) = (header(harness).bottom(), 756.0);
+        let labels = harness.query_all_by_role(Role::Label).filter(|node| node.accesskit_node().toggled().is_some());
+        labels.map(|node| node.rect()).any(|rect| rect.top() >= top && rect.bottom() <= bottom)
+    };
+    for _ in 0..2 {
+        let at = super::dialogs::port_at(&harness, ("y", "y, many"), ("y", false));
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 40);
+        assert_eq!(marked(&harness), ["last"]);
+        shot(&mut harness, "help-terminal-low");
+        assert!(visible(&harness), "the line is out of view");
+        let at = super::dialogs::port_at(&harness, ("t", "t, string.concat"), ("t.parts.1", true));
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 40);
+        assert_eq!(marked(&harness), ["parts"], "{:?}", texts(&harness));
+    }
+}
+
+/// The views `Text`, `Block` and `Panel`, and a type, with nothing selected.
+#[test]
+fn each_view_has_its_help() {
+    let mut harness = on_files(
+        &[("/p/main.lcf", MAIN), ("/p/scale.lcf", SCALE), ("/p/Setup.lct", "labcraft 1\n\ntype Setup = struct { gain: f64 }\n")],
+        Prefs::default(),
+    );
+    for (view, start) in [("text", "The file of the function"), ("block", "The block that a call"), ("panel", "What the person who runs")] {
+        harness.state().host.send("view.set_view", json!({ "function": "main", "view": view })).take().unwrap().unwrap();
+        steps(&mut harness, 6);
+        assert!(help_starts(&harness, start), "{view}: {:?}", texts(&harness));
+    }
+    harness.state().host.send("view.show_file", json!({ "file": "Setup.lct" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
+    assert!(help_starts(&harness, "What a type of the project is made of"), "{:?}", texts(&harness));
 }

@@ -240,7 +240,7 @@ View
 | Ctrl+Shift+E | Shows `Project` |
 | Ctrl+Shift+M | Shows `Problems` |
 | Ctrl+Shift+F | Shows `Search` (section 6); on macOS, where the view `Text` that has the keyboard formats its file with it and the menu shows no key for `Format file`, everywhere else |
-| F1 | Shows the help of what is selected, with the keyboard, or gives the keyboard back (section 4) |
+| F1 | Shows the help of what is selected, or of what the pointer is on in a panel, with the keyboard, or gives the keyboard back (section 4) |
 
 On the web, a key that the browser keeps for itself leaves the icon, the toggle and the menu.
 
@@ -670,8 +670,8 @@ not read opens on `Text`.
 
   The panel does with the mouse all that a file needs:
   - the right click of a function has `Run` (F5), `Open in a window` (`Dock` for one that has a window of its own), `Rename…` (F2) and `Delete`, then `New function…` and
-    `New type…`; that of a type has no `Run`; *(planned)* that of a line of a shipped library gains `Help` (F1). The line
-    clicked takes the keyboard;
+    `New type…`, then `Help` (F1); that of a type has no `Run`; that of a function or a type of a shipped library has `Open`,
+    `Open in a window` and `Help`, and that of a primitive `Help` alone. The line clicked takes the keyboard;
   - `Run` opens the function and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no
     default, the web), with the reason on hover. On the line of a function that has the keyboard, F5 runs that function; on any
     other line, the function shown;
@@ -753,25 +753,34 @@ not read opens on `Text`.
 
   The `Inspector` shows and changes what is selected, and the help (next) explains it, so that nothing is there twice.
 - **The help**: a panel under the `Inspector`, in the same area, folded or shown, whose height does not change with what it
-  holds: a longer help scrolls. At first it is shown, on the lower half. A drag of the line over it changes its height, a
-  double click on that line gives the half back, and a click on its title folds it or shows it; the window keeps both for
+  holds: a longer help scrolls. At first it is shown, on the lower 40 %. A drag of the line over it changes its height, a
+  double click on that line gives the first height back, and a click on its title folds it or shows it; the window keeps both for
   the user, and `Reset panels` puts them back. It explains, and changes nothing.
-  - **What it speaks of** follows the selection of the canvas, as the `Inspector`.
+  - **What it speaks of** follows the selection of the canvas, as the `Inspector`. With a terminal of a node selected, it
+    stays on the node, and marks that terminal where it names it: on the block, and in the list, whose line comes into view. F1 makes it speak of what the user touched
+    last, until the selection changes: what is under the pointer in a panel, when the pointer moved since the last key and the
+    last click; else what the last click was on in a panel, when no key came since, or the line of `Project` that has the
+    keyboard; else the selection. So a
+    pointer left over a panel takes nothing from who works with the keys. Over the `Inspector`, it is on what is selected.
+    `Help` in a context menu is on what the menu is on.
   - **F1**, and `Help > Help for this panel`, show it and give it the keyboard: the arrows, Page Up, Page Down, Home and End
-    scroll it. F1 again gives the keyboard back to where it was, and the help stays shown. In a text field, F1 shows the
+    scroll it. F1 again gives the keyboard back to where it was, and the help stays shown; with the pointer on another line or
+    another panel meanwhile, it goes on to that one instead, and keeps the keyboard. In a text field, F1 shows the
     help and leaves the keyboard to the field; so it does in the view `Text`. In the window of a type, which has no
     `Inspector`, F1 brings the window of the project to the front with its help. `View > Help` shows it or folds it.
 
   It says:
   - of a node: the node drawn as on the canvas, a wire and a name at each of its terminals; the documentation of the
-    function it calls; then its inputs and its outputs, each with its name, its type, its default and its description. A
+    function it calls; then its inputs and its outputs, each with its name, its type, its default and its description, and what a
+    type variable of a terminal stands for (`B` of `core.and`: a bool or an integer without a unit). A
     node that makes a value of a type has the documentation of the type, with its fields or its variants;
-  - of a structure, a wire or a constant *(planned)*: what it is and what can be done with it;
+  - of a structure, a wire, a constant or a terminal of the function: what it is and what can be done with it, a wire by what it
+    carries;
   - of a canvas with nothing selected: the first gestures (Space adds a node, a drag from a terminal draws a wire);
-  - of a diagnostic *(planned)*: what its code means and what to do. F1 takes the line of `Problems` under the pointer, else
-    the last one clicked;
-  - of a line of `Project` or of `Palette`, the one under the pointer there, and of a panel *(planned)*: what it is, or what
-    it is for.
+  - of a diagnostic: its message, what to do (its fixes, else a sentence for the family of its code), then what its code means, the
+    first sentence of its line in [cli.md](cli.md) 5. F1 takes the line of `Problems` under the pointer, else the last one clicked;
+  - of a line of `Project` or of `Palette`, and of a panel or a view: what it is, or what it is for. A function or a type has there
+    the help of a node that calls it.
 
   A link at its end opens the page on the same subject, in the documents of LabCraft on GitHub as they were at the
   version that runs; the help of a function of the project has none. The text comes with LabCraft: without a network, the
@@ -779,7 +788,7 @@ not read opens on `Text`.
 - **`Problems`**: the diagnostics of the project, by file, error first; a click opens the function and selects the
   node, or the line in the `Text` view. A filter by severity, and one for the function shown. The problems of
   LabCraft itself come first (section 2, "The messages"), whatever the filters, and the header counts them. A
-  right click on a line has `Copy`, which copies its place, its code and its message on one line, as `labcraft-cli check` writes them
+  right click on a line has `Help` (F1), and `Copy`, which copies its place, its code and its message on one line, as `labcraft-cli check` writes them
   ([cli.md](cli.md) 4.1); a text not written yet and a problem of LabCraft have no code: their file, if they have one, with the line of an error of the text, and their message.
 - **`Run`**: the run of the function shown, its status, its report and its trace, and the choice of the bench alone (#578; the clock is the toggle of the toolbar, section 3):
   a simulation file of the project or of `<labcraft>/`, or **Real hardware**, which runs without a simulation file.
@@ -983,8 +992,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   the sides that they show, are enough. At the left of its own bar, `← bench`, the name of the project, brings the window of
   the project to the front. `Project` marks the functions that have a window (section 4). There is no menu `Window`.
   Its help is under its inspector, and F1 in it shows both.
-  *(planned)* While every function has its window, F1 in the window of the project, which has no `Inspector`, shows the help
-  in the window of a function used last; with none open, the status bar says so.
+  While every function has its window, F1 in the window of the project, which has no `Inspector`, shows the help
+  in the window of the function used last, which comes to the front; with none open, the status bar says so.
 - **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
   than that screen, each a little lower and to the right of the one before, so that the bar of each can be taken.
 - **Every function in its window** (#472): a mode for those who work on several screens, or like a window for

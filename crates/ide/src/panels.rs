@@ -22,8 +22,9 @@ use labcraft_types::printed::{diagnostic_line, printable_line};
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
-use crate::context::{copy_menu, line_clicked};
+use crate::context::{line_clicked, line_from, line_menu};
 use crate::grid;
+use crate::help_on::{self, On, Said, Topic};
 use crate::host::{Host, Reply};
 use crate::messages::{Notice, Offer};
 use crate::running::RunOn;
@@ -56,6 +57,8 @@ pub enum Asked {
     OnDrawing { function: String, id: String, params: Value },
     /// An action of the window (`ide.*`).
     Window(&'static str),
+    /// The help of this, shown with the keyboard: `Help` of a context menu (ide.md 4).
+    Help(Box<Topic>),
     /// This address, in the browser.
     Link(String),
     /// This panel shown and brought forward: "Show in Problems" of the band of a drawing kept (ide.md 3).
@@ -727,6 +730,7 @@ fn structures(ui: &mut egui::Ui, search: &str, grid: bool, theme: labcraft_edito
             } else {
                 ui.add(egui::Label::new(RichText::new(word).monospace()).selectable(false).sense(sense))
             };
+            help_on::note(ui, response.rect, || On::Topic(Topic::Structure(kind)));
             if response.drag_started() {
                 response.dnd_set_drag_payload(kind);
             }
@@ -901,6 +905,7 @@ fn entry_of(catalog: &Catalog, callable: &Callable) -> Option<usize> {
 /// A cell of the grid or a row of the list, dragged onto the canvas: its function is a node added there, or into the
 /// wire it is dropped on (`node.add`, notation 2.5); the drag asks for its block in `file`, for the ghost.
 fn dragged(ui: &egui::Ui, response: egui::Response, callable: &Callable, catalog: &Arc<Catalog>, ghost: &mut Option<GhostAsked>, file: Option<&str>) {
+    help_on::note(ui, response.rect, || On::Topic(Topic::callable(callable)));
     let name = call_of(callable);
     if let Some(entry) = entry_of(catalog, callable) {
         if response.drag_started() {
@@ -950,7 +955,7 @@ pub fn badge(errors: u64, lasting: usize) -> Option<Badge> {
 }
 
 /// The problems of LabCraft itself, at the top of `Problems` whatever its filters (ide.md 4): each with what it offers.
-fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], copied: &mut Option<String>) -> Option<Asked> {
+fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], clicked: &mut Option<(String, Option<Topic>)>) -> Option<Asked> {
     let mut asked = None;
     ui.label(RichText::new("LabCraft").strong().small());
     for notice in lasting {
@@ -965,8 +970,10 @@ fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], copied: &mut Option<String
                 _ => {}
             }
         });
+        let about = || Topic::said(Said::LabCraft, &notice.text);
+        help_on::note(ui, line_from(ui, top), || On::Topic(about()));
         if line_clicked(ui, top) {
-            *copied = Some(notice.to_copy());
+            *clicked = Some((notice.to_copy(), Some(about())));
         }
     }
     asked
@@ -974,7 +981,7 @@ fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], copied: &mut Option<String
 
 /// `Problems`: the problems of LabCraft that last, then the diagnostics of the project, by file, error first, with the
 /// error of a text typed that does not parse before those of its file; a click shows the function, and in its view `Text`
-/// the place.
+/// the place. `help`: the key of `Help`, which the menu of a line shows.
 pub fn problems(
     ui: &mut egui::Ui,
     published: &Published,
@@ -982,6 +989,7 @@ pub fn problems(
     filter: &mut ProblemsFilter,
     lasting: &[Notice],
     unparsed: &[Unparsed<'_>],
+    help: Option<&str>,
 ) -> Option<Asked> {
     let mut asked = None;
     // On two lines in a narrow window.
@@ -1005,10 +1013,10 @@ pub fn problems(
         .map(|listed| listed.file.as_str());
     let function_of = |file: &str| published.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone());
     let diagnostics: &[labcraft_types::Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
-    let mut copied = None;
+    let mut clicked = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if !lasting.is_empty() {
-            asked = of_labcraft(ui, lasting, &mut copied);
+            asked = of_labcraft(ui, lasting, &mut clicked);
         }
         let mut by_file: BTreeMap<&str, Vec<&labcraft_types::Diagnostic>> = BTreeMap::new();
         let typed: Vec<&Unparsed<'_>> = unparsed.iter().filter(|text| !filter.shown_only || shown_file == Some(text.file)).collect();
@@ -1038,8 +1046,10 @@ pub fn problems(
                 {
                     asked = Some(Asked::ShowAt { function, file: file.to_owned(), line: text.line.unwrap_or(1), column: 1 });
                 }
+                let about = || Topic::said(Said::Unwritten, text.message);
+                help_on::note(ui, line_from(ui, top), || On::Topic(about()));
                 if line_clicked(ui, top) {
-                    copied = Some(printable_line(&format!("{file}{at}: error: {message}")));
+                    clicked = Some((printable_line(&format!("{file}{at}: error: {message}")), Some(about())));
                 }
             }
             for diagnostic in diagnostics {
@@ -1062,8 +1072,9 @@ pub fn problems(
                         asked = Some(Asked::ShowTypeAt { file: diagnostic.file.clone(), at });
                     }
                 }
+                help_on::note(ui, line_from(ui, top), || On::Topic(Topic::diagnostic(diagnostic)));
                 if line_clicked(ui, top) {
-                    copied = Some(diagnostic_line(diagnostic));
+                    clicked = Some((diagnostic_line(diagnostic), Some(Topic::diagnostic(diagnostic))));
                 }
             }
         }
@@ -1071,8 +1082,7 @@ pub fn problems(
             ui.label(RichText::new("No problem").weak());
         }
     });
-    copy_menu(ui, "problems", copied);
-    asked
+    line_menu(ui, "problems", clicked, help).map(|about| Asked::Help(Box::new(about))).or(asked)
 }
 
 /// What the `Run` panel says of the run of a function that the window started.
@@ -1165,7 +1175,7 @@ fn console(ui: &mut egui::Ui, function: bool, ran: bool, console: &Console) {
             ui.label(RichText::new(more).color(ui.visuals().warn_fg_color));
         }
     });
-    copy_menu(ui, "console", copied);
+    line_menu(ui, "console", copied.map(|text| (text, None)), None);
 }
 
 /// `Run`: the bench the runs of the window run on, a simulation file among `simulations` or Real hardware (ide.md 4), the trace of the function shown and how its
