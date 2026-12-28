@@ -33,7 +33,7 @@ use craft_menu::{ItemState, LayoutOptions, MenuBar, Target};
 use craft_ui_contract::contract::{Bind, BodyCx, Tracked};
 use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
 use craft_ui_panels::docking::{
-    DockCommands, DockConfig, DockPanels, DockSides, DockSizes, GroupAt, HidePanels, PanelKey, PanelSpec, PanelSpecs, native,
+    DockCommands, DockConfig, DockPanels, DockSides, DockSizes, GroupAt, HidePanels, PanelKey, PanelSpec, PanelSpecs, SourceKind, native,
 };
 use craft_ui_patterns::patterns::dock::DockArea;
 use craft_ui_widgets::menu::PanelRow;
@@ -1362,6 +1362,8 @@ impl Ide {
             // The interface grows with the text size of the desktop, which X11 puts in the scale of the window.
             let mut root = RootEnv::new().mode(mode).motion(motion).scale_over_window(Scale::default());
             root.sizes = Arc::clone(&self.craft_sizes);
+            // The × of a tab with no square under the pointer, which would touch the edge of its plate.
+            root.values.set(craft_ui_widgets::tabs::TabCloseLook::Glyph);
             FrameInput::new(if let Some(theme) = theme { root.library_theme(theme) } else { root }).commands(commands)
         });
     }
@@ -3550,6 +3552,7 @@ impl Ide {
             palette_chosen: None,
             keyed: None,
             square: Vec::new(),
+            fronts: Vec::new(),
         };
         // The dock reports its gestures as actions, which the window applies below: what they change around them (the
         // centre, the session) is decided before (decision of the owner, 2026-11-16).
@@ -3580,6 +3583,16 @@ impl Ide {
                 DockArea::new(dock, Bind::given(workspace), &specs, &mut content, config).hide(hide).show(ui)
             })
             .inner;
+        let plate = craft_ui_contract::runtime::env::Env::of(ui).tokens.size.control.sm;
+        let focused = craft_ui_contract::runtime::access::focused_node(ui.ctx());
+        for source in &output.sources {
+            // The tabs of the window of the project; a floating one is on a layer of its own.
+            if let SourceKind::Tab(pane) = &source.kind
+                && !pane::is_floating(content.ide.workspace.layout(), pane)
+            {
+                kit_shell::theme::tab_plate(ui, source.rect, plate, content.fronts.contains(pane), focused == Some(source.id));
+            }
+        }
         content.square.drain(..).for_each(|panel| kit_shell::theme::round_corners(ui, panel));
         let ide = &mut *content.ide;
         content.commands.extend(bars::dropped_on_area(ui, &ide.areas, ide.workspace.layout()));
@@ -6258,6 +6271,8 @@ struct Content<'a> {
     keyed: Option<Option<Pane>>,
     /// The panels that the dock drew with a strip of tabs, whose corners are square.
     square: Vec<egui::Rect>,
+    /// The panes of these panels: the tabs shown.
+    fronts: Vec<Pane>,
 }
 
 /// What takes the keyboard in a view, when it is given to its tab.
@@ -6336,6 +6351,7 @@ impl DockPanels<Pane> for Content<'_> {
         }
         if !pane::is_floating(self.ide.workspace.layout(), pane) {
             self.square.push(whole);
+            self.fronts.push(pane.clone());
         }
         self.body_with_margin(ui, pane);
     }

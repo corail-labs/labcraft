@@ -290,9 +290,9 @@ neutral graphite with an indigo accent, the default; **Lab**, blue slate with a 
 One theme paints the whole window, the parts that the Craft runtime draws included (the top bar, the menus, the
 tips, the tabs and the dock): it takes these colours, so the row of a menu under the pointer and the title of the open
 menu are lit as what is selected. The menus of the top bar have the colour of the other menus; the menu of a tab or of a
-panel has that of the panels. The tab shown, in the centre and in the bottom area, is on a plate in the colour of what is
-selected; one under the pointer has the plate too, and keeps its paler name. The text has a contrast of at least 4.5:1 on the background and on the panels, in each look and theme. The close
-button of the window keeps the red of the system under the pointer.
+panel has that of the panels. Each tab, in the centre and in the bottom area, is on a plate, apart from the others; that of
+the tab shown has the colour of what is selected and an edge in the accent colour. The text has a contrast of at least 4.5:1 on
+the background and on the panels, in each look and theme. The close button of the window keeps the red of the system under the pointer.
 
 **The `Settings` dialog**, opened by the gear of the top bar, `File > Settings` and the start page, is modal over the
 window. Under its title, two tabs choose the store it writes, `User` or `Project`

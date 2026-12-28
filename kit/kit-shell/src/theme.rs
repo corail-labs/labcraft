@@ -241,27 +241,52 @@ pub fn sizes() -> AppSizes {
     AppSizes { all: [("size.pane.gap".to_owned(), SizeValue::Number(PANEL_GAP - 2.0 * EDGE))].into(), ..AppSizes::default() }
 }
 
-/// Rounds the corners of `panel`, drawn before in `ui` with square ones, inside the line that the dock draws: what is outside of them takes the colour of the
-/// window. egui clips to a rectangle alone, so what a panel holds goes to its corners.
+/// Rounds the corners of `panel`, drawn before in `ui` with square ones, inside the line that the dock draws: what is outside
+/// of them takes the colour of the window. egui clips to a rectangle alone, so what a panel holds goes to its corners.
 pub fn round_corners(ui: &egui::Ui, panel: Rect) {
+    cut_corners(ui, panel.shrink(EDGE), Tokens::of(ui.ctx()).window);
+}
+
+/// Paints in `outside` what is out of the rounded corners of `rect`.
+fn cut_corners(ui: &egui::Ui, rect: Rect, outside: Color32) {
     const STEPS: u8 = 8;
-    let panel = panel.shrink(EDGE);
-    let (radius, window) = (f32::from(RADIUS), Tokens::of(ui.ctx()).window);
-    let corners =
-        [(panel.left_top(), 1.0, 1.0), (panel.right_top(), -1.0, 1.0), (panel.left_bottom(), 1.0, -1.0), (panel.right_bottom(), -1.0, -1.0)];
+    let radius = f32::from(RADIUS);
+    let corners = [(rect.left_top(), 1.0, 1.0), (rect.right_top(), -1.0, 1.0), (rect.left_bottom(), 1.0, -1.0), (rect.right_bottom(), -1.0, -1.0)];
     for (corner, right, down) in corners {
         // A fan from the corner to the arc.
         let mut mesh = egui::Mesh::default();
-        mesh.colored_vertex(corner, window);
+        mesh.colored_vertex(corner, outside);
         for step in 0..=STEPS {
             let (sin, cos) = (std::f32::consts::FRAC_PI_2 * f32::from(step) / f32::from(STEPS)).sin_cos();
-            mesh.colored_vertex(corner + Vec2::new(right * radius * (1.0 - cos), down * radius * (1.0 - sin)), window);
+            mesh.colored_vertex(corner + Vec2::new(right * radius * (1.0 - cos), down * radius * (1.0 - sin)), outside);
             if step > 0 {
                 mesh.add_triangle(0, u32::from(step), u32::from(step) + 1);
             }
         }
         ui.painter().add(mesh);
     }
+}
+
+/// Half the room between the plates of two tabs, in points.
+const TAB_MARGIN: f32 = 3.0;
+
+/// Finishes the tab that the dock drew in `tab`. The dock lays the tabs against each other and against the edge of the panel,
+/// and draws a plate, `height` high, on the tab shown and on the one under the pointer alone. Here each tab gets a plate, apart
+/// from the others, and that of the tab `shown` an edge in the accent colour. All of it goes over the name, so nearly clear.
+/// Around a tab that has the `focus` without being shown, the ring that the runtime draws stays whole.
+pub fn tab_plate(ui: &egui::Ui, tab: Rect, height: f32, shown: bool, focus: bool) {
+    let tokens = Tokens::of(ui.ctx());
+    let band = Rect::from_center_size(tab.center(), Vec2::new(tab.width(), height));
+    let plate = band.shrink2(Vec2::new(TAB_MARGIN, 0.0));
+    let painter = ui.painter();
+    let beside = band.shrink2(Vec2::new(if focus && !shown { TAB_MARGIN - 1.0 } else { 0.0 }, 0.0));
+    painter.rect_filled(beside.with_max_x(plate.left()), 0.0, tokens.chrome);
+    painter.rect_filled(beside.with_min_x(plate.right()), 0.0, tokens.chrome);
+    cut_corners(ui, plate, tokens.chrome);
+    let edge = if shown { tokens.accent } else { tokens.border };
+    // The dock drew a plate under the name already, for these two.
+    let fill = if shown || ui.rect_contains_pointer(tab) { Color32::TRANSPARENT } else { tokens.text.gamma_multiply(0.06) };
+    painter.rect(plate, f32::from(RADIUS), fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
 }
 
 /// The button of the main action of a dialog: filled with the accent, its text in [`Tokens::on_accent`].

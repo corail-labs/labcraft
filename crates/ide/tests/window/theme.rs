@@ -64,9 +64,16 @@ fn the_tab_shown_is_on_a_plate_and_the_window_shows_between_the_panels() {
             let plate = harness.output().shapes.iter().any(|clipped| fills(&clipped.shape, tokens.accent_soft, at));
             assert_eq!(plate, shown, "{title}, {look:?}, {theme}");
         }
+        // The plates stand apart, and from the edge of the panel: 3 points at each side of a tab. An edge says which is shown.
+        let image = harness.render().unwrap();
+        for (title, edge) in [("main", tokens.border), ("helper", tokens.accent), ("Problems", tokens.accent), ("Run", tokens.border)] {
+            let tab = tab(&harness, title).unwrap().rect();
+            let (left, y) = (tab.left().round() as u32, tab.center().y as u32);
+            assert!(painted(&image, left + 1, y, tokens.chrome), "beside {title}, {look:?}, {theme}");
+            assert!((left + 2..left + 5).any(|x| painted(&image, x, y, edge)), "the edge of {title}, {look:?}, {theme}");
+        }
         // The colour on the screen over the tabs of the bottom area: the background of the window for the height of the gap.
         let strip = tab(&harness, "Problems").unwrap().rect();
-        let image = harness.render().unwrap();
         let mut tops = Vec::new();
         let x = strip.right() as u32;
         assert!(painted(&image, 640, 10, tokens.window), "the top bar, {look:?}, {theme}");
