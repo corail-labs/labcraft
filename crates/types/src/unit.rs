@@ -282,20 +282,73 @@ impl Unit {
     }
 
     /// The name of this unit in the table, with its prefix.
-    fn name(&self) -> Option<(Option<char>, &'static str)> {
+    fn name(&self) -> Option<String> {
         for named in NAMED_UNITS {
             if named.unit == *self {
-                return Some((None, named.name));
+                return Some(named.name.to_owned());
             }
             if named.takes_a_prefix {
                 for (prefix, power) in PREFIXES {
                     if named.with_prefix(power) == *self {
-                        return Some((Some(prefix), named.name));
+                        return Some(format!("{prefix}{}", named.name));
                     }
                 }
             }
         }
         None
+    }
+
+    /// The units whose product is this one, each with its exponent, 0 for one that is not in it: the base units, some with a
+    /// prefix, then `h`, `min` and `°F`. Every scale is made of the 10^3 of the prefixes, the 2^2 * 3 * 5 of a `min` for a `s`
+    /// (an `h` is two of them) and the 5 / 3^2 of a `°F` for a `K`, in one way.
+    fn factors(&self) -> Vec<(String, i32)> {
+        let [two, three, five] = self.scale;
+        let fahrenheit = two - five - three;
+        let minutes = 2 * (two - five) - three;
+        let power = two - 2 * minutes;
+        let (hours, minutes) = (minutes / 2, minutes % 2);
+        let prefixed = |name: &str, power: i32| Unit { scale: ten(power), ..Unit::from_name(name)? }.name();
+        let mut factors: Vec<(String, i32)> = DIMENSION_NAMES
+            .iter()
+            .zip(self.exponents)
+            .map(|(name, exponent)| {
+                let given = match *name {
+                    "s" => hours + minutes,
+                    "K" => fahrenheit,
+                    _ => 0,
+                };
+                ((*name).to_owned(), i32::from(exponent) - given)
+            })
+            .collect();
+        // The power of ten goes whole on the first base unit that a prefix can give it (`mm^2`, `mA*h`), one of the numerator
+        // when there is one. Without any, it goes on metres of their own, over as many (`m*km`, `mm/m`).
+        let above = factors.iter().any(|(_, exponent)| *exponent > 0);
+        let carried = factors.iter_mut().filter(|(_, exponent)| if above { *exponent > 0 } else { *exponent < 0 }).any(|(name, exponent)| {
+            match prefixed(name, power / *exponent) {
+                Some(carrier) if power % *exponent == 0 => {
+                    *name = carrier;
+                    true
+                }
+                _ => false,
+            }
+        });
+        if !carried {
+            let mut left = power;
+            for step in [9, 6, 3] {
+                let count = left / step;
+                left %= step;
+                if count != 0
+                    && let Some(metres) = prefixed("m", step * count.signum())
+                {
+                    if let Some((_, exponent)) = factors.first_mut() {
+                        *exponent -= count.abs();
+                    }
+                    factors.push((metres, count.abs()));
+                }
+            }
+        }
+        factors.extend([("h", hours), ("min", minutes), ("\u{00B0}F", fahrenheit)].map(|(name, exponent)| (name.to_owned(), exponent)));
+        factors
     }
 
     /// How many of `to` one of this unit is worth, offsets aside: what a literal holds once it is in `to` (spec 3.4).
@@ -342,27 +395,16 @@ impl Unit {
 }
 
 impl fmt::Display for Unit {
-    /// The name of the unit when the table has one (`V`, `mV`), otherwise the expanded form, which
-    /// reads back with [`parse_unit`], unless it has to start with a scale that no unit name gives
-    /// (`1000*m^2`). A dimensionless number with no scale is empty.
+    /// The name of the unit when the table has one (`V`, `mV`), otherwise the expanded form (`m/s^2`, `km/h`). Both read back
+    /// with [`parse_unit`], unless a power that the text writes is itself out of bounds, as only a unit near them needs.
+    /// A dimensionless number with no scale is empty.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some((prefix, name)) = self.name() {
-            if let Some(prefix) = prefix {
-                write!(f, "{prefix}")?;
-            }
-            return f.write_str(name);
+        if let Some(name) = self.name() {
+            return f.write_str(&name);
         }
+        let factors = self.factors();
         let mut written = false;
-        if self.scale != ten(0) {
-            let value = self.scale_value();
-            if (1e-6..1e7).contains(&value) {
-                write!(f, "{value}")?;
-            } else {
-                write!(f, "{value:e}")?;
-            }
-            written = true;
-        }
-        for (name, exponent) in DIMENSION_NAMES.iter().zip(&self.exponents).filter(|(_, exponent)| **exponent > 0) {
+        for (name, exponent) in factors.iter().filter(|(_, exponent)| *exponent > 0) {
             if written {
                 f.write_str("*")?;
             }
@@ -372,16 +414,19 @@ impl fmt::Display for Unit {
             }
             written = true;
         }
-        for (name, exponent) in DIMENSION_NAMES.iter().zip(&self.exponents).filter(|(_, exponent)| **exponent < 0) {
+        for (name, exponent) in factors.iter().filter(|(_, exponent)| *exponent < 0) {
             if !written {
                 f.write_str("1")?;
                 written = true;
             }
             write!(f, "/{name}")?;
-            let power = -i16::from(*exponent);
-            if power != 1 {
-                write!(f, "^{power}")?;
+            if *exponent != -1 {
+                write!(f, "^{}", -exponent)?;
             }
+        }
+        // `°F` alone is the scale with its offset; a difference in it is `°F*1` (spec 3.3).
+        if self.same_dimension(&Unit::KELVIN) && factors.iter().all(|(name, exponent)| (*exponent != 0) == (name == "\u{00B0}F")) {
+            f.write_str("*1")?;
         }
         Ok(())
     }
@@ -780,14 +825,30 @@ mod tests {
         assert_eq!(shown("V/V"), "");
     }
 
+    /// Worked out by hand from the table of spec 3.3: V is m^2*kg/s^3/A, J is m^2*kg/s^2, W is m^2*kg/s^3, and a kg is 10^3 g.
     #[test]
-    fn a_scale_with_no_name_shows_as_a_number() {
-        assert_eq!(shown("km*m"), "1000*m^2");
-        assert_eq!(shown("mV/V"), "0.001");
-        assert_eq!(shown("GV/mV"), "1e12");
-        assert_eq!(shown("nV/GV"), "1e-18");
-        assert_eq!(shown("km/h"), "0.2777777777777778*m/s");
-        assert_eq!(shown("mg"), "mg");
+    fn a_scale_with_no_name_goes_on_a_prefix_or_on_a_time() {
+        for (written, text) in [
+            ("km/h", "km/h"),
+            ("mm^2", "mm^2"),
+            ("km^2", "km^2"),
+            ("1/mm^2", "1/mm^2"),
+            ("mV/s", "m^2*g/s^4/A"),
+            ("mA*h", "mA*h"),
+            ("kW*h", "m^2*Mg*h/s^3"),
+            ("V/min", "m^2*kg/s^3/A/min"),
+            ("V/\u{00B0}F", "m^2*kg/s^3/A/\u{00B0}F"),
+            ("\u{00B0}F*1", "\u{00B0}F*1"),
+            // No base unit takes the whole power of ten: metres of their own do.
+            ("km*m", "m*km"),
+            ("J/g/K", "m*km/s^2/K"),
+            ("mV/V", "mm/m"),
+            ("GV/mV", "Gm*km/m^2"),
+            ("nV/GV", "nm^2/m^2"),
+            ("mg", "mg"),
+        ] {
+            assert_eq!(shown(written), text, "{written}");
+        }
     }
 
     #[test]
@@ -802,9 +863,6 @@ mod tests {
             }
             assert!(exponent > 20);
         }
-        assert_eq!(parsed("GV/V").pow(3).unwrap().to_string(), "1e27");
-        assert_eq!(parsed("GV/V").pow(32).unwrap().to_string(), "1e288");
-        assert_eq!(parsed("mV/V").pow(8).unwrap().to_string(), "1e-24");
     }
 
     #[test]
@@ -825,6 +883,32 @@ mod tests {
     fn the_expanded_form_reads_back() {
         for text in ["m/s", "V*V", "1/m", "m^-3", "kg*m^2/s^3/A^2/K", "mol/cd"] {
             assert_eq!(parsed(&shown(text)), parsed(text), "{text}");
+        }
+    }
+
+    /// Every product and every quotient of a name, prefixed or not, and a name without a prefix, then those with a third: more
+    /// than 30,000 units, most of them with a scale that no name gives.
+    #[test]
+    fn a_unit_reads_back_from_its_text() {
+        let units = |prefixed: bool| -> Vec<Unit> { unit_names(prefixed).iter().map(|name| parsed(name)).collect() };
+        let thirds = ["s", "min", "h", "\u{00B0}F", "mV"].map(parsed);
+        for a in &units(true) {
+            for b in &units(false) {
+                for unit in [a.mul(b).unwrap(), a.div(b).unwrap()] {
+                    for unit in [unit, unit.mul(&thirds[0]).unwrap(), unit.div(&thirds[1]).unwrap(), unit.div(&thirds[2]).unwrap()] {
+                        // A number without a unit writes none.
+                        if unit != Unit::ONE {
+                            assert_eq!(parse_unit(&unit.to_string(), 256), Ok(unit), "{unit}");
+                        }
+                    }
+                }
+            }
+        }
+        for third in thirds {
+            for exponent in [-5, -2, 2, 5] {
+                let unit = parsed("km/h").mul(&third.pow(exponent).unwrap()).unwrap();
+                assert_eq!(parse_unit(&unit.to_string(), 256), Ok(unit), "{unit}");
+            }
         }
     }
 
@@ -887,7 +971,7 @@ mod tests {
         }
         assert_eq!(steps, 32, "1e297 is the last power of 1e9 under 1e300");
         assert!(scale.scale_value().is_finite());
-        assert!(!scale.to_string().contains("inf"));
+        assert_eq!(parsed(&scale.to_string()), scale);
     }
 
     #[test]

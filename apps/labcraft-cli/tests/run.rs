@@ -1012,3 +1012,26 @@ fn an_input_of_type_visa_session_takes_no_argument() {
         }
     }
 }
+
+/// A value that a run returns is given to the next one as it is written (commands.md 5), whatever its unit: none of these has a
+/// name in the table of spec 3.3. By hand, V is m^2*kg/s^3/A, and the thousandth of `mV/s` goes on the kg.
+#[test]
+fn a_value_in_a_unit_without_a_name_is_given_back_as_returned() {
+    let scratch = Scratch::new("units");
+    fs::write(
+        scratch.0.join("same.lcf"),
+        "labcraft 1\n\n/// Gives back what it takes.\nfn same(speed: f64[km/h], rate: f64[mV/s], area: f64[mm^2], ratio: f64[mV/V]) -> (speed2: f64[km/h], rate2: f64[mV/s], area2: f64[mm^2], ratio2: f64[mV/V]) {\n    speed2 = speed\n    rate2 = rate\n    area2 = area\n    ratio2 = ratio\n}\n",
+    )
+    .unwrap();
+    let names = ["speed", "rate", "area", "ratio"];
+    let run = |args: &Value| -> Value {
+        fs::write(scratch.0.join("args.json"), args.to_string()).unwrap();
+        let output_of_run = cli_in(&scratch.0, &["run", "--json", "--no-trace", "--args", "args.json", ".", "same"]);
+        let report = report_of(&output_of_run);
+        assert_eq!(report["status"], "ok", "{report}");
+        names.iter().map(|name| ((*name).to_owned(), output(&report, &format!("{name}2")))).collect::<serde_json::Map<_, _>>().into()
+    };
+    let first = run(&json!({ "speed": "5 km/h", "rate": "5 mV/s", "area": "5 mm^2", "ratio": "5 mV/V" }));
+    assert_eq!(first, json!({ "speed": "5.0 km/h", "rate": "5.0 m^2*g/s^4/A", "area": "5.0 mm^2", "ratio": "5.0 mm/m" }));
+    assert_eq!(run(&first), first);
+}

@@ -4165,13 +4165,14 @@ fn around_b(before: &str, head: &labcraft_diagram::Head, over: &str) -> AroundB 
 /// of `b`, 3, give where the block starts, on the grid of 8; then come its 40, the half terminal of its output, 3, and a channel
 /// of 16, on the grid again.
 /// - `x [V]` is 6.02, 4 and 16.26 wide, 26.28: 65.28, 72, then 131, 136.
-/// - `x [0.001]`, since `mV/V` has no name and a scale of 0.001, is 6.02, 4 and 37.93 wide, 47.95: 86.95, 88, then 147, 152.
+/// - `x [mm/m]`, since `mV/V` has no name and is written as the ratio of two lengths, is 6.02, 4 and 32.51 wide, 42.53: 81.53, 88,
+///   then 147, 152.
 ///
 /// The name `x` alone would give 45.02, 48, then 107, 112.
 #[test]
 fn a_for_drawn_on_a_wire_around_a_node_counts_the_unit_of_its_element() {
     let taken = BTreeSet::from(["a", "b", "xs"].map(str::to_owned));
-    for (written, shown, wanted) in [("V", "V", 136), ("mV/V", "0.001", 152)] {
+    for (written, shown, wanted) in [("V", "V", 136), ("mV/V", "mm/m", 152)] {
         let before =
             format!("labcraft 1\n\nfn h(a: f64, xs: [f64[{written}]]) -> () {{\n    b = g(a)\n}}\n\nlayout {{\n    node b at (160, 160)\n}}\n");
         let (mut session, memory) = session();

@@ -161,8 +161,7 @@ pub fn again(held: &NewStructure, canvas: &Canvas, catalog: &Catalog, library: &
 }
 
 /// The unit of the numbers that the array of type `array` holds, `V` for `[f64[V]]`: its text as the check writes it, which the
-/// drawing shows. The text is not parsed: the grammar of a unit does not read `0.001`, which the check writes for `mV/V`. None
-/// for any other array: the element of `[f64[V]; 2]` is a row.
+/// drawing shows. None for any other array: the element of `[f64[V]; 2]` is a row.
 fn unit_of_element(array: &str) -> Option<String> {
     let (number, unit) = array.strip_prefix('[')?.strip_suffix("]]")?.split_once('[')?;
     NumberKind::from_name(number).map(|_| unit.to_owned())
@@ -362,12 +361,12 @@ mod tests {
     }
 
     /// The element of a `for` chosen from a wire has the unit of what its array holds, as the check writes it. By hand from spec
-    /// 3.1 and 3.3: `[f64[V]]` holds numbers in `V`; a unit that has no name is its scale and its dimensions, so `mV/V` is `0.001`
-    /// and `mm^2` is `0.000001*m^2`; an array of two dimensions gives its rows, `[[f64[V]]]` its arrays, and neither has a unit.
+    /// 3.1 and 3.3: `[f64[V]]` holds numbers in `V`; a unit that has no name is written with those that have one, so `mV/V` is
+    /// `mm/m` and `mm^2` is itself; an array of two dimensions gives its rows, `[[f64[V]]]` its arrays, and neither has a unit.
     #[test]
     fn a_for_chosen_from_a_wire_has_the_unit_of_its_element() {
         let unit = |ty: &str| on_a_wire(StructureKind::For, "xs", Some("xs"), "", &wire(None, ty), &catalog(), "", &BTreeSet::new()).head.unit;
-        for (ty, shown) in [("[f64[V]]", "V"), ("[f64[0.001]]", "0.001"), ("[f64[0.000001*m^2]]", "0.000001*m^2")] {
+        for (ty, shown) in [("[f64[V]]", "V"), ("[f64[mm/m]]", "mm/m"), ("[f64[mm^2]]", "mm^2")] {
             assert_eq!(unit(ty).as_deref(), Some(shown), "{ty}");
         }
         for ty in ["[f64]", "[f64[V]; 2]", "[[f64[V]]]", "[string]"] {

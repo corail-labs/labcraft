@@ -72,7 +72,7 @@ What everything needs, with no knowledge of files.
   in, so that equal units are equal whatever the order of the operations, on every target) and an
   offset for `°C` and `°F` (3.3). The table of named units and prefixes; multiply,
   divide and root as **checked** operations, since a chain of `mul` can overflow an exponent (`LC3016`);
-  display (`V`, otherwise the expanded form: `m/s^2`, `1000*m^2` when a scale has no name). `parse_unit`
+  display (`V`, otherwise the expanded form, `m/s^2` or `km/h`, which `parse_unit` reads back). `parse_unit`
   is public: `check` also needs it for the fields of a `string.format` template. In a compound unit, a
   temperature counts as a difference: `V/°C` has no offset. Q-3 stays open on the rest.
 - `Ty` and `TyId`: types are interned, and a value refers to its type by `TyId`. So `a1 = [a0]`,

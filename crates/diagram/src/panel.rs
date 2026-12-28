@@ -171,17 +171,13 @@ pub fn own_inputs(checked: &Checked, file: usize, names: &Interner) -> Vec<Input
 
 /// The unit a `numeric` shows its value in (spec 10; ide.md 3): the one its `format:` names, as `check` reads the format, else
 /// that of its type, as the runtime writes it (`Ty::unit`, `Unit::text`), a `duration` in seconds; none for a type without a
-/// unit or whose unit's text does not read back, and for another kind.
+/// unit, and for another kind.
 fn shown_unit(checked: &Checked, file: &CheckedFile, item: &PanelItem, ty: TyId, names: &Interner) -> Option<String> {
     if !panel::kind(names.resolve(item.kind)).is_some_and(|kind| kind.widget == Widget::Numeric) {
         return None;
     }
-    labcraft_check::format_unit_of(item, &file.resolved, names).or_else(|| {
-        let unit = checked.types.get(definition(&checked.types, &checked.libraries, ty)).unit()?;
-        // A unit whose text does not read back, a scale that no name gives (`0.001*m^2*kg/s^4/A`, #617), is none: the
-        // number goes alone, and the run refuses it.
-        unit.text().filter(|text| labcraft_types::parse_unit(text, labcraft_types::MAX_NESTING).is_ok_and(|read| read == unit))
-    })
+    labcraft_check::format_unit_of(item, &file.resolved, names)
+        .or_else(|| checked.types.get(definition(&checked.types, &checked.libraries, ty)).unit()?.text())
 }
 
 /// The kinds of the table that show `ty`, in its order (`Kind::shows_type`).

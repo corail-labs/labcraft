@@ -198,7 +198,8 @@ an output `power: f64[W]` bound to `core.mul(r, i)` is rejected, because R × I 
 
 **Limits in v0:**
 
-- **Name of the result**: a table of named units (V, W, Ω, Hz…); otherwise, the expanded form.
+- **Name of the result**: a table of named units (V, W, Ω, Hz…); otherwise, the expanded form: the base units, with
+  the scale on a prefix, `min`, `h` or `°F` (`km/h`, `m^2*g/s^4/A` for `mV/s`, `mm/m` for `mV/V`), so that it reads back.
   Identical dimensions with different meanings (N·m and J, Hz and 1/s) are equivalent.
 - **Logarithmic scales** (dB, dBm, dBV): outside the type system; explicit conversion nodes
   (`to_dbm`, `from_dbv`).
