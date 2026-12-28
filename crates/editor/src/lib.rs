@@ -706,6 +706,9 @@ pub struct Canvas {
     moving: Option<Moving>,
     /// The menu that a right click opened (notation 2.6).
     menu: Option<menu::Menu>,
+    /// What the menu open was on when a new drawing came, and where, in units: the next frame opens it again there, if that is still
+    /// there.
+    menu_again: Option<(menu::On, Pos2)>,
     /// A wire being drawn, or asked of the host and not drawn yet.
     wiring: Option<Wiring>,
     /// The terminal that has the focus, by its index in [`Drawing::ports`]: Enter on a node goes to its terminals
@@ -978,6 +981,7 @@ impl Canvas {
             asked: None,
             moving: None,
             menu: None,
+            menu_again: None,
             wiring: None,
             port_focus: None,
             focus_after: None,
@@ -1065,7 +1069,9 @@ impl Canvas {
             self.viewport.origin += Vec2::new(dx as f32, dy as f32) / 100.0;
         }
         self.framing_again(&drawing, shift.map_or(Vec2::ZERO, |(dx, dy)| Vec2::new(dx as f32, dy as f32) / 100.0));
-        self.menu = None;
+        let by = shift.map_or(Vec2::ZERO, |(dx, dy)| Vec2::new(dx as f32, dy as f32) / 100.0);
+        // An entry holds what it was made from: the menu is made again on the new drawing.
+        self.menu_again = self.menu.take().and_then(|menu| Some((menu.on?, menu.at + by))).or(self.menu_again.take());
         // A size asked for is in the new drawing; a resize under way ends, its frame drawn anew. So does a terminal moved,
         // and the values of a block.
         self.resizing = None;

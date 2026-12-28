@@ -466,6 +466,32 @@ fn a_menu_closed_is_forgotten() {
     assert_eq!(canvas.port_focus, drawn.ports.iter().position(|port| port.name == "a.b"));
 }
 
+/// A new drawing keeps the menu open while what it is on is still there, its entries made from that drawing: a value half typed is
+/// written by the right click itself. It closes when the terminal is gone.
+#[test]
+fn a_menu_stays_open_over_a_new_drawing() {
+    let drawn = drawing(THREE, &ViewState::default());
+    let at = port_of(&drawn, "b.b", true);
+    for (text, stays) in [(THREE.replace("mul(a, 2.0)", "mul(a, x)"), true), (THREE.replace("core.mul(a, 2.0)", "core.abs(a)"), false)] {
+        let shown = Shown::default();
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        frame_shown(&ctx, &mut canvas, 0.05, Vec::new(), &shown);
+        let button =
+            |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+        frame_shown(&ctx, &mut canvas, 0.1, vec![egui::Event::PointerMoved(at), button(true)], &shown);
+        frame_shown(&ctx, &mut canvas, 0.15, vec![button(false)], &shown);
+        let before = said(&canvas.menu_shown());
+        canvas.set_drawing(drawing(&text, &ViewState::default()), false);
+        for time in [0.2, 0.25, 0.3] {
+            frame_shown(&ctx, &mut canvas, time, Vec::new(), &shown);
+        }
+        assert_eq!(canvas.menu.is_some(), stays, "{text}");
+        if stays {
+            assert_ne!(said(&canvas.menu_shown()), before, "a wire there now, no constant");
+        }
+    }
+}
+
 /// A right click is on what a click there would take: on a grid of points over nodes, constants, wires, an open wire, notches
 /// and the terminals of a loop, at 100 % and at a small zoom, both select the same thing or give the same thing the focus.
 #[test]

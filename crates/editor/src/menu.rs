@@ -381,15 +381,63 @@ pub(crate) enum Target {
     Nodes,
 }
 
-/// The menu that a right click opened, until it closes or another drawing comes.
+/// What a menu is on, by its name, which tells it on another drawing: a terminal, a wire or a node. Any other menu ends with its drawing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum On {
+    /// Its name, its arm, and whether it is an input.
+    Terminal(String, String, bool),
+    /// The value it carries.
+    Wire(String),
+    Node(String),
+}
+
+impl On {
+    fn of(drawing: &Drawing, target: &Target) -> Option<On> {
+        let on = match target {
+            Target::Port(port) | Target::Terminal(port) => {
+                let port = drawing.ports.get(*port)?;
+                On::Terminal(port.name.clone(), port.arm.clone(), port.input)
+            }
+            Target::Wire { group, .. } => On::Wire(drawing.groups.get(*group)?.wire.as_ref()?.value.clone()),
+            Target::Node { placed, arm: None } => On::Node(drawing.placed.get(*placed)?.name.clone()),
+            _ => return None,
+        };
+        let (On::Terminal(name, ..) | On::Wire(name) | On::Node(name)) = &on;
+        (!name.is_empty()).then_some(on)
+    }
+
+    /// The same thing on `drawing`, wherever it is now: none when it is gone, or when two have its name, in two arms.
+    fn again(&self, drawing: &Drawing) -> Option<Target> {
+        let target = |port: usize| {
+            let framed = drawing.ports.get(port).and_then(signature::frame_terminal).is_some();
+            if framed { Target::Terminal(port) } else { Target::Port(port) }
+        };
+        let count = match self {
+            On::Terminal(..) => drawing.ports.len(),
+            On::Wire(_) => drawing.groups.len(),
+            On::Node(_) => drawing.placed.len(),
+        };
+        let mut same = (0..count)
+            .map(|at| match self {
+                On::Terminal(..) => target(at),
+                On::Wire(_) => Target::Wire { group: at, whole: false },
+                On::Node(_) => Target::Node { placed: at, arm: None },
+            })
+            .filter(|target| On::of(drawing, target).as_ref() == Some(self));
+        same.next().filter(|_| same.next().is_none())
+    }
+}
+
+/// The menu that a right click opened, until it closes, or another drawing comes without what it is [`On`].
 #[derive(Debug)]
 pub(crate) struct Menu {
+    pub on: Option<On>,
     #[cfg(test)]
     pub target: Target,
     /// What it acts on, lit while it is open (notation 2.5); none for several nodes, which the selection shows.
     pub lit: Option<Clicked>,
     /// Where the click was, in units: where a field of the menu opens and where "Paste" puts the clipboard.
-    at: Pos2,
+    pub at: Pos2,
     /// Built once: the window shows them on each frame.
     groups: Vec<Vec<Item>>,
 }
@@ -796,7 +844,15 @@ impl Canvas {
                 }
                 return;
             }
-            self.open_menu(response, frame, shown, input);
+            self.menu_again = None;
+            if let Some(at) = frame.ctx.input(|input| input.pointer.interact_pos()) {
+                let at = self.unit_at(at);
+                self.open_menu(response, frame, shown, (at, self.under_a_right_click(frame, at)), input);
+            }
+        } else if let Some((on, at)) = self.menu_again.take()
+            && let Some(target) = on.again(&frame.drawing)
+        {
+            self.open_menu(response, frame, shown, (at, target), input);
         }
         let Some(menu) = self.menu.take() else { return };
         let mut chosen = None;
@@ -809,13 +865,11 @@ impl Canvas {
         }
     }
 
-    fn open_menu(&mut self, response: &Response, frame: &Frame, shown: &Shown, input: &mut Input) {
+    /// Opens the menu of `target`, for a click at `at`, in units.
+    fn open_menu(&mut self, response: &Response, frame: &Frame, shown: &Shown, (at, target): (Pos2, Target), input: &mut Input) {
         self.menu = None;
-        let Some(at) = frame.ctx.input(|input| input.pointer.interact_pos()) else { return };
-        let at = self.unit_at(at);
         response.request_focus();
         let drawing = &frame.drawing;
-        let target = self.under_a_right_click(frame, at);
         // While nodes glide, or wait at the place of a drop, they are drawn away from their place: what looks empty may not be.
         if target == Target::Empty && frame.offsets.is_some() {
             return;
@@ -900,6 +954,7 @@ impl Canvas {
         }
         let lit = self.lit_by_a_menu(frame, at, &target);
         self.menu = Some(Menu {
+            on: On::of(drawing, &target),
             #[cfg(test)]
             target,
             lit,

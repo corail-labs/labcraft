@@ -378,7 +378,8 @@ second after; `always` keeps them whenever the drawing goes past the view.
 
 **The context menus.** A right click selects what it is on, unless that is selected already: what the menu
 will act on is what the user sees selected. A terminal of the frame, whose menu acts on one, is selected alone. What it is on is what a click there would take: a wire that passes behind a
-node leaves the node its menu. It opens on everything the canvas draws, a wire of one reader included. Every
+node leaves the node its menu. It opens on everything the canvas draws, a wire of one reader included. It stays open when
+the diagram changes under it, while the terminal, the wire or the node it is on is still there. Every
 menu has the same order, a line between the groups:
 
 1. **what is proper to the thing**, below;
