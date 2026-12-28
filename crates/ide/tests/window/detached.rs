@@ -68,6 +68,8 @@ thread_local! {
     /// What the passes of the windows of the system took out of the context to ask of the system: the pass of any window takes
     /// what was asked for all of them before it.
     pub(super) static ASKED: RefCell<Vec<(ViewportId, ViewportCommand)>> = const { RefCell::new(Vec::new()) };
+    /// Where the system says a window is, by its title, when a test puts one elsewhere than the others.
+    pub(super) static PLACES: RefCell<BTreeMap<String, Pos2>> = const { RefCell::new(BTreeMap::new()) };
     /// Whether the windows of the system are minimized.
     pub(super) static MINIMIZED: Cell<bool> = const { Cell::new(false) };
 }
@@ -76,7 +78,8 @@ const SIZE: egui::Vec2 = egui::vec2(900.0, 600.0);
 
 /// What the system says of the window of this title.
 fn info_of(title: &str) -> ViewportInfo {
-    let place = Rect::from_min_size(egui::pos2(100.0, 100.0), SIZE);
+    let at = PLACES.with_borrow(|places| places.get(title).copied()).unwrap_or(egui::pos2(100.0, 100.0));
+    let place = Rect::from_min_size(at, SIZE);
     ViewportInfo {
         parent: Some(ViewportId::ROOT),
         inner_rect: Some(place),

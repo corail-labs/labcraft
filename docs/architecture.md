@@ -1542,7 +1542,8 @@ trace that `set_values` gives with the overlay, worked out once per wire, in its
 the host's (12.6), the hover the canvas's own. No gesture folds a structure: `view.set_state` does; "Unfold" and
 "Fold", in the menu of a construction of constants (notation 3.1), come back as `CanvasResponse::unfold`. The
 middle button pans, the wheel scrolls, the wheel with Ctrl or a pinch zooms around the pointer, between 5 % and
-400 %; the first drawing is fitted, at 100 % at most (notation 7), and a new one keeps the viewport. Scroll bars show where the
+400 %; the first drawing is fitted, at 100 % at most (notation 7), or takes the zoom that the project kept for it (ide.md
+3), one that was chosen and not that of a fit, and a new one keeps the viewport. Scroll bars show where the
 view is and move it (notation 2.6, `editor::scroll`, #383). A gesture that holds the pointer near an edge scrolls
 the view before the frame reads that gesture (notation 2.6, `editor::edge_scroll`, #941). Tested without a
 window (`editor` tests, and every function of the repository painted in both themes, unfolded and in tabs, each arm
@@ -2449,7 +2450,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   the file and the simulation file of each example; the page, the web, the bench of the window (`running::default_bench`)
   and the test that runs them read it. The app writes `.labcraft/examples` in a copy of the examples, as the page holds it in its own, and tells the
   window that a project which has it is one (`Ide::set_examples`). The settings of the user hold the
-  projects opened last (12), looked at off the thread of the window.
+  projects opened last (12), looked at off the thread of the window, and what each had open (`ide::LeftOpen`, ide.md 3),
+  written as it changes and merged by project, whole: two windows, each on its project, lose nothing of the other's.
+  Opening, the tabs and the windows go to the session before its first command (`Session::reopen`), which `view.open`
+  puts back, and the places of the windows and the zooms to the window (`Ide::reopen`).
 - **`labcraft-web`**: the same window, its session in a worker (10.8). The project is in memory (`engine::Memory`): an
   example, or a folder dropped on the page; `Download` gives it as a zip, written in the worker from the files of its
   session: every file under the root but the journal (the program files, the simulation files of an example, `.labcraft/config.toml` and its `.gitignore`,

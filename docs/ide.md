@@ -426,6 +426,16 @@ preview before it, and a tab dragged along the strip moves there (`view.move_tab
 the order reads the first group, then the second; a tab opened goes last of the group it opens in, and a tab keeps its
 group when a command moves it. "To the right" and "the next tab" follow this order.
 
+**A project opened again** has what it had open when it was last shown: its tabs, in their order, each with its view and
+its split, the tab shown, its detached windows (section 9) and, for each canvas, the zoom that was chosen for it, by the
+wheel with Ctrl, a pinch, a menu, a key or `view.zoom`: a canvas that fits its drawing keeps none, and fits it again at
+the size it then has. It is a setting of the user, `view.restore_tabs` ([commands.md](commands.md) 9.7), on by default.
+The desktop app keeps them with the settings of the user, as they change, for each of the recent projects (section 10):
+nothing is written in the project. A preview is not kept: when it was the tab shown, the one after it is shown, else the
+one before it. A function or a type that is no longer there is left out, with no message; with none left, or the setting
+off, the project opens on its first function. The file of `labcraft FILE` opens in front of what comes back. The tabs
+come back in one group: a centre split in two is not kept. The web page reopens nothing.
+
 **The tab of a type** (#360) shows the `.lct` of one type, named after the type, in the view `Type` or the view `Text`:
 no `Diagram`, no `Block`, no split. It opens as a function opens: from its line in `Project` (a single click as a
 preview, a double click to keep it), from `labcraft FILE.lct` (cli.md 8), from "Go to definition" on a type (section 7),
@@ -1002,6 +1012,9 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   view, Ctrl+W, a trace opened by hand); Ctrl+Z still undoes the last step of the project. `Problems` and `Run` follow
   that window, and stay on its function when a click in it leads to them, until the user presses anywhere else in the
   window of the project, starts a run, or goes back to a detached window; the inspector of the window of the project stays on its function. Each window shows the values of the last run of its function.
+- **With their project** (section 3), the detached windows come back where they were, at their size, maximized when they
+  were, and in front of the window of the project; one whose screen is no longer there comes to a screen that is,
+  whole, and the project keeps its place on the screen that is gone until the user moves it or changes its size. None takes the keyboard, which goes to the tab shown; while every function has its window, the last one takes it.
 - **The status bar of a detached window** of the system has the middle of that of the window of the project (section 2,
   "The messages"), so that a refusal is said where the user works; then, on its right, the line and the column of the cursor
   in the view `Text`, and the zoom of its canvas, with its menu. The file, where a run would go and the colours by type stay in the
@@ -1023,8 +1036,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
     single click in `Project` on what has no window only takes its line, and a double click, or Enter, opens it in its window, with
     the keyboard. A single click on what has its window brings it to the front and leaves the keyboard in `Project` (a moment later
     when it is over the line, for the second click of a double click), unless the setting `view.click_raises_window` is off. A
-    function that an agent shows has its window too, which does not take the keyboard. LabCraft opened with the mode on shows the
-    first function in its window.
+    function that an agent shows has its window too, which does not take the keyboard. A project opened with the mode on shows
+    in their windows what it had open (section 3), or its first function when there is nothing to reopen.
   - **The column.** With no tab left, the window of the project has no centre and no `Inspector`: it becomes a narrow column,
     the bar of icons on its left, with `Project` or the view chosen; `Run` and `Problems` are at its bottom, folded until they
     are asked for, at the height that the user gives them; its top does not fold. The menus and the keys that take the function

@@ -4,9 +4,10 @@
 use std::collections::HashMap;
 
 use craft_behavior::dock::{Action, Floating};
-use craft_behavior::placement::{Placement, cascade};
+use craft_behavior::placement::{Defaults, Placement, cascade, place};
 use craft_host::target::WindowState;
 use craft_keymap::CommandRef;
+use craft_ui_contract::runtime::measure;
 use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
 use kit_shell::palette::Chosen;
 use labcraft_engine::view::{Opened, Published, Shown};
@@ -83,6 +84,10 @@ struct Keyless {
     /// The window that had the focus before the first, one of a tab or not (the operator window), and its tab.
     before: egui::ViewportId,
     focus: Option<Opened>,
+    /// Those that come back with their project: once the keyboard is given back, they come in front again.
+    front: Vec<Opened>,
+    /// The window asked for as they open, which the keyboard goes to instead, and in front of them.
+    asked: Option<Opened>,
 }
 
 impl Opening {
@@ -169,6 +174,11 @@ impl Opening {
         }
         moved
     }
+}
+
+/// Where a window of the system of `size` points, placed as `kept`, opens on the screens there are, as the dock places it.
+pub(crate) fn landing(ctx: &egui::Context, kept: &Placement, size: egui::Vec2) -> Placement {
+    place(Some(kept), &WindowHost::of(ctx).monitors(), None, &Defaults::new(size.into(), [1.0; 2]))
 }
 
 /// What the user asked for in one window.
@@ -279,16 +289,22 @@ impl Ide {
 
     /// The tab was given a window of its own: it comes to the front, with the keyboard when the user asked for it. While every
     /// function has its window, one that an agent shows leaves the keyboard where it is.
-    pub(crate) fn opened_window(&mut self, ctx: &egui::Context, tab: &Opened, view: &Published) {
+    pub(crate) fn opened_window(&mut self, ctx: &egui::Context, tab: &Opened, view: &Published, back: bool) {
         let asked = self.opening.asked_for(tab);
         // The mode was turned on, or the project opens with it: the last window is that of the tab that was shown.
         let turned_on = view.in_windows && !self.opening.in_windows;
         let last = || view.detached.last().is_some_and(|shown| shown.shows(tab));
-        let keys = asked.unwrap_or(!view.in_windows || (turned_on && last()));
+        // `labcraft FILE` asked for another of those that come back: the last one does not take the keyboard from it.
+        let elsewhere = back && self.raise.as_ref().is_some_and(|raise| raise.keys && raise.tab != *tab);
+        // Out of the mode, a window that comes back with its project leaves the keyboard to the tab shown.
+        let keys = asked.unwrap_or_else(|| if view.in_windows { turned_on && last() && !elsewhere } else { !back });
         if keys {
             self.raise = Some(Raise { tab: tab.clone(), keys: true, since: self.now });
-        } else if !turned_on {
+        } else if !turned_on || elsewhere {
             self.keeps_keys_from(ctx, tab);
+            if back && let Some(keyless) = &mut self.opening.keyless {
+                keyless.front.push(tab.clone());
+            }
         }
         self.close_start(view);
     }
@@ -312,6 +328,19 @@ impl Ide {
         {
             host.set_working(self.opening.worked.as_ref());
             self.opening.said.clone_from(&self.opening.worked);
+        }
+    }
+
+    /// The windows that came back with their project, in front again once the keyboard they took is given back, on the frame
+    /// after, so that the window it went to is not over them; the window asked for in front of them all.
+    pub(crate) fn bring_back(&mut self, ctx: &egui::Context) {
+        // A run that only measures asks nothing of the system: it leaves them to the run that shows.
+        if measure::active(ctx) {
+            return;
+        }
+        let Some(keyless) = self.opening.keyless.take_if(|keyless| keyless.tabs.is_empty()) else { return };
+        for viewport in keyless.front.iter().chain(&keyless.asked).filter_map(|tab| self.viewport_of(tab)) {
+            bring(ctx, viewport, WindowAction::Raise);
         }
     }
 
@@ -340,7 +369,12 @@ impl Ide {
             until: 0.0,
             before: WindowHost::of(ctx).key_window(),
             focus: self.focus.clone(),
+            front: Vec::new(),
+            asked: None,
         });
+        if let Some(raise) = self.raise.as_ref().filter(|raise| raise.keys && raise.tab != *tab) {
+            keyless.asked = Some(raise.tab.clone());
+        }
         keyless.tabs.push(tab.clone());
         keyless.until = self.now + TAKES_FOCUS;
     }
@@ -352,15 +386,23 @@ impl Ide {
 
     /// The system gives the focus to a window that opens: one that takes no keyboard gives it back to the window that had it.
     pub(crate) fn give_keys_back(&mut self, ctx: &egui::Context) {
+        if measure::active(ctx) {
+            return;
+        }
         let Some(mut keyless) = self.opening.keyless.take() else { return };
         let system = WindowHost::of(ctx);
         let has_focus = |tab: &Opened| self.viewport_of(tab).and_then(|viewport| system.facts(viewport)).is_some_and(|facts| facts.focused);
         if let Some(at) = keyless.tabs.iter().position(has_focus) {
             keyless.tabs.remove(at);
-            system.act(keyless.before, WindowAction::Focus);
-            self.focus.clone_from(&keyless.focus);
+            let asked = keyless.asked.as_ref().and_then(|tab| self.viewport_of(tab));
+            system.act(asked.unwrap_or(keyless.before), WindowAction::Focus);
+            self.focus.clone_from(if asked.is_some() { &keyless.asked } else { &keyless.focus });
         }
-        if !keyless.tabs.is_empty() && self.now <= keyless.until {
+        if self.now > keyless.until {
+            keyless.tabs.clear();
+        }
+        // With the keyboard given back, those that come back are still to be raised ([`Ide::bring_back`]).
+        if !keyless.tabs.is_empty() || !keyless.front.is_empty() {
             self.opening.keyless = Some(keyless);
             // The focus wakes the window: this is for the end of the wait.
             ctx.request_repaint_after(std::time::Duration::from_millis(100));

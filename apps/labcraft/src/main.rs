@@ -15,6 +15,7 @@
 )]
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,7 +24,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 
 use craft_dialogs::{Answer, Dialogs, FileDialog};
-use craft_settings::{LoadReport, Location, Settings, SettingsStore};
+use craft_settings::{LoadReport, Location, MergeRule, OpenOptions, Settings, SettingsStore};
 use craft_ui_contract::fonts::{Family, FontRef, I18nScripts, SystemFonts, UiFonts};
 use egui::FontData;
 use kit_shell::start::Recent;
@@ -39,7 +40,7 @@ use labcraft_diagram::style;
 use labcraft_editor::Canvas;
 use labcraft_engine::settings as keyed;
 use labcraft_ide::catalog::{FOLDERS, Folder};
-use labcraft_ide::{Host, Ide, Lasting, Notice, Outward, Reply, StartList};
+use labcraft_ide::{Host, Ide, Lasting, LeftOpen, Notice, Outward, Reply, StartList};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -67,6 +68,9 @@ struct Prefs {
     window: labcraft_ide::Prefs,
     /// The folders of the projects opened last, the newest first.
     recent: Vec<String>,
+    /// What each of them had open, by its folder as `recent` writes it (ide.md 3).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    projects: BTreeMap<String, LeftOpen>,
     /// The preferences of the viewer of M0v, read once into the keys. craft-settings keeps in the file the keys that the
     /// app no longer writes, so they stay there: `viewer_taken` says they were read, and they are never read again.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,9 +85,28 @@ struct Prefs {
 impl Settings for Prefs {
     const APP_ID: &'static str = "labcraft";
     const SCHEMA_VERSION: u32 = 1;
+
+    /// Two windows of LabCraft, each on its project, keep both among the recent ones, which alone keep what they had
+    /// open; what a project had open is that of one window, never a mix of two.
+    fn merge_rule(path: &[&str]) -> MergeRule {
+        match path {
+            ["recent"] => MergeRule::Recent { cap: MAX_RECENT, key: |folder| folder.as_str().map(str::to_owned) },
+            ["projects", _] => MergeRule::Whole,
+            _ => MergeRule::ByKey,
+        }
+    }
 }
 
 impl Prefs {
+    /// A project opened: the newest of the recent ones, which alone keep what they had open.
+    fn opened(&mut self, folder: String) {
+        self.recent.retain(|recent| *recent != folder);
+        self.recent.insert(0, folder);
+        self.recent.truncate(MAX_RECENT);
+        let recent = &self.recent;
+        self.projects.retain(|folder, _| recent.contains(folder));
+    }
+
     /// The preferences of the viewer of M0v go into `keys`, once; whether there is anything to write. When the window
     /// kept settings already, as keys or as the fields of an earlier LabCraft, they are the newer ones, and win.
     fn take_those_of_the_viewer(&mut self, keys: &mut Map<String, Value>) -> bool {
@@ -128,9 +151,25 @@ fn not_kept(report: &LoadReport) -> Option<Notice> {
     Some(format!("The layout of the window and the recent projects are not kept in `{}`: {why}", folder.display()).into())
 }
 
+/// Takes from the settings file what it says now that the project of `folder` had open: another LabCraft may have written
+/// it since this one read the file.
+fn read_left_open(prefs: &mut SettingsStore<Prefs>, folder: &str) {
+    let Some(dir) = prefs.dir() else { return };
+    let (on_disk, _) = SettingsStore::<Prefs>::read(&OpenOptions::new(Location::Dir(dir.to_owned())));
+    if let Some(left) = on_disk.projects.get(folder).cloned() {
+        prefs.update_loaded(|prefs| {
+            prefs.projects.insert(folder.to_owned(), left);
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Location, PANICKED, Prefs, SettingsStore, bug_said, comes_back, ended, keyed, lost_at_opening, not_kept};
+    use super::{
+        Location, MAX_RECENT, PANICKED, Prefs, SettingsStore, bug_said, comes_back, ended, keyed, lost_at_opening, not_kept, read_left_open,
+    };
+    use labcraft_engine::view::{OpenTab, OpenTabs, Opened, ViewKind};
+    use labcraft_ide::{LeftOpen, Place, WindowPlace};
     use serde_json::{Map, json};
     use std::process::ExitCode;
 
@@ -174,6 +213,103 @@ mod tests {
         let said =
             "The layout of the window and the recent projects are not kept in `DIR`: config.toml has schema version 99, newer than this build's 1";
         assert_eq!(said_on("later", "schema_version = 99\nrecent = [\"/p\"]\n"), (None, Some(said.to_owned())));
+    }
+
+    /// What a project had open with one tab of `name`, split, and a window of the same name.
+    fn left_with(name: &str) -> LeftOpen {
+        let tab = Opened::Function(name.to_owned());
+        let how = OpenTab { tab: tab.clone(), view: Some(ViewKind::Diagram), split: Some(ViewKind::Text), divider: Some(0.3) };
+        let window = OpenTab { tab: Opened::Type("Volts.lct".to_owned()), view: Some(ViewKind::Text), split: None, divider: None };
+        LeftOpen {
+            open: OpenTabs { tabs: vec![how], windows: vec![window.clone()], shown: Some(tab) },
+            places: vec![WindowPlace { tab: window.tab, place: Place { rect: [10.0, 20.0, 500.0, 400.0], placement: None } }],
+            zooms: [(name.to_owned(), 0.8)].into_iter().collect(),
+        }
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("labcraft-config-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    /// ide.md 3: each project keeps its own, and two windows of LabCraft, each on its project, lose nothing of the other.
+    #[test]
+    fn each_project_keeps_what_it_had_open() {
+        let folder = scratch("projects");
+        let open = || SettingsStore::<Prefs>::open(Location::Dir(folder.clone())).0;
+        let (mut one, mut two) = (open(), open());
+        for (store, project) in [(&mut one, "/one"), (&mut two, r"D:\two")] {
+            store.update(|prefs| {
+                prefs.opened(project.to_owned());
+                prefs.projects.insert(project.to_owned(), left_with("main"));
+            });
+            store.flush().unwrap();
+        }
+        // The first one writes again, a tab later.
+        one.update(|prefs| {
+            prefs.projects.insert("/one".to_owned(), left_with("helper"));
+        });
+        one.flush().unwrap();
+        let (read, report) = SettingsStore::<Prefs>::open(Location::Dir(folder.clone()));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(report.section_errors.is_empty(), "{:?}", report.section_errors);
+        let projects = &read.get().projects;
+        assert_eq!(projects.get("/one"), Some(&left_with("helper")));
+        assert_eq!(projects.get(r"D:\two"), Some(&left_with("main")));
+        // Each is still among the recent ones: a project that the first one opens next drops neither.
+        assert!(read.get().recent.contains(&"/one".to_owned()) && read.get().recent.contains(&r"D:\two".to_owned()));
+    }
+
+    /// A window on its start page since before another LabCraft wrote a project reads what that one kept.
+    #[test]
+    fn a_project_opens_on_what_another_window_kept_since() {
+        let folder = scratch("since");
+        let open = || SettingsStore::<Prefs>::open(Location::Dir(folder.clone())).0;
+        let (mut waiting, mut other) = (open(), open());
+        other.update(|prefs| {
+            prefs.opened("/p".to_owned());
+            prefs.projects.insert("/p".to_owned(), left_with("helper"));
+        });
+        other.flush().unwrap();
+        read_left_open(&mut waiting, "/p");
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(waiting.get().projects.get("/p"), Some(&left_with("helper")));
+        assert!(!waiting.is_dirty(), "it is read, not to be written");
+    }
+
+    /// A project that is no longer among the recent ones loses what it had open, in the file too.
+    #[test]
+    fn only_the_recent_projects_keep_what_they_had_open() {
+        let folder = scratch("recent");
+        let open = || SettingsStore::<Prefs>::open(Location::Dir(folder.clone())).0;
+        let mut store = open();
+        for at in 0..=MAX_RECENT {
+            store.update(|prefs| {
+                prefs.opened(format!("/{at}"));
+                prefs.projects.insert(format!("/{at}"), left_with("main"));
+            });
+            store.flush().unwrap();
+        }
+        let read = open();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(read.get().projects.len(), MAX_RECENT);
+        assert!(!read.get().projects.contains_key("/0"));
+    }
+
+    /// What does not read of one project is left out, said as the other values that do not read; the rest stays.
+    #[test]
+    fn damaged_tabs_of_a_project_leave_the_other_settings() {
+        let folder = scratch("damaged-tabs");
+        let config = "schema_version = 1\nrecent = [\"/p\", \"/q\"]\nviewer_taken = true\n\n[projects.\"/p\"]\nzooms = 3\n\n[projects.\"/q\".zooms]\nmain = 0.5\n";
+        std::fs::write(folder.join("config.toml"), config).unwrap();
+        let (read, report) = SettingsStore::<Prefs>::open(Location::Dir(folder.clone()));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(report.section_errors.len(), 1, "{:?}", report.section_errors);
+        assert_eq!(read.get().recent, ["/p", "/q"]);
+        assert_eq!(read.get().projects.get("/p"), None);
+        assert_eq!(read.get().projects.get("/q").and_then(|left| left.zooms.get("main")), Some(&0.5));
     }
 
     #[test]
@@ -435,6 +571,8 @@ struct Pending {
     reply: Reply,
     /// Where the copy of the examples is, said once it is open.
     said: Option<String>,
+    /// What the project had open when it was last shown.
+    left: Option<LeftOpen>,
 }
 
 /// A copy of the examples, there now.
@@ -575,6 +713,9 @@ impl App {
             self.another_window(folder, file.as_deref());
             return;
         }
+        read_left_open(&mut self.prefs, &folder.display().to_string());
+        // A new project has its one function, whatever was in its folder before.
+        let left = self.left_open(folder).filter(|_| !new);
         let opening = Opening {
             folder: folder.to_path_buf(),
             lib_paths: self.options.lib_paths.clone(),
@@ -582,6 +723,7 @@ impl App {
             style: self.options.style.clone(),
             new,
             function: file.as_deref().and_then(labcraft_ide::function_of_file),
+            tabs: left.as_ref().map(|left| left.open.clone()),
             windows: labcraft_ide::opens_windows(ctx),
             gesture_wait: labcraft_engine::gesture::WAIT,
         };
@@ -589,10 +731,28 @@ impl App {
         match Handle::spawn(opening, Box::new(move || wake.request_repaint())) {
             Ok((handle, reply)) => {
                 self.start.problem = None;
-                self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply, said });
+                self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply, said, left });
             }
             Err(error) => self.not_opened(folder, &error.to_string()),
         }
+    }
+
+    /// What the project of `folder` had open when it was last shown; none for one that is not recent.
+    fn left_open(&self, folder: &Path) -> Option<LeftOpen> {
+        self.prefs.get().projects.get(&folder.display().to_string()).cloned()
+    }
+
+    /// Keeps what the project shown has open, along the work: a crash loses nothing of it.
+    fn keep_open(&mut self) {
+        let Some((folder, left)) = self.folder.as_ref().zip(self.ide.left_open()) else { return };
+        let folder = folder.display().to_string();
+        if self.prefs.get().projects.get(&folder) == Some(left) {
+            return;
+        }
+        let left = left.clone();
+        self.prefs.update(|prefs| {
+            prefs.projects.insert(folder, left);
+        });
     }
 
     /// The start page says why `folder` does not open, and what the window lost at its start, if that is not said yet.
@@ -645,17 +805,15 @@ impl App {
                 } else if let Some(said) = pending.said.or(there) {
                     self.ide.tell(said);
                 }
+                // What it had open (ide.md 3): the places of its windows and the zooms; its session has its tabs.
+                self.ide.reopen(pending.left.unwrap_or_default());
                 // The file of the command line (cli.md 8), or the first of the examples (ide.md 10).
                 if let Some(file) = &pending.file {
                     self.ide.open_on(&pending.handle, file);
                 }
                 self.project = Some(pending.handle);
                 self.folder = Some(pending.folder);
-                self.prefs.update(|prefs| {
-                    prefs.recent.retain(|recent| *recent != folder);
-                    prefs.recent.insert(0, folder);
-                    prefs.recent.truncate(MAX_RECENT);
-                });
+                self.prefs.update(|prefs| prefs.opened(folder));
                 self.recent_changed(ctx);
             }
             Err(error) => self.not_opened(&pending.folder, &error.message),
@@ -1211,7 +1369,12 @@ impl eframe::App for App {
             self.save_window();
             self.keep_policies();
         }
-        self.prefs.tick(Instant::now());
+        self.keep_open();
+        // The store writes after a moment without changes: a frame for it, should nothing else ask for one. One that
+        // comes a little early asks again.
+        if let Some(due) = self.prefs.tick(Instant::now()).next_deadline {
+            ctx.request_repaint_after(due.saturating_duration_since(Instant::now()));
+        }
         self.dialogs.show_pending(Some(&*frame));
     }
 

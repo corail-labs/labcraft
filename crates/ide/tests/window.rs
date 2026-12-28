@@ -306,26 +306,38 @@ fn harness_with(host: Fake, prefs: Prefs) -> Harness<'static, State> {
 
 /// [`harness_with`], in a window whose frame was decided so: the top bar has the buttons of the window where the app draws them.
 fn harness_framed(host: Fake, prefs: Prefs, frame: Option<craft_window::policy::Decision>) -> Harness<'static, State> {
+    let mut harness = harness_built(host, prefs, frame, |_, _, _| {});
+    steps(&mut harness, 4);
+    harness
+}
+
+/// [`harness_framed`], with what `setup` does before the first frame, and only the frames that egui_kittest runs as it is
+/// built.
+fn harness_built(
+    host: Fake,
+    prefs: Prefs,
+    frame: Option<craft_window::policy::Decision>,
+    setup: impl FnOnce(&egui::Context, &mut Ide, &Fake),
+) -> Harness<'static, State> {
     // The runtime is installed before the first pass the harness runs, and fed for it too.
     let ctx = egui::Context::default();
     install_runtime(&ctx, frame);
     let mut ide = Ide::new(&ctx, prefs);
+    setup(&ctx, &mut ide, &host);
     ide.before_input(&ctx);
     let builder = Harness::builder()
         .with_size(egui::vec2(1280.0, 800.0))
         .with_context(ctx)
         .allow_missing_glyphs()
         .renderer(OneAtATime(Some(LazyRenderer::default())));
-    let mut harness = builder.build_ui_state(
+    builder.build_ui_state(
         |ui, state: &mut State| {
             let host: Option<&dyn Host> = if state.closed { None } else { Some(&state.host) };
             let outward = state.ide.show(ui, host, &state.start);
             state.outward.extend(outward);
         },
         State { ide, host, outward: Vec::new(), start: StartList::default(), closed: false },
-    );
-    steps(&mut harness, 4);
-    harness
+    )
 }
 
 /// Held while a harness touches the GPU (#763). egui_kittest gives each harness its own device, on the CPU adapter it
@@ -5993,6 +6005,8 @@ mod planned;
 mod project_lines;
 #[path = "window/project_menu.rs"]
 mod project_menu;
+#[path = "window/reopen.rs"]
+mod reopen;
 #[path = "window/right_click_node.rs"]
 mod right_click_node;
 #[path = "window/save.rs"]

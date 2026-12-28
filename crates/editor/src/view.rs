@@ -32,11 +32,13 @@ pub struct Viewport {
     pub zoom_moved: bool,
     /// A zoom the host asked for, 1 for 100 %, which the next frame sets around the centre of the canvas.
     pub asked: Option<f32>,
+    /// The zoom is one that was chosen, by a gesture or asked by the host: not that of a fit.
+    pub chosen: bool,
 }
 
 impl Default for Viewport {
     fn default() -> Self {
-        Viewport { zoom: 1.0, origin: Vec2::ZERO, fitted: false, changed: f64::NEG_INFINITY, zoom_moved: false, asked: None }
+        Viewport { zoom: 1.0, origin: Vec2::ZERO, fitted: false, changed: f64::NEG_INFINITY, zoom_moved: false, asked: None, chosen: false }
     }
 }
 
@@ -80,9 +82,11 @@ impl Viewport {
             self.origin = ((size - rect.size() / zoom) / 2.0).min(Vec2::ZERO) - Vec2::new(0.0, above);
             self.fitted = true;
             self.changed = now;
+            self.chosen = false;
         }
         if sized && let Some(zoom) = self.asked.take() {
             self.zoom_about(zoom, rect.size() / 2.0, now);
+            self.chosen = true;
         }
         if pan {
             self.origin -= response.drag_delta() / self.zoom;
@@ -92,6 +96,7 @@ impl Viewport {
             if factor != 1.0 {
                 let anchor = pointer.unwrap_or(rect.center());
                 self.zoom_about(self.zoom * factor, anchor - rect.min, now);
+                self.chosen = true;
             } else if scroll != Vec2::ZERO && !wheel_taken {
                 self.origin -= scroll / self.zoom;
             }

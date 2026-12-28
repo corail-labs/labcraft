@@ -1169,6 +1169,31 @@ fn a_zoom_moved_by_the_host_settles_as_a_gesture() {
     assert_eq!(canvas.viewport(), (0.8, Vec2::new(20.0, 0.0)));
 }
 
+/// The zoom that a project keeps is one that was chosen, by a gesture or asked: a canvas that fits keeps none.
+#[test]
+fn a_zoom_is_kept_when_it_was_chosen() {
+    let ctx = context();
+    install_fonts(&ctx);
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawing(ARMS, &ViewState::default()), false);
+    assert_eq!(canvas.zoom_to_keep(), None);
+    frame_with(&ctx, &mut canvas, 0.0, Vec::new());
+    assert_eq!(canvas.zoom_to_keep(), Some(None));
+    let fitted = canvas.viewport().0;
+    let over = egui::Event::PointerMoved(Pos2::new(100.0, 100.0));
+    frame_with(&ctx, &mut canvas, 0.1, vec![over]);
+    frame_with(&ctx, &mut canvas, 0.2, vec![egui::Event::Zoom(0.5)]);
+    assert_eq!(canvas.zoom_to_keep(), Some(Some(fitted * 0.5)));
+    canvas.fit();
+    assert_eq!(canvas.zoom_to_keep(), None);
+    frame_with(&ctx, &mut canvas, 0.3, Vec::new());
+    assert_eq!(canvas.zoom_to_keep(), Some(None));
+    canvas.zoom_to(2.0);
+    assert_eq!(canvas.zoom_to_keep(), None);
+    frame_with(&ctx, &mut canvas, 0.4, Vec::new());
+    assert_eq!(canvas.zoom_to_keep(), Some(Some(2.0)));
+}
+
 /// `a` is read three times; the line between `a` and `y` has no name.
 const UNNAMED: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64, z: f64) {\n    a = core.mul(x, 2.0)\n    _ = core.add(a, 1.0)\n    \
                        y = core.neg(a)\n    z = core.mul(a, 3.0)\n}\n";

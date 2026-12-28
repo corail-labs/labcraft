@@ -75,6 +75,7 @@ impl Window {
             style: None,
             new: false,
             function: None,
+            tabs: None,
             windows: false,
             gesture_wait,
         };

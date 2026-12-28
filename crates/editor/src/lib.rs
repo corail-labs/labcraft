@@ -1187,6 +1187,13 @@ impl Canvas {
         (self.viewport.zoom, self.viewport.origin)
     }
 
+    /// What of the zoom a project keeps (ide.md 3), once the canvas is painted: the zoom that was chosen, by a gesture or by
+    /// [`Canvas::zoom_to`], or none when the canvas fits the drawing. None at all while it was not painted yet, or a fit or a
+    /// zoom asked waits for the next frame.
+    pub fn zoom_to_keep(&self) -> Option<Option<f32>> {
+        (self.viewport.fitted && self.viewport.asked.is_none()).then_some(self.viewport.chosen.then_some(self.viewport.zoom))
+    }
+
     pub fn set_viewport(&mut self, zoom: f32, origin: Vec2) {
         self.viewport.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         self.viewport.origin = origin;

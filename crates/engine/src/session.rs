@@ -288,6 +288,12 @@ impl Session {
         self.view.open_on = function;
     }
 
+    /// The next `view.open` puts back these tabs and windows, those whose function or type is still there, unless the
+    /// setting `view.restore_tabs` is off (ide.md 3). Not a command: what a host keeps of a project is its own.
+    pub fn reopen(&mut self, left: Option<crate::view::OpenTabs>) {
+        self.view.reopen = left;
+    }
+
     /// Calls `hook` with the name of each function just before the viewer draws it: the worker of the web viewer tells
     /// its page, so that a trap while drawing is put down to that function, whichever command drew it (`view.open` draws
     /// the first one, or that of [`Session::open_on`]). Not a command, as [`Session::skip_drawing`].

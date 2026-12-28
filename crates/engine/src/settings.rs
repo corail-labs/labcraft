@@ -87,6 +87,7 @@ pub const VALUES_SHOWN: &str = "view.values_shown";
 pub const PREVIEW_TABS: &str = "view.preview_tabs";
 pub const FUNCTIONS_IN_WINDOWS: &str = "view.functions_in_windows";
 pub const CLICK_RAISES_WINDOW: &str = "view.click_raises_window";
+pub const RESTORE_TABS: &str = "view.restore_tabs";
 pub const SCROLL_BARS: &str = "view.scroll_bars";
 pub const GESTURE_HINTS: &str = "view.gesture_hints";
 pub const CONSTANT_NAMES: &str = "view.constant_names";
@@ -163,6 +164,13 @@ pub const KEYS: &[Key] = &[
         CLICK_RAISES_WINDOW,
         "A click brings a window to the front",
         "While every function has its window, a single click in Project on one that is open brings its window to the front; the keyboard stays in Project.",
+        Kind::Bool(true),
+        false,
+    ),
+    key(
+        RESTORE_TABS,
+        "Reopen tabs and windows",
+        "A project opens with the tabs and the windows that it had when it was last closed. Off, it opens on its first function. Not on the web.",
         Kind::Bool(true),
         false,
     ),
@@ -531,6 +539,7 @@ impl Stores {
             preview_tabs: on(PREVIEW_TABS),
             functions_in_windows: on(FUNCTIONS_IN_WINDOWS),
             click_raises_window: on(CLICK_RAISES_WINDOW),
+            restore_tabs: on(RESTORE_TABS),
             scroll_bars_always: named(SCROLL_BARS) == "always",
             gesture_hints: on(GESTURE_HINTS),
             constant_names: on(CONSTANT_NAMES),
@@ -615,6 +624,8 @@ pub struct Values {
     /// `view.click_raises_window`: a click in `Project` on what has its window brings it to the front, while every function has
     /// its window (ide.md 9).
     pub click_raises_window: bool,
+    /// `view.restore_tabs`: a project opens with the tabs and the windows that it had (ide.md 3).
+    pub restore_tabs: bool,
     /// `view.scroll_bars` is `always`: the scroll bars of the canvas show whenever the diagram goes past the view.
     pub scroll_bars_always: bool,
     /// `view.gesture_hints`: the status bar names the gestures on what the pointer is over (notation 2.6).

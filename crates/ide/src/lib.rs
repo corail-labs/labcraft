@@ -95,6 +95,7 @@ mod pill;
 mod planned;
 mod project;
 mod queue_depths;
+mod reopen;
 mod running;
 pub mod service;
 mod settings_dialog;
@@ -113,6 +114,7 @@ pub use detached::opens_windows;
 pub use host::{Host, LastStep, Reply, Snapshot, Texts};
 pub use messages::{Lasting, Notice, Offer};
 pub use pane::Pane;
+pub use reopen::{LeftOpen, WindowPlace};
 pub use running::{Heard, Outcome, RunOn, Running, default_bench};
 
 /// What the window keeps for the user (ide.md 1: the layout is the user's), which the app stores: the keys of the store
@@ -276,6 +278,13 @@ pub struct Place {
     /// Where it is on the desktop while it is a window of the system.
     #[serde(default)]
     pub placement: Option<Placement>,
+}
+
+impl Place {
+    /// That of a detached window as the layout has it, from the dock.
+    fn of(window: &Floating<Pane>) -> Place {
+        Place { rect: [window.rect.left(), window.rect.top(), window.rect.width(), window.rect.height()], placement: window.native.clone() }
+    }
 }
 
 /// The version of the window, as the top bar says it and a newer release is compared with (ide.md 2).
@@ -580,6 +589,8 @@ pub struct Ide {
     raise: Option<detached::Raise>,
     /// The windows of the detached tabs, as they open and as the user moves them.
     opening: detached::Opening,
+    /// What the project had open, put back as it opens, and what it has open now.
+    reopening: reopen::Reopening,
     /// The detached windows drawn as windows of the system at the last frame.
     native: HashSet<Opened>,
     /// The place of each detached window at the frame before, by the id of its floating window: the one that moves is
@@ -831,6 +842,7 @@ impl Ide {
             ordering: None,
             raise: None,
             opening: detached::Opening::default(),
+            reopening: reopen::Reopening::default(),
             native: HashSet::new(),
             places_seen: HashMap::new(),
             dock_at: egui::Vec2::ZERO,
@@ -2119,6 +2131,7 @@ impl Ide {
         self.brought = None;
         self.focus = None;
         self.opening.renew();
+        self.reopening.renew(self.settings.restore_tabs);
         self.column.at_open = None;
         self.placing.clear();
         self.palette_in = None;
@@ -3003,9 +3016,13 @@ impl Ide {
         for tab in &detached {
             let pane = Pane::of(tab);
             if !self.is_placing(tab) && !pane::is_floating(self.workspace.layout(), &pane) {
-                self.float(ctx, pane, view.in_windows);
-                self.opened_window(ctx, tab, view);
+                let back = self.float(ctx, pane, view.in_windows);
+                self.opened_window(ctx, tab, view, back);
             }
+        }
+        // Those that come with the project have come: a window opened from now on is a new one.
+        if view.folder.is_some() {
+            self.reopening.windows.clear();
         }
         self.opening.seen(view);
         let gone: Vec<Pane> = self
@@ -3037,6 +3054,7 @@ impl Ide {
                 }
             }
         }
+        self.bring_back(ctx);
         self.bring_without_keys(ctx);
         // A detached window asked for: to the front, with focus.
         if let Some(detached::Raise { tab, keys, since }) = self.raise.take_if(|raise| raise.keys) {
@@ -3069,9 +3087,14 @@ impl Ide {
         }
     }
 
-    /// Floats the tab of a function into a window of its own, at the place of the last detached window.
-    fn float(&mut self, ctx: &egui::Context, pane: Pane, in_windows: bool) {
-        let place = self.prefs.detached.clone();
+    /// Floats the tab of a function into a window of its own, at the place of the last detached window; a window that
+    /// comes back with its project, where it was. Whether it is one of those.
+    fn float(&mut self, ctx: &egui::Context, pane: Pane, in_windows: bool) -> bool {
+        let back = pane.tab().and_then(|tab| self.reopening.take_window(&tab));
+        let returns = back.is_some();
+        let was = back.flatten();
+        let placed = was.is_some();
+        let place = was.clone().or_else(|| self.prefs.detached.clone());
         // In the window of the project, kept within it: it may have shrunk since. A window of the system is not in it.
         let over = detached::opens_over(ctx);
         let rect = if in_windows && over && place.is_none() {
@@ -3085,9 +3108,23 @@ impl Ide {
         };
         // A window of the system opens where the last one was on the desktop, a second screen included.
         let placement = place.and_then(|place| place.placement).filter(|_| cfg!(feature = "native-windows"));
-        let (kept, placement, moved) = self.cascaded(ctx, rect.translate(-self.dock_at), placement);
+        // A window that comes back to a screen that is gone opens on one that is there, and its project keeps where it was
+        // until the user moves it.
+        let placement = match (placement, was.zip(pane.tab())) {
+            (Some(kept), Some((place, tab))) => {
+                let landed = detached::landing(ctx, &kept, rect.size());
+                if landed.position_px != kept.position_px || landed.normal.size != kept.normal.size {
+                    self.reopening.keep_away(reopen::WindowPlace { tab, place });
+                }
+                Some(landed)
+            }
+            (placement, _) => placement,
+        };
+        // A window that comes back goes where it was, counted from the dock already (`WindowPlace`), on top of another if
+        // it was; it is not the user who moved it there, so it is noted as a cascade is.
+        let (kept, placement, moved) = if placed { (rect, placement, true) } else { self.cascaded(ctx, rect.translate(-self.dock_at), placement) };
         if self.dock_apply(Action::float(pane.clone(), kept)).is_err() {
-            return;
+            return false;
         }
         if let Some(placement) = placement.clone() {
             let _ = self.dock_apply(Action::set_native(pane.clone(), Some(placement)));
@@ -3095,26 +3132,26 @@ impl Ide {
         if moved && let Some(window) = pane::floating_window(self.workspace.layout(), &pane) {
             self.opening.cascaded.insert(window.id, detached::Cascaded { rect: window.rect, placement });
         }
+        returns
     }
 
     /// The place of the detached windows, kept for the next one: that of the last one the user moved.
     fn keep_place(&mut self) {
         // As the layout has it, from the dock: when the dock moves in the window, no window is one the user moved.
-        let place_of = |window: &Floating<Pane>| Place {
-            rect: [window.rect.left(), window.rect.top(), window.rect.width(), window.rect.height()],
-            placement: window.native.clone(),
-        };
-        let same = |place: &Place, window: &Floating<Pane>| *place == place_of(window);
+        let same = |place: &Place, window: &Floating<Pane>| *place == Place::of(window);
         let detached = || self.workspace.layout().floating.iter().filter(|window| !pane::is_minimized(window) && window.panels().any(Pane::is_tab));
         // The window that moved, or that is new, since the frame before. One that a cascade placed is not where the user put it.
         let opening = &mut self.opening;
-        let moved = detached()
-            .find(|window| !self.places_seen.get(&window.id).is_some_and(|seen| same(seen, window)) && opening.moved_by_user(window))
-            .map(place_of);
+        let moved =
+            detached().find(|window| !self.places_seen.get(&window.id).is_some_and(|seen| same(seen, window)) && opening.moved_by_user(window));
+        for tab in moved.iter().flat_map(|window| window.panels().filter_map(|pane| pane.tab())) {
+            self.reopening.moved(&tab);
+        }
+        let moved = moved.map(Place::of);
         if moved.is_none() && self.places_seen.len() == detached().count() {
             return;
         }
-        self.places_seen = detached().map(|window| (window.id, place_of(window))).collect();
+        self.places_seen = detached().map(|window| (window.id, Place::of(window))).collect();
         let moved = moved.map(|mut place| {
             place.rect[0] += self.dock_at.x;
             place.rect[1] += self.dock_at.y;
@@ -3166,7 +3203,11 @@ impl Ide {
                     }
                     if first {
                         drawn.canvas.fit();
-                        drawn.fit_values = true;
+                        // The zoom that the project had it at, else room for the values of a run once they come.
+                        match self.reopening.zoom(function) {
+                            Some(zoom) => drawn.canvas.zoom_to(zoom),
+                            None => drawn.fit_values = true,
+                        }
                     }
                     // A step of an agent: what it touched, highlighted for a moment (ide.md 8).
                     if let Some(before) = before
@@ -3744,8 +3785,12 @@ impl Ide {
                     drawn.zoom_given = Some(zoom);
                     host.set_zoom(function, zoom);
                 }
+                if let Some(chosen) = drawn.canvas.zoom_to_keep() {
+                    self.reopening.painted(function, chosen);
+                }
             }
         }
+        self.note_left_open(view);
     }
 
     /// The tabs of functions and of types in the dock, docked or floating.
@@ -4248,6 +4293,8 @@ impl Ide {
         let view = host.snapshot().view;
         let Some(tab) = self.tab_asked(file, &view) else { return };
         if view.is_tab_detached(&tab) {
+            // Its window may come with the project, at the first frame: asked for, it takes the keyboard there.
+            self.opening.asked(tab.clone(), true);
             self.show_window_of(tab, false, &view);
         } else {
             self.panel_asked(panels::Asked::Front(tab), Some(host), &view, &mut Vec::new());
