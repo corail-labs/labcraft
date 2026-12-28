@@ -1702,7 +1702,8 @@ impl Ide {
         let toggles = if host.is_some() { self.area_toggles() } else { Vec::new() };
         // The title bar of the runtime paints its surface and its padding, at its own height: the panel adds nothing around it.
         let answers = egui::Panel::top("ide-top")
-            .frame(egui::Frame::new())
+            // The rows under the title of a column have no ground of their own.
+            .frame(kit_shell::theme::bar_frame(&kit_shell::theme::Tokens::of(ui.ctx())))
             .show_separator_line(false)
             .show(ui, |ui| {
                 let in_column = self.areas.is_column();

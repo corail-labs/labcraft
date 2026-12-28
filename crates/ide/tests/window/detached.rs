@@ -288,6 +288,8 @@ fn the_mark_in_the_bar_of_a_window_never_moves() {
         for (title, child) in children {
             assert!(child.marks.len() >= 16, "the mark is in the bar of {title} each time: {:?}", child.marks);
             assert!(child.marks.iter().all(|mark| *mark == child.marks[child.marks.len() - 1]), "{title}: {:?}", child.marks);
+            // In the middle of a bar 32 high (ide.md 9).
+            assert!((child.marks[0].center().y - 16.0).abs() < 1.0, "{title}: {:?}", child.marks[0]);
         }
     });
 }

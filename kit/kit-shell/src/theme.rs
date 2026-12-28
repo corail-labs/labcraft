@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use craft_theme::{AppSizes, ColorToken, SizeValue, ThemeDef, ThemeId};
+use craft_theme::{AppSizes, ColorToken, Size, SizeValue, ThemeDef, ThemeId};
+use craft_ui_contract::contract::{ShowContainer, ThemeScope};
+use craft_ui_shell::layout_components::Stack;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Rect, Shadow, Stroke, TextStyle, Theme, Vec2};
 
 /// A look: the same layout, other colours.
@@ -236,13 +238,30 @@ const PANEL_GAP: f32 = 6.0;
 /// The width of that line, in points.
 pub(crate) const EDGE: f32 = 1.0;
 
-/// The height of the top bar, in points, that of a detached window too.
+/// The height of the top bar of the window of the project, in points.
 const TOP_BAR: f32 = 36.0;
 
-/// The sizes of the runtime that the shell sets: the gap between the panels of the dock, and the height of the top bar.
+/// The height of a bar that has a title alone, in points: that of a detached window, and of the window as narrow as a column.
+pub(crate) const TITLE_ALONE: f32 = 32.0;
+
+/// The sizes of the runtime that the shell sets: the gap between the panels of the dock, and the height of a title bar in each
+/// of its two size sets, which [`title_alone`] chooses from.
 pub fn sizes() -> AppSizes {
-    let set = [("size.pane.gap", PANEL_GAP - 2.0 * EDGE), ("size.bar.title", TOP_BAR)];
-    AppSizes { all: set.map(|(name, size)| (name.to_owned(), SizeValue::Number(size))).into(), ..AppSizes::default() }
+    let set = |sizes: &[(&str, f32)]| sizes.iter().map(|&(name, size)| (name.to_owned(), SizeValue::Number(size))).collect();
+    AppSizes {
+        all: set(&[("size.pane.gap", PANEL_GAP - 2.0 * EDGE)]),
+        compact: set(&[("size.bar.title", TOP_BAR)]),
+        // The spaces of the compact set, so that the mark starts as far from the edge as in the top bar.
+        comfortable: set(&[("size.bar.title", TITLE_ALONE), ("space.pad.regular", 8.0), ("space.gap.item", 8.0), ("space.gap.tight", 2.0)]),
+        ..AppSizes::default()
+    }
+}
+
+/// Shows in `ui` a title bar of the runtime that has a title alone, lower than the top bar, and says whether its Close was
+/// clicked, as `bar` returns it. The runtime has no size of one bar: this one takes the other size set.
+pub fn title_alone(ui: &mut egui::Ui, mut bar: impl FnMut(&mut egui::Ui) -> bool) -> bool {
+    let room = Stack::new().fill_width().theme(ThemeScope::new().density(Size::Comfortable));
+    ShowContainer::show(room, ui, |ui, _| bar(ui)).inner.unwrap_or_default()
 }
 
 /// Rounds the corners of `panel`, drawn before in `ui` with square ones, inside the line that the dock draws: what is outside
