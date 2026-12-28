@@ -1,9 +1,10 @@
 //! A wire routed by hand (notation 2.4, 2.6): Alt and a drag on a segment moves it across, on the grid of 8, the
 //! segments on each side following, and the drop writes `wire … via` (`wire.route`). A segment that leaves a terminal
-//! gets a jog 16 from it, so that the wire still leaves the terminal in its direction *(proposed)*. A segment that
-//! several wires of the value share moves for all: the one dragged gets the route, and each other one that shared it
-//! becomes its branch, its junction where it left the segment (decision of the owner, 2026-11-17). Nothing is written
-//! during the drag, and the rest of the drawing stays where it is (decision of the owner, 2026-11-17).
+//! gets a jog 16 from it, so that the wire still leaves the terminal in its direction *(proposed)*. Where the wire comes
+//! back along the line of the segment, all that it has on that line moves with it (#960). A segment that several wires of
+//! the value share moves for all: the one dragged gets the route, and each other one that shared it becomes its branch,
+//! its junction where it left the segment (decision of the owner, 2026-11-17). Nothing is written during the drag, and
+//! the rest of the drawing stays where it is (decision of the owner, 2026-11-17).
 
 use egui::Pos2;
 use labcraft_diagram::Drawing;
@@ -69,9 +70,9 @@ impl Rerouting {
         let (a, b) = (*path.get(segment)?, *path.get(segment + 1)?);
         let vertical = a.0 == b.0;
         // The last vertical into a terminal on the top or the bottom edge has nowhere to go, nor the horizontal at the
-        // height it is reached from, which the drawing keeps.
+        // height it is reached from, which the drawing keeps, with what comes back along it.
         let into_edge = matches!((path.len().checked_sub(2).and_then(|at| path.get(at)), path.last()), (Some(a), Some(b)) if a.0 == b.0);
-        if into_edge && segment + 3 >= path.len() {
+        if into_edge && on_line(path, segment)?.1 + 2 >= path.len() {
             return None;
         }
         Some(Rerouting { group, reader, segment, vertical, from: at, by: 0, state: State::Dragging, asked_at: None, open: None })
@@ -168,19 +169,19 @@ impl Rerouting {
         if self.by == 0 {
             return Vec::new();
         }
-        let (Some(&a), Some(&b)) = (path.get(self.segment), path.get(self.segment + 1)) else { return Vec::new() };
+        let Some(line) = on_line(path, self.segment).and_then(|(first, end)| path.get(first..=end)) else { return Vec::new() };
         let Some(moved) = moved(path, self.segment, self.by, self.vertical) else { return Vec::new() };
         let origin = origin_of(drawing, self.group);
         let units = |points: &[At]| -> Vec<At> { points.iter().map(|&(x, y)| (unit(x - origin.0), unit(y - origin.1))).collect() };
         // The readers that leave it before the segment are the trunk it keeps: it leaves the last of them there, its
-        // junction; those that run along the segment follow it.
+        // junction; those that run along the segment, or along what moves with it, follow it.
         let mut junction: Option<(usize, i64, At)> = None;
         let mut followers = Vec::new();
         for (rank, (_, other)) in wire.readers.iter().enumerate() {
             if rank == self.reader {
                 continue;
             }
-            if shares(other, a, b) {
+            if line.windows(2).any(|pair| matches!(pair, &[a, b] if shares(other, a, b))) {
                 followers.push(rank);
                 continue;
             }
@@ -211,7 +212,10 @@ impl Rerouting {
             let Some((_, split)) = split(path, other) else { continue };
             let shifted = if self.vertical { (split.0 + self.by, split.1) } else { (split.0, split.1 + self.by) };
             let Some(point) = [shifted, split].into_iter().find(|&point| on_path(&moved, point) && on_units(point)) else { continue };
-            let Some(rest) = rest_from(other, split) else { continue };
+            // From the last point that the two have in common on, since it may have passed there once before it leaves.
+            let common = path.iter().zip(other).take_while(|(a, b)| a == b).count();
+            let Some(rest) = other.get(common.saturating_sub(1)..).and_then(|other| rest_from(other, split)) else { continue };
+            let mut bends = labcraft_diagram::turns(other);
             let mut points = vec![point];
             // Across or down from the junction to where the rest of it goes on, which keeps its shape.
             let mut tail = rest.clone();
@@ -224,12 +228,13 @@ impl Rerouting {
                 let corner = if next.0 == split.0 { (split.0, point.1) } else { (point.0, split.1) };
                 tail.insert(1, corner);
             }
-            let tail = labcraft_diagram::simplify(tail);
+            let tail = labcraft_diagram::simplify_keeping(tail, &bends);
             let trunk = labcraft_diagram::prefix_to(&moved, point).unwrap_or_default();
             points.extend(vias_of(drawing, wire.body, &tail, Start::Branch(&trunk), false));
             let mut drawn = trunk;
             drawn.extend(tail.iter().skip(1));
-            out.push((name.clone(), labcraft_diagram::simplify(drawn), units(&points)));
+            bends.extend(labcraft_diagram::turns(&moved));
+            out.push((name.clone(), labcraft_diagram::simplify_keeping(drawn, &bends), units(&points)));
         }
         out
     }
@@ -257,8 +262,18 @@ fn along(path: &[At], at: At) -> Option<(usize, i64)> {
 fn rest_from(path: &[At], at: At) -> Option<Vec<At>> {
     let (segment, _) = along(path, at)?;
     let mut rest = vec![at];
-    rest.extend(path.get(segment + 1..)?.iter().copied().filter(|&point| point != at));
+    rest.extend(path.get(segment + 1..)?.iter().copied().skip_while(|&point| point == at));
     Some(rest)
+}
+
+/// The points of `path` on the line of its segment `segment`, by the places of the first and the last: its two ends, and
+/// those before and after it where the wire comes back along that line, at a waypoint (notation 2.2, #679).
+fn on_line(path: &[At], segment: usize) -> Option<(usize, usize)> {
+    let (a, b) = (*path.get(segment)?, *path.get(segment + 1)?);
+    let there = |point: &&At| if a.0 == b.0 { point.0 == a.0 } else { point.1 == a.1 };
+    let before = path.get(..segment)?.iter().rev().take_while(there).count();
+    let after = path.get(segment + 2..)?.iter().take_while(there).count();
+    Some((segment - before, segment + 1 + after))
 }
 
 /// The origin of the coordinates of the frame of a wire, in hundredths (spec 11).
@@ -284,34 +299,40 @@ fn on_path(path: &[At], at: At) -> bool {
     path.windows(2).any(|pair| matches!(pair, &[a, b] if on(a, b, at)))
 }
 
-/// The path with its segment `segment` moved across by `by`: the segments on each side follow; one that leaves a
-/// terminal gets a jog 16 from it. None when the segment is too short for its jogs.
+/// The path with its segment `segment` moved across by `by`, and with it the segments before and after it on its line,
+/// where the wire comes back along it (#960): the segments on each side follow; one that leaves a terminal gets a jog 16
+/// from it. None when the segment at a terminal is too short for its jogs.
 pub(crate) fn moved(path: &[At], segment: usize, by: i64, vertical: bool) -> Option<Vec<At>> {
-    let last = path.len().checked_sub(1)?;
-    let (a, b) = (*path.get(segment)?, *path.get(segment + 1)?);
+    let (first, end) = on_line(path, segment)?;
+    let line = path.get(first..=end)?;
     let shift = |point: At| if vertical { (point.0 + by, point.1) } else { (point.0, point.1 + by) };
-    // Along the segment, from `a` toward `b`, by `step`.
+    // Along a segment, from `from` toward `to`, by `step`.
     let toward = |from: At, to: At, step: i64| ((from.0 + (to.0 - from.0).signum() * step), (from.1 + (to.1 - from.1).signum() * step));
-    let length = (b.0 - a.0).abs() + (b.1 - a.1).abs();
-    let jogs = i64::from(segment == 0) + i64::from(segment + 1 == last);
-    if jogs > 0 && length <= JOG * jogs {
-        return None;
+    let (leaves, reaches) = (first == 0, end + 1 == path.len());
+    for (at, pair) in line.windows(2).enumerate() {
+        let &[a, b] = pair else { continue };
+        let jogs = i64::from(leaves && at == 0) + i64::from(reaches && at + 2 == line.len());
+        if jogs > 0 && (b.0 - a.0).abs() + (b.1 - a.1).abs() <= JOG * jogs {
+            return None;
+        }
     }
-    let mut out: Vec<At> = path.get(..segment).unwrap_or_default().to_vec();
-    if segment == 0 {
+    let mut out: Vec<At> = path.get(..first).unwrap_or_default().to_vec();
+    if let (true, &[a, b, ..]) = (leaves, line) {
         let stub = toward(a, b, JOG);
         out.extend([a, stub, shift(stub)]);
-    } else {
-        out.push(shift(a));
     }
-    if segment + 1 == last {
+    let between = line.get(usize::from(leaves)..line.len() - usize::from(reaches)).unwrap_or_default();
+    out.extend(between.iter().copied().map(shift));
+    if let (true, &[.., a, b]) = (reaches, line) {
         let stub = toward(b, a, JOG);
         out.extend([shift(stub), stub, b]);
-    } else {
-        out.push(shift(b));
-        out.extend(path.get(segment + 2..).unwrap_or_default());
     }
-    Some(labcraft_diagram::simplify(out))
+    out.extend(path.get(end + 1..).unwrap_or_default());
+    // The bends that the wire comes back from stay, moved with the line or not.
+    let mut bends = labcraft_diagram::turns(path.get(..=first).unwrap_or_default());
+    bends.extend(labcraft_diagram::turns(line).into_iter().map(shift));
+    bends.extend(labcraft_diagram::turns(path.get(end..).unwrap_or_default()));
+    Some(labcraft_diagram::simplify_keeping(out, &bends))
 }
 
 /// Where `other` leaves `path`, both from one source: the segment of `path` it leaves on, and the point. None when it
@@ -358,8 +379,9 @@ pub(crate) enum Start<'a> {
 /// point is its end, which `at` gives, and reached as a waypoint is. From one point to the next, the drawing takes the
 /// corner that [`labcraft_diagram::Walls`] gives; where that is not the way of `path`, its points between are written
 /// too, a corner or a bend that the route comes back from (#679), so that the wire dropped keeps the path dragged (#685,
-/// #834). From an output off its default side, nothing is written on the way round its block, which the drawing takes by
-/// itself (#852).
+/// #834); so is such a bend on the way across to the reader, and the end of a vertical that comes back to the height of
+/// the reader is not, since its approach goes there (#960). From an output off its default side, nothing is written on
+/// the way round its block, which the drawing takes by itself (#852).
 pub(crate) fn vias_of(drawing: &Drawing, body: usize, path: &[At], start: Start<'_>, open: bool) -> Vec<At> {
     let Some(&first) = path.first() else { return Vec::new() };
     // The way round the block of an output off its default side, which the drawing takes by itself (spec 11.2, #852): the points are those of the path from where it ends, which the wire leaves across.
@@ -373,6 +395,12 @@ pub(crate) fn vias_of(drawing: &Drawing, body: usize, path: &[At], start: Start<
     let mut targets: Vec<usize> = (1..segments).filter(|&at| matches!((path.get(at - 1), path.get(at)), (Some(a), Some(b)) if a.0 == b.0)).collect();
     if open && segments > 0 {
         targets.push(segments);
+    }
+    if !open
+        && let [.., before, at] = *targets.as_slice()
+        && before + 1 == at
+    {
+        targets.pop();
     }
     // The route that the drawing makes through the points written so far, from the source or along the trunk.
     let mut route = match (start, way) {
@@ -415,6 +443,12 @@ pub(crate) fn vias_of(drawing: &Drawing, body: usize, path: &[At], start: Start<
             out.push(target);
         }
         last = at;
+    }
+    let after = path.get(last..).unwrap_or_default();
+    if let Some(bend) = labcraft_diagram::turns(after).last()
+        && let Some(at) = after.iter().rposition(|point| point == bend)
+    {
+        out.extend(after.get(1..=at).unwrap_or_default());
     }
     out
 }
@@ -460,6 +494,17 @@ mod tests {
         let found = moved(&path, 1, 1_600, true).unwrap();
         assert_eq!(found, [(0, 0), (5_600, 0), (5_600, 8_000), (10_000, 8_000)]);
         assert_eq!(vias_of(&Drawing::default(), 0, &found, Start::Source, false), [(5_600, 8_000)]);
+    }
+
+    /// #960, worked by hand: a wire along one line from its source to its reader, which goes to 200, back to 150 and on to
+    /// 300. Whichever of its segments is dragged, the whole line goes down by 24, with a jog 16 from each terminal.
+    #[test]
+    fn a_line_that_the_wire_comes_back_along_moves_whole() {
+        let path = [(0, 0), (20_000, 0), (15_000, 0), (30_000, 0)];
+        let expected = [(0, 0), (1_600, 0), (1_600, 2_400), (20_000, 2_400), (15_000, 2_400), (28_400, 2_400), (28_400, 0), (30_000, 0)];
+        for segment in 0..3 {
+            assert_eq!(moved(&path, segment, 2_400, false).unwrap(), expected, "segment {segment}");
+        }
     }
 
     /// Two readers of one value: the second leaves the first at (40, 0), going down.

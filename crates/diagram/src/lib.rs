@@ -63,7 +63,7 @@ pub use ports::{
 };
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
-pub use route::{Walls, leaving, on_segment, prefix_to, simplify, simplify_keeping, through_points};
+pub use route::{Walls, leaving, on_segment, prefix_to, simplify, simplify_keeping, through_points, turns};
 pub use routing::Routing;
 pub use shape::{
     Area, ArmOf, ArrayBox, ArrayScroll, BEAD, BodyDrawn, BranchOf, CHEVRON_STROKE, COARSE_NODE, CategoryBox, Colour, Corner, Detail, Drawing,

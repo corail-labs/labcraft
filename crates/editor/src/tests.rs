@@ -16,6 +16,7 @@ mod access;
 mod branch_click;
 mod click_selects;
 mod clicks;
+mod coming_back;
 mod constants;
 mod corners;
 mod events;

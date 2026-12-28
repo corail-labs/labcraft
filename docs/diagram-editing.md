@@ -98,6 +98,7 @@ is level with it.
 - **A wire of the wrong type** is refused by default, and the reason is shown where it is dropped. Setting: "accept
   it": the file then holds it, `check` gives `LC3001` and the wire is drawn broken (2.5).
 - **Moving a wire.** A drag on a segment moves it across, on the grid of 8, the segments on each side following, and
+  with it what the wire has on the same line before and after it, where it comes back from a `via` point (#960); it
   writes `wire a -> b via (…)`; Alt and a drag on a wire start a branch instead.
   Setting: "drag on a wire", `route` by default; `branch` swaps the two, a plain drag starting the branch and Alt and a
   drag moving the segment. A wire whose segment cannot move (the last vertical into a terminal on the top or the bottom

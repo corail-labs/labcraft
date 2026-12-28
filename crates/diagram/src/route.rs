@@ -1994,7 +1994,7 @@ fn turns_back(a: (i64, i64), b: (i64, i64), c: (i64, i64)) -> bool {
 
 /// The points of a route where it turns back along its line: after [`simplify`], only the waypoints of the file that
 /// [`simplify_keeping`] kept.
-fn turns(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
+pub fn turns(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
     points
         .windows(3)
         .filter_map(|three| match three {
