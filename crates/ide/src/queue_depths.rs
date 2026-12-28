@@ -14,6 +14,8 @@ const SHOWN: usize = 100;
 pub struct QueueDepths {
     /// The panel `Run` shows this run at this frame: its queues are read at the next one.
     pub wanted: bool,
+    /// The last answer said that the run ended.
+    pub ended: bool,
     /// The call going, whose answer comes at a later frame: the window never waits on its session (architecture 12.7).
     asked: Option<Reply>,
     /// When to ask again, while no queue is open.
@@ -32,6 +34,7 @@ impl QueueDepths {
             self.asked = None;
             // An error, as once another run took its place in the session: what was read stays until the run is let go.
             if let Ok(answer) = result {
+                self.ended = answer.get("ended").and_then(Value::as_bool).unwrap_or(false);
                 self.lines = lines(&answer, function);
             }
             if self.lines.is_empty() {

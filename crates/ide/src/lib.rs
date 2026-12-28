@@ -2650,9 +2650,8 @@ impl Ide {
         let function = function?;
         match &self.running {
             Some(running) if running.function == function => {
-                let stopping = if running.stopping() { ", stopping" } else { "" };
-                let said = format!("Running{stopping}… {:.0} s", (now - running.started).max(0.0));
-                Some(panels::RunSaid { said, unrecorded: false, queues: running.queues.lines().to_vec() })
+                let ended = self.panel_values.as_ref().is_some_and(|values| running.run() == Some(values.run.as_str()) && values.ended());
+                Some(panels::RunSaid { said: running.said(ended, now), unrecorded: false, queues: running.queues.lines().to_vec() })
             }
             _ => self.outcomes.get(function).map(|outcome| panels::RunSaid {
                 said: outcome.said.clone(),

@@ -24,8 +24,14 @@ const MAIN: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (y: f64) {\n   
 const HELPER: &str = "labcraft 1\n\nuse core\n\n/// Adds one.\nfn helper(x: f64) -> (y: f64) {\n    y = core.add(x, 1.0)\n}\n";
 const BROKEN: &str = "labcraft 1\n\nuse core\n\nfn broken(x: f64) -> (y: f64) {\n    y = core.add(nowhere, 1.0)\n}\n";
 
+/// What `hold` calls the texts of the outputs of a run, which no command gives.
+const OUTPUT_TEXTS: &str = "output_texts";
+
 /// What the session answers a command.
 type Answer = Result<Value, labcraft_engine::CommandError>;
+
+/// The texts of the outputs of a run.
+type OutputTexts = Vec<Option<String>>;
 
 /// A session of `engine`, answered at once on the thread of the test; after each command it reads the trace of each
 /// window, as the desktop app does (`apps/labcraft/src/session.rs`).
@@ -41,6 +47,8 @@ struct Fake {
     /// A command whose replies are held until [`Fake::release`]: a session slow to answer.
     hold: RefCell<Option<&'static str>>,
     held: RefCell<Vec<(std::sync::mpsc::Sender<Answer>, Answer)>>,
+    /// The texts of the outputs of a run, held while `hold` is [`OUTPUT_TEXTS`].
+    held_texts: RefCell<Vec<(std::sync::mpsc::Sender<OutputTexts>, OutputTexts)>>,
     /// `project.describe` fails, as a project that does not describe itself.
     describe_fails: std::cell::Cell<bool>,
     /// The problems that last which the session gives.
@@ -59,6 +67,9 @@ impl Fake {
     fn release(&self) {
         for (sender, result) in self.held.borrow_mut().drain(..) {
             let _ = sender.send(result);
+        }
+        for (sender, texts) in self.held_texts.borrow_mut().drain(..) {
+            let _ = sender.send(texts);
         }
     }
 }
@@ -134,7 +145,13 @@ impl Host for Fake {
     }
 
     fn output_texts(&self, run: &str) -> labcraft_ide::Texts {
-        labcraft_ide::Texts::ready(self.session.borrow().runs().output_texts(run).unwrap_or_default())
+        let texts = self.session.borrow().runs().output_texts(run).unwrap_or_default();
+        if *self.hold.borrow() == Some(OUTPUT_TEXTS) {
+            let (sender, held) = labcraft_ide::Texts::channel();
+            self.held_texts.borrow_mut().push((sender, texts));
+            return held;
+        }
+        labcraft_ide::Texts::ready(texts)
     }
 }
 
@@ -187,6 +204,7 @@ fn fake_in(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>, shipp
         scripted: RefCell::default(),
         hold: RefCell::default(),
         held: RefCell::default(),
+        held_texts: RefCell::default(),
         describe_fails: std::cell::Cell::default(),
         notices: RefCell::default(),
         slow_settings: std::cell::Cell::default(),
@@ -1323,6 +1341,29 @@ fn answer() -> (y: f64) {
         steps(&mut harness, 4);
         assert!(harness.query_by_label_contains("Ended").is_some(), "record {record}: the run ended");
         assert_eq!(harness.query_by_label_contains(stale).is_some(), !record, "record {record}");
+    }
+}
+
+/// Once a run ended, the session reads its trace before it gives the texts of its outputs: the panel `Run` says that the run is
+/// finishing, not that it goes on (#560).
+#[test]
+fn a_run_that_ended_is_finishing_until_its_outcome_is_there() {
+    for (record, finishing) in [(true, "Finishing: reading the trace…"), (false, "Finishing…")] {
+        let mut harness = bench_harness(false, "light");
+        if record {
+            run_in_palette(&mut harness, "ide.record_values");
+        }
+        *harness.state().host.hold.borrow_mut() = Some(OUTPUT_TEXTS);
+        let report = json!({ "status": "ok", "run": "r1", "function": "answer", "clock": { "real_ms": 9.0 }, "outputs": [] });
+        harness.state().host.scripted.borrow_mut().push_back(report);
+        harness.key_press(Key::F5);
+        steps(&mut harness, 6);
+        assert!(harness.query_by_label(finishing).is_some(), "record {record}: the run ended");
+        assert!(harness.query_by_label_contains("Running").is_none(), "record {record}: it no longer goes on");
+        harness.state().host.release();
+        steps(&mut harness, 2);
+        assert!(harness.query_by_label("Ended in 9 ms").is_some(), "record {record}: its outcome");
+        assert!(harness.query_by_label_contains("Finishing").is_none(), "record {record}");
     }
 }
 
@@ -5153,6 +5194,32 @@ fn the_operator_window_says_why_run_refuses_a_value() {
     harness.get_by_label("Run drive").click();
     steps(&mut harness, 3);
     assert_eq!(last_start(&harness)["panel"]["level"], json!("2 V"));
+}
+
+/// While the values of a panel are read, the session learns there that the run ended, and reads its trace before it answers
+/// `run.status`: the bar of the operator window says that the run is finishing as soon as its panel says so (#560).
+#[test]
+fn the_operator_window_says_that_a_run_is_finishing_before_its_report_comes() {
+    let mut harness = drive_window();
+    run_in_palette(&mut harness, "ide.record_values");
+    type_into(&mut harness, "level", "2 V");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 2);
+    harness.get_by_label("Run drive").click();
+    steps(&mut harness, 3);
+    assert_eq!(said_in(&harness, "Running…"), ["operator"]);
+    *harness.state().host.hold.borrow_mut() = Some("run.status");
+    harness.get_by_label("stop").click();
+    steps(&mut harness, 2);
+    assert_eq!(ended(&mut harness).as_deref(), Some("ok"), "Stop ends the run cleanly");
+    steps(&mut harness, 6);
+    assert_eq!(said_in(&harness, "Finishing: reading the trace…"), ["operator"]);
+    assert!(said_in(&harness, "Running").is_empty(), "the run no longer goes on");
+    *harness.state().host.hold.borrow_mut() = None;
+    harness.state().host.release();
+    steps(&mut harness, 6);
+    assert!(said_in(&harness, "Finishing").is_empty());
+    assert_eq!(said_in(&harness, "Ended in"), ["operator"]);
 }
 
 /// The same for a value entered with Enter, which a run that starts takes away, and for one that the run refuses

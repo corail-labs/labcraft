@@ -589,7 +589,9 @@ a click shows the split (`view.set_view` with `view: text` or `view: panel`, and
 goes back to the diagram alone; then, apart, the run of the function: `Run` (F5), which runs it with `run.start` and
 follows the run to its end, and `Abort` (Shift+F5), `run.abort`; one run at a time, as the session has (commands.md 4).
 `Run` gives no arguments yet: it is greyed for a function with an input that has no default, its hover naming the
-input (`LC8103`, cli.md 6.6), and for a function declared `extern`, which has no body to run (`LC8113`, cli.md 6.6). The `Run` panel says the run going, how it ended and its outputs. `Record values`, a toggle kept in the settings of the
+input (`LC8103`, cli.md 6.6), and for a function declared `extern`, which has no body to run (`LC8113`, cli.md 6.6). The `Run` panel says the run going, how it ended and its outputs. Between the two, once the run ended and
+until its outcome is there, it says that the run is finishing: with `Record values`, the session reads the trace first
+(`Finishing: reading the trace…`). The bar of the operator window says the same. `Record values`, a toggle kept in the settings of the
 user and off by default, makes a run write its trace (`trace: file`, commands.md 6.4), whose values show on the wires
 (notation 6.1); off, a run writes none. `Real time`, a toggle with a clock and a short text that says its state
 (`Real time` or `Simulated`), kept in the settings of the user (`run.real_time`) and on by default, is the clock of a

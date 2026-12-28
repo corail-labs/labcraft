@@ -278,6 +278,16 @@ impl Running {
         self.stop
     }
 
+    /// How it goes, in a few words. `ended`, what the values of its panel say: the session reads the trace of a run that
+    /// ended before it answers anything else (cli.md 7.4), so its report comes later than they do.
+    pub fn said(&self, ended: bool, now: f64) -> String {
+        if ended || self.queues.ended || self.finishing.is_some() {
+            return if self.record { "Finishing: reading the trace…" } else { "Finishing…" }.to_owned();
+        }
+        let stopping = if self.stop { ", stopping" } else { "" };
+        format!("Running{stopping}… {:.0} s", (now - self.started).max(0.0))
+    }
+
     /// Takes the answer of the session, and asks the next thing.
     pub fn follow(&mut self, host: &dyn Host, now: f64) -> Heard {
         // A run that ended waits for the texts of its outputs, which the session gives at a later frame, as a command's
@@ -506,6 +516,21 @@ mod tests {
                 ..Outcome::default()
             })
         );
+    }
+
+    #[test]
+    fn a_run_whose_queues_say_that_it_ended_is_finishing_before_its_report_comes() {
+        let queues = |ended: bool| Ok(json!({ "run": "r1", "ended": ended, "made": 0, "open": [] }));
+        let host = Scripted::new(vec![going("r1"), queues(false), queues(true)]);
+        let mut running = Running::start(&host, "main", 0.0, true, &RunOn::RealHardware, false);
+        assert_eq!(running.follow(&host, 0.0), Heard::Going);
+        let mut said = Vec::new();
+        for now in [0.0, 0.1, 1.0, 1.1] {
+            running.queues.wanted = true;
+            running.follow_queues(&host, now);
+            said.push(running.said(false, now));
+        }
+        assert_eq!(said, ["Running… 0 s", "Running… 0 s", "Running… 1 s", "Finishing: reading the trace…"]);
     }
 
     #[test]
