@@ -23,7 +23,7 @@ use crate::bindings::{Bindings, Designated, EntryInput, InsideEnds, Namesakes, O
 use crate::delete::{leave_out_holes, sources};
 use crate::layout::{Designation, Look, node_item, point_of, shown, value_of};
 use crate::model::Edit;
-use crate::names::{Renames, fresh, fresh_copy, rename_each_source, rename_in_bodies, rename_target, taken, taken_for_a_value};
+use crate::names::{Ends, Renames, fresh, fresh_copy, rename_each_source, rename_in_bodies, rename_target, taken, taken_for_a_value};
 use crate::places::{
     Slot, args, args_mut, bracket_name, hole_where_read, operand, operand_mut, out_of_after, reads_one, slots, slots_apart, value_places, value_slots,
 };
@@ -910,6 +910,60 @@ pub(crate) fn nodes_named(edit: &Edit, judge: &dyn Judge, is_renamed: impl Fn(Na
             _ => None,
         };
         found.extend(node.map(|loc| (item.id, loc.clone())));
+    }
+    Ok(found)
+}
+
+/// The ends of the entries of `layout` that name `value`, a value of a line, by the id of the entry, before a command renames it and leaves its
+/// name to other values: those of the wires that start at it, whatever other name of its value their end reads, and those that end at its line,
+/// a node or what gives an output. By a second name (`v = g`), another value of the name can be on the same wire: the entry starts at the one
+/// that the name reads where the entry ends (R-2, R-3). An entry that designates no wire, or several, names none of them, nor does an open wire:
+/// of a name of several values, it starts at an input or at none ([`crate::open::owners`]).
+pub(crate) fn entries_of(edit: &Edit, judge: &dyn Judge, value: &Value) -> Result<HashMap<Id, Ends>, EditError> {
+    let mut found = HashMap::new();
+    let (Some(layout), Bound::Line(line, _)) = (&edit.file.layout, &value.bound) else { return Ok(found) };
+    let is_named = |node: &NodeRef| !node.is_label && node.name == value.name;
+    let asked = |item: &LayoutItem| match &item.kind {
+        LayoutKind::Wire { from, to, .. } => is_named(&from.node) || is_named(&to.node),
+        LayoutKind::Node { node, .. } | LayoutKind::Frame { node: Some(node), .. } => is_named(node),
+        _ => false,
+    };
+    if !layout.items.iter().any(asked) {
+        return Ok(found);
+    }
+    let function = edit.body_function()?;
+    let nodes_of = entry_index(function, &index(function));
+    let outputs = OutputWires::of(edit, judge, function, &layout.items);
+    let mut left = Left::of(&outputs, &nodes_of);
+    let own = outputs.id_of(value);
+    let wire = own.and_then(|id| outputs.wire_of(id));
+    let is_another = |id: usize| Some(id) != own && outputs.wire_of(id) == wire;
+    let inside_ends = LazyCell::new(|| outputs.inside_ends(is_another));
+    let read_at = |node: &Loc, from: &TerminalRef, to: &TerminalRef| {
+        let inside = scope::statement(function, node).and_then(|line| inside_ends.end(line.id, from, to));
+        outputs.value_read(value.name, &inside.map_or_else(|| node.body.clone(), |end| node.sub(end.sub)))
+    };
+    let gives = |output: Name| outputs.given_by(output).is_some_and(|(giver, _)| giver == line);
+    for item in layout.items.iter().filter(|item| asked(item)) {
+        let ends = match &item.kind {
+            LayoutKind::Wire { from, to, .. } => match left.wire_into(from, to) {
+                Some((node, carried)) => {
+                    let starts = is_named(&from.node) && wire == Some(carried) && !read_at(node, from, to).is_some_and(is_another);
+                    Ends { starts, ends: node == line }
+                }
+                None if outputs.end_given(from, to).is_some() => {
+                    let is_taken = wire.is_some_and(|wire| outputs.takes_wire(wire, to.node.name));
+                    let starts = is_taken && !outputs.value_read(value.name, &[]).is_some_and(is_another);
+                    Ends { starts, ends: gives(to.node.name) }
+                }
+                None => Ends::default(),
+            },
+            LayoutKind::Node { node, .. } | LayoutKind::Frame { node: Some(node), .. } => {
+                Ends { starts: false, ends: named_by(&nodes_of, node) == Some(line) }
+            }
+            _ => continue,
+        };
+        found.insert(item.id, ends);
     }
     Ok(found)
 }

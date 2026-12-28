@@ -12,7 +12,7 @@ use crate::add::read_constant;
 use crate::bindings::OutputWires;
 use crate::layout::Labelled;
 use crate::model::Edit;
-use crate::names::{given, rename, taken};
+use crate::names::{given, rename_in_layout, rename_with_readers, taken};
 use crate::refs::{NodeName, find_nodes, nearest, node};
 use crate::scope::{self, Bound, Loc};
 use crate::wire::{edit_node_text, forget_wire, format_call, place_arg, statement_node, step_five, template_of};
@@ -57,7 +57,10 @@ pub(crate) fn value(edit: &mut Edit, judge: &dyn Judge, value: &str, name: &str,
         let new_name = edit.intern(name);
         // A name bound in several arms: each, so that the function names one value no more.
         for found in &values {
-            rename(edit, judge, found, new_name)?;
+            rename_with_readers(edit, judge, found, new_name)?;
+        }
+        if let Some(found) = values.first() {
+            rename_in_layout(edit, found.name, new_name, false);
         }
     }
     edited.names.insert("value", name.to_owned());
@@ -92,7 +95,7 @@ fn rename_label(edit: &mut Edit, from: Name, to: Name) -> Result<(), EditError> 
             }
         }
     }
-    crate::names::rename_in_layout(edit, from, to, true);
+    rename_in_layout(edit, from, to, true);
     Ok(())
 }
 

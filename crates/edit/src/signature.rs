@@ -208,30 +208,19 @@ fn gives_unread_output(edit: &Edit, judge: &dyn Judge, function: &labcraft_graph
         && readers(edit, judge, function, value, &[]).is_empty()
 }
 
-/// [`rename_target`], with the entries of `layout` that name the node of the line. Those that end at the output are left to [`wires_to_output`].
+/// [`rename_target`], with the entries of `layout` that name the node of the line. Those that end at the output are left to
+/// [`forget_wires_to_output`].
 fn rename_line(edit: &mut Edit, judge: &dyn Judge, value: &Value, to: Name) -> Result<(), EditError> {
     let nodes = crate::fragment::nodes_named(edit, judge, |name| name == value.name)?;
     rename_target(edit, value, to)?;
     crate::fragment::follow_names(edit, &nodes)
 }
 
-/// The `wire` entries of `layout` that end at the output `from` (`wire e3 -> err`, spec 11): renamed to `to`, or taken out
-/// with none.
-fn wires_to_output(edit: &mut Edit, from: Name, to: Option<Name>) {
+/// Takes out the `wire` entries of `layout` that end at the output `name` (`wire e3 -> err`, spec 11).
+fn forget_wires_to_output(edit: &mut Edit, name: Name) {
     let Some(layout) = &mut edit.file.layout else { return };
-    let ends_here = |end: &labcraft_graph::TerminalRef| !end.node.is_label && end.node.name == from && end.terminal.is_none();
-    match to {
-        Some(to) => {
-            for item in &mut layout.items {
-                if let LayoutKind::Wire { to: end, .. } = &mut item.kind
-                    && ends_here(end)
-                {
-                    end.node.name = to;
-                }
-            }
-        }
-        None => layout.items.retain(|item| !matches!(&item.kind, LayoutKind::Wire { to: end, .. } if ends_here(end))),
-    }
+    let ends_here = |end: &labcraft_graph::TerminalRef| !end.node.is_label && end.node.name == name && end.terminal.is_none();
+    layout.items.retain(|item| !matches!(&item.kind, LayoutKind::Wire { to: end, .. } if ends_here(end)));
 }
 
 /// A name that a terminal takes: one name of the language, free on its side.
@@ -499,7 +488,7 @@ pub(crate) fn remove(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, ed
                 }
             }
             if shared {
-                wires_to_output(edit, name, None);
+                forget_wires_to_output(edit, name);
             }
             edit.body_function_mut()?.signature.outputs.remove(at);
         }
@@ -580,11 +569,8 @@ fn rename_terminal(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, new:
             let to = edit.intern(new);
             let shared = function.signature.params.iter().any(|param| param.name == from);
             if let Some(value) = &given {
-                if shared {
-                    // `err = e3` beside the input `err`: what reads `err` reads the input; only the line changes.
-                    rename_line(edit, judge, value, to)?;
-                    wires_to_output(edit, from, Some(to));
-                } else {
+                // `err = e3` beside the input `err`: what reads `err` reads the input; only the line changes.
+                if !shared {
                     // Onto the name of an input, the value of the output would be read in place of the input: only while
                     // nothing reads it (notation 2.4).
                     let read = !readers(edit, judge, &function, value, &[]).is_empty() || crate::open::leaves(edit, from);
@@ -595,8 +581,8 @@ fn rename_terminal(edit: &mut Edit, judge: &dyn Judge, terminal: &Terminal, new:
                         )
                         .of("name"));
                     }
-                    rename(edit, judge, value, to)?;
                 }
+                rename(edit, judge, value, to)?;
             }
             if let Some(output) = edit.body_function_mut()?.signature.outputs.get_mut(at) {
                 output.name = to;

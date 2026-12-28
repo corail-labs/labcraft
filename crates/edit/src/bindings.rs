@@ -713,8 +713,33 @@ impl<'e> OutputWires<'e> {
 
     /// Whether the value `id`, by its index among those of the function, is on a wire that the output `output` takes.
     pub fn is_taken(&self, id: usize, output: Name) -> bool {
-        let found = self.found();
-        found.given.get(&output).zip(found.wires.get(&id)).is_some_and(|(given, wire)| given.sources.wires.contains(wire))
+        self.wire_of(id).is_some_and(|wire| self.takes_wire(wire, output))
+    }
+
+    /// Whether the output `output` takes the wire `wire`, or an element of its array does.
+    pub fn takes_wire(&self, wire: usize, output: Name) -> bool {
+        self.found().given.get(&output).is_some_and(|given| given.sources.wires.contains(&wire))
+    }
+
+    /// The index of `value` among those of the function, also of one that no reader of its name sees (R-2).
+    pub fn id_of(&self, value: &Value) -> Option<usize> {
+        self.found().bindings.values.iter().position(|other| other.name == value.name && other.bound == value.bound)
+    }
+
+    /// The wire of the value `id`, by its index among those of the function ([`Bindings::wires`]).
+    pub fn wire_of(&self, id: usize) -> Option<usize> {
+        self.found().wires.get(&id).copied()
+    }
+
+    /// [`InsideEnds::of`] for the function.
+    pub fn inside_ends(&self, goes_first: impl Fn(usize) -> bool) -> InsideEnds {
+        let Found { bindings, wires, .. } = self.found();
+        InsideEnds::of(self.function, bindings, wires, goes_first)
+    }
+
+    /// The value that `name` reads in the body `frame` ([`Bindings::read`]).
+    pub fn value_read(&self, name: Name, frame: &[Step]) -> Option<usize> {
+        self.found().bindings.read(name, frame)
     }
 
     /// The wires once a command has put other nodes in the place of the lines that `is_gone` takes, with those inside them: for the entries that
@@ -761,8 +786,7 @@ impl<'e> OutputWires<'e> {
 
     /// The wire of the value that `name` reads in the body `frame` ([`Bindings::wires`]).
     pub fn wire_read(&self, name: Name, frame: &[Step]) -> Option<usize> {
-        let found = self.found();
-        found.wires.get(&found.bindings.read(name, frame)?).copied()
+        self.wire_of(self.value_read(name, frame)?)
     }
 
     fn found(&self) -> &Found {

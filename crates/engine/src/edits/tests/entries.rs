@@ -775,6 +775,105 @@ fn the_entries_of_a_node_follow_its_name_beside_another_of_that_name() {
     assert!(!check(&now).iter().any(|found| found.contains("LC5004")), "{now}");
 }
 
+/// Commands.md 9.1: beside another value of its name, in an arm or an input, the entries of an output follow the new name of its line, and those
+/// of the other value stay (#1234).
+#[test]
+fn the_entries_of_an_output_follow_its_name_beside_a_value_of_that_name() {
+    // Each function, its entries, the command, and the entries after. `check` finds nothing after a rename.
+    let rename = || ("signature.rename", json!({ "terminal": "output v", "name": "total" }));
+    let node = "labcraft 1\n\nuse core\n\nfn h(k: i32, n: i32) -> (v: i32, w: i32, y: i32) {\n    v = core.add(k, 8)\n    w = match k {\n        1 => {\n            v = core.neg(n)\n            yield v\n        }\n        _ => yield n\n    }\n    y = core.neg(v)\n}\n";
+    type Case = (&'static str, &'static [&'static str], (&'static str, Value), &'static [&'static str]);
+    let cases: [Case; 13] = [
+        (
+            "labcraft 1\n\nuse core\n\nfn h(k: i32, n: i32) -> (v: i32, w: i32) {\n    v = match k {\n        1 => {\n            v = core.add(n, 8)\n            yield v\n        }\n        _ => yield n\n    }\n    w = core.neg(v)\n}\n",
+            &["k -> v", "n -> v.a", "v -> w"],
+            rename(),
+            &["k -> total", "n -> v.a", "total -> w"],
+        ),
+        // The value of the arm is no node: it only gives `n` a second name.
+        (
+            "labcraft 1\n\nuse core\n\nfn h(k: i32, n: i32) -> (v: i32) {\n    v = match k {\n        1 => {\n            v = n\n            yield v\n        }\n        _ => yield 1\n    }\n}\n",
+            &["node v at (200, 24)", "k -> v"],
+            rename(),
+            &["node total at (200, 24)", "k -> total"],
+        ),
+        (node, &["k -> v", "n -> v", "v -> w", "v -> y"], rename(), &["k -> total", "n -> v", "total -> y", "v -> w"]),
+        (
+            "labcraft 1\n\nuse core\n\nfn h(k: i32, n: i32) -> (v: i32, w: i32, y: i32) {\n    q = core.neg(n)\n    v = q\n    w = match k {\n        1 => {\n            v = core.abs(n)\n            yield v\n        }\n        _ => yield n\n    }\n    y = core.neg(v)\n}\n",
+            &["n -> v", "q -> v", "v -> w", "v -> y"],
+            rename(),
+            &["n -> v", "q -> total", "total -> y", "v -> w"],
+        ),
+        // `v` is an input too.
+        (
+            "labcraft 1\n\nuse core\n\nfn h(v: i32, n: i32) -> (v: i32, w: i32) {\n    q = core.add(n, v)\n    v = q\n    w = match n {\n        1 => {\n            v = core.abs(n)\n            yield v\n        }\n        _ => yield n\n    }\n}\n",
+            &["n -> v", "q -> v", "v -> w"],
+            rename(),
+            &["n -> v", "q -> total", "v -> w"],
+        ),
+        // The node takes its own name back.
+        (
+            node,
+            &["k -> v", "n -> v", "v -> w", "v -> y"],
+            ("signature.remove", json!({ "terminal": "output v" })),
+            &["k -> sum", "n -> v", "sum -> y", "v -> w"],
+        ),
+        (
+            node,
+            &["k -> v", "n -> v", "v -> w", "v -> y"],
+            ("wire.disconnect", json!({ "wire": "v -> output v" })),
+            &["k -> sum", "n -> v", "sum -> y", "v -> w"],
+        ),
+        // The line takes the name of the output.
+        (
+            "labcraft 1\n\nuse core\n\nfn h(k: i32, n: i32) -> (v: i32, w: i32) {\n    t = core.add(k, 8)\n    w = match k {\n        1 => {\n            t = core.neg(n)\n            yield t\n        }\n        _ => yield n\n    }\n}\n",
+            &["k -> t", "n -> t", "t -> w"],
+            ("wire.connect", json!({ "from": "t", "to": "output v" })),
+            &["k -> v", "n -> t", "t -> w"],
+        ),
+        // The output is a second name of the wire of another value of its name, which the end of the entry reads: the input (R-2).
+        (
+            "labcraft 1\n\nuse core\n\nfn h(v: i32, n: i32) -> (v: i32, w: i32) {\n    g = v\n    m = core.neg(v)\n    v = g\n    w = core.add(m, n)\n}\n",
+            &["v -> m"],
+            rename(),
+            &["v -> m"],
+        ),
+        // The value of the arm (R-3).
+        (
+            "labcraft 1\n\nuse core\n\nfn h(k: i32, n: i32) -> (v: i32, w: i32) {\n    q = core.neg(n)\n    v = q\n    w = match k {\n        1 => {\n            v = q\n            t = core.abs(v)\n            yield t\n        }\n        _ => yield n\n    }\n}\n",
+            &["v -> t"],
+            rename(),
+            &["v -> t"],
+        ),
+        // The value of the arm, where the wire ends at the structure from inside.
+        (
+            "labcraft 1\n\nuse core\n\nfn h(k: i32, n: i32) -> (v: i32, w: i32) {\n    q = core.neg(n)\n    v = q\n    w = match k {\n        1 => {\n            v = q\n            yield v\n        }\n        _ => yield n\n    }\n}\n",
+            &["v -> w"],
+            rename(),
+            &["v -> w"],
+        ),
+        // The entry ends at the output, and starts at the input.
+        ("labcraft 1\n\nuse core\n\nfn h(v: i32) -> (v: i32) {\n    g = v\n    v = g\n}\n", &["v -> v"], rename(), &["v -> total"]),
+        // The input that the end reads by the name is on another wire: only the output names this one.
+        (
+            "labcraft 1\n\nuse core\n\nfn h(v: i32, n: i32) -> (v: i32, w: i32, y: i32) {\n    g = core.neg(n)\n    v = g\n    w = core.abs(g)\n    y = core.neg(v)\n}\n",
+            &["v -> w", "v -> y"],
+            rename(),
+            &["total -> w", "v -> y"],
+        ),
+    ];
+    let routed = |entry: &&str| if entry.contains("->") { format!("wire {entry} via (120, 24) (120, 40)") } else { (*entry).to_owned() };
+    for (body, before, (command, params), after) in cases {
+        let (before, after): (Vec<String>, Vec<String>) = (before.iter().map(routed).collect(), after.iter().map(routed).collect());
+        let (before, after): (Vec<&str>, Vec<&str>) = (before.iter().map(String::as_str).collect(), after.iter().map(String::as_str).collect());
+        let now = keeps(body, &before, command, params, &after);
+        if command == "signature.rename" {
+            assert_eq!(check(&with(body, &before)), Vec::<String>::new(), "before");
+            assert_eq!(check(&now), Vec::<String>::new(), "{now}");
+        }
+    }
+}
+
 /// Commands.md 9.1: the entry goes with the last wire of its value to the node (#1225), and stays while another is left.
 #[test]
 fn an_entry_goes_with_the_last_wire_that_it_can_name() {

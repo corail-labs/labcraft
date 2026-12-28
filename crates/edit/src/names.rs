@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(crate) use labcraft_format::fresh;
 use labcraft_format::{is_name, numbering_after};
-use labcraft_graph::{Arg, ClauseKind, LayoutKind, OrderRef, Pattern, Rhs, Statement, StatementKind, Target, Terminal};
+use labcraft_graph::{Arg, ClauseKind, Id, LayoutKind, OrderRef, Pattern, Rhs, Statement, StatementKind, Target, Terminal};
 use labcraft_types::Name;
 
 use crate::delete::{Reader, readers};
@@ -127,20 +127,27 @@ pub fn of_function_output(output: &str, call: &str) -> String {
 
 /// Renames a value bound by a line: the target, every reader that sees it, and the entries of `layout` that name it.
 pub(crate) fn rename(edit: &mut Edit, judge: &dyn Judge, value: &Value, to: Name) -> Result<(), EditError> {
+    // Beside another value of the name, which keeps its entries.
+    let named = scope::values(edit.body_function()?).iter().filter(|other| other.name == value.name).count();
+    let entries = if named > 1 { Some(crate::fragment::entries_of(edit, judge, value)?) } else { None };
+    rename_with_readers(edit, judge, value, to)?;
+    match entries {
+        Some(entries) => rename_ends(edit, (value.name, to), false, |entry| entries.get(&entry).copied().unwrap_or_default()),
+        None => rename_in_layout(edit, value.name, to, false),
+    }
+    Ok(())
+}
+
+/// [`rename`] without the entries of `layout`.
+pub(crate) fn rename_with_readers(edit: &mut Edit, judge: &dyn Judge, value: &Value, to: Name) -> Result<(), EditError> {
     if !matches!(value.bound, Bound::Line(..)) {
         return Err(EditError::internal("only a value of a line is renamed"));
     }
-    let from = value.name;
     // The output of an input of its name (R-2): reading the name reads the input, so no reader follows the rename.
     if !scope::binds_the_output_of_an_input(edit.body_function()?, value) {
         rename_reads(edit, judge, value, to)?;
     }
-    rename_target(edit, value, to)?;
-    let still_named = scope::values(edit.body_function()?).iter().any(|other| other.name == from);
-    if !still_named {
-        rename_in_layout(edit, from, to, false);
-    }
-    Ok(())
+    rename_target(edit, value, to)
 }
 
 /// The target of the line of `value` named `to`, and nothing else: no reader follows, as when the value gives an output that shares
@@ -497,26 +504,40 @@ fn rename_head(statement: &mut Statement, sub: usize, from: Name, to: Name) {
 /// The entries of `layout` follow a rename (spec 11): the `node` line, and the `wire` lines that start or end there; of a
 /// label when `is_label`, of a value otherwise.
 pub(crate) fn rename_in_layout(edit: &mut Edit, from: Name, to: Name, is_label: bool) {
+    rename_ends(edit, (from, to), is_label, |_| Ends { starts: true, ends: true });
+}
+
+/// The ends of an entry of `layout` that name one value: where its wire starts, and the node or the output where it ends. The node of a
+/// `node` or `frame … size` entry is its end.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Ends {
+    pub starts: bool,
+    pub ends: bool,
+}
+
+/// [`rename_in_layout`], where `renamed` says which ends of an entry follow.
+fn rename_ends(edit: &mut Edit, (from, to): (Name, Name), is_label: bool, renamed: impl Fn(Id) -> Ends) {
     let Some(layout) = &mut edit.file.layout else { return };
     for item in &mut layout.items {
+        let Ends { starts, ends } = renamed(item.id);
         match &mut item.kind {
             // The terminals of the frame are renamed with the signature (`signature.rename`).
             LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => {
-                if node.is_label == is_label && node.name == from {
+                if ends && node.is_label == is_label && node.name == from {
                     node.name = to;
                 }
             }
             LayoutKind::Wire { from: start, to: end, .. } => {
-                if start.node.is_label == is_label && start.node.name == from {
+                if starts && start.node.is_label == is_label && start.node.name == from {
                     start.node.name = to;
                 }
-                if end.node.is_label == is_label && end.node.name == from {
+                if ends && end.node.is_label == is_label && end.node.name == from {
                     end.node.name = to;
                 }
             }
             LayoutKind::OpenWire { from: start, .. } => {
-                if !is_label && *start == from {
+                if starts && !is_label && *start == from {
                     *start = to;
                 }
             }
