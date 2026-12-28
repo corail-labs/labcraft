@@ -415,8 +415,9 @@ pub struct FrameTerminal {
     /// The text of the box of a range (notation 5.1): each bound that is a constant written in its place, `·` for one
     /// that a wire gives (`0..10`, `0..·`, `·..10`).
     pub start: Option<String>,
-    /// A range whose two bounds are wires: its box is two places high, a point for each, the start above (notation 5.1).
-    pub two_points: bool,
+    /// How many bounds of a range are wires: with two, its square is a place taller, a terminal for each, the start above
+    /// (notation 5.1).
+    pub wired: usize,
     /// What a value that an arm binds is, of the value of the selector (notation 6.1): the variant whose values it takes
     /// and its place among them, or none for a wildcard, which binds the whole value.
     pub bound: Option<(Option<String>, usize)>,
@@ -431,7 +432,7 @@ pub struct FrameTerminal {
 
 impl FrameTerminal {
     pub fn new(terminal: Terminal, edge: Edge) -> FrameTerminal {
-        FrameTerminal { terminal, edge, start: None, two_points: false, bound: None, shows: None, line: 0, within: Within::Function }
+        FrameTerminal { terminal, edge, start: None, wired: 0, bound: None, shows: None, line: 0, within: Within::Function }
     }
 
     /// Whether a value crosses the edge of its frame there, by a square with a terminal on each side (notation 5). In an arm,
@@ -442,6 +443,12 @@ impl FrameTerminal {
             Edge::Notch => !matches!(self.within, Within::Arm { .. }),
             Edge::Input | Edge::Output | Edge::Element | Edge::Bound | Edge::Until | Edge::Yield => false,
         }
+    }
+
+    /// Where it stands on the edge at `edge`, the right one when `right`: there, or inside of its square.
+    pub fn stands(&self, edge: (i64, i64), right: bool) -> (i64, i64) {
+        let inside = if self.crosses() { crate::crossing::terminal_at() } else { 0 };
+        (if right { edge.0 - inside } else { edge.0 + inside }, edge.1)
     }
 
     /// Whether it draws nothing: in an arm, an outer value and a `yield`, whose square is on the edge of the structure.

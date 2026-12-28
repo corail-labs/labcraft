@@ -343,7 +343,8 @@ impl<'a> Builder<'a> {
                                     if super::is_constant(operand, self.resolved()) { self.constant_text(operand) } else { "\u{B7}".to_owned() }
                                 };
                                 terminal.start = Some(format!("{}..{}", bound(&clause.source), bound(end)));
-                                terminal.two_points = self.both_wired(&clause.source, end);
+                                terminal.wired =
+                                    [&clause.source, end].into_iter().filter(|bound| !super::is_constant(bound, self.resolved())).count();
                             }
                             frame.left.push(terminal)
                         }

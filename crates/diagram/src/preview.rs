@@ -31,7 +31,7 @@ pub struct Preview {
 }
 
 /// How far around the box of a node the end of a wire is still at the node, in hundredths: its terminals stand on the
-/// edge of the box.
+/// edge of the box, or beside a square on it.
 const AT_THE_NODE: i64 = 1_600;
 /// A wire leaves a terminal and enters one straight for this far, in hundredths, before it turns back.
 const STRAIGHT: i64 = 1_200;
@@ -67,10 +67,20 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
     // What the bodies routed again so far read: a drag that reaches several bodies shares one budget.
     let mut spent = 0;
     let keys: HashSet<&str> = preview.carried.iter().filter_map(|&at| drawing.placed.get(at)).map(|placed| placed.key.as_str()).collect();
+    // The box of a range grows outside of its loop with its text, and its terminal goes with it (notation 5.1).
+    let mut left: HashMap<usize, i64> = HashMap::new();
+    for port in drawing.ports.iter().filter(|port| !port.frame) {
+        if let Some(placed) = port.placed {
+            left.entry(placed).and_modify(|x| *x = port.x.min(*x)).or_insert(port.x);
+        }
+    }
+    let left_of = |at: &usize, placed: &crate::Placed| left.get(at).map_or(placed.x, |x| placed.x.min(*x));
     let boxes: Vec<(i64, i64, i64, i64)> = moved
         .iter()
-        .filter_map(|&at| drawing.placed.get(at))
-        .map(|placed| (placed.x - AT_THE_NODE, placed.y - AT_THE_NODE, placed.x + placed.width + AT_THE_NODE, placed.y + placed.height + AT_THE_NODE))
+        .filter_map(|at| Some((at, drawing.placed.get(*at)?)))
+        .map(|(at, placed)| {
+            (left_of(at, placed) - AT_THE_NODE, placed.y - AT_THE_NODE, placed.x + placed.width + AT_THE_NODE, placed.y + placed.height + AT_THE_NODE)
+        })
         .collect();
     let at_a_moved_node = |(x, y): (i64, i64)| boxes.iter().any(|&(left, top, right, bottom)| left <= x && x <= right && top <= y && y <= bottom);
     for (index, group) in drawing.groups.iter().enumerate() {

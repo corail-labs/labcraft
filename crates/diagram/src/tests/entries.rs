@@ -119,9 +119,10 @@ struct Frame {
 }
 
 /// The height of the name of a terminal in its arm: in tabs, a notch is at the entry of its value, and its name where the arm
-/// reads it.
-fn height_inside(port: &crate::Port) -> i64 {
-    port.wired_at.map_or(port.y, |(_, y)| y)
+/// reads it, from which its wire starts.
+fn height_inside(drawing: &Drawing, port: &crate::Port) -> i64 {
+    let wire = port.leads.and_then(|group| drawing.groups[group].wire.as_ref());
+    wire.map_or(port.y, |wire| wire.readers[0].1[0].1)
 }
 
 impl Frame {
@@ -145,7 +146,7 @@ impl Frame {
     /// The height of the notch of `value` in its arm (`notch`), or of the value that an arm binds.
     fn inside(&self, value: &str, notch: bool) -> i64 {
         let of = |port: &&crate::Port| port.frame && !port.input && port.notch == notch && port.caption == value;
-        height_inside(self.drawing.ports.iter().find(of).unwrap_or_else(|| panic!("no {value} inside")))
+        height_inside(&self.drawing, self.drawing.ports.iter().find(of).unwrap_or_else(|| panic!("no {value} inside")))
     }
 
     /// The height of the input `value` of the function.
@@ -305,7 +306,7 @@ fn in_tabs_two_entries_of_different_arms_do_not_share_a_height() {
             let notch = |value: &str| {
                 let left = frame.drawing.placed[handle].x;
                 let of = |port: &&crate::Port| port.frame && port.notch && port.x > left && port.caption == value;
-                height_inside(frame.drawing.ports.iter().find(of).unwrap())
+                height_inside(&frame.drawing, frame.drawing.ports.iter().find(of).unwrap())
             };
             if !tabs {
                 assert_eq!([entry("with_unit"), entry("prev")], [notch("with_unit"), notch("prev")], "{first} first");

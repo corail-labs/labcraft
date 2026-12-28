@@ -96,7 +96,7 @@ fn the_terminal_of_a_part_has_its_entries_then_its_structure() {
     let carry = drawn.ports.iter().find(|port| port.frame && port.part == "carry n" && !port.input).unwrap();
     let (_, menu) = right_clicked(&drawn, Pos2::new(carry.x as f32, carry.y as f32) / 100.0);
     assert_eq!(said(&menu[..1]), groups(&["AddNode, StartWire, MakeNotch, Type, RemoveCarry n"]));
-    let initial = drawn.ports.iter().find(|port| carry.shares_square(port)).unwrap();
+    let initial = &drawn.ports[carry.facing.unwrap()];
     let (_, menu) = right_clicked(&drawn, Pos2::new(initial.x as f32, initial.y as f32) / 100.0);
     assert_eq!(said(&menu[..1]), groups(&["AddNode, Constant, StartWire, MakeNotch, Type, RemoveCarry n"]));
     let own = "AddCarry, AddClause, AddUntil, Parallel!, Rename, Label, Arrange!, RemoveSize!, SurroundWith, Extract";

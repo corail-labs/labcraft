@@ -254,7 +254,7 @@ pub(crate) fn terminal_hint(drawing: &Drawing, taken: &Clicked, visible: &dyn Fn
         Clicked::Open(open, true) => return hints_at(drawing, open::end_on_canvas(drawing, open), visible).next_back().map(|hint| hint.text.clone()),
         _ => return None,
     };
-    // Two terminals of a structure may be at one point, one on each side of its edge: the one of this name first.
+    // The areas of the two terminals of a square meet at the edge: the one of this name first.
     let of_its_name = |hint: &&labcraft_diagram::Hint| {
         !port.caption.is_empty() && hint.text.strip_prefix(&port.caption).is_some_and(|rest| rest.starts_with([':', ' ']))
     };

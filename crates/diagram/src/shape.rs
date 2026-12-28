@@ -846,10 +846,14 @@ pub struct Port {
     /// hundredths: of its two terminals, the one that a click on the square takes. None for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
     pub square: Option<Area>,
-    /// Where the wires of its body start or end for it, in hundredths, when that is not its centre: in an arm in tabs, where the
-    /// arm starts or ends, the wire of the margin going on to the terminal that the arms share (notation 5.2).
+    /// The terminal on the other side of its square on the edge of a loop (notation 5), by its index in [`Drawing::ports`]: that
+    /// of the loop for that of its frame, and the reverse. None for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub wired_at: Option<(i64, i64)>,
+    pub facing: Option<usize>,
+    /// For a notch, the group of the wires that leave it inside its frame, by its index in [`Drawing::groups`]: the arms of a
+    /// structure in tabs share the place of the notch, so its place does not tell. None for another terminal.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub leads: Option<usize>,
     /// A notch: an outer value read inside a structure, whose body ([`Port::body`]) is the one that binds it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub notch: bool,
@@ -958,19 +962,16 @@ pub struct Port {
     pub on_panel: String,
 }
 
-impl Port {
-    /// Whether `other` is the terminal on the other side of its square on the edge of a loop (notation 5): one of the two is of
-    /// the frame of the loop, whose square it is, the other of the loop, beside that square.
-    pub fn shares_square(&self, other: &Port) -> bool {
-        let (inside, outside) = if self.frame { (self, other) } else { (other, self) };
-        let reach = 2 * crate::style::terminal();
-        inside.frame
-            && !outside.frame
-            && inside.placed.is_some()
-            && inside.placed == outside.placed
-            && inside.square.is_some_and(|(x, _, width, _)| outside.y == inside.y && x - reach <= outside.x && outside.x <= x + width + reach)
+impl Drawing {
+    /// How far left the terminals of the placed node `placed` stand, in hundredths: its left edge, or the furthest terminal
+    /// outside of a square on the edge of a structure (notation 5).
+    pub(crate) fn furthest_left(&self, placed: usize) -> i64 {
+        let edge = self.placed.get(placed).map_or(0, |node| node.x);
+        self.ports.iter().filter(|port| port.placed == Some(placed) && !port.frame).map(|port| port.x).fold(edge, i64::min)
     }
+}
 
+impl Port {
     /// Whether it is the template of a `string.format` (spec 5.4): an input that takes only text written in it, edited in
     /// its box as a text (notation 2.7, #793), unlike another input that takes no wire.
     pub fn is_template(&self) -> bool {

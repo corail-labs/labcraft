@@ -2786,7 +2786,7 @@ impl Canvas {
     }
 
     /// Whether the terminal `port` is selected alone (notation 2.6): in focus, by a click or by the keys; of the frame of the
-    /// function, held by the selection. The two terminals at one point of a structure count as one: they show one ring.
+    /// function, held by the selection. The two terminals of a square of a loop count as one.
     fn terminal_selected(&self, drawing: &Drawing, port: usize) -> bool {
         self.port_focus.is_some_and(|focus| wiring::at_one_point(drawing, focus, port)) || self.selected_frame_terminal(drawing) == Some(port)
     }
@@ -2806,7 +2806,9 @@ impl Canvas {
         let (drawing, zoom) = (&frame.drawing, self.viewport.zoom);
         let Some(wiring) = &self.wiring else { return false };
         match wiring.start {
-            Some(notch) => notch.distance(at) <= (6.0 / zoom).max(5.0),
+            // As near as a click takes it, the whole of its square.
+            Some(notch) => wiring::notch_near(drawing, at, (6.0 / zoom).max(5.0), &|within| frame.visible(within))
+                .is_some_and(|(_, near)| wiring::centre(near) == notch),
             None => {
                 terminal_near(drawing, at, zoom, &|within| frame.visible(within)).is_some_and(|near| wiring::at_one_point(drawing, near, wiring.from))
             }

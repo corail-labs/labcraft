@@ -16,6 +16,16 @@ pub fn terminal_at() -> i64 {
     style::crossing() / 2 + style::terminal() / 2 - style::outline()
 }
 
+/// How far a terminal of a square reaches from its centre, on the side of its wire.
+fn reach(family: Family) -> i64 {
+    size::terminal_to(family, (0, 0), 1, false).iter().map(|shape| extent(shape).2).max().unwrap_or(0)
+}
+
+/// How far inside the edge the square of a value of this family there reaches, its terminal included.
+pub fn reach_inside(inside: Family) -> i64 {
+    terminal_at() + reach(inside)
+}
+
 /// The square of a value that crosses an edge, with its two terminals.
 pub struct Crossing<'t> {
     edge: Edge,
@@ -61,10 +71,7 @@ impl<'t> Crossing<'t> {
             edge: found.edge,
             outside: if matches!(found.edge, Edge::In | Edge::Collect) { gathered } else { family },
             inside: family,
-            bounds: (found.edge == Edge::Range).then(|| {
-                let text = found.start.as_deref().unwrap_or("..");
-                (text, text.split("..").filter(|bound| *bound == "\u{B7}").count())
-            }),
+            bounds: (found.edge == Edge::Range).then(|| (found.start.as_deref().unwrap_or(".."), found.wired)),
             ignored: found.terminal.ignored,
         })
     }
@@ -90,14 +97,13 @@ impl<'t> Crossing<'t> {
 
     /// How far it reaches outside the edge, its terminal there included.
     pub fn reach_outside(&self) -> i64 {
-        let drawn = self.drawn((0, 0), false);
-        drawn.square.iter().chain(&drawn.fine).map(|shape| -extent(shape).0).max().unwrap_or(0)
+        let square = -extent(&self.square((0, 0))).0;
+        if self.bounds.is_some_and(|(_, wired)| wired == 0) { square } else { square.max(self.outside_at() + reach(self.outside)) }
     }
 
     /// How far it reaches inside.
     pub fn reach_inside(&self) -> i64 {
-        let drawn = self.drawn((0, 0), false);
-        drawn.square.iter().chain(&drawn.fine).map(|shape| extent(shape).2).max().unwrap_or(0)
+        reach_inside(self.inside)
     }
 
     /// The box of its square, on the edge at `(x, y)`: across, down, its width and its height.
@@ -109,12 +115,18 @@ impl<'t> Crossing<'t> {
         (x + half - width, y - half, width, 2 * half + more)
     }
 
+    /// Its square alone, on the edge at `at`.
+    fn square(&self, at: (i64, i64)) -> Shape {
+        let (x, y, width, height) = self.area(at);
+        let token = size::wire_token(self.inside);
+        let paint = if self.edge == Edge::Notch { Paint::fill(token) } else { Paint::both("node.fill", token, 150) };
+        Shape::Rect { x, y, width, height, radius: RADIUS, paint }
+    }
+
     /// Its shapes on the edge at `at`, the right edge of the structure when `right`.
     pub fn drawn(&self, (x, y): (i64, i64), right: bool) -> Drawn {
         let (left, top, width, height) = self.area((x, y));
-        let token = size::wire_token(self.inside);
-        let paint = if self.edge == Edge::Notch { Paint::fill(token) } else { Paint::both("node.fill", token, 150) };
-        let square = vec![Shape::Rect { x: left, y: top, width, height, radius: RADIUS, paint }];
+        let square = vec![self.square((x, y))];
         let way = if right { 1 } else { -1 };
         let mut fine = Vec::new();
         // One terminal outside for each bound that a wire gives, none for a range written whole.

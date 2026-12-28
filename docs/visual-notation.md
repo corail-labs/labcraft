@@ -230,7 +230,7 @@ are the nodes that a `layout` section does not place (spec 11).
   8 apart, with the conversion and field pills of its wires, the pills of the inline constants of the blocks
   it leads to, and a margin of 8 on each side: 16 with no vertical segment or one, 8 more for each other; beside a
   structure, 8 more on the side of an edge that carries a square, whose terminal stands outside (5), so that a vertical
-  keeps 8 from it. The column after it
+  keeps clear of it; more where a square reaches further, a range with its text or an array of several dimensions. The column after it
   starts on the grid of 8 of its frame, which can widen it by less than 8 (2.2). The
   pills stand just before the block they lead to, in the room that its inline constants take (3.2). The name of a
   wire never widens it (section 4), nor does a value of a run (6.1): they take the room that is there, or none.

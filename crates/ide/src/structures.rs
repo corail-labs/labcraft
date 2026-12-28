@@ -133,6 +133,7 @@ pub fn on_a_wire(
         StructureKind::For => {
             let mut new = on(&format!("{} in {name}", fresh(element_of(&name), &taken)), &[], from.to_owned());
             new.head.unit = unit_of_element(&wanted.text);
+            new.head.dimensions = dimensions_of_element(&wanted.text);
             new
         }
         StructureKind::Events => on(&name, &[with_value(&name, &taken)], with_value(from, &taken)),
@@ -165,6 +166,20 @@ pub fn again(held: &NewStructure, canvas: &Canvas, catalog: &Catalog, library: &
 fn unit_of_element(array: &str) -> Option<String> {
     let (number, unit) = array.strip_prefix('[')?.strip_suffix("]]")?.split_once('[')?;
     NumberKind::from_name(number).map(|_| unit.to_owned())
+}
+
+/// The dimensions of the element of an array of type `array`, those of the arrays that it holds counted, as the drawing counts them
+/// (notation 4.1): 1 for `[f64; 2]` and for `[[f64]]`, whose elements are rows, 0 for `[f64]`.
+fn dimensions_of_element(array: &str) -> u8 {
+    let mut dimensions = 0u8;
+    let mut ty = array;
+    while let Some(inner) = ty.strip_prefix('[').and_then(|inner| inner.strip_suffix(']')) {
+        let counted = inner.rsplit_once("; ").and_then(|(element, count)| Some((element, count.parse::<u8>().ok()?)));
+        let (element, count) = counted.unwrap_or((inner, 1));
+        dimensions = dimensions.saturating_add(count);
+        ty = element;
+    }
+    dimensions.saturating_sub(1)
 }
 
 /// The parameters of `structure.surround` for a structure drawn by its two corners (commands.md 9.6): around `nodes`, in
@@ -371,6 +386,10 @@ mod tests {
         }
         for ty in ["[f64]", "[f64[V]; 2]", "[[f64[V]]]", "[string]"] {
             assert_eq!(unit(ty), None, "{ty}");
+        }
+        for (ty, dimensions) in [("[f64]", 0), ("[f64[V]]", 0), ("[f64; 2]", 1), ("[f64[V]; 3]", 2), ("[[f64[V]]]", 1), ("[[f64; 2]]", 2)] {
+            let new = on_a_wire(StructureKind::For, "xs", Some("xs"), "", &wire(None, ty), &catalog(), "", &BTreeSet::new());
+            assert_eq!(new.head.dimensions, dimensions, "{ty}");
         }
     }
 

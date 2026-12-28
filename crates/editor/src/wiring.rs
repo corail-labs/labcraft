@@ -9,8 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_diagram::{
-    Drawing, FieldFit, FieldOf, Group, Holds, Port, Refusal, Verdict, constant_wiring, field_wiring, fields_for, occupied, refusal_of, value_of,
-    wiring,
+    Drawing, FieldFit, FieldOf, Holds, Port, Refusal, Verdict, constant_wiring, field_wiring, fields_for, occupied, refusal_of, value_of, wiring,
 };
 
 /// A terminal within this many units of the pointer takes a wire dropped there *(proposed)*, or 10 points on the screen
@@ -162,17 +161,14 @@ fn reader_entry(drawing: &Drawing, reader: &Port) -> Option<String> {
 /// The other terminal of the square of `port` on the edge of a loop (notation 5): that of the frame of the loop for that of
 /// the loop, and the reverse; none when no command wires one of them.
 fn facing(drawing: &Drawing, port: usize) -> Option<usize> {
-    let found = drawing.ports.get(port).filter(|found| found.placed.is_some() && !found.name.is_empty())?;
-    drawing.ports.iter().position(|other| found.shares_square(other) && !other.name.is_empty())
+    let other = drawing.ports.get(port).filter(|found| !found.name.is_empty())?.facing?;
+    drawing.ports.get(other).filter(|other| !other.name.is_empty()).map(|_| other)
 }
 
 /// The terminal `port` when a command names it, else the other one of its square on the edge of a loop when one names that.
 pub(crate) fn named_of_its_square(drawing: &Drawing, port: usize) -> Option<usize> {
-    let found = drawing.ports.get(port)?;
-    if !found.name.is_empty() {
-        return Some(port);
-    }
-    drawing.ports.iter().position(|other| found.shares_square(other) && !other.name.is_empty())
+    let named = |at: &usize| drawing.ports.get(*at).is_some_and(|found| !found.name.is_empty());
+    Some(port).filter(named).or_else(|| drawing.ports.get(port)?.facing.filter(named))
 }
 
 /// Whether the terminals `a` and `b` are the two of one square of a loop, or are the same one.
@@ -247,10 +243,10 @@ impl Wiring {
         })
     }
 
-    /// The pointer leads it to `at`, in units. Started where a structure and its frame each have a terminal, as the `↻` of a
+    /// The pointer leads it to `at`, in units. Started at a square of a loop, which has a terminal on each side, as the `↻` of a
     /// carry, the wire is that of the side the pointer is on: inside the frame, the value that the body reads or gives;
     /// outside, the terminal of the structure (notation 2.6; decision of the owner, 2026-12-19, #741). Its first bend
-    /// settles it. The terminals of the frame are on its edge, and take a drop a little past it: there, the wire stays what
+    /// settles it. The terminals of the frame are by its edge, and take a drop a little past it: there, the wire stays what
     /// it was. The terminal under the pointer is found again, at the zoom `zoom`.
     pub fn lead(&mut self, drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) {
         self.at = at;
@@ -1198,7 +1194,7 @@ pub(crate) fn groups_of(drawing: &Drawing, from: usize) -> Vec<usize> {
     let Some(own) = drawing.ports.get(from).and_then(|port| port.group) else { return Vec::new() };
     // Each name of a struct is looked for once, however many structures read its fields.
     let mut structs: HashMap<(usize, &str), bool> = HashMap::new();
-    let mut notches = HashSet::new();
+    let mut inside = std::collections::BTreeSet::new();
     for notch in drawing.ports.iter().filter(|port| port.notch) {
         let of_the_value = match notch.caption.split_once('.') {
             // The notch of a field has no group: the wire outside is that of the whole struct.
@@ -1206,14 +1202,9 @@ pub(crate) fn groups_of(drawing: &Drawing, from: usize) -> Vec<usize> {
             None => notch.group == Some(own),
         };
         if of_the_value {
-            notches.insert((notch.within, (notch.x, notch.y)));
+            inside.extend(notch.leads);
         }
     }
-    let leaves_one = |group: &Group| {
-        let start = group.wire.as_ref().filter(|wire| !wire.starts).and_then(|wire| wire.readers.first()?.1.first());
-        start.is_some_and(|&start| notches.contains(&(group.within, start)))
-    };
-    let inside = drawing.groups.iter().enumerate().filter(|(_, group)| leaves_one(group)).map(|(at, _)| at);
     std::iter::once(own).chain(inside).collect()
 }
 

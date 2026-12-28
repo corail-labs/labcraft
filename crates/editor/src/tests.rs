@@ -2009,6 +2009,16 @@ fn delete_on_a_terminal_names_the_wires_of_every_name_of_its_value() {
         named.sort();
         assert_eq!(named, expected.iter().map(|wire| WireName::new(*wire)).collect::<Vec<_>>(), "{value} of\n{body}");
     }
+    // In tabs, where the arms share the place of the notch (notation 5.2), each arm that reads it counts.
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64, on: bool) -> (y: f64) {\n    y = match on {\n        true => {\n            t = core.abs(x)\n            yield t\n        }\n        false => yield x\n    }\n}\n";
+    for tabs in [false, true] {
+        let drawn = drawing(text, &ViewState { tabs, ..ViewState::default() });
+        let (_, mut canvas) = canvas_of(&drawn);
+        canvas.port_focus = start_of(&drawn, "x");
+        let mut named = canvas.wires_of_terminal(None);
+        named.sort();
+        assert_eq!(named, ["x -> t.x", "x -> y"].map(WireName::new), "tabs: {tabs}");
+    }
 }
 
 /// Notation 2.6: Delete on a notch has nothing to remove. The `for` has the notch `s.low`, which `m` names; the wire of `m` outside, to

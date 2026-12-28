@@ -1555,6 +1555,8 @@ pub fn input_boxes(drawing: &Drawing, overlay: &Overlay, placed: usize) -> Vec<(
 fn input_bubbles(drawing: &Drawing, overlay: &Overlay, placed: usize) -> Vec<(usize, Area, Vec<Shape>)> {
     let Some(block) = drawing.placed.get(placed) else { return Vec::new() };
     let reach = style::terminal();
+    // The wires into a structure end at the terminals outside of the squares on its edge (notation 5).
+    let furthest = drawing.furthest_left(placed);
     let mut left_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
     let mut top_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
     let mut bottom_inputs: Vec<(i64, i64, usize, &Valued)> = Vec::new();
@@ -1565,7 +1567,7 @@ fn input_bubbles(drawing: &Drawing, overlay: &Overlay, placed: usize) -> Vec<(us
         let valued = overlay.wires.get(&index);
         for (_, points) in &wire.readers {
             let Some(&(x, y)) = points.last() else { continue };
-            if (x - block.x).abs() <= reach && (block.y..=block.y + block.height).contains(&y) {
+            if (furthest - reach..=block.x + reach).contains(&x) && (block.y..=block.y + block.height).contains(&y) {
                 if let Some(valued) = valued {
                     left_inputs.push((x, y, index, valued));
                 }

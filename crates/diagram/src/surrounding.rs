@@ -3,13 +3,12 @@
 //! tabs. The canvas previews it, and `structure.surround` is given it; the command judges it again on the drawing of what
 //! it writes, with the room of [`short_of`], and grows it where that drawing needs more.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use labcraft_format::fresh;
 
-use crate::Family;
-use crate::graph::StructureKind;
-use crate::place::{TerminalLabel, body_header, body_top, label_zone, name_start};
+use crate::graph::{Base, Edge, Family, StructureKind, Within};
+use crate::place::{Margin, TerminalLabel, body_header, body_top, label_zone, name_start};
 use crate::reframing::{Names, Source, Ways, inputs, lines};
 use crate::route::channel_width;
 use crate::routing::{Anchor, Routing, Standing};
@@ -36,6 +35,8 @@ pub struct Head {
     pub channel: bool,
     /// The unit of the element of a `for`, which its terminal shows after its name (`V`); none without one, or not known.
     pub unit: Option<String>,
+    /// The dimensions of the element of a `for`: 1 for `row` in `for row in grid`, an array of two; 0 for no array, or not known.
+    pub dimensions: u8,
 }
 
 impl Head {
@@ -49,13 +50,13 @@ impl Head {
             StructureKind::Loop => ("loop".to_owned(), Vec::new()),
             StructureKind::Events => ("events".to_owned(), vec![FIRST_EVENT.to_owned()]),
         };
-        Head { kind, title, tabs, channel: false, unit: None }
+        Head { kind, title, tabs, channel: false, unit: None, dimensions: 0 }
     }
 
     /// That of a structure that reads a value: `reads`, what its title writes after its keyword (`state`, `reading in
     /// readings`), the element of a `for` already numbered; `arms`, the patterns of its arms as the text writes them, none for
-    /// those it has from a hole; `taken` numbers only the names of the arms from a hole. The unit of an element is for the
-    /// caller to set.
+    /// those it has from a hole; `taken` numbers only the names of the arms from a hole. The unit and the dimensions of an
+    /// element are for the caller to set.
     pub fn on(kind: StructureKind, reads: &str, arms: &[String], taken: &BTreeSet<String>) -> Head {
         let hole = Head::of_a_hole(kind, taken);
         let title = match kind {
@@ -63,7 +64,7 @@ impl Head {
             StructureKind::Match | StructureKind::Handle | StructureKind::For => format!("{} {reads}", kind.keyword()),
         };
         let tabs = if arms.is_empty() { hole.tabs } else { arms.iter().map(|arm| caption(arm)).collect() };
-        Head { kind, title, tabs, channel: kind == StructureKind::Events && !arms.is_empty(), unit: None }
+        Head { kind, title, tabs, channel: kind == StructureKind::Events && !arms.is_empty(), unit: None, dimensions: 0 }
     }
 
     /// The most values that the pattern of one of its arms binds, each a terminal on the left of that arm: one for
@@ -77,13 +78,23 @@ impl Head {
     /// readings`, and its unit.
     fn element(&self) -> Option<TerminalLabel> {
         let name = self.title.split(' ').nth(1).filter(|_| self.kind == StructureKind::For)?;
-        Some(TerminalLabel::new(crossing_name(self.kind, 0), name, self.unit.as_deref(), None))
+        Some(TerminalLabel::new(name_start(Within::Loop, Edge::In, of_dimensions(self.dimensions)), name, self.unit.as_deref(), None))
+    }
+
+    /// Whether a terminal of its header reads the value `name`: a selector, or a notifier that an arm waits on. It serves as the
+    /// notch of that value (notation 5, 5.3).
+    fn reads(&self, name: &str) -> bool {
+        match self.kind {
+            StructureKind::Match | StructureKind::Handle => self.title.split_once(' ').is_some_and(|(_, read)| read == name),
+            StructureKind::Events => self.tabs.iter().any(|tab| tab.split_once('(').is_some_and(|(source, _)| source == name)),
+            StructureKind::For | StructureKind::Loop => false,
+        }
     }
 
     /// The width that its title and its tabs need.
     fn width(&self) -> i64 {
         let tabs: Vec<&str> = self.tabs.iter().map(String::as_str).collect();
-        crate::header_width(&self.title, None, Family::of_kind(self.kind)).max(crate::tabs_width(&tabs))
+        crate::header_width(&self.title, None, crate::Family::of_kind(self.kind)).max(crate::tabs_width(&tabs))
     }
 }
 
@@ -122,21 +133,14 @@ pub fn other_of(pattern: &str) -> Option<String> {
 /// How a tab names the arm `_`, and the name that the last arm of a new `handle` binds its error to (#828).
 pub const OTHER: &str = "other";
 
-/// The margin between the edge of a structure and its body, on its left, its right and its bottom: that of its arms.
+/// The margin between the bottom of a structure and its body: that of its arms.
 fn margin(kind: StructureKind) -> i64 {
     if kind.loops() { 0 } else { style::frame_pad() }
 }
 
-/// From where a name on the edge of a new structure is, for the width that it needs: past its square in a loop, whose
-/// terminal has a bracket for each of the `dimensions` of an array (notation 5); in an arm, what the margin of the square and
-/// the name after it take together, less the margin of an arm without a square ([`margin`]).
-fn crossing_name(kind: StructureKind, dimensions: u8) -> i64 {
-    if kind.loops() {
-        let family = crate::graph::Family { base: crate::graph::Base::Unknown, dimensions };
-        name_start(crate::graph::Within::Loop, crate::graph::Edge::Notch, family)
-    } else {
-        style::label_start()
-    }
+/// The family of an array of so many `dimensions`, or of a value that is none, whatever its elements.
+fn of_dimensions(dimensions: u8) -> Family {
+    Family { base: Base::Unknown, dimensions }
 }
 
 /// What the rectangle of two corners gives.
@@ -186,18 +190,15 @@ pub fn surrounding(drawing: &Drawing, head: &Head, body: usize, from: (i64, i64)
         })
         .collect();
     let nodes: Vec<usize> = touched.iter().map(|&(at, _)| at).collect();
-    let crossing = Crossing::of(drawing, body, &nodes, kind);
-    let margin = margin(kind);
+    let bound = head.binds();
+    let within = if kind.loops() { Within::Loop } else { Within::Arm { binds: bound > 0 } };
+    let crossing = Crossing::of(drawing, body, &nodes, head, within);
+    let (before_arms, after_arms) = crossing.margins(within);
     let above = body_top(kind, true) + body_header(kind, true) + style::frame_pad();
-    let below = style::frame_pad() + margin;
-    // Its arms start further from its edge beside the squares of what enters (notation 2.2): where they bind a value, only for
-    // the vertical that a second value takes, and the names of what enters go with them.
-    let bound = !kind.loops() && head.binds() > 0;
-    let further = if bound && crossing.entering.len() > 1 { style::grid() } else { 0 };
-    let inset = if kind.loops() || crossing.entering.is_empty() || bound { further } else { style::grid() };
-    let before = margin + inset + room(kind.loops(), !crossing.entering.is_empty());
+    let below = style::frame_pad() + margin(kind);
+    let before = before_arms + room(kind.loops(), !crossing.entering.is_empty());
     let names = crossing.leaving_zone(kind);
-    let after = channel(&crossing.leaving) + names + margin;
+    let after = channel(&crossing.leaving) + names + after_arms;
     let standing: HashMap<usize, &Standing> = drawing
         .routing
         .get(body)
@@ -221,9 +222,9 @@ pub fn surrounding(drawing: &Drawing, head: &Head, body: usize, from: (i64, i64)
     }
     // The waypoints of the wires that go in with them, which the frame holds as it holds a track (notation 2.2).
     for (x, y) in inner_vias(drawing, body, &|placed| nodes.binary_search(&placed).is_ok()) {
-        left = left.min(down_to(x - style::wire_gap() - margin - inset - room(kind.loops(), false)));
+        left = left.min(down_to(x - style::wire_gap() - before_arms - room(kind.loops(), false)));
         top = top.min(down_to(y - style::track_room() - above));
-        right = right.max(up_to(x + style::wire_gap() + names + margin));
+        right = right.max(up_to(x + style::wire_gap() + names + after_arms));
         bottom = bottom.max(up_to(y + style::wire_gap() + below));
     }
     // The ends of their open wires, which the frame holds as it holds a node (commands.md 9.11).
@@ -231,15 +232,15 @@ pub fn surrounding(drawing: &Drawing, head: &Head, body: usize, from: (i64, i64)
         let half = style::terminal() / 2;
         left = left.min(down_to(x - half - before));
         top = top.min(down_to(y - half - above));
-        right = right.max(up_to(x + half + style::min_channel() + names + margin));
+        right = right.max(up_to(x + half + style::min_channel() + names + after_arms));
         bottom = bottom.max(up_to(y + half + below));
     }
     // What the automatic placement of the body needs, which no size goes under (spec 11): across, its title, and the names
     // on its two edges around its widest node; down, the terminals of its edges a place apart, and with nodes a place more,
     // since the wires are straightened.
     let entering = crossing.entering_zone(head.element());
-    let mut across = head.width().max(entering + channel_width(1) + names + further) + 2 * margin;
-    let terminals = crossing.terminals(kind, head.binds());
+    let mut across = head.width().max(entering + channel_width(1) + names) + before_arms + after_arms;
+    let terminals = crossing.terminals(kind, bound);
     let down = match (terminals, widest) {
         (0, _) => above + below,
         (count, None) => size::up(above + style::slot() / 2) + (count - 1) * style::slot() + style::slot() / 2 + below,
@@ -248,7 +249,7 @@ pub fn surrounding(drawing: &Drawing, head: &Head, body: usize, from: (i64, i64)
     if let Some((reach, widest)) = widest {
         // Its block on the grid, as the column of a node is (notation 2.2).
         let start = size::up(entering + channel(&crossing.entering) + reach);
-        across = across.max(margin + further + start + widest + after);
+        across = across.max(before_arms + start + widest + after);
     }
     right = right.max(left + up_to(across));
     bottom = bottom.max(top + up_to(down));
@@ -265,17 +266,19 @@ pub fn previewed(drawing: &Drawing, head: &Head, body: usize, area: (i64, i64, i
 /// What crosses the edge of a structure put around some nodes of one body, each value once, by how far what its terminal shows, a
 /// name and a unit, reaches from that edge.
 struct Crossing {
-    /// The values that the nodes read from outside: the notches on its left.
-    entering: Vec<i64>,
+    /// The values that the nodes read from outside: the notches on its left. Each with its dimensions.
+    entering: Vec<(i64, u8)>,
     /// The values that the nodes make and that are read outside: the terminals on its right.
-    leaving: Vec<i64>,
+    leaving: Vec<(i64, u8)>,
+    /// Whether one of those that enter does so by a terminal of the header.
+    by_header: bool,
 }
 
 impl Crossing {
-    fn of(drawing: &Drawing, body: usize, nodes: &[usize], kind: StructureKind) -> Crossing {
+    fn of(drawing: &Drawing, body: usize, nodes: &[usize], head: &Head, within: Within) -> Crossing {
         // The walk of the reads is as long as the drawing: none for an empty structure.
         if nodes.is_empty() {
-            return Crossing { entering: Vec::new(), leaving: Vec::new() };
+            return Crossing { entering: Vec::new(), leaving: Vec::new(), by_header: false };
         }
         let held: HashSet<usize> = nodes.iter().copied().collect();
         let ways = Ways::of(drawing);
@@ -292,7 +295,11 @@ impl Crossing {
         let of_held = |port: &&Port| !port.frame && !port.input && port.placed.is_some_and(|placed| held.contains(&placed));
         let made: HashSet<&str> = drawing.ports.iter().filter(of_held).map(|port| port.name.as_str()).collect();
         let names = Names::of(drawing);
-        let (mut entering, mut leaving) = (BTreeSet::new(), BTreeSet::new());
+        // By group, the terminal where its wires start.
+        let gives = |port: &&Port| !port.input && !port.notch;
+        let starts: HashMap<usize, &Port> = drawing.ports.iter().filter(gives).filter_map(|port| Some((port.group?, port))).collect();
+        // Each value once, with its dimensions.
+        let (mut entering, mut leaving) = (BTreeMap::new(), BTreeMap::new());
         // The line of a second name (`k = x`) reads a value too, with no port: `x` leaves a structure around its node, or enters one around the
         // structure that holds the line.
         for read in inputs(drawing).into_iter().chain(lines(drawing)) {
@@ -307,14 +314,22 @@ impl Crossing {
                 Source::Line(line) => holds(line, None),
                 Source::Node(_) => continue,
             };
-            match (from, to) {
-                (false, true) => entering.insert((source, read.name)),
-                (true, false) => leaving.insert((source, read.name)),
-                _ => false,
+            let crossed = match (from, to) {
+                (false, true) => &mut entering,
+                (true, false) => &mut leaving,
+                _ => continue,
             };
+            // Those of its terminal; for the name of a line, which has none, of the terminal where the wire of its reader starts.
+            let given = match source {
+                Source::Port(port) => drawing.ports.get(port),
+                _ => read.port.and_then(|port| drawing.ports.get(port)?.group).and_then(|group| starts.get(&group).copied()),
+            };
+            let dimensions = given.map_or(0, |port| crate::ports::dimensions_of(&port.family));
+            let known: &mut u8 = crossed.entry((source, read.name)).or_default();
+            *known = dimensions.max(*known);
         }
         // What the terminal of a value shows: its name, or for a second name (`k = x`) what its line reads; and its unit.
-        let label = |(source, name): (Source, &str)| {
+        let label = |edge: Edge, ((source, name), dimensions): ((Source, &str), u8)| {
             let (shown, unit) = match source {
                 Source::Port(port) => (name, drawing.ports.get(port).and_then(|port| port.unit.as_deref())),
                 Source::Line(line) => match drawing.bodies.get(line).and_then(|found| found.undrawn_names.get(name)) {
@@ -323,34 +338,40 @@ impl Crossing {
                 },
                 Source::Node(_) => (name, None),
             };
-            // An array writes a bracket in its type for each of its dimensions.
-            let brackets = match source {
-                Source::Port(port) => drawing
-                    .ports
-                    .get(port)
-                    .and_then(|port| drawing.types.get(port.ty?))
-                    .map_or(0, |ty| ty.bytes().take_while(|&byte| byte == b'[').count()),
-                Source::Line(_) | Source::Node(_) => 0,
-            };
-            TerminalLabel::new(crossing_name(kind, u8::try_from(brackets).unwrap_or(u8::MAX)), shown, unit, None).reach()
+            let start = name_start(within, edge, of_dimensions(dimensions));
+            (TerminalLabel::new(start, shown, unit, None).reach(), dimensions)
         };
-        Crossing { entering: entering.into_iter().map(label).collect(), leaving: leaving.into_iter().map(label).collect() }
+        Crossing {
+            by_header: entering.keys().any(|&(_, name)| head.reads(name)),
+            entering: entering.into_iter().map(|value| label(Edge::Notch, value)).collect(),
+            leaving: leaving.into_iter().map(|value| label(Edge::Yield, value)).collect(),
+        }
+    }
+
+    /// How far its arms start from its left edge, and end from its right one: none in a loop, whose frame is its body.
+    fn margins(&self, within: Within) -> (i64, i64) {
+        let Within::Arm { binds } = within else { return (0, 0) };
+        let of = |values: &[(i64, u8)], narrow: bool| Margin::of(values.iter().map(|&(_, dimensions)| of_dimensions(dimensions)), narrow);
+        // The first value enters at the height of its name; a second one, a place below its own, takes a vertical, and so does
+        // one that enters by the header, above it.
+        let verticals = i64::from(self.entering.len() > 1 || self.by_header);
+        (of(&self.entering, binds || self.entering.is_empty()).width(verticals), of(&self.leaving, self.leaving.is_empty()).width(0))
     }
 
     /// What the names on the left of the body take, each with its unit: those of the values that enter, and in a `for` that
     /// of its `element`.
     fn entering_zone(&self, element: Option<TerminalLabel>) -> i64 {
-        label_zone(self.entering.iter().copied().chain(element.map(|label| label.reach())).max())
+        label_zone(self.entering.iter().map(|&(reach, _)| reach).chain(element.map(|label| label.reach())).max())
     }
 
     /// What the names on the right of the body take: those of its outputs, and in a `loop` its `until` with its hole.
     fn leaving_zone(&self, kind: StructureKind) -> i64 {
         let until = (kind == StructureKind::Loop).then(|| {
             let hole = crate::constant::Constant::hole();
-            let family = crate::graph::Family { base: crate::graph::Base::Bool, dimensions: 0 };
-            TerminalLabel::new(crossing_name(kind, 0), "until", None, Some((&hole, family))).reach()
+            let family = Family { base: Base::Bool, dimensions: 0 };
+            TerminalLabel::new(name_start(Within::Loop, Edge::Until, family), "until", None, Some((&hole, family))).reach()
         });
-        label_zone(self.leaving.iter().copied().chain(until).max())
+        label_zone(self.leaving.iter().map(|&(reach, _)| reach).chain(until).max())
     }
 
     /// How many places the terminals of its edges take, one below the other (notation 5); `bound`: the values that an arm
@@ -367,7 +388,7 @@ impl Crossing {
 }
 
 /// The widest that the channel of these wires is, each on a vertical of its own.
-fn channel(wires: &[i64]) -> i64 {
+fn channel(wires: &[(i64, u8)]) -> i64 {
     channel_width(u32::try_from(wires.len()).unwrap_or(0))
 }
 

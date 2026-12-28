@@ -978,7 +978,6 @@ pub(crate) fn shift(drawing: &mut Drawing, dx: i64, dy: i64) {
         (port.x, port.y) = (port.x + dx, port.y + dy);
         move_box(&mut port.constant);
         move_box(&mut port.square);
-        port.wired_at.iter_mut().for_each(|(x, y)| (*x, *y) = (*x + dx, *y + dy));
         port.pills.iter_mut().for_each(|pill| move_area(&mut pill.area));
     }
     for anchor in &mut drawing.trace.anchors {
@@ -1766,7 +1765,7 @@ fn say_converted(tooltip: &mut String, conversions: Option<&Vec<&str>>) {
 
 /// The tooltips of the terminals of the frame of a body: a terminal on the right that a converted value reaches (an output, a
 /// `next`, a `yield`, a `collect`, a `last`) says the whole conversion, as an input of a node does (notation 4.2). Of a square, it
-/// is that of the terminal inside; its area covers the square too, up to the terminal outside.
+/// is that of the terminal inside; its area goes to the edge, where that of the terminal outside starts.
 fn frame_hints(
     graph: &Graph<'_>,
     body: usize,
@@ -1777,22 +1776,18 @@ fn frame_hints(
 ) -> Vec<Hint> {
     let mut hints = Vec::new();
     let Some(of) = graph.bodies.get(body) else { return hints };
-    let arm = is_arm(graph, of);
     let converted = conversions_into(graph, body);
     for (side, terminals, heights) in [(false, &of.left, &frame.left), (true, &of.right, &frame.right)] {
         let x = if side { frame.x + frame.width } else { frame.x };
         for (index, (terminal, &height)) in terminals.iter().zip(heights).enumerate() {
             let shared = shared.get(&(body, side, index)).copied();
             // An arm unfolded has no notch of its own (notation 5.2): nothing there to hover.
-            if arm && terminal.edge == graph::Edge::Notch && shared.is_none() {
+            if terminal.bare() && terminal.edge == graph::Edge::Notch && shared.is_none() {
                 continue;
             }
-            let way = if side { -1 } else { 1 };
-            let (at, half) = match shared {
-                Some(at) => (at, crossing::terminal_at()),
-                None if terminal.crosses() => ((x + way * crossing::terminal_at(), frame.y + height), crossing::terminal_at()),
-                None => ((x, frame.y + height), edge_reach(terminal, Some(side)).max(700)),
-            };
+            let at = shared.unwrap_or_else(|| terminal.stands((x, frame.y + height), side));
+            // Of a square, up to the edge, where the area of the terminal outside starts.
+            let half = if shared.is_some() || terminal.crosses() { crossing::terminal_at() } else { edge_reach(terminal, Some(side)).max(700) };
             let mut hint = hint_at(&terminal.terminal, at, half, placed, within);
             if side {
                 say_converted(&mut hint.text, converted.get(&graph::End::Right(index)));

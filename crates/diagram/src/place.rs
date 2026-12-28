@@ -556,7 +556,8 @@ fn size_structure(
             let frame = graph.bodies.get(body);
             block.right = room_outside(frame.into_iter().flat_map(|frame| frame.right.iter().filter_map(Crossing::of)));
             // The first value of a register given as a constant: its pill outside, left of its terminal (notation 5.1).
-            let pills = found.inputs.iter().zip(&block.inputs).filter_map(|(input, at)| Some(OutsideConstant::of(input)?.reach() - at.0));
+            let pills =
+                block.inputs.iter().enumerate().filter_map(|(input, at)| Some(outside_constant(graph, found, structure, input)?.reach() - at.0));
             block.left = pills.max().unwrap_or(0);
             if let Some(offset) = offsets.get_mut(body) {
                 *offset = (lean, 0, width);
@@ -641,7 +642,7 @@ fn size_structure(
             let placed_at = corners.iter().zip(&arms).map(|(&(body, corner), &(_, placed))| (body, corner, placed));
             let (body_right, frame_width) = arms_across(&mut block, offsets, placed_at, (left_gap, width, right_gap), &outer_outputs);
             for (input, ((outer, arms_at), slot)) in entering.iter().zip(&left_slots).enumerate() {
-                let from = (margins.starts(structure, input), *outer);
+                let from = (margin_start(structure, input), *outer);
                 left_margin_wire(family_of(&found.inputs, input), from, arms_at, margins.left.vertical(*slot), left_gap, &mut block.shapes);
             }
             for (output, ((outer, arms_at), slot)) in leaving.iter().zip(&right_slots).enumerate() {
@@ -791,7 +792,7 @@ fn tabs_block(
         let mut shapes = Vec::new();
         let inputs = slot_of.get(arm).map_or(&[][..], Vec::as_slice);
         for ((&input, (outer, arms_at)), slot) in inputs.iter().zip(lists).zip(slots) {
-            let from = (margins.starts(structure, input), *outer);
+            let from = (margin_start(structure, input), *outer);
             left_margin_wire(family_of(&found.inputs, input), from, arms_at, margins.left.vertical(*slot), left_gap, &mut shapes);
         }
         for (output, ((outer, arms_at), slot)) in out_lists.iter().zip(out_slots).enumerate() {
@@ -1038,9 +1039,9 @@ fn room_outside<'t>(crossings: impl Iterator<Item = Crossing<'t>>) -> i64 {
     crossings.map(|crossing| size::up(crossing.reach_outside()) - style::wire_gap()).max().unwrap_or(0).max(0)
 }
 
-/// How the margin between an edge of a structure and its arms is laid out.
+/// How the margin between an edge of a structure and its arms is laid out (notation 2.2).
 #[derive(Clone, Copy)]
-struct Margin {
+pub(crate) struct Margin {
     /// From the edge to its first vertical, past the squares and their terminals inside.
     first: i64,
     /// Whether the arms can start as near as its narrowest without a vertical: nothing named there, or names as far from
@@ -1049,6 +1050,19 @@ struct Margin {
 }
 
 impl Margin {
+    /// That of an edge which values of these families cross.
+    pub(crate) fn of(crossing: impl Iterator<Item = Family>, narrow: bool) -> Margin {
+        let least = crossing::terminal_at() + style::terminal() / 2;
+        Margin { first: size::up(crossing.map(crossing::reach_inside).fold(least, i64::max)), narrow }
+    }
+
+    /// How wide it is with so many verticals side by side: past the squares, 8 for each vertical and 8 for one at least,
+    /// unless it is `narrow`.
+    pub(crate) fn width(&self, verticals: i64) -> i64 {
+        let kept = if self.narrow { verticals } else { verticals.max(1) };
+        (self.first + style::wire_gap() * kept).max(style::frame_pad())
+    }
+
     /// Where the vertical `slot` of the margin on the left stands.
     fn vertical(&self, slot: Option<u32>) -> i64 {
         self.first + style::wire_gap() * i64::from(slot.unwrap_or(0))
@@ -1063,26 +1077,22 @@ struct Margins {
 
 impl Margins {
     fn of(graph: &Graph<'_>, node: &Node<'_>, structure: &crate::graph::Structure) -> Margins {
-        let first = |crossings: &mut dyn Iterator<Item = Crossing<'_>>| {
-            let least = crossing::terminal_at() + style::terminal() / 2;
-            size::up(crossings.map(|crossing| crossing.reach_inside()).fold(least, i64::max))
-        };
         let arms = || node.bodies.iter().filter_map(|&body| graph.bodies.get(body));
         let binds = |terminal: &FrameTerminal| matches!(terminal.within, Within::Arm { binds: true });
         Margins {
-            left: Margin {
-                first: first(&mut (0..node.inputs.len()).filter_map(|input| crossing_in(graph, node, structure, input))),
-                narrow: arms().all(|arm| arm.left.iter().all(binds)),
-            },
-            right: Margin { first: first(&mut node.outputs.iter().map(Crossing::passing)), narrow: node.outputs.is_empty() },
+            left: Margin::of(
+                node.inputs.iter().skip(structure.header_inputs()).map(|input| input.family),
+                arms().all(|arm| arm.left.iter().all(binds)),
+            ),
+            right: Margin::of(node.outputs.iter().map(|output| output.family), node.outputs.is_empty()),
         }
     }
+}
 
-    /// Where the wire of the input `input` starts in the margin on the left: at the terminal inside of its square, or on the
-    /// edge for a terminal of the header, which serves as its notch.
-    fn starts(&self, structure: &crate::graph::Structure, input: usize) -> i64 {
-        if input < structure.header_inputs() { 0 } else { crossing::terminal_at() }
-    }
+/// Where the wire of the input `input` of a structure starts in its margin on the left: at the terminal inside of its square,
+/// or on the edge for a terminal of the header, which serves as its notch.
+fn margin_start(structure: &crate::graph::Structure, input: usize) -> i64 {
+    if input < structure.header_inputs() { 0 } else { crossing::terminal_at() }
 }
 
 /// The wire of a value that enters a frame at `from`, to its names in the arms at the heights `arms_at`, by the vertical `x`
@@ -1154,7 +1164,7 @@ fn margin_ranks(lists: &[(i64, Vec<i64>)]) -> Vec<usize> {
 }
 
 /// The slots of the verticals in a margin of a `match`, taken in the order that `rank` gives, and how wide the margin
-/// is: past the squares, 8 for each vertical and 8 for one at least, unless it is `narrow` (notation 2.2).
+/// is ([`Margin::width`]).
 fn gap_slots(lists: &[(i64, Vec<i64>)], rank: impl Fn(usize) -> usize, margin: Margin) -> (Vec<Option<u32>>, i64) {
     let mut order: Vec<usize> = (0..lists.len()).collect();
     order.sort_by_key(|&index| rank(index));
@@ -1177,8 +1187,7 @@ fn gap_slots(lists: &[(i64, Vec<i64>)], rank: impl Fn(usize) -> usize, margin: M
         }
     }
     let count = i64::from(assigned.iter().map(|slot| slot + 1).max().unwrap_or(0));
-    let kept = if margin.narrow { count } else { count.max(1) };
-    (slots, (margin.first + style::wire_gap() * kept).max(style::frame_pad()))
+    (slots, margin.width(count))
 }
 
 /// The wires of a margin of a `match`, with their junction points.
@@ -1591,7 +1600,7 @@ fn layout_body(
             .collect(),
         ends: wire_ends(&body, frame, &left_at, &right_at),
         across: wires.iter().map(|wire| across(graph, frame, sized, wire)).collect(),
-        inset: frame.left.iter().filter_map(Crossing::of).map(|_| crossing::terminal_at()).max().unwrap_or(0),
+        inset: if frame.left.iter().any(FrameTerminal::crosses) { crossing::terminal_at() } else { 0 },
         sources,
         vias,
         opens: opens

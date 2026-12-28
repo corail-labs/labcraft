@@ -551,7 +551,7 @@ fn node_boxes(placed: &labcraft_diagram::Placed, group: &Group) -> Vec<Box> {
                     boxes.push(area);
                 }
             }
-            // A tag, a band, a badge: not a terminal, such as the box of a register. The constants are given by their ports.
+            // A tag, a band, a badge: not a terminal, such as the square of a value that crosses an edge. The constants are given by their ports.
             Shape::Rect { x, y, width, height, paint, .. }
                 if !inside(*x, *y, x + width, y + height)
                     && (matches!(paint.fill_token(), Some("pill.fill" | "band.fill" | "badge.fill"))

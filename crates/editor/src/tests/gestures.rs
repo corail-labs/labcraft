@@ -584,6 +584,21 @@ fn a_wire_from_a_notch_keeps_its_start_in_a_new_drawing() {
     assert!(canvas.wiring.is_none(), "the second click gives it up");
 }
 
+/// The whole square of a notch is its start (notation 5): a second click gives the wire up on its middle, 8 right of the
+/// terminal outside, as on that terminal; 16 above the square, it does not.
+#[test]
+fn a_second_click_on_the_square_of_a_notch_gives_the_wire_up() {
+    let drawn = drawing(READ_IN_AN_ARM, &ViewState::default());
+    let notch = notch_of(&drawn, "y", "x");
+    for (first, second, gone) in [((0.0, 0.0), (8.0, 0.0), true), ((8.0, 0.0), (8.0, 4.0), true), ((8.0, 0.0), (8.0, -22.0), false)] {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        click_with(&ctx, &mut canvas, notch + Vec2::from(first), 0.2, egui::Modifiers::NONE, &on_wire());
+        assert!(canvas.wiring.is_some(), "{first:?}");
+        click_with(&ctx, &mut canvas, notch + Vec2::from(second), 1.0, egui::Modifiers::NONE, &on_wire());
+        assert_eq!(canvas.wiring.is_none(), gone, "{first:?} then {second:?}");
+    }
+}
+
 /// The menu of the notch of `value` on the structure `node`, right-clicked `aside` units beside it, then its entry
 /// "Make it a carry" hovered and clicked: what the canvas paints while it is hovered, and what the click asks for; none
 /// without that entry.

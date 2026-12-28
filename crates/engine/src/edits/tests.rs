@@ -4014,6 +4014,7 @@ fn a_structure_drawn_on_a_wire_is_written_as_previewed() {
             tabs: tabs.iter().map(|&tab| tab.to_owned()).collect(),
             channel: kind == Events,
             unit: None,
+            dimensions: 0,
         };
         // Far from the nodes, from a corner to itself: what the head needs.
         let (ox, oy) = drawing.bodies[0].origin;
@@ -4161,7 +4162,41 @@ fn a_match_drawn_around_a_node_does_not_count_its_selector_as_a_terminal() {
     assert_eq!(least.0, 14_400, "{after}");
 }
 
-/// A `for` drawn around the node `b`, as it is previewed and as it is written.
+/// What enters a `handle` by its selector, and is read in its arms too, goes down from its header to its name: a vertical, which the
+/// margin holds though an arm binds a value (notation 2.2). The name of the element of a `for` over an array of two dimensions, itself an
+/// array, starts 4 further. The preview counts both.
+#[test]
+fn a_structure_drawn_where_a_value_enters_by_its_header_or_an_array_by_its_edge_is_written_as_previewed() {
+    use labcraft_diagram::StructureKind::{For, Handle};
+    let handle = labcraft_diagram::Head::on(Handle, "e", &[], &BTreeSet::new());
+    let row = labcraft_diagram::Head { dimensions: 1, ..labcraft_diagram::Head::on(For, "row in rows", &[], &BTreeSet::new()) };
+    for (head, signature, over, line) in [(handle, "e: error", "e", "    b = said(e)\n"), (row, "a: f64, rows: [f64; 2]", "rows", "    b = g(a)\n")] {
+        let before = format!("labcraft 1\n\nfn h({signature}) -> () {{\n{line}}}\n\nlayout {{\n    node b at (160, 160)\n}}\n");
+        let AroundB { after, previewed, written, width, least } = around_b(&before, &head, over);
+        assert_eq!((written, least), (previewed, width), "{after}");
+    }
+}
+
+/// The margin of a `match` is wider for the brackets of an array that enters it: the square and its terminal reach 19 inside the edge with
+/// three dimensions, past the 16 where the first vertical stands (notation 2.2), so the arm starts at 32, not at 24. The preview counts it,
+/// and so does it where a line names the array: it is the least that holds the node.
+#[test]
+fn a_match_drawn_around_a_node_that_reads_an_array_is_written_as_previewed() {
+    let head = labcraft_diagram::Head::on(labcraft_diagram::StructureKind::Match, "step", &[], &BTreeSet::new());
+    let rows = [
+        ("[f64]", "    b = take1(a)\n"),
+        ("[f64; 2]", "    b = take2(a)\n"),
+        ("[f64; 3]", "    b = take3(a)\n"),
+        ("[f64; 3]", "    k = a\n    b = take3(k)\n"),
+    ];
+    for (ty, lines) in rows {
+        let before = format!("labcraft 1\n\nfn h(a: {ty}, step: i32) -> () {{\n{lines}}}\n\nlayout {{\n    node b at (160, 160)\n}}\n");
+        let AroundB { after, previewed, written, width, least } = around_b(&before, &head, "step");
+        assert_eq!((written, least), (previewed, width), "{after}");
+    }
+}
+
+/// A structure drawn around the node `b`, as it is previewed and as it is written.
 struct AroundB {
     /// The text written.
     after: String,
@@ -4181,7 +4216,7 @@ fn a_for_around_b(before: &str, head: &labcraft_diagram::Head, over: &str) -> (S
     (after, width, least)
 }
 
-/// A `for` of head `head`, over `over`, drawn around `b`, a node of the function `h` of `before` placed at (160, 160), between two
+/// A structure of head `head`, over `over`, drawn around `b`, a node of the function `h` of `before` placed at (160, 160), between two
 /// corners over its block alone. `before` checks without a diagnostic.
 #[track_caller]
 fn around_b(before: &str, head: &labcraft_diagram::Head, over: &str) -> AroundB {
@@ -4189,6 +4224,11 @@ fn around_b(before: &str, head: &labcraft_diagram::Head, over: &str) -> AroundB 
     memory.put("/p/make.lcf", "labcraft 1\n\nfn make(a: [f64]) -> (xs: [f64]) {\n    xs = a\n}\n");
     memory.put("/p/Limits.lct", "labcraft 1\n\ntype Limits = struct { low: f64[V] }\n");
     memory.put("/p/volts.lcf", "labcraft 1\n\nfn volts(x: f64[V]) -> (y: f64[V]) {\n    y = x\n}\n");
+    memory.put("/p/said.lcf", "labcraft 1\n\nfn said(e: error) -> (y: f64) {\n    y = 0.0\n}\n");
+    for (name, ty) in [("take1", "[f64]"), ("take2", "[f64; 2]"), ("take3", "[f64; 3]")] {
+        let taken = format!("labcraft 1\n\nfn {name}(a: {ty}) -> (y: f64) {{\n    y = 0.0\n}}\n");
+        memory.put(&format!("/p/{name}.lcf"), taken.as_str());
+    }
     memory.put("/p/h.lcf", before);
     let report = ok(&mut session, "library.check", json!({}));
     let found: Vec<&Value> = report["diagnostics"].as_array().unwrap().iter().filter(|found| found["file"] == "h.lcf").collect();
@@ -4199,7 +4239,9 @@ fn around_b(before: &str, head: &labcraft_diagram::Head, over: &str) -> AroundB 
     let names: Vec<&str> = seen.nodes.iter().map(|&node| drawing.placed[node].name.as_str()).collect();
     assert_eq!(names, ["b"]);
     let (at, size) = (seen.at(), seen.size());
-    let params = json!({ "file": "h.lcf", "kind": "for", "over": over, "nodes": names, "at": [at.0, at.1], "size": [size.0, size.1] });
+    let reads = if head.kind == labcraft_diagram::StructureKind::For { "over" } else { "selector" };
+    let mut params = json!({ "file": "h.lcf", "kind": head.kind.keyword(), "nodes": names, "at": [at.0, at.1], "size": [size.0, size.1] });
+    params[reads] = json!(over);
     let result = ok(&mut session, "structure.surround", params);
     let after = text(&memory, "/p/h.lcf");
     let least = drawn(&mut session, "h.lcf", &after).placed.iter().find(|placed| !placed.holds.is_empty() && placed.body == 0).unwrap().least;
@@ -4331,6 +4373,7 @@ fn a_structure_drawn_on_a_wire_takes_the_open_wires_of_its_nodes() {
                 tabs: tabs.iter().map(|&tab| tab.to_owned()).collect(),
                 channel: false,
                 unit: None,
+                dimensions: 0,
             };
             let (ox, oy) = before.bodies[0].origin;
             let point = |(x, y): (i64, i64)| (ox + x * 100, oy + y * 100);

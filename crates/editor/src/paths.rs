@@ -80,10 +80,9 @@ pub(crate) fn of_pill(drawing: &Drawing, at: (usize, usize)) -> Result<Intent, S
 /// value by; a notch by the path that the notch shows (`s`, `s.inner`), which a line outside reads. When a line inside gives that name
 /// again (`s = m`) and `input` reads the name from that line, the terminal is still the notch: [`hidden`] tells that the name is taken.
 fn start_of<'d>(drawing: &'d Drawing, input: &Port) -> Option<(&'d Port, String)> {
-    let wire = drawing.groups.get(input.group?)?.wire.as_ref()?;
-    let start = wire.readers.first()?.1.first();
+    input.group?;
     let gives = |port: &&Port| match port.notch {
-        true => port.within == input.within && start.copied() == Some(port.wired_at.unwrap_or((port.x, port.y))),
+        true => port.leads == input.group,
         false => !port.input && port.group == input.group,
     };
     let found = drawing.ports.iter().find(gives)?;

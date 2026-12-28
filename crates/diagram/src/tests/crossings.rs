@@ -36,7 +36,8 @@ fn main(readings: [f64], gain: f64, on: bool, err: error) -> (total: f64, scaled
 fn terminal(edge: Edge, dimensions: u8, start: Option<&str>) -> FrameTerminal {
     let mut terminal = super::terminal("x", labcraft_types::TyId::ERROR, Base::Number);
     terminal.family = Family { base: Base::Number, dimensions };
-    FrameTerminal { start: start.map(str::to_owned), within: Within::Loop, ..FrameTerminal::new(terminal, edge) }
+    let wired = start.map_or(0, |text| text.matches('\u{B7}').count());
+    FrameTerminal { start: start.map(str::to_owned), wired, within: Within::Loop, ..FrameTerminal::new(terminal, edge) }
 }
 
 /// The filled circles of a number, their centres across.
@@ -103,6 +104,34 @@ fn a_range_grows_outside_and_has_a_terminal_for_each_wired_bound() {
         assert_eq!(crossing.outside_at(), 200 - from, "{text}");
         let Shape::Rect { height, .. } = drawn.square[0] else { panic!() };
         assert_eq!(height, if outside == 2 { 2000 } else { 1200 }, "{text}");
+    }
+}
+
+/// The room left of a loop is that of what it draws there (notation 2.2, 5.1). `0..100`: its six characters of 5.42 with 3 on
+/// each side are 38.5, of which 6 are inside, so its box reaches 32.5 outside and its outline 0.75 more: 40 on the grid of 8, less the
+/// margin of 8 of a channel. The first column is 16 from the edge of the function, so the loop is at 48; its bounds, in the box, have
+/// no pill outside.
+#[test]
+fn a_constant_range_takes_the_room_of_its_box_alone() {
+    let text = "labcraft 1\n\nfn main() -> (y: i32) {\n    y = for i in 0..100 {\n        last i\n    }\n}\n";
+    let drawing = drawing_seen(&[("main.lcf", text)], &[], &ViewState::default());
+    assert_eq!(drawing.placed[0].x - drawing.bodies[0].frame.0, 4800);
+}
+
+/// Hovering a structure shows the value of each wire that enters it (notation 6.1), at the squares as at the terminals of a header, and
+/// of a range, whose terminal is further out.
+#[test]
+fn the_values_at_the_squares_of_a_structure_show() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], n: i32, k: f64, on: bool) -> (y: f64, z: i32) {\n    y = for x in xs, carry c = k {\n        t = core.mul(x, k)\n        next c = core.add(c, t)\n    }\n    z = match on {\n        true => yield n\n        false => yield 0\n    }\n    w = for i in 0..n {\n        last i\n    }\n}\n";
+    for tabs in [false, true] {
+        let drawing = drawing_seen(&[("main.lcf", text)], &[], &ViewState { tabs, ..ViewState::default() });
+        let valued = crate::Valued { text: "42".to_owned(), error: false, title: "42".to_owned() };
+        let overlay = crate::Overlay { wires: (0..drawing.groups.len()).map(|group| (group, valued.clone())).collect(), ..crate::Overlay::default() };
+        // `xs`, `k` for the carry and for the body; the selector and `n`; `n`.
+        for (node, inputs) in [("y", 3), ("z", 2), ("w", 1)] {
+            let placed = drawing.placed.iter().position(|placed| placed.name == node).unwrap();
+            assert_eq!(crate::input_boxes(&drawing, &overlay, placed).len(), inputs, "{node}, tabs: {tabs}");
+        }
     }
 }
 
