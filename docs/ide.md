@@ -268,8 +268,13 @@ palette, the status bar, the hovers and the panels. The menus and the context me
   offer, until it is solved: the settings of the user that cannot be read or written, and a file of `--style` that is
   refused or whose colours lack contrast (`Open the file`, in the editor of the system); a text that did not read and was
   kept (`Show the text`, on the view `Text` that offers it back); a folder that cannot be watched, or no agent that can
-  attach while AI is on; the settings of the project that do not read (`Open the file` on the desktop). Both settings are read again when the user comes back to LabCraft
-  ([commands.md](commands.md) 9.7). With no project open, the start page says what is wrong with the settings.
+  attach while AI is on; the settings of the project that do not read (`Open the file` on the desktop); the `config.toml` of
+  the window that LabCraft will not write, with the reason (a folder that cannot be written, a file of a later version), while
+  the window is open. The settings of the user and of the project are read again when the user comes back to LabCraft
+  ([commands.md](commands.md) 9.7). With no project open, the start page says what is wrong with the settings and with that file.
+- **What the window lost with its `config.toml`** is said once, when it opens: the new name of a file that does not read as
+  TOML, which is moved aside, or the values that went back to their defaults. The start page says it, or the middle of the
+  status bar once the project that the window opens on is there.
 - **The readers of the screen** announce a message and the last step of the history, once each, and not the gestures
   under the pointer. With several windows, the one that has the focus when a step is made announces it.
 - What speaks of one view stays on that view: the band of a function that no longer draws (section 3), the line of a

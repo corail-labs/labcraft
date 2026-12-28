@@ -65,6 +65,8 @@ impl From<String> for Notice {
 pub enum Lasting {
     /// The settings of the user cannot be read, or written.
     Settings,
+    /// The window will not write its layout nor the projects opened last.
+    Window,
     /// No agent can attach to the window: not said while AI is off.
     Agents,
 }

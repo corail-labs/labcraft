@@ -23,7 +23,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 
 use craft_dialogs::{Answer, Dialogs, FileDialog};
-use craft_settings::{Location, Settings, SettingsStore};
+use craft_settings::{LoadReport, Location, Settings, SettingsStore};
 use craft_ui_contract::fonts::{Family, FontRef, I18nScripts, SystemFonts, UiFonts};
 use egui::FontData;
 use kit_shell::start::Recent;
@@ -107,11 +107,74 @@ impl Prefs {
     }
 }
 
+/// What the window lost with the `config.toml` of [`Prefs`] when it opened, said once (ide.md 2). The folder comes last: the
+/// status bar cuts the end of a long line.
+fn lost_at_opening(report: &LoadReport) -> Option<String> {
+    if let Some((name, folder)) = report.broken_moved_to.as_deref().and_then(|moved| moved.file_name().zip(moved.parent())) {
+        return Some(format!(
+            "`{}` holds your old layout and recent projects: the file did not read as TOML, and was moved aside in `{}`",
+            name.display(),
+            folder.display()
+        ));
+    }
+    let keys: Vec<String> = report.section_errors.iter().map(|error| format!("`{}`", error.section)).collect();
+    let folder = report.dir.as_deref().filter(|_| !keys.is_empty())?;
+    Some(format!("Not read, so back to the default: {}, in `{}`", keys.join(", "), folder.join(craft_settings::store::CONFIG_FILE).display()))
+}
+
+/// Why this window will not write its `config.toml`, as long as it is open (ide.md 2).
+fn not_kept(report: &LoadReport) -> Option<Notice> {
+    let (why, folder) = (report.read_only.as_ref()?, report.dir.as_deref()?);
+    Some(format!("The layout of the window and the recent projects are not kept in `{}`: {why}", folder.display()).into())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{PANICKED, Prefs, bug_said, comes_back, ended, keyed};
+    use super::{Location, PANICKED, Prefs, SettingsStore, bug_said, comes_back, ended, keyed, lost_at_opening, not_kept};
     use serde_json::{Map, json};
     use std::process::ExitCode;
+
+    /// What the window says when it opens on `config`, the text of its `config.toml`: what it lost, and why it will not write
+    /// the file. What differs at each run has a fixed name: `DIR` for the folder, `FILE` for its `config.toml`, `MOVED` for the
+    /// name of a file moved aside.
+    fn said_on(name: &str, config: &str) -> (Option<String>, Option<String>) {
+        let folder = std::env::temp_dir().join(format!("labcraft-config-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("config.toml"), config).unwrap();
+        let (_, report) = SettingsStore::<Prefs>::open(Location::Dir(folder.clone()));
+        let moved = report.broken_moved_to.as_ref().map(|moved| moved.file_name().unwrap().display().to_string());
+        let there = moved.as_ref().is_none_or(|moved| std::fs::read_to_string(folder.join(moved)).unwrap() == config);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(there, "the file named holds the text");
+        let plain = |text: String| {
+            let text = moved.as_ref().map_or(text.clone(), |moved| text.replace(moved, "MOVED"));
+            text.replace(&folder.join("config.toml").display().to_string(), "FILE").replace(&folder.display().to_string(), "DIR")
+        };
+        (lost_at_opening(&report).map(plain), not_kept(&report).map(|notice| plain(notice.text)))
+    }
+
+    /// #1010: a `config.toml` that does not read is moved aside, and the window says where.
+    #[test]
+    fn a_damaged_file_of_the_window_is_said_with_its_new_name() {
+        let said = "`MOVED` holds your old layout and recent projects: the file did not read as TOML, and was moved aside in `DIR`";
+        assert_eq!(said_on("damaged", "[window"), (Some(said.to_owned()), None));
+    }
+
+    /// #1010: the values that do not read are named, and only they.
+    #[test]
+    fn the_values_of_the_window_back_to_their_defaults_are_named() {
+        let said = "Not read, so back to the default: `recent`, `viewer_taken`, in `FILE`";
+        assert_eq!(said_on("values", "schema_version = 1\nrecent = 3\nviewer_taken = \"no\"\n"), (Some(said.to_owned()), None));
+        assert_eq!(said_on("sound", "schema_version = 1\nrecent = [\"/p\"]\nviewer_taken = true\n"), (None, None));
+    }
+
+    /// #1010: a file that the window will not write, here that of a later version, is a problem that lasts.
+    #[test]
+    fn a_file_that_the_window_will_not_write_says_why() {
+        let said =
+            "The layout of the window and the recent projects are not kept in `DIR`: config.toml has schema version 99, newer than this build's 1";
+        assert_eq!(said_on("later", "schema_version = 99\nrecent = [\"/p\"]\n"), (None, Some(said.to_owned())));
+    }
 
     #[test]
     fn a_window_comes_back_once_each_time_it_takes_the_focus() {
@@ -405,6 +468,8 @@ struct App {
     folder: Option<PathBuf>,
     opening: Option<Pending>,
     prefs: SettingsStore<Prefs>,
+    /// What the window lost with its `config.toml`, until it is said.
+    lost: Option<String>,
     /// The keys of the user as `settings.toml` held them when read, then as this window last wrote them: a write
     /// changes only those that differ, and keeps those another process wrote.
     kept: Map<String, Value>,
@@ -435,7 +500,7 @@ struct App {
 
 impl App {
     fn new(ctx: &egui::Context, options: Options) -> App {
-        let (mut prefs, _) = SettingsStore::<Prefs>::open(Location::Auto);
+        let (mut prefs, report) = SettingsStore::<Prefs>::open(Location::Auto);
         let (mut keys, problem) = labcraft_cli::user_settings::read();
         let mut taken = prefs.get().clone();
         let viewer = taken.take_those_of_the_viewer(&mut keys);
@@ -462,6 +527,7 @@ impl App {
             folder: None,
             opening: None,
             prefs,
+            lost: lost_at_opening(&report),
             kept,
             settings_fail: false,
             focused: true,
@@ -481,6 +547,7 @@ impl App {
         app.ide.set_reaches_hardware(true);
         app.ide.set_checks_updates(true);
         app.settings_problem(problem);
+        app.ide.set_lasting(Lasting::Window, not_kept(&report));
         if fields || viewer {
             app.save_window();
         }
@@ -488,6 +555,8 @@ impl App {
         if let Some(folder) = app.options.folder.clone() {
             let file = app.options.file.take();
             app.open(ctx, &folder, false, file, None);
+        } else {
+            app.start.problem = app.lost.take();
         }
         app
     }
@@ -522,8 +591,14 @@ impl App {
                 self.start.problem = None;
                 self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply, said });
             }
-            Err(error) => self.start.problem = Some(format!("{}: {error}", folder.display())),
+            Err(error) => self.not_opened(folder, &error.to_string()),
         }
+    }
+
+    /// The start page says why `folder` does not open, and what the window lost at its start, if that is not said yet.
+    fn not_opened(&mut self, folder: &Path, why: &str) {
+        let why = format!("{}: {why}", folder.display());
+        self.start.problem = Some(std::iter::once(why).chain(self.lost.take()).collect::<Vec<_>>().join("\n"));
     }
 
     /// The same program, on another folder, or on `file` of it (cli.md 8): one project per window.
@@ -564,7 +639,10 @@ impl App {
                 // A copy of the examples opened in a window of its own says where it is too: the user looks there. Before the file,
                 // which can be refused: that is what they must read.
                 let there = FOLDERS.first().filter(|_| examples).map(|example| where_is(example, &pending.folder, false));
-                if let Some(said) = pending.said.or(there) {
+                // What the window lost is said only now, and comes before it.
+                if let Some(lost) = self.lost.take() {
+                    self.ide.say(lost);
+                } else if let Some(said) = pending.said.or(there) {
                     self.ide.tell(said);
                 }
                 // The file of the command line (cli.md 8), or the first of the examples (ide.md 10).
@@ -580,9 +658,7 @@ impl App {
                 });
                 self.recent_changed(ctx);
             }
-            Err(error) => {
-                self.start.problem = Some(format!("{}: {}", pending.folder.display(), error.message));
-            }
+            Err(error) => self.not_opened(&pending.folder, &error.message),
         }
     }
 

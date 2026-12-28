@@ -1152,6 +1152,8 @@ saying so.
   reads it again each time the user comes back to LabCraft, and before it writes a setting, until it reads and is
   written. Then the file gives its keys to the window, and the settings that the user changed in the window meanwhile are
   written over them, entry by entry where the key is a table (`ai.policies`).
+- **The `config.toml` of the window** is moved aside when it does not read as TOML, and a value of it that does not read has its
+  default; one that cannot be written, or that a later version wrote, stays as it is. The window says each (ide.md 2).
 - **A key is `group.name`**, and in a file, the key `name` of the table `[group]`: `[editor]` then `drag_pans = true`.
   What else a file holds (comments, keys LabCraft does not know) stays as written. A key of the table below whose
   value has the wrong type, or that a project may not hold, is ignored where it is written. A project's file that does
