@@ -10,10 +10,10 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use craft_ui_contract::contract::{Props as _, ShowContainer as _};
-use craft_ui_contract::runtime::env::Env;
 use craft_ui_shell::shell::{DocumentWindow, Title, TitleBar};
 
 use crate::icon::{self, Icon};
+use crate::theme::{TITLE_ALONE, title_alone};
 use crate::top_bar;
 
 /// The most room that the name of the main window takes in a bar `bar` wide: longer, it is cut. In a narrow window, the
@@ -62,26 +62,27 @@ pub fn show(ui: &mut egui::Ui, salt: impl Hash + Debug, document: &Document<'_>,
                 return;
             }
             let most = back_width(ui.available_width());
-            // Its height from the first frame on, when egui has none to go by yet.
-            let height = Env::of(ui).tokens.size.bar.title;
             close |= egui::Panel::top(egui::IdSalt::new(("document-bar", &salt)))
                 .frame(egui::Frame::new())
-                .min_size(height)
+                // Its height from the first frame on, when egui has none to go by yet.
+                .min_size(TITLE_ALONE)
                 .show_separator_line(false)
                 .show(ui, |ui| {
-                    TitleBar::new()
-                        .show_titled(
-                            ui,
-                            Title::new(document.title),
-                            |ui, _| {
-                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                    top_bar::mark(ui, &document.mark, document.name);
-                                    back |= document.back.is_some_and(|name| back_to(ui, name, most).clicked());
-                                });
-                            },
-                            |_, _| {},
-                        )
-                        .close_requested
+                    title_alone(ui, |ui| {
+                        TitleBar::new()
+                            .show_titled(
+                                ui,
+                                Title::new(document.title),
+                                |ui, _| {
+                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        top_bar::mark(ui, &document.mark, document.name);
+                                        back |= document.back.is_some_and(|name| back_to(ui, name, most).clicked());
+                                    });
+                                },
+                                |_, _| {},
+                            )
+                            .close_requested
+                    })
                 })
                 .inner;
             egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| body(ui));

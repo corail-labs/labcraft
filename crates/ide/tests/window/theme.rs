@@ -40,3 +40,86 @@ fn a_menu_of_the_runtime_takes_the_look_and_the_theme_as_they_change() {
         shot(&mut harness, &format!("menu-{}-{theme}", look.name()));
     }
 }
+
+/// Whether the pixel of `image` at (`x`, `y`) is `colour`, give or take what a renderer rounds: the window and its panels are
+/// at least 14 apart in each channel.
+fn painted(image: &image::RgbaImage, x: u32, y: u32, colour: Color32) -> bool {
+    image.get_pixel(x, y).0.iter().zip(colour.to_array()).all(|(seen, given)| seen.abs_diff(given) <= 3)
+}
+
+/// The panels stand out of the window by their colour (ide.md 2): the tab shown is on a plate in the colour of what is selected,
+/// in the centre and in the bottom area, the others are on none; between two panels, 6 points of the window, with no line.
+#[test]
+fn the_tab_shown_is_on_a_plate_and_the_window_shows_between_the_panels() {
+    for (look, theme) in [(Look::Studio, "light"), (Look::Lab, "light"), (Look::Lab, "dark"), (Look::Studio, "dark")] {
+        let mut prefs = prefs_with("appearance.look", json!(look.name()));
+        prefs.settings.insert("appearance.theme".to_owned(), json!(theme));
+        let mut harness = harness_with(fake(), prefs);
+        let _ = harness.state().host.send("view.show_function", json!({ "function": "helper" })).take();
+        steps(&mut harness, 20);
+        let tokens = Tokens::new(look, theme == "dark");
+        for (title, shown) in [("helper", true), ("main", false), ("Problems", true), ("Run", false)] {
+            let tab = tab(&harness, title).unwrap().rect();
+            let at = egui::pos2(tab.left() + 4.0, tab.center().y);
+            let plate = harness.output().shapes.iter().any(|clipped| fills(&clipped.shape, tokens.accent_soft, at));
+            assert_eq!(plate, shown, "{title}, {look:?}, {theme}");
+        }
+        // The plates stand apart, and from the edge of the panel: 3 points at each side of a tab. An edge says which is shown.
+        let image = harness.render().unwrap();
+        for (title, edge) in [("main", tokens.border), ("helper", tokens.accent), ("Problems", tokens.accent), ("Run", tokens.border)] {
+            let tab = tab(&harness, title).unwrap().rect();
+            let (left, y) = (tab.left().round() as u32, tab.center().y as u32);
+            assert!(painted(&image, left + 1, y, tokens.chrome), "beside {title}, {look:?}, {theme}");
+            // The first tab starts at the edge of its panel, where the line of the dock has the colour of the window.
+            if title == "main" || title == "Problems" {
+                assert!(painted(&image, left, y, tokens.window), "left of {title}, {look:?}, {theme}");
+            }
+            assert!((left + 2..left + 6).any(|x| painted(&image, x, y, edge)), "the edge of {title}, {look:?}, {theme}");
+        }
+        // The colour on the screen over the tabs of the bottom area: the background of the window for the height of the gap.
+        let strip = tab(&harness, "Problems").unwrap().rect();
+        let mut tops = Vec::new();
+        let x = strip.right() as u32;
+        assert!(painted(&image, 640, 10, tokens.window), "the top bar, {look:?}, {theme}");
+        assert!(painted(&image, 640, 790, tokens.window), "the status bar, {look:?}, {theme}");
+        let window = (strip.top() as u32 - 20..strip.center().y as u32).filter(|y| painted(&image, x, *y, tokens.window)).count();
+        let seen: Vec<[u8; 4]> = (strip.top() as u32 - 20..strip.center().y as u32).map(|y| image.get_pixel(x, y).0).collect();
+        assert_eq!(window, 6, "points of the window between the centre and the bottom area, {look:?}, {theme}: {seen:?}");
+        // The panels start at one height, those with a header and those with tabs.
+        let project = with_role(&harness, "Project", egui::accesskit::Role::Heading).unwrap().rect();
+        for x in [project.left() + 20.0, tab(&harness, "main").unwrap().rect().left() + 20.0] {
+            let top = (40..60).find(|y| painted(&image, x as u32, *y, tokens.chrome));
+            tops.push(top.unwrap());
+        }
+        assert_eq!(tops[0], tops[1], "the tops of `Project` and of the centre, {look:?}, {theme}");
+    }
+}
+
+/// The button “…” at the end of the tabs of the bottom area is as high as a tab, and its ground under the pointer is as far from
+/// the right of the panel as from its top (ide.md 2).
+#[test]
+fn the_button_of_the_menu_of_a_panel_keeps_equal_margins() {
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
+        let tokens = Tokens::new(Look::Studio, theme == "dark");
+        let tabs = tab(&harness, "Debug").unwrap().rect();
+        // The dock's own button, against the edge of the panel: the first after the tabs that is no wider than an icon.
+        let on_line = |rect: &egui::Rect| (rect.center().y - tabs.center().y).abs() < 1.0 && rect.left() > tabs.right() && rect.width() < 24.0;
+        let button = harness
+            .query_all_by_role(egui::accesskit::Role::Button)
+            .map(|node| node.rect())
+            .filter(on_line)
+            .min_by(|a, b| a.left().total_cmp(&b.left()))
+            .unwrap();
+        harness.hover_at(button.center());
+        steps(&mut harness, 20);
+        let image = harness.render().unwrap();
+        // From a point of the ground, above the dots and where its edges are straight, to the first point of the window: how much is the ground, then the panel.
+        let (x, y) = (button.left() as u32 + 3, tabs.center().y as u32 - 3);
+        let count = |points: Vec<(u32, u32)>, colour| points.into_iter().filter(|(x, y)| painted(&image, *x, *y, colour)).count();
+        let right: Vec<_> = (x..x + 60).map(|x| (x, y)).take_while(|(x, y)| !painted(&image, *x, *y, tokens.window)).collect();
+        let up: Vec<_> = (0..60).map(|up| (x, y - up)).take_while(|(x, y)| !painted(&image, *x, *y, tokens.window)).collect();
+        assert!(count(right.clone(), tokens.hover) > 10, "the ground under the pointer, {theme}");
+        assert_eq!((count(right, tokens.chrome), count(up, tokens.chrome)), (3, 3), "right and top, {theme}");
+    }
+}

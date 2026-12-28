@@ -20,10 +20,11 @@ use egui::{RichText, Vec2};
 use crate::icon::{self, Icon};
 use crate::key::Hover;
 use crate::status::Segment;
+use crate::theme::title_alone;
 
 /// What the bar shows.
 pub struct Bar<'a> {
-    /// The mark of the IDE, an image drawn 16 points square before its name; none shows only the name. An SVG or a PNG
+    /// The mark of the IDE, an image drawn 20 points square before its name; none shows only the name. An SVG or a PNG
     /// needs the loaders of [`crate::icon::install`].
     pub mark: Option<egui::ImageSource<'a>>,
     /// The name of the IDE, shown first.
@@ -255,20 +256,23 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
 /// palette, then the tools; and, when there are some, the segments of [`Bar::right`]. It has no house and no toggles of the areas.
 pub fn column(ui: &mut egui::Ui, bar: &Bar, says: &str) -> Vec<Answer> {
     let mut answers = Vec::new();
-    let output = TitleBar::new()
-        .surface(craft_ui_contract::style::SurfaceKind::Background)
-        .show(ui, |ui, _| {
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
-                if let Some(shown) = &bar.mark {
-                    mark(ui, shown, bar.name);
-                }
-                let name = RichText::new(bar.project.unwrap_or(bar.name)).strong();
-                ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::hover())).on_hover_text(says);
-            });
-        })
-        .output;
-    if output.close_requested {
+    let closes = title_alone(ui, |ui| {
+        TitleBar::new()
+            .surface(craft_ui_contract::style::SurfaceKind::Background)
+            .show(ui, |ui, _| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+                    if let Some(shown) = &bar.mark {
+                        mark(ui, shown, bar.name);
+                    }
+                    let name = RichText::new(bar.project.unwrap_or(bar.name)).strong();
+                    ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::hover())).on_hover_text(says);
+                });
+            })
+            .output
+            .close_requested
+    });
+    if closes {
         answers.push(Answer::Close);
     }
     let row = |ui: &mut egui::Ui, body: &mut dyn FnMut(&mut egui::Ui)| {
@@ -295,7 +299,7 @@ pub fn column(ui: &mut egui::Ui, bar: &Bar, says: &str) -> Vec<Answer> {
         jumps(ui, bar, &mut answers);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             answers.extend(bar.tools.iter().filter_map(|tool| self::tool(ui, tool)));
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(0.0), FIELD_HEIGHT), egui::Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(0.0), COLUMN_FIELD_HEIGHT), egui::Sense::hover());
             // The project is over it already.
             if Hover::new(SEARCH, bar.palette_key).on(field(ui, rect, None, bar.palette_key)).clicked() {
                 answers.push(Answer::OpenPalette);
@@ -332,9 +336,9 @@ fn jumps(ui: &mut egui::Ui, bar: &Bar, answers: &mut Vec<Answer>) {
     }
 }
 
-/// The mark of the IDE, 16 points square, named `NAME logo` for the readers of the screen.
+/// The mark of the IDE, 20 points square as the icons of the bars at the sides, named `NAME logo` for the readers of the screen.
 pub(crate) fn mark(ui: &mut egui::Ui, mark: &egui::ImageSource<'_>, name: &str) {
-    ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(16.0)).alt_text(format!("{name} logo")));
+    ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(20.0)).alt_text(format!("{name} logo")));
 }
 
 /// The start of the bar: the mark, the name, the house, the menus, undo and redo, Back and Forward; then, in
@@ -515,7 +519,9 @@ const LEAST_DRAG_ROOM: f32 = 32.0;
 /// The field of the palette: its widest, its narrowest before it is an icon, its height.
 const FIELD_WIDTH: f32 = 360.0;
 const FIELD_MIN_WIDTH: f32 = 140.0;
-const FIELD_HEIGHT: f32 = 22.0;
+const FIELD_HEIGHT: f32 = 26.0;
+/// The height of the field in a window as narrow as a column, on a row of icons.
+const COLUMN_FIELD_HEIGHT: f32 = 22.0;
 /// The margin around each row of the bar of a column.
 const COLUMN_MARGIN: egui::Margin = egui::Margin::symmetric(6, 2);
 /// The empty bar kept on each side of the field, to move the window.

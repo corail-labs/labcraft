@@ -169,6 +169,9 @@ fn the_mode_gives_each_tab_its_window_and_makes_a_column() {
     assert_eq!((windows(&harness), tabs(&harness).len()), (vec!["main".to_owned(), "broken".to_owned(), "helper".to_owned()], 0));
     assert_eq!(place_of(&mut harness), Rect::from_min_size(WHOLE.min, vec2(340.0, 800.0)));
     assert_eq!(desktop.least, Some(vec2(280.0, 400.0)));
+    // Its bar has a title alone: 32 high, not 36 as the top bar (ide.md 2), under the margin of 8 of the harness.
+    let mark = harness.get_by_label("labcraft logo").rect();
+    assert_eq!((mark.left(), mark.center().y), (18.0, 24.0));
     assert_eq!(desktop.focused, [viewport_of("helper")], "the function shown has the keyboard");
     assert!(harness.query_by_label("Inspector").is_none() && harness.query_by_label_contains("New function…").is_none(), "no centre");
     assert!(harness.query_all_by_label("Project").count() > 0);

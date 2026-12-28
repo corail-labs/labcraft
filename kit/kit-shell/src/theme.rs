@@ -4,8 +4,10 @@
 
 use std::sync::Arc;
 
-use craft_theme::{ColorToken, ThemeDef, ThemeId};
-use egui::{Color32, CornerRadius, FontFamily, FontId, Shadow, Stroke, TextStyle, Theme, Vec2};
+use craft_theme::{AppSizes, ColorToken, Size, SizeValue, ThemeDef, ThemeId};
+use craft_ui_contract::contract::{ShowContainer, ThemeScope};
+use craft_ui_shell::layout_components::Stack;
+use egui::{Color32, CornerRadius, FontFamily, FontId, Rect, Shadow, Stroke, TextStyle, Theme, Vec2};
 
 /// A look: the same layout, other colours.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,7 +46,7 @@ pub struct Tokens {
     pub window: Color32,
     /// The panels of the window, with their headers and their toolbars.
     pub chrome: Color32,
-    /// What is no panel of the window: the start page alone, the side panels of a detached window.
+    /// What is no panel of the window: the start page alone.
     pub base: Color32,
     /// Under the content: the canvas around the drawing, the fields.
     pub sunken: Color32,
@@ -77,93 +79,97 @@ impl Tokens {
         match (look, dark) {
             (Look::Studio, true) => Tokens {
                 dark,
-                window: rgb(0x1e1f23),
+                window: rgb(0x27282d),
                 chrome: rgb(0x18191c),
-                base: rgb(0x1e1f23),
+                base: rgb(0x27282d),
                 sunken: rgb(0x141518),
                 raised: rgb(0x2a2b31),
                 border: rgb(0x303238),
-                hover: rgb(0x2e3036),
+                hover: rgb(0x33353c),
                 text: rgb(0xe4e5e9),
-                text_weak: rgb(0x9a9ca5),
+                text_weak: rgb(0xa0a2ab),
                 accent: rgb(0x7c8cff),
                 accent_soft: rgb(0x2c3260),
-                on_accent: rgb(0xffffff),
-                danger: rgb(0xf0645a),
+                on_accent: rgb(0x0d1030),
+                danger: rgb(0xf5827a),
                 on_danger: rgb(0x2a0705),
                 warn: rgb(0xe0a23a),
                 on_warn: rgb(0x241600),
             },
             (Look::Studio, false) => Tokens {
                 dark,
-                window: rgb(0xf8f8fa),
-                chrome: rgb(0xf1f1f4),
-                base: rgb(0xf8f8fa),
+                window: rgb(0xe8e9ee),
+                chrome: rgb(0xfbfbfc),
+                base: rgb(0xe8e9ee),
                 sunken: rgb(0xffffff),
                 raised: rgb(0xffffff),
                 border: rgb(0xdedfe4),
-                hover: rgb(0xe8e8ee),
+                hover: rgb(0xdcdde5),
                 text: rgb(0x1c1d22),
-                text_weak: rgb(0x6a6d76),
+                text_weak: rgb(0x5d6069),
                 accent: rgb(0x4f5bd5),
                 accent_soft: rgb(0xdfe2fb),
                 on_accent: rgb(0xffffff),
-                danger: rgb(0xc8382e),
+                danger: rgb(0xb02a21),
                 on_danger: rgb(0xffffff),
-                warn: rgb(0xa86a00),
-                on_warn: rgb(0x000000),
+                warn: rgb(0x7d4e00),
+                on_warn: rgb(0xffffff),
             },
             (Look::Lab, true) => Tokens {
                 dark,
-                window: rgb(0x18202a),
+                window: rgb(0x212b37),
                 chrome: rgb(0x131920),
-                base: rgb(0x18202a),
+                base: rgb(0x212b37),
                 sunken: rgb(0x10151b),
                 raised: rgb(0x222c38),
                 border: rgb(0x2a3542),
-                hover: rgb(0x26313e),
+                hover: rgb(0x2c3846),
                 text: rgb(0xdce5ee),
-                text_weak: rgb(0x8796a8),
+                text_weak: rgb(0x97a6b8),
                 accent: rgb(0x2fbfae),
                 accent_soft: rgb(0x173f3e),
                 on_accent: rgb(0x06201d),
-                danger: rgb(0xf0645a),
+                danger: rgb(0xf5827a),
                 on_danger: rgb(0x2a0705),
                 warn: rgb(0xe0a23a),
                 on_warn: rgb(0x241600),
             },
             (Look::Lab, false) => Tokens {
                 dark,
-                window: rgb(0xf4f7fa),
-                chrome: rgb(0xeaeff4),
-                base: rgb(0xf4f7fa),
+                window: rgb(0xe2e8ef),
+                chrome: rgb(0xfafcfd),
+                base: rgb(0xe2e8ef),
                 sunken: rgb(0xffffff),
                 raised: rgb(0xffffff),
                 border: rgb(0xd3dbe4),
-                hover: rgb(0xdfe6ee),
+                hover: rgb(0xd5dde6),
                 text: rgb(0x16202b),
-                text_weak: rgb(0x5b6878),
-                accent: rgb(0x0d8f82),
+                text_weak: rgb(0x536070),
+                accent: rgb(0x0a7267),
                 accent_soft: rgb(0xd3efeb),
                 on_accent: rgb(0xffffff),
-                danger: rgb(0xc8382e),
+                danger: rgb(0xb02a21),
                 on_danger: rgb(0xffffff),
-                warn: rgb(0xa86a00),
-                on_warn: rgb(0x000000),
+                warn: rgb(0x7d4e00),
+                on_warn: rgb(0xffffff),
             },
         }
     }
 
     /// Each colour that the Craft runtime paints in the window, with the one of these that it takes. The close button under
     /// the pointer keeps the red of the system, which is none of them (`caption.close_hover`, `caption.close_text`).
-    pub fn runtime_colours(&self) -> [(ColorToken, Color32); 16] {
+    pub fn runtime_colours(&self) -> [(ColorToken, Color32); 17] {
         [
-            (ColorToken::SurfaceBackground, self.window),
+            // The strip of the tabs, which is of their panel.
+            (ColorToken::SurfaceBackground, self.chrome),
             (ColorToken::SurfacePanel, self.chrome),
             // The bar of a detached window.
             (ColorToken::SurfaceChrome, self.chrome),
+            // The plate of the tab shown.
+            (ColorToken::SurfaceControl, self.accent_soft),
             (ColorToken::SurfaceShadow, Color32::from_black_alpha(popup_shadow_alpha(self.dark))),
-            (ColorToken::LineBorder, self.border),
+            // The dock draws a line around each panel, and has no setting for none: in the colour of the window, it is not seen.
+            (ColorToken::LineBorder, self.window),
             (ColorToken::LineDivider, self.border),
             (ColorToken::LineFocus, self.accent),
             (ColorToken::TextNormal, self.text),
@@ -203,12 +209,16 @@ pub fn craft(look: Look) -> Option<Arc<ThemeDef>> {
     Some(Arc::new(theme))
 }
 
-/// The theme of the menus of the top bar, which the window gives the bar's room: that of [`craft`] with the panels of the
-/// runtime, which its popups fill, in [`Tokens::raised`], as the menus that egui draws.
+/// The theme of the top bar and of its menus, which the window gives the bar's room: that of [`craft`], with the background of
+/// the window under the bar, and the menus as those that egui draws, filled with [`Tokens::raised`], a line around them. The
+/// runtime fills its popups with the colour of its panels.
 pub fn menus(look: Look) -> Option<Arc<ThemeDef>> {
     let mut theme = Arc::unwrap_or_clone(craft(look)?);
     for (dark, pins) in [(false, &mut theme.pins.light), (true, &mut theme.pins.dark)] {
-        pins.colors.insert(ColorToken::SurfacePanel, Tokens::new(look, dark).raised.into());
+        let tokens = Tokens::new(look, dark);
+        pins.colors.insert(ColorToken::SurfaceBackground, tokens.window.into());
+        pins.colors.insert(ColorToken::SurfacePanel, tokens.raised.into());
+        pins.colors.insert(ColorToken::LineBorder, tokens.border.into());
     }
     Some(Arc::new(theme))
 }
@@ -220,6 +230,127 @@ const fn popup_shadow_alpha(dark: bool) -> u8 {
 
 /// Radii, in points.
 pub const RADIUS: u8 = 6;
+
+/// The background of the window between two panels, in points, with the line that the dock draws inside the edge of each one
+/// ([`EDGE`]), which has the colour of the window.
+const PANEL_GAP: f32 = 6.0;
+
+/// The width of that line, in points.
+pub(crate) const EDGE: f32 = 1.0;
+
+/// The height of the top bar of the window of the project, in points.
+const TOP_BAR: f32 = 36.0;
+
+/// The height of a bar that has a title alone, in points: that of a detached window, and of the window as narrow as a column.
+pub(crate) const TITLE_ALONE: f32 = 32.0;
+
+/// The sizes of the runtime that the shell sets: the gap between the panels of the dock, and the height of a title bar in each
+/// of its two size sets, which [`title_alone`] chooses from.
+pub fn sizes() -> AppSizes {
+    let set = |sizes: &[(&str, f32)]| sizes.iter().map(|&(name, size)| (name.to_owned(), SizeValue::Number(size))).collect();
+    AppSizes {
+        all: set(&[("size.pane.gap", PANEL_GAP - 2.0 * EDGE)]),
+        compact: set(&[("size.bar.title", TOP_BAR)]),
+        // The spaces of the compact set, so that the mark starts as far from the edge as in the top bar.
+        comfortable: set(&[("size.bar.title", TITLE_ALONE), ("space.pad.regular", 8.0), ("space.gap.item", 8.0), ("space.gap.tight", 2.0)]),
+        ..AppSizes::default()
+    }
+}
+
+/// Shows in `ui` a title bar of the runtime that has a title alone, lower than the top bar, and says whether its Close was
+/// clicked, as `bar` returns it. The runtime has no size of one bar: this one takes the other size set.
+pub fn title_alone(ui: &mut egui::Ui, mut bar: impl FnMut(&mut egui::Ui) -> bool) -> bool {
+    let room = Stack::new().fill_width().theme(ThemeScope::new().density(Size::Comfortable));
+    ShowContainer::show(room, ui, |ui, _| bar(ui)).inner.unwrap_or_default()
+}
+
+/// Rounds the corners of `panel`, drawn before in `ui` with square ones, inside the line that the dock draws: what is outside
+/// of them takes the colour of the window. egui clips to a rectangle alone, so what a panel holds goes to its corners.
+pub fn round_corners(ui: &egui::Ui, panel: Rect) {
+    cut_corners(ui, panel.shrink(EDGE), Tokens::of(ui.ctx()).window);
+}
+
+/// Paints in `outside` what is out of the rounded corners of `rect`.
+fn cut_corners(ui: &egui::Ui, rect: Rect, outside: Color32) {
+    const STEPS: u8 = 8;
+    let radius = f32::from(RADIUS);
+    let corners = [(rect.left_top(), 1.0, 1.0), (rect.right_top(), -1.0, 1.0), (rect.left_bottom(), 1.0, -1.0), (rect.right_bottom(), -1.0, -1.0)];
+    for (corner, right, down) in corners {
+        // A fan from the corner to the arc.
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(corner, outside);
+        for step in 0..=STEPS {
+            let (sin, cos) = (std::f32::consts::FRAC_PI_2 * f32::from(step) / f32::from(STEPS)).sin_cos();
+            mesh.colored_vertex(corner + Vec2::new(right * radius * (1.0 - cos), down * radius * (1.0 - sin)), outside);
+            if step > 0 {
+                mesh.add_triangle(0, u32::from(step), u32::from(step) + 1);
+            }
+        }
+        ui.painter().add(mesh);
+    }
+}
+
+/// Half the room between the plates of two tabs, in points.
+const TAB_MARGIN: f32 = 3.0;
+
+/// Where the dock puts the button “…” at the end of the strip of `panel`, `strip` high: a square `side` wide, against the edge.
+pub fn menu_button(panel: Rect, strip: f32, side: f32) -> Rect {
+    Rect::from_center_size(egui::pos2(panel.right() - side / 2.0, panel.top() + strip / 2.0), Vec2::splat(side))
+}
+
+/// Draws that button again over the one of the dock, as far from the edge of the panel as from its top. The press stays that of
+/// the dock. `open` while its menu is; with the `keyboard`, the ring that the runtime draws around its own button stays.
+pub fn draw_menu_button(ui: &egui::Ui, panel: Rect, strip: f32, side: f32, open: bool, keyboard: bool) {
+    let (painter, tokens) = (ui.painter(), Tokens::of(ui.ctx()));
+    let button = menu_button(panel, strip, side);
+    let inside = button.intersect(panel.shrink(EDGE));
+    if keyboard {
+        painter.rect_filled(button.shrink(2.0), 0.0, tokens.chrome);
+    } else {
+        painter.rect_filled(button.with_min_x(inside.right()), 0.0, tokens.window);
+        painter.rect_filled(inside, 0.0, tokens.chrome);
+    }
+    let plate = button.translate(Vec2::new(-(strip - side) / 2.0, 0.0));
+    let hovered = ui.rect_contains_pointer(button);
+    if open || hovered {
+        painter.rect_filled(plate, f32::from(RADIUS), if open { tokens.accent_soft } else { tokens.hover });
+    }
+    let ink = if open || hovered { tokens.text } else { tokens.text_weak };
+    crate::icon::paint(ui, Rect::from_center_size(plate.center(), Vec2::splat(14.0)), crate::icon::Icon::More, ink);
+}
+
+/// How a tab is, for [`tab_plate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tab {
+    /// Its panel shows it.
+    pub shown: bool,
+    /// It has the focus of the keyboard.
+    pub focus: bool,
+}
+
+/// Finishes the tab that the dock drew in `rect`, on a strip of `panel`. The dock lays the tabs against each other and against the edge of the panel,
+/// and draws a plate, `height` high, on the tab shown and on the one under the pointer alone. Here each tab gets a plate, apart
+/// from the others, and that of the tab shown an edge in the accent colour. All of it goes over the name, so nearly clear.
+/// Around a tab that has the focus without being shown, the ring that the runtime draws stays whole.
+pub fn tab_plate(ui: &egui::Ui, panel: Rect, rect: Rect, height: f32, Tab { shown, focus }: Tab) {
+    let tokens = Tokens::of(ui.ctx());
+    let drawn = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), height));
+    let band = drawn.intersect(panel.shrink(EDGE));
+    let plate = band.shrink2(Vec2::new(TAB_MARGIN, 0.0));
+    let painter = ui.painter();
+    // The plate of the first tab goes under the line of the dock, which covers it in part on a screen at 150 %.
+    if drawn.left() < band.left() {
+        painter.rect_filled(drawn.with_max_x(band.left()), 0.0, tokens.window);
+    }
+    let beside = band.shrink2(Vec2::new(if focus && !shown { TAB_MARGIN - 1.0 } else { 0.0 }, 0.0));
+    painter.rect_filled(beside.with_max_x(plate.left()), 0.0, tokens.chrome);
+    painter.rect_filled(beside.with_min_x(plate.right()), 0.0, tokens.chrome);
+    cut_corners(ui, plate, tokens.chrome);
+    let edge = if shown { tokens.accent } else { tokens.border };
+    // The dock drew a plate under the name already, for these two.
+    let fill = if shown || ui.rect_contains_pointer(rect) { Color32::TRANSPARENT } else { tokens.text.gamma_multiply(0.06) };
+    painter.rect(plate, f32::from(RADIUS), fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+}
 
 /// The button of the main action of a dialog: filled with the accent, its text in [`Tokens::on_accent`].
 pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
@@ -327,7 +458,6 @@ mod tests {
         "surface.title",
         "surface.raised",
         "surface.sunken",
-        "surface.control",
         "surface.primary",
         "surface.primary_hover",
         "surface.primary_pressed",
@@ -502,6 +632,21 @@ mod tests {
                     (t.text_weak, t.chrome),
                     (t.text, t.raised),
                     (t.text_weak, t.raised),
+                    (t.text_weak, t.accent_soft),
+                    (t.text_weak, t.hover),
+                    (t.danger, t.window),
+                    (t.danger, t.chrome),
+                    (t.warn, t.window),
+                    (t.warn, t.chrome),
+                    (t.warn, t.hover),
+                    (t.danger, t.raised),
+                    (t.danger, t.hover),
+                    // The links.
+                    (t.accent, t.window),
+                    (t.accent, t.chrome),
+                    (t.on_accent, t.accent),
+                    (t.on_danger, t.danger),
+                    (t.on_warn, t.warn),
                 ] {
                     assert!(contrast(fg, bg) >= 4.5, "{fg:?} on {bg:?}: {look:?}, dark {dark}");
                 }

@@ -52,7 +52,8 @@ NI (D-23). Its pieces that another IDE can use are written for that from the sta
 In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Search`, `⬡` of `Build`, `▷` of `Run`, `!` of `Problems`, `ⓘ` of `Inspector` and `☺` of `Agent`;
 `◧ ⬓ ◨` fold the three areas, and `⧉` is “Every function in its window” (section 9).
 
-- **The top bar is the title bar**: the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Go`, `Run`, `Help`; undo and redo;
+- **The top bar is the title bar**, 36 points high (32 for a bar that has a title alone: that of a detached window, and of the window
+  as narrow as a column, section 9): the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Go`, `Run`, `Help`; undo and redo;
   the arrows of Back and Forward (section 3); in the middle, the name of the project and the field that opens the command palette
   (section 5); on the right, the state of the agent (section 8), the version (with the mark of a newer version,
   below), the settings, the buttons of the
@@ -153,7 +154,8 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   shown from there, it has its icon, and in the bottom area its tab, as long as it is on the screen. The icon of
   `Git` (section 4) *(planned)* comes with it.
 - **The colour** of the top bar, of the two bars and of the status bar is the background of the window, with no line under it nor at the edge
-  of the bars: only the panels stand out of the background. It is a token of the look, in each look and theme.
+  of the bars: only the panels stand out of the background, by their colour, with no line around them and 6 points of the
+  background between two of them. It is a token of the look, in each look and theme.
 - **A narrow window.** Under 1,000 pixels of width, the areas fold and the field of the command palette becomes an icon.
   An area called back opens beside the canvas, never over it, one at a time: showing another folds the first. Wider
   again, the window shows the areas that were shown before, whatever was called back.
@@ -289,7 +291,9 @@ neutral graphite with an indigo accent, the default; **Lab**, blue slate with a 
 One theme paints the whole window, the parts that the Craft runtime draws included (the top bar, the menus, the
 tips, the tabs and the dock): it takes these colours, so the row of a menu under the pointer and the title of the open
 menu are lit as what is selected. The menus of the top bar have the colour of the other menus; the menu of a tab or of a
-panel has that of the panels. The close button of the window keeps the red of the system under the pointer.
+panel has that of the panels. Each tab, in the centre and in the bottom area, is on a plate, apart from the others; that of
+the tab shown has the colour of what is selected and an edge in the accent colour. The text has a contrast of at least 4.5:1 on
+the background and on the panels, in each look and theme. The close button of the window keeps the red of the system under the pointer.
 
 **The `Settings` dialog**, opened by the gear of the top bar, `File > Settings` and the start page, is modal over the
 window. Under its title, two tabs choose the store it writes, `User` or `Project`

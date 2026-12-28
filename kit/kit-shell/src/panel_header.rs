@@ -4,7 +4,7 @@
 use egui::{Rect, Sense, Vec2};
 
 use crate::icon::{self, Icon};
-use crate::theme::{RADIUS, Tokens};
+use crate::theme::{EDGE, RADIUS, Tokens};
 
 /// The height of a header.
 const HEIGHT: f32 = 34.0;
@@ -12,7 +12,7 @@ const HEIGHT: f32 = 34.0;
 /// What the header leaves to the host.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shown {
-    /// The room of the panel, under the header and inside its border.
+    /// The room of the panel, under the header.
     pub body: Rect,
     /// A drag of the header started, from this widget.
     pub dragged: Option<egui::Id>,
@@ -28,9 +28,10 @@ pub struct Add<'a> {
 
 /// Draws the ground and the header of the panel `title` in the whole of `ui`. `rows` draws the rows of its menu.
 pub fn show(ui: &mut egui::Ui, title: &str, add: Option<Add<'_>>, mut rows: impl FnMut(&mut egui::Ui)) -> Shown {
-    let room = ui.max_rect();
+    // As the other panels, inside the line that the dock draws.
+    let room = ui.max_rect().shrink(EDGE);
     let tokens = Tokens::of(ui.ctx());
-    ui.painter().rect(room, f32::from(RADIUS), tokens.chrome, egui::Stroke::new(1.0, tokens.border), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(room, f32::from(RADIUS), tokens.chrome);
     let band = Rect::from_min_size(room.min, Vec2::new(room.width(), HEIGHT));
     let response = ui.interact(band, ui.scope_id().with(("header", title)), Sense::click_and_drag());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
@@ -50,5 +51,5 @@ pub fn show(ui: &mut egui::Ui, title: &str, add: Option<Add<'_>>, mut rows: impl
     egui::Popup::menu(&menu).show(&mut rows);
     response.context_menu(&mut rows);
     let dragged = response.drag_started_by(egui::PointerButton::Primary).then_some(response.id);
-    Shown { body: Rect::from_min_max(egui::pos2(room.left(), band.bottom()), room.max).shrink(1.0), dragged }
+    Shown { body: Rect::from_min_max(egui::pos2(room.left(), band.bottom()), room.max), dragged }
 }
