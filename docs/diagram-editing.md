@@ -385,11 +385,11 @@ menu has the same order, a line between the groups:
 2. **the common group**, always at the same places: `Cut`, `Copy`, `Paste`, `Duplicate`, `Delete`, those that do not apply
    greyed. `Paste` puts the clipboard at the pointer;
 3. **what leads elsewhere**: `Go to definition` (F12) on a call, the action of the same name in the view `Text`, greyed on
-   a primitive; *(planned)* `Help` (F1).
+   a primitive; `Help` (F1), of the thing itself ([ide.md](ide.md) 4), its node on a terminal of a node.
 
 An entry that belongs to another kind of thing is not there; one of this kind that cannot act now is greyed, its reason
 on hover. Each entry shows its key when it has one. In a function of a shipped library, which is read only, what would
-edit is greyed: `Copy`, `Go to definition`, `Unfold` and `Fold`, `Select all` and `Fit` act, and a right click on the empty
+edit is greyed: `Copy`, `Go to definition`, `Help`, `Unfold` and `Fold`, `Select all` and `Fit` act, and a right click on the empty
 canvas opens its menu whatever the setting. Outside the canvas, a menu has of the common group only what exists
 there ([ide.md](ide.md) 3 and 4).
 

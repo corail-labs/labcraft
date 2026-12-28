@@ -9,8 +9,8 @@ use crate::{key, lines};
 
 /// The height of the header, all that shows of a panel folded.
 pub const HEADER: f32 = 30.0;
-/// The part of the room that the panel takes until the user drags its line: the lower half.
-pub const HALF: f32 = 0.5;
+/// The part of the room that the panel takes until the user drags its line, and that a double click on it gives back.
+pub const PART: f32 = 0.4;
 /// The least heights of what is above, and of the panel shown.
 const LEAST_ABOVE: f32 = 120.0;
 const LEAST: f32 = 90.0;
@@ -27,6 +27,8 @@ pub struct Foot<'a> {
     pub title: &'a str,
     /// What it speaks of now, after its title.
     pub about: &'a str,
+    /// What tells its body from another that says the same about: each starts from its top.
+    pub page: Id,
     /// The key that gives it the keyboard.
     pub key: Option<&'a str>,
     pub folded: bool,
@@ -43,7 +45,7 @@ pub struct Foot<'a> {
 pub enum Answer {
     /// A click on the header: the panel folds, or shows again.
     Turned,
-    /// The line dragged, or put back at the half by a double click: the part of the room from now on.
+    /// The line dragged, or put back at [`PART`] by a double click: the part of the room from now on.
     Sized(f32),
 }
 
@@ -147,7 +149,7 @@ pub fn show(ui: &mut egui::Ui, foot: &Foot<'_>) -> Shown {
             stroke = Stroke::new(2.0, tokens.accent);
         }
         if line.double_clicked() {
-            answer = Some(Answer::Sized(HALF));
+            answer = Some(Answer::Sized(PART));
         } else if line.dragged()
             && let Some(pointer) = line.interact_pointer_pos()
             && room.height() >= LEAST_ABOVE + LEAST
@@ -163,7 +165,7 @@ pub fn show(ui: &mut egui::Ui, foot: &Foot<'_>) -> Shown {
 }
 
 /// Draws the body in `room`, as [`show`] gives it: it scrolls, by the arrows too while the panel has the keyboard, and starts from its
-/// top for each `about`. The widget `foot.id` takes the keyboard for the whole panel, which a ring says.
+/// top for each `page`. The widget `foot.id` takes the keyboard for the whole panel, which a ring says.
 pub fn body(ui: &mut egui::Ui, foot: &Foot<'_>, room: Rect, add: impl FnOnce(&mut egui::Ui)) {
     let taker = ui.interact(room, foot.id, Sense::focusable_noninteractive());
     taker.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{} {}", foot.title, foot.about)));
@@ -188,7 +190,7 @@ pub fn body(ui: &mut egui::Ui, foot: &Foot<'_>, room: Rect, add: impl FnOnce(&mu
     }
     let mut inside = ui.new_child(UiBuilder::new().max_rect(room));
     inside.shrink_clip_rect(room);
-    egui::ScrollArea::vertical().id_salt((foot.id, foot.about)).auto_shrink([false, false]).min_scrolled_height(0.0).show(&mut inside, |ui| {
+    egui::ScrollArea::vertical().id_salt((foot.id, foot.page)).auto_shrink([false, false]).min_scrolled_height(0.0).show(&mut inside, |ui| {
         if scrolled != 0.0 {
             ui.scroll_with_delta_animation(egui::vec2(0.0, scrolled), egui::style::ScrollAnimation::none());
         }

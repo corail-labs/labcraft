@@ -290,6 +290,8 @@ pub fn name(id: &str) -> &'static str {
 pub const MOVE_UP: &str = "Move up";
 pub const MOVE_DOWN: &str = "Move down";
 pub const REMOVE_THE_VALUE: &str = "Remove the value";
+/// `Help for this panel` in a context menu: the help of what the menu is on (ide.md 4).
+pub const HELP_HERE: &str = "Help";
 /// Of a node, a terminal or an element of a panel, which is then placed automatically.
 pub const REMOVE_THE_POSITION: &str = "Remove the fixed position";
 
@@ -297,6 +299,8 @@ pub const REMOVE_THE_POSITION: &str = "Remove the fixed position";
 enum Named {
     /// As the command that it runs, whose key it shows.
     Command(&'static str),
+    /// As the command that it runs, whose key it shows, by a name of its own.
+    Called(&'static str, &'static str),
     /// In its own words, `{}` where the name of a value, of an arm or of a part goes.
     Own(&'static str),
     /// In its own words, with a key that the canvas itself reads.
@@ -305,7 +309,7 @@ enum Named {
 
 /// The name of each entry of the context menus of the canvas (notation 2.6).
 fn entry_name(entry: Entry) -> Named {
-    use Named::{Command, Keyed, Own};
+    use Named::{Called, Command, Keyed, Own};
     match entry {
         Entry::Constant => Keyed("Constant…", "Enter"),
         Entry::Element => Keyed("Element…", "Enter"),
@@ -377,6 +381,20 @@ fn entry_name(entry: Entry) -> Named {
         Entry::Duplicate => Command(keys::DUPLICATE),
         Entry::Delete => Command(keys::DELETE),
         Entry::Definition => Command(keys::DEFINITION),
+        Entry::Help => Called(keys::HELP, HELP_HERE),
+    }
+}
+
+/// The name of a view of a tab.
+pub fn name_of_view(kind: labcraft_engine::view::ViewKind) -> &'static str {
+    find(&keys::set_view(kind.as_str(), None)).map_or("", |row| row.name)
+}
+
+/// The name of an entry of the context menus of the canvas, for a text that says where it is.
+pub fn entry(entry: Entry) -> &'static str {
+    match entry_name(entry) {
+        Named::Command(id) => name(id),
+        Named::Own(name) | Named::Keyed(name, _) | Named::Called(_, name) => name,
     }
 }
 
@@ -386,6 +404,7 @@ pub fn menu_words(keymap: &Keymap) -> Words {
     let word = |entry: &Entry| {
         let (name, key) = match entry_name(*entry) {
             Named::Command(id) => (row_of(id).map_or(id, |row| row.short.unwrap_or(row.name)), keys::key_of(keymap, &CommandRef::new(id))),
+            Named::Called(id, name) => (name, keys::key_of(keymap, &CommandRef::new(id))),
             Named::Own(name) => (name, None),
             Named::Keyed(name, key) => (name, Some(key.to_owned())),
         };

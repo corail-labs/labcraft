@@ -627,3 +627,30 @@ fn back_and_forward_go_between_the_windows() {
     went_to(&mut harness, &mut desktop, "Forward", "helper");
     assert_eq!(windows(&harness).len(), 3, "no window opened or closed");
 }
+
+/// F1 in the column, which has no `Inspector` (ide.md 9): the help is in the window of the function used last, which comes to the front;
+/// with no window, the status bar says so.
+#[test]
+fn f1_in_the_column_shows_the_help_in_the_window_of_a_function() {
+    let (mut harness, mut desktop) = in_windows();
+    to_project(&mut harness, "helper");
+    desktop.focused.clear();
+    let f1 =
+        || [true, false].map(|pressed| egui::Event::Key { key: Key::F1, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
+    let at = harness.query_all_by_label("main").next().expect("its line").rect().center();
+    harness.input_mut().events.push(egui::Event::PointerMoved(at));
+    frames(&mut harness, &mut desktop, 2);
+    harness.input_mut().events.extend(f1());
+    frames(&mut harness, &mut desktop, 6);
+    assert_eq!(desktop.focused.last().copied(), Some(viewport_of("helper")));
+    let title = |elements: &[super::detached::Element]| elements.iter().any(|element| element.text.as_deref() == Some("Help main"));
+    assert!(in_window("helper", title), "the help of the line under the pointer");
+    for function in ["main", "broken", "helper"] {
+        harness.state().host.session.borrow_mut().execute("view.close_function", &json!({ "function": function })).unwrap();
+    }
+    frames(&mut harness, &mut desktop, 3);
+    focus(&mut harness, None);
+    harness.input_mut().events.extend(f1());
+    frames(&mut harness, &mut desktop, 3);
+    assert!(harness.query_by_label_contains("Help: open a function first").is_some(), "{:?}", bar_of_project(&harness));
+}

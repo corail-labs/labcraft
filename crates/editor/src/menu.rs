@@ -1,6 +1,6 @@
 //! The context menus of the canvas (notation 2.6, "The context menus"): what a right click is on, which is what a click
 //! would take, and the menu it opens, built as data from the drawing, then drawn. Every menu has the same order: the
-//! entries of the thing, the common group, "Go to definition". The names and the keys of the entries are the host's
+//! entries of the thing, the common group, "Go to definition" and "Help". The names and the keys of the entries are the host's
 //! ([`Words`]); why one is greyed is said here.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -16,7 +16,8 @@ use crate::open::OpenEnd;
 use crate::parts::PartsMenu;
 use crate::select::Hit;
 use crate::{
-    Canvas, Frame, Input, Intent, Quick, Selection, Shown, Source, Wiring, fields, lifting, naming, open, paths, select, signature, values, wiring,
+    Canvas, Frame, Helped, Input, Intent, Quick, Selection, Shown, Source, Wiring, fields, lifting, naming, open, paths, select, signature, values,
+    wiring,
 };
 
 /// More branches than this on a trunk go in a submenu, "Remove a branch ▸".
@@ -148,6 +149,7 @@ entries! {
     Delete,
     // What leads elsewhere.
     Definition,
+    Help,
 }
 
 /// What the host calls an entry: its name, `{}` where a value goes, and the key of its action, as the platform writes it.
@@ -633,13 +635,18 @@ impl Around<'_> {
         notch.is_some_and(|notch| wiring::notch_near(self.drawing, wiring::centre(notch), 1.0, &|_| true).is_some())
     }
 
+    /// The node of the terminal `at`, alone.
+    fn node_of(&self, at: usize) -> Selection {
+        let node = self.drawing.ports.get(at).and_then(|port| self.drawing.placed.get(port.placed?));
+        Selection { nodes: node.map(named).unwrap_or_default(), ..Selection::default() }
+    }
+
     /// The menu of the terminal `at` of a node: its entries, then its node in a submenu, in place of the common group, which
     /// would act on the node while the key Delete acts on the terminal.
     fn port_menu(&self, at: usize) -> Vec<Vec<Item>> {
         let Some((port, placed)) = self.drawing.ports.get(at).and_then(|port| Some((port, port.placed?))) else { return Vec::new() };
         let Some(node) = self.drawing.placed.get(placed) else { return Vec::new() };
-        let alone = Selection { nodes: named(node), ..Selection::default() };
-        let mut groups = vec![self.of_a_node(placed, None), self.common_of_a_node(placed, &alone)];
+        let mut groups = vec![self.of_a_node(placed, None), self.common_of_a_node(placed, &self.node_of(at))];
         // The keys act on the terminal, which has the focus, or on the whole function; F2 alone acts on its node.
         let other = groups.iter_mut().flatten().filter(|item| !matches!(item.entry, Entry::Rename | Entry::Label));
         other.for_each(|item| item.key = Keyed::Nothing);
@@ -715,7 +722,7 @@ impl Around<'_> {
     /// selected once the click has selected its target.
     fn groups(&self, target: &Target, selection: &Selection) -> Vec<Vec<Item>> {
         let common = || self.common(selection, Deletes::Selection);
-        match target {
+        let mut groups = match target {
             Target::Empty => {
                 let arrange = Item::intent(Entry::Arrange, Intent::Arrange(Selection::default()));
                 let own = vec![
@@ -744,7 +751,20 @@ impl Around<'_> {
             Target::Port(at) => self.port_menu(*at),
             Target::Node { placed, arm } => vec![self.of_a_node(*placed, *arm), self.common_of_a_node(*placed, selection), self.definition(*placed)],
             Target::Nodes => vec![self.on_nodes(&selection.nodes, Vec::new()), common()],
+        };
+        let about = match target {
+            Target::OpenWire(_) => Helped::OpenWire,
+            // The click selects no node: the help is that of the node all the same.
+            Target::Port(at) => Helped::Selection(self.node_of(*at)),
+            _ => Helped::Selection(selection.clone()),
+        };
+        let help = Item::intent(Entry::Help, Intent::Help(about));
+        match groups.last_mut() {
+            // After "Go to definition", in the group of what leads elsewhere.
+            Some(last) if matches!(target, Target::Port(_) | Target::Node { .. }) => last.push(help),
+            _ => groups.push(vec![help]),
         }
+        groups
     }
 }
 

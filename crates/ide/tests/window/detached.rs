@@ -17,7 +17,7 @@ use super::*;
 /// An element of a window, as the readers of the screen have it.
 pub(super) struct Element {
     pub(super) role: Role,
-    text: Option<String>,
+    pub(super) text: Option<String>,
     announced: bool,
     /// It has the keyboard.
     keyed: bool,

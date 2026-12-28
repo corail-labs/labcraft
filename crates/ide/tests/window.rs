@@ -490,7 +490,7 @@ fn fake_shipped(files: &[(&str, &str)]) -> Fake {
 
 /// The shipped libraries in `Project` (ide.md 4; decisions of the owner, 2026-12-11, #697): a group line after the root
 /// line, closed, a line per library inside, closed too, its functions then its types. A click opens a function read only
-/// in its tab, with the line that says why; the right click has Open and Open in a window only; a primitive opens nothing.
+/// in its tab, with the line that says why; the right click has Open, Open in a window and Help only; a primitive opens nothing.
 #[test]
 fn the_shipped_libraries_follow_the_project_read_only() {
     let mut harness = harness(fake_shipped(&[]));
@@ -518,7 +518,8 @@ fn the_shipped_libraries_follow_the_project_read_only() {
     let named = |harness: &Harness<'_, State>| harness.query_all_by_label("Open in a window").count();
     let before = named(&harness);
     click_with(&mut harness, abs, egui::PointerButton::Secondary, Modifiers::NONE);
-    assert!(harness.query_by_label("Open").is_none() && named(&harness) == before, "no menu on a primitive");
+    assert!(harness.query_by_label("Open").is_none() && named(&harness) == before, "a primitive has its help alone");
+    assert!(harness.query_by_label("Help F1").is_some());
     harness.key_press(Key::Escape);
     steps(&mut harness, 2);
     // `core`, before `tool`, is closed again: its lines would push `tool` out of the panel.

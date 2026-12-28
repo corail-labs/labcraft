@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use kit_shell::inspector::{self, Field, Page, Section};
 use labcraft_diagram::{Drawing, Overlay, Placed};
-use labcraft_engine::view::{Listed, Published, Shown};
+use labcraft_engine::view::{Listed, Published, Selection, Shown};
 use labcraft_types::listing::Slot;
 use serde_json::{Value, json};
 
@@ -64,6 +64,31 @@ pub fn inspector(
     if shipped { Vec::new() } else { asked.inner }
 }
 
+/// What a selection is, for the `Inspector` and the help.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Selected<'a> {
+    Node(&'a str),
+    /// One value, by one branch or by every wire of it: its index in [`Drawing::groups`].
+    Wire(usize),
+    /// A terminal of the frame of the function.
+    Terminal(&'a str),
+    /// Of several, how many of each: nodes, values, terminals.
+    Several(usize, usize, usize),
+}
+
+impl<'a> Selected<'a> {
+    pub fn of(selection: &'a Selection, drawing: &Drawing) -> Selected<'a> {
+        let named = |name| drawing.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.named.contains(name)));
+        let values: BTreeSet<usize> = selection.wires.iter().filter_map(named).collect();
+        match (selection.nodes.as_slice(), values.first(), selection.terminals.as_slice()) {
+            ([node], None, []) => Selected::Node(node),
+            ([], Some(&group), []) if values.len() == 1 => Selected::Wire(group),
+            ([], None, [terminal]) => Selected::Terminal(terminal),
+            (nodes, _, terminals) => Selected::Several(nodes.len(), values.len(), terminals.len()),
+        }
+    }
+}
+
 /// [`inspector`], whose fields edit when the page is enabled.
 fn inspector_of(
     ui: &mut egui::Ui,
@@ -94,39 +119,33 @@ fn inspector_of(
         let answers = of_function(ui, page, listed, shown, function, own);
         return answers.into_iter().filter_map(|answer| function_asked(answer, &file)).collect();
     };
-    // The values that the selection names, by one branch or by every wire of the value.
-    let values: BTreeSet<usize> = selection
-        .wires
-        .iter()
-        .filter_map(|name| drawing.groups.iter().position(|group| group.wire.as_ref().is_some_and(|wire| wire.named.contains(name))))
-        .collect();
     let overlay = shown.overlay.as_deref();
     let nodes_asked = |answers: Vec<inspector::Answer>| -> Vec<Asked> {
         in_turn(answers).into_iter().filter_map(|answer| asked_of(answer, &file, &selection.nodes, drawing)).collect()
     };
-    let asked = match (selection.nodes.as_slice(), values.first(), selection.terminals.as_slice()) {
-        ([node], None, []) => {
+    let asked = match Selected::of(selection, drawing) {
+        Selected::Node(node) => {
             let number = inspected.entry(function.clone()).or_default().number_of(node);
             nodes_asked(of_node(ui, page, drawing, overlay, (own, node, number)))
         }
-        ([], Some(&group), []) if values.len() == 1 => {
+        Selected::Wire(group) => {
             // "Arrange this wire" (notation 2.4): every wire of the value that the file routes.
             let answers = of_wire(ui, page, drawing, overlay, group);
             answers.into_iter().filter_map(|_| wire_arranged(drawing, group, &file)).collect()
         }
-        ([], None, [terminal]) => {
+        Selected::Terminal(terminal) => {
             let slot = own.and_then(|own| own_terminal(own, terminal));
             let height = height_of(drawing, terminal);
             let number = inspected.entry(function.clone()).or_default().number_of(terminal);
             let answers = in_turn(of_terminal(ui, page, drawing, (terminal, number, height), slot));
             let had_default = !labcraft_editor::frame_default(drawing, terminal).is_empty();
-            let (at, slot) = ((terminal.as_str(), height.map(|height| height.y)), slot.map(|slot| slot.ty.as_str()));
+            let (at, slot) = ((terminal, height.map(|height| height.y)), slot.map(|slot| slot.ty.as_str()));
             answers.into_iter().filter_map(|answer| terminal_asked(answer, &file, at, slot, had_default)).collect()
         }
-        (nodes, _, terminals) => {
-            let counts = [(nodes.len(), "node"), (values.len(), "wire"), (terminals.len(), "terminal")];
+        Selected::Several(nodes, values, terminals) => {
+            let counts = [(nodes, "node"), (values, "wire"), (terminals, "terminal")];
             let counts: Vec<String> = counts.into_iter().filter(|(count, _)| *count > 0).map(|(count, what)| counted(count as u64, what)).collect();
-            let placed: Vec<&Placed> = nodes.iter().filter_map(|name| drawing.placed.iter().find(|placed| placed.name == *name)).collect();
+            let placed: Vec<&Placed> = selection.nodes.iter().filter_map(|name| drawing.placed.iter().find(|placed| placed.name == *name)).collect();
             let sections = if placed.is_empty() { Vec::new() } else { vec![Section::titled(PLACEMENT, placement(&placed, None))] };
             nodes_asked(page.show(ui, (&counts.join(", "), "selection"), &sections))
         }

@@ -237,6 +237,8 @@ pub enum Intent {
     Cut(Selection),
     Copy(Selection),
     Duplicate(Selection),
+    /// The help of this (ide.md 4), shown by the host.
+    Help(Helped),
     Delete(Selection),
     /// `wire.connect` from an output to an input, as a command names them (commands.md 9.2): a wire dropped, or wired
     /// with Enter (notation 2.6). `replace` when the input holds something that it replaces (notation 2.4).
@@ -568,8 +570,17 @@ pub enum Intent {
 impl Intent {
     /// Whether it edits nothing: a function that is only read takes it too.
     pub fn only_reads(&self) -> bool {
-        matches!(self, Intent::Select(_) | Intent::Copy(_) | Intent::Open { .. })
+        matches!(self, Intent::Select(_) | Intent::Copy(_) | Intent::Open { .. } | Intent::Help(_))
     }
+}
+
+/// What the entry `Help` of a context menu is on (notation 2.6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Helped {
+    /// What this selection names; the function itself when it is empty.
+    Selection(Selection),
+    /// A wire that goes nowhere yet, which no selection names.
+    OpenWire,
 }
 
 /// A gesture in progress: the canvas's own state, which the host follows, for the gesture lock (architecture 12.5).
