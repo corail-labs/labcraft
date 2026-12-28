@@ -154,6 +154,32 @@ impl Tokens {
         }
     }
 
+    /// Each colour that the Craft runtime paints in the window, with the one of these that it takes. The close button under
+    /// the pointer keeps the red of the system, which is none of them (`caption.close_hover`, `caption.close_text`).
+    pub fn runtime_colours(&self) -> [(ColorToken, Color32); 16] {
+        [
+            (ColorToken::SurfaceBackground, self.window),
+            (ColorToken::SurfacePanel, self.chrome),
+            // The bar of a detached window.
+            (ColorToken::SurfaceChrome, self.chrome),
+            (ColorToken::SurfaceShadow, Color32::from_black_alpha(popup_shadow_alpha(self.dark))),
+            (ColorToken::LineBorder, self.border),
+            (ColorToken::LineDivider, self.border),
+            (ColorToken::LineFocus, self.accent),
+            (ColorToken::TextNormal, self.text),
+            (ColorToken::TextMuted, self.text_weak),
+            // The buttons of a window that has no focus.
+            (ColorToken::TextFaint, self.text_weak),
+            (ColorToken::TextDisabled, self.chrome.lerp_to_gamma(self.text_weak, 0.6)),
+            (ColorToken::TextOnAccentFill, self.text),
+            // The row of a menu under the pointer and the title of the open menu: as what is selected.
+            (ColorToken::AccentFill, self.accent_soft),
+            (ColorToken::AccentIndicator, self.accent),
+            (ColorToken::StateHover, self.hover),
+            (ColorToken::StatePressed, self.accent_soft),
+        ]
+    }
+
     /// The tokens of the theme `ctx` shows.
     pub fn of(ctx: &egui::Context) -> Tokens {
         let look = ctx.data(|data| data.get_temp::<Look>(egui::Id::unique("kit-shell-look"))).unwrap_or_default();
@@ -162,17 +188,34 @@ impl Tokens {
 }
 
 /// The theme of the Craft runtime with the colours of `look`, for the root of a window: what the runtime paints itself (the
-/// title bar, the ground of the dock) is of the window, as what this crate paints. Made once for a look: the runtime
-/// resolves a theme again when it is given another one. None when the runtime has lost its default theme.
+/// title bar, the dock, its menus and its tips) takes [`Tokens::runtime_colours`], as egui takes them in [`install`]. Made
+/// once for a look: the runtime resolves a theme again when it is given another one. None when the runtime has lost its
+/// default theme.
 pub fn craft(look: Look) -> Option<Arc<ThemeDef>> {
     let mut theme = craft_theme::builtins().iter().find(|theme| theme.id == ThemeId::suite_default())?.clone();
     for (dark, pins) in [(false, &mut theme.pins.light), (true, &mut theme.pins.dark)] {
-        let tokens = Tokens::new(look, dark);
-        pins.colors.insert(ColorToken::SurfaceBackground, tokens.window.into());
-        pins.colors.insert(ColorToken::SurfacePanel, tokens.chrome.into());
-        pins.colors.insert(ColorToken::LineBorder, tokens.border.into());
+        for (token, colour) in Tokens::new(look, dark).runtime_colours() {
+            pins.colors.insert(token, colour.into());
+            // A reference of the theme would take the place of the colour.
+            pins.refs.remove(&token);
+        }
     }
     Some(Arc::new(theme))
+}
+
+/// The theme of the menus of the top bar, which the window gives the bar's room: that of [`craft`] with the panels of the
+/// runtime, which its popups fill, in [`Tokens::raised`], as the menus that egui draws.
+pub fn menus(look: Look) -> Option<Arc<ThemeDef>> {
+    let mut theme = Arc::unwrap_or_clone(craft(look)?);
+    for (dark, pins) in [(false, &mut theme.pins.light), (true, &mut theme.pins.dark)] {
+        pins.colors.insert(ColorToken::SurfacePanel, Tokens::new(look, dark).raised.into());
+    }
+    Some(Arc::new(theme))
+}
+
+/// How dark the shadow under a menu or a popup is, in the dark or light theme.
+const fn popup_shadow_alpha(dark: bool) -> u8 {
+    if dark { 90 } else { 30 }
 }
 
 /// Radii, in points.
@@ -202,7 +245,7 @@ fn apply(style: &mut egui::Style, t: &Tokens) {
     visuals.window_corner_radius = CornerRadius::same(RADIUS + 2);
     visuals.menu_corner_radius = radius;
     visuals.window_shadow = Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if t.dark { 110 } else { 40 }) };
-    visuals.popup_shadow = Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(if t.dark { 90 } else { 30 }) };
+    visuals.popup_shadow = Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(popup_shadow_alpha(t.dark)) };
     visuals.extreme_bg_color = t.sunken;
     visuals.faint_bg_color = t.hover;
     visuals.code_bg_color = t.raised;
@@ -264,4 +307,208 @@ fn apply(style: &mut egui::Style, t: &Tokens) {
 /// A frame for the status bar, in the colour of the window, as the top bar, which is the title bar of the runtime.
 pub fn bar_frame(t: &Tokens) -> egui::Frame {
     egui::Frame::new().fill(t.window)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use craft_theme::{Appearance, Contrast, Mode, resolve};
+
+    const LOOKS: [Look; 2] = [Look::Studio, Look::Lab];
+
+    /// The colour tokens of the runtime that no part of the window paints: it has no canvas of the runtime, no control of
+    /// its own that takes an accent, a status or a selection, no field, table, chart or bevel. A part that comes into the
+    /// window brings its tokens to [`Tokens::runtime_colours`], and the test below fails on a token that craft-libs adds.
+    const UNPAINTED: &[&str] = &[
+        "surface.canvas",
+        "surface.canvas_pattern",
+        "surface.page",
+        "surface.lane",
+        "surface.title",
+        "surface.raised",
+        "surface.sunken",
+        "surface.control",
+        "surface.primary",
+        "surface.primary_hover",
+        "surface.primary_pressed",
+        "surface.primary_disabled",
+        "surface.knob",
+        "surface.scrim",
+        "surface.inverse",
+        "text.on_accent_indicator",
+        "text.on_picture",
+        "text.on_primary",
+        "text.on_status",
+        "text.on_selected",
+        "text.on_inverse",
+        "line.control_edge",
+        "line.button_edge",
+        "line.knob_edge",
+        "line.frame",
+        "line.mark",
+        "line.grip",
+        "line.focus_weak",
+        "line.default_edge",
+        "accent.indicator_hover",
+        "accent.indicator_pressed",
+        "accent.fill_hover",
+        "accent.fill_pressed",
+        "accent.soft",
+        "accent.border",
+        "accent.text",
+        "accent.on_soft",
+        "status.good.text",
+        "status.good.on_neutral",
+        "status.good.soft",
+        "status.good.border",
+        "status.good.solid",
+        "status.good.solid_hover",
+        "status.good.solid_pressed",
+        "status.warn.text",
+        "status.warn.on_neutral",
+        "status.warn.soft",
+        "status.warn.border",
+        "status.warn.solid",
+        "status.warn.solid_hover",
+        "status.warn.solid_pressed",
+        "status.bad.text",
+        "status.bad.on_neutral",
+        "status.bad.soft",
+        "status.bad.border",
+        "status.bad.solid",
+        "status.bad.solid_hover",
+        "status.bad.solid_pressed",
+        "status.info.text",
+        "status.info.on_neutral",
+        "status.info.soft",
+        "status.info.border",
+        "status.info.solid",
+        "status.info.solid_hover",
+        "status.info.solid_pressed",
+        "state.selected",
+        "state.selected_hover",
+        "state.disabled_fill",
+        "state.text_selection",
+        "state.text_selection_ink",
+        "state.match",
+        "state.match_current",
+        "state.stripe",
+        "overlay.stroke",
+        "overlay.cursor",
+        "overlay.line",
+        "overlay.ghost",
+        "overlay.caret",
+        "overlay.halo",
+        "overlay.handle_fill",
+        "overlay.handle_stroke",
+        "overlay.marquee",
+        "overlay.guide",
+        "overlay.grid",
+        "overlay.checker_light",
+        "overlay.checker_dark",
+        "data.series.0",
+        "data.series.1",
+        "data.series.2",
+        "data.series.3",
+        "data.series.4",
+        "data.series.5",
+        "data.series.6",
+        "data.series.7",
+        "data.red",
+        "data.green",
+        "data.blue",
+        "data.luma",
+        "data.cyan",
+        "data.magenta",
+        "data.yellow",
+        "data.scope",
+        "data.key_white",
+        "data.key_black",
+        "data.playhead",
+        "bevel.light",
+        "bevel.midlight",
+        "bevel.shadow",
+        "bevel.dark",
+    ];
+
+    /// Kept as the theme of the runtime has them: the close button under the pointer is the red of the system.
+    const KEPT: &[&str] = &["caption.close_hover", "caption.close_text"];
+
+    fn appearance(mode: Mode) -> Appearance {
+        Appearance { mode, contrast: Contrast::Standard, size: Default::default(), text_size: Default::default(), reduced_motion: false }
+    }
+
+    #[test]
+    fn the_runtime_takes_the_colours_of_the_shell_in_each_look_and_mode() {
+        for look in LOOKS {
+            let theme = craft(look).unwrap();
+            for (dark, mode) in [(false, Mode::Light), (true, Mode::Dark)] {
+                let resolved = resolve(&theme, appearance(mode), None).tokens;
+                for (token, colour) in Tokens::new(look, dark).runtime_colours() {
+                    assert_eq!(resolved.color(token), colour.into(), "{} of {look:?}, dark {dark}", token.path());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_colour_token_of_the_runtime_is_placed() {
+        let ours = Tokens::new(Look::Studio, false).runtime_colours();
+        for &token in ColorToken::ALL {
+            let places = usize::from(ours.iter().any(|(given, _)| *given == token))
+                + usize::from(UNPAINTED.contains(&token.path()))
+                + usize::from(KEPT.contains(&token.path()));
+            assert_eq!(places, 1, "{}", token.path());
+        }
+        for path in UNPAINTED.iter().chain(KEPT) {
+            assert!(ColorToken::from_path(path).is_some(), "{path} is no token");
+        }
+    }
+
+    #[test]
+    fn the_menus_of_the_bar_are_raised() {
+        for look in LOOKS {
+            let theme = menus(look).unwrap();
+            for (dark, mode) in [(false, Mode::Light), (true, Mode::Dark)] {
+                let resolved = resolve(&theme, appearance(mode), None).tokens;
+                assert_eq!(resolved.color(ColorToken::SurfacePanel), Tokens::new(look, dark).raised.into(), "{look:?}, dark {dark}");
+            }
+        }
+    }
+
+    /// The contrast of WCAG 2: of the text, 4.5, and of a mark that carries a meaning, 3.
+    #[test]
+    fn the_text_reads_on_its_grounds_and_the_accent_is_seen() {
+        fn light(c: Color32) -> f64 {
+            let channel = |v: u8| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+        }
+        let contrast = |a, b| {
+            let (a, b) = (light(a), light(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for look in LOOKS {
+            for dark in [false, true] {
+                let t = Tokens::new(look, dark);
+                for (fg, bg) in [
+                    (t.text, t.window),
+                    (t.text, t.chrome),
+                    (t.text, t.accent_soft),
+                    (t.text, t.hover),
+                    (t.text_weak, t.window),
+                    (t.text_weak, t.chrome),
+                    (t.text, t.raised),
+                    (t.text_weak, t.raised),
+                ] {
+                    assert!(contrast(fg, bg) >= 4.5, "{fg:?} on {bg:?}: {look:?}, dark {dark}");
+                }
+                for bg in [t.window, t.chrome, t.sunken] {
+                    assert!(contrast(t.accent, bg) >= 3.0, "the accent on {bg:?}: {look:?}, dark {dark}");
+                }
+            }
+        }
+    }
 }
