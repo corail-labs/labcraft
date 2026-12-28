@@ -120,11 +120,11 @@ are the nodes that a `layout` section does not place (spec 11).
   chain in a placed body"). A function with no error pair at all (`projectile`) has no axis: its nodes stack upward from the bottom
   of the frame, by the same rules, and the first node of a column may go below it to straighten its wire ("The
   numbers").
-- **Error pairs of structures.** A `loop` or a `for` with an error register has the two boxes of the
+- **Error pairs of structures.** A `loop` or a `for` with an error register has the two squares of the
   register as its pair. A `match` or a `handle` whose arms take an outer error and yield an error output
   has a pair too: that error, entering by its notch on the bottom line of the left edge, or as the selector of a `handle`
   at the level of its header (5.2), and that output. With two error registers or two error outputs, the first in the
-  text makes the pair. Inside a body, the chain starts at the inner side of the pair (the register box,
+  text makes the pair. Inside a body, the chain starts at the inner side of the pair (the terminal inside of the register,
   the notch, the value bound by the arm) and ends at `next` of the register or at the error that the arm
   yields.
 - **Through structures.** A structure on the chain is placed so that its error input and output sit on
@@ -150,7 +150,7 @@ are the nodes that a `layout` section does not place (spec 11).
   of a `handle`, at its header (5.2).
   The terminals of a frame keep their order (the signature, the clauses of a loop), each at the height of the
   first node it feeds or that feeds it, as far as that order allows and at least 24 apart; the error terminal on
-  the axis, at the bottom of its edge, and every other terminal at least 24 above it; the two boxes of a register at
+  the axis, at the bottom of its edge, and every other terminal at least 24 above it; the two squares of a register at
   one height. Each has its name inside the
   frame, with its unit and the default of an input (`low ◂ 220 V`). An error that crosses a body with no node
   on its way still has its straight line.
@@ -215,7 +215,7 @@ are the nodes that a `layout` section does not place (spec 11).
 ### 2.2 Wire routing
 
 - A wire never crosses a node, a label, a pill, a band or a wire name, and it enters a structure only
-  through its terminals and its notches (section 5).
+  through its terminals and the squares on its edge (section 5).
 - A wire whose two ends are at the same height is straight. Between neighbouring columns, it otherwise
   has a single vertical segment, in the channel between them. A wire that skips columns, other than an
   error wire, runs on a horizontal track, with one vertical segment at each end: through a lane free across all
@@ -228,7 +228,9 @@ are the nodes that a `layout` section does not place (spec 11).
   way into it: an input that reads several values, or a value bound twice, which `check` refuses.
 - **Narrow channels**. The channel between two columns is as wide as its vertical segments need,
   8 apart, with the conversion and field pills of its wires, the pills of the inline constants of the blocks
-  it leads to, and a margin of 8 on each side: 16 with no vertical segment or one, 8 more for each other; the column after it
+  it leads to, and a margin of 8 on each side: 16 with no vertical segment or one, 8 more for each other; beside a
+  structure, 8 more on the side of an edge that carries a square, whose terminal stands outside (5), so that a vertical
+  keeps 8 from it. The column after it
   starts on the grid of 8 of its frame, which can widen it by less than 8 (2.2). The
   pills stand just before the block they lead to, in the room that its inline constants take (3.2). The name of a
   wire never widens it (section 4), nor does a value of a run (6.1): they take the room that is there, or none.
@@ -303,10 +305,13 @@ are the nodes that a `layout` section does not place (spec 11).
   through a node that stands over several columns, nor stands between two columns of nodes that the file places less than
   16 apart. Tracks are laid in the order above, so a gap goes to the shortest wires first, and one that finds none free
   keeps its single height. A secondary error wire that runs below the chain never changes its height so.
-- **The margins of a `match` or a `handle`**. A value that enters by a notch of the frame goes on to the
-  name of the value in each arm that reads it (an arm has no notch of its own, 5.2), and what each arm yields to the
-  output of the frame: a vertical each in the margin between the edge and where the arms start, 8 apart, the margin 16
-  wide at least and 8 more for each other vertical. On the right, the later outputs stand further left. On the left,
+- **The margins of a `match` or a `handle`**. A value that enters by a square of the frame goes on to the
+  name of the value in each arm that reads it (an arm has no square of its own, 5.2), and what each arm yields to the
+  square of the output: a vertical each in the margin between the edge and where the arms start, the first 16 from the
+  edge, past the terminals of the squares, and each other one 8 further. The margin ends 8 after the last of them, 24 wide at
+  least. It is 16 without a vertical, and 8 more for each, on the right of a structure without an output, and on the left
+  where nothing is named or where an arm binds a value: that value has its terminal where the arm starts, so the names of
+  the arms start 12 from there, not 4 as elsewhere. On the right, the later outputs stand further left. On the left,
   in tabs, from the edge: the wires that go down, from the lowest entry, then those that go up, from the highest; a
   wire whose notch is at the height of the entry of another stands after it, so that the two do not run along one
   another. Two wires that swap their heights still share a stretch.
@@ -863,7 +868,7 @@ colours are the developer's. The guidance, for whoever draws one:
 junction points when the value feeds several inputs. The name of the value is that of the output
 terminal. It is written on the first horizontal segment of the wire, 3 units above it, when the whole name
 (cut at 40 cells, 2.3) fits there with 4 units on each side and covers no node, pill, bubble, wire, other name, terminal
-of a frame (a register box reaches past the edge) or name of such a terminal (a parallel
+of a frame (its square reaches past the edge) or name of such a terminal (a parallel
 wire 8 above runs through a name, which is 12.8 high); otherwise on the next horizontal segment of that branch where it
 does; otherwise it is only in the tooltip and in the `data-wire` of the SVG: it never widens a channel (2.2). A name is
 never written twice side by side: a wire that leaves a terminal of the frame showing the same name (an input of the
@@ -907,7 +912,9 @@ bend; past a bend the beads start again while the rungs run on, and the two may 
 trunk is drawn in the style of the value, its junctions in its paint, the order wire dotted from where it leaves the
 trunk, whichever reader comes first (#284).
 
-- A terminal is `node.terminal` across (6 units), centred on the edge of its node. Its shape points right on the left
+- A terminal is `node.terminal` across (6 units), centred on the edge of its node; that of a value that crosses the edge
+  of a structure is beside its square, 8 from the edge (5), and of an array it has one bracket there, on the side of its
+  wire, for each dimension. Its shape points right on the left
   and the right side; on the top and the bottom side it is turned a quarter, pointing into the block for an input and
   out of it for an output (3.2, #535). The `ƒ` of a function is the glyph of the font (2.3), its ink as tall as a
   terminal is across, in the paint of the wire: a letter, it is never turned (#658).
@@ -1022,11 +1029,28 @@ chain crosses the frame in a straight line (2.1).
 
 - **Names of the terminals of a frame** (of the function, of a loop, of a branch): inside, by their terminal. A wire
   leaves a terminal from its centre and runs under its name, which lies on a ground of the fill of the frame, from an
-  outline past the terminal, so that it never covers it (a register's box), to the end of the name, or to its pill: the
+  outline past the terminal, so that it never covers it, to the end of the name, or to its pill: the
   drawing is the same, and where a zoom hides the names (7) the wire shows up to its terminal.
 
-- **Outer values** used inside (spec 6): the wire crosses the edge; a notch marks the crossing.
-  No terminal to wire. A value that is also the selector of a `match` or a `handle` enters by the
+- **What crosses the edge** of a structure, on its left or on its right, does so by a **square** of `frame.crossing` (12) on
+  that edge, its corners rounded, in the colour of its type, with a terminal on each side in the shape of its type (4.1), their
+  centres 8 from the edge: the one outside for the wire of the frame around, the one inside for that of the body. What is in the
+  square says what the structure does with the value:
+
+  | Square | What crosses |
+  |---|---|
+  | full | the value as it is: an outer value read inside, an output of a `match`, a `handle` or an `events` |
+  | hollow, `↻` | a carry, on both edges (5.1) |
+  | hollow, two chevrons `››` | the array that a `for` goes through, one element at a time |
+  | hollow, the bounds `0..10` | the range that a `for` goes through |
+  | hollow, a pile of three lines | a `collect` |
+  | hollow, an arrow against a bar | a `last` |
+
+  A terminal without a square is that of a value that stops at the edge: the selector of a `match` or a `handle`, a notifier
+  or a duration that an `events` waits on (5.3), an `until`. An output of a loop bound to `_` has its terminal outside
+  hollow, as that of a node (3.1). The name of a terminal of a loop starts 16 from the edge, past the square, 4 further for
+  each dimension of an array.
+- **Outer values** used inside (spec 6): the wire crosses the edge by its square, its **notch**. A value that is also the selector of a `match` or a `handle` enters by the
   selector, which serves as its notch: one wire outside, not two side by side. The developer can still
   give it a notch of its own, which the `layout` section keeps (spec 11). The notches of a frame (a loop, a `match`, a
   `handle`) are in the order of the height of what feeds them outside, a tie keeping the order in which the text reads
@@ -1059,44 +1083,44 @@ chain crosses the frame in a straight line (2.1).
 ### 5.1 `loop` and `for`
 
 ```text
-        ┌─ loop ───────────────────────────────┐
- 0 V ──┤↻├ v ─────── …               … ── next v ┤↻├───── value
-        │                             until ◆  │
- err ──┤↻├ e ───›─── …               … ─›─ next e ┤↻├───›── err_out
-        └──────────────────────────────────────┘
+         ┌─ loop ────────────────────────────────┐
+ 0 V ──•[↻]• v ────── …               … ── next v •[↻]•──── value
+         │                               until ◆ │
+ err ──›[↻]› e ───›── …               … ─›─ next e ›[↻]›──›── err_out
+         └───────────────────────────────────────┘
 ```
 
-- **`carry` register: a register terminal**, a small box straddling the edge, marked `↻` ("the
+- **`carry`: the square of a register**, hollow, marked `↻` ("the
   value goes around"). It renders the four values of the text:
-  - **on the left**, the initial value enters from outside (inline constant or wire) and the
-    **current** value (`v`) leaves on the inside;
-  - **on the right**, `next v` enters on the inside and the final value leaves on the outside.
+  - **on the left**, the initial value enters by the terminal outside (inline constant or wire) and the
+    **current** value (`v`) leaves by the one inside;
+  - **on the right**, `next v` enters by the terminal inside and the final value leaves by the one outside.
 
-  The two boxes of a register are at the same height and carry the same name: they are paired
-  without an arrow, whatever the number of registers. The outline of the box takes the color of
+  The two squares of a register are at the same height and carry the same name: they are paired
+  without an arrow, whatever the number of registers. The outline of the square takes the color of
   the register's family (error style for an `error` register). The labels `v` on the left and
   `next v` on the right make visible the trap noted in spec 13: `v` in the body is the current
   value, not the new one.
 - **Return arc: in the editor only.** On hover or selection of a register, an arc connects its two
-  boxes over the frame, with the tooltip "`next v` becomes `v` at the next iteration". Exported
+  squares over the frame, with the tooltip "`next v` becomes `v` at the next iteration". Exported
   images do not have it: with several registers (five in `station`), stacked arcs would become
   unreadable. No pair of vertical arrows on the edge, a shape too close to an existing editor
   (D-23).
-- **`collect`**: `[•]` terminal across the right edge, two brackets around the shape of the element's family (4.1): the
-  element enters, the array leaves.
-- **`last`**: `•]` terminal across the right edge, the shape of the value's family (4.1) inside, one bracket outside:
-  each value enters, the last one leaves. No register box: it has no initial value and no `next`.
-- **`for x in array`**: `]▸` terminal on the left edge: the bracket outside, where the array enters, a triangle inside,
-  where the element leaves, in the shape of its family (4.1). `for i in a..b`: a box across the left edge, rounded and
-  thinner than the box of a register, which writes each bound that is a constant in its place and `·` for one that a
-  wire gives (`0..·`, `0..10`, `·..10`), so that it reads as the text; the wires of the bounds enter it, and a constant
-  bound is not a pill on a wire. The box reaches inside as far as a register's and grows outside with its text; its
-  tooltip does not. Two wired bounds enter at a point each, the start a place (`node.pitch`) above
-  the end, and the box is a place taller, its text between them.
-- **`until`**: `until` terminal on the right, inside the frame, just above the error register, so
+- **`collect`**: on the right edge, a hollow square with a pile of three lines: the element enters by the terminal inside,
+  the array leaves by the one outside, which has the bracket of an array (4.1).
+- **`last`**: on the right edge, a hollow square with an arrow against a bar: each value enters, the last one leaves. No
+  `↻`: it has no initial value and no `next`.
+- **`for x in array`**: on the left edge, a hollow square with two chevrons: the array enters by the terminal outside, with
+  its bracket, the element leaves by the one inside, in the shape of its family (4.1). `for i in a..b`: the
+  square writes the range, each bound that is a constant in its place and `·` for one that a
+  wire gives (`0..·`, `0..10`, `·..10`), so that it reads as the text; a terminal outside for each wired bound, none for a
+  constant one, which is not a pill on a wire. The square reaches inside as far as any other and grows outside with its text. Two
+  wired bounds enter by a terminal each, the start a place (`node.pitch`) above
+  the end, and the square is a place taller, its text between them.
+- **`until`**: `until` terminal on the right edge, without a square since nothing leaves by it, just above the error register, so
   that the error chain keeps the bottom line (2.1); it is a `bool`, so a diamond. A `for` that has one draws
   it in the same place (spec 6.2): a `for` that stops early is told by it.
-- **Error register**: box in error style, on the bottom line of the frame; it is a reminder that the loop stops when it contains
+- **Error register**: square in error style, on the bottom line of the frame; it is a reminder that the loop stops when it contains
   an error (spec 6.3). **`continue_on_error`**: badge in the header, since it changes this default
   behavior.
 - **`for parallel`**: header `for parallel`, the snake of a loop, and the mark `⇉`, which tells it from a `for` (5).
@@ -1128,11 +1152,14 @@ chain crosses the frame in a straight line (2.1).
   For a structure in tabs, the zone that takes the structure ([2.6](diagram-editing.md)) ends at the bottom of the tabs; under them, down to
   the edge of the frame, is the canvas of the arm shown.
 - **One wall** (#462): a branch has no box of its own, only its place in
-  the frame, which keeps the background of the frame (5, nesting). An outer value crosses one edge, the frame's, at
-  its notch, then goes by the bus of the margin (2.2) to its name in the branch, with no second notch.
+  the frame, which keeps the background of the frame (5, nesting). An outer value crosses one edge, the frame's, by
+  its square, then goes by the bus of the margin (2.2) to its name in the branch, with no second square; what a branch
+  yields goes the same way from the name of the output in the branch to the square of the output on the right edge, so that a
+  structure has one right edge. In tabs, the branches share the terminals inside of the squares.
   A bound value (`Reading.Value(v)`, `io.timeout(err)`) appears as a terminal at the left of that branch, where it
   starts.
-- **`yield`**: each branch wires the same output terminals on the right edge. A terminal that a
+- **`yield`**: each branch wires the same output terminals on the right edge: the name of the output stands in the
+  branch, where its wire arrives, and the output has its name outside as that of any node (4). A terminal that a
   branch does not wire is impossible (the text forbids it), so there is nothing to flag here.
 - **Unfolded view**: all branches stacked vertically, each with its title in `ink.muted`, 12 right of where the
   branch starts, so right of the buses of the margin, and a line in `frame.divider` across the frame halfway between
@@ -1140,8 +1167,8 @@ chain crosses the frame in a straight line (2.1).
   images and printouts are rendered, and an editor mode. The last branch in the text sits at the
   bottom, on the axis of the error chain; the others are stacked above it, each with its own straight
   error chain, joined to the error output of the frame. The output of each branch joins a vertical
-  bus along the inner right edge, which leads to the output terminal; an outer value read by several
-  branches enters by its notch, then a vertical bus along the inner left edge (N-9). After a run, the
+  bus along the inner right edge, which enters the one square of the output; an outer value read by several
+  branches enters by its square, then a vertical bus along the inner left edge (N-9). After a run, the
   branches that the run did not take are muted (6.1).
 - **`handle`**: same frame, edge and band in error style (`wire.error`, `frame.band.error`); the tabs are the
   categories (`ok`, `dmm.overload`, `visa.*`, a code, `other`).
@@ -1167,7 +1194,7 @@ arms unfolded in an image (5.2). What differs:
   waits on and another arm reads (`stop => notifier.send(quit, true)` beside `quit(asked)`) crosses the edge once, by
   its terminal, then goes by the bus of the margin to its name in that arm. A terminal that reads a field
   (`timeout cfg.period`) carries the field, not the value: an arm that reads `cfg` has its own notch, as for a selector
-  `match s.mode`.
+  `match s.mode`. Every other outer value, and each output, crosses by its square (5).
 - **The value of the event** (`x` of `voltage(x)`) appears as a terminal at the left of its arm, where it starts, as
   the value bound by a pattern of a `match` (5.2).
 - **After a run**, the arms that the run did not take are muted, as for a `match` (6.1).
@@ -1211,7 +1238,7 @@ the run writes (`labcraft-trace/1`, [commands.md](commands.md), section 8).
   - **Other starts.** An input of the function shows its value at its terminal on the edge of the frame, in place
     of the pill of its default, at least as wide as that pill, unless it would leave the frame or cover a node, its
     value then read on hover; an input without a default, as any other start of a wire, above the wire that leaves it. A value that a register, a branch or a bus binds has its bubble where it starts
-    inside the frame: the inner box of a register, the bound terminal of a branch, the top of a bus.
+    inside the frame: the terminal inside of a register, the bound terminal of a branch, the top of a bus.
   - **Inputs.** Hovering or selecting a node also shows the values at its input terminals, to the left of each,
     side by side as those of outputs, each ending 4 units before the start of the one below, 4 units above their
     wire; the values are never drawn at every input, which would repeat a value at each of its readers. A value that
@@ -1344,7 +1371,7 @@ CI reports, for each example, its size and the zoom at which it fits whole in a 
 |---|---|
 | ≥ 75% | everything |
 | 40 to 75% | no terminal names or units, and a wire that leaves a terminal of a frame shows up to it (5); the names of the wires stay; the values of a run (6.1) down to 50 % (`zoom.values`, section 10), only on hover below |
-| < 40% | shapes, wires, structure titles and the marks of their families (5); nodes as plain rectangles, a compact block in the colours of its body and its outline (3.2, spec 11.2), another node in `node.fill` and `node.stroke`; no values |
+| < 40% | shapes, wires, structure titles and the marks of their families (5), the squares on their edges without their terminals and signs (5); nodes as plain rectangles, a compact block in the colours of its body and its outline (3.2, spec 11.2), another node in `node.fill` and `node.stroke`; no values |
 
 ## 8. Theme tokens
 
@@ -1520,7 +1547,7 @@ IDE, the diagram takes its colors from this table.
 | N-6 | Layout stability when a signature changes (terminals added) | The top-left corner is fixed, the node grows downward. **Retained:** in compact view the size of a node comes from the definition of what it calls, never from what a call wires: every terminal of the signature is drawn, an optional input unwired too, the lines take their places (3.2) whatever they carry, and the label, the band and the pills never make a block larger (3.2). A block grows only when the signature changes, or with what a call gives beyond its parameters (the values of a variadic parameter, the fields of `string.format`, what `core.call` passes): down by two places (16) when its lines no longer hold (3.2), by one (8) for the values of a variadic parameter and the fields of a template on a side without `middle` (#535), and by one for the category of an error that refused arguments leave without a place ([2.7](diagram-editing.md), #883), never across, so that its top-left corner and its width stay; the lines are counted from the top, so they keep their height, and the `err` pair, on the last place, moves down with the block. This holds for a node that the `layout` section places; a node placed automatically follows 2.1. **Retained (#419):** a variadic call or an array, without a `terminals` section, has one place per line, none empty, one at least, and grows and shrinks by one place (3.2) |
 | N-7 | Does automatic layout keep the error chain straight? | **Settled: yes, at every level** (2.1). The main error chain occupies one horizontal line, at the bottom of the nodes it crosses, through every structure on it; every other node goes above it, and only error wires leave it downward. Columns follow the order of dependencies. |
 | N-8 | Accessibility: keyboard traversal of the diagram and through AccessKit (D-03) | Traversal order = canonical form of the text (spec 5.2). **Settled:** ([2.6](diagram-editing.md)): the focus is the selection, Tab in the order of the text, the arrows to the nearest node, Enter down to the terminals and into a structure, W to wire, Ctrl+arrows to move, an AccessKit element for each node and terminal, named from what [2.5](diagram-editing.md) draws |
-| N-9 | Unfolded view of a `match` or `handle`: where does the output wire start when each branch produces the value? How to draw an outer value used in several branches? | **Settled:** the output of each branch joins a vertical bus along the inner right edge of the frame, which leads to the output terminal, so that the drawing says that every branch gives the value; an outer value read by several branches enters by its notch, then a vertical bus along the inner left edge; one bus per value, in the order of the outputs, the error output on the bottom line like the frame's (5.2) |
+| N-9 | Unfolded view of a `match` or `handle`: where does the output wire start when each branch produces the value? How to draw an outer value used in several branches? | **Settled:** the output of each branch joins a vertical bus along the inner right edge of the frame, which enters the one square of the output, so that the drawing says that every branch gives the value; an outer value read by several branches enters by its square, then a vertical bus along the inner left edge; one bus per value, in the order of the outputs, the error output on the bottom line like the frame's (5.2) |
 | N-10 | Short label of the compact view: always derived from the name, or declarable by the author? | **Settled:** derived from the name, on two lines when it holds an underscore (3.2); the icon is there for anyone who wants better. A cut at 8 characters gave `bench_s…` and `query_f…` on the examples |
 | N-11 | An icon shared by several functions of a library, and the band of a library | Copied into each file, and the band is the plain name of the library (3.2). Considered: a **library mask**, which a library declares once to change its band (a shorter text, `DMM` for `dmm_driver`; a proposed color, from which the theme derives the light and dark fills and which the developer can change) and to give the icons of its functions a common vector background, in the shapes of spec 11.1. Where it is declared, the manifest or a text file of the library, is open too. Lead: the band stays text and color, readable at 12 units high; drawing belongs to the icon. Retained as a lead: the mask of a library sets whether its band is shown, and a function can hide it in its own file, next to its `icon` (a helper; a function that talks to an instrument shows it by its session wire); to settle with N-15. **Settled:** a table `[mask]` of the manifest, `band`, `band_place` (`inside`, `above`, `hidden`) and `color`, and a `band` line of the `terminals` section for a function that differs (spec 11.3, 11.2). The common background becomes the outline of the blocks of the library: the field `outline` of `[mask]`, in the grammar of the `outline` section of a function (spec 11.4), anchored on the size of the block and on its terminals, with a piece repeated at each terminal |
 | N-12 | The `tools/lcf-figcraft` rendering drew only the standard view | **Settled:** the compact view was judged on mock-ups of `check_voltage`, `settle` and `station`; `diagram` replaced that tool |
@@ -1587,6 +1614,7 @@ always draws with the defaults. Only the colours may become a choice of the deve
 | `frame.pad` | 16 units | 0 to 64 | 5 | Inside a frame, on each side. |
 | `frame.mark` | 12 units | 4 to 40 | 5 | The mark of the family of a structure, before its title. |
 | `frame.radius` | 6 units | 0 to 16 | 5 | The corners of a structure. |
+| `frame.crossing` | 12 units | 8 to 24 | 5 | The square on the edge of a structure where a value crosses it. |
 | `frame.loop_edge` | 4 units | 3 to 12 | 5.1 | The edge of a loop, which bites its tail. |
 | `frame.choice_edge` | 2 units | 1 to 8 | 5.2 | The edge of a `match`, a `handle` or an `events`. |
 | `frame.arm_header` | 24 units | 0 to 96 | 5.2 | The title of an arm of a `match` or `handle` unfolded. |

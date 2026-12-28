@@ -24,6 +24,8 @@ pub struct Key {
     pub theme: Theme,
     pub step: u32,
     pub pixels: u32,
+    /// Whether the zoom is under `zoom.coarse`, where the groups leave their fine shapes out (notation 7).
+    pub coarse: bool,
 }
 
 /// The state of the fonts that galleys depend on: a galley kept across a reset of the atlas would show other glyphs, or
@@ -115,7 +117,16 @@ impl Painter {
 
     pub fn group(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, theme: Theme, step: f32) -> Option<Arc<Painted>> {
         let group = drawing.groups.get(index)?;
-        Some(self.groups.entry(index).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &group.shapes, theme, step))).clone())
+        let coarse = self.key.is_some_and(|key| key.coarse);
+        let painted = || match group.terminals.as_ref().map(|of| of.fine).filter(|(from, to)| coarse && from < to) {
+            None => Painted::of(ctx, drawing, &group.shapes, theme, step),
+            Some((from, to)) => {
+                let kept: Vec<Shape> =
+                    group.shapes.iter().enumerate().filter(|(at, _)| !(from..to).contains(at)).map(|(_, shape)| shape.clone()).collect();
+                Painted::of(ctx, drawing, &kept, theme, step)
+            }
+        };
+        Some(self.groups.entry(index).or_insert_with(|| Arc::new(painted())).clone())
     }
 
     pub fn tab(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, shown: bool, theme: Theme, step: f32) -> Option<Arc<Painted>> {
@@ -771,7 +782,7 @@ mod tests {
     fn the_galleys_go_when_the_options_of_the_text_change() {
         let ctx = egui::Context::default();
         ctx.set_theme(egui::Theme::Light);
-        let key = Key { generation: 1, theme: Theme::Light, step: 1, pixels: 1 };
+        let key = Key { generation: 1, theme: Theme::Light, step: 1, pixels: 1, coarse: false };
         let mut painter = Painter::default();
         assert!(!kept_after_pass(&ctx, &mut painter, key), "nothing kept yet");
         assert!(kept_after_pass(&ctx, &mut painter, key), "kept while nothing changes");

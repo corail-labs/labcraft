@@ -159,21 +159,28 @@ fn reader_entry(drawing: &Drawing, reader: &Port) -> Option<String> {
     Some(wire_end(reader))
 }
 
-/// The other terminal at the point of `port`: that of the frame of a structure for that of the structure, and the reverse;
-/// none when no command wires one of them.
+/// The other terminal of the square of `port` on the edge of a loop (notation 5): that of the frame of the loop for that of
+/// the loop, and the reverse; none when no command wires one of them.
 fn facing(drawing: &Drawing, port: usize) -> Option<usize> {
     let found = drawing.ports.get(port).filter(|found| found.placed.is_some() && !found.name.is_empty())?;
-    drawing.ports.iter().position(|other| {
-        other.placed == found.placed && other.frame != found.frame && (other.x, other.y) == (found.x, found.y) && !other.name.is_empty()
-    })
+    drawing.ports.iter().position(|other| found.shares_square(other) && !other.name.is_empty())
 }
 
-/// Whether the terminals `a` and `b` are at one point of one structure, or are the same one.
+/// The terminal `port` when a command names it, else the other one of its square on the edge of a loop when one names that.
+pub(crate) fn named_of_its_square(drawing: &Drawing, port: usize) -> Option<usize> {
+    let found = drawing.ports.get(port)?;
+    if !found.name.is_empty() {
+        return Some(port);
+    }
+    drawing.ports.iter().position(|other| found.shares_square(other) && !other.name.is_empty())
+}
+
+/// Whether the terminals `a` and `b` are the two of one square of a loop, or are the same one.
 pub(crate) fn at_one_point(drawing: &Drawing, a: usize, b: usize) -> bool {
     a == b || facing(drawing, a) == Some(b)
 }
 
-/// Of `port` and the terminal that faces it, the one on the side of the frame where `at` is.
+/// Of `port` and the terminal on the other side of its square, the one on the side of the frame where `at` is.
 fn terminal_on_the_side_of(drawing: &Drawing, port: usize, at: Pos2) -> Option<usize> {
     let other = facing(drawing, port)?;
     let of_the_frame = |index: usize| drawing.ports.get(index).filter(|found| found.frame);
@@ -1051,15 +1058,15 @@ fn taken_out(drawing: &Drawing, found: &str, chosen: Vec<&'static str>, exits: &
         .collect()
 }
 
-/// What a wire out of loops shows beside the pointer (notation 2.5): the mark of what each loop makes, `•]` for a `last`,
-/// `[•]` for a `collect` and `↻` for a carry, from the inside out.
+/// What a wire out of loops shows beside the pointer (notation 2.5): the sign of what each loop makes, as its square shows it
+/// (5.1), `⇥` for a `last`, `≡` for a `collect` and `↻` for a carry, from the inside out.
 pub(crate) fn passage_marks(through: &[&str]) -> String {
     through
         .iter()
         .map(|passage| match *passage {
-            "collect" => "[•] collect",
+            "collect" => "≡ collect",
             "carry" => "↻ carry",
-            _ => "•] last value",
+            _ => "⇥ last value",
         })
         .collect::<Vec<_>>()
         .join("  ·  ")
@@ -1071,10 +1078,11 @@ pub(crate) fn centre(port: &Port) -> Pos2 {
 }
 
 /// How far `at` is from the terminal `port`: from its centre, or none on the `?` of a hole, which stands for it, so that a
-/// wire starts and ends there (notation 2.6, #741).
+/// wire starts and ends there (notation 2.6, #741), nor on the square that it is a terminal of ([`Port::square`]).
 pub(crate) fn distance(port: &Port, at: Pos2) -> f32 {
     let hole = port.constant.filter(|_| port.input && matches!(port.holds, Holds::Hole | Holds::Missing));
-    if hole.is_some_and(|area| crate::fields::units(area).contains(at)) { 0.0 } else { centre(port).distance(at) }
+    let on_it = hole.into_iter().chain(port.square).any(|area| crate::fields::units(area).contains(at));
+    if on_it { 0.0 } else { centre(port).distance(at) }
 }
 
 /// The notches of the drawing (notation 5, "Outer values"), each with the value it lets in as its caption.
@@ -1101,7 +1109,7 @@ pub(crate) fn notch_again(old: &Drawing, new: &Drawing, start: Pos2) -> Option<P
 pub(crate) fn notch_near<'d>(drawing: &'d Drawing, at: Pos2, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<(usize, &'d Port)> {
     let (notch, _) = notches(drawing)
         .filter(|port| visible(port.within))
-        .map(|port| (port, centre(port).distance(at)))
+        .map(|port| (port, distance(port, at)))
         .filter(|(_, distance)| *distance <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))?;
     // The value of that name in the body that binds it, which the notch says.

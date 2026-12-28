@@ -2489,7 +2489,7 @@ fn an_error_out_of_a_loop_is_a_carry_by_default() {
     assert_eq!(wiring::passage_marks(&["carry"]), "↻ carry");
 }
 
-/// A `last` is a terminal of its own on the inner right edge, `•]` (notation 5.1): the part it stands for is `last y`, as
+/// A `last` is a terminal of its own on the inner right edge (notation 5.1): the part it stands for is `last y`, as
 /// `structure.remove_part` names it, and the wire to it ends at the output it gives (commands.md 9.2).
 #[test]
 fn a_last_is_a_part_of_its_loop() {
@@ -2526,7 +2526,7 @@ fn a_wire_out_of_a_loop_chooses_its_passage_by_the_type_of_its_input() {
     // Alt takes the other one; the gesture makes no carry (decision of the owner, 2026-11-18).
     assert_eq!(passage("output y", true), vec!["collect"]);
     assert_eq!(passage("output z", true), vec!["last"]);
-    assert_eq!(wiring::passage_marks(&["last", "collect"]), "•] last value  ·  [•] collect");
+    assert_eq!(wiring::passage_marks(&["last", "collect"]), "⇥ last value  ·  ≡ collect");
     // The default of a `loop` is a `last`, and of a `for parallel` as of any `for`, a `collect`, Alt the other one.
     for (head, default, other) in [("loop {", "last", "collect"), ("for parallel v in xs {", "collect", "last")] {
         let text = format!(

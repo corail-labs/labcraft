@@ -3456,9 +3456,9 @@ impl Canvas {
             ctx.request_repaint();
         }
         let step = self.viewport.step(frame.now);
-        let key = paint::Key { generation: self.generation, theme, step: step.to_bits(), pixels: ctx.pixels_per_point().to_bits() };
-        self.painter.begin(ctx, key);
         let coarse = zoom < style::factor(style::coarse_zoom());
+        let key = paint::Key { generation: self.generation, theme, step: step.to_bits(), pixels: ctx.pixels_per_point().to_bits(), coarse };
+        self.painter.begin(ctx, key);
         let put = |painted: &Painted, offset: Vec2| painted.paint(&painter, to_screen(offset), zoom / step, zoom, texts);
         // The title of the function, then each group in the order of drawing, then the tabs, then the marks.
         if let Some(painted) = self.painter.loose(ctx, drawing, theme, step) {
@@ -4617,15 +4617,17 @@ fn in_a_node(drawing: &Drawing, index: &Index, at: Pos2, visible: &dyn Fn(Option
     node.and_then(|placed| drawing.placed.get(placed)).is_some_and(|found| found.holds.is_empty())
 }
 
-/// The terminal nearest `at` within `reach` units, shown, that a command wires.
+/// The terminal nearest `at` within `reach` units, shown, that a command wires: for one inside of the square of a loop that
+/// no command names, a `collect` whose output has the name of an output of the function, the one outside.
 fn port_at(drawing: &Drawing, at: Pos2, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
     drawing
         .real_ports()
         .iter()
         .enumerate()
-        .filter(|(_, port)| !port.name.is_empty() && visible(port.within))
+        .filter(|(_, port)| (!port.name.is_empty() || port.square.is_some()) && visible(port.within))
         .map(|(index, port)| (index, wiring::distance(port, at)))
         .filter(|(_, distance)| *distance <= reach)
+        .filter_map(|(index, distance)| Some((wiring::named_of_its_square(drawing, index)?, distance)))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(index, _)| index)
 }

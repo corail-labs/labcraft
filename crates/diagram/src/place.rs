@@ -21,7 +21,8 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use labcraft_graph::BlockSide;
 
 use crate::constant::{self, Constant, ConstantBox};
-use crate::graph::{BodyOf, Edge, End, Family, FrameTerminal, Graph, Kind, Node, StructureKind, Terminal};
+use crate::crossing::{self, Crossing};
+use crate::graph::{BodyOf, Edge, End, Family, FrameTerminal, Graph, Kind, Node, StructureKind, Terminal, Within};
 use crate::route::{self, At, Routed, Side};
 use crate::routing::{Anchor, Routing, Standing};
 use crate::size::{self, Sized, Text};
@@ -32,6 +33,8 @@ const SWEEPS: usize = 4;
 /// The name of a terminal of a frame, its unit and the box of its constant: the default of an input of the function, what
 /// an arm yields (notation 2.7).
 pub struct TerminalLabel {
+    /// From the edge of its frame to where it starts on the left, or ends on the right.
+    pub start: i64,
     pub name: Text,
     pub unit: Option<Text>,
     pub constant: Option<Box<ConstantBox>>,
@@ -47,17 +50,24 @@ pub struct LabelAt {
 }
 
 impl TerminalLabel {
-    pub fn of(terminal: &FrameTerminal) -> TerminalLabel {
-        let terminal = &terminal.terminal;
-        TerminalLabel::new(&terminal.name, terminal.unit.as_deref(), terminal.constant.as_deref().map(|constant| (constant, terminal.family)))
+    pub fn of(found: &FrameTerminal) -> TerminalLabel {
+        let terminal = &found.terminal;
+        let constant = terminal.constant.as_deref().map(|constant| (constant, terminal.family));
+        TerminalLabel::new(name_start(found.within, found.edge, terminal.family), &terminal.name, terminal.unit.as_deref(), constant)
     }
 
-    pub fn new(name: &str, unit: Option<&str>, constant: Option<(&Constant, Family)>) -> TerminalLabel {
+    pub fn new(start: i64, name: &str, unit: Option<&str>, constant: Option<(&Constant, Family)>) -> TerminalLabel {
         TerminalLabel {
+            start,
             name: Text::new(name, crate::size::any_text(), crate::size::medium()),
             unit: unit.map(|unit| Text::new(&format!("[{unit}]"), crate::size::any_text(), crate::size::small())),
             constant: constant.map(|(constant, family)| Box::new(ConstantBox::of(constant, family))),
         }
+    }
+
+    /// How far it reaches from the edge of its frame.
+    pub fn reach(&self) -> i64 {
+        self.start + self.width()
     }
 
     pub fn width(&self) -> i64 {
@@ -68,16 +78,31 @@ impl TerminalLabel {
 
     /// Where its parts are, inside the frame whose edge on its side, the right one when `right`, is at `x`.
     pub fn at(&self, right: bool, x: i64) -> LabelAt {
-        let name = if right { x - style::label_start() - self.width() } else { x + style::label_start() };
+        let name = if right { x - self.reach() } else { x + self.start };
         let unit = name + self.name.width + style::padding();
         let named = self.unit.as_ref().map_or(name + self.name.width, |found| unit + found.width);
         LabelAt { name, unit, constant: named + style::grid(), named }
     }
 }
 
-/// How far the names of the terminals of an edge of a frame reach into it, the widest `widest`: none without a terminal.
-pub fn label_zone(widest: Option<i64>) -> i64 {
-    widest.map_or(0, |widest| style::label_start() + widest + style::grid())
+/// From the edge of the frame of a body to the name of its terminal `edge`, which carries a `family` (notation 5): past the
+/// square of a loop and its terminal inside, and there the name of its `until` too, so that its names start on one line. In
+/// an arm, where nothing stands on the edge, near where the arms start; but for an outer value beside those that the arms
+/// bind, whose terminals are there.
+pub fn name_start(within: Within, edge: Edge, family: Family) -> i64 {
+    let near = (style::label_start() - style::grid()).max(0);
+    match (within, edge) {
+        // The bracket of an array, one for each dimension, reaches further.
+        (Within::Loop, _) => style::crossing() / 2 + style::terminal() + style::padding() * (1 + i64::from(family.dimensions.min(4))),
+        (Within::Arm { .. }, Edge::Yield) | (Within::Arm { binds: false }, _) => near,
+        (Within::Function | Within::Arm { binds: true }, _) => style::label_start(),
+    }
+}
+
+/// How far the terminals of the frame of a body reach into it, the furthest `furthest` ([`TerminalLabel::reach`]): none
+/// without a terminal.
+pub fn label_zone(furthest: Option<i64>) -> i64 {
+    furthest.map_or(0, |furthest| furthest + style::grid())
 }
 
 /// From the corner of a structure to that of its first body: its title, and the row of its tabs (notation 5). A loop is the
@@ -512,7 +537,8 @@ fn size_structure(
             block.inputs = (0..found.inputs.len())
                 .map(|input| {
                     let left = structure.inputs_at.get(input).and_then(|at| at.first()).map(|&(_, left)| left);
-                    (0, left.and_then(|left| placed.left.get(left).copied()).unwrap_or(placed.height / 2))
+                    let outside = crossing_in(graph, found, structure, input).map_or(0, |crossing| -crossing.outside_at());
+                    (outside, left.and_then(|left| placed.left.get(left).copied()).unwrap_or(placed.height / 2))
                 })
                 .collect();
             // The outputs are the `next` of its registers and what it collects, the first terminals of its right edge;
@@ -521,10 +547,17 @@ fn size_structure(
                 frame.right.iter().filter(|terminal| matches!(terminal.edge, Edge::Register | Edge::Collect | Edge::Last)).count()
             });
             let room = (0, placed.axis.unwrap_or(placed.height) - style::wire_gap());
-            block.outputs =
-                edge_outputs(found.outputs.len(), given, &placed.right, placed.height / 2, room).into_iter().map(|y| (lean + width, y)).collect();
-            // The first value of a register given as a constant: its pill outside, left of the box (notation 5.1).
-            block.left = found.inputs.iter().filter_map(OutsideConstant::of).map(|constant| constant.reach()).max().unwrap_or(0);
+            let gives = |output: usize| output < given;
+            block.outputs = edge_outputs(found.outputs.len(), given, &placed.right, placed.height / 2, room)
+                .into_iter()
+                .enumerate()
+                .map(|(output, y)| (lean + width + if gives(output) { crossing::terminal_at() } else { 0 }, y))
+                .collect();
+            let frame = graph.bodies.get(body);
+            block.right = room_outside(frame.into_iter().flat_map(|frame| frame.right.iter().filter_map(Crossing::of)));
+            // The first value of a register given as a constant: its pill outside, left of its terminal (notation 5.1).
+            let pills = found.inputs.iter().zip(&block.inputs).filter_map(|(input, at)| Some(OutsideConstant::of(input)?.reach() - at.0));
+            block.left = pills.max().unwrap_or(0);
             if let Some(offset) = offsets.get_mut(body) {
                 *offset = (lean, 0, width);
             }
@@ -576,6 +609,7 @@ fn size_structure(
             // The last arm is on the axis (notation 5.2): the error enters and leaves on that line, whichever arm reads it, but
             // for the selector of a `handle`.
             let axis = last.and_then(|(y, placed)| placed.axis.map(|axis| y + axis));
+            block.right = room_outside(found.outputs.iter().map(Crossing::passing));
             block.inputs = frame_inputs(structure, found.inputs.len(), axis, style::frame_header() / 2 - over, |arm, left| {
                 let (y, placed) = arms.get(arm)?;
                 Some(y + placed.left.get(left).copied()?)
@@ -598,15 +632,17 @@ fn size_structure(
                 .enumerate()
                 .map(|(output, &outer)| (outer, arms.iter().filter_map(|(y, placed)| Some(y + placed.right.get(output)?)).collect()))
                 .collect();
-            let (left_slots, left_gap) = gap_slots(&entering, |index| index);
+            let margins = Margins::of(graph, found, structure);
+            let (left_slots, left_gap) = gap_slots(&entering, |index| index, margins.left);
             // On the right, the later outputs stand further left: their wires from the upper arms cross fewer verticals.
-            let (right_slots, right_gap) = gap_slots(&leaving, |index| leaving.len() - 1 - index);
+            let (right_slots, right_gap) = gap_slots(&leaving, |index| leaving.len() - 1 - index, margins.right);
             block.least = (left_gap + width + right_gap, natural);
             let width = found.size.map_or(width, |(asked, _)| width.max(asked - left_gap - right_gap));
             let placed_at = corners.iter().zip(&arms).map(|(&(body, corner), &(_, placed))| (body, corner, placed));
             let (body_right, frame_width) = arms_across(&mut block, offsets, placed_at, (left_gap, width, right_gap), &outer_outputs);
             for (input, ((outer, arms_at), slot)) in entering.iter().zip(&left_slots).enumerate() {
-                left_margin_wire(family_of(&found.inputs, input), *outer, arms_at, *slot, left_gap, &mut block.shapes);
+                let from = (margins.starts(structure, input), *outer);
+                left_margin_wire(family_of(&found.inputs, input), from, arms_at, margins.left.vertical(*slot), left_gap, &mut block.shapes);
             }
             for (output, ((outer, arms_at), slot)) in leaving.iter().zip(&right_slots).enumerate() {
                 right_margin_wire(family_of(&found.outputs, output), *outer, arms_at, *slot, body_right, frame_width, &mut block.shapes);
@@ -615,9 +651,12 @@ fn size_structure(
         }
     };
     let mut block = block;
-    // The pills of the wires that end on its edge, at a carry, a selector or an outer value read inside (notation 3.3, 4.2).
+    // The pills of the wires that end on its edge, at a carry, a selector or an outer value read inside (notation 3.3, 4.2);
+    // and the room that the squares take outside (2.2).
     block.reaches = (0..found.inputs.len()).map(|input| pills_before(graph, found, structure, input)).collect();
-    block.left = block.reaches.iter().flatten().map(|&(reach, _)| reach).fold(block.left, i64::max);
+    let pills = block.reaches.iter().flatten().map(|&(reach, _)| reach);
+    let squares = room_outside((0..found.inputs.len()).filter_map(|input| crossing_in(graph, found, structure, input)));
+    block.left = pills.fold(block.left.max(squares), i64::max);
     // A label above the frame, as above a block (notation 3.1); an order wire from it starts right after it.
     if let Some(label) = &found.label {
         let over = block.over;
@@ -702,6 +741,7 @@ fn tabs_block(
     let mut block = Sized::new(0, height, Vec::new());
     block.over = over;
     block.left = own_pills(structure, found);
+    block.right = room_outside(found.outputs.iter().map(Crossing::passing));
     block.inputs = inputs;
     let outer_outputs = frame_outputs(found.outputs.len(), height, last.map(|&(_, corner, placed)| (corner, placed)));
     // Each arm: what enters it by a notch, and what it yields to the outputs. Only the inputs it reads, so that a `match`
@@ -733,14 +773,15 @@ fn tabs_block(
                 .collect()
         })
         .collect();
+    let margins = Margins::of(graph, found, structure);
     let left: Vec<(Vec<Option<u32>>, i64)> = entering
         .iter()
         .map(|lists| {
             let rank = margin_ranks(lists);
-            gap_slots(lists, |index| rank.get(index).copied().unwrap_or(index))
+            gap_slots(lists, |index| rank.get(index).copied().unwrap_or(index), margins.left)
         })
         .collect();
-    let right: Vec<(Vec<Option<u32>>, i64)> = leaving.iter().map(|lists| gap_slots(lists, |index| lists.len() - 1 - index)).collect();
+    let right: Vec<(Vec<Option<u32>>, i64)> = leaving.iter().map(|lists| gap_slots(lists, |index| lists.len() - 1 - index, margins.right)).collect();
     let left_gap = left.iter().map(|(_, gap)| *gap).max().unwrap_or(style::frame_pad());
     let right_gap = right.iter().map(|(_, gap)| *gap).max().unwrap_or(style::frame_pad());
     block.least = (left_gap + width + right_gap, natural);
@@ -750,7 +791,8 @@ fn tabs_block(
         let mut shapes = Vec::new();
         let inputs = slot_of.get(arm).map_or(&[][..], Vec::as_slice);
         for ((&input, (outer, arms_at)), slot) in inputs.iter().zip(lists).zip(slots) {
-            left_margin_wire(family_of(&found.inputs, input), *outer, arms_at, *slot, left_gap, &mut shapes);
+            let from = (margins.starts(structure, input), *outer);
+            left_margin_wire(family_of(&found.inputs, input), from, arms_at, margins.left.vertical(*slot), left_gap, &mut shapes);
         }
         for (output, ((outer, arms_at), slot)) in out_lists.iter().zip(out_slots).enumerate() {
             right_margin_wire(family_of(&found.outputs, output), *outer, arms_at, *slot, body_right, frame_width, &mut shapes);
@@ -767,7 +809,7 @@ fn tabs_block(
 /// Sets the arms of a structure across its block, unfolded or in tabs: a margin of `left_gap`, the arms, `width` wide from
 /// their origin, a margin of `right_gap`, then the outputs, at the heights `outputs`. Each of `arms` is a body, the height
 /// of its corner and its placement. What they grow to the left, all of them as far (`place_with`), is in the block. Gives
-/// the right edge of the arms and that of the block.
+/// the right edge of the arms and that of the block. Each output is at the terminal outside of its square (notation 5).
 fn arms_across<'a>(
     block: &mut Sized,
     offsets: &mut [(i64, i64, i64)],
@@ -785,7 +827,7 @@ fn arms_across<'a>(
     let body_right = left_gap + lean + width;
     let frame_width = body_right + right_gap;
     block.width = frame_width;
-    block.outputs = outputs.iter().map(|&y| (frame_width, y)).collect();
+    block.outputs = outputs.iter().map(|&y| (frame_width + crossing::terminal_at(), y)).collect();
     (body_right, frame_width)
 }
 
@@ -794,7 +836,8 @@ fn arms_across<'a>(
 /// terminals of an `events` from the top line down; the one that carries the error on the axis; the others at the notch of
 /// the last arm that reads them. `notch`
 /// gives the height of the notch `left` of the arm `arm`, from the top of the frame; `header`, the middle of its header,
-/// which stands higher when an arm grows upward (`Sized::over`).
+/// which stands higher when an arm grows upward (`Sized::over`). Those of the header are on the edge, the others at the
+/// terminal outside of their square (5).
 fn frame_inputs(
     structure: &crate::graph::Structure,
     count: usize,
@@ -809,11 +852,12 @@ fn frame_inputs(
             if input < structure.header_inputs() {
                 return (0, header + i64::try_from(input).unwrap_or(0) * style::slot());
             }
+            let outside = -crossing::terminal_at();
             if let (Some(axis), true) = (axis, entry == Some(input)) {
-                return (0, axis);
+                return (outside, axis);
             }
             let at = structure.inputs_at.get(input).map_or(&[][..], Vec::as_slice);
-            (0, at.iter().rev().find_map(|&(arm, left)| notch(arm, left)).unwrap_or(header))
+            (outside, at.iter().rev().find_map(|&(arm, left)| notch(arm, left)).unwrap_or(header))
         })
         .collect()
 }
@@ -947,9 +991,14 @@ fn pills_before(graph: &Graph<'_>, node: &Node<'_>, structure: &crate::graph::St
         return Vec::new();
     }
     let range = graph.range_of(node, index);
-    let taken = match range {
-        Some(terminal) => crate::edge_reach(terminal, Some(true)),
-        None => outside_constant(graph, node, structure, index).map_or(style::terminal() / 2, |constant| constant.reach()),
+    // From the edge, where the route of the wire ends.
+    let crossing = crossing_in(graph, node, structure, index);
+    let constant = outside_constant(graph, node, structure, index);
+    let taken = match (&crossing, constant) {
+        (Some(crossing), Some(constant)) => crossing.outside_at() + constant.reach(),
+        (Some(crossing), None) => crossing.reach_outside(),
+        (None, Some(constant)) => constant.reach(),
+        (None, None) => style::terminal() / 2,
     };
     let (at_the_height, below) = pills.split_at(if range.is_some() { 1 } else { pills.len() });
     let mut placed = Vec::new();
@@ -973,24 +1022,79 @@ fn family_of(terminals: &[crate::graph::Terminal], index: usize) -> crate::graph
     terminals.get(index).map_or(crate::graph::Family::ERROR, |terminal| terminal.family)
 }
 
-/// The wire of a value that enters a frame at `outer`, to the notches `arms_at` of its arms, by the vertical `slot` of
-/// the margin on the left.
-fn left_margin_wire(
-    family: crate::graph::Family,
-    outer: i64,
-    arms_at: &[i64],
-    slot: Option<u32>,
-    left_gap: i64,
-    shapes: &mut Vec<crate::shape::Shape>,
-) {
-    let x = style::wire_gap() + style::wire_gap() * i64::from(slot.unwrap_or(0));
+/// What crosses the edge at the input `index` of the structure `node`: the square of a value given to a loop, or of an outer
+/// value read in an arm; none for the terminals of a header, which are on the edge.
+pub(crate) fn crossing_in<'g>(graph: &'g Graph<'_>, node: &Node<'_>, structure: &crate::graph::Structure, index: usize) -> Option<Crossing<'g>> {
+    if structure.kind.loops() {
+        let &(_, left) = structure.inputs_at.get(index)?.first()?;
+        return Crossing::of(graph.bodies.get(*node.bodies.first()?)?.left.get(left)?);
+    }
+    node.inputs.get(index).filter(|_| index >= structure.header_inputs()).map(Crossing::passing)
+}
+
+/// The room that squares on an edge take in the channel beside it, which keeps its own margin after their terminals
+/// (notation 2.2): none without a square.
+fn room_outside<'t>(crossings: impl Iterator<Item = Crossing<'t>>) -> i64 {
+    crossings.map(|crossing| size::up(crossing.reach_outside()) - style::wire_gap()).max().unwrap_or(0).max(0)
+}
+
+/// How the margin between an edge of a structure and its arms is laid out.
+#[derive(Clone, Copy)]
+struct Margin {
+    /// From the edge to its first vertical, past the squares and their terminals inside.
+    first: i64,
+    /// Whether the arms can start as near as its narrowest without a vertical: nothing named there, or names as far from
+    /// where the arms start as on another frame.
+    narrow: bool,
+}
+
+impl Margin {
+    /// Where the vertical `slot` of the margin on the left stands.
+    fn vertical(&self, slot: Option<u32>) -> i64 {
+        self.first + style::wire_gap() * i64::from(slot.unwrap_or(0))
+    }
+}
+
+/// The margins of a `match`, a `handle` or an `events`.
+struct Margins {
+    left: Margin,
+    right: Margin,
+}
+
+impl Margins {
+    fn of(graph: &Graph<'_>, node: &Node<'_>, structure: &crate::graph::Structure) -> Margins {
+        let first = |crossings: &mut dyn Iterator<Item = Crossing<'_>>| {
+            let least = crossing::terminal_at() + style::terminal() / 2;
+            size::up(crossings.map(|crossing| crossing.reach_inside()).fold(least, i64::max))
+        };
+        let arms = || node.bodies.iter().filter_map(|&body| graph.bodies.get(body));
+        let binds = |terminal: &FrameTerminal| matches!(terminal.within, Within::Arm { binds: true });
+        Margins {
+            left: Margin {
+                first: first(&mut (0..node.inputs.len()).filter_map(|input| crossing_in(graph, node, structure, input))),
+                narrow: arms().all(|arm| arm.left.iter().all(binds)),
+            },
+            right: Margin { first: first(&mut node.outputs.iter().map(Crossing::passing)), narrow: node.outputs.is_empty() },
+        }
+    }
+
+    /// Where the wire of the input `input` starts in the margin on the left: at the terminal inside of its square, or on the
+    /// edge for a terminal of the header, which serves as its notch.
+    fn starts(&self, structure: &crate::graph::Structure, input: usize) -> i64 {
+        if input < structure.header_inputs() { 0 } else { crossing::terminal_at() }
+    }
+}
+
+/// The wire of a value that enters a frame at `from`, to its names in the arms at the heights `arms_at`, by the vertical `x`
+/// of the margin on the left, `left_gap` wide.
+fn left_margin_wire(family: crate::graph::Family, from: (i64, i64), arms_at: &[i64], x: i64, left_gap: i64, shapes: &mut Vec<crate::shape::Shape>) {
     let branches: Vec<Vec<(i64, i64)>> =
-        arms_at.iter().map(|&arm_y| route::simplify(vec![(0, outer), (x, outer), (x, arm_y), (left_gap, arm_y)])).collect();
+        arms_at.iter().map(|&arm_y| route::simplify(vec![from, (x, from.1), (x, arm_y), (left_gap, arm_y)])).collect();
     gap_shapes(&branches, family, "frame.fill.1", shapes);
 }
 
 /// The wire of what the arms yield at `arms_at` to the output of a frame at `outer`, by the vertical `slot` of the margin
-/// on the right, which begins at `body_right`.
+/// on the right, which begins at `body_right`: it ends at the terminal inside of the square of that output (notation 5).
 fn right_margin_wire(
     family: crate::graph::Family,
     outer: i64,
@@ -1001,8 +1105,9 @@ fn right_margin_wire(
     shapes: &mut Vec<crate::shape::Shape>,
 ) {
     let x = body_right + style::wire_gap() + style::wire_gap() * i64::from(slot.unwrap_or(0));
+    let end = frame_width - crossing::terminal_at();
     let branches: Vec<Vec<(i64, i64)>> =
-        arms_at.iter().map(|&arm_y| route::simplify(vec![(body_right, arm_y), (x, arm_y), (x, outer), (frame_width, outer)])).collect();
+        arms_at.iter().map(|&arm_y| route::simplify(vec![(body_right, arm_y), (x, arm_y), (x, outer), (end, outer)])).collect();
     gap_shapes(&branches, family, "frame.fill.1", shapes);
 }
 
@@ -1049,8 +1154,8 @@ fn margin_ranks(lists: &[(i64, Vec<i64>)]) -> Vec<usize> {
 }
 
 /// The slots of the verticals in a margin of a `match`, taken in the order that `rank` gives, and how wide the margin
-/// is: 16 at least, 8 around them.
-fn gap_slots(lists: &[(i64, Vec<i64>)], rank: impl Fn(usize) -> usize) -> (Vec<Option<u32>>, i64) {
+/// is: past the squares, 8 for each vertical and 8 for one at least, unless it is `narrow` (notation 2.2).
+fn gap_slots(lists: &[(i64, Vec<i64>)], rank: impl Fn(usize) -> usize, margin: Margin) -> (Vec<Option<u32>>, i64) {
     let mut order: Vec<usize> = (0..lists.len()).collect();
     order.sort_by_key(|&index| rank(index));
     let mut intervals = Vec::new();
@@ -1072,7 +1177,8 @@ fn gap_slots(lists: &[(i64, Vec<i64>)], rank: impl Fn(usize) -> usize) -> (Vec<O
         }
     }
     let count = i64::from(assigned.iter().map(|slot| slot + 1).max().unwrap_or(0));
-    (slots, (style::wire_gap() * (count + 1)).max(style::frame_pad()))
+    let kept = if margin.narrow { count } else { count.max(1) };
+    (slots, (margin.first + style::wire_gap() * kept).max(style::frame_pad()))
 }
 
 /// The wires of a margin of a `match`, with their junction points.
@@ -1351,13 +1457,13 @@ fn layout_body(
         (None, members, left, right, plan)
     };
     // Across: each column as wide as its widest node, its blocks aligned on the left, each channel as wide as its wires.
-    let zone = |terminals: &[FrameTerminal]| label_zone(terminals.iter().map(|terminal| TerminalLabel::of(terminal).width()).max());
+    let zone = |terminals: &[FrameTerminal]| label_zone(terminals.iter().map(|terminal| TerminalLabel::of(terminal).reach()).max());
     let left_zone = zone(&frame.left);
     let mut right_zone = zone(&frame.right);
     // The pills of the wires into a terminal on the right, before its name.
     for (wire, reach) in crate::right_pills(graph, index) {
         if let Some(terminal) = wires.get(wire).and_then(|wire| wire_right(frame, wire)) {
-            right_zone = right_zone.max(style::label_start() + TerminalLabel::of(terminal).width() + style::padding() + reach + style::grid());
+            right_zone = right_zone.max(TerminalLabel::of(terminal).reach() + style::padding() + reach + style::grid());
         }
     }
     let mut x_of = vec![0i64; count];
@@ -1484,6 +1590,8 @@ fn layout_body(
             })
             .collect(),
         ends: wire_ends(&body, frame, &left_at, &right_at),
+        across: wires.iter().map(|wire| across(graph, frame, sized, wire)).collect(),
+        inset: frame.left.iter().filter_map(Crossing::of).map(|_| crossing::terminal_at()).max().unwrap_or(0),
         sources,
         vias,
         opens: opens
@@ -1864,6 +1972,26 @@ fn column_blocks(body: &Body<'_>, columns: &[usize], column_count: usize, ys: &[
     blocks
 }
 
+/// How far outside the edge of a structure its terminal `end` is, that of a square there (notation 5): 0 on the edge, and for
+/// another end. The wires are routed from the edge, `leaves` for those that leave it: what goes round the structure so stays
+/// clear of its squares.
+fn outside(graph: &Graph<'_>, sized: Option<&Sized>, end: &End, leaves: bool) -> i64 {
+    let End::Node { node, terminal } = *end else { return 0 };
+    let Some(sized) = sized.filter(|_| graph.nodes.get(node).is_some_and(|node| matches!(node.kind, Kind::Structure(_)))) else { return 0 };
+    let past = if leaves { sized.outputs.get(terminal).map(|at| at.0 - sized.width) } else { sized.inputs.get(terminal).map(|at| -at.0) };
+    past.unwrap_or(0).max(0)
+}
+
+/// How far the terminals of a wire of the body `of` are from where its route starts and ends (notation 5): inside the edge of
+/// the frame, or outside that of a structure.
+pub(crate) fn across(graph: &Graph<'_>, of: &BodyOf, sized: &[Sized], wire: &crate::graph::Wire) -> (i64, i64) {
+    let at = |end: &End, leaves: bool| match *end {
+        End::Node { node, .. } => outside(graph, sized.get(node), end, leaves),
+        _ => of.across(end),
+    };
+    (at(&wire.from, true), at(&wire.to, false))
+}
+
 /// Where the wires of `end` leave it, its node by its place in the body, whose corner the point is measured from.
 fn wire_start(body: &Body<'_>, frame: &BodyOf, left: &[i64], end: &End) -> Option<(Anchor, At)> {
     let node = |node: usize| -> Option<(Anchor, &Sized)> {
@@ -1874,6 +2002,7 @@ fn wire_start(body: &Body<'_>, frame: &BodyOf, left: &[i64], end: &End) -> Optio
         End::Node { node: index, terminal } => {
             let (anchor, sized) = node(index)?;
             let &(dx, dy) = sized.outputs.get(terminal)?;
+            let dx = dx - outside(body.graph, Some(sized), end, true);
             // An output on the left or the top edge (spec 11.2): out of its side, then over the block to its right edge, on
             // its own lane above the block, which the node reserves; one on the bottom edge under the block (#254).
             if let Some((side, lane, beside)) = sized.lanes.1.get(terminal).copied().flatten() {
@@ -1897,10 +2026,7 @@ fn wire_start(body: &Body<'_>, frame: &BodyOf, left: &[i64], end: &End) -> Optio
         }
         End::Left(index) => {
             let terminal = frame.left.get(index)?;
-            Some((
-                Anchor::Left,
-                At::side(style::label_start() + TerminalLabel::of(terminal).width() + style::padding(), *left.get(index)?, Side::Right),
-            ))
+            Some((Anchor::Left, At::side(TerminalLabel::of(terminal).reach() + style::padding(), *left.get(index)?, Side::Right)))
         }
         End::Right(_) => None,
     }
@@ -1967,7 +2093,7 @@ fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Ve
         match *end {
             End::Node { node: index, terminal } => {
                 let (anchor, sized) = node(index)?;
-                let dx = sized.inputs.get(terminal)?.0;
+                let dx = sized.inputs.get(terminal)?.0 + outside(body.graph, Some(sized), end, false);
                 let dy = body.input_at(index, sized, terminal);
                 // An input on the top edge is reached from above; one on the right edge from above too, beside that edge, then
                 // into it (spec 11.2): each on its own lane above the block, which the node reserves. One on the bottom edge
@@ -1998,7 +2124,7 @@ fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Ve
             }
             End::Right(index) => {
                 let terminal = frame.right.get(index)?;
-                let x = -style::label_start() - TerminalLabel::of(terminal).width() - style::padding();
+                let x = -TerminalLabel::of(terminal).reach() - style::padding();
                 Some((Anchor::Right, At::side(x, *right.get(index)?, Side::Left)))
             }
             End::Left(_) => None,

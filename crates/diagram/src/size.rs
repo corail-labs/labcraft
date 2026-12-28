@@ -384,6 +384,17 @@ pub fn wire_style(family: Family, core: Token) -> crate::shape::WireStyle {
 
 /// A terminal centred on `(x, y)`, its shape telling its family (notation 4.1), at `scale` percent.
 pub fn terminal(family: Family, x: i64, y: i64, scale: i64, ignored: bool) -> Vec<Shape> {
+    terminal_with(family, (x, y), scale, ignored, &[-1, 1])
+}
+
+/// A terminal against the square of a value that crosses an edge (notation 5), its wire on its right when `way` is 1, on its
+/// left when it is -1: that of an array has its brackets on that side alone, the square being on the other.
+pub fn terminal_to(family: Family, at: (i64, i64), way: i64, ignored: bool) -> Vec<Shape> {
+    terminal_with(family, at, 100, ignored, &[way])
+}
+
+/// [`terminal`], the brackets of an array on `sides`.
+fn terminal_with(family: Family, (x, y): (i64, i64), scale: i64, ignored: bool, sides: &[i64]) -> Vec<Shape> {
     let half = style::terminal() * scale / 200;
     let token = wire_token(family);
     let paint = if ignored { Paint::both("node.fill", token, 120) } else { Paint::fill(token) };
@@ -416,7 +427,7 @@ pub fn terminal(family: Family, x: i64, y: i64, scale: i64, ignored: bool) -> Ve
         // In brackets, one pair per dimension.
         for dimension in 0..i64::from(family.dimensions.min(4)) {
             let gap = half + 250 + dimension * 250;
-            for side in [-1, 1] {
+            for side in sides {
                 let edge = x + side * gap;
                 shapes.push(Shape::Poly {
                     points: vec![(edge - side * 200, y - half), (edge, y - half), (edge, y + half), (edge - side * 200, y + half)],

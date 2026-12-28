@@ -501,6 +501,10 @@ pub struct Group {
 pub struct TerminalsOf {
     /// The title of the arm, when the frame is that of an arm of a `match` or a `handle`.
     pub arm: Option<String>,
+    /// Which of its shapes a zoom under `zoom.coarse` leaves out, from one index up to another: the terminals and the signs of
+    /// the squares on the edge of a structure, which stay (notation 7). Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub fine: (usize, usize),
 }
 
 impl Group {
@@ -838,6 +842,14 @@ pub struct Port {
     /// A terminal of a frame: of the function, or of the body of a structure.
     #[cfg_attr(feature = "serde", serde(default))]
     pub frame: bool,
+    /// The box of the square on the edge of a structure that it is a terminal of, where a value crosses (notation 5), in
+    /// hundredths: of its two terminals, the one that a click on the square takes. None for another terminal.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub square: Option<Area>,
+    /// Where the wires of its body start or end for it, in hundredths, when that is not its centre: in an arm in tabs, where the
+    /// arm starts or ends, the wire of the margin going on to the terminal that the arms share (notation 5.2).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub wired_at: Option<(i64, i64)>,
     /// A notch: an outer value read inside a structure, whose body ([`Port::body`]) is the one that binds it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub notch: bool,
@@ -947,6 +959,18 @@ pub struct Port {
 }
 
 impl Port {
+    /// Whether `other` is the terminal on the other side of its square on the edge of a loop (notation 5): one of the two is of
+    /// the frame of the loop, whose square it is, the other of the loop, beside that square.
+    pub fn shares_square(&self, other: &Port) -> bool {
+        let (inside, outside) = if self.frame { (self, other) } else { (other, self) };
+        let reach = 2 * crate::style::terminal();
+        inside.frame
+            && !outside.frame
+            && inside.placed.is_some()
+            && inside.placed == outside.placed
+            && inside.square.is_some_and(|(x, _, width, _)| outside.y == inside.y && x - reach <= outside.x && outside.x <= x + width + reach)
+    }
+
     /// Whether it is the template of a `string.format` (spec 5.4): an input that takes only text written in it, edited in
     /// its box as a text (notation 2.7, #793), unlike another input that takes no wire.
     pub fn is_template(&self) -> bool {

@@ -26,6 +26,7 @@ use labcraft_types::{Code, Diagnostic, Interner, WireName};
 mod block;
 mod colour;
 mod constant;
+mod crossing;
 mod detour;
 mod elements;
 mod graph;
@@ -79,6 +80,7 @@ pub use values::{
     values, wire_lines,
 };
 
+use crossing::Crossing;
 use graph::{Base, Builder, Graph, Kind};
 use size::{Sizer, Text};
 
@@ -556,12 +558,13 @@ fn shapes(
         })
         .collect();
     drop((routes, sources));
+    let shared = in_tabs_at(graph, titles, placement, &sized);
     // The terminals of the frame of a body and their names, over its wires.
     let edges = |body: usize, placed: Option<usize>, hints: &mut Vec<Hint>| -> Option<Group> {
         let (Some(of), Some(frame)) = (graph.bodies.get(body), placement.frames.get(body)) else { return None };
-        hints.extend(frame_hints(graph, body, frame, placed, within(body)));
+        hints.extend(frame_hints(graph, body, frame, &shared, placed, within(body)));
         let arm = is_arm(graph, of).then(|| of.pattern.clone());
-        let shapes = frame_terminals(of, frame, arm.is_some());
+        let (shapes, fine) = frame_terminals(of, frame);
         (!shapes.is_empty()).then(|| Group {
             node: String::new(),
             title: String::new(),
@@ -570,7 +573,7 @@ fn shapes(
             wire: None,
             placed,
             within: within(body),
-            terminals: Some(TerminalsOf { arm }),
+            terminals: Some(TerminalsOf { arm, fine }),
         })
     };
     let mut group_of = HashMap::new();
@@ -615,11 +618,12 @@ fn shapes(
         let mut tabs = Vec::new();
         // What the frame of a structure grows upward stands above its block (`Sized::over`): its box, its label.
         let over = sized.over;
+        let mut squares = crossing::Drawn::default();
         if let Kind::Structure(structure) = &node.kind {
             // The frame, then the wires in the margins of a `match`.
             let margins = std::mem::take(&mut shapes);
             let in_tabs = titles.tabs.contains(&index);
-            (shapes, arms, tabs) = structure_shapes(
+            (shapes, arms, tabs, squares) = structure_shapes(
                 graph,
                 node,
                 structure,
@@ -776,6 +780,8 @@ fn shapes(
         let half = style::terminal() / 2;
         let first_hint = drawing.hints.len();
         for (terminal, &(dx, dy)) in node.inputs.iter().zip(&sized.inputs).chain(node.outputs.iter().zip(&sized.outputs)) {
+            // Of a square, up to the edge, where the area of the terminal inside starts (`frame_hints`).
+            let half = if dx < 0 || dx > width { half.max(crossing::terminal_at()) } else { half };
             drawing.hints.push(hint_at(terminal, (at.x + dx, at.y + dy), half, placed, within(node.body)));
         }
         // The tooltip of an input says the whole conversion that the pill of its wire shows in part (notation 4.2).
@@ -806,6 +812,20 @@ fn shapes(
                 terminals: None,
             });
         }
+        // The squares of a `match`, over the wires of its margins.
+        let (shapes, fine) = squares.listed();
+        if !shapes.is_empty() {
+            drawing.groups.push(Group {
+                node: String::new(),
+                title: String::new(),
+                shapes,
+                arm: None,
+                wire: None,
+                placed,
+                within: within(node.body),
+                terminals: Some(TerminalsOf { arm: None, fine }),
+            });
+        }
         for found in tabs {
             let arm_of = |rank: usize| node.bodies.get(rank).and_then(|&body| within(body));
             let Some(arm) = arm_of(found.arm) else { continue };
@@ -831,6 +851,7 @@ fn shapes(
         graph,
         placement,
         terminals: &terminals,
+        shared: &shared,
         placed_of: &placed_of,
         command_names: &command_names,
         within: &within,
@@ -956,6 +977,8 @@ pub(crate) fn shift(drawing: &mut Drawing, dx: i64, dy: i64) {
     for port in &mut drawing.ports {
         (port.x, port.y) = (port.x + dx, port.y + dy);
         move_box(&mut port.constant);
+        move_box(&mut port.square);
+        port.wired_at.iter_mut().for_each(|(x, y)| (*x, *y) = (*x + dx, *y + dy));
         port.pills.iter_mut().for_each(|pill| move_area(&mut pill.area));
     }
     for anchor in &mut drawing.trace.anchors {
@@ -1412,24 +1435,34 @@ fn family_mark(family: Family, (cx, cy): (i64, i64), side: i64, stroke: Token) -
 /// The terminals of the frame of a body on its edges, their names inside (notation 2, 5). They are drawn over the wires
 /// of the body, which leave a terminal from its centre: the terminal covers the end of its wire, and the name with its
 /// unit lies on a ground of the fill of the frame, from the terminal to where the wire was routed from, so that the
-/// wire shows when the name does not (notation 7).
-fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt, arm: bool) -> Vec<Shape> {
+/// wire shows when the name does not (notation 7). Those of a loop are the squares on its edge (5), which come first, with
+/// which of their shapes a small zoom leaves out.
+fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt) -> (Vec<Shape>, (usize, usize)) {
+    let mut squares = crossing::Drawn::default();
     let mut shapes = Vec::new();
     let height = size::line_height(crate::size::medium());
     for (side, terminals, heights) in [(false, &body.left, &frame.left), (true, &body.right, &frame.right)] {
         let x = if side { frame.x + frame.width } else { frame.x };
         for (terminal, &at_height) in terminals.iter().zip(heights) {
             let y = frame.y + at_height;
-            // An outer value crosses one edge, the frame's: an arm has no notch of its own, only the name (notation 5.2).
-            if !(arm && terminal.edge == graph::Edge::Notch) {
+            // An outer value crosses one edge, the frame's, and so does a `yield`: an arm has the name alone (notation 5.2).
+            let crossing = Crossing::of(terminal);
+            if let Some(crossing) = &crossing {
+                squares.join(crossing.drawn((x, y), side));
+            } else if !terminal.bare() {
                 shapes.extend(edge_terminal(terminal, x, y));
             }
             let label = place::TerminalLabel::of(terminal);
             let at = label.at(side, x);
             let start = at.name;
             // From the terminal to the line of the constant, or to where the route starts; on the right, from where it ends.
-            // It stops an outline short of the terminal, so that it never covers its outline (a register's box).
-            let reach = edge_reach(terminal, Some(side)) + style::outline();
+            // It stops an outline short of the terminal, so that it never covers its outline. Without a terminal, only under
+            // the name: the wire of the margin shows up to it.
+            let reach = match &crossing {
+                Some(crossing) => crossing.reach_inside() + style::outline(),
+                None if terminal.bare() => (label.start - style::padding()).max(0),
+                None => edge_reach(terminal, Some(side)) + style::outline(),
+            };
             let (from, to) = match (side, &label.constant) {
                 (false, Some(_)) => (x + reach, at.named + style::padding() / 2),
                 (false, None) => (x + reach, at.named + style::padding()),
@@ -1450,19 +1483,50 @@ fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt, arm: bool) -> V
                 // goes from the name to the box.
                 let ends = match side {
                     false => ((at.named + style::padding() / 2, y), (at.constant, y)),
-                    true => ((at.constant + constant.width, y), (x - crate::constant::lead_end(terminal.terminal.family), y)),
+                    true => {
+                        let end = if terminal.bare() { 0 } else { crate::constant::lead_end(terminal.terminal.family) };
+                        ((at.constant + constant.width, y), (x - crossing.as_ref().map_or(0, |_| crossing::terminal_at()) - end, y))
+                    }
                 };
                 shapes.push(constant.lead(ends.0, ends.1));
                 shapes.extend(constant.shapes(at.constant, y));
             }
         }
     }
-    shapes
+    let (mut all, fine) = squares.listed();
+    all.extend(shapes);
+    (all, fine)
 }
 
-/// How far a terminal of a frame reaches from its edge (`edge_terminal`): inside the frame for a terminal on its left
+/// Where the outer values that an arm in tabs reads and what it yields are: at the terminals inside of the squares of its
+/// structure, which every arm shares (notation 5.2), by body, on its right or not, and by terminal. An arm unfolded has its
+/// own where its margin starts.
+fn in_tabs_at(graph: &Graph<'_>, titles: &place::Titles, placement: &place::Placement, sized: &[size::Sized]) -> ports::Shared {
+    let mut shared = ports::Shared::new();
+    for &index in &titles.tabs {
+        let (Some(node), Some(Some(at)), Some(sized)) = (graph.nodes.get(index), placement.nodes.get(index), sized.get(index)) else { continue };
+        let Kind::Structure(structure) = &node.kind else { continue };
+        let inside = 2 * crossing::terminal_at();
+        for (input, &(x, y)) in sized.inputs.iter().enumerate().skip(structure.header_inputs()) {
+            for &(arm, left) in structure.inputs_at.get(input).map_or(&[][..], Vec::as_slice) {
+                if let Some(&body) = node.bodies.get(arm) {
+                    shared.insert((body, false, left), (at.x + x + inside, at.y + y));
+                }
+            }
+        }
+        for &body in &node.bodies {
+            let yields = graph.bodies.get(body).map_or(0, |body| body.right.len());
+            for (output, &(x, y)) in sized.outputs.iter().enumerate().take(yields) {
+                shared.insert((body, true, output), (at.x + x - inside, at.y + y));
+            }
+        }
+    }
+    shared
+}
+
+/// How far a terminal on the edge of a frame reaches from it (`edge_terminal`): inside the frame for a terminal on its left
 /// (`right` false) or on its right, or either way with `None`. Measured on its shapes, so that the brackets of an array
-/// (notation 4.1) are inside it, and the box of a range, which grows outside, is not.
+/// (notation 4.1) are inside it.
 fn edge_reach(terminal: &graph::FrameTerminal, right: Option<bool>) -> i64 {
     let reach = |(x0, _, x1, _): (i64, i64, i64, i64)| match right {
         Some(false) => x1,
@@ -1472,77 +1536,10 @@ fn edge_reach(terminal: &graph::FrameTerminal, right: Option<bool>) -> i64 {
     edge_terminal(terminal, 0, 0).iter().map(extent).map(reach).max().unwrap_or(0)
 }
 
-/// A terminal of a frame: a register is a box across the edge, a notch a bar, the others the shape of their family.
+/// A terminal on the edge of a frame, in the shape of its family; what crosses the edge of a loop is a square ([`Crossing`]).
 fn edge_terminal(terminal: &graph::FrameTerminal, x: i64, y: i64) -> Vec<Shape> {
     let family = terminal.terminal.family;
     match terminal.edge {
-        graph::Edge::Register => {
-            let token = size::wire_token(family);
-            let mark = Text::new("\u{21BB}", 1, crate::size::small());
-            vec![
-                Shape::Rect { x: x - 700, y: y - 700, width: 1400, height: 1400, radius: 0, paint: Paint::both("node.fill", token, 150) },
-                mark.centred(x, y, "node.title"),
-            ]
-        }
-        graph::Edge::Notch => {
-            vec![Shape::Rect { x: x - 200, y: y - 700, width: 400, height: 1400, radius: 0, paint: Paint::fill(size::wire_token(family)) }]
-        }
-        // `x in values`: the array enters by a bracket outside the edge, an element leaves inside, in the shape of its
-        // family (5.1, 4.1).
-        graph::Edge::In => {
-            let token = size::wire_token(family);
-            vec![Shape::Poly {
-                points: vec![(x - 500, y - 600), (x - 250, y - 600), (x - 250, y + 600), (x - 500, y + 600)],
-                closed: false,
-                paint: Paint::stroke(token, 150),
-            }]
-            .into_iter()
-            .chain(size::terminal(family, x + 300, y, 100, false))
-            .collect()
-        }
-        // `collect`: an element enters, the array leaves: the shape of its family in brackets, across the edge (5.1).
-        graph::Edge::Collect => {
-            let token = size::wire_token(family);
-            let bracket = |side: i64| Shape::Poly {
-                points: vec![(x + side * 250, y - 600), (x + side * 500, y - 600), (x + side * 500, y + 600), (x + side * 250, y + 600)],
-                closed: false,
-                paint: Paint::stroke(token, 150),
-            };
-            vec![bracket(-1), bracket(1)].into_iter().chain(size::terminal(family, x, y, 100, false)).collect()
-        }
-        // `last`: each value enters, the last one leaves: the shape of its family inside, one bracket outside (5.1), as
-        // `in` mirrored.
-        graph::Edge::Last => {
-            let token = size::wire_token(family);
-            vec![Shape::Poly {
-                points: vec![(x + 250, y - 600), (x + 500, y - 600), (x + 500, y + 600), (x + 250, y + 600)],
-                closed: false,
-                paint: Paint::stroke(token, 150),
-            }]
-            .into_iter()
-            .chain(size::terminal(family, x - 300, y, 100, false))
-            .collect()
-        }
-        // `i in 0..n`: a box across the edge with the start of the range, which the end enters (5.1); rounded and thinner
-        // than the box of a register, which it must not look like. It reaches inside as far as a register, and grows
-        // outside with its text, so that the name inside keeps its place.
-        graph::Edge::Range => {
-            let text = Text::new(terminal.start.as_deref().unwrap_or(".."), crate::size::any_text(), crate::size::small());
-            let width = (text.width + 2 * 300).max(1400);
-            // Two wired bounds: a place more below, where the end enters; the text between the two points.
-            let more = if terminal.two_points { style::compact_pitch() } else { 0 };
-            vec![
-                Shape::Rect {
-                    x: x + 700 - width,
-                    y: y - 700,
-                    width,
-                    height: 1400 + more,
-                    radius: 300,
-                    paint: Paint::both("node.fill", size::wire_token(family), style::outline()),
-                },
-                text.centred(x + 700 - width / 2, y + more / 2, "node.title"),
-            ]
-        }
         // An element parameter: the mark of an element across the edge, which no wire leaves (notation 3.1).
         graph::Edge::Element => size::element_mark(family, x, y, style::terminal() * 12 / 10),
         _ => size::terminal(family, x, y, 100, false),
@@ -1553,7 +1550,7 @@ fn edge_terminal(terminal: &graph::FrameTerminal, x: i64, y: i64) -> Vec<Shape> 
 type Terminals<'a> = ((i64, i64), &'a [(i64, i64)], &'a [(i64, i64)]);
 
 /// A structure: its frame with its header, the terminals of its bodies; the selector, the notches and the outputs of a
-/// `match` on its own edges, and its arms unfolded, each apart, with its title.
+/// `match` on its own edges, its arms unfolded, each apart, with its title, its tabs; and the squares on its edges.
 fn structure_shapes(
     graph: &Graph<'_>,
     node: &graph::Node<'_>,
@@ -1562,21 +1559,22 @@ fn structure_shapes(
     (at, over): (&place::NodeAt, i64),
     ((width, height), inputs, outputs): Terminals<'_>,
     in_tabs: bool,
-) -> (Vec<Shape>, Vec<ArmShapes>, Vec<TabShapes>) {
+) -> (Vec<Shape>, Vec<ArmShapes>, Vec<TabShapes>, crossing::Drawn) {
+    let mut squares = crossing::Drawn::default();
     let title = Text::new(&structure.header, crate::size::any_text(), crate::size::large());
     let (stroke, band) = head_colours(structure.kind);
     match structure.kind {
         StructureKind::Loop | StructureKind::For => {
             let Some(frame) = node.bodies.first().and_then(|index| placement.frames.get(*index)) else {
-                return (Vec::new(), Vec::new(), Vec::new());
+                return (Vec::new(), Vec::new(), Vec::new(), squares);
             };
             let mut shapes = frame_shapes(frame, &title, structure.badge, Some(Family::of(structure)), (stroke, band));
-            for (index, &(_, y)) in inputs.iter().enumerate() {
+            for (index, &(x, y)) in inputs.iter().enumerate() {
                 if let Some(constant) = place::outside_constant(graph, node, structure, index) {
-                    shapes.extend(constant.shapes(at.x, at.y + y));
+                    shapes.extend(constant.shapes(at.x + x, at.y + y));
                 }
             }
-            (shapes, Vec::new(), Vec::new())
+            (shapes, Vec::new(), Vec::new(), squares)
         }
         StructureKind::Match | StructureKind::Handle | StructureKind::Events => {
             // Its arms have no box: they are at the level of its frame (notation 5.2).
@@ -1592,18 +1590,20 @@ fn structure_shapes(
                 ..place::FrameAt::default()
             };
             let mut shapes = frame_shapes(&outer, &title, structure.badge, Some(Family::of(structure)), (stroke, band));
-            // The selector, or the terminals of an `events`, with their pills, then the notches of the outer values that the
-            // arms read.
+            // The selector, or the terminals of an `events`, with their pills, then the squares of the outer values that the
+            // arms read and of the outputs that they give.
             for (index, (input, &(x, y))) in node.inputs.iter().zip(inputs).enumerate() {
-                let on_header = index < structure.header_inputs();
-                let edge = if on_header { graph::Edge::Input } else { graph::Edge::Notch };
-                shapes.extend(edge_terminal(&graph::FrameTerminal::new(input.clone(), edge), at.x + x, at.y + y));
+                if let Some(crossing) = place::crossing_in(graph, node, structure, index) {
+                    squares.join(crossing.drawn((at.x, at.y + y), false));
+                } else {
+                    shapes.extend(size::terminal(input.family, at.x + x, at.y + y, 100, false));
+                }
                 if let Some(constant) = place::outside_constant(graph, node, structure, index) {
                     shapes.extend(constant.shapes(at.x + x, at.y + y));
                 }
             }
-            for (output, &(x, y)) in node.outputs.iter().zip(outputs) {
-                shapes.extend(size::terminal(output.family, at.x + x, at.y + y, 100, output.ignored));
+            for (output, &(_, y)) in node.outputs.iter().zip(outputs) {
+                squares.join(Crossing::passing(output).drawn((at.x + width, at.y + y), true));
             }
             let mut arms = Vec::new();
             // A line across the frame: under the tabs, between two arms unfolded.
@@ -1648,7 +1648,7 @@ fn structure_shapes(
                 }
                 arms.push((body.pattern.clone(), arm_shapes));
             }
-            (shapes, arms, tabs)
+            (shapes, arms, tabs, squares)
         }
     }
 }
@@ -1765,9 +1765,16 @@ fn say_converted(tooltip: &mut String, conversions: Option<&Vec<&str>>) {
 }
 
 /// The tooltips of the terminals of the frame of a body: a terminal on the right that a converted value reaches (an output, a
-/// `next`, a `yield`, a `collect`, a `last`) says the whole conversion, as an input of a node does (notation 4.2). Their area
-/// reaches inside the frame as far as the terminal does, so that the box of a range, which grows outside, never covers the body.
-fn frame_hints(graph: &Graph<'_>, body: usize, frame: &place::FrameAt, placed: Option<usize>, within: Option<usize>) -> Vec<Hint> {
+/// `next`, a `yield`, a `collect`, a `last`) says the whole conversion, as an input of a node does (notation 4.2). Of a square, it
+/// is that of the terminal inside; its area covers the square too, up to the terminal outside.
+fn frame_hints(
+    graph: &Graph<'_>,
+    body: usize,
+    frame: &place::FrameAt,
+    shared: &ports::Shared,
+    placed: Option<usize>,
+    within: Option<usize>,
+) -> Vec<Hint> {
     let mut hints = Vec::new();
     let Some(of) = graph.bodies.get(body) else { return hints };
     let arm = is_arm(graph, of);
@@ -1775,11 +1782,18 @@ fn frame_hints(graph: &Graph<'_>, body: usize, frame: &place::FrameAt, placed: O
     for (side, terminals, heights) in [(false, &of.left, &frame.left), (true, &of.right, &frame.right)] {
         let x = if side { frame.x + frame.width } else { frame.x };
         for (index, (terminal, &height)) in terminals.iter().zip(heights).enumerate() {
-            // An arm has no notch of its own (notation 5.2): nothing there to hover.
-            if arm && terminal.edge == graph::Edge::Notch {
+            let shared = shared.get(&(body, side, index)).copied();
+            // An arm unfolded has no notch of its own (notation 5.2): nothing there to hover.
+            if arm && terminal.edge == graph::Edge::Notch && shared.is_none() {
                 continue;
             }
-            let mut hint = hint_at(&terminal.terminal, (x, frame.y + height), edge_reach(terminal, Some(side)).max(700), placed, within);
+            let way = if side { -1 } else { 1 };
+            let (at, half) = match shared {
+                Some(at) => (at, crossing::terminal_at()),
+                None if terminal.crosses() => ((x + way * crossing::terminal_at(), frame.y + height), crossing::terminal_at()),
+                None => ((x, frame.y + height), edge_reach(terminal, Some(side)).max(700)),
+            };
+            let mut hint = hint_at(&terminal.terminal, at, half, placed, within);
             if side {
                 say_converted(&mut hint.text, converted.get(&graph::End::Right(index)));
             }
@@ -1803,12 +1817,14 @@ fn is_arm(graph: &Graph<'_>, of: &graph::BodyOf) -> bool {
 }
 
 /// The branches of a net as drawn: one that leaves a terminal of the frame, `from_left`, or reaches one, `to_right` by
-/// branch, goes on to its centre, under its name (`frame_terminals`), on the edge of the frame, from `frame.0` to `frame.1`
-/// across; the route stops at the name, so that the name never moves a channel.
+/// branch, goes on to its centre, under its name (`frame_terminals`); the frame goes from `frame.0` to `frame.1` across. The
+/// route stops at the name, so that the name never moves a channel. `across`: by branch, how far the terminals are from the
+/// edges where it starts and ends (`place::across`); at a structure, the wire stops at the terminal outside.
 pub(crate) fn to_frame_terminals(
     frame: Option<(i64, i64)>,
     from_left: bool,
     to_right: &[bool],
+    across: &[(i64, i64)],
     branches: &[Vec<(i64, i64)>],
 ) -> Vec<Vec<(i64, i64)>> {
     let Some((left, right)) = frame else { return branches.to_vec() };
@@ -1820,7 +1836,16 @@ pub(crate) fn to_frame_terminals(
             // side; otherwise a segment is added. Nothing else is simplified: the waypoints of a `via` stay (spec 11).
             let mut points = branch.clone();
             let level = |a: Option<&(i64, i64)>, b: Option<&(i64, i64)>| matches!((a, b), (Some(a), Some(b)) if a.1 == b.1);
-            if from_left && let Some(&(_, y)) = points.first() {
+            let (start, stop) = across.get(at).copied().unwrap_or_default();
+            if !from_left {
+                // Not when it turns before: it goes on under the terminal.
+                if let Some(&next) = points.get(1)
+                    && let Some(first) = points.first_mut().filter(|first| first.1 == next.1 && first.0 + start < next.0)
+                {
+                    first.0 += start;
+                }
+            } else if let Some(&(_, y)) = points.first() {
+                let left = left + start;
                 if level(points.first(), points.get(1))
                     && let Some(first) = points.first_mut()
                 {
@@ -1829,9 +1854,14 @@ pub(crate) fn to_frame_terminals(
                     points.insert(0, (left, y));
                 }
             }
-            if to_right.get(at).copied().unwrap_or(false)
-                && let Some(&(_, y)) = points.last()
-            {
+            if !to_right.get(at).copied().unwrap_or(false) {
+                if let Some(&before) = points.len().checked_sub(2).and_then(|before| points.get(before))
+                    && let Some(last) = points.last_mut().filter(|last| last.1 == before.1 && last.0 - stop > before.0)
+                {
+                    last.0 -= stop;
+                }
+            } else if let Some(&(_, y)) = points.last() {
+                let right = right - stop;
                 let last = points.len().saturating_sub(1);
                 if last > 0
                     && level(points.get(last - 1), points.get(last))
@@ -2020,7 +2050,9 @@ fn wire_groups(
             let from_left = matches!(first.from, graph::End::Left(_));
             let to_right: Vec<bool> =
                 routed.wires.iter().map(|&wire| of.wires.get(wire).is_some_and(|wire| matches!(wire.to, graph::End::Right(_)))).collect();
-            let branches = to_frame_terminals(frame, from_left, &to_right, &routed.branches);
+            let across: Vec<(i64, i64)> =
+                routed.wires.iter().map(|&wire| of.wires.get(wire).map_or((0, 0), |wire| place::across(graph, of, sized, wire))).collect();
+            let branches = to_frame_terminals(frame, from_left, &to_right, &across, &routed.branches);
             let wire_stubs: Vec<Option<routing::FieldStub>> = routed.wires.iter().map(|wire| stubs.get(wire).copied()).collect();
             let pills_cut: Vec<Option<routing::FieldStub>> =
                 wire_stubs.iter().zip(&routed.branches).map(|(stub, branch)| Some(stub.as_ref()?.at(*branch.last()?))).collect();
@@ -2263,7 +2295,9 @@ fn open_wires(graph: &Graph<'_>, body: usize, placement: &place::Placement) -> V
             let origin = frame.map_or((0, 0), |frame| frame.origin);
             let trunk = placed.trunk.iter().map(|&(x, y)| (x - origin.0, y - origin.1)).collect();
             let from_left = matches!(open.from, graph::End::Left(_)) && junction.is_none();
-            let points = to_frame_terminals(edges, from_left, &[], std::slice::from_ref(path)).pop()?;
+            // The end of a structure is where its route starts, on its edge, under the terminal outside.
+            let start = if from_left { of.across(&open.from) } else { 0 };
+            let points = to_frame_terminals(edges, from_left, &[], &[(start, 0)], std::slice::from_ref(path)).pop()?;
             let mut shapes = vec![
                 Shape::Wire { points, style },
                 // Hollow: the fill of the frame hides the end of the dashes in it.
@@ -2355,18 +2389,23 @@ pub(crate) fn right_pills(graph: &Graph<'_>, body: usize) -> BTreeMap<usize, i64
 /// The terminals of a frame as obstacles to the names of wires: each terminal, which reaches past the edge, and, when
 /// `named`, its name inside with its unit and pill (notation 4, 5).
 fn frame_obstacles(of: &graph::BodyOf, frame: &place::FrameAt, named: bool, obstacles: &mut names::Obstacles) {
-    // A register box is 14 across, centred on the edge (`edge_terminal`); the other terminals are smaller.
-    let reach = style::terminal().max(1400) / 2;
+    // What a terminal on the edge takes on each side of it; a square reaches further, by its two terminals (notation 5).
+    let around = style::terminal().max(1400) / 2;
     let height = size::line_height(crate::size::medium());
     for (side, terminals, heights) in [(false, &of.left, &frame.left), (true, &of.right, &frame.right)] {
         let x = if side { frame.x + frame.width } else { frame.x };
         for (terminal, &at) in terminals.iter().zip(heights) {
             let y = frame.y + at;
-            obstacles.rect(x - reach, y - reach, x + reach, y + reach);
+            let (outside, inside) = match Crossing::of(terminal) {
+                Some(crossing) => (crossing.reach_outside(), crossing.reach_inside()),
+                None => (around, around),
+            };
+            let (before, after) = if side { (inside, outside) } else { (outside, inside) };
+            obstacles.rect(x - before, y - around, x + after, y + around);
             if named {
-                let width = place::TerminalLabel::of(terminal).width();
-                let start = if side { x - style::label_start() - width } else { x + style::label_start() };
-                obstacles.rect(start, y - height / 2, start + width, y + height / 2);
+                let label = place::TerminalLabel::of(terminal);
+                let start = label.at(side, x).name;
+                obstacles.rect(start, y - height / 2, start + label.width(), y + height / 2);
             }
         }
     }

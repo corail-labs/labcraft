@@ -3939,7 +3939,7 @@ fn a_structure_drawn_by_two_corners_is_written_as_previewed() {
             let at = drawing.placed.iter().position(|placed| !placed.holds.is_empty()).unwrap();
             assert_eq!(labcraft_diagram::short_of(&drawing, at), (0, 0), "{kind} {from:?}: {after}");
             let least = drawing.placed[at].least;
-            assert!(least.0 <= size.0 * 100 && least.1 <= size.1 * 100, "{kind} {from:?}: {least:?} {after}");
+            assert!(least.0 <= size.0 * 100 && least.1 <= size.1 * 100, "{kind} {from:?}: {least:?} {size:?} {after}");
             ok(&mut session, "history.undo", json!({}));
             assert_eq!(text(&memory, "/p/h.lcf"), given);
         }
@@ -4092,12 +4092,12 @@ fn a_for_drawn_on_a_wire_has_the_size_previewed_when_its_element_is_numbered() {
 }
 
 /// The size of a `for` around one node, where the name of its element sets the width, not its title. By hand from notation 2.1
-/// and 2.2: from the left edge, 12 to the names of the terminals, the widest name, 8, the channel of the wire of `a`, 16, and
-/// the half terminal of `b` outside its block, 3; the block starts there, on the grid of 8; then its 40, the half terminal of
-/// its output, 3, and a channel of 16; a character is 6.02 wide (1233 / 2048 of the size of 10).
-/// - From a hole, `item` taken: `item2` is 30.1 wide, so the block starts at 69.1, 72 on the grid, and the frame takes 131, 136
-///   on the grid. The word `item`, 24.08, would give 63.08, 64, then 123, 128. The title `for item2 in ?` takes 108.29.
-/// - From the wire of `xs`: `x` is 6.02 wide, as `a`, so 45.02, 48, then 107, 112, where the word `item` would give 128. The
+/// and 2.2: from the left edge, 16 to the names of the terminals, past their squares, the widest name, 8, the channel of the
+/// wire of `a`, 16, and the half terminal of `b` outside its block, 3; the block starts there, on the grid of 8; then its 40, the
+/// half terminal of its output, 3, and a channel of 16; a character is 6.02 wide (1233 / 2048 of the size of 10).
+/// - From a hole, `item` taken: `item2` is 30.1 wide, so the block starts at 73.1, 80 on the grid, and the frame takes 139, 144
+///   on the grid. The word `item`, 24.08, would give 67.08, 72, then 131, 136. The title `for item2 in ?` takes 108.29.
+/// - From the wire of `xs`: `x` is 6.02 wide, as `a`, so 49.02, 56, then 115, 120, where the word `item` would give 136. The
 ///   title `for x in xs` takes 90.23.
 ///
 /// The block where it stands asks for less, 104: from 120, 35 left of its 160 on the grid, to 224, its right edge, 200, then 3
@@ -4108,7 +4108,7 @@ fn a_for_drawn_around_a_node_has_the_width_that_the_name_of_its_element_needs() 
     let taken = BTreeSet::from(["a", "b", "item", "xs"].map(str::to_owned));
     let of_a_hole = labcraft_diagram::Head::of_a_hole(labcraft_diagram::StructureKind::For, &taken);
     let on_a_wire = labcraft_diagram::Head::on(labcraft_diagram::StructureKind::For, "x in xs", &[], &taken);
-    for (head, over, title, width) in [(of_a_hole, "?", "for item2 in ?", 136), (on_a_wire, "xs", "for x in xs", 112)] {
+    for (head, over, title, width) in [(of_a_hole, "?", "for item2 in ?", 144), (on_a_wire, "xs", "for x in xs", 120)] {
         let (mut session, memory) = session();
         memory.put("/p/h.lcf", before);
         let drawing = drawn(&mut session, "h.lcf", before);
@@ -4214,14 +4214,14 @@ fn around_b(before: &str, head: &labcraft_diagram::Head, over: &str) -> AroundB 
 
 /// The size of a `for` around one node counts the unit that the terminal of its element shows, which the type of its array
 /// writes. By hand from notation 2.1 and 2.2: a character is 6.02 wide at the size of 10 (1233 / 2048 of it) and 5.42 at 9, the
-/// size of a unit. From the left edge, 12, the label of the element, 8, the channel of the wire of `a`, 16, and the half terminal
+/// size of a unit. From the left edge, 16, the label of the element, 8, the channel of the wire of `a`, 16, and the half terminal
 /// of `b`, 3, give where the block starts, on the grid of 8; then come its 40, the half terminal of its output, 3, and a channel
 /// of 16, on the grid again.
-/// - `x [V]` is 6.02, 4 and 16.26 wide, 26.28: 65.28, 72, then 131, 136.
-/// - `x [mm/m]`, since `mV/V` has no name and is written as the ratio of two lengths, is 6.02, 4 and 32.51 wide, 42.53: 81.53, 88,
+/// - `x [V]` is 6.02, 4 and 16.26 wide, 26.28: 69.28, 72, then 131, 136.
+/// - `x [mm/m]`, since `mV/V` has no name and is written as the ratio of two lengths, is 6.02, 4 and 32.51 wide, 42.53: 85.53, 88,
 ///   then 147, 152.
 ///
-/// The name `x` alone would give 45.02, 48, then 107, 112.
+/// The name `x` alone would give 49.02, 56, then 115, 120.
 #[test]
 fn a_for_drawn_on_a_wire_around_a_node_counts_the_unit_of_its_element() {
     let taken = BTreeSet::from(["a", "b", "xs"].map(str::to_owned));
@@ -4241,9 +4241,9 @@ fn a_for_drawn_on_a_wire_around_a_node_counts_the_unit_of_its_element() {
     }
 }
 
-/// The size of a `for` around one node that reads a wire by a second name counts the notch of that name. By hand as above: 12, the
-/// 6.02 of `x` or of `k`, 8, 16 and 3 are 45.02, so the block starts at 48; then come its 40, 3 and 16, 107, so 112 on the grid of 8. The
-/// notch written shows what the line of `k` reads, `a`, as wide. No notch would leave out the channel of 16: 29.02, 32, then 91, 96.
+/// The size of a `for` around one node that reads a wire by a second name counts the notch of that name. By hand as above: 16, the
+/// 6.02 of `x` or of `k`, 8, 16 and 3 are 49.02, so the block starts at 56; then come its 40, 3 and 16, 115, so 120 on the grid of 8. The
+/// notch written shows what the line of `k` reads, `a`, as wide. No notch would leave out the channel of 16: 33.02, 40, then 99, 104.
 #[test]
 fn a_for_drawn_around_a_node_that_reads_a_second_name_is_written_as_previewed() {
     let before = "labcraft 1\n\nfn h(a: f64, xs: [f64]) -> () {\n    k = a\n    b = g(k)\n}\n\nlayout {\n    node b at (160, 160)\n}\n";
@@ -4251,7 +4251,7 @@ fn a_for_drawn_around_a_node_that_reads_a_second_name_is_written_as_previewed() 
     let head = labcraft_diagram::Head::on(labcraft_diagram::StructureKind::For, "x in xs", &[], &taken);
     let (after, width, least) = a_for_around_b(before, &head, "xs");
     assert!(after.contains(" = for x in xs {") && after.contains("    k = a\n"), "{after}");
-    assert_eq!((width, least), (112, 112), "{after}");
+    assert_eq!((width, least), (120, 120), "{after}");
 }
 
 /// The preview of a `for` around one node has the size of the frame written, whatever a line names what crosses its edge (notation 2.7, "The
@@ -4284,9 +4284,9 @@ fn a_for_drawn_where_a_line_names_what_crosses_it_is_written_as_previewed() {
 
 /// A `for` over an output without a name, around one node: the command names the output first, and the title and the size are
 /// those previewed. By hand from commands.md 9.6 and N-14: `xs` is taken, so the output is `xs2`, which has no final `s`, and the
-/// element is `item`, 24.08 wide. From the left edge, 12, that name, 8, the channel of the wire of `a`, 16, and the half terminal
-/// of `b`, 3, are 63.08, so the block starts at 64 on the grid of 8; its 40, the half terminal of its output, 3, and a channel of
-/// 16 make 123, 128 on the grid.
+/// element is `item`, 24.08 wide. From the left edge, 16, that name, 8, the channel of the wire of `a`, 16, and the half terminal
+/// of `b`, 3, are 67.08, so the block starts at 72 on the grid of 8; its 40, the half terminal of its output, 3, and a channel of
+/// 16 make 131, 136 on the grid.
 #[test]
 fn a_for_drawn_on_an_output_without_a_name_around_a_node_is_written_as_previewed() {
     let before = "labcraft 1\n\nfn h(a: f64, xs: [f64]) -> () {\n    b = g(a)\n    #n: _ = make(xs)\n}\n\nlayout {\n    node #n at (160, 400)\n    node b at (160, 160)\n}\n";
@@ -4294,7 +4294,7 @@ fn a_for_drawn_on_an_output_without_a_name_around_a_node_is_written_as_previewed
     let head = labcraft_diagram::Head::on(labcraft_diagram::StructureKind::For, "item in xs2", &[], &taken);
     let (after, width, least) = a_for_around_b(before, &head, "#n.xs");
     assert!(after.contains(&format!(" = {} {{", head.title)) && after.contains(" xs2 = make(xs)\n"), "{after}");
-    assert_eq!((width, least), (128, 128), "{after}");
+    assert_eq!((width, least), (136, 136), "{after}");
 }
 
 /// `structure.surround` on `err.err`, the output of a node that has the name `err`, as an input of the function has: by hand from

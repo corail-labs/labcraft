@@ -197,7 +197,7 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   own default. Alt held at the drop takes the other one for each loop. **An `error`** that a loop would give as a
   `last` is a carry instead, `carry e2 = none` and `next e2 = e`, so that a `loop` stops on it (spec 6.3, Q-7); Alt
   takes a `last`, and a `for parallel`, which has no carry (spec 6.2), a `last` too. The snapped wire shows beside the
-  pointer the mark of what it will make (`•]`, `[•]`, `↻`, [5.1](visual-notation.md)). With the setting "replace only with Alt", Alt on an
+  pointer the sign of what it will make (`⇥` for a `last`, `≡` for a `collect`, `↻`, [5.1](visual-notation.md)). With the setting "replace only with Alt", Alt on an
   occupied input both replaces and takes the other one. Otherwise the gesture makes no carry: "Add carry…" (2.6, "The
   parts of a structure") does. These are defaults: Alt, the commands of the parts and the text change them.
 
@@ -246,7 +246,7 @@ list of diagnostics. The shape of a mark doubles its color (principle
   over a frame other than their own, its outline is drawn in `select.stroke`, 3 outside it and down to the band of its structure, which it leaves
   free ([5](visual-notation.md)), and the nodes are previewed where the drop puts them. A frame that refuses them is outlined in `mark.invalid`, dashed, and the reason sits beside
   the pointer, as for a refused wire; releasing there writes nothing, the nodes go back, and the status bar says why.
-  The mark of a loop's passage (`•]`, `[•]`, `↻`) shows beside the pointer when a value would leave a loop.
+  The sign of a loop's passage (`⇥`, `≡`, `↻`) shows beside the pointer when a value would leave a loop.
 - **A fixed node** (2.4): the pin (`pin` of Lucide) in `ink.muted`, 16 across, on the top-left corner of its body;
   its tooltip names the `node … at` entry it comes from. Its size is judged at the real scale, in the editor.
 - **A junction** (2.4): the drag that starts a branch (Alt and a drag, or a plain drag with the setting "drag on a
@@ -326,7 +326,7 @@ structure.
 | Drag | the thumb of a scroll bar | Pans along its axis, the thumb staying under the pointer (below, "Scroll bars") |
 | Click | the track of a scroll bar, before or after its thumb | Pans by one page, the length of the view, toward the click, no further than the end of the bar |
 | Drag | a node, or the selection | `node.move`, which fixes what it moves (2.4), by whole steps of the grid of 8, the node held landing on the grid of its frame and the others going as far: the preview shows them where the drop puts them. From a node of the selection, the nodes of the selection in its frame move, the others stay; from another node, that node, which the drag selects. Released with the pointer over another frame, `node.reframe`: the nodes go into it (2.4, "Moving nodes into another frame"), and Alt held at the drop takes the other passage out of a loop; Shift held at the drop keeps them in their frame. Escape during the drag puts them back. A named constant dragged alone to within 8 of the place it would have on its terminal goes back onto it (2.7, "Moving") |
-| Drag | an output | Draws a wire to an input (2.5): `wire.connect`. Where a structure and its frame have each a terminal at one point, as at the `↻` of a carry, the side of the frame where the pointer is chooses, for a drag and for clicks: inside, the value that the carry gives the body, or its `next`; outside, its first value, or the output of the loop. The first bend settles it, and a terminal or the edge of that frame keeps the wire that reaches it from inside (#741). Released on the empty canvas, it opens quick insertion, filtered (below). On `x` of a `core.unitless` that gives no unit yet, a wire whose type has one (`f64[V]`) writes it too (`[V]`), in the same step, however the wire is drawn: `wire.connect` does it, and never changes a unit already written (#833) |
+| Drag | an output | Draws a wire to an input (2.5): `wire.connect`. Where a loop and its frame have each a terminal, one on each side of a square ([5](visual-notation.md)), as at the `↻` of a carry, the side of the frame where the pointer is chooses, for a drag and for clicks: inside, the value that the carry gives the body, or its `next`; outside, its first value, or the output of the loop. The first bend settles it, and a terminal or the edge of that frame keeps the wire that reaches it from inside (#741). Released on the empty canvas, it opens quick insertion, filtered (below). On `x` of a `core.unitless` that gives no unit yet, a wire whose type has one (`f64[V]`) writes it too (`[V]`), in the same step, however the wire is drawn: `wire.connect` does it, and never changes a unit already written (#833) |
 | Drag | the box of an inline constant of a node | Moves it off its terminal (2.7, "Moving"): a named constant where it is dropped, on the grid of the frame under the pointer, named after the input it feeds: `constant.add` with `name` and `at`, then `wire.connect` with `replace`, in one `commands.batch`, one step. A press inside the box is on it, even where the reach of a terminal covers it at a small zoom. The frame must see the input, its own or one around it; dropped in another, nothing is written and the status bar says why. Within 8 of its place, nothing is written. The preview shows the box where the drop puts it, and Escape during the drag cancels it. The node moves by its body |
 | Drag | the dot right of the box of an inline constant | Draws a wire from the constant to a second input of a node ([3.1](visual-notation.md), "Named constant"). Dropped on an input that sees the frame of the first, the constant becomes a named constant that feeds both inputs: `constant.add` where the box was, on the grid, named after the input it came from (N-14, numbered when taken), and two `wire.connect`, in one `commands.batch`, one step. The type is not judged before the drop, since a named constant takes its type at each terminal it reaches (spec 3.4): `wire.connect` judges it, and a refusal writes nothing and says why. An input outside the loop or the arm of the first refuses it, since the constant would give that structure an output (commands.md 6.7). The second input loses its wire or its constant, as with any wire dropped on it (2.4); dropped anywhere else, nothing is written. Escape during the drag cancels it. The dot shows while the pointer is over the box or the dot |
 | Drag | the corner of a text or an array | Enlarges it by steps of 8, one line at least (2.7, "Size"): `node.resize` of a named constant; a constant written on a terminal becomes a named constant where it stands, in the same step (`constant.add`, `wire.connect`, `node.resize`, one `commands.batch`). The preview shows the box that the drop gives; Escape during the drag puts it back |
@@ -608,7 +608,7 @@ structure selected:
   terminal, a carry on either edge: `structure.remove_part`. Delete on the terminal still removes only what it holds (its
   wires, its constant). The only clause of a `for` stays, and its entry is greyed.
 - **Changing how a loop takes a value out.** The context menu of the terminal of a carry on the right edge, where its
-  `next` comes, of a `collect` or of a `last` (`↻`, `[•]`, `•]`) offers the other two: "Make it a carry", "Make it a
+  `next` comes, of a `collect` or of a `last` ([5.1](visual-notation.md)) offers the other two: "Make it a carry", "Make it a
   collect", "Make it a last" (`structure.set_passage`); that of a carry on the left edge, where its initial value enters,
   offers "Make it a notch" (below).
   The output keeps its wires. "Make it a collect" and "Make it a last" are disabled while the body reads the carry, and
@@ -940,7 +940,7 @@ same.
 right edge: no `_`, which read as an output to fill. While a wire from a value of an arm is drawn, the inner right edge
 of that arm lights in `select.stroke`, with `New output`; the drop, or the click, adds the output
 (`structure.add_yield`), that arm yielding the value and the others a hole, as 2.6 says. A `loop` or a `for` lights its
-edge in the same way, with the mark of what it would make (`[•]`, `•]`, `↻`).
+edge in the same way, with the sign of what it would make (`≡`, `⇥`, `↻`).
 
 **A field of a struct** (#276). A wire of a struct ended on an input that does not take it offers its fields that fit:
 

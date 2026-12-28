@@ -12,9 +12,9 @@ fn reasons(text: &str, carry: &str) -> (Option<String>, Option<String>) {
     memory.put("/p/h.lcf", text);
     let drawing = drawn(&mut session, "h.lcf", text);
     let of_the_loop = || drawing.ports.iter().filter(|port| port.placed.and_then(|at| drawing.placed.get(at)).is_some_and(|node| node.name == "out"));
-    // The carry starts where its own terminal on the left edge stands.
+    // The carry starts on the other side of the square of its own terminal on the left edge.
     let left = of_the_loop().find(|port| !port.input && port.part == format!("carry {carry}")).unwrap_or_else(|| panic!("no carry\n{text}"));
-    let initial = of_the_loop().find(|port| port.input && port.part.is_empty() && (port.x, port.y) == (left.x, left.y));
+    let initial = of_the_loop().find(|port| port.input && port.part.is_empty() && left.shares_square(port));
     let drawn = initial.unwrap_or_else(|| panic!("no initial value\n{text}")).no_notch.clone();
     let params = json!({ "file": "h.lcf", "structure": "out", "carry": carry });
     (drawn, session.execute("structure.inline_carry", &params).err().map(|error| error.message))

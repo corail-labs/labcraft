@@ -217,7 +217,8 @@ impl<'d> Rerouted<'d> {
             .iter()
             .map(|&wire| self.routing.ends.get(wire).copied().flatten().is_some_and(|(_, _, anchor, _)| anchor == Anchor::Right))
             .collect();
-        Some(stubbed_net_shapes(&to_frame_terminals(Some(self.frame), from_left, &to_right, &branches), &styles, &junctions, &stubs))
+        let across: Vec<(i64, i64)> = wires.iter().map(|&wire| self.routing.across.get(wire).copied().unwrap_or_default()).collect();
+        Some(stubbed_net_shapes(&to_frame_terminals(Some(self.frame), from_left, &to_right, &across, &branches), &styles, &junctions, &stubs))
     }
 }
 

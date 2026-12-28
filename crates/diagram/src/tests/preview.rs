@@ -216,7 +216,9 @@ fn the_wires_of_a_node_dragged_are_those_of_the_drop() {
     holds(PLACED_AND_LOOP, "t", (0, 40));
     // In an arm of a match.
     holds(&fixing(ARM, &["r"]), "s", (16, 0));
-    for by in [(0, -16), (-48, 16)] {
+    // Its arm starts 24 from the edge of the `match`, and `s` 48 further, after the name of `x` and a channel: no further than that
+    // start, or its frame grows to the left.
+    for by in [(0, -16), (-40, 16)] {
         holds(ARM, "s", by);
     }
     holds(ARM, "r", (0, -16));

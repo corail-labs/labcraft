@@ -5,6 +5,7 @@
 mod back;
 mod branches;
 mod constants;
+mod crossings;
 mod entries;
 mod fields;
 mod leftward;
@@ -2685,6 +2686,8 @@ fn in_tabs_the_arms_lie_on_one_another_in_a_frame_as_large_as_the_largest() {
     for group in &tabs.groups {
         let body = match (&group.wire, group.placed.map(|placed| &tabs.placed[placed])) {
             (Some(wire), _) => wire.body,
+            // The squares on the edges of the structure, which every arm shares (notation 5.2).
+            (None, Some(placed)) if group.terminals.as_ref().is_some_and(|of| of.arm.is_none()) => placed.body,
             // The terminals of the frame of an arm, over its wires: in that arm.
             (None, Some(placed)) if group.arm.is_none() && group.node.is_empty() => {
                 assert!(group.within.is_some_and(|arm| placed.holds.contains(&frame.holds[arm])), "{:?}", group.within);
@@ -3038,9 +3041,8 @@ fn a_value_of_an_enumeration_shows_its_variant_alone() {
     assert_eq!(call.inputs[0].constant.as_ref().map(|constant| constant.text.as_str()), Some("[Init, Init]"));
 }
 
-/// Notation 5.1: `x in values` enters by `]` and the shape of the element's family, `collect` leaves by that shape in
-/// brackets, a range by a box that writes each constant bound in its place and `·` for one that a wire gives; the start
-/// of a range is not a pill on a wire. The tooltip of the box covers no more than a register's would.
+/// Notation 5.1: a range is a box that writes each constant bound in its place and `·` for one that a wire gives; the start of a
+/// range is not a pill on a wire. The squares themselves are in `tests/crossings.rs`.
 #[test]
 fn the_terminals_of_a_for_show_what_crosses_the_edge() {
     let main = "labcraft 1\n\nuse core\n\nfn main(values: [f64], n: i32) -> (out: [f64]) {\n    out = for x in values, i in 0..n {\n        y = core.mul(x, 2.0)\n        collect y\n    }\n}\n";
@@ -3050,25 +3052,6 @@ fn the_terminals_of_a_for_show_what_crosses_the_edge() {
     let body = graph.bodies.iter().find(|body| body.left.iter().any(|terminal| terminal.edge == crate::graph::Edge::In)).unwrap();
     let left: Vec<(crate::graph::Edge, Option<&str>)> = body.left.iter().map(|terminal| (terminal.edge, terminal.start.as_deref())).collect();
     assert_eq!(left, [(crate::graph::Edge::In, None), (crate::graph::Edge::Range, Some("0..\u{B7}"))]);
-    let collect = body.right.iter().find(|terminal| terminal.edge == crate::graph::Edge::Collect).unwrap();
-    // `]` at (0, 0): 2.5 to 5 outside, 12 high, its stroke 1.5; then the filled circle of a number, of 6 (3 across its
-    // centre), 3 inside.
-    let shapes = crate::edge_terminal(&body.left[0], 0, 0);
-    assert!(matches!(&shapes[0], Shape::Poly { points, closed: false, .. } if *points == [(-500, -600), (-250, -600), (-250, 600), (-500, 600)]));
-    assert!(matches!(&shapes[1], Shape::Circle { x: 300, y: 0, radius: 300, .. }), "{shapes:?}");
-    // `[•]`: two brackets 2.5 to 5 on each side, the circle of a number between them.
-    let shapes = crate::edge_terminal(collect, 0, 0);
-    assert_eq!(shapes.len(), 3);
-    assert!(matches!(&shapes[2], Shape::Circle { x: 0, y: 0, radius: 300, .. }), "{shapes:?}");
-    // `•]`, a `last`: the circle 3 inside, one bracket 2.5 to 5 outside, as `]▸` mirrored (notation 5.1).
-    let mut last = collect.clone();
-    last.edge = crate::graph::Edge::Last;
-    let shapes = crate::edge_terminal(&last, 0, 0);
-    assert!(matches!(&shapes[0], Shape::Poly { points, closed: false, .. } if *points == [(250, -600), (500, -600), (500, 600), (250, 600)]));
-    assert!(matches!(&shapes[1], Shape::Circle { x: -300, y: 0, radius: 300, .. }), "{shapes:?}");
-    // The box of the range reaches 7 inside, as a register's, and grows outside.
-    let shapes = crate::edge_terminal(&body.left[1], 0, 0);
-    assert!(matches!(&shapes[0], Shape::Rect { x, width, radius: 300, .. } if x + width == 700 && *x < -700));
     // The other forms of a range: both bounds constant, the start wired.
     for (range, inputs, written) in [("0..10", "n: i32", "0..10"), ("a..10", "a: i32", "\u{B7}..10")] {
         let main = format!(
@@ -3091,12 +3074,10 @@ fn the_terminals_of_a_for_show_what_crosses_the_edge() {
         .collect();
     assert!(texts.iter().any(|text| text == "0..\u{B7}"), "{texts:?}");
     assert!(!texts.iter().any(|text| text == "0"), "{texts:?}");
-    // The tooltip of `i`: 7 on each side of the edge, as a register's, never the width of the box outside.
-    // Two: the input of the structure (8, the least) and the terminal of its frame (14).
+    // The tooltips of `i`: one for each terminal of its square, 8 on each side of its centre, up to the edge or over the square.
     let sizes: Vec<(i64, i64)> = drawing.hints.iter().filter(|hint| hint.text.starts_with("i: ")).map(|hint| (hint.width, hint.height)).collect();
     assert_eq!(sizes.len(), 2);
-    assert!(sizes.contains(&(1400, 1400)), "{sizes:?}");
-    assert!(sizes.iter().all(|&(width, height)| width <= 1400 && height <= 1400), "{sizes:?}");
+    assert_eq!(sizes, [(1600, 1600); 2]);
 }
 
 /// Notation 4.2: the whole conversion is in the tooltip of what it reaches, an output of the function as an input of a
@@ -3349,9 +3330,10 @@ fn the_until_of_a_for_stands_above_its_error_register() {
         let port = |name: &str| drawing.ports.iter().find(|port| port.input && port.name == name).unwrap_or_else(|| panic!("{head}: no {name}"));
         let (until, register) = (port("k.until"), port("k.next.e"));
         assert!(until.frame && register.frame, "{head}");
-        assert_eq!(until.x, register.x, "{head}: on the same edge");
+        // On the same edge, the register at the terminal inside of its square, 8 before it (notation 5).
+        assert_eq!(until.x, register.x + 800, "{head}: on the same edge");
         assert!(until.y < register.y, "{head}: above the error register");
-        let between = drawing.ports.iter().filter(|port| port.input && port.frame && port.x == until.x && port.y > until.y && port.y < register.y);
+        let between = drawing.ports.iter().filter(|port| port.input && port.frame && port.x >= register.x && port.y > until.y && port.y < register.y);
         assert_eq!(between.count(), 0, "{head}: just above it");
     }
 }

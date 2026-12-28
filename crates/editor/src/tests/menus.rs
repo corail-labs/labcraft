@@ -87,14 +87,17 @@ fn the_menu_of_a_terminal_has_its_node_in_a_submenu() {
     assert_eq!(said(&menu), groups(&["AddNode, Constant, StartWire", "OfNode core.mul", "Definition!, Uses, Help"]));
 }
 
-/// The terminal of a carry is a terminal: its own entries, then the loop in a submenu. The header of the loop has the menu
-/// of the loop.
+/// The terminals of a carry are terminals: their own entries, then the loop in a submenu; the one outside, where the initial
+/// value enters, takes a constant. The header of the loop has the menu of the loop.
 #[test]
 fn the_terminal_of_a_part_has_its_entries_then_its_structure() {
     let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (y: f64) {\n    n, y = for x in xs, carry n = k {\n        t = core.add(x, n)\n        next n = t\n        last t\n    }\n}\n";
     let drawn = drawing(text, &ViewState::default());
     let carry = drawn.ports.iter().find(|port| port.frame && port.part == "carry n" && !port.input).unwrap();
     let (_, menu) = right_clicked(&drawn, Pos2::new(carry.x as f32, carry.y as f32) / 100.0);
+    assert_eq!(said(&menu[..1]), groups(&["AddNode, StartWire, MakeNotch, Type, RemoveCarry n"]));
+    let initial = drawn.ports.iter().find(|port| carry.shares_square(port)).unwrap();
+    let (_, menu) = right_clicked(&drawn, Pos2::new(initial.x as f32, initial.y as f32) / 100.0);
     assert_eq!(said(&menu[..1]), groups(&["AddNode, Constant, StartWire, MakeNotch, Type, RemoveCarry n"]));
     let own = "AddCarry, AddClause, AddUntil, Parallel!, Rename, Label, Arrange!, RemoveSize!, SurroundWith, Extract";
     let node = line_of(&menu, Entry::OfNode);

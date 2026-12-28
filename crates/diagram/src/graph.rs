@@ -375,7 +375,7 @@ pub enum Edge {
     Output,
     /// A `carry`: its box on the left (the current value) and on the right (`next`).
     Register,
-    /// `x in values`: `]▸`.
+    /// `x in values`: the array outside, its element inside.
     In,
     /// `i in 0..n`: a box `0..` across the edge, which the end enters (notation 5.1).
     Range,
@@ -386,12 +386,25 @@ pub enum Edge {
     Element,
     /// A value that the pattern of an arm binds.
     Bound,
-    /// `collect value`: `[•]`.
+    /// `collect value`: the element inside, the array outside.
     Collect,
-    /// `last value`: `•]` (notation 5.1).
+    /// `last value`: each value inside, the last one outside (notation 5.1).
     Last,
     Until,
     Yield,
+}
+
+/// The body that a terminal of a frame is of, by what its edge draws there (notation 5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Within {
+    /// The function: its terminals are on its edge.
+    #[default]
+    Function,
+    /// A loop: what crosses its edge has a square on it.
+    Loop,
+    /// An arm, which has no edge: the squares are on that of its structure. `binds`: whether an arm of the structure binds a
+    /// value, whose terminal is where the arms start.
+    Arm { binds: bool },
 }
 
 /// A terminal of the frame of a body.
@@ -412,11 +425,41 @@ pub struct FrameTerminal {
     pub shows: Option<(usize, End)>,
     /// For a `collect` or a `last`, the line of the file where it starts, from 1; 0 for another terminal, or when the file does not say.
     pub line: u32,
+    /// The body whose frame it is on.
+    pub within: Within,
 }
 
 impl FrameTerminal {
     pub fn new(terminal: Terminal, edge: Edge) -> FrameTerminal {
-        FrameTerminal { terminal, edge, start: None, two_points: false, bound: None, shows: None, line: 0 }
+        FrameTerminal { terminal, edge, start: None, two_points: false, bound: None, shows: None, line: 0, within: Within::Function }
+    }
+
+    /// Whether a value crosses the edge of its frame there, by a square with a terminal on each side (notation 5). In an arm,
+    /// none does: the square is on the edge of its structure.
+    pub fn crosses(&self) -> bool {
+        match self.edge {
+            Edge::Register | Edge::In | Edge::Range | Edge::Collect | Edge::Last => true,
+            Edge::Notch => !matches!(self.within, Within::Arm { .. }),
+            Edge::Input | Edge::Output | Edge::Element | Edge::Bound | Edge::Until | Edge::Yield => false,
+        }
+    }
+
+    /// Whether it draws nothing: in an arm, an outer value and a `yield`, whose square is on the edge of the structure.
+    pub fn bare(&self) -> bool {
+        matches!(self.within, Within::Arm { .. }) && matches!(self.edge, Edge::Notch | Edge::Yield)
+    }
+}
+
+impl BodyOf {
+    /// How far inside the edge of the frame the terminal `end` is, on either side: that inside of a square (notation 5), or 0
+    /// on the edge, and for the end of a wire at a node.
+    pub fn across(&self, end: &End) -> i64 {
+        let terminal = match *end {
+            End::Left(index) => self.left.get(index),
+            End::Right(index) => self.right.get(index),
+            End::Node { .. } | End::Order(_) => None,
+        };
+        if terminal.is_some_and(FrameTerminal::crosses) { crate::crossing::terminal_at() } else { 0 }
     }
 }
 

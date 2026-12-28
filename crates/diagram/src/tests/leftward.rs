@@ -130,8 +130,8 @@ fn it_grows_for_a_node_nearer_than_24_to_its_edge() {
     assert_eq!(grown(&drawing_with_layout(INPUTS, "node a at (24, 120)").bodies[0]), 0);
 }
 
-/// In a loop: `gain`, 12 + 24.08 + 8, 44.08; `s` and `gain`, a place of 24 apart, reach inputs 16 apart, so one of them
-/// alone goes by a vertical, a channel of 16; 3 for its terminals; the node 72 left: 135.08, up to 136. The loop, that the
+/// In a loop: `gain`, 16 past its square + 24.08 + 8, 48.08; `s` and `gain`, a place of 24 apart, reach inputs 16 apart, so one of
+/// them alone goes by a vertical, a channel of 16; 3 for its terminals; the node 72 left: 139.08, up to 144. The loop, that the
 /// file does not place, keeps its box; its body and its size are measured from its origin, and it covers nothing: the names
 /// of the function are left of it.
 #[test]
@@ -140,9 +140,9 @@ fn the_frame_of_a_loop_grows_to_the_left_too() {
     let (was, now) = (placed_named(&without, "o"), placed_named(&after, "o"));
     let body = &after.bodies[now.holds[0]];
     assert_eq!(in_frame(&after, "a"), (-7200, 8000));
-    assert_eq!(grown(body), 13600);
+    assert_eq!(grown(body), 14400);
     assert_eq!((body.frame.0, body.frame.2), (now.x, now.width), "the box of the loop is the frame of its body");
-    assert_eq!(now.width, was.width + 13600);
+    assert_eq!(now.width, was.width + 14400);
     assert_eq!(now.least.0, was.least.0, "its size is measured from its origin");
     assert_eq!(grown(&after.bodies[0]), 0);
     assert_eq!(now.x, was.x, "placed automatically, its box stands where it did");
@@ -156,12 +156,12 @@ fn a_loop_placed_keeps_its_corner_when_its_frame_grows_to_the_left() {
     let after = drawing_with_layout(LOOP, "node a at (-72, 80)\n    node o at (80, 40)");
     let (now, function) = (placed_named(&after, "o"), &after.bodies[0]);
     assert_eq!(in_frame(&after, "o").0, 8000);
-    assert_eq!(now.x, function.origin.0 + 8000 - 13600);
+    assert_eq!(now.x, function.origin.0 + 8000 - 14400);
     assert!(function.frame.0 + 6000 < now.x, "past the name of `gain`: {:?} {}", function.frame, now.x);
 }
 
-/// The arms of a `match`, unfolded or in tabs, share their left edge: that of the arm that grows. `x`, 26.02, and a
-/// channel of 16; 3 for its terminals; the node 40 left: 85.02, up to 88.
+/// The arms of a `match`, unfolded or in tabs, share their left edge: that of the arm that grows. `x`, 4 + 6.02 + 8, 18.02, and a
+/// channel of 16; 3 for its terminals; the node 40 left: 77.02, up to 80.
 #[test]
 fn the_arms_of_a_match_share_the_left_edge_that_one_grows() {
     let text = format!("{MATCH}\nlayout {{\n    node w at (-40, 40)\n}}\n");
@@ -171,7 +171,7 @@ fn the_arms_of_a_match_share_the_left_edge_that_one_grows() {
         let of = placed_named(&drawing, "v");
         for &arm in &of.holds {
             let body = &drawing.bodies[arm];
-            assert_eq!(grown(body), 8800, "tabs: {tabs}");
+            assert_eq!(grown(body), 8000, "tabs: {tabs}");
             assert!(of.x < body.frame.0 && body.frame.0 + body.frame.2 < of.x + of.width, "tabs: {tabs}");
         }
         // `x` enters each arm on its edge: its wire starts there, in the arm that grew as in the other.
@@ -229,7 +229,7 @@ fn main(x: f64, quit: notifier<bool>) -> (v: f64) {
             assert_eq!(of.holds.len(), 2);
             assert_eq!(in_frame(&drawing, "w").0, -4000);
             for &arm in &of.holds {
-                assert_eq!(grown(&drawing.bodies[arm]), 8800, "tabs: {tabs}, {text}");
+                assert_eq!(grown(&drawing.bodies[arm]), 8000, "tabs: {tabs}, {text}");
             }
         }
     }
@@ -297,8 +297,8 @@ fn main(x: f64, c: i32, e: error) -> (v: f64, err: error) {
 fn the_size_of_a_loop_that_grew_to_the_left_is_from_its_corner() {
     let after = drawing_with_layout(LOOP, "node a at (-72, 80)\n    node o at (160, 40)\n    frame o size (480, 320)");
     let now = placed_named(&after, "o");
-    assert_eq!((now.back, now.size_from_corner()), (13600, (48000, 32000)));
-    assert_eq!(now.width, 48000 + 13600);
+    assert_eq!((now.back, now.size_from_corner()), (14400, (48000, 32000)));
+    assert_eq!(now.width, 48000 + 14400);
 }
 
 /// A loop in a loop: the one inside keeps the corner that its entry gives, and the one around grows to hold what it grew.

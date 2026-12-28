@@ -119,7 +119,8 @@ fn a_wire_that_goes_back_a_little_passes_under_the_structure_that_it_leaves() {
 }
 
 /// The reader stands 16 or 32 above the loop, its left edge 8 or 16 left of the right edge of the loop: the short way is the mirror
-/// image of the one to a reader under it, and exact. It goes out 8 right of the loop; up to the one height that is 8 from both blocks
+/// image of the one to a reader under it, and exact. It starts at the terminal of `e`, 8 out of the loop, whose square takes 8 of
+/// the channel (notation 5): out 16 right of the loop; up to the one height that is 8 from both blocks
 /// (16 between them) or 16 from both (32); back to 8 left of the terminals of the reader, which reach 3 out of it; up to the
 /// input, 32 under the top of a block 40 high; and in.
 #[test]
@@ -131,9 +132,9 @@ fn a_wire_that_goes_back_a_little_passes_above_the_structure_that_it_leaves() {
         for offset in [8, 16] {
             let above = (right - offset, CORNER.1 - gap - 40);
             let points = route(&drawing_with_layout(&text, &entries(above, (right + 120, z))), "e", "err");
-            let (out, back, from) = (right + 8, above.0 - 11, points[0].1 / 100);
+            let (start, out, back, from) = (right + 8, right + 16, above.0 - 11, points[0].1 / 100);
             let (across, to) = (CORNER.1 - clear, above.1 + 32);
-            let short = [(right, from), (out, from), (out, across), (back, across), (back, to), (above.0, to)];
+            let short = [(start, from), (out, from), (out, across), (back, across), (back, to), (above.0, to)];
             if points != short.map(|(x, y)| (100 * x, 100 * y)) {
                 wrong.push(format!("{offset} back, {gap} above ({right}, {}): {points:?}, not {short:?} in units", CORNER.1));
             }

@@ -111,24 +111,26 @@ fn the_constant_of_an_arm_is_removed_with_its_arm() {
     assert_eq!(canvas.wires_of_terminal(None), []);
 }
 
-/// The output of a loop keeps the point where it covers the terminal of a `next`, and its menu; the `next` has its menu
-/// on its box.
+/// The output of a loop and the `next` of its carry have each a terminal, one on each side of their square, and each its menu;
+/// that of the `next` is on its box too.
 #[test]
-fn the_output_keeps_its_menu_over_the_terminal_of_a_next() {
+fn the_output_and_the_next_have_each_their_menu() {
     let drawn = drawing(PARTS, &ViewState::default());
     let output = drawn.ports.iter().find(|port| !port.input && port.name == "z").unwrap();
     let next = &drawn.ports[index_of(&drawn, "z.next.s", "")];
-    assert_eq!((next.x, next.y), (output.x, output.y), "the output covers the `next`");
+    assert_eq!((next.x + 1_600, next.y), (output.x, output.y), "one on each side of the edge");
     let (ctx, mut canvas) = canvas_of(&drawn);
     right_click(&ctx, &mut canvas, wiring::centre(output), 0.1);
     let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
     let target = canvas.menu.as_ref().map(|menu| menu.target.clone());
-    assert!(matches!(target, Some(Target::Port(port)) if !drawn.ports[port].input), "the output keeps the point: {target:?}");
+    assert!(matches!(target, Some(Target::Port(port)) if !drawn.ports[port].input), "the output has its menu: {target:?}");
     assert!(painted_at(&shapes, "Constant").is_empty(), "{:?}", texts(&shapes));
-    let (ctx, mut canvas) = canvas_of(&drawn);
-    right_click(&ctx, &mut canvas, box_at(&drawn, "z.next.s", "").center(), 0.1);
-    let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
-    assert!(!painted_at(&shapes, "Constant").is_empty(), "{:?}", texts(&shapes));
+    for at in [wiring::centre(next), box_at(&drawn, "z.next.s", "").center()] {
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        right_click(&ctx, &mut canvas, at, 0.1);
+        let (shapes, _) = frame_with(&ctx, &mut canvas, 0.3, Vec::new());
+        assert!(!painted_at(&shapes, "Constant").is_empty(), "{:?}", texts(&shapes));
+    }
 }
 
 /// In tabs, the arms lie on one another: the double-click is on the arm that shows.

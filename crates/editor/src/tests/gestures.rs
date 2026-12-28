@@ -222,8 +222,8 @@ fn alt_and_a_drag_on_the_dot_of_an_output_of_the_frame_move_it() {
 }
 
 /// The menu of a structure opened by a right-click on the terminal of each of its parts has that part to remove (notation
-/// 2.6, "Removing a part"), on either edge for a carry, and knows whether the body reads it: the structure has its own
-/// terminal at the same point, which names no part (#741). Away from a terminal, it has none.
+/// 2.6, "Removing a part"), on either edge for a carry, and knows whether the body reads it; so has that of the terminal of the
+/// structure on the other side of the square, which names no part (#741). Away from a terminal, it has none.
 #[test]
 fn a_right_click_on_the_terminal_of_a_part_offers_to_remove_it() {
     let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (n: i32, all: [f64], top: f64) {\n    n, m, all, top = for v in xs, k in 0..3, carry n = 0, carry m = 0.0 {\n        w = core.abs(v)\n        next m = w\n        next n = core.add(n, 1)\n        collect w\n        last w\n    }\n}\n";
@@ -250,7 +250,11 @@ fn a_right_click_on_the_terminal_of_a_part_offers_to_remove_it() {
     ] {
         let port = of_the_frame.iter().find(|port| port.caption == caption).unwrap_or_else(|| panic!("no terminal {caption}"));
         let at = Pos2::new(port.x as f32, port.y as f32) / 100.0;
-        assert_eq!(menu_at(at), (Some(part.to_owned()), read), "{caption}");
+        // The one outside is 8 from the edge, as the one inside.
+        let out = Vec2::new(if port.input { 16.0 } else { -16.0 }, 0.0);
+        for at in [at, at + out / 2.0, at + out] {
+            assert_eq!(menu_at(at), (Some(part.to_owned()), read), "{caption} at {at}");
+        }
     }
     // The header of the structure, above its terminals.
     let placed = of_the_frame[0].placed.and_then(|placed| drawn.placed.get(placed)).unwrap();
@@ -280,16 +284,16 @@ fn of_the_loop(drawing: &Drawing, frame: bool, input: bool, name: &str) -> Pos2 
     Pos2::new(port.x as f32, port.y as f32) / 100.0
 }
 
-/// At the `↻` of a carry, the loop and its frame have each a terminal: a wire drawn from there into the loop starts from the
-/// value of the carry, or goes back from its `next`, and one drawn out of it from its first value, or from the output of
+/// At the `↻` of a carry, the loop and its frame have each a terminal, 8 from the edge: a wire drawn from there into the loop
+/// starts from the value of the carry, or goes back from its `next`, and one drawn out of it from its first value, or from the output of
 /// the loop; so does one from an `in` clause (notation 2.6; decision of the owner, 2026-12-19, #741). By a drag and by
 /// clicks.
 #[test]
 fn a_wire_from_a_carry_is_that_of_the_side_it_goes_to() {
     let drawn = drawing(CARRY, &ViewState::default());
     let (carry, next) = (of_the_loop(&drawn, true, false, "n"), of_the_loop(&drawn, true, true, "n.next.n"));
-    assert_eq!(carry, of_the_loop(&drawn, false, true, "n.n"), "the two are at one point");
-    assert_eq!(next, of_the_loop(&drawn, false, false, "n"), "the two are at one point");
+    assert_eq!(carry - Vec2::new(16.0, 0.0), of_the_loop(&drawn, false, true, "n.n"), "the two are on one square");
+    assert_eq!(next + Vec2::new(16.0, 0.0), of_the_loop(&drawn, false, false, "n"), "the two are on one square");
     let clause = of_the_loop(&drawn, true, false, "v");
     let cases = [
         ("the value of the carry", carry, port_of(&drawn, "w.b", true), ("n", "w.b")),
@@ -344,7 +348,8 @@ fn a_wire_from_a_carry_ends_on_the_edge_of_its_loop() {
             let intents = drag_with(&ctx, &mut canvas, (from, to), 0.2, &on_wire());
             let wired = intents.iter().any(|intent| matches!(intent, Intent::Wire { from, to, .. } if from == source && to == "n.next.m"));
             assert!(wired, "{source}, {past} past the terminal: {intents:?}");
-            let edge = Pos2::new(next.x + past, header);
+            // The edge is 8 past the terminal inside.
+            let edge = Pos2::new(next.x + 8.0 + past, header);
             for clicks in [false, true] {
                 let (ctx, mut canvas) = canvas_of(&drawn);
                 let intents = if clicks {
@@ -371,13 +376,13 @@ fn a_wire_led_inside_a_loop_stays_that_of_its_carry() {
         format!("labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (y: f64) {{\n{}{}    y = 0.0\n}}\n", of("one", first), of("two", second))
     };
     let drawn = drawing(&text("n", "k"), &ViewState::default());
-    // The carry of the loop `k`, drawn first.
-    let carry = of_the_loop(&drawn, true, false, "n");
+    // The first value of the carry of the loop `k`, drawn first.
+    let carry = of_the_loop(&drawn, false, true, "k.n");
     assert_eq!(drawn.placed[0].name, "k");
     let led = || {
         let (ctx, mut canvas) = canvas_of(&drawn);
         click_with(&ctx, &mut canvas, carry, 0.2, egui::Modifiers::NONE, &on_wire());
-        frame_with(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(carry + Vec2::new(20.0, 0.0))]);
+        frame_with(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(carry + Vec2::new(36.0, 0.0))]);
         canvas
     };
     let from = |canvas: &Canvas| {

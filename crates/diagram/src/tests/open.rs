@@ -91,14 +91,15 @@ fn an_open_wire_of_a_loop_stays_in_its_frame() {
 }
 
 #[test]
-fn an_input_and_a_carry_start_at_the_edge_of_their_frame() {
+fn an_input_starts_at_the_edge_of_its_frame_and_a_carry_at_its_terminal_inside() {
     let drawing = with("    wire a -> ? at (300, 300)\n");
     let [group] = open_of(&drawing)[..] else { panic!("one open wire") };
     assert_eq!(shapes_of(group).0[0].0, drawing.bodies[0].frame.0);
     let drawing = with("    wire v -> ? at (300, 300)\n");
     let body = drawing.placed.iter().find(|placed| placed.key == "y").unwrap().holds[0];
     let [group] = open_of(&drawing)[..] else { panic!("one open wire") };
-    assert_eq!(shapes_of(group).0[0].0, drawing.bodies[body].frame.0);
+    // The square of 12 on the edge, and its terminal of 6 a unit over it: 6 + 3 - 1 (notation 5).
+    assert_eq!(shapes_of(group).0[0].0, drawing.bodies[body].frame.0 + 800);
 }
 
 #[test]

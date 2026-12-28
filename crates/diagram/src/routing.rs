@@ -22,6 +22,13 @@ pub struct Routing {
     pub(crate) nodes: Vec<Standing>,
     /// By wire of the body: where it leaves its start and reaches its end; none for a wire whose ends are not drawn.
     pub(crate) ends: Vec<Option<(Anchor, At, Anchor, At)>>,
+    /// By wire: how far its terminals are from the edge where it starts and from the one where it ends, for the squares of
+    /// notation 5: inside the edge of the frame, or outside that of a structure.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub(crate) across: Vec<(i64, i64)>,
+    /// How far inside its left edge the squares of the frame keep its verticals.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub(crate) inset: i64,
     /// By wire: the source that groups it in a net, and whether it carries an error.
     pub(crate) sources: Vec<(End, bool)>,
     /// By wire: the waypoints that the file gives it (spec 11).
@@ -240,7 +247,7 @@ impl Routing {
     /// How wide the channel before its first column is, its nodes in the columns that they make where they stand: the plan
     /// reads only the heights of the ends, so it is as wide wherever the left edge of the frame stands.
     pub(crate) fn first_channel(&self) -> i64 {
-        let stood = stood(&self.nodes, &self.ends, self.left_zone);
+        let stood = stood(&self.nodes, &self.ends, (self.left_zone, self.inset));
         let Stood { columns, count, .. } = &stood;
         let ends = self.wire_ends(&self.nodes, columns, *count, self.width);
         self.plan((&self.nodes, &self.vias), &ends, columns, *count, Some(&stood.tight())).channel(1)
@@ -249,7 +256,7 @@ impl Routing {
     /// [`Routing::routes_where_they_stand`], the nodes, the waypoints `vias` and the width `width` counted from the left edge
     /// of the frame, and the routes too.
     fn routes_from_the_edge(&self, nodes: &[Standing], vias: &[Waypoints], mut width: i64, right_zone: Option<i64>) -> (Plan, Vec<Routed>, i64) {
-        let stood = stood(nodes, &self.ends, self.left_zone);
+        let stood = stood(nodes, &self.ends, (self.left_zone, self.inset));
         let Stood { columns, count, channel_at, .. } = &stood;
         let (columns, count) = (columns.as_slice(), *count);
         let mut ends = self.wire_ends(nodes, columns, count, width);
@@ -432,8 +439,8 @@ struct Stood {
     room: Vec<Option<Room>>,
     /// By channel, the nodes of the column before it and those of the column after it.
     beside: Vec<(Vec<Beside>, Vec<Beside>)>,
-    /// Where the wires of the terminals on the left of the frame start (`room_between`).
-    frame_wires: i64,
+    /// Where the wires of the terminals on the left of the frame start, and how far its squares reach (`room_between`).
+    frame_wires: (i64, i64),
 }
 
 impl Stood {
@@ -489,7 +496,7 @@ impl Channels for Stood {
 /// (`over_a_link`): that one joins no column and stands over those it overlaps, from the first to the last, which the
 /// wires go round. Channel 0 is never used and the last one, to the right edge of the frame, has no room: it is as wide
 /// as its slots.
-fn stood(nodes: &[Standing], ends: &[Option<(Anchor, At, Anchor, At)>], left_zone: i64) -> Stood {
+fn stood(nodes: &[Standing], ends: &[Option<(Anchor, At, Anchor, At)>], (left_zone, inset): (i64, i64)) -> Stood {
     let spans: Vec<Span> = nodes.iter().map(Span::of).collect();
     let over = over_a_link(&spans, ends);
     // The columns of `reach`, left to right and apart, that `span` overlaps across: from the first to the last.
@@ -551,7 +558,7 @@ fn stood(nodes: &[Standing], ends: &[Option<(Anchor, At, Anchor, At)>], left_zon
     // `reach[k - 1]` after it; channel 1 starts where the automatic placement starts it, after the names of the frame.
     let before = |channel: usize| channel.checked_sub(2).and_then(|column| reach.get(column));
     // Where the wires of the widest terminal on the left of the frame start, past its name: `left_zone` keeps a grid after it.
-    let frame_wires = if left_zone > 0 { left_zone - style::grid() + style::padding() } else { 0 };
+    let frame_wires = (if left_zone > 0 { left_zone - style::grid() + style::padding() } else { 0 }, inset);
     let channel_at: Vec<i64> = (0..reach.len() + 2).map(|channel| before(channel).map_or(left_zone, |column| column.names_right)).collect();
     let room = (0..reach.len() + 2)
         .map(|channel| {
@@ -577,14 +584,14 @@ fn stood(nodes: &[Standing], ends: &[Option<(Anchor, At, Anchor, At)>], left_zon
 
 /// The room of a channel that starts at `start`, after the blocks of the column before it, which end at `blocks_start`
 /// (none for channel 1), up to the names and the block of the column after it, `after`. Channel 1 comes back over the
-/// names of the terminals of the frame too, as far as the edge of the frame, where the wires of its terminals are drawn
-/// from, its blocks from where they start, `frame_wires`, or before.
-fn room_between(start: i64, blocks_start: Option<i64>, (names_end, blocks_end): (i64, i64), frame_wires: i64) -> Room {
+/// names of the terminals of the frame too, as far as the edge of the frame, or the squares on it, where the wires of its
+/// terminals are drawn from (`inset`), its blocks from where they start, `frame_wires`, or before.
+fn room_between(start: i64, blocks_start: Option<i64>, (names_end, blocks_end): (i64, i64), (frame_wires, inset): (i64, i64)) -> Room {
     let (blocks_start, at_least) = match blocks_start {
         Some(blocks_start) => (blocks_start, blocks_start),
         None => {
             let blocks_start = frame_wires.min(blocks_end);
-            (blocks_start, blocks_start.min(0))
+            (blocks_start, blocks_start.min(inset))
         }
     };
     Room { names: names_end - start, blocks_start, blocks: blocks_end - blocks_start, at_least }
@@ -658,13 +665,13 @@ mod tests {
         let nodes = [node(80, 16), node(160, 16), node(72, 120), node(240, 16)];
         let left_zone = 40;
         // Unlinked, `k` joins `a` and `b` in one column, which ends at 192: `y` stands in the second.
-        let Stood { columns, count, channel_at, .. } = stood(&nodes, &[], left_zone);
+        let Stood { columns, count, channel_at, .. } = stood(&nodes, &[], (left_zone, 0));
         assert_eq!((columns, count), (vec![(0, 0), (0, 0), (0, 0), (1, 1)], 2));
         assert_eq!(channel_at, [40, 40, 196, 260]);
         // `a` → `b`: the gap from 96 to 160 is under `k`, which stands over the columns of `a` and `b`. The first starts at
         // 72 (its names at 68), the second ends at 192 (its names at 196); channel 2 lies between `a` and `b`, from 100.
         let ends = [wire(0, 1), wire(1, 3)];
-        let Stood { columns, count, channel_at, room, .. } = stood(&nodes, &ends, left_zone);
+        let Stood { columns, count, channel_at, room, .. } = stood(&nodes, &ends, (left_zone, 0));
         assert_eq!((columns, count), (vec![(0, 0), (1, 1), (0, 1), (2, 2)], 3));
         assert_eq!(channel_at, [40, 40, 100, 196, 260]);
         let room = |channel: usize| room.get(channel).copied().flatten().map(|room| (room.names, room.blocks_start, room.blocks));
@@ -679,7 +686,7 @@ mod tests {
         let spans = [node(80, 16), node(90, 16), node(72, 120)].map(|node| Span::of(&node));
         assert_eq!(over_a_link(&spans, &[wire(0, 1), wire(2, 2)]), [false; 3]);
         // `k` overlapping only `b` and touching `a` covers no gap: it joins the column of `b`.
-        let Stood { columns, .. } = stood(&[node(80, 16), node(160, 16), node(96, 96), node(240, 16)], &ends, left_zone);
+        let Stood { columns, .. } = stood(&[node(80, 16), node(160, 16), node(96, 96), node(240, 16)], &ends, (left_zone, 0));
         assert_eq!(columns, [(0, 0), (1, 1), (1, 1), (2, 2)]);
     }
 
@@ -690,7 +697,7 @@ mod tests {
         // `p` from 0 to 10 → `q` from 100 to 110; `k1` from 5 to 105 and `k2` from 8 to 102 both cover 10..100.
         let nodes = [node(0, 10), node(100, 10), node(5, 100), node(8, 94)];
         for ends in [vec![wire(0, 1)], vec![wire(0, 1), wire(2, 1)]] {
-            let Stood { columns, count, .. } = stood(&nodes, &ends, 0);
+            let Stood { columns, count, .. } = stood(&nodes, &ends, (0, 0));
             assert_eq!((columns, count), (vec![(0, 0), (1, 1), (0, 1), (0, 1)], 2));
         }
     }

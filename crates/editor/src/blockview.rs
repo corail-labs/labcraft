@@ -119,7 +119,7 @@ impl BlockView {
         };
         let generation = self.generation;
         let Some(cache) = self.painters.get_mut(slot) else { return };
-        cache.begin(ctx, Key { generation, theme, step: zoom.to_bits(), pixels: ctx.pixels_per_point().to_bits() });
+        cache.begin(ctx, Key { generation, theme, step: zoom.to_bits(), pixels: ctx.pixels_per_point().to_bits(), coarse: false });
         for index in 0..drawing.groups.len() {
             if let Some(painted) = cache.group(ctx, drawing, index, theme, zoom) {
                 painted.paint(&painter, corner, 1.0, zoom, true);

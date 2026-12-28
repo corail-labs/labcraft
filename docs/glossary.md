@@ -28,7 +28,7 @@ The terms LabCraft uses, with their meaning. Keywords of the language are in `co
 | **resource** | What a value designates without containing it: a session, a `ref<T>`, a panel element read or written live, a file (spec 8.1). A library declares which of its opaque types are resources; a run reports those it opened, left open or leaked (`resources`), and what a call guarantees on one is up to its library. |
 | **variadic parameter** | A parameter that takes any number of arguments (`parts: string...`). |
 | **pass-through pair** | An input and an output of the same session or error type on one line, so the wire crosses the node straight. |
-| **notch** | Where a wire from outside a structure enters its frame. |
+| **notch** | Where a wire from outside a structure enters its frame: a full square on its edge, a terminal on each side. |
 | **the carry trap** | Inside the body, a carry holds its current value, not the one just assigned with `next`; `check` warns of an `until` that reads it (`LC4107`, spec 6.3). |
 | **queue** | A bounded channel between loops (`queue<T>`): each value put in goes to one reader, in order; closing it lets the reader finish (spec 8.3). |
 | **notifier** | A channel that holds its last value (`notifier<T>`): every reader sees it, and a wait gives a value not seen yet; a `notifier<bool>` can stop loops (spec 8.3). |

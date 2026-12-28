@@ -882,7 +882,10 @@ fn a_pill_before_the_right_edge_covers_nothing() {
             }
             found.push(area);
             wrong.extend(wires_over(&drawing, pill).into_iter().map(|over| format!("{over}\n{body}")));
-            let terminal = drawing.ports.iter().find(|port| port.frame && port.input && (port.x, port.y) == (left + across, middle));
+            // Its wire goes on to the terminal inside of a square, 8 before the edge, or to the edge: that of an `until`, or of an
+            // arm (notation 5).
+            let ends = |port: &&crate::Port| [left + across, left + across - 800].map(|x| (x, middle)).contains(&(port.x, port.y));
+            let terminal = drawing.ports.iter().find(|port| port.frame && port.input && ends(port));
             let Some(terminal) = terminal else {
                 wrong.push(format!("{area:?} is before no terminal\n{body}"));
                 continue;

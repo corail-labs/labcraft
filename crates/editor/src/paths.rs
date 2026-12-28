@@ -83,7 +83,7 @@ fn start_of<'d>(drawing: &'d Drawing, input: &Port) -> Option<(&'d Port, String)
     let wire = drawing.groups.get(input.group?)?.wire.as_ref()?;
     let start = wire.readers.first()?.1.first();
     let gives = |port: &&Port| match port.notch {
-        true => port.within == input.within && start == Some(&(port.x, port.y)),
+        true => port.within == input.within && start.copied() == Some(port.wired_at.unwrap_or((port.x, port.y))),
         false => !port.input && port.group == input.group,
     };
     let found = drawing.ports.iter().find(gives)?;
