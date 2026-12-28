@@ -58,7 +58,7 @@ pub fn paint_call(painter: &egui::Painter, ctx: &egui::Context, theme: Theme, zo
 }
 
 /// The box of the node of `block`, in units of the block.
-fn node_box(block: &Drawing) -> Option<Rect> {
+pub(crate) fn node_box(block: &Drawing) -> Option<Rect> {
     let placed = block.placed.first()?;
     let units = |value: i64| value as f32 / 100.0;
     Some(Rect::from_min_size(Pos2::new(units(placed.x), units(placed.y)), Vec2::new(units(placed.width), units(placed.height))))

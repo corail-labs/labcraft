@@ -13,7 +13,8 @@ press Cmd where this page says Ctrl.
 new one has its own window. Then, in `Project`, on the left, click `+`, then `New function…`, type `load_power` and press Enter.
 An empty frame opens: your program.
 
-**2. Give it three inputs.** In `Inspector`, on the right, click the field `Add input`, type `voltage = 12 V` and press Enter.
+**2. Give it three inputs.** In `Inspector`, on the right, click the field `Add input` (scroll down to it if it
+does not show), type `voltage = 12 V` and press Enter.
 A list opens on `f64[V]`, a number in volts: press Enter again. Do the same with `current = 1.5 A`, then `limit = 25 W`.
 
 **3. Add the multiplication.** Right-click in the empty space, just to the right of the frame. Type `mul` and press Enter: `×`

@@ -131,12 +131,12 @@ fn click_at(harness: &mut Harness<'_, State>, desktop: &mut Desktop, at: egui::P
 
 /// A command in the palette of the window of the project.
 fn command(harness: &mut Harness<'_, State>, desktop: &mut Desktop, typed: &str) {
-    let key = |key| [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
-    harness.input_mut().events.extend(key(Key::F1));
+    let key = |key, modifiers| [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+    harness.input_mut().events.extend(key(Key::P, Modifiers::COMMAND | Modifiers::SHIFT));
     frames(harness, desktop, 3);
     harness.input_mut().events.push(egui::Event::Text(typed.to_owned()));
     frames(harness, desktop, 2);
-    harness.input_mut().events.extend(key(Key::Enter));
+    harness.input_mut().events.extend(key(Key::Enter, Modifiers::NONE));
     frames(harness, desktop, 6);
 }
 

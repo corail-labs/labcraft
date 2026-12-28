@@ -2246,6 +2246,14 @@ pub(super) fn catalog() -> Vec<Command> {
             WINDOW_ERRORS,
         ),
         window(
+            "view.toggle_help",
+            "Help",
+            "Show the help under the Inspector, or fold it",
+            "Shows the help of what is selected, under the `Inspector` of the window that has the focus, which shows too, or folds it. With `on`, the one or the other. Folded, it stays folded until F1, a click on its title or this command.",
+            object(&[("on", json!({ "type": "boolean", "description": "Whether to show it; by default, the other state." }))], &[]),
+            WINDOW_ERRORS,
+        ),
+        window(
             "view.reset_bar",
             "Reset the bar",
             "Put every icon back on the bars",
@@ -2257,7 +2265,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.reset_layout",
             "Reset panels",
             "Put the panels back and dock every detached tab",
-            "Puts the panels back in the areas where the IDE puts them by default, with their icons on the bars, unfolds the areas, and docks every detached tab; with the setting `view.functions_in_windows`, the windows stay.",
+            "Puts the panels back in the areas where the IDE puts them by default, with their icons on the bars, unfolds the areas and the help, and docks every detached tab; with the setting `view.functions_in_windows`, the windows stay.",
             object(&[], &[]),
             WINDOW_ERRORS,
         ),

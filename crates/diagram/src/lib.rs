@@ -57,7 +57,7 @@ pub use labcraft_format::NAMELESS;
 pub use labcraft_graph::{BlockSide, MAX_PLACES, Rgb};
 pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
-pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, hole_to_come, written_rgb};
+pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, drawn_area, hole_to_come, written_rgb};
 pub use ports::{
     FieldFit, Refusal, Verdict, constant_wiring, field_wiring, fields_for, occupied, passage_refusal, refusal_of, takes_field, value_of, wiring,
 };

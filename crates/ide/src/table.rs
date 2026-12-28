@@ -189,7 +189,7 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(DEFINITION, "Go to definition", "Open the function of the call selected, or show where the name at the cursor is defined")
             .keyed(&["F12"]),
         // The window.
-        row(PALETTE, "Command palette…", "Search every command, and run it").keyed(&["Cmd+Shift+P", "F1"]),
+        row(PALETTE, "Command palette…", "Search every command, and run it").keyed(&["Cmd+Shift+P"]),
         area(Area::Left, "Show the left area, or fold it").keyed(&["Cmd+B"]),
         area(Area::Bottom, "Show the bottom area, or fold it").keyed(&["Cmd+J"]),
         area(Area::Right, "Show the right area, or fold it").keyed(&["Cmd+Alt+B"]),
@@ -229,6 +229,8 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(REAL_HARDWARE, "Real hardware", "Run on the real instruments and devices, or on the simulation again"),
         row(OPEN_TRACE, "Open a trace…", "Show the values that a trace file holds"),
         // Help.
+        row(HELP, "Help for this panel", "Show the help of what is selected, or go back from it to where the keyboard was").keyed(&["F1"]),
+        session(TOGGLE_HELP),
         row(HELP_EXAMPLE, "Install and run an example", "Read in the browser how to install LabCraft, run an example and read its result"),
         row(HELP_PROGRAM, "Draw your first program", "Read in the browser how to draw a small program with the mouse, and run it"),
         row(HELP_PANEL, "Give it a panel and run it", "Read in the browser how to make the panel of that program, and run it as its operator"),

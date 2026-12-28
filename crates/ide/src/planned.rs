@@ -173,7 +173,7 @@ impl Ide {
             },
         )?;
         match asked {
-            planned::Asked::Follow => Some(panels::Asked::Link(shown.link)),
+            planned::Asked::Follow => Some(panels::Asked::Link(shown.link.to_owned())),
             planned::Asked::Way(at, below) if at < first => {
                 self.agent_view.pill.toggle(below);
                 None

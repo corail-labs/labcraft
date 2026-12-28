@@ -2238,6 +2238,12 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   `inspect.rs` says what the selection is in such fields, and turns the answer into a command: for a node, X and Y
   (`node.place`), its position (`node.place` where it is drawn, or `layout.arrange`) and its view (`node.set_view`); for
   several, the last two, each one step. The sections folded are a preference of the window (`Prefs::folded_sections`).
+- **The help** (ide.md 4). `foot` of `kit-shell` draws a panel at the foot of another: its line, its header, and its body, which
+  scrolls. The module `help` of `ide` says what it holds: `Subject::of` reads the selection, a function is what
+  `functions.list` gives of it, and its block is one of those of the grid of `Palette` (`Callables::want_block`), asked in the
+  same batches, its room kept until it comes. `NamedCall` of `editor` lays the names and the wires out around that
+  drawing, each wire in the style that its `Port` has: nothing draws a block a second time. `foot::Keyboard` keeps the
+  widget that had the keyboard before F1.
 - **The commands of a wire.** `Intent::Wire` is `wire.connect`, `Intent::Rewire` a `commands.batch` ("Move wire"),
   followed as a move is (`Ide::edits`): a failure says why and takes the wire back. `ide.wire` (W, scope `Diagram`, menu
   `Edit`) starts a wire from the terminal in focus. The settings "replace only with Alt" and "accept it" (both off) are

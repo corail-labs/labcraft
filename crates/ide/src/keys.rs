@@ -37,6 +37,10 @@ pub const ABOUT: &str = "ide.about";
 pub const HELP_EXAMPLE: &str = "ide.help_example";
 pub const HELP_PROGRAM: &str = "ide.help_program";
 pub const HELP_PANEL: &str = "ide.help_panel";
+/// Shows the help of what is selected, with the keyboard, or gives the keyboard back (ide.md 4).
+pub const HELP: &str = "ide.help";
+/// Shows the help under the `Inspector`, or folds it.
+pub const TOGGLE_HELP: &str = "view.toggle_help";
 /// `Connect an AI agent` (ide.md 8): the entry of the MCP server in the MCP clients found, as `labcraft-cli mcp setup`.
 pub const CONNECT_AGENT: &str = "ide.connect_agent";
 /// `Help > Check for updates` (ide.md 2): asks GitHub for a newer release at once, and always answers; the desktop only.
@@ -490,7 +494,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
             submenu("Editor", vec![views, vec![entry(set_view("text", Some("diagram"))), entry(set_view("panel", Some("diagram")))]]),
             submenu("Canvas", vec![entries(&[VALUES, COLOR_BY_TYPE, "view.set_standard_view"]), entries(&[FIT, ZOOM_ACTUAL])]),
         ],
-        panels(&["project", "palette", "search", "inspector"]),
+        panels(&["project", "palette", "search", "inspector"]).into_iter().chain([entry(TOGGLE_HELP)]).collect(),
         panels(&["run", "problems"]),
         panels(&["build", "debug", "agent"]),
         entries(&["view.operator_window"]),
@@ -502,7 +506,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
         vec![entry(REAL_HARDWARE), entry(show_panel("build"))],
     ];
     let help = vec![
-        crate::catalog::HELP_PAGES.iter().map(|page| entry(page.command)).collect(),
+        crate::catalog::HELP_PAGES.iter().map(|page| page.command).chain([HELP]).map(entry).collect(),
         entries(&[CONNECT_AGENT]),
         entries(&[CHECK_UPDATES, ABOUT]),
     ];
@@ -599,7 +603,8 @@ mod tests {
     #[test]
     fn every_default_key_reads() {
         for keys in [
-            ["Cmd+Shift+P", "F1"].as_slice(),
+            ["Cmd+Shift+P"].as_slice(),
+            &["F1"],
             &["Cmd+N"],
             &["Cmd+O"],
             &["Cmd+W"],
@@ -722,6 +727,7 @@ mod tests {
             "Palette",
             "Search",
             "Inspector",
+            "Help",
             "-",
             "Run",
             "Problems",
@@ -764,10 +770,11 @@ mod tests {
     }
 
     #[test]
-    fn the_palette_has_its_two_keys() {
+    fn f1_is_the_help_and_the_palette_has_its_own_key() {
         let keymap = keymap(Platform::Windows);
-        assert_eq!(keymap.bindings(&CommandRef::new(PALETTE)).len(), 2);
-        assert_eq!(key_of(&keymap, &CommandRef::new(PALETTE)).as_deref(), Some("Ctrl+Shift+P"));
+        let keys = |id: &str| (keymap.bindings(&CommandRef::new(id)).len(), key_of(&keymap, &CommandRef::new(id)));
+        assert_eq!(keys(PALETTE), (1, Some("Ctrl+Shift+P".to_owned())));
+        assert_eq!(keys(HELP), (1, Some("F1".to_owned())));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use egui::{Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2
 
 use crate::icon::{self, Icon};
 use crate::key::Hover;
+use crate::prose;
 use crate::start::cell;
 use crate::theme::{RADIUS, Tokens};
 
@@ -161,7 +162,6 @@ fn will(ui: &mut egui::Ui, planned: &Planned<'_>) {
 
 /// What works today, its buttons, and the link.
 fn today(ui: &mut egui::Ui, planned: &Planned<'_>) -> Option<Asked> {
-    let tokens = Tokens::of(ui.ctx());
     let mut asked = None;
     ui.label(RichText::new("Today").strong());
     if !planned.today.is_empty() {
@@ -175,13 +175,9 @@ fn today(ui: &mut egui::Ui, planned: &Planned<'_>) -> Option<Asked> {
         }
     });
     ui.add_space(10.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        if ui.link("Follow it on GitHub").on_hover_text(planned.link).clicked() {
-            asked = Some(Asked::Follow);
-        }
-        icon::leading(ui, Icon::Browser, tokens.accent);
-    });
+    if prose::link(ui, "Follow it on GitHub", planned.link) {
+        asked = Some(Asked::Follow);
+    }
     asked
 }
 

@@ -107,7 +107,7 @@ fn inspector_of(
     let asked = match (selection.nodes.as_slice(), values.first(), selection.terminals.as_slice()) {
         ([node], None, []) => {
             let number = inspected.entry(function.clone()).or_default().number_of(node);
-            nodes_asked(of_node(ui, page, drawing, overlay, (own, node, number), callables))
+            nodes_asked(of_node(ui, page, drawing, overlay, (own, node, number)))
         }
         ([], Some(&group), []) if values.len() == 1 => {
             // "Arrange this wire" (notation 2.4): every wire of the value that the file routes.
@@ -449,22 +449,25 @@ fn doc_section(enabled: bool, title: &str, (key, doc): (&str, &str), hint: impl 
     Section { title: Some(title.to_owned()), fields, text }
 }
 
-/// The inspector of one node: the names of its values, which edit, what it calls, its signature and documentation, the values
-/// of the last run on the wires it gives, and where it is (ide.md 4).
+/// The node `name` of `drawing`: its place in `Drawing::placed`, itself, and what it calls or is, as its title says it.
+pub(crate) fn node_of<'a>(drawing: &'a Drawing, name: &str) -> Option<(usize, &'a Placed, &'a str)> {
+    let (at, placed) = drawing.placed.iter().enumerate().find(|(_, placed)| placed.name == name)?;
+    let titled = drawing.groups.iter().find(|group| group.placed == Some(at) && group.is_node());
+    Some((at, placed, titled.map(|group| group.title.as_str()).unwrap_or_default()))
+}
+
+/// The inspector of one node: the names of its values, which edit, what it calls, the values of the last run on the wires it
+/// gives, and where it is (ide.md 4). What the function that it calls is, the help says ([`crate::help`]).
 fn of_node(
     ui: &mut egui::Ui,
     page: &mut Page<'_>,
     drawing: &Drawing,
     overlay: Option<&Overlay>,
     (own, name, number): (Option<&Callable>, &str, u64),
-    callables: &Callables,
 ) -> Vec<inspector::Answer> {
-    let Some((placed_at, placed)) = drawing.placed.iter().enumerate().find(|(_, placed)| placed.name == name) else {
+    let Some((placed_at, placed, calls)) = node_of(drawing, name) else {
         return page.show(ui, (name, "node"), &[]);
     };
-    let calls =
-        drawing.groups.iter().find(|group| group.placed == Some(placed_at) && group.is_node()).map(|group| group.title.as_str()).unwrap_or_default();
-    let callable = callables.called(placed, calls, own.is_some_and(Callable::shipped));
     let mut fields = name_fields(drawing, placed_at, own);
     if !calls.is_empty() {
         fields.push(Field::code("Calls", calls));
@@ -472,13 +475,7 @@ fn of_node(
     if placed.line > 0 {
         fields.push(Field::new("Line", placed.line.to_string()));
     }
-    if let Some(callable) = callable {
-        fields.push(Field::boxed("Signature", callable.signature.as_str()));
-    }
     let mut sections = vec![Section::plain(fields)];
-    if let Some(doc) = callable.and_then(|callable| callable.doc.as_ref()) {
-        sections.push(Section { title: Some(DOCUMENTATION.to_owned()), fields: Vec::new(), text: Some(doc.clone()) });
-    }
     // The values of the last run on the wires that the node gives.
     if let Some(overlay) = overlay {
         let given: Vec<Field> = drawing

@@ -197,6 +197,7 @@ fn the_function_of_a_folder_has_the_fields_of_a_function() {
     let read = "/p/driver/read.lcf";
     let mut harness = showing(read, "driver.read", &documented("read", "Reads the driver."));
     assert_eq!(field(&harness).1, "Reads the driver.");
+    fold_help(&mut harness);
     let main = text_of(&harness, path());
     shot(&mut harness, "inspector-function-of-a-folder");
     write(&mut harness, &["Reads the driver.", "In volts."]);

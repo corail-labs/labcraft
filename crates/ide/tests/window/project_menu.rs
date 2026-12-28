@@ -84,7 +84,7 @@ fn detach(harness: &mut Harness<'_, State>, function: &str) {
 }
 
 /// The texts that the window shows.
-fn texts(harness: &Harness<'_, State>) -> Vec<String> {
+pub(super) fn texts(harness: &Harness<'_, State>) -> Vec<String> {
     harness.query_all_by_role(Role::Label).filter_map(|node| node.accesskit_node().value()).collect()
 }
 

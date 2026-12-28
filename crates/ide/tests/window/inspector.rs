@@ -112,7 +112,7 @@ fn the_position_of_several_nodes_is_one_choice_and_one_step() {
 #[test]
 fn the_position_of_a_terminal_is_a_choice_and_it_is_removed_at_the_bottom() {
     let text = MAIN.replace("    raw = scale(volts, gain)\n", "    raw = scale(volts, 3.0)\n");
-    let mut harness = on(&text, Prefs::default());
+    let mut harness = on(&text, Prefs { help_folded: true, ..Prefs::default() });
     select(&mut harness, json!({ "terminals": ["input gain"] }));
     assert!(harness.query_by_label("input of the function").is_some());
     assert_eq!(position(&harness), Some("Automatic"));
@@ -286,11 +286,11 @@ fn a_section_folded_stays_folded_whatever_is_selected() {
     };
     assert_eq!(titles(&harness), ["Documentation", "Terminals", "Drawing"]);
     select(&mut harness, json!({ "nodes": ["raw"] }));
-    assert_eq!(titles(&harness), ["Documentation", "Placement"]);
-    let text = "Multiplies a voltage by a gain, and keeps its unit.";
-    assert!(harness.query_by_label(text).is_some() && button(&harness, "Fixed").is_some());
+    // The documentation of the function called is in the help.
+    assert_eq!(titles(&harness), ["Placement"]);
+    assert!(button(&harness, "Fixed").is_some());
     press(&mut harness, "Placement");
-    assert!(harness.query_by_label(text).is_some() && button(&harness, "Fixed").is_none(), "`Placement` alone is folded");
+    assert!(button(&harness, "Fixed").is_none());
     select(&mut harness, json!({ "terminals": ["input volts"] }));
     assert_eq!(titles(&harness), ["Description", "Placement"]);
     assert!(button(&harness, "Fixed").is_none(), "for an input too");
@@ -303,6 +303,7 @@ fn a_section_folded_stays_folded_whatever_is_selected() {
     assert!(button(&again, "Fixed").is_some());
 
     let mut shipped = harness_shipped();
+    fold_help(&mut shipped);
     assert!(shipped.query_by_label("Frame").is_some());
     press(&mut shipped, "Drawing");
     assert!(shipped.query_by_label("Frame").is_none());

@@ -19,12 +19,15 @@ pub(super) struct Element {
     pub(super) role: Role,
     text: Option<String>,
     announced: bool,
+    /// It has the keyboard.
+    keyed: bool,
     /// Where it is in its window.
     rect: Rect,
 }
 
 /// The elements of a pass, each where its parents move it (the canvas has a view of its own).
 fn elements(update: accesskit::TreeUpdate) -> Vec<Element> {
+    let keyed = update.focus;
     let root = update.tree.map(|tree| tree.root);
     let nodes: BTreeMap<accesskit::NodeId, accesskit::Node> = update.nodes.into_iter().collect();
     let mut found = Vec::new();
@@ -40,6 +43,7 @@ fn elements(update: accesskit::TreeUpdate) -> Vec<Element> {
             role: node.role(),
             text: text.map(str::to_owned),
             announced: node.live() == Some(Live::Polite),
+            keyed: id == keyed,
             rect: Rect::from_min_max(egui::pos2(bounds.x0 as f32, bounds.y0 as f32), egui::pos2(bounds.x1 as f32, bounds.y1 as f32)),
         });
     }
@@ -215,6 +219,32 @@ fn detached() -> Harness<'static, State> {
     steps(&mut harness, 4);
     focus(&mut harness, Some("helper"));
     harness
+}
+
+/// F1 in a detached window: its own help, under its own `Inspector`, which shows with it; the window of the project stays as it is
+/// (ide.md 9). F1 again gives the keyboard back.
+#[test]
+fn f1_in_a_detached_window_shows_its_own_help() {
+    let mut harness = detached();
+    harness.state().host.session.borrow_mut().execute("view.select", &json!({ "function": "helper", "nodes": ["y"] })).unwrap();
+    harness.state_mut().ide.ask("ide.detached_inspector");
+    steps(&mut harness, 4);
+    let has = |text: &str| in_window("helper", |elements| elements.iter().any(|element| element.text.as_deref() == Some(text)));
+    assert!(!has("Help core.add"), "CONTROL: its Inspector is not shown");
+    let f1 = |harness: &mut Harness<'_, State>| {
+        for pressed in [true, false] {
+            let key = Event::Key { key: Key::F1, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            send(harness, "helper", key);
+        }
+        steps(harness, 4);
+    };
+    f1(&mut harness);
+    assert!(has("Help core.add") && has("The block of core.add"));
+    let keyed = || in_window("helper", |elements| elements.iter().any(|element| element.keyed && element.text.as_deref() == Some("Help core.add")));
+    assert!(keyed());
+    f1(&mut harness);
+    assert!(!keyed());
+    assert!(has("The block of core.add"), "it stays shown");
 }
 
 /// A size typed in the view `Block` of a detached window, with another one open, stays there from pass to pass: each pass of the

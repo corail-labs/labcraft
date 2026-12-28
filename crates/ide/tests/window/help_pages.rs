@@ -180,6 +180,20 @@ fn the_second_page_draws_load_power_and_the_third_gives_it_its_panel() {
     settle(&mut harness);
     // Step 2.
     for typed in ["voltage = 12 V", "current = 1.5 A", "limit = 25 W"] {
+        // In a window this low, the field is under the help: the page says to scroll to it.
+        assert!(DRAW.contains("(scroll down to it if it"));
+        let over = harness.get_by_label("Height of Help").rect().center() - egui::vec2(0.0, 60.0);
+        harness.input_mut().events.extend([
+            egui::Event::PointerMoved(over),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -60.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+        steps(&mut harness, 20);
         let field = harness.get_by_role_and_label(Role::TextInput, said(DRAW, "Add input")).rect().center();
         click_at(&mut harness, field, Modifiers::NONE);
         type_then_enter(&mut harness, said(DRAW, typed));

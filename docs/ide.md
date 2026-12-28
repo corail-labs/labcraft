@@ -143,7 +143,8 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   the left for the left one, its bottom for the bottom one. A view may also be dropped on a bar, its area folded or empty:
   the upper half of the bar on the left is the left area's, its lower half the bottom one's. A bar stays, even with no
   icon. `Debug` has no icon while it is in the bottom area, where its tab is always beside that of `Run`; moved to the left or
-  to the right, it has one as the others. *(planned)* The help goes where the `Inspector` goes.
+  to the right, it has one as the others. The help has no icon: it is under the
+  `Inspector`, and goes where it goes.
 - **The badge of `Problems`** counts the errors of the project and the problems of LabCraft itself (section 4), and none
   shows when there is none. It is red, and orange when LabCraft alone has a problem.
 - **Choosing the icons.** After the views of a bar, “…”, and a right click on the bar, open the list of its views,
@@ -161,9 +162,9 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   version with the mark of a newer one leaves after `⧉` only. Each has
   another way: a menu, a key or the command palette. The logo, the menus, the search, the theme, the settings and the
   buttons of the window stay, with some empty bar to move the window.
-- **Dialogs.** While a dialog is in front of a window, no key of the window runs a command, but Ctrl+Shift+P and F1,
-  which open the command palette over the dialog, and Shift+F5 (`Abort`), which ends the run: the question of an agent
-  comes up by itself, and the run may drive a real instrument. The palette in front gives the window its keys back.
+- **Dialogs.** While a dialog is in front of a window, no key of the window runs a command, but Ctrl+Shift+P,
+  which opens the command palette over the dialog, and Shift+F5 (`Abort`), which ends the run: the question of an agent
+  comes up by itself, and the run may drive a real instrument. The palette in front gives the window its keys back, but F1.
   Behind a dialog, the palette runs no row and no form. A list open over the window (quick insertion, the types and
   the units, the arms to add, the fields, the values, the sources, the elements, the uses of a member of a type, the
   menu of the agents, the list of a `dropdown`) and the picker of a colour of the block take no key and no click while
@@ -214,7 +215,7 @@ View
   Operator window
 ```
 
-- `Help` is *(planned)* (section 4). `Search`, `Build`, `Debug` and `Agent` are the panels of section 6; with AI off
+- `Help` shows the help under the `Inspector`, which shows with it, or folds it (section 4). `Search`, `Build`, `Debug` and `Agent` are the panels of section 6; with AI off
   (section 8), there is no `Agent`.
 - `Editor ▸` lists the views of the tab shown: `Type` and `Text` for a type.
 - **An entry with a state** shows it with a mark: an area shown, a view on the screen, the view of the tab, a setting that
@@ -225,8 +226,8 @@ View
   (the five structures) and `Structure ▸` (`Add arm…`, `Add carry…`, `Add clause…`, `Continue on error`, `Parallel`).
 - **`Run`** has `Run` and `Abort`, what a run does (`Record values`, `Real time`), the traces, `Real hardware`, and `Build`,
   which shows the panel `Build` (section 6) and never folds it.
-- **`Help`** has the three help pages of the start page first (section 10), which open in the browser. *(planned)*
-  `Help for this panel` (F1, section 4) comes with them.
+- **`Help`** has the three help pages of the start page first (section 10), which open in the browser, then
+  `Help for this panel` (F1, section 4).
 
 **The keys of the window**, those of VS Code, defaults that the user changes as any other
 ([diagram-editing.md](diagram-editing.md) 2.6):
@@ -239,7 +240,7 @@ View
 | Ctrl+Shift+E | Shows `Project` |
 | Ctrl+Shift+M | Shows `Problems` |
 | Ctrl+Shift+F | Shows `Search` (section 6); on macOS, where the view `Text` that has the keyboard formats its file with it and the menu shows no key for `Format file`, everywhere else |
-| F1 | *(planned)* Shows the help of what has the focus (section 4) |
+| F1 | Shows the help of what is selected, with the keyboard, or gives the keyboard back (section 4) |
 
 On the web, a key that the browser keeps for itself leaves the icon, the toggle and the menu.
 
@@ -274,7 +275,7 @@ palette, the status bar, the hovers and the panels. The menus and the context me
 - What speaks of one view stays on that view: the band of a function that no longer draws (section 3), the line of a
   function that is read only. So do the questions of an agent and the notice of its edits (section 8).
 
-Each of these is a command of [commands.md](commands.md) 6.7. *(planned)* The help has its own.
+Each of these is a command of [commands.md](commands.md) 6.7, and so is the help (`view.toggle_help`).
 
 **The look of the window** (its bars, panels, tabs and widgets; not the canvas, whose colours are the notation's, 8):
 colour tokens, radii, spacing and type that every widget reads, in a light and a dark theme. Two looks: **Studio**,
@@ -708,8 +709,8 @@ not read opens on `Text`.
   the window keeps which are folded, by their title, whatever is selected, and at first none is. Every section has the
   same column of names, a row the height of a line of `Project`, and a field goes to the edge. Nothing is wider than the
   panel: a name or a value too long is cut, whole on hover, and a signature wraps in its box. By selection:
-  - one node: its function, its line and its signature; `Documentation`; `Last run`, its values of the last run;
-    `Placement`, the choices below; the help of each parameter *(planned)*. The name of the value it gives is a field, "Name"
+  - one node: its function and its line; `Last run`, its values of the last run; `Placement`, the choices below. The
+    signature and the documentation of its function are in the help, below. The name of the value it gives is a field, "Name"
     (`value.rename`), and the node stays selected by its new name; a node that gives several has a field for each, under
     the name of its output. The name of an output of the function is not edited there, since `signature.rename` changes
     it, nor is a label (#741);
@@ -741,21 +742,31 @@ not read opens on `Text`.
   number in which the user changes nothing calls none, even when an agent or another window changed that value
   meanwhile.
 
-  *(planned)* The `Inspector` shows and changes what is selected, and the help (next) explains it, so that nothing is
-  there twice: the documentation of the function that a node calls and the help of its parameters leave the `Inspector`.
-- **The help** *(planned)*: a panel under the `Inspector`, in the same area, folded or shown, whose height does not change
-  with what it holds: a longer help scrolls. It explains, and changes nothing. F1, `Help > Help for this panel` and
-  `View > Help` show it, F1 on what has the focus: the selection of the canvas, a line of `Project`, `Palette` or
-  `Problems`, else the panel in use; F1 again gives the focus back to where it was. It says:
-  - of a node: the node drawn as on the canvas, a wire and a name at each of its terminals; the documentation of the
-    function it calls; then its inputs and its outputs, each with its name, its type, its default and its description;
-  - of a structure, a wire or a constant: what it is and what can be done with it;
-  - of a canvas with nothing selected: the first gestures (Space adds a node, a drag from a terminal draws a wire);
-  - of a diagnostic: what its code means and what to do;
-  - of a panel: what it is for.
+  The `Inspector` shows and changes what is selected, and the help (next) explains it, so that nothing is there twice.
+- **The help**: a panel under the `Inspector`, in the same area, folded or shown, whose height does not change with what it
+  holds: a longer help scrolls. At first it is shown, on the lower half. A drag of the line over it changes its height, a
+  double click on that line gives the half back, and a click on its title folds it or shows it; the window keeps both for
+  the user, and `Reset panels` puts them back. It explains, and changes nothing.
+  - **What it speaks of** follows the selection of the canvas, as the `Inspector`.
+  - **F1**, and `Help > Help for this panel`, show it and give it the keyboard: the arrows, Page Up, Page Down, Home and End
+    scroll it. F1 again gives the keyboard back to where it was, and the help stays shown. In a text field, F1 shows the
+    help and leaves the keyboard to the field; so it does in the view `Text`. In the window of a type, which has no
+    `Inspector`, F1 brings the window of the project to the front with its help. `View > Help` shows it or folds it.
 
-  A link at its end opens the page of the site on the same subject. The text comes with LabCraft: without a network, the
-  link alone is missing.
+  It says:
+  - of a node: the node drawn as on the canvas, a wire and a name at each of its terminals; the documentation of the
+    function it calls; then its inputs and its outputs, each with its name, its type, its default and its description. A
+    node that makes a value of a type has the documentation of the type, with its fields or its variants;
+  - of a structure, a wire or a constant *(planned)*: what it is and what can be done with it;
+  - of a canvas with nothing selected: the first gestures (Space adds a node, a drag from a terminal draws a wire);
+  - of a diagnostic *(planned)*: what its code means and what to do. F1 takes the line of `Problems` under the pointer, else
+    the last one clicked;
+  - of a line of `Project` or of `Palette`, the one under the pointer there, and of a panel *(planned)*: what it is, or what
+    it is for.
+
+  A link at its end opens the page on the same subject, in the documents of LabCraft on GitHub as they were at the
+  version that runs; the help of a function of the project has none. The text comes with LabCraft: without a network, the
+  page behind the link alone is missing.
 - **`Problems`**: the diagnostics of the project, by file, error first; a click opens the function and selects the
   node, or the line in the `Text` view. A filter by severity, and one for the function shown. The problems of
   LabCraft itself come first (section 2, "The messages"), whatever the filters, and the header counts them. A
@@ -779,8 +790,7 @@ not read opens on `Text`.
 
 ## 5. The command palette
 
-Ctrl+Shift+P, or F1, or a click on the field of the top bar (notation 2.6). *(planned)* F1 shows the help instead
-(section 4); in Firefox, which keeps Ctrl+Shift+P for itself, the field of the top bar opens it. It lists every command of the IDE, by its
+Ctrl+Shift+P, or a click on the field of the top bar (notation 2.6); in Firefox, which keeps Ctrl+Shift+P for itself, the field of the top bar opens it. It lists every command of the IDE, by its
 name, with its key and, on hover, its sentence, the views, the areas and the views of a tab each by its own name, searched as quick insertion searches; Enter runs it, and a command that needs parameters opens
 them in a small form. Typed as an id followed by a JSON object, `node.add {"call": "core.ge"}`, it runs that command
 with those parameters, and a badge says whether the object is valid before Enter. The commands that the user cannot
@@ -963,7 +973,9 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
 - **Around a detached window**. It has no bar of icons: its two toggles, `Palette` and `Inspector`, in the order of
   the sides that they show, are enough. At the left of its own bar, `← bench`, the name of the project, brings the window of
   the project to the front. `Project` marks the functions that have a window (section 4). There is no menu `Window`.
-  *(planned)* Its help is under its inspector, which F1 shows.
+  Its help is under its inspector, and F1 in it shows both.
+  *(planned)* While every function has its window, F1 in the window of the project, which has no `Inspector`, shows the help
+  in the window of a function used last; with none open, the status bar says so.
 - **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
   than that screen, each a little lower and to the right of the one before, so that the bar of each can be taken.
 - **Every function in its window** (#472): a mode for those who work on several screens, or like a window for
@@ -1082,7 +1094,8 @@ documentation, MIT OR Apache-2.0; when they are stable, they are offered to `cra
 
 - the text component (section 7): `kit-text`, with no UI toolkit, and `kit-text-egui`, which paints it;
 - the shell of the window, `kit-shell`: the top bar, the bars of icons, the header of a view, the line of a list or of a
-  tree, the caps of the keys, the panel of a feature to come (section 6), the start page,
+  tree, the caps of the keys, the panel of a feature to come (section 6), a panel at the foot of another and the text to
+  read in it (the help, section 4), the start page,
   the command palette and its JSON form, the inspector as a list of fields, what a text field keeps behind a dialog
   (section 2), the settings view (the tabs of the
   stores, the rail, the row and the marker, section 2), and the kinds of file that open in a tab

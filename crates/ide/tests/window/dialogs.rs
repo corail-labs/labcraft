@@ -144,14 +144,14 @@ fn the_search_of_the_settings_gets_the_keys_that_the_window_leaves() {
     }
 }
 
-/// F1 opens the command palette over a dialog, and the keys of the window work with the palette in front: Ctrl+B, which no
+/// Ctrl+Shift+P opens the command palette over a dialog, and the keys of the window work with the palette in front: Ctrl+B, which no
 /// text field takes, folds the left area.
 #[test]
 fn the_palette_opens_over_a_dialog_and_leaves_the_keys_to_the_window() {
     let mut harness = edited();
     settings(&mut harness);
     steps(&mut harness, 4);
-    harness.key_press(Key::F1);
+    palette_key(&mut harness);
     steps(&mut harness, 3);
     assert!(palette_open(&harness) && says(&harness, "Block fill"), "the palette, over the dialog");
     assert!(folded(&harness).is_empty());
@@ -286,6 +286,12 @@ pub(super) fn press(harness: &mut Harness<'_, State>, keys: &[Key]) {
         harness.key_press(key);
         steps(harness, 3);
     }
+}
+
+/// The key of the command palette, and the frames that follow.
+pub(super) fn open_palette(harness: &mut Harness<'_, State>) {
+    palette_key(harness);
+    steps(harness, 3);
 }
 
 pub(super) fn typed(harness: &mut Harness<'_, State>, text: &str) {
@@ -693,12 +699,12 @@ fn escape_closes_the_settings_in_front_of_a_list_and_not_the_list() {
     assert_eq!(body_of(&text_of(&harness, "/p/main.lcf")), inserted());
 }
 
-/// The command palette, opened over a list by F1, gets the arrows and Enter. Down chooses the second row of the palette, the
+/// The command palette, opened over a list by its key, gets the arrows and Enter. Down chooses the second row of the palette, the
 /// shortest that gives `view.toggle_area` its area, `left`, and Enter runs that row; the first row would ask for the area.
 #[test]
 fn the_palette_in_front_of_a_list_gets_its_keys() {
     let mut harness = quick_insertion();
-    press(&mut harness, &[Key::F1]);
+    open_palette(&mut harness);
     assert!(palette_open(&harness) && shows(&harness, "core.abs"), "the palette, over the list");
     palette_field(&harness).type_text("view.toggle_area");
     steps(&mut harness, 2);
@@ -1045,12 +1051,12 @@ fn a_field_refused_is_typed_over_once_a_question_is_closed() {
 #[test]
 fn the_palette_over_a_field_writes_it() {
     let mut harness = typed_in_its_box("3.1");
-    press(&mut harness, &[Key::F1]);
+    open_palette(&mut harness);
     steps(&mut harness, 4);
     assert!(palette_open(&harness));
     assert_eq!(split(&harness), split_with("3.1"));
     let mut harness = typed_in_its_box("3.0 +");
-    press(&mut harness, &[Key::F1]);
+    open_palette(&mut harness);
     steps(&mut harness, 4);
     assert_eq!(split(&harness), in_its_box::SPLIT, "`3.0 +` reads as no value");
     assert!(holds(&harness, "3.0 +"), "the field refused stays open");
@@ -1224,7 +1230,7 @@ fn a_dialog_stays_in_a_window_as_narrow_as_a_column() {
         }
         harness.get_by_label("Refuse").click();
         steps(&mut harness, 4);
-        harness.key_press(Key::F1);
+        palette_key(&mut harness);
         steps(&mut harness, 3);
         for label in ["About LabCraft", "Actual size"] {
             inside(&harness, label);

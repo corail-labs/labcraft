@@ -679,7 +679,7 @@ fn the_tab_of_a_type_follows_its_rename_and_closes_with_its_file() {
 #[test]
 fn the_command_palette_opens_with_its_key_and_runs_a_command_typed_as_json() {
     let mut harness = harness(fake());
-    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    palette_key(&mut harness);
     steps(&mut harness, 3);
     // The one field shown: `Palette`, which has one too, is behind `Project`.
     palette_field(&harness).type_text("view.set_view {\"function\": \"main\", \"view\": \"text\"}");
@@ -892,9 +892,29 @@ fn palette_field<'h>(harness: &'h Harness<'_, State>) -> egui_kittest::Node<'h> 
         .unwrap_or_else(|| panic!("the command palette is not open"))
 }
 
+/// Folds the help under the `Inspector`, which then has the whole of its area: its last fields show without a scroll.
+fn fold_help(harness: &mut Harness<'_, State>) {
+    harness.state_mut().ide.ask("view.toggle_help");
+    steps(harness, 3);
+    assert!(harness.state().ide.prefs().help_folded);
+}
+
+/// What the help under the `Inspector` says, a text or a type: whether a label there is `text`.
+fn help_says(harness: &Harness<'_, State>, text: &str) -> bool {
+    use egui_kittest::kittest::NodeT as _;
+    let line = harness.get_by_label("Height of Help").rect();
+    let below = |rect: egui::Rect| rect.top() > line.top() && line.x_range().contains(rect.left());
+    harness.query_all_by_role(egui::accesskit::Role::Label).any(|node| below(node.rect()) && node.accesskit_node().value().as_deref() == Some(text))
+}
+
+/// Presses the key of the command palette.
+fn palette_key(harness: &mut Harness<'_, State>) {
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+}
+
 /// Types a command in the palette, `id {json}`, and runs it.
 fn run_in_palette(harness: &mut Harness<'_, State>, typed: &str) {
-    harness.key_press(Key::F1);
+    palette_key(harness);
     steps(harness, 3);
     palette_field(harness).type_text(typed);
     steps(harness, 2);
@@ -1497,7 +1517,7 @@ fn a_click_on_a_node_selects_it_in_the_session_and_the_inspector_and_the_keys_fo
     assert_eq!((held.function.as_str(), held.nodes.as_slice()), ("main", ["a".to_owned()].as_slice()));
     assert!(canvas_element(&harness, "a, core.mul").1, "the element says it is selected");
     assert_eq!(inspector::position(&harness), Some("Automatic"), "the inspector of the node says where it is");
-    assert!(harness.query_by_label("core.mul").is_some(), "and what it calls");
+    assert!(harness.query_all_by_label("core.mul").count() == 2, "and what it calls, as the help under it");
     // Shift and a click on `y`: both, and the inspector counts them.
     let (on_y, _) = canvas_element(&harness, "y, core.add");
     click_at(&mut harness, on_y, egui::Modifiers::SHIFT);
@@ -1522,7 +1542,7 @@ fn a_text_field_keeps_its_keys_once_the_canvas_has_lost_the_focus() {
     assert_eq!(selection(&harness).nodes, ["a"]);
     // The field of the command palette takes the focus: Ctrl+A is its own, not the canvas's (notation 2.6: the focus
     // decides).
-    harness.key_press(Key::F1);
+    palette_key(&mut harness);
     steps(&mut harness, 3);
     // The field of the palette has the focus; the fields of the inspector (X, Y) are text inputs too.
     use egui_kittest::kittest::NodeT as _;
@@ -2146,7 +2166,7 @@ fn reset_in_the_view_block_removes_the_sections() {
 
 /// Runs a command of the palette, by its id and its JSON.
 fn from_palette(harness: &mut Harness<'_, State>, text: &str) {
-    harness.key_press(Key::F1);
+    palette_key(harness);
     steps(harness, 3);
     palette_field(harness).type_text(text);
     steps(harness, 2);
@@ -3305,7 +3325,7 @@ fn palette_open(harness: &Harness<'_, State>) -> bool {
 fn escape_on_the_question_reaches_nothing_else() {
     use labcraft_engine::consent::{Asked, ConsentAnswer, Reaches};
     let mut harness = harness(fake());
-    harness.key_press(Key::F1);
+    palette_key(&mut harness);
     steps(&mut harness, 3);
     assert!(palette_open(&harness));
     let reaches = Reaches::Endpoint { endpoint: "tcp:10.0.0.5:5025".to_owned(), given: "10.0.0.5:5025".to_owned() };
@@ -5624,6 +5644,8 @@ mod detached;
 mod dialogs;
 #[path = "window/fields.rs"]
 mod fields;
+#[path = "window/help.rs"]
+mod help;
 #[path = "window/help_pages.rs"]
 mod help_pages;
 #[path = "window/in_its_box.rs"]
