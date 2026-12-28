@@ -16,8 +16,8 @@ use crate::open::OpenEnd;
 use crate::parts::PartsMenu;
 use crate::select::Hit;
 use crate::{
-    Canvas, Frame, Helped, Input, Intent, Quick, Selection, Shown, Source, Wiring, fields, lifting, naming, open, paths, select, signature, values,
-    wiring,
+    Canvas, Frame, Helped, Input, Intent, OfNode, Quick, Selection, Shown, Source, Wiring, fields, lifting, naming, open, paths, select, signature,
+    values, wiring,
 };
 
 /// More branches than this on a trunk go in a submenu, "Remove a branch ▸".
@@ -409,7 +409,7 @@ enum Deletes {
 }
 
 /// The name of a node for a command, none when its line does not read.
-fn named(node: &Placed) -> Vec<String> {
+pub(crate) fn named(node: &Placed) -> Vec<String> {
     if node.name.is_empty() { Vec::new() } else { vec![node.name.clone()] }
 }
 
@@ -754,8 +754,8 @@ impl Around<'_> {
         };
         let about = match target {
             Target::OpenWire(_) => Helped::OpenWire,
-            // The click selects no node: the help is that of the node all the same.
-            Target::Port(at) => Helped::Selection(self.node_of(*at)),
+            // The click selects no node: the help is that of the node all the same, its terminal marked.
+            Target::Port(at) => OfNode::of(self.drawing, *at).map_or_else(|| Helped::Selection(self.node_of(*at)), Helped::Terminal),
             _ => Helped::Selection(selection.clone()),
         };
         let help = Item::intent(Entry::Help, Intent::Help(about));

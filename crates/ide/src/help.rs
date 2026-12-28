@@ -13,8 +13,8 @@ use labcraft_diagram::{Drawing, Holds, StructureKind};
 use labcraft_editor::NamedCall;
 use labcraft_engine::view::window::tab_of;
 use labcraft_engine::view::{Published, Selection, Shown, ViewKind};
-use labcraft_types::FitKey;
 use labcraft_types::listing::{Slot, SlotFit};
+use labcraft_types::{Bound, FitKey};
 
 use crate::help_on::{Problem, Said, Topic};
 use crate::help_texts::{Carries, Text};
@@ -99,7 +99,7 @@ impl<'a> Subject<'a> {
     pub fn of(topic: Option<&'a Topic>, published: &'a Published, shown: &'a Shown, callables: &'a Callables) -> Subject<'a> {
         match topic {
             None => Subject::selected(&shown.selection, published, shown, callables),
-            Some(Topic::Selected(selection)) => Subject::selected(selection, published, shown, callables),
+            Some(Topic::Selected(selection) | Topic::Terminal { node: selection, .. }) => Subject::selected(selection, published, shown, callables),
             Some(Topic::Panel(pane)) => match help_texts::panel(pane) {
                 Some(text) => says(pane.title(), text),
                 None => Subject::Planned(pane.title(), crate::planned::will(pane)),
@@ -194,10 +194,32 @@ impl<'a> Subject<'a> {
     }
 }
 
+/// The terminal that the help of its node marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Marked<'a> {
+    terminal: &'a str,
+    input: bool,
+}
+
+impl<'a> Marked<'a> {
+    pub fn of(topic: Option<&'a Topic>) -> Option<Marked<'a>> {
+        let Some(Topic::Terminal { terminal, input, .. }) = topic else { return None };
+        Some(Marked { terminal, input: *input })
+    }
+
+    /// Whether it is `slot`, or one of its values when it takes several.
+    fn is(self, slot: &Slot, input: bool) -> bool {
+        self.input == input && self.terminal == slot.name
+    }
+}
+
 /// What the help is drawn with.
 pub(crate) struct Given<'a> {
     /// The drawing of the block of the function: none until it comes, and none in it when there is none to come.
     pub block: Option<Option<&'a Drawing>>,
+    pub marked: Option<Marked<'a>>,
+    /// The line of the terminal marked comes into view at this frame.
+    pub comes: bool,
     pub keymap: &'a Keymap,
     pub theme: labcraft_editor::Theme,
 }
@@ -299,7 +321,7 @@ fn of_callable(ui: &mut egui::Ui, callable: &Callable, given: &Given<'_>) -> Opt
     let call = call_of(callable);
     let drawing = given.block;
     if function {
-        block(ui, &call, drawing, given.theme);
+        block(ui, &call, drawing, given);
     }
     match callable.doc.as_deref().filter(|doc| !doc.trim().is_empty()) {
         Some(doc) => {
@@ -327,13 +349,19 @@ fn of_callable(ui: &mut egui::Ui, callable: &Callable, given: &Given<'_>) -> Opt
         _ => None,
     };
     let typed = &callable.typed;
+    variables(ui, typed.inputs.iter().chain(&typed.outputs).chain(&typed.fields), &tokens);
     for (title, slots) in [("Inputs", &typed.inputs), ("Outputs", &typed.outputs), ("Fields", &typed.fields)] {
         if slots.is_empty() {
             continue;
         }
         part(ui, title);
         for slot in slots {
-            terminal(ui, slot, if title == "Inputs" { default(slot) } else { None }, &tokens);
+            let marked = given.marked.is_some_and(|marked| marked.is(slot, title != "Outputs"));
+            let place = terminal(ui, slot, if title == "Inputs" { default(slot) } else { None }, marked, &tokens);
+            if marked && given.comes {
+                // Clear of the fade at the edges.
+                ui.scroll_to_rect(place.expand(8.0), None);
+            }
         }
     }
     if !typed.variants.is_empty() {
@@ -360,13 +388,33 @@ fn part(ui: &mut egui::Ui, title: &str) {
     ui.label(RichText::new(title).strong());
 }
 
-/// An input, an output or a field: its name, its type and its default, then its description. The type of a variable of the signature has its
-/// bound, `A: Number`, which only the signature says otherwise.
-fn terminal(ui: &mut egui::Ui, slot: &Slot, default: Option<String>, tokens: &Tokens) {
-    let mut ty = match &slot.fit {
-        Some(SlotFit::Variable { bound: Some(bound), .. }) => format!("{}: {bound}", slot.ty),
-        _ => slot.ty.clone(),
-    };
+/// What each type variable of these terminals stands for, once each: `B` of `core.and`, which only the signature says otherwise.
+fn variables<'a>(ui: &mut egui::Ui, slots: impl Iterator<Item = &'a Slot>, tokens: &Tokens) {
+    let mut said: Vec<&str> = Vec::new();
+    for slot in slots {
+        let mut fit = slot.fit.as_ref();
+        while let Some(SlotFit::Array { array, .. }) = fit {
+            fit = Some(array);
+        }
+        let Some(SlotFit::Variable { variable, bound }) = fit else { continue };
+        if said.contains(&variable.as_str()) {
+            continue;
+        }
+        said.push(variable);
+        let says = match bound.as_deref().and_then(Bound::from_name) {
+            None => format!("`{variable}` stands for any type. Each call has its own."),
+            // `described` leaves out the duration, which counts as a number of seconds (spec 3.5).
+            Some(Bound::Number) => format!("`{variable}` stands for a type: a number or a duration. Each call has its own."),
+            Some(bound) => format!("`{variable}` stands for a type: {}. Each call has its own.", bound.described()),
+        };
+        prose::show(ui, &says, tokens.text_weak);
+    }
+}
+
+/// An input, an output or a field: its name, its type and its default, then its description; on a ground of its own, its name stronger,
+/// when it is `marked`. Gives its place.
+fn terminal(ui: &mut egui::Ui, slot: &Slot, default: Option<String>, marked: bool, tokens: &Tokens) -> egui::Rect {
+    let mut ty = slot.ty.clone();
     if slot.variadic {
         ty.push_str("...");
     }
@@ -376,19 +424,33 @@ fn terminal(ui: &mut egui::Ui, slot: &Slot, default: Option<String>, tokens: &To
     ui.add_space(2.0);
     // A line as high as its text, so that the description is beside what it describes.
     ui.spacing_mut().interact_size.y = 0.0;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        ui.label(RichText::new(&slot.name).monospace());
-        ui.label(RichText::new(ty).monospace().color(tokens.text_weak));
+    // Drawn before the texts, once their place is known.
+    let ground = ui.painter().add(egui::Shape::Noop);
+    let place = ui.scope(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let name = RichText::new(&slot.name).monospace();
+            let said = ui.label(if marked { name.strong() } else { name });
+            if marked {
+                said.widget_info(|| egui::WidgetInfo::selected(egui::Role::Label, true, true, &slot.name));
+            }
+            ui.label(RichText::new(ty).monospace().color(tokens.text_weak));
+        });
+        if !slot.doc.is_empty() {
+            prose::show(ui, &slot.doc, tokens.text_weak);
+        }
     });
-    if !slot.doc.is_empty() {
-        prose::show(ui, &slot.doc, tokens.text_weak);
+    let place = place.response.rect.with_max_x(ui.max_rect().right()).expand2(egui::vec2(4.0, 2.0));
+    if marked {
+        ui.painter().set(ground, egui::Shape::rect_filled(place, 3.0, tokens.accent_soft));
     }
+    place
 }
 
 /// The block of `call` with a wire and a name at each terminal, on the ground of the canvas; the room of a small one until its drawing
 /// comes, and nothing for a call that gives no block.
-fn block(ui: &mut egui::Ui, call: &str, drawing: Option<Option<&Drawing>>, theme: labcraft_editor::Theme) {
+fn block(ui: &mut egui::Ui, call: &str, drawing: Option<Option<&Drawing>>, given: &Given<'_>) {
+    let theme = given.theme;
     if drawing == Some(None) {
         return;
     }
@@ -402,7 +464,8 @@ fn block(ui: &mut egui::Ui, call: &str, drawing: Option<Option<&Drawing>>, theme
         let what = if named.is_some() { format!("The block of {call}") } else { format!("The block of {call} is coming") };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &what));
         if let Some(named) = named.filter(|_| ui.is_rect_visible(rect)) {
-            named.paint(ui.painter(), theme, rect.min);
+            let marked = given.marked.map(|marked| (marked.terminal, marked.input));
+            named.paint(ui.painter(), theme, rect.min, marked, tokens.accent_soft);
         }
     });
     ui.add_space(2.0);

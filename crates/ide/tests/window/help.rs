@@ -440,6 +440,48 @@ fn wire(harness: &Harness<'_, State>, value: &str) -> Value {
     json!({ "wires": [named.unwrap_or_else(|| panic!("no wire {value}"))] })
 }
 
+/// The names of the terminals that the help marks.
+fn marked(harness: &Harness<'_, State>) -> Vec<String> {
+    let labels = harness.query_all_by_role(Role::Label).filter(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True));
+    labels.filter_map(|node| node.accesskit_node().label().or_else(|| node.accesskit_node().value())).collect()
+}
+
+/// A terminal of a node keeps the help of its node and is marked there, by a click, then by the keys; what the type variable of
+/// `core.and` takes is that of appendix A.1 of the spec. Another node selected marks nothing.
+#[test]
+fn a_terminal_selected_is_marked_in_the_help_of_its_node() {
+    let main =
+        "labcraft 1\n\nuse core\n\nfn main(on: bool, ready: bool) -> (y: bool, z: bool) {\n    y = core.and(on, ready)\n    z = core.not(y)\n}\n";
+    let mut harness = on_files(&[("/p/main.lcf", main)], Prefs::default());
+    let node = ("y", "y, core.and");
+    for (name, input, mark) in [("y.a", true, "a"), ("y.b", true, "b"), ("y", false, "result")] {
+        let at = super::dialogs::port_at(&harness, node, (name, input));
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 4);
+        assert!(harness.query_by_label("Help core.and").is_some(), "{name}: {:?}", texts(&harness));
+        assert_eq!(marked(&harness), [mark], "{name}");
+        shot(&mut harness, &format!("help-terminal-{mark}"));
+    }
+    assert!(help_starts(&harness, "B stands for a type: a bool or an integer without a unit. Each call has its own."), "{:?}", texts(&harness));
+    f1(&mut harness);
+    assert!(has_keyboard(&harness, "core.and") && marked(&harness) == ["result"], "F1 keeps it");
+    f1(&mut harness);
+    // Over the `Inspector`, it is on what is selected.
+    let at = header(&harness).center() - egui::vec2(0.0, 100.0);
+    hover(&mut harness, at);
+    f1(&mut harness);
+    assert!(has_keyboard(&harness, "core.and") && marked(&harness) == ["result"], "{:?}", texts(&harness));
+    f1(&mut harness);
+    let (at, _) = canvas_element(&harness, "z, core.not");
+    click_at(&mut harness, at, Modifiers::NONE);
+    steps(&mut harness, 4);
+    assert!(harness.query_by_label("Help core.not").is_some() && marked(&harness).is_empty());
+    let at = super::dialogs::port_at(&harness, node, ("y.b", true));
+    right_click(&mut harness, at);
+    super::canvas_menus::choose(&mut harness, "Help F1");
+    assert!(has_keyboard(&harness, "core.and") && marked(&harness) == ["b"], "{:?}", marked(&harness));
+}
+
 /// Whether a text of the help starts so.
 fn help_starts(harness: &Harness<'_, State>, start: &str) -> bool {
     let line = harness.get_by_label("Height of Help").rect();
@@ -648,6 +690,34 @@ fn help_of_a_context_menu_shows_the_help_of_what_it_is_on() {
     right_click(&mut harness, line);
     super::project_menu::choose_entry(&mut harness, "Help F1");
     assert!(has_keyboard(&harness, "LC2101"));
+}
+
+/// The line of a terminal low in a long help comes into view, the first time that this help shows too, and again after another
+/// selection; each value of an input that takes several marks its line.
+#[test]
+fn the_line_of_a_terminal_comes_into_view() {
+    let inputs: Vec<String> = (1..=14).map(|at| format!("input_{at}: f64 = 0.0")).collect();
+    let many = format!("labcraft 1\n\nfn many({}) -> (last: f64) {{\n    last = input_1\n}}\n", inputs.join(", "));
+    let main = "labcraft 1\n\nuse string\n\nfn main(x: f64) -> (y: f64, t: string) {\n    y = many(x)\n    t = string.concat(\"a\", \"b\")\n}\n";
+    let mut harness = on_files(&[("/p/main.lcf", main), ("/p/many.lcf", &many)], Prefs::default());
+    let visible = |harness: &Harness<'_, State>| {
+        // The status bar is under 756, in a window of 800.
+        let (top, bottom) = (header(harness).bottom(), 756.0);
+        let labels = harness.query_all_by_role(Role::Label).filter(|node| node.accesskit_node().toggled().is_some());
+        labels.map(|node| node.rect()).any(|rect| rect.top() >= top && rect.bottom() <= bottom)
+    };
+    for _ in 0..2 {
+        let at = super::dialogs::port_at(&harness, ("y", "y, many"), ("y", false));
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 40);
+        assert_eq!(marked(&harness), ["last"]);
+        shot(&mut harness, "help-terminal-low");
+        assert!(visible(&harness), "the line is out of view");
+        let at = super::dialogs::port_at(&harness, ("t", "t, string.concat"), ("t.parts.1", true));
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 40);
+        assert_eq!(marked(&harness), ["parts"], "{:?}", texts(&harness));
+    }
 }
 
 /// The views `Text`, `Block` and `Panel`, and a type, with nothing selected.

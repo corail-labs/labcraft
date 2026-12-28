@@ -56,6 +56,8 @@ struct Row<'a> {
 
 /// A name, where it is drawn in the room taken.
 struct Name {
+    /// The name in full, and whether it is that of an input.
+    of: (String, bool),
     corner: Vec2,
     galley: Arc<Galley>,
 }
@@ -137,7 +139,11 @@ impl<'a> NamedCall<'a> {
             for row in rows.iter() {
                 let galley = name(ctx, theme, row.port, most);
                 let x = if left { names_end - galley.size().x } else { names_start };
-                names.push(Name { corner: Vec2::new(x, corner.y + row.y - galley.size().y / 2.0), galley });
+                names.push(Name {
+                    of: (row.port.caption.clone(), row.port.input),
+                    corner: Vec2::new(x, corner.y + row.y - galley.size().y / 2.0),
+                    galley,
+                });
                 // The constant that the call always shows stands where its wire would.
                 if matches!(row.port.holds, Holds::Constant(_)) {
                     continue;
@@ -190,8 +196,8 @@ impl<'a> NamedCall<'a> {
         self.corner.to_pos2() + (wiring::unit(point) - self.block.min) * self.zoom
     }
 
-    /// Paints it, its top left corner at `at` on the screen.
-    pub fn paint(&self, painter: &egui::Painter, theme: Theme, at: Pos2) {
+    /// Paints it, its top left corner at `at` on the screen; the name of the terminal `marked`, an input or not, on the ground `ground`.
+    pub fn paint(&self, painter: &egui::Painter, theme: Theme, at: Pos2, marked: Option<(&str, bool)>, ground: Color32) {
         let corner = at + self.corner;
         style::scope(&self.drawing.style, || {
             let wires = Painted::of(painter.ctx(), self.drawing, &self.wires, theme, self.zoom);
@@ -199,6 +205,9 @@ impl<'a> NamedCall<'a> {
         });
         paint_call(painter, painter.ctx(), theme, self.zoom, corner, self.drawing);
         for name in &self.names {
+            if marked.is_some_and(|(terminal, input)| name.of.0 == terminal && name.of.1 == input) {
+                painter.rect_filled(Rect::from_min_size(at + name.corner, name.galley.size()).expand2(Vec2::new(3.0, 0.0)), 3.0, ground);
+            }
             painter.galley(at + name.corner, Arc::clone(&name.galley), Color32::PLACEHOLDER);
         }
     }

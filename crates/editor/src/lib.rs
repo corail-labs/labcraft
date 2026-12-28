@@ -579,8 +579,29 @@ impl Intent {
 pub enum Helped {
     /// What this selection names; the function itself when it is empty.
     Selection(Selection),
+    /// A terminal of a node, which no selection names.
+    Terminal(OfNode),
     /// A wire that goes nowhere yet, which no selection names.
     OpenWire,
+}
+
+/// A terminal of a node.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfNode {
+    /// The node, as a selection names it.
+    pub node: Selection,
+    /// Its name in the node (`high`): that of the parameter, for each value of one that takes several.
+    pub terminal: String,
+    pub input: bool,
+}
+
+impl OfNode {
+    /// The terminal `at` of [`Drawing::ports`]: none for one of the frame of the function, or of a node that no selection names.
+    fn of(drawing: &Drawing, at: usize) -> Option<OfNode> {
+        let port = drawing.ports.get(at)?;
+        let node = Selection { nodes: menu::named(drawing.placed.get(port.placed?)?), ..Selection::default() };
+        (!node.is_empty()).then(|| OfNode { node, terminal: port.caption.clone(), input: port.input })
+    }
 }
 
 /// A gesture in progress: the canvas's own state, which the host follows, for the gesture lock (architecture 12.5).
@@ -1296,6 +1317,11 @@ impl Canvas {
     pub fn port_focus(&self) -> Option<(String, bool)> {
         let port = self.drawing.as_ref()?.ports.get(self.port_focus?)?;
         Some((port.name.clone(), port.input))
+    }
+
+    /// The same terminal, by its node.
+    pub fn terminal_in_focus(&self) -> Option<OfNode> {
+        OfNode::of(self.drawing.as_ref()?, self.port_focus?)
     }
 
     /// Ends a run of presses of Ctrl and an arrow now (notation 2.6: another key ends it): the move it asks for, if any.

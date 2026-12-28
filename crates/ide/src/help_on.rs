@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use egui::{Context, Event, Id, Key, Pos2, Rect, Ui};
 use labcraft_diagram::StructureKind;
+use labcraft_editor::OfNode;
 use labcraft_engine::view::{Selection, Shown, ViewKind};
 use labcraft_types::{Code, Diagnostic};
 
@@ -33,6 +34,12 @@ pub enum Topic {
     Problem(Problem),
     /// What a menu of the canvas was opened on, when it is not what is selected.
     Selected(Selection),
+    /// A terminal of a node: the help is that of the node, the terminal marked. It is an input or an output of its name.
+    Terminal {
+        node: Selection,
+        terminal: String,
+        input: bool,
+    },
     /// A wire that goes nowhere yet.
     OpenWire,
 }
@@ -56,6 +63,12 @@ pub enum Said {
 }
 
 impl Topic {
+    /// The terminal `of` a node of `function`.
+    pub fn terminal(function: &str, of: OfNode) -> Topic {
+        let node = Selection { function: function.to_owned(), nodes: of.node.nodes, ..Selection::default() };
+        Topic::Terminal { node, terminal: of.terminal, input: of.input }
+    }
+
     pub fn callable(callable: &Callable) -> Topic {
         Topic::Callable { name: callable.name.clone(), file: callable.file.clone() }
     }
@@ -132,6 +145,8 @@ struct Pin {
     function: Option<String>,
     type_file: Option<String>,
     selection: Selection,
+    /// The terminal of a node that had the focus, which no selection names.
+    terminal: Option<Topic>,
 }
 
 /// What the user touched last, and what the help speaks of since F1.
@@ -218,21 +233,25 @@ impl Follow {
     }
 
     /// The help of `window`, which shows `shown`, speaks of `topic` until the selection changes; of the selection for none.
-    pub fn pin(&mut self, window: Option<&str>, topic: Option<Topic>, shown: &Shown) {
+    /// `terminal`: the terminal of a node in focus on its canvas.
+    pub fn pin(&mut self, window: Option<&str>, topic: Option<Topic>, shown: &Shown, terminal: Option<Topic>) {
         self.pin = topic.map(|topic| Pin {
             window: window.map(str::to_owned),
             topic: Arc::new(topic),
             function: shown.function.clone(),
             type_file: shown.type_file.clone(),
             selection: shown.selection.clone(),
+            terminal,
         });
     }
 
-    /// What the help of `window` speaks of besides the selection of `shown`, which ends it when it changed.
-    pub fn pinned(&mut self, window: Option<&str>, shown: &Shown) -> Option<Arc<Topic>> {
+    /// What the help of `window` speaks of besides the selection of `shown`, which ends it when it changed, or the `terminal`
+    /// in focus did.
+    pub fn pinned(&mut self, window: Option<&str>, shown: &Shown, terminal: Option<&Topic>) -> Option<Arc<Topic>> {
         let of_window = |pin: &Pin| pin.window.as_deref() == window;
         if self.pin.as_ref().is_some_and(|pin| {
-            of_window(pin) && (pin.function != shown.function || pin.type_file != shown.type_file || pin.selection != shown.selection)
+            let same = pin.function == shown.function && pin.type_file == shown.type_file && pin.selection == shown.selection;
+            of_window(pin) && !(same && pin.terminal.as_ref() == terminal)
         }) {
             self.pin = None;
         }

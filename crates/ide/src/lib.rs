@@ -1971,22 +1971,32 @@ impl Ide {
         self.help_on.on_line.then(|| self.project_tree.topic(view, &self.callables)).flatten()
     }
 
+    /// The terminal of a node in focus on the canvas of the window `shown`, when nothing is selected there: the canvas alone holds it.
+    fn terminal_on(&self, shown: &WindowShown) -> Option<help_on::Topic> {
+        let function = shown.function.as_deref()?;
+        let nothing = shown.selection.is_empty() || shown.selection.function != function;
+        let canvas = &self.drawn.get(function).filter(|_| nothing)?.canvas;
+        Some(help_on::Topic::terminal(function, canvas.terminal_in_focus()?))
+    }
+
     /// `Help for this panel` (ide.md 4): the help shows what is `wanted`, else the selection, with the keyboard; when it has the
     /// keyboard, it goes on to another thing under the pointer, or gives the keyboard back.
     fn explain(&mut self, wanted: help_on::Wanted, view: &Published) {
         let Some(window) = self.show_help(view) else { return };
         let window = window.as_deref();
         let shown = window.and_then(|function| view.window_of(function)).unwrap_or(&view.main);
-        // Over the `Inspector`, the help is that of what it shows.
-        let of_selection = |topic: &help_on::Topic| *topic == help_on::Topic::Panel(Pane::Inspector) && !shown.selection.is_empty();
+        let terminal = self.terminal_on(shown);
+        // Over the `Inspector`, the help is that of what is selected.
+        let of_selection =
+            |topic: &help_on::Topic| *topic == help_on::Topic::Panel(Pane::Inspector) && (!shown.selection.is_empty() || terminal.is_some());
         let topic = wanted.topic.filter(|topic| !of_selection(topic));
         if wanted.has_it {
-            if topic.is_some() && topic.as_ref() != self.help_on.pinned(window, shown).as_deref() {
-                self.help_on.pin(window, topic, shown);
+            if topic.is_some() && topic.as_ref() != self.help_on.pinned(window, shown, terminal.as_ref()).as_deref() {
+                self.help_on.pin(window, topic, shown, terminal);
                 return;
             }
         } else if topic.is_some() || !wanted.by_menu {
-            self.help_on.pin(window, topic, shown);
+            self.help_on.pin(window, topic, shown, terminal);
         }
         self.help.ask(help::panel_id(window), self.now);
     }
@@ -3893,7 +3903,9 @@ impl Ide {
             panels::Asked::Help(topic) => {
                 if let Some(window) = self.show_help(view) {
                     let window = window.as_deref();
-                    self.help_on.pin(window, Some(*topic), window.and_then(|function| view.window_of(function)).unwrap_or(&view.main));
+                    let shown = window.and_then(|function| view.window_of(function)).unwrap_or(&view.main);
+                    let terminal = self.terminal_on(shown);
+                    self.help_on.pin(window, Some(*topic), shown, terminal);
                     // The help that has the keyboard already keeps it.
                     if self.keys_on != Some(help::panel_id(window)) {
                         self.help.ask(help::panel_id(window), self.now);
@@ -6933,7 +6945,8 @@ impl Content<'_> {
     fn inspector_and_help(&mut self, ui: &mut egui::Ui, shown: &WindowShown, editable_panel: bool, detached: Option<&str>) {
         let view = self.view;
         let ide = &mut *self.ide;
-        let topic = ide.help_on.pinned(detached, shown);
+        let terminal = ide.terminal_on(shown);
+        let topic = ide.help_on.pinned(detached, shown, terminal.as_ref()).or_else(|| terminal.map(Arc::new));
         let subject = help::Subject::of(topic.as_deref(), view, shown, &ide.callables);
         let (about, wanted) = (subject.about(), matches!(subject, help::Subject::Node(callable) if callable.kind == "function"));
         let key = keys::key_of(&ide.keymap, &CommandRef::new(keys::HELP));
@@ -6979,7 +6992,13 @@ impl Content<'_> {
             }
         }
         let subject = help::Subject::of(topic.as_deref(), view, shown, &ide.callables);
-        let given = help::Given { block, keymap: &ide.keymap, theme: ide.theme() };
+        let given = help::Given { block, comes: false, marked: help::Marked::of(topic.as_deref()), keymap: &ide.keymap, theme: ide.theme() };
+        // The line of the terminal comes into view once: when another is marked, and when the block above it takes its room.
+        let now = given.marked.and(topic.clone()).map(|topic| (topic, block.is_some()));
+        let last = id.with("marked");
+        let comes = ui.data(|data| data.get_temp::<Option<(Arc<help_on::Topic>, bool)>>(last)).flatten() != now;
+        ui.data_mut(|data| data.insert_temp(last, now));
+        let given = help::Given { comes, ..given };
         let mut asked = None;
         foot::body(ui, &panel, room, |ui| asked = help::show(ui, &subject, &given));
         help_on::note(ui, room, || On::Help);
@@ -7497,6 +7516,7 @@ impl Content<'_> {
                 Intent::Help(about) => {
                     let topic = match about {
                         Helped::OpenWire => help_on::Topic::OpenWire,
+                        Helped::Terminal(terminal) => help_on::Topic::terminal(function, terminal),
                         Helped::Selection(selection) => help_on::Topic::Selected(labcraft_engine::view::Selection {
                             function: function.to_owned(),
                             nodes: selection.nodes,
