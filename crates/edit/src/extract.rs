@@ -133,7 +133,7 @@ pub fn extract(
         }
     }
     // The labels outside that the nodes waited for go to the call.
-    fragment::take_out_all(&mut clip, judge, Vec::new(), waited.clone())?;
+    fragment::take_out_all(&mut clip, judge, &[], &waited)?;
     fragment::settle_routes(&clip, judge, &mut items, Becomes::Function)?;
     drop_entries_of_outputs(&clip, &mut items)?;
     let bare = clip.render()?;

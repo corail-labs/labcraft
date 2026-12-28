@@ -4,10 +4,10 @@
 //! hole (9.1), and what the fragment names that the function has already gets a suffix (N-14).
 //!
 //! Each runs in a time near linear in the size of the function: the nodes, and those that the entries of `layout` name, are found
-//! through one index of the lines, the wires that end at an output through one table of the values ([`OutputWires`]), and the renames
-//! of a paste are one pass.
+//! through one index of the lines, the wires that end at an output through one table of the values ([`OutputWires`]), and what is
+//! read from outside is taken out in one walk, as the renames of a paste are one pass.
 
-use std::cell::LazyCell;
+use std::cell::{Cell, LazyCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
@@ -20,15 +20,17 @@ use labcraft_types::{Name, Report};
 
 use crate::add::{add_use, coordinate, in_range};
 use crate::bindings::{Bindings, Designated, EntryInput, InsideEnds, Namesakes, OutputWires, WiresLeft, elements};
-use crate::delete::{label_readers, readers, sources, take_out};
+use crate::delete::{leave_out_holes, sources};
 use crate::layout::{Designation, Look, node_item, point_of, shown, value_of};
 use crate::model::Edit;
 use crate::names::{Renames, fresh, fresh_copy, rename_each_source, rename_in_bodies, rename_target, taken, taken_for_a_value};
-use crate::places::{Slot, args, args_mut, bracket_name, operand, operand_mut, slots, value_places, value_slots};
+use crate::places::{
+    Slot, args, args_mut, bracket_name, hole_where_read, operand, operand_mut, out_of_after, reads_one, slots, slots_apart, value_places, value_slots,
+};
 use crate::refs::{NodeName, is_node_line, node};
 use crate::scope::{self, BodyPath, Bound, Loc, Step, Value};
 use crate::surround::enters_by_its_name;
-use crate::{EditError, Edited, Judge, MAX_COORDINATE, OwnLibrary, Point, Renamed};
+use crate::{EditError, Edited, Input, Judge, MAX_COORDINATE, OwnLibrary, Point, Renamed};
 
 /// The largest text of a fragment, copied or pasted *(proposed)*: above it, `file.too_large`, never cut.
 pub const MAX_FRAGMENT: usize = 4 << 20;
@@ -373,7 +375,7 @@ pub(crate) fn loop_only(statement: &labcraft_graph::Statement) -> bool {
 pub(crate) fn copy(edit: &Edit, judge: &dyn Judge, nodes: &[String]) -> Result<String, EditError> {
     let Clipped { mut clip, outside, heard, waited, mut items, second, .. } = clip(edit, judge, nodes, Becomes::Copy)?;
     // What the selection reads from outside: left out, or a hole (9.1). A value that a node outside reads is no output.
-    take_out_all(&mut clip, judge, outside, waited)?;
+    take_out_all(&mut clip, judge, &outside, &waited)?;
     rename_givers(&mut clip, edit, judge, &heard, &mut items)?;
     // The route of a wire goes with what read its value.
     settle_routes(&clip, judge, &mut items, Becomes::Copy)?;
@@ -1351,17 +1353,78 @@ pub(crate) fn shift_entry(edit: &mut Edit, item: &mut LayoutItem, by: Point, par
 }
 
 /// Takes out of the function of `edit` each value and each label that it reads without binding them: left out, or a
-/// hole (9.1), as `node.delete` takes out what a node gave. Each on the function as the ones before left it.
-pub(crate) fn take_out_all(edit: &mut Edit, judge: &dyn Judge, values: Vec<Name>, labels: Vec<Name>) -> Result<(), EditError> {
-    for name in values {
-        let found = readers(edit, judge, edit.body_function()?, &Value { name, bound: Bound::Input, seen_in: Vec::new() }, &[]);
-        take_out(edit, judge, name, false, &found)?;
+/// hole (9.1), as `node.delete` takes out what a node gave. One walk for all of them, which writes what one walk for each, in
+/// the order given, would write: each value has its turn.
+pub(crate) fn take_out_all(edit: &mut Edit, judge: &dyn Judge, values: &[Name], labels: &[Name]) -> Result<(), EditError> {
+    if values.is_empty() && labels.is_empty() {
+        return Ok(());
     }
-    for label in labels {
-        let found = label_readers(edit.body_function()?, label);
-        take_out(edit, judge, label, true, &found)?;
+    let function = edit.body_function()?.clone();
+    let turns: HashMap<Name, usize> = values.iter().enumerate().map(|(turn, name)| (*name, turn)).collect();
+    let labels: HashSet<Name> = labels.iter().copied().collect();
+    let bindings = Bindings::of(scope::values(&function));
+    // The turn of the value from outside that `name` reads in the body `seen_in`: none where a body between them binds the name (R-3).
+    let turn_of = |name: Name, seen_in: &[Step]| -> Option<usize> {
+        let turn = *turns.get(&name)?;
+        let nearest = bindings.read(name, seen_in).and_then(|id| bindings.values.get(id));
+        nearest.is_none_or(|value| value.seen_in.is_empty()).then_some(turn)
+    };
+    // An element parameter is no value: it is read where an element is named too (spec 10.1), and no value is read there.
+    let element_params: HashSet<Name> = function.signature.params.iter().filter(|param| param.element).map(|param| param.name).collect();
+    for loc in scope::all(&function) {
+        let Some(statement) = scope::statement(&function, &loc) else { continue };
+        let mut holes: HashMap<usize, usize> = HashMap::new();
+        for of_elements in [false, true] {
+            if of_elements && element_params.is_empty() {
+                continue;
+            }
+            let turn_here = |name: Name, seen_in: &[Step]| turn_of(name, seen_in).filter(|_| element_params.contains(&name) == of_elements);
+            let apart = |input: &Input| input.takes_no_value() && !(of_elements && input.element);
+            let found = slots_apart(edit, judge, statement, &loc, apart, |name, seen_in| turn_here(name, seen_in).is_some());
+            let Some(target) = scope::statement_mut(edit.body_function_mut()?, &loc) else { continue };
+            for (slot, seen_in) in found {
+                let Some(read) = operand_mut(target, slot) else { continue };
+                // What becomes a hole as a whole reads one name.
+                let turn = Cell::new(0);
+                hole_where_read(read, &|name| turn_here(name, &seen_in).inspect(|found| turn.set(*found)).is_some());
+                if let (Operand::Hole(_), Slot::Arg(index)) = (read, slot) {
+                    holes.insert(index, turn.get());
+                }
+            }
+        }
+        let args = args(statement).unwrap_or_default();
+        if !holes.is_empty() {
+            leave_out_holes(edit, judge, left_out_in_turn(args, &holes).into_iter().map(|index| (loc.clone(), index)).collect())?;
+        }
+        if args.iter().any(|arg| matches!(arg, Arg::After { .. }))
+            && let Some(args) = scope::statement_mut(edit.body_function_mut()?, &loc).and_then(args_mut)
+        {
+            out_of_after(args, |reference| match reference {
+                OrderRef::Value(read) => reads_one(read, &|name| turn_of(name, &loc.body).is_some()),
+                OrderRef::Label(label) => labels.contains(&label.name),
+            });
+        }
     }
     Ok(())
+}
+
+/// Of the arguments that became `holes`, by their index with the turn of the value that each read, those that can go at their turn: a
+/// positional one is judged once, and stays when the one after it is still there then ([`leave_out_args`](crate::places::leave_out_args)).
+fn left_out_in_turn(args: &[Arg], holes: &HashMap<usize, usize>) -> Vec<usize> {
+    let mut found = Vec::new();
+    // The turn at which the positional argument after this one can go; `usize::MAX` for one that stays.
+    let mut after = 0;
+    for (index, arg) in args.iter().enumerate().rev() {
+        let Arg::Value { name, .. } = arg else { continue };
+        let turn = holes.get(&index).copied();
+        if turn.is_some_and(|turn| name.is_some() || turn >= after) {
+            found.push(index);
+        }
+        if name.is_none() {
+            after = turn.unwrap_or(usize::MAX);
+        }
+    }
+    found
 }
 
 /// Each once, in the order first met.
@@ -1603,7 +1666,7 @@ fn prepare(
     let unchosen_here = unchosen(edit, judge, &held)?;
     let (values, waited) = unbound(edit.body_function()?);
     let second = lines_of_second_names(edit.body_function()?, &values);
-    take_out_all(edit, judge, values, waited)?;
+    take_out_all(edit, judge, &values, &waited)?;
     let mut avoided: BTreeSet<String> = taken.union(refused).cloned().collect();
     avoided.extend(crate::names::taken(edit));
     avoided.extend(names_in_text(edit, edit.body_function()?));

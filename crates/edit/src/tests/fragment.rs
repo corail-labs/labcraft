@@ -772,3 +772,41 @@ fn a_paste_with_many_refused_names_renames_them_in_one_walk() {
     }
     assert!(elapsed < std::time::Duration::from_secs(8), "the paste with {N} refused names took {elapsed:?}");
 }
+
+/// #907: what a pasted text reads from outside is taken out in the order in which the text first reads it, here `p`, `q` and `v`, and a
+/// positional argument goes only when none stands after it by then (commands.md 9.1). So `a` keeps a hole for `p`, whose turn comes while
+/// `q` still stands after it, and `b` keeps none. The `p` of the loop is its own (R-3).
+#[test]
+fn a_paste_takes_out_each_value_from_outside_at_its_turn() {
+    let fragment = "labcraft 1\n\nuse core\n\nfn clipboard() -> () {\n    a = core.add(p, q)\n    b = core.add(q, p)\n    c = core.add(b: q, a: p, after: (#l, q))\n    d = for p in v {\n        t = core.add(p, q)\n        collect t\n    }\n}\n";
+    gives(
+        "use core\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n",
+        paste(fragment, 0, 0),
+        "use core\n\nfn f(x: f64) -> (y: f64) {\n    a = core.add(?)\n    b = core.add()\n    c = core.add()\n    d = for p in ? {\n        t = core.add(p)\n        collect t\n    }\n    y = x\n}\n",
+    );
+}
+
+/// #907: a paste takes out all that its text reads from outside in one walk of it, not one walk for each name: an argument, a label that
+/// an `after:` waits for, the values of a variadic parameter and the elements of an array, which keep their places (commands.md 9.1). The
+/// time bound is loose on purpose, as above: one walk for each name takes minutes at this size.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+fn a_paste_that_reads_many_names_from_outside_takes_them_out_in_one_walk() {
+    const N: usize = 20_000;
+    let each = |line: &dyn Fn(usize) -> String| (0..N).map(line).collect::<String>();
+    let names = (0..N).map(|at| format!("u{at:05}")).collect::<Vec<_>>().join(", ");
+    let holes = vec!["?"; N].join(", ");
+    let lines = |argument: &dyn Fn(usize) -> String, order: &dyn Fn(usize) -> String, values: &str| {
+        let calls = each(&|at| format!("    a{at:05} = core.abs({})\n", argument(at)));
+        let waits = each(&|at| format!("    b{at:05} = core.abs(1.0{})\n", order(at)));
+        format!("{calls}{waits}    c = string.concat({values})\n    d = [{values}]\n")
+    };
+    let read = lines(&|at| format!("u{at:05}"), &|at| format!(", after: #l{at:05}"), &names);
+    let taken_out = lines(&|_| String::new(), &|_| String::new(), &holes);
+    let program = |lines: &str| format!("use core\nuse string\n\nfn f(x: f64) -> (y: f64) {{\n{lines}    y = x\n}}\n");
+    let fragment = format!("labcraft 1\n\nuse core\nuse string\n\nfn clipboard() -> () {{\n{read}}}\n");
+    let started = std::time::Instant::now();
+    gives(&program(""), paste(&fragment, 0, 0), &program(&taken_out));
+    let elapsed = started.elapsed();
+    assert!(elapsed < std::time::Duration::from_secs(10), "the paste that reads {N} names and waits for {N} labels took {elapsed:?}");
+}

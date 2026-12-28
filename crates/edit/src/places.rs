@@ -247,7 +247,7 @@ pub(crate) fn read_names(operand: &Operand, found: &mut Vec<Name>) {
 }
 
 /// Whether an operand reads a name that `wanted` takes.
-fn reads_one(operand: &Operand, wanted: &dyn Fn(Name) -> bool) -> bool {
+pub(crate) fn reads_one(operand: &Operand, wanted: &dyn Fn(Name) -> bool) -> bool {
     match operand {
         Operand::Path(path) => wanted(path.first),
         Operand::Bracket(_, unit) => bracket_name(unit).is_some_and(wanted),
@@ -256,17 +256,17 @@ fn reads_one(operand: &Operand, wanted: &dyn Fn(Name) -> bool) -> bool {
     }
 }
 
-/// Puts a hole wherever the operand reads `name`. Whether it changed.
-pub(crate) fn hole_where_read(operand: &mut Operand, name: Name) -> bool {
+/// Puts a hole wherever the operand reads a name that `wanted` takes. Whether it changed.
+pub(crate) fn hole_where_read(operand: &mut Operand, wanted: &dyn Fn(Name) -> bool) -> bool {
     match operand {
         Operand::Array(_, values) => {
             let mut changed = false;
             for value in values {
-                changed |= hole_where_read(value, name);
+                changed |= hole_where_read(value, wanted);
             }
             changed
         }
-        _ if reads(operand, name) => {
+        _ if reads_one(operand, wanted) => {
             *operand = Operand::Hole(operand.id());
             true
         }
@@ -327,19 +327,16 @@ pub(crate) fn leave_out_args(args: &mut Box<[Arg]>, holes: &HashSet<usize>, call
     *args = kept.into_boxed_slice();
 }
 
-/// Takes `name` out of the `after:` of the arguments (R-15): its value or its label. An empty `after:` goes. Whether it
+/// Takes each value and each label that `goes` takes out of the `after:` of the arguments (R-15). An empty `after:` goes. Whether it
 /// changed.
-pub(crate) fn out_of_after(args: &mut Box<[Arg]>, name: Name, label: bool) -> bool {
+pub(crate) fn out_of_after(args: &mut Box<[Arg]>, goes: impl Fn(&OrderRef) -> bool) -> bool {
     let mut changed = false;
     let mut kept: Vec<Arg> = Vec::with_capacity(args.len());
     for arg in std::mem::take(args).into_vec() {
         match arg {
             Arg::After { id, mut refs } => {
                 let before = refs.len();
-                refs.retain(|reference| match reference {
-                    OrderRef::Value(operand) => label || !reads(operand, name),
-                    OrderRef::Label(reference) => !label || reference.name != name,
-                });
+                refs.retain(|reference| !goes(reference));
                 changed |= refs.len() != before;
                 if !refs.is_empty() {
                     kept.push(Arg::After { id, refs });

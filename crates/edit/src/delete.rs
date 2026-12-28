@@ -161,7 +161,7 @@ pub(crate) fn take_out(edit: &mut Edit, judge: &dyn Judge, name: Name, label: bo
                 let function = edit.body_function_mut()?;
                 let Some(statement) = scope::statement_mut(function, loc) else { continue };
                 let Some(operand) = operand_mut(statement, *slot) else { continue };
-                if hole_where_read(operand, name)
+                if hole_where_read(operand, &|read| read == name)
                     && matches!(operand, labcraft_graph::Operand::Hole(_))
                     && let Slot::Arg(index) = slot
                 {
@@ -177,7 +177,10 @@ pub(crate) fn take_out(edit: &mut Edit, judge: &dyn Judge, name: Name, label: bo
     for loc in waiting {
         let function = edit.body_function_mut()?;
         if let Some(args) = scope::statement_mut(function, loc).and_then(args_mut) {
-            out_of_after(args, name, label);
+            out_of_after(args, |reference| match reference {
+                OrderRef::Value(operand) => !label && reads(operand, name),
+                OrderRef::Label(reference) => label && reference.name == name,
+            });
         }
     }
     Ok(())
