@@ -468,6 +468,9 @@ impl From {
 pub struct Stores {
     pub user: Map<String, Value>,
     pub project: Map<String, Value>,
+    /// What the system asks for, the default of a key of the user that the user did not set (architecture.md 11.5): the window
+    /// puts it here, a session has none.
+    pub system: Map<String, Value>,
     /// How many times the host gave the keys of the user ([`Session::set_user_settings`]). At 0, `user` is not theirs,
     /// and the window gives them; it knows from the count whether the session has taken the keys it gave last.
     pub given: u64,
@@ -478,7 +481,7 @@ pub struct Stores {
 impl Stores {
     /// The keys of the user alone, as a window without a session holds them.
     pub fn of_user(keys: &Map<String, Value>) -> Stores {
-        Stores { user: valid_keys(keys), project: Map::new(), given: 1, unread: None }
+        Stores { user: valid_keys(keys), given: 1, ..Stores::default() }
     }
 }
 
@@ -492,8 +495,13 @@ impl Stores {
         }
         match self.user.get(key.id).filter(|_| !key.project_only()) {
             Some(value) => (value.clone(), From::User),
-            None => (key.default_value(), From::Default),
+            None => (self.default_of(key), From::Default),
         }
+    }
+
+    /// What `key` gives when no store holds it: what the system asks for, else its default.
+    pub fn default_of(&self, key: &Key) -> Value {
+        self.system.get(key.id).cloned().unwrap_or_else(|| key.default_value())
     }
 
     /// What every key gives, as the window and the drawings read it.
@@ -912,7 +920,7 @@ pub(crate) struct Held {
 impl Held {
     pub(crate) fn read(ws: &dyn Workspace, root: &Path) -> Held {
         let (project, unread) = ProjectFile::read(ws, root);
-        Held { stores: Stores { user: Map::new(), project, given: 0, unread }, keep: None, drawn: None }
+        Held { stores: Stores { project, unread, ..Stores::default() }, keep: None, drawn: None }
     }
 
     /// The stores that the view follows.
@@ -992,6 +1000,18 @@ mod tests {
         assert_eq!(stores.get(find(THEME).unwrap()), (json!("light"), From::Default));
         assert!(stores.values().drag_pans);
         assert!(!stores.values().dark);
+    }
+
+    /// What the system asks for is a default: a key that the user set wins, on the default of the table too.
+    #[test]
+    fn the_system_gives_the_default_of_a_key_until_the_user_sets_it() {
+        let system = Map::from_iter([(THEME.to_owned(), json!("dark")), (REDUCED_MOTION.to_owned(), json!(true))]);
+        let mut stores = Stores { system, ..Stores::default() };
+        assert_eq!(stores.get(find(THEME).unwrap()), (json!("dark"), From::Default));
+        assert!(stores.values().dark && stores.values().reduced_motion);
+        stores.user.insert(THEME.to_owned(), json!("light"));
+        assert_eq!(stores.get(find(THEME).unwrap()), (json!("light"), From::User));
+        assert!(!stores.values().dark && stores.values().reduced_motion);
     }
 
     #[test]

@@ -136,6 +136,7 @@ fn the_settings_of_the_session_cross_whole() {
         project: serde_json::Map::from_iter([("editor.autopatch".to_owned(), json!(false))]),
         given: 2,
         unread: Some("it is not UTF-8".to_owned()),
+        ..Default::default()
     };
     assert_eq!(stores_of(&crate::host::settings_json(&stores).to_string()), stores);
 }

@@ -1122,6 +1122,9 @@ fn comes_back(had: &mut bool, focused: bool) -> bool {
 
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        // The reader given to the Craft runtime wakes the window when the answer changes; none where the system gives none.
+        let reduced = craft_ui_contract::runtime::env::system_appearance(ctx).appearance.reduced_motion;
+        self.ide.set_system(reduced.map(|on| (keyed::REDUCED_MOTION.to_owned(), json!(on))).into_iter().collect());
         self.ide.before_input(ctx);
         // Here, and not in `ui`, which eframe does not call while the window is minimized.
         let focused = input.viewports.values().any(|viewport| viewport.focused == Some(true));

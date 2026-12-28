@@ -17,7 +17,7 @@ use egui::FontData;
 use js_sys::Uint8Array;
 use labcraft_engine::settings;
 use labcraft_ide::{Host, Ide, Outward, Prefs, StartList};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -215,6 +215,7 @@ impl Page {
             smoke: None,
             guarded: false,
         };
+        page.ide.set_system(asked_by_the_system());
         // The folder and the function of the address; without one, the start page.
         let link = address();
         page.smoke = link.smoke.then(|| Smoke::start(link.reloaded));
@@ -453,30 +454,28 @@ impl eframe::App for Page {
     }
 }
 
-/// The settings of the user, from the storage of the browser; until the user changes one, those of the viewer of M0v,
-/// and the theme and the motion that the system asks for at each start.
+/// The settings of the user, from the storage of the browser; until the user changes one, those of the viewer of M0v.
 fn read_prefs() -> Prefs {
     if let Some(prefs) = stored(PREFS_KEY).and_then(|json| serde_json::from_str::<Prefs>(&json).ok()) {
         return prefs;
     }
     let mut prefs = Prefs::default();
-    let mut dark = prefers("(prefers-color-scheme: dark)");
-    match stored(VIEWER_THEME_KEY).as_deref() {
-        Some("dark") => dark = true,
-        Some("light") => dark = false,
-        _ => {}
-    }
     let keys = &mut prefs.settings;
-    if dark {
-        keys.insert(settings::THEME.to_owned(), json!("dark"));
-    }
-    if prefers("(prefers-reduced-motion: reduce)") {
-        keys.insert(settings::REDUCED_MOTION.to_owned(), json!(true));
+    if let Some(theme @ ("dark" | "light")) = stored(VIEWER_THEME_KEY).as_deref() {
+        keys.insert(settings::THEME.to_owned(), json!(theme));
     }
     if stored(VIEWER_STANDARD_KEY).as_deref() == Some("true") {
         keys.insert(settings::STANDARD_EVERYWHERE.to_owned(), json!(true));
     }
     prefs
+}
+
+/// The theme and the motion that the system asks for at this start: the window follows them until the user chooses, and keeps
+/// neither (architecture.md 11.5).
+fn asked_by_the_system() -> Map<String, Value> {
+    let theme = if prefers("(prefers-color-scheme: dark)") { "dark" } else { "light" };
+    let reduced = prefers("(prefers-reduced-motion: reduce)");
+    Map::from_iter([(settings::THEME.to_owned(), json!(theme)), (settings::REDUCED_MOTION.to_owned(), json!(reduced))])
 }
 
 /// Keeps the settings, which then replace those of the viewer of M0v.

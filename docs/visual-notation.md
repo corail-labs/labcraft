@@ -202,8 +202,8 @@ are the nodes that a `layout` section does not place (spec 11).
   node off the chain that a node of the chain comes to cover goes up above that node of the chain.
 - **When the file changes**, in the live viewer, the nodes glide from their old place to the new one in
   about 150 ms, so that one sees what moved. There is no glide when the setting
-  `appearance.reduced_motion` is on, nor on the web page when the system asks for reduced motion, as long as the page keeps
-  no preference; the desktop does not read what the system asks yet (#917). The drawing at the end is always the one computed from the file. The update time of
+  `appearance.reduced_motion` is on; until the user sets it, it is what the system asks for, on the desktop as on the web
+  page. The drawing at the end is always the one computed from the file. The update time of
   scenario 6 runs to the new drawing; the glide comes after it. A node is followed across the change by
   the body that holds it (the function, an arm, a loop body) and the name that designates it in the
   `layout` section (spec 11: its label or the name of its line); a node with no name, by its rank among

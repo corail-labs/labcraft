@@ -1574,9 +1574,10 @@ shown, at three zooms, in `tests/harness`); 60 frames/s is measured by hand befo
   triangles one ear at a time, as the SVG fills it, up to 512 points. The tabs are culled as the groups are.
 - **The glide** (2.1): when a new drawing comes, each node goes from its old place to its new one in about 150 ms,
   eased, found by its key; the new wires and the marks show at the end. The host asks for it when the file of the
-  function shown changed, not for another function. No glide when the system asks for reduced motion:
-  `prefers-reduced-motion` in the browser; on the desktop, where egui does not report it, a preference of the
-  viewer, until the platform gives it.
+  function shown changed, not for another function. No glide when `appearance.reduced_motion` is on; until the user sets it,
+  it is what the system asks for: `prefers-reduced-motion` in the browser, read when the page starts; on the desktop, what
+  `craft-platform` reads (the animation effects of Windows, "Reduce motion" of macOS, the portal, GNOME or KDE on Linux),
+  followed while the window is open. Where the system gives no answer, it is off.
 - **Tooltips** come from the index of the `Drawing`: the full name of what a node calls, the value of a wire,
   the values over the iterations of a loop (6.1), each cut at 200 code points (notation 2.3).
 
@@ -1692,8 +1693,9 @@ not hosted.
   could not be loaded) is said as such, not as a trap of the folder, and not started again for the same files. The
   preference of the standard view kept in the browser is the one the session has: a command that trapped changed
   nothing.
-- **The preferences** (theme, standard view everywhere) are kept in the storage of the browser; the theme follows the
-  system until it is chosen, and the glide follows `prefers-reduced-motion`.
+- **The preferences** (theme, standard view everywhere) are kept in the storage of the browser; the theme and the motion
+  follow the system until they are chosen. What the system asks for is the default of the key (`Ide::set_system`), asked at
+  each start and never stored: another setting that changes stores neither.
 - **The address** (`link`, tested without a browser): `?folder=` names a bundled folder and `?fn=` its function;
   a function without a folder is one of the examples, and the examples without a function open on `check_voltage`, through
   `Session::open_on`, so that no other function is drawn or opened; the link of the start page opens them on

@@ -230,7 +230,8 @@ impl Default for Prefs {
 
 impl Prefs {
     /// The settings that an earlier LabCraft kept as fields go into `settings`, once; a key already there wins, and a
-    /// value that is the default is not written. Whether anything changed.
+    /// value that is the default is not written, but for a key whose default the system gives, where it can be a choice.
+    /// Whether anything changed.
     pub fn take_fields(&mut self) -> bool {
         if self.fields_taken {
             return false;
@@ -258,7 +259,8 @@ impl Prefs {
         for (id, value) in given {
             let Some(value) = value else { continue };
             let Some(key) = keyed::find(id) else { continue };
-            if value != key.default_value() && key.refuses(&value).is_none() && !self.settings.contains_key(id) {
+            let from_system = matches!(id, keyed::THEME | keyed::REDUCED_MOTION);
+            if (from_system || value != key.default_value()) && key.refuses(&value).is_none() && !self.settings.contains_key(id) {
                 self.settings.insert(id.to_owned(), value);
             }
         }
@@ -420,6 +422,8 @@ pub struct Ide {
     prefs_changed: bool,
     /// What the settings give now (commands.md 9.7): those of the session with a project, else those the window keeps.
     settings: Values,
+    /// What the system asks for ([`Ide::set_system`]).
+    system: Map<String, Value>,
     /// The settings of the session last read.
     settings_seen: Option<Arc<Stores>>,
     /// How many times the session will have been given the keys of the user (`Stores::given`): what it published before it
@@ -745,6 +749,7 @@ impl Ide {
         Ide {
             installed_look: settings.look.clone(),
             settings,
+            system: Map::new(),
             settings_seen: None,
             settings_due: 0,
             settings_kept: None,
@@ -1172,6 +1177,23 @@ impl Ide {
         }
     }
 
+    /// What the system asks for, by key of the user (commands.md 9.7): the default of a key that the user did not set, followed
+    /// from now on and never kept as theirs (architecture.md 11.5).
+    pub fn set_system(&mut self, asked: Map<String, Value>) {
+        if self.system == asked {
+            return;
+        }
+        self.system = asked;
+        // No project holds one of these keys: those of the user are enough.
+        let now = self.over_system(Stores::of_user(&self.prefs.settings)).values();
+        self.apply(Values { dark: now.dark, reduced_motion: now.reduced_motion, ..self.settings.clone() });
+    }
+
+    /// `stores` with what the system asks for.
+    fn over_system(&self, stores: Stores) -> Stores {
+        Stores { system: self.system.clone(), ..stores }
+    }
+
     /// Gives the session the keys of the user, `given` times given them until now.
     fn give_settings(&mut self, host: &dyn Host, given: u64) {
         host.set_user_settings(&self.prefs.settings);
@@ -1219,7 +1241,7 @@ impl Ide {
                         self.prefs.settings.clone_from(&view.settings.user);
                         self.prefs_changed = true;
                     }
-                    view.settings.values()
+                    self.over_system(Stores::clone(&view.settings)).values()
                 } else {
                     // A session that does not hold the keys of the user yet, a new one or a worker started again: given.
                     self.give_settings(host, 0);
@@ -1233,9 +1255,14 @@ impl Ide {
                 }
                 self.settings_seen = None;
                 self.settings_kept = Some(self.prefs.settings.clone());
-                Stores::of_user(&self.prefs.settings).values()
+                self.over_system(Stores::of_user(&self.prefs.settings)).values()
             }
         };
+        self.apply(settings);
+    }
+
+    /// The window follows `settings`, and its canvases with it.
+    fn apply(&mut self, settings: Values) {
         if settings == self.settings {
             return;
         }
@@ -1248,7 +1275,7 @@ impl Ide {
 
     /// The keys the window keeps, with those of the project the session read.
     fn window_stores(&self, view: &Published) -> Stores {
-        Stores { project: view.settings.project.clone(), ..Stores::of_user(&self.prefs.settings) }
+        self.over_system(Stores { project: view.settings.project.clone(), ..Stores::of_user(&self.prefs.settings) })
     }
 
     /// Writes a setting in the store of the user: by `settings.set` with a project, in the settings the window keeps
@@ -1290,7 +1317,7 @@ impl Ide {
             return;
         }
         let stores = match host {
-            Some(_) if view.settings.given > 0 => Stores::clone(&view.settings),
+            Some(_) if view.settings.given > 0 => self.over_system(Stores::clone(&view.settings)),
             _ => self.window_stores(view),
         };
         let mut libraries: Vec<String> =
@@ -8237,6 +8264,10 @@ mod prefs_tests {
         assert_eq!(prefs.settings.get(keyed::DRAG_PANS), Some(&json!(false)), "the key already there");
         assert!(!prefs.settings.contains_key(keyed::LOOK) && !prefs.settings.contains_key(keyed::PREVIEW_TABS), "defaults");
         assert!(!prefs.take_fields(), "once");
+        let mut light: Prefs = serde_json::from_str(r#"{ "dark": false, "reduced_motion": false }"#).unwrap();
+        light.take_fields();
+        let kept = json!({ "appearance.theme": "light", "appearance.reduced_motion": false });
+        assert_eq!(serde_json::Value::Object(light.settings), kept, "they can be a choice of the user, over what the system asks for");
         let written = serde_json::to_value(&prefs).unwrap();
         assert!(written.get("dark").is_none() && written.get("fields_taken") == Some(&json!(true)), "{written}");
     }

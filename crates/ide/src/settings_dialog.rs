@@ -119,7 +119,7 @@ impl Dialog {
 /// The value that the store shown gives `key`: in `User`, that of the user's store, which a key of the project would
 /// hide; in `Project`, the one in force.
 fn shown(key: &Key, stores: &Stores, project: bool) -> Value {
-    if project { stores.get(key).0 } else { stores.user.get(key.id).cloned().unwrap_or_else(|| key.default_value()) }
+    if project { stores.get(key).0 } else { stores.user.get(key.id).cloned().unwrap_or_else(|| stores.default_of(key)) }
 }
 
 /// The keys that `search` keeps, by group. The web serves no agent (ide.md 12) and checks for no newer version, since it
@@ -141,11 +141,13 @@ fn row(key: &'static Key, stores: &Stores, project: bool, functions: &[String]) 
     let held = if project { in_project } else { stores.user.contains_key(key.id) };
     // In `User`, the project's value is in force over the user's.
     let hidden = !project && key.project && in_project;
-    // The other store's say on a key: the value that hides the user's, or where the project's tab takes its own from.
+    // The value that hides the user's, or where the value shown comes from when the store shown does not hold it.
     let note = if hidden {
         stores.project.get(key.id).map(|value| format!("Project: {}", said(key, value)))
+    } else if stores.user.contains_key(key.id) {
+        (project && key.project && !in_project).then(|| "From your settings".to_owned())
     } else {
-        (project && key.project && !in_project && stores.user.contains_key(key.id)).then(|| "From your settings".to_owned())
+        stores.system.contains_key(key.id).then(|| "From the system".to_owned())
     };
     let control = match key.kind {
         Kind::Bool(_) => Control::Toggle(value.as_bool().unwrap_or_default()),
@@ -397,6 +399,20 @@ mod tests {
         assert_eq!(row(operator, &stores, false, &[]).locked.as_deref(), Some("Project only"), "only a project holds it");
         assert_eq!(row(operator, &stores, true, &[]).locked, None);
         assert_eq!(row(theme, &stores, false, &[]).locked, None);
+    }
+
+    /// A key that the user did not set shows what the system asks for, with no marker and no `Reset`.
+    #[test]
+    fn a_row_shows_what_the_system_asks_for_until_the_user_sets_it() {
+        let key = find(labcraft_engine::settings::REDUCED_MOTION).unwrap();
+        let mut stores = Stores { system: Map::from_iter([(key.id.to_owned(), json!(true))]), ..Stores::default() };
+        let shown = |stores: &Stores| {
+            let row = row(key, stores, false, &[]);
+            (row.control, row.reset, row.note)
+        };
+        assert_eq!(shown(&stores), (Control::Toggle(true), false, Some("From the system".to_owned())));
+        stores.user.insert(key.id.to_owned(), json!(false));
+        assert_eq!(shown(&stores), (Control::Toggle(false), true, None));
     }
 
     /// `panel.operator_window` (commands.md 9.9): `None`, then the functions of the project; the choice writes the name, and

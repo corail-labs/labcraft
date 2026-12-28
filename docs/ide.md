@@ -306,7 +306,8 @@ a combo box for more); `Library colors` and the policies list theirs under the r
 a **marker**, a bar in the accent colour on the left of its row, and `Reset` beside its control, which takes it out of
 that store; a key at its default shows neither. The bar says on hover where the value comes from, `User` or `Project`,
 and in `User` that the project hides it. Beside its control, in `User` a key that the project holds says the project’s
-value, which is in force (“Project: Stay”), and in `Project` a key that only the user holds says “From your settings”.
+value, which is in force (“Project: Stay”), and in `Project` a key that only the user holds says “From your settings”. A key that the user did not set and that follows
+the system (`Reduced motion`, and `Theme` on the web page) says “From the system”.
 In `Project`, a key that a project may not hold is greyed, with “User only” on hover; in `User`, a key that only a project
 holds (`Operator window`) is greyed, with “Project only”. `Library colors` lists the
 libraries that the project can call (those of `Palette`), each with the colour the user picked, with `Reset`, or “From

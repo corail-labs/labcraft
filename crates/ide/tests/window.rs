@@ -2290,6 +2290,51 @@ fn a_toggle_of_the_menus_writes_the_key_of_the_user() {
     assert_eq!(harness.state().host.snapshot().view.settings.user.get("appearance.theme"), Some(&json!("light")));
 }
 
+/// What the system asks for is the default of the theme and of the motion (architecture.md 11.5): the window follows it, with a
+/// project and at the next start, and another setting changed keeps neither as a choice of the user (#917). A theme that the
+/// user chose stays, whatever the system asks for, `light` too, the default of the table.
+#[test]
+fn what_the_system_asks_for_is_followed_and_never_kept() {
+    fn asked(harness: &mut Harness<'_, State>, theme: &str, reduced: bool) {
+        let system = json!({ "appearance.theme": theme, "appearance.reduced_motion": reduced });
+        harness.state_mut().ide.set_system(system.as_object().unwrap().clone());
+        steps(harness, 4);
+    }
+    fn reduced(harness: &mut Harness<'_, State>) -> bool {
+        use egui_kittest::kittest::NodeT as _;
+        harness.get_by_label("Settings…").click();
+        steps(harness, 4);
+        let toggle = harness.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Reduced motion");
+        let on = toggle.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
+        harness.key_press(Key::Escape);
+        steps(harness, 4);
+        on
+    }
+    let mut first = harness(fake());
+    steps(&mut first, 4);
+    asked(&mut first, "dark", true);
+    assert_eq!((first.ctx.theme(), reduced(&mut first)), (egui::Theme::Dark, true));
+    first.get_by_label("Types in colour").click();
+    steps(&mut first, 4);
+    let kept = first.state().ide.prefs();
+    assert_eq!(Value::Object(kept.settings.clone()), json!({ "appearance.color_by_type": false }));
+    assert_eq!(first.state().host.snapshot().view.settings.user, kept.settings);
+
+    // A start later, once the system asks for the opposite.
+    let kept: Prefs = serde_json::from_value(serde_json::to_value(kept).unwrap()).unwrap();
+    let mut later = harness_with(fake(), kept);
+    steps(&mut later, 4);
+    asked(&mut later, "light", false);
+    assert_eq!((later.ctx.theme(), reduced(&mut later)), (egui::Theme::Light, false));
+    asked(&mut later, "dark", true);
+    from_palette(&mut later, "ide.dark");
+    assert_eq!(later.state().ide.prefs().settings.get("appearance.theme"), Some(&json!("light")));
+    for theme in ["light", "dark"] {
+        asked(&mut later, theme, false);
+        assert_eq!((later.ctx.theme(), reduced(&mut later)), (egui::Theme::Light, false), "{theme}");
+    }
+}
+
 /// Color by type (notation 4.3) is on by default; the status bar switches it, and the drawing follows (ide.md 2).
 #[test]
 fn the_status_bar_switches_color_by_type_and_the_drawing_follows() {
