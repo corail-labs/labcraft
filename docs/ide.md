@@ -54,8 +54,8 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
 
 - **The top bar is the title bar**, 36 points high (32 for a bar that has a title alone: that of a detached window, and of the window
   as narrow as a column, section 9): the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Go`, `Run`, `Help`; undo and redo;
-  the arrows of Back and Forward (section 3); in the middle, the name of the project and the field that opens the command palette
-  (section 5); on the right, the state of the agent (section 8), the version (with the mark of a newer version,
+  the arrows of Back and Forward (section 3); in the middle, the name of the folder of the project, in the field that opens the command palette
+  (section 5), whose hover adds the whole path; on the right, the state of the agent (section 8), the version (with the mark of a newer version,
   below), the settings, the buttons of the
   interface (three toggles that show or fold the left, the bottom and the right area, a sun or a moon that switches to
   the light or the dark theme, as in the other Craft apps, then the mode “Every function in its window” of section 9) and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window, a double click

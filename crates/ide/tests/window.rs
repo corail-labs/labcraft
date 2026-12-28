@@ -50,6 +50,8 @@ struct Fake {
     settings_given: RefCell<Vec<serde_json::Map<String, Value>>>,
     /// The number of the session: another one is another project, whatever its folder.
     number: u64,
+    /// The folder of the project, as the app shows it.
+    folder: &'static str,
 }
 
 impl Fake {
@@ -99,7 +101,7 @@ impl Host for Fake {
         let steps = Arc::new(session.steps_done().map(labcraft_ide::LastStep::of).collect());
         Snapshot {
             view: session.view().clone(),
-            project: Some("/p".to_owned()),
+            project: Some(self.folder.to_owned()),
             notices: self.notices.borrow().clone(),
             session: self.number,
             waiting: None,
@@ -190,6 +192,7 @@ fn fake_in(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>, shipp
         slow_settings: std::cell::Cell::default(),
         settings_given: RefCell::default(),
         number: 0,
+        folder: "/p",
     }
 }
 

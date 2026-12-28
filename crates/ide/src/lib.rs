@@ -1707,7 +1707,7 @@ impl Ide {
             .show_separator_line(false)
             .show(ui, |ui| {
                 let in_column = self.areas.is_column();
-                let folder = self.project_name().filter(|_| in_column);
+                let folder = self.project_name();
                 let bar = Bar {
                     // The logo: the mark and the name.
                     mark: Some(brand_mark()),
@@ -1717,7 +1717,8 @@ impl Ide {
                     redo: (self.history.redo.is_some(), self.history.redo.clone()),
                     back: (back.0, Hover::new("Back", back_key.as_deref()).says(&back.1)),
                     forward: (forward.0, Hover::new("Forward", forward_key.as_deref()).says(&forward.1)),
-                    project: folder.as_deref().or(snapshot.project.as_deref()),
+                    project: folder.as_deref(),
+                    path: snapshot.project.as_deref(),
                     palette_key: palette_key.as_deref(),
                     right: &right,
                     areas: &toggles,
@@ -1732,10 +1733,9 @@ impl Ide {
                 }
                 // The body of the room would take the spacing of the runtime between the rows of the bar as a column.
                 let spacing = ui.spacing().item_spacing;
-                let project = snapshot.project.as_deref().unwrap_or_default();
                 craft_ui_contract::contract::ShowContainer::show(room, ui, |ui, _| {
                     ui.spacing_mut().item_spacing = spacing;
-                    if in_column { top_bar::column(ui, &bar, project) } else { top_bar::show(ui, &bar) }
+                    if in_column { top_bar::column(ui, &bar) } else { top_bar::show(ui, &bar) }
                 })
                 .inner
                 .unwrap_or_default()
