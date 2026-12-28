@@ -48,13 +48,14 @@ Run on a machine with fewer CPUs than targets, the targets share them and each f
 
 `run.sh` runs one target, for a number of seconds of fuzzing: with one worker they count from the end of the reading of
 the seeds, so that a slower reading (more seeds, a slower check) does not eat them. libFuzzer has no option for that:
-`run.sh` gives it twice the time more to read the seeds, and stops it with SIGINT once it has fuzzed the time given, on
-which libFuzzer prints its stats and exits 72, a run that passed; stopped so, it skips the check of LeakSanitizer at its
-exit, and still looks for a leak input by input. It fails with exit 4 when the seeds took more than twice the time,
-so that libFuzzer fuzzed less than 90% of it, and with exit 1 when `run.sh` could not find it to stop it. It also fails,
-with exit 3, when libFuzzer stopped by itself before 90% of the time it was given (three times the time asked, with one
-worker), which it calls a success when its clock jumps. The time is read from
-`/proc/uptime`, which setting the clock does not move; it still counts a suspend, and without it (macOS) the check
+`run.sh` gives it twice the time more to read the seeds, and stops it with SIGUSR1 once it has fuzzed the time given, on
+which libFuzzer ends the input it is at, prints its stats and exits 0; stopped so, it skips the check of LeakSanitizer
+at its exit, and still looks for a leak input by input. SIGINT would stop it at once, but its handler allocates memory,
+which can wait for ever when the signal came inside the allocator, the likely cause of #1113. It fails with exit 4 when
+the seeds took more than twice the time, so that libFuzzer fuzzed less than 90% of it, and with exit 1 when `run.sh`
+could not find it to stop it. It also fails, with exit 3, when libFuzzer stopped by itself before 90% of the time it was
+given (three times the time asked, with one worker), which it calls a success when its clock jumps. The time is read
+from `/proc/uptime`, which setting the clock does not move; it still counts a suspend, and without it (macOS) the check
 cannot see a jump. It fails with exit 4 when libFuzzer fuzzed less than a tenth of the time: it does not cut the reading
 of the seeds short, and a run that spent its time there ends as a success. `bash fuzz/run.sh <target> --replay <file>` runs one input again, alone, with the same limits. `--release` with debug assertions and AddressSanitizer are the defaults of `cargo fuzz`.
 

@@ -10,11 +10,13 @@
 # alone too. A crash, an out-of-memory or a leak still stops the run; one on a seed shows only as the file libFuzzer wrote,
 # so any other file written meanwhile, but a slow unit, fails the run too.
 #
-# With one worker, SECONDS count from the end of the reading of the seeds (`INITED`), so that a slower reading does not eat
-# the fuzzing. libFuzzer has no option for that: run.sh gives it twice SECONDS more to read them, and once it has fuzzed
-# SECONDS stops it with SIGINT, on which it prints its stats and exits 72, a run that passed. Stopped so, libFuzzer skips the
-# check of LeakSanitizer at its exit; it still looks for a leak input by input. It fails when the seeds took more than
-# their share, so that libFuzzer fuzzed less than 90% of SECONDS, and when run.sh could not find it to stop it.
+# With one worker, SECONDS count from the end of the reading of the seeds (`INITED`), so that a slower reading does not
+# eat the fuzzing. libFuzzer has no option for that: run.sh gives it twice SECONDS more to read them, and once it has
+# fuzzed SECONDS stops it with SIGUSR1, on which it ends the input it is at, prints its stats and exits 0. Not with
+# SIGINT: the handler of libFuzzer then allocates memory, which can wait for ever when the signal came inside the
+# allocator, the likely cause of #1113. Stopped so, libFuzzer skips the check of LeakSanitizer at its exit; it still
+# looks for a leak input by input. It fails when the seeds took more than their share, so that libFuzzer fuzzed less
+# than 90% of SECONDS, and when run.sh could not find it to stop it.
 #
 # It also fails when libFuzzer spent its time reading the seeds: it fuzzed less than a tenth of SECONDS (with several
 # workers, which read the seeds within SECONDS).
@@ -106,7 +108,7 @@ fuzzer() {
     done
 }
 
-# Once libFuzzer has fuzzed SECONDS, SIGINT; nothing when it has already ended, on a crash.
+# Once libFuzzer has fuzzed SECONDS, SIGUSR1; nothing when it has already ended, on a crash.
 stop_after() {
     # The sleep ends with it when run.sh ends it first.
     local pid
@@ -117,7 +119,7 @@ stop_after() {
     pid=$(fuzzer)
     [ -n "$pid" ] || return 0
     touch "$stopped"
-    kill -INT "$pid" 2> /dev/null || true
+    kill -USR1 "$pid" 2> /dev/null || true
 }
 
 mark() {
@@ -145,24 +147,14 @@ touch "target/$target.started"
 trap 'if [ -r "$stopper" ]; then kill "$(cat "$stopper")" 2> /dev/null || true; fi' EXIT
 start=$(now)
 status=0
-# Run in the background, as side_by_side.sh does, it inherits SIGINT ignored; libFuzzer sets its own handler all the same.
 cargo fuzz run "$target" "${folders[@]}" -- \
     ${fork[@]+"${fork[@]}"} -max_total_time="$total" -max_len=65536 -timeout="$timeout" -print_final_stats=1 2>&1 |
     mark | tee "$log" || status=$?
 end=$(now)
 elapsed=$((end - start))
 
-# Stopped by run.sh, libFuzzer exits 72 and cargo fuzz fails: that run passed, unless a crash wrote its file as the signal
-# came. Any other failure is the run's.
-if [ -e "$stopped" ] && grep -q 'libFuzzer: run interrupted; exiting' "$log"; then
-    written=$(find "artifacts/$target" -newer "target/$target.started" -type f ! -name 'slow-unit-*')
-    if [ -n "$written" ]; then
-        echo "error: libFuzzer wrote $written as run.sh stopped it" >&2
-        exit 1
-    fi
-elif [ "$status" -ne 0 ]; then
-    exit "$status"
-fi
+# Stopped by run.sh, libFuzzer exits 0, unless the input it was at crashed.
+[ "$status" -eq 0 ] || exit "$status"
 
 if [ ! -e "$stopped" ] && [ "$elapsed" -lt $((total * 9 / 10)) ]; then
     runs=$(sed -n 's/^stat::number_of_executed_units: *//p' "$log")
