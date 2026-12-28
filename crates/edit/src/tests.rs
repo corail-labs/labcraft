@@ -981,6 +981,47 @@ fn a_wire_to_an_output_that_closes_a_cycle_by_its_name_is_refused() {
     assert_eq!(refused(before, connect("a", "V"), "wire.cycle").parameter, None);
 }
 
+/// Reading `y` reads the output, which `y = x` gives (R-2). A value that reads it, itself, by an `after:` or in the body of its structure,
+/// would take its name and read itself, which only a carry allows (spec 5.2, `LC4001`).
+#[test]
+fn a_wire_to_an_output_from_what_reads_it_is_a_cycle() {
+    let replace = |from: &str| Op::WireConnect {
+        file: FILE.to_owned(),
+        from: from.to_owned(),
+        to: "output y".to_owned(),
+        replace: true,
+        accept_mismatch: false,
+        arm: None,
+        through: None,
+    };
+    let of = |lines: &str| format!("use core\n\nfn f(x: f64, on: bool) -> (y: f64) {{\n{lines}}}\n");
+    for lines in [
+        "    y = x\n    s = core.add(y, x)\n",
+        "    y = x\n    s = core.abs(x, after: y)\n",
+        "    y = x\n    s = match on {\n        true => yield y\n        false => yield x\n    }\n",
+        "    y = x\n    s = for i in 0..3 {\n        d = core.add(x, y)\n        last d\n    }\n",
+        // Nothing gives `y` yet.
+        "    s = core.add(y, x)\n",
+    ] {
+        assert_eq!(refused(&of(lines), replace("s"), "wire.cycle").parameter, Some("to"), "{lines}");
+    }
+    // The node that gives `y` takes back a name of its own, and `s` reads that one.
+    gives(&of("    y = core.add(x, x)\n    s = core.abs(y)\n"), replace("s"), &of("    sum = core.add(x, x)\n    y = core.abs(sum)\n"));
+    // The line that gave `y` stood before that of `s`.
+    gives(&of("    y = x\n    s = core.abs(x)\n"), replace("s"), &of("    y = core.abs(x)\n"));
+    // `[V]` reads no value (R-5), and the name of an input reads the input (R-2).
+    gives(
+        "use core\n\nfn f(raw: f64) -> (V: f64[V]) {\n    b = core.with_unit(raw, [V])\n}\n",
+        connect("b", "V"),
+        "use core\n\nfn f(raw: f64) -> (V: f64[V]) {\n    V = core.with_unit(raw, [V])\n}\n",
+    );
+    gives(
+        "use core\n\nfn f(x: f64, y: f64) -> (y: f64) {\n    y = x\n    s = core.abs(y)\n}\n",
+        replace("s"),
+        "use core\n\nfn f(x: f64, y: f64) -> (y: f64) {\n    s = core.abs(y)\n    y = s\n}\n",
+    );
+}
+
 #[test]
 fn an_output_given_already_is_replaced_only_when_asked() {
     let before = "use core\n\nfn f(x: f64) -> (y: f64) {\n    s = core.abs(x)\n    y = core.add(x, x)\n}\n";

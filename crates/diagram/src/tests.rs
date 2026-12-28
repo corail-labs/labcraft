@@ -3656,6 +3656,87 @@ fn a_wire_from_a_notch_into_what_makes_its_value_is_a_cycle() {
     ]);
 }
 
+/// Commands.md 6.7, "A field of a value": an output of the function, an `after:` and the parts of a structure take a value itself. The notch of
+/// `r = s.low` shows a path, which none of them takes and an input of a node does.
+#[test]
+fn a_wire_from_the_notch_of_a_field_goes_only_where_a_field_does() {
+    let lines = format!(
+        "    s = limits_of(x)\n    r = s.low\n{}    o = x\n    a = core.abs(x)\n    c = for i in xs {{\n        collect i\n    }}\n    t2, u = for i in xs, carry t = 0.0 {{\n        next t = i\n        last i\n    }}\n    v, e = match on {{\n        true => yield (x, w)\n        false => yield (w, x)\n    }}\n",
+        reads_r("y", "    ")
+    );
+    let ends = [
+        ("output o", "params.invalid"),
+        ("a.after", "params.invalid"),
+        ("c", "params.invalid"),
+        ("t2.next.t", "params.invalid"),
+        ("e", "params.invalid"),
+        ("a.x", "takes"),
+    ];
+    let row = |(to, expected)| ("y: f64, o: f64", lines.clone(), "s.low", to, expected);
+    check_the_notches(&ends.map(row));
+}
+
+/// What the drawing says of a wire between the value named `from`, a notch or not, and the output `z` of the function, drawn from each end.
+fn said_to_z(drawing: &crate::Drawing, from: &str) -> [&'static str; 2] {
+    let start = drawing.ports.iter().position(|port| !port.input && port.name == from).unwrap_or_else(|| panic!("no output {from}"));
+    let end = drawing.ports.iter().position(|port| port.input && port.name == "output z").unwrap();
+    [(start, end), (end, start)].map(|(from, to)| crate::wiring(drawing, from).swap_remove(to).map_or("no wire", |verdict| code_of(&verdict)))
+}
+
+/// Spec 5.2 and R-2: reading `z` reads the output `z`, which `z = x` gives. A wire into it from what reads it back, by its name, by a second name or
+/// further on, would make that node wait for itself, as `wire.connect` says. A value inside a structure goes out through the structure
+/// (commands.md 6.7), which then reads its own output when a body in it reads `z`.
+#[test]
+fn a_wire_to_an_output_that_its_source_reads_back_is_a_cycle() {
+    let arm =
+        |lines: &str| format!("    y = match on {{\n        true => {{\n{lines}            yield d\n        }}\n        false => yield x\n    }}\n");
+    let each = "    y = for i in xs {\n        d = core.add(i, z)\n        last d\n    }\n";
+    let back = "    n = core.neg(z)\n";
+    let rows = [
+        // The program of #1102.
+        ("z: f64", format!("    z = x\n{back}"), "n", "wire.cycle"),
+        ("z: f64", "    z = x\n    a = core.neg(z)\n    n = core.abs(a)\n".to_owned(), "n", "wire.cycle"),
+        ("z: f64", "    z = x\n    k = z\n    m = k\n    n = core.neg(m)\n".to_owned(), "n", "wire.cycle"),
+        ("z: f64", "    z = x\n    n = core.abs(x, after: z)\n".to_owned(), "n", "wire.cycle"),
+        ("z: f64", "    s = core.neg(x)\n    z = s\n    n = core.add(x, z)\n".to_owned(), "n", "wire.cycle"),
+        ("z: f64, y: f64", format!("    z = x\n{}", arm("            d = core.neg(z)\n")), "d", "wire.cycle"),
+        ("z: f64, y: f64", format!("    z = x\n{}", arm("            d = core.neg(z)\n")), "y", "wire.cycle"),
+        ("z: f64, y: f64", format!("    z = x\n{}", arm("            k = z\n            d = core.neg(k)\n")), "d", "wire.cycle"),
+        // Any value of the loop goes out through the loop, the element of `xs` too.
+        ("z: f64, y: f64", format!("    z = x\n{each}"), "d", "wire.cycle"),
+        ("z: f64, y: f64", format!("    z = x\n{each}"), "i", "wire.cycle"),
+        // The notch shows `k`, a second name of the output.
+        ("z: f64, y: f64", format!("    z = x\n    k = z\n    r = k\n{}", reads_r("y", "    ")), "k", "wire.cycle"),
+        // `m`, beside what reads `z`; `s`, which `z` reads already; the input `w`.
+        ("z: f64", format!("    z = x\n{back}    m = core.abs(x)\n"), "m", "takes"),
+        ("z: f64", format!("    s = core.abs(x)\n    z = s\n{back}"), "s", "takes"),
+        ("z: f64", format!("    z = x\n{back}"), "w", "takes"),
+        // What gives `z` by a node or by a field keeps its readers, under a name of its own (notation 2.4).
+        ("z: f64", format!("    z = core.abs(x)\n{back}"), "n", "takes"),
+        ("z: f64", format!("    s = limits_of(x)\n    z = s.low\n{back}"), "n", "takes"),
+        // The `z` of the loop is the element of `xs` (R-3).
+        ("z: f64, y: f64", "    z = x\n    y = for z in xs {\n        d = core.neg(z)\n        last d\n    }\n".to_owned(), "y", "takes"),
+    ];
+    let mut wrong = Vec::new();
+    for (outputs, lines, from, expected) in &rows {
+        let main = format!("labcraft 1\n\nuse core\n\nfn main(x: f64, w: f64, xs: [f64], on: bool) -> ({outputs}) {{\n{lines}}}\n");
+        let of_a_field = "labcraft 1\n\nfn limits_of(v: f64) -> (made: Limits) {\n    made = Limits { low: v }\n}\n";
+        let drawing = drawing_with(&[("main.lcf", main.as_str()), ("Limits.lct", LIMITS), ("limits_of.lcf", of_a_field)]);
+        let said = said_to_z(&drawing, from);
+        if said != [*expected; 2] {
+            wrong.push(format!("{lines}{from} -> z: {said:?}, expected {expected}\n"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // Nothing gives `z` yet, and `n` reads it.
+    let open = "labcraft 1\n\nuse core\n\nfn main(x: f64) -> (z: f64) {\n    n = core.neg(z)\n    m = core.neg(x)\n}\n";
+    let drawing = drawing_that_says(&[("main.lcf", open)], &["LC4002"]);
+    assert_eq!(["n", "m"].map(|from| said_to_z(&drawing, from)), [["wire.cycle"; 2], ["takes"; 2]]);
+    // The name of an input reads the input, not the output of that name (R-2).
+    let passed = "labcraft 1\n\nuse core\n\nfn main(z: f64, x: f64) -> (z: f64) {\n    n = core.neg(z)\n    z = x\n}\n";
+    assert_eq!(said_to_z(&drawing_of(passed), "n"), ["takes"; 2]);
+}
+
 /// Commands.md 6.7, "Out of an arm": the line `n = s` stands in an arm or in a loop, and a wire from its notch to a node outside leaves that
 /// structure, which gives the value from then on. The wire closes a cycle where that node feeds the structure, though the node does not feed
 /// `s` (`c`), and none where the node feeds neither (`d`).

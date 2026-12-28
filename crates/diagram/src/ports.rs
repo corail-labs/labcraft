@@ -9,6 +9,7 @@ use labcraft_types::{Fit, FitKey, Ty, TyId, TypeTable, Unit};
 
 use crate::graph::{self, Edge, Graph, Kind, StructureKind};
 use crate::place::{Placement, TerminalLabel};
+use crate::reframing::{Names, Source, inputs, waits};
 use crate::shape::{Area, Drawing, FieldOf, FieldPill, Holds, PillOf, Port};
 use crate::size;
 
@@ -746,7 +747,8 @@ pub enum Verdict {
 
 /// What each port would do with a wire drawn from `from`, by its index in [`Drawing::ports`]: none for a port that is
 /// no end of such a wire (the same direction, or one that no command wires yet). From an input, the wire goes back to an
-/// output: each output is judged as the start of a wire to `from`.
+/// output: each output is judged as the start of a wire to `from`. The notch of a field (`s.low`) starts a wire of that path, which only a port
+/// that [`takes_field`] takes.
 pub fn wiring(drawing: &Drawing, from: usize) -> Vec<Option<Verdict>> {
     wiring_as(drawing, from, None)
 }
@@ -811,7 +813,14 @@ fn wiring_as(drawing: &Drawing, from: usize, field: Option<&FieldOf>) -> Vec<Opt
     let mut makers = HashMap::new();
     let mut made_by = |source| values.made_by(source, &mut makers);
     let ahead = if start.input { None } else { made_by(start).map(|placed| graph.reaching(placed)) };
-    let behind = if start.input { start.placed.map(|placed| graph.reached(drawing, placed)) } else { None };
+    // Only a wire to an output of the function asks what reads that output back; what reads each one, once each.
+    let readers = (!start.input || start.placed.is_none()).then(|| Readers::of(drawing));
+    let mut read_back: HashMap<&str, ReadBack<'_>> = HashMap::new();
+    let behind = match start.placed {
+        _ if !start.input => None,
+        Some(placed) => Some(graph.reached(drawing, placed)),
+        None => readers.as_ref().map(|readers| walk(&graph.readers, readers.back(start).nodes)),
+    };
     // What each structure reads, deep, once each.
     let mut upstream: HashMap<usize, HashSet<usize>> = HashMap::new();
     drawing
@@ -852,6 +861,24 @@ fn wiring_as(drawing: &Drawing, from: usize, field: Option<&FieldOf>) -> Vec<Opt
                     }
                     _ => false,
                 },
+                // An output of the function: what reads it back, in the body of the function, reads the wire from then on (R-2). The value comes from
+                // its node there, or from the structure that it leaves.
+                (made_by, None) if target.body == 0 => readers.as_ref().is_some_and(|readers| {
+                    let read = read_back.entry(target.caption.as_str()).or_insert_with(|| readers.back(target));
+                    let given_by = match drawing.bodies.get(source.body).and_then(|body| body.owner) {
+                        Some(owner) => lifted(drawing, owner, 0),
+                        None => made_by,
+                    };
+                    let feeds_it = |made_by: usize| match &behind {
+                        Some(reached) => reached.contains(&made_by),
+                        None if read.nodes.is_empty() => false,
+                        None => {
+                            let reaching = upstream.entry(made_by).or_insert_with(|| graph.reaching(made_by));
+                            read.nodes.iter().any(|node| reaching.contains(node))
+                        }
+                    };
+                    (source.body == 0 && read.names.contains(source.name.as_str())) || given_by.is_some_and(feeds_it)
+                }),
                 _ => false,
             };
             Some(judge(drawing, &values, source, target, cycle, reading))
@@ -955,10 +982,90 @@ impl<'a> Values<'a> {
     }
 }
 
-/// A wire from `source` to `target`, judged in the order of `wire.connect`: the scope, the cycle, what the input holds,
+/// What reads an output of the function back (R-2), in the body of the function: once a wire ends at the output, it reads the value of that wire.
+#[derive(Default)]
+struct ReadBack<'d> {
+    /// The names that lines give the output, one after another (`k = z`, `m = k`).
+    names: HashSet<&'d str>,
+    /// The nodes that read the output by its name or by one of these, themselves or in a body that they hold.
+    nodes: Vec<usize>,
+}
+
+/// What reads a name: a port of a node or of the frame of a structure, by that node, or the line of the body of the function that gives a second
+/// name.
+#[derive(Clone, Copy)]
+enum Reader<'d> {
+    Node(usize),
+    Line(&'d str),
+}
+
+/// The reads of a drawing by the name that they read, each with its body: what [`Readers::back`] follows.
+struct Readers<'d> {
+    drawing: &'d Drawing,
+    names: Names<'d>,
+    by_name: HashMap<&'d str, Vec<(usize, Reader<'d>)>>,
+}
+
+impl<'d> Readers<'d> {
+    fn of(drawing: &'d Drawing) -> Readers<'d> {
+        let names = Names::of(drawing);
+        let mut by_name: HashMap<&str, Vec<(usize, Reader<'_>)>> = HashMap::new();
+        for read in inputs(drawing).into_iter().chain(waits(drawing, &names)) {
+            if let Some(node) = read.port.and_then(|port| drawing.ports.get(port)).and_then(|port| port.placed) {
+                by_name.entry(read.name).or_default().push((read.body, Reader::Node(node)));
+            }
+        }
+        for (body, found) in drawing.bodies.iter().enumerate() {
+            for (name, (shown, _)) in &found.undrawn_names {
+                by_name.entry(value_of(shown)).or_default().push((body, found.owner.map_or(Reader::Line(name), Reader::Node)));
+            }
+        }
+        Readers { drawing, names, by_name }
+    }
+
+    /// What reads `output`, an output of the function, back. Nothing when a node or a field gives the output: that value takes back a name of its
+    /// own when a wire replaces it, and its readers follow (notation 2.4).
+    fn back(&self, output: &'d Port) -> ReadBack<'d> {
+        let name = output.caption.as_str();
+        let line = self.drawing.bodies.first().and_then(|body| body.undrawn_names.get(name));
+        let read_back = match self.names.source(0, name) {
+            Some(Source::Line(_)) => line.is_some_and(|(shown, _)| !shown.contains('.')),
+            Some(_) => false,
+            // Nothing gives the output yet.
+            None => output.holds != Holds::Wire,
+        };
+        let mut found = ReadBack::default();
+        let mut pending = if read_back { vec![name] } else { Vec::new() };
+        while let Some(name) = pending.pop() {
+            for &(body, reader) in self.by_name.get(name).into_iter().flatten() {
+                // A name bound in a body between hides the output (R-3).
+                if !matches!(self.names.source(body, name), Some(Source::Line(0)) | None) {
+                    continue;
+                }
+                match reader {
+                    Reader::Node(node) => found.nodes.extend(lifted(self.drawing, node, 0)),
+                    // The line of another output that has the name of an input gives no name: reading it reads the input (R-2).
+                    Reader::Line(second) if second == output.caption || self.names.source(0, second) != Some(Source::Line(0)) => {}
+                    Reader::Line(second) => {
+                        if found.names.insert(second) {
+                            pending.push(second);
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
+/// A wire from `source` to `target`, judged in the order of `wire.connect`: whether a field goes there, the scope, the cycle, what the input holds,
 /// the type.
 fn judge(drawing: &Drawing, values: &Values<'_>, source: &Port, target: &Port, cycle: bool, field: Option<&FieldOf>) -> Verdict {
     let refused = |code: &'static str, message: String| Verdict::Refused { refusal: Refusal { code, message }, wrong_type: false };
+    if source.notch && source.name.contains('.') && !takes_field(target) {
+        let message = format!("a field goes to an input of a node or of a structure: `{}` takes a value itself (commands.md 6.7)", target.name);
+        return refused("params.invalid", message);
+    }
     if !target.never.is_empty() {
         return refused("params.invalid", target.never.clone());
     }

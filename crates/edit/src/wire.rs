@@ -313,9 +313,14 @@ fn output_fields(edit: &Edit, judge: &dyn Judge, function: &Function, found: Nod
 /// Whether a field may go to `end` (commands.md 9.11): an input of a node or of a structure, such as the `in` of a `for`;
 /// not a terminal of a frame (`collect`, `last`, `until`, `yield`, `next`), an `after:`, an output of the function, nor a
 /// new output of a structure. The drawing holds the same rule (`labcraft_diagram::takes_field`).
-fn takes_a_field(end: &End) -> bool {
+fn takes_a_field(function: &Function, end: &End) -> bool {
+    let sets_a_carry = |loc: &Loc| match scope::statement(function, loc).map(|statement| &statement.kind) {
+        Some(StatementKind::Binding { targets, .. }) => targets.iter().any(|target| matches!(target, Target::Next(..))),
+        _ => false,
+    };
     match end {
         End::Slot(_, Slot::Collect | Slot::Until | Slot::Yield { .. }) => false,
+        End::Slot(loc, Slot::Value) => !sets_a_carry(loc),
         End::Slot(..) | End::NewArg { .. } | End::Field { .. } => true,
         End::After(_) | End::Output(_) | End::Next { .. } | End::NextBound { .. } | End::NewYield { .. } => false,
     }
@@ -346,7 +351,7 @@ pub(crate) fn connect(
     let from = from.as_str();
     let function = edit.body_function()?.clone();
     let end = resolve_end(edit, judge, &function, &InputName::parse(to, "to")?, Some(from), arm)?;
-    if !rest.is_empty() && !takes_a_field(&end) {
+    if !rest.is_empty() && !takes_a_field(&function, &end) {
         return Err(EditError::invalid(
             "from",
             format!("a field goes to an input of a node or of a structure: `{to}` takes a value itself (commands.md 6.7)"),
@@ -1433,6 +1438,7 @@ fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, re
         }
         return Ok(());
     }
+    let mut bound = value.bound.clone();
     // What the output holds already.
     if let Some((index, held)) = alias_of(edit, &function, &output_text) {
         if !replace {
@@ -1444,7 +1450,15 @@ fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, re
         if same_input && held == output {
             return Ok(());
         }
+        refuse_a_reader(edit, judge, &function, value, output)?;
         edit.body_function_mut()?.body.statements.remove(index);
+        // The lines behind it move up, that of the value too.
+        if let Bound::Line(loc, _) = &mut bound
+            && loc.body.is_empty()
+            && loc.index > index
+        {
+            loc.index -= 1;
+        }
     } else if let Some(bound) = bound_by_name(edit, &function, &output_text) {
         if !replace {
             return Err(EditError::new(
@@ -1458,10 +1472,11 @@ fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, re
         let back_name = edit.intern(&back);
         rename(edit, judge, &bound, back_name)?;
         edited.renamed.push(Renamed { file: edit.path.clone(), from: output_text.clone(), to: back });
+    } else {
+        refuse_a_reader(edit, judge, &function, value, output)?;
     }
     let function = edit.body_function()?.clone();
-    let value =
-        scope::values(&function).into_iter().find(|other| other.name == value.name && other.bound == value.bound).unwrap_or_else(|| value.clone());
+    let value = scope::values(&function).into_iter().find(|other| other.name == value.name && other.bound == bound).unwrap_or_else(|| value.clone());
     let is_input = |name: Name| function.signature.params.iter().any(|param| param.name == name);
     let other_output = function.signature.outputs.iter().any(|other| other.name == value.name);
     // An open wire from the value would start at the input (spec 11).
@@ -1488,6 +1503,23 @@ fn to_output(edit: &mut Edit, judge: &dyn Judge, value: &Value, output: Name, re
         edit.body_function_mut()?.body.statements.push(line);
     }
     Ok(())
+}
+
+/// `wire.cycle` when the line of `value` reads `output` back, which `value` is to give (R-2, spec 5.2). The name of an input reads the input.
+fn refuse_a_reader(edit: &Edit, judge: &dyn Judge, function: &Function, value: &Value, output: Name) -> Result<(), EditError> {
+    let Bound::Line(loc, _) = &value.bound else { return Ok(()) };
+    let given = Value { name: output, ..value.clone() };
+    if function.signature.params.iter().any(|param| param.name == output)
+        || !crate::delete::readers(edit, judge, function, &given, &[]).iter().any(|reader| crate::delete::inside(reader.loc(), loc))
+    {
+        return Ok(());
+    }
+    let (from, output) = (edit.text(value.name), edit.text(output));
+    Err(EditError::new(
+        "wire.cycle",
+        format!("a wire from `{from}` to the output `{output}` would close a cycle: `{from}` reads `{output}` (spec 5.2)"),
+    )
+    .of("to"))
 }
 
 /// The wire of a value to an output of the function: `o = v`, which unwiring takes out, or a node bound by the name of

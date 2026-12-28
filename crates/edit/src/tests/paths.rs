@@ -338,6 +338,17 @@ fn a_field_to_a_collect_is_refused() {
     refused(collecting, &connect("step.high", "ws", false), "params.invalid");
 }
 
+/// Nor does it go to the `next` of a carry, whether a value is there or not.
+#[test]
+fn a_field_to_a_next_is_refused() {
+    let looping = |next: &str| {
+        format!("use core\n\nfn f(step: Step, v: [f64]) -> (y: f64[V]) {{\n    c = for e in v, carry c = 0.0 V {{\n{next}    }}\n    y = c\n}}\n")
+    };
+    for next in ["", "        next c = ?\n", "        next c = c\n"] {
+        refused(&looping(next), &connect("step.high", "c.next.c", true), "params.invalid");
+    }
+}
+
 /// A field goes to an input or a carry: an order, an output of the function and a new output of a structure take the
 /// value itself.
 #[test]

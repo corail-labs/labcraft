@@ -1,0 +1,7 @@
+labcraft 1
+
+/// What a test case reads a field of.
+type Range = struct {
+    low: f64,
+    high: f64,
+}

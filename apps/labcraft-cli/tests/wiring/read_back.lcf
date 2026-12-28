@@ -1,0 +1,21 @@
+labcraft 1
+
+use core
+
+/// Outputs that the body reads back (R-2): `n` and `y` read `z`, and `n` by a second name. The loop `y` reads the field
+/// `range.low` by its notch, which goes to no output, no `after:` and no `yield` (commands.md 6.7, #1102 and #1117).
+fn read_back(range: Range, x: f64, on: bool) -> (w: f64, y: f64, z: f64) {
+    a = core.abs(x)
+    low = range.low
+    z = a
+    k = z
+    n = core.neg(k)
+    w = match on {
+        true => yield x
+        false => yield n
+    }
+    y = for i in 0..3 {
+        b = core.add(z, low)
+        last b
+    }
+}

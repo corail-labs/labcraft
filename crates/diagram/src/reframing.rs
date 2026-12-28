@@ -505,7 +505,7 @@ fn line_read(body: usize, shown: &str) -> Read<'_> {
 }
 
 /// The reads of the order wires, each with the node it waits for, the value when no node makes it, or the line of the second name it waits for.
-fn waits<'d>(drawing: &'d Drawing, names: &Names<'d>) -> Vec<Read<'d>> {
+pub(crate) fn waits<'d>(drawing: &'d Drawing, names: &Names<'d>) -> Vec<Read<'d>> {
     // The `after:` of each node, by its name, at which the entry of an order wire ends: `z.after`, `@6.after` (`command_names`).
     let orders = drawing.ports.iter().enumerate().filter(|(_, port)| port.order && !port.latent);
     let orders: HashMap<&str, usize> = orders.map(|(index, port)| (port.name.as_str(), index)).collect();

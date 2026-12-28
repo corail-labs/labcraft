@@ -1938,8 +1938,9 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   primitive, its fixed type (`f64` without a unit), its family (an array of a type variable: an array of as many
   dimensions), or the type of the input of the same type variable that holds something (a number when nothing does);
   anything when the call settles it. `diagram::wiring(&Drawing, port)` judges a wire from a port to every other one, in
-  the order of `wire.connect`: out of scope (a body between that binds the name hides the value, R-3), a cycle (between
-  the nodes of a body, a structure standing for what it holds), what the input holds, the type. A test holds it to the
+  the order of `wire.connect`: a field where a value itself goes (`takes_field`), out of scope (a body between that binds
+  the name hides the value, R-3), a cycle (between the nodes of a body, a structure standing for what it holds, and
+  through what reads an output of the function back, R-2), what the input holds, the type. A test holds it to the
   command on the functions of `examples/` (`apps/labcraft-cli/tests/engine.rs`), from both ends of each wire, with and
   without `replace`; what it leaves to the command, which judges again at the drop, is counted there: an input judged
   by its family or one whose type the call settles, where only `check` follows what the new wire changes downstream; a

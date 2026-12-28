@@ -418,7 +418,8 @@ fn examples_in_memory() -> Arc<labcraft_engine::Memory> {
 
 /// The examples, and the library `wiring` of the cases that the editor met on an example of 0.5.0 (`tests/wiring`): a
 /// `match` then a `for`, a `for` in an arm, an output bound by a labelled node; the fields of templates (#475); nodes that wait for a `match`, by a
-/// value that the `match` gives and by its label (#1067); and values that a line of a second name reads, or that an input reads after another one.
+/// value that the `match` gives and by its label (#1067); values that a line of a second name reads, or that an
+/// input reads after another one; and outputs of the function that its body reads back (#1102).
 fn examples_and_wiring_cases() -> Arc<labcraft_engine::Memory> {
     let memory = examples_in_memory();
     put_folder(&memory, &repository().join("apps/labcraft-cli/tests/wiring"), "/p/wiring");
@@ -652,8 +653,8 @@ fn scenario_5_moving_a_node_changes_one_entry_of_layout() {
                 }
                 // The three `s` of the arms of `station` are named by their line: they get a label (commands.md 9.2).
                 assert!(moved > 50 && labels >= 3, "{moved} nodes moved, {labels} labelled");
-                // The nine functions of the wiring cases, each moved down then up.
-                assert_eq!(wiring_cases, 18, "the wiring cases are drawn");
+                // The ten functions of the wiring cases, each moved down then up.
+                assert_eq!(wiring_cases, 20, "the wiring cases are drawn");
                 eprintln!("scenario 5: {moved} nodes moved, {labels} labelled, {frames_moved} moved their frame across");
             })
             .unwrap()
@@ -838,7 +839,7 @@ fn the_canvas_judges_a_wire_as_wire_connect_does() {
                 }
                 eprintln!("{counts:?}");
                 assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), counts.values().sum::<usize>(), wrong.join("\n"));
-                assert_eq!(wiring_cases, 9, "the nine functions of the wiring cases are drawn");
+                assert_eq!(wiring_cases, 10, "the ten functions of the wiring cases are drawn");
                 // Each verdict is met, agreed on.
                 // A wire out of a loop is no longer refused (commands.md 6.7, `through`): the examples hold few other
                 // values out of scope.
