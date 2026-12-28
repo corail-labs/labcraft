@@ -473,8 +473,9 @@ pub struct Ide {
     column: column::Column,
     /// The desktop has windows of the system for the functions (`opens_windows`).
     opens_windows: bool,
-    /// The look of the window for the Craft runtime, and the look that it is made of (`kit_shell::theme::craft`).
-    craft_theme: Option<(kit_shell::theme::Look, Option<Arc<craft_theme::ThemeDef>>)>,
+    /// The themes of the Craft runtime, for the window and for the menus of the top bar, and the look that they are made of
+    /// (`kit_shell::theme::craft` and `menus`).
+    craft_theme: Option<(kit_shell::theme::Look, [Option<Arc<craft_theme::ThemeDef>>; 2])>,
     /// The OS window of each detached tab that has one, as it was drawn at the last frame.
     windows: Vec<(Pane, egui::ViewportId)>,
     /// Where each window of the system of a detached tab was at the last frame (`Content::own_window`).
@@ -1324,9 +1325,9 @@ impl Ide {
         }
         let look = self.look();
         if self.craft_theme.as_ref().is_none_or(|(made, _)| *made != look) {
-            self.craft_theme = Some((look, kit_shell::theme::craft(look)));
+            self.craft_theme = Some((look, [kit_shell::theme::craft(look), kit_shell::theme::menus(look)]));
         }
-        let theme = self.craft_theme.as_ref().and_then(|(_, theme)| theme.clone());
+        let theme = self.craft_theme.as_ref().and_then(|(_, [window, _])| window.clone());
         craft_ui_shell::shell::embed::before_input(ctx, |output| {
             // Only the window's own commands: a command of another Craft crate is nothing here.
             let own = |id: &str| self.catalog.as_ref().is_some_and(|catalog| catalog.defs().iter().any(|def| def.command.id == id));
@@ -1690,7 +1691,21 @@ impl Ide {
                     narrow: self.areas.is_narrow(),
                     tools: &tools,
                 };
-                if in_column { top_bar::column(ui, &bar, snapshot.project.as_deref().unwrap_or_default()) } else { top_bar::show(ui, &bar) }
+                // The menus of the bar take the colour of those that egui draws: the runtime fills a menu with the colour of its
+                // panels, so the room of the bar has a theme of its own, which the popups opened from it keep.
+                let mut room = craft_ui_widgets::layout_components::Stack::new().fill_width();
+                if let Some(theme) = self.craft_theme.as_ref().and_then(|(_, [_, menus])| menus.clone()) {
+                    room = room.theme(craft_ui_contract::contract::ThemeScope::new().theme(theme));
+                }
+                // The body of the room would take the spacing of the runtime between the rows of the bar as a column.
+                let spacing = ui.spacing().item_spacing;
+                let project = snapshot.project.as_deref().unwrap_or_default();
+                craft_ui_contract::contract::ShowContainer::show(room, ui, |ui, _| {
+                    ui.spacing_mut().item_spacing = spacing;
+                    if in_column { top_bar::column(ui, &bar, project) } else { top_bar::show(ui, &bar) }
+                })
+                .inner
+                .unwrap_or_default()
             })
             .inner;
         for answer in answers {

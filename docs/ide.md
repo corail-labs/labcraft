@@ -281,6 +281,10 @@ Each of these is a command of [commands.md](commands.md) 6.7, and so is the help
 colour tokens, radii, spacing and type that every widget reads, in a light and a dark theme. Two looks: **Studio**,
 neutral graphite with an indigo accent, the default; **Lab**, blue slate with a teal accent, a setting of the user
 (`Look`, in the dialog `Settings`, or `Lab look` in the command palette). They are only defaults: the user changes them.
+One theme paints the whole window, the parts that the Craft runtime draws included (the top bar, the menus, the
+tips, the tabs and the dock): it takes these colours, so the row of a menu under the pointer and the title of the open
+menu are lit as what is selected. The menus of the top bar have the colour of the other menus; the menu of a tab or of a
+panel has that of the panels. The close button of the window keeps the red of the system under the pointer.
 
 **The `Settings` dialog**, opened by the gear of the top bar, `File > Settings` and the start page, is modal over the
 window. Under its title, two tabs choose the store it writes, `User` or `Project`
