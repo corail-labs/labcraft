@@ -199,6 +199,7 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         area(Area::Right, "Show the right area, or fold it").keyed(&["Cmd+Alt+B"]),
         row(DARK, "Dark theme", "Draw the window and the canvas on a dark ground").writes(keyed::THEME),
         row(LAB, "Lab look", "Slate and teal, in place of graphite and indigo").writes(keyed::LOOK),
+        row(LABCRAFT, "LabCraft look", "Graphite and yellow, in place of graphite and indigo").writes(keyed::LOOK),
         row(FUNCTIONS_IN_WINDOWS, "Every function in its window", "Open each function in a window of its own, beside a narrow window of the project")
             .writes(keyed::FUNCTIONS_IN_WINDOWS),
         row(set_view("diagram", None), "Diagram", "Show the diagram of the function"),

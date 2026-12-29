@@ -17,6 +17,8 @@ pub enum Look {
     Studio,
     /// Blue slate, teal accent.
     Lab,
+    /// Warm graphite, the yellow of the mark of LabCraft as the accent: a dark gold in the light theme, where yellow is too pale.
+    LabCraft,
 }
 
 impl Look {
@@ -25,14 +27,16 @@ impl Look {
         match self {
             Look::Studio => "studio",
             Look::Lab => "lab",
+            Look::LabCraft => "labcraft",
         }
     }
 
-    /// The look named `name`: `studio` or `lab`.
+    /// The look named `name`: `studio`, `lab` or `labcraft`.
     pub fn named(name: &str) -> Option<Look> {
         match name.trim() {
             "studio" => Some(Look::Studio),
             "lab" => Some(Look::Lab),
+            "labcraft" => Some(Look::LabCraft),
             _ => None,
         }
     }
@@ -151,6 +155,44 @@ impl Tokens {
                 danger: rgb(0xb02a21),
                 on_danger: rgb(0xffffff),
                 warn: rgb(0x7d4e00),
+                on_warn: rgb(0xffffff),
+            },
+            (Look::LabCraft, true) => Tokens {
+                dark,
+                window: rgb(0x292826),
+                chrome: rgb(0x191918),
+                base: rgb(0x292826),
+                sunken: rgb(0x131313),
+                raised: rgb(0x2b2a28),
+                border: rgb(0x35332f),
+                hover: rgb(0x37352f),
+                text: rgb(0xebe9e4),
+                text_weak: rgb(0xb4b0a6),
+                accent: rgb(0xf7b500),
+                accent_soft: rgb(0x4a3a0e),
+                on_accent: rgb(0x1c1c1c),
+                danger: rgb(0xf5827a),
+                on_danger: rgb(0x2a0705),
+                warn: rgb(0xf0954f),
+                on_warn: rgb(0x241000),
+            },
+            (Look::LabCraft, false) => Tokens {
+                dark,
+                window: rgb(0xe9e8e5),
+                chrome: rgb(0xfcfbf9),
+                base: rgb(0xe9e8e5),
+                sunken: rgb(0xffffff),
+                raised: rgb(0xffffff),
+                border: rgb(0xdfddd7),
+                hover: rgb(0xdedcd5),
+                text: rgb(0x1c1c1c),
+                text_weak: rgb(0x5f5b52),
+                accent: rgb(0x7a5a00),
+                accent_soft: rgb(0xffe9a6),
+                on_accent: rgb(0xffffff),
+                danger: rgb(0xb02a21),
+                on_danger: rgb(0xffffff),
+                warn: rgb(0x9c4400),
                 on_warn: rgb(0xffffff),
             },
         }
@@ -445,7 +487,7 @@ mod tests {
     use super::*;
     use craft_theme::{Appearance, Contrast, Mode, resolve};
 
-    const LOOKS: [Look; 2] = [Look::Studio, Look::Lab];
+    const LOOKS: [Look; 3] = [Look::Studio, Look::Lab, Look::LabCraft];
 
     /// The colour tokens of the runtime that no part of the window paints: it has no canvas of the runtime, no control of
     /// its own that takes an accent, a status or a selection, no field, table, chart or bevel. A part that comes into the

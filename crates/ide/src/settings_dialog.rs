@@ -152,7 +152,7 @@ fn row(key: &'static Key, stores: &Stores, project: bool, functions: &[String]) 
     let control = match key.kind {
         Kind::Bool(_) => Control::Toggle(value.as_bool().unwrap_or_default()),
         Kind::Choice(names, _) => Control::Choice {
-            names: names.iter().map(|name| crate::block::capital(name)).collect(),
+            names: names.iter().map(|name| choice(name)).collect(),
             chosen: names.iter().position(|name| value.as_str() == Some(*name)),
         },
         // Listed under it; the version skipped is only said, and `Reset` takes it out.
@@ -206,8 +206,13 @@ fn said(key: &Key, value: &Value) -> String {
     match value {
         Value::Bool(true) => "On".to_owned(),
         Value::Bool(false) => "Off".to_owned(),
-        value => crate::block::capital(value.as_str().unwrap_or_default()),
+        value => choice(value.as_str().unwrap_or_default()),
     }
+}
+
+/// A name of a choice, as the dialog writes it.
+fn choice(name: &str) -> String {
+    if name == "labcraft" { "LabCraft".to_owned() } else { crate::block::capital(name) }
 }
 
 /// What an answer of the view sets.

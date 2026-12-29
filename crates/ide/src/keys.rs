@@ -29,6 +29,8 @@ pub const DARK: &str = "ide.dark";
 pub const SETTINGS: &str = "ide.settings";
 /// The look Lab (slate, teal) instead of Studio (graphite, indigo), the default.
 pub const LAB: &str = "ide.look_lab";
+/// The look LabCraft (graphite, yellow) instead of Studio.
+pub const LABCRAFT: &str = "ide.look_labcraft";
 pub const REDUCED_MOTION: &str = "ide.reduced_motion";
 pub const VALUES: &str = "ide.values";
 pub const OPEN_TRACE: &str = "ide.open_trace";

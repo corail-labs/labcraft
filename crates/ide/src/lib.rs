@@ -5593,8 +5593,10 @@ impl Ide {
                 let theme = if self.settings.dark { "light" } else { "dark" };
                 self.set_setting(keyed::THEME, json!(theme), host, view, outward);
             }
-            keys::LAB => {
-                let look = if self.look() == kit_shell::theme::Look::Lab { kit_shell::theme::Look::Studio } else { kit_shell::theme::Look::Lab };
+            keys::LAB | keys::LABCRAFT => {
+                use kit_shell::theme::Look;
+                let asked = if id == keys::LAB { Look::Lab } else { Look::LabCraft };
+                let look = if self.look() == asked { Look::Studio } else { asked };
                 self.set_setting(keyed::LOOK, json!(look.name()), host, view, outward);
             }
             keys::REDUCED_MOTION => self.set_setting(keyed::REDUCED_MOTION, json!(!self.settings.reduced_motion), host, view, outward),

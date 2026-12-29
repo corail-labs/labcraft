@@ -126,7 +126,13 @@ const fn key(id: &'static str, title: &'static str, help: &'static str, kind: Ki
 /// The keys, in the order of the table of commands.md 9.7.
 pub const KEYS: &[Key] = &[
     key(THEME, "Theme", "The theme of the window and of the canvas.", Kind::Choice(&["light", "dark"], "light"), false),
-    key(LOOK, "Look", "Studio: graphite and indigo. Lab: slate and teal.", Kind::Choice(&["studio", "lab"], "studio"), false),
+    key(
+        LOOK,
+        "Look",
+        "Studio: graphite and indigo. Lab: slate and teal. LabCraft: graphite and yellow.",
+        Kind::Choice(&["studio", "lab", "labcraft"], "studio"),
+        false,
+    ),
     key(REDUCED_MOTION, "Reduced motion", "No glide when nodes move.", Kind::Bool(false), false),
     key(
         BLOCK_FILL,

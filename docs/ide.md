@@ -292,9 +292,11 @@ palette, the status bar, the hovers and the panels. The menus and the context me
 Each of these is a command of [commands.md](commands.md) 6.7, and so is the help (`view.toggle_help`).
 
 **The look of the window** (its bars, panels, tabs and widgets; not the canvas, whose colours are the notation's, 8):
-colour tokens, radii, spacing and type that every widget reads, in a light and a dark theme. Two looks: **Studio**,
-neutral graphite with an indigo accent, the default; **Lab**, blue slate with a teal accent, a setting of the user
-(`Look`, in the dialog `Settings`, or `Lab look` in the command palette). They are only defaults: the user changes them.
+colour tokens, radii, spacing and type that every widget reads, in a light and a dark theme. Three looks: **Studio**,
+neutral graphite with an indigo accent, the default; **Lab**, blue slate with a teal accent; **LabCraft**, warm graphite
+with the yellow of the mark as its accent, a dark gold in the light theme, where yellow is only a ground. The look is a
+setting of the user: `Look`, in the dialog `Settings`, or `Lab look` and `LabCraft look` in the command palette, each of
+which turns its look on, and off gives `Studio` back. They are only defaults: the user changes them.
 One theme paints the whole window, the parts that the Craft runtime draws included (the top bar, the menus, the
 tips, the tabs and the dock): it takes these colours, so the row of a menu under the pointer and the title of the open
 menu are lit as what is selected. The menus of the top bar have the colour of the other menus; the menu of a tab or of a
