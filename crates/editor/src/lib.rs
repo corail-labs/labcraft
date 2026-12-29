@@ -782,6 +782,8 @@ pub struct Canvas {
     /// What an edit of an agent touched, highlighted for a moment (ide.md 8).
     highlight: Option<touched::Highlight>,
     marked: marked::Marked,
+    /// What the host draws over the canvas, on the screen ([`Canvas::cover`]).
+    covered: Option<Rect>,
 }
 
 /// The readers of the branch that a click at `at` takes alone, within `reach`, both in units (notation 2.5).
@@ -1031,6 +1033,7 @@ impl Canvas {
             queued: Vec::new(),
             highlight: None,
             marked: marked::Marked::default(),
+            covered: None,
         }
     }
 
@@ -1233,6 +1236,11 @@ impl Canvas {
     pub fn fit(&mut self) {
         self.viewport.fitted = false;
         self.viewport.asked = None;
+    }
+
+    /// The host draws over `area` of the canvas, on the screen: what is mostly under it is not seen.
+    pub fn cover(&mut self, area: Option<Rect>) {
+        self.covered = area;
     }
 
     /// Brings the selection into view at the next frame, when nothing of it is seen: the view moves, the zoom stays.
@@ -1619,8 +1627,12 @@ impl Canvas {
         {
             let seen = self.viewport.seen(rect.size());
             let selected = select::areas(&drawing, &self.found);
+            let zoom = self.viewport.zoom;
+            let covered = self.covered.map(|area| Rect::from_min_size(seen.min + (area.min - rect.min) / zoom, area.size() / zoom));
+            let is_covered =
+                |area: &Rect| covered.is_some_and(|covered| covered.intersect(*area).area() > area.area() / 2.0 && covered.intersects(*area));
             if let Some(&first) = selected.first()
-                && (reveal == Reveal::Centred || !selected.iter().any(|area| seen.intersects(*area)))
+                && (reveal == Reveal::Centred || !selected.iter().any(|area| seen.intersects(*area) && !is_covered(area)))
             {
                 // The middle of a selection larger than the view may be empty: its first part then.
                 let whole = selected.iter().copied().fold(first, Rect::union);
@@ -3623,7 +3635,14 @@ impl Canvas {
             }
         }
         // What a search found (ide.md 3), under the selection.
-        self.marked.paint(&painter, zoom, &|placed| self.grid.shown(placed, &visible), &|placed| frame.offset_of(Some(placed)), &to_screen);
+        self.marked.paint(
+            &painter,
+            zoom,
+            &|placed| self.grid.shown(placed, &visible),
+            &|placed| frame.offset_of(Some(placed)),
+            &to_screen,
+            (drawing, &self.found.terminals, theme.color("select.stroke")),
+        );
         // The selection (notation 2.5): the halo of each wire, the outline of each node, a ring around each terminal.
         let selected_nodes: Vec<usize> = self.found.nodes.iter().copied().filter(|&placed| self.grid.shown(placed, &visible)).collect();
         if frame.offsets.is_none() {

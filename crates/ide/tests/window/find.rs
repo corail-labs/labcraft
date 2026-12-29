@@ -1,9 +1,11 @@
 //! `Find…` (ide.md 3), and the marks of what a search found on the canvas (ide.md 3 and 4). What is expected is counted by hand in the
 //! texts below, from ide.md and commands.md 6.2.
 
+use egui::accesskit::Role;
 use egui::epaint::Shape;
 
 use super::bars::press;
+#[cfg(feature = "native-windows")]
 use super::detached::{detached, in_window, send};
 use super::types::settle;
 use super::*;
@@ -185,10 +187,11 @@ fn the_panel_is_not_searched() {
     steps(&mut harness, 4);
     press(&mut harness, Modifiers::COMMAND, Key::F);
     steps(&mut harness, 2);
-    assert!(harness.query_all_by_label_contains("show the view Diagram or Text").next().is_some());
+    assert!(harness.query_all_by_label_contains("show the view Text, or the diagram of a function").next().is_some());
 }
 
 /// A detached window has the field over its own canvas.
+#[cfg(feature = "native-windows")]
 #[test]
 fn a_detached_window_finds_in_its_function() {
     let mut harness = detached();
@@ -210,6 +213,34 @@ fn a_detached_window_finds_in_its_function() {
     assert_eq!(selected(&harness), ["y"]);
     act(&mut harness, key(Key::Escape, Modifiers::NONE).to_vec());
     assert!(!has("1 of 1"));
+}
+
+/// The view is narrower than its toolbar: the whole field shows, over the diagram and over the text, whose first line is under it.
+#[test]
+fn the_field_fits_a_small_window() {
+    let mut harness = meters("light");
+    harness.set_size(egui::vec2(1000.0, 700.0));
+    steps(&mut harness, 4);
+    for view in ["diagram", "text"] {
+        run_in_palette(&mut harness, &format!("view.set_view {{\"function\": \"meter\", \"view\": \"{view}\"}}"));
+        steps(&mut harness, 4);
+        find(&mut harness, "volts");
+        let inspector = harness.get_by_role_and_label(Role::Heading, "Inspector").rect();
+        let close = harness.get_by_label("Close (Esc)").rect();
+        assert!(close.right() < inspector.left(), "{view}: {close:?} {inspector:?}");
+        shot(&mut harness, &format!("find-small-{view}"));
+    }
+}
+
+/// The view `Text` of a function of a shipped library, just shown: no click in it is needed.
+#[test]
+fn the_text_of_a_shipped_library_is_searched() {
+    let mut harness = harness(fake_shipped(&[]));
+    show_function(&mut harness, "tool.probe");
+    run_in_palette(&mut harness, "view.set_view {\"function\": \"tool.probe\", \"view\": \"text\"}");
+    steps(&mut harness, 8);
+    find(&mut harness, "input");
+    assert!(says(&harness, "1 of 1"));
 }
 
 /// The text of `Search` marks what it found on the function shown, while that view shows; the uses of a function mark nothing.

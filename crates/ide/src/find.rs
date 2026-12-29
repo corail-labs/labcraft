@@ -19,6 +19,8 @@ const MOST_PLACES: usize = 10_000;
 /// The size of the field, and its distance from the corner of its view, in points *(proposed)*.
 const SIZE: egui::Vec2 = egui::vec2(380.0, 32.0);
 const MARGIN: f32 = 8.0;
+/// The room that a text leaves it at its top: its first lines cannot scroll from under it.
+pub(crate) const ROOM: f32 = SIZE.y + 1.5 * MARGIN;
 
 /// A node or a terminal found, and the arm of it that says the text, as [`Use::select`] and [`Use::arm`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +62,8 @@ pub(crate) struct Find {
     cut: bool,
     failure: Option<String>,
     at: Option<usize>,
+    /// Where it was drawn, on the screen.
+    pub place: Option<egui::Rect>,
 }
 
 impl Find {
@@ -87,6 +91,7 @@ impl Find {
                     cut: false,
                     failure: None,
                     at: None,
+                    place: None,
                 }
             }
         }
@@ -249,11 +254,14 @@ impl Find {
         }
     }
 
-    /// Draws the field at the top right of `area`, its view, over it. `under`: how far from the top.
+    /// Draws the field at the top right of what shows of `area`, its view, over it. `under`: how far from the top.
     pub fn show(&mut self, ui: &mut egui::Ui, area: egui::Rect, under: f32, now: f64) -> Option<Asked> {
         let tokens = Tokens::of(ui.ctx());
+        // A view in a small window is wider than what shows of it.
+        let area = area.intersect(ui.clip_rect());
         let width = SIZE.x.min(area.width() - 2.0 * MARGIN).max(0.0);
         let place = egui::Rect::from_min_size(egui::pos2(area.right() - MARGIN - width, area.top() + under + MARGIN), egui::vec2(width, SIZE.y));
+        self.place = Some(place);
         let id = Id::unique("find-field");
         // The view under it takes no press there.
         ui.interact(place, id.with("ground"), egui::Sense::click_and_drag());

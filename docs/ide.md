@@ -430,10 +430,10 @@ function has its window (section 9).
   It holds the text, `Match case` and `Whole word`, off at first, where the user is (`2 of 5`), the arrows to the previous and the next
   result, and a cross. The search is made as the text is typed, a moment after the last letter, and goes to a first result at once.
   - **On the diagram**, it looks where `Search` does (section 4), in this function alone, with every kind. Each node and each terminal
-    found, counted once, has a yellow halo; the current one is selected. The canvas moves only when that one is not seen, and the arm
-    that hides it is shown. The nodes of an arm that is hidden are counted, and have their halo once it shows.
+    found, counted once, has a yellow halo, a structure its outline alone; the current one is selected. The canvas moves only when that one
+    is not seen, or is under the field, and the arm that hides it is shown. The nodes of an arm that is hidden are counted, and have their halo once it shows.
   - **In the view `Text`**, of a function or of a type, it looks in the text as it is typed, whatever it is: every place counts, a read as
-    well as a name given. Each is marked in yellow, but the current one, which is selected.
+    well as a name given. Each is marked in yellow, but the current one, which is selected. The text starts under the field while it is open.
   - **Enter** goes to the next result and Shift+Enter to the previous one, round again after the last; in a text, from the cursor. Escape closes the field: the view
     has the keyboard again, and what was found last stays selected.
   - After a change, the search is made again, and moves nothing. A file that does not read is not searched, and the field says so.
@@ -778,7 +778,7 @@ not read opens on `Text`.
     Under it, what to look in: `Names`, `Constants` and `Documentation`, on at first, and `Libraries`, off at first: the shipped ones, but those of primitives (`core`), which have no diagram.
     Enter searches at once and goes to the first result, and the down arrow goes to the list. Each result has the icon of its kind, and what was
     found is marked in its text, whose start gives way when the panel is narrow.
-  - **On the diagram**, while the view shows, the nodes and the terminals of the results listed have a yellow halo, in every function shown, and the result
+  - **On the diagram**, while the view shows, the nodes and the terminals of the results listed have a yellow halo, a structure its outline alone, in every function shown, and the result
     clicked is selected too. The field of `Find…` (section 3), once it holds a text, marks its own in its function instead. Uses are not marked.
   - **A click on a result** is a click on a use, below. A result of the function itself, its name or a line of its
     documentation, shows the function with nothing selected; a line that describes an input or an output selects its terminal, and a comment

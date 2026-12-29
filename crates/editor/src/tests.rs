@@ -559,6 +559,16 @@ fn the_selection_comes_into_view_only_when_nothing_of_it_is_seen() {
         canvas.reveal_selection();
         frame(&ctx, &mut canvas, &shown, input(1.0));
         assert_eq!(canvas.viewport().1, whole, "{:?} is seen", shown.selection);
+        // A field that the host draws over it: a node under it is not seen, and one beside it is.
+        if !shown.selection.nodes.is_empty() {
+            for (left, moves) in [(20_000.0, false), (-10_000.0, true)] {
+                canvas.cover(Some(Rect::from_min_size(Pos2::new(left, -10_000.0), Vec2::splat(20_000.0))));
+                canvas.reveal_selection();
+                frame(&ctx, &mut canvas, &shown, input(1.5));
+                assert_eq!(canvas.viewport().1 != whole, moves);
+            }
+            canvas.cover(None);
+        }
         canvas.viewport.origin += Vec2::new(5000.0, 5000.0);
         assert!(!sees(&canvas));
         canvas.reveal_selection();

@@ -209,6 +209,16 @@ pub enum Asked {
     Discard,
 }
 
+/// What the window marks in a text, and the room that it takes at its top.
+pub struct Marks<'a> {
+    /// Lines, from 0, each with its ground.
+    pub tints: &'a [(usize, Color32)],
+    /// The places that a search found.
+    pub found: &'a [std::ops::Range<usize>],
+    /// The height left above the text, for the field that finds.
+    pub under: f32,
+}
+
 /// What the view says after a frame.
 #[derive(Default)]
 pub struct Said {
@@ -730,7 +740,7 @@ impl Editing {
         &mut self,
         ui: &mut egui::Ui,
         (dark, select): (bool, Color32),
-        (tints, found): (&[(usize, Color32)], &[std::ops::Range<usize>]),
+        Marks { tints, found, under }: Marks<'_>,
         known: &Known<'_>,
         keymap: &Keymap,
     ) -> Said {
@@ -792,6 +802,7 @@ impl Editing {
         let shown =
             kit_text_egui::Shown { read_only: self.read_only(), tints, found, reveal: self.reveal.take(), act: self.act.take(), label: &label };
         self.area = Some(ui.available_rect_before_wrap());
+        ui.add_space(under);
         let mut service = Service { file: &self.file, known, published: &mut self.published, scanned: &mut self.scanned };
         let output = kit_text_egui::show(ui, ("ide-text", &self.file), &mut self.code, &mut service, &style, &shown);
         // Ctrl+click there, or F12 at the cursor.

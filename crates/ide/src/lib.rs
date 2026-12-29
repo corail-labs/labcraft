@@ -5352,7 +5352,7 @@ impl Ide {
         let function = shown.function.as_deref()?;
         let tab = tab_of(view, function);
         let texts = tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text);
-        texts.then(|| file_of(view, function)).flatten().filter(|file| self.texts.contains_key(file))
+        texts.then(|| file_of_tab(view, function)).flatten().filter(|file| self.texts.contains_key(*file)).map(str::to_owned)
     }
 
     /// Enters, as Enter does, the fields in place open in the tab shown and in `Project` (notation 2.6; ide.md 2).
@@ -5797,7 +5797,7 @@ impl Ide {
                 };
                 match place {
                     Some((tab, file, in_text)) => self.find = Some(find::Find::open(self.find.take(), tab, file, in_text)),
-                    None => self.say("Find: it looks in a diagram or in a text: show the view Diagram or Text"),
+                    None => self.say("Find: it looks in a diagram or in a text: show the view Text, or the diagram of a function"),
                 }
             }
             keys::BACK => self.jump(Way::Back, host, view),
@@ -7719,6 +7719,7 @@ impl Content<'_> {
         let file = file_of(view, function);
         let locked = file.as_ref().and_then(|file| self.ide.texts.get(file)).is_some_and(text::Editing::locks_diagram);
         let marks = Arc::new(self.ide.marks_of(view, function, kit_shell::theme::Tokens::of(ui.ctx()).found_edge));
+        let covered = self.ide.find.as_ref().filter(|find| find.is_over(function)).and_then(|find| find.place);
         let Some(drawn) = self.ide.drawn.get_mut(function) else {
             ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
             return KeysAt::awaited(coming);
@@ -7737,6 +7738,7 @@ impl Content<'_> {
         shown.catalog = self.ide.callables.catalog.clone();
         shown.read_only = shipped.then_some(SHIPPED_READ_ONLY);
         shown.marks = marks;
+        drawn.canvas.cover(covered);
         if let Some((count, _)) = view.jumps.landed.as_ref().filter(|(_, landed)| landed == function)
             && self.ide.landed.replace(*count) != Some(*count)
         {
@@ -8364,7 +8366,8 @@ impl Content<'_> {
         let select_place = |place: std::ops::Range<usize>| kit_text::Action::Select(kit_text::Selection { anchor: place.start, head: place.end });
         editing.act = to.map(select_place).or(editing.act.take());
         let places = find.as_ref().map_or(&[][..], |find| find.places());
-        let said = editing.show(ui, (dark, select), (&tints, places), &known, &self.ide.keymap);
+        let under = if find.is_some() { find::ROOM } else { 0.0 };
+        let said = editing.show(ui, (dark, select), text::Marks { tints: &tints, found: places, under }, &known, &self.ide.keymap);
         if let (Some(find), Some(area)) = (find, editing.area) {
             match find.show(ui, area, 0.0, self.ide.now) {
                 Some(find::Asked::Close) => {

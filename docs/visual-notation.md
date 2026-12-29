@@ -1250,7 +1250,7 @@ the run writes (`labcraft-trace/1`, [commands.md](commands.md), section 8).
     a halo of `select.stroke` 8 units wide at 35 %. Escape, or a click on nothing, selects nothing. A node
     selected keeps the values at its inputs shown while the view moves, and stays selected across a change of its file,
     found by its key. In the window, a node or a terminal that a search found has a yellow halo, filled and outlined, under the
-    outline of the selection ([ide.md](ide.md) 3 and 4). None of these is in an SVG.
+    outline of the selection; a structure is outlined alone, and a terminal found and selected has an outline of `select.stroke` around it ([ide.md](ide.md) 3 and 4). None of these is in an SVG.
   - **Order.** Bubbles are drawn after everything else: those of the inputs of the function in the order of
     the signature, then the others in the canonical order of the lines that bind their values (spec 5.2), so
     that the SVG is the same every time.
