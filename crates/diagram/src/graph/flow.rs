@@ -1,12 +1,14 @@
 //! The frames of the bodies and the wires between terminals: a value from outside a structure crosses each edge on its
 //! way, one wire per frame, its readers inside sharing the part outside (spec 11, notation 5).
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
-use labcraft_check::{Meaning, NoNotch, carry_is_no_notch};
+use labcraft_check::{Meaning, NoNotch, PlacedNotch, carry_is_no_notch};
 use labcraft_format::{write_operand, write_pattern};
 use labcraft_graph::{
-    Body, Carry, Clause, ClauseKind, Constant, Gather, Id, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement, StatementKind, Target,
+    Body, Carry, Clause, ClauseKind, Constant, Gather, Id, LayoutKind, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement, StatementKind,
+    Target,
 };
 use labcraft_types::{Name, TyId, cut_text};
 
@@ -51,6 +53,9 @@ pub(super) struct Flow {
     crossings: HashMap<(usize, Id), usize>,
     /// The structures whose inputs on the header are already in `crossings`, by the values they read.
     indexed: HashSet<usize>,
+    /// The values that an entry of `layout` gives a notch of their own (spec 11), by the node of the structure: the selector that reads one
+    /// does not serve as its notch.
+    placed: HashSet<(usize, Id)>,
     /// For each input of a structure that an outer value takes, its notch in each body that reads it: the number of
     /// the body among the bodies of the structure, and the index of the notch.
     pub arm_notches: HashMap<(usize, usize), Vec<(usize, usize)>>,
@@ -63,6 +68,15 @@ struct SecondName {
     family: Family,
     /// What stands between that value and the one it names.
     way: Way,
+}
+
+/// How far a value goes on its way into a body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Last {
+    /// Into the body, where something reads it or the edge of a loop shows it.
+    Body,
+    /// To the edge of the structure that holds the body, no further.
+    Edge,
 }
 
 /// Where the wire of what a line reads starts, in the body of the line.
@@ -291,6 +305,8 @@ impl<'a> Builder<'a> {
             badge,
             parallel,
             inputs_at: Vec::new(),
+            within: Within::default(),
+            unread: Vec::new(),
             pair: None,
             range_ends,
             own_inputs,
@@ -479,6 +495,8 @@ impl<'a> Builder<'a> {
         for (index, output) in function.signature.outputs.iter().enumerate() {
             flow.outputs.insert(output.id, index);
         }
+        let placed = self.notch_entries(flow);
+        flow.placed = placed.iter().map(|&(node, notch, _)| (node, notch.value)).collect();
         // Where each value is defined.
         for (body_index, (owner, arm, body, _)) in walked.iter().enumerate() {
             if let Some(StatementKind::Binding { value, .. }) = owner.map(|owner| &owner.kind) {
@@ -628,6 +646,73 @@ impl<'a> Builder<'a> {
                 for (index, value) in arm.yields.values.iter().enumerate() {
                     self.wires_into(graph, flow, body_index, self.reads(value), End::Right(index), counts, max_terminals)?;
                 }
+            }
+        }
+        self.place_notches(graph, flow, &placed, counts, max_terminals)
+    }
+
+    /// The entries `input total.k at y` that name a notch (spec 11): the node of the structure, the notch, and the height in hundredths, none
+    /// for one that is no coordinate (`LC5005`). Of two for one notch (`LC5007`), the first counts.
+    fn notch_entries(&self, flow: &Flow) -> Vec<(usize, PlacedNotch, Option<i64>)> {
+        let mut seen = HashSet::new();
+        let items = self.file.file.layout.iter().flat_map(|layout| &layout.items);
+        items
+            .filter_map(|item| {
+                let LayoutKind::Notch { y, .. } = &item.kind else { return None };
+                let notch = self.resolved().notch(item.id)?;
+                let node = *flow.statement_node.get(&notch.structure)?;
+                seen.insert((node, notch.value)).then(|| (node, notch, super::coordinate(*y, self.names).map(|y| y * 100)))
+            })
+            .collect()
+    }
+
+    /// The notches that `layout` places, once every line has read what it reads: one that nothing inside reads is made here, its wire
+    /// outside with it, and each takes its height.
+    fn place_notches(
+        &self,
+        graph: &mut Graph<'a>,
+        flow: &mut Flow,
+        placed: &[(usize, PlacedNotch, Option<i64>)],
+        counts: &mut Counts,
+        max_terminals: u64,
+    ) -> Result<(), TooLarge> {
+        let mut entered = HashSet::new();
+        // As `fmt` writes them, so that the order of the entries moves nothing.
+        let mut placed: Vec<&(usize, PlacedNotch, Option<i64>)> = placed.iter().collect();
+        placed.sort_by_key(|(node, notch, _)| (*node, flow.defs.get(&notch.value).map(|(_, _, name, _)| name.clone())));
+        for &&(node, PlacedNotch { value, read, .. }, y) in &placed {
+            let Some(&body) = graph.nodes.get(node).and_then(|found| found.bodies.first()) else { continue };
+            // An arm draws nothing for a value that it does not read: its square is on the edge of its structure (notation 5.2).
+            let in_an_arm = graph.bodies.get(body).is_some_and(|body| body.arm.is_some());
+            if !flow.crossings.contains_key(&(node, value)) {
+                self.enter(graph, flow, body, value, if in_an_arm { Last::Edge } else { Last::Body }, counts, max_terminals)?;
+                entered.extend(flow.defs.get(&value).map(|(home, ..)| *home));
+            }
+            let Some(&input) = flow.crossings.get(&(node, value)) else { continue };
+            if let Some(y) = y {
+                graph.notches_at.entry(node).or_default().insert(input, y);
+            }
+            if read {
+                continue;
+            }
+            if let Some(found) = graph.nodes.get_mut(node) {
+                if let Some(terminal) = found.inputs.get_mut(input) {
+                    terminal.seldom_mut().unread = true;
+                }
+                if let (Kind::Structure(structure), true) = (&mut found.kind, in_an_arm) {
+                    structure.unread.push(input);
+                }
+            }
+            if let Some(&notch) = flow.notches.get(&(body, value))
+                && let Some(terminal) = graph.bodies.get_mut(body).and_then(|body| body.left.get_mut(notch))
+            {
+                terminal.terminal.seldom_mut().unread = true;
+            }
+        }
+        // The order of the lines does not count these wires, and the columns go by the order of the nodes.
+        for body in entered {
+            if let Some(body) = graph.bodies.get_mut(body) {
+                put_in_order(body);
             }
         }
         Ok(())
@@ -835,10 +920,25 @@ impl<'a> Builder<'a> {
             Meaning::Value(def) | Meaning::ArrayOfValue(def) => def,
             _ => return Ok(None),
         };
-        let Some((defined, end, value, ty)) = flow.defs.get(&def).cloned() else { return Ok(None) };
         if flow.nexts.contains_key(&def) {
             flow.carries_read.insert(def);
         }
+        self.enter(graph, flow, body, def, Last::Body, counts, max_terminals)
+    }
+
+    /// Where the wire of the value `def` starts in `body`, as [`Builder::source`] says, `last` telling how far it goes.
+    #[allow(clippy::too_many_arguments)]
+    fn enter(
+        &self,
+        graph: &mut Graph<'a>,
+        flow: &mut Flow,
+        body: usize,
+        def: Id,
+        last: Last,
+        counts: &mut Counts,
+        max_terminals: u64,
+    ) -> Result<Option<Start>, TooLarge> {
+        let Some((defined, end, value, ty)) = flow.defs.get(&def).cloned() else { return Ok(None) };
         let named = super::family(self.types(), &self.checked.libraries, ty, &self.holds);
         let (mut family, mut way) = match flow.second_names.get(&def).cloned() {
             Some(second) => (second.family, second.way),
@@ -870,6 +970,7 @@ impl<'a> Builder<'a> {
                     for (id, text) in &terminal.reads {
                         if let Meaning::Value(read) = self.resolved().of(*id)
                             && !text.contains('.')
+                            && !flow.placed.contains(&(structure, read))
                         {
                             flow.crossings.entry((structure, read)).or_insert(input);
                         }
@@ -897,6 +998,9 @@ impl<'a> Builder<'a> {
             // Past the edge, the wire starts again at the notch, which stands for the value of the name read (`m`), with nothing on its way:
             // what stands before `m` is on the wire outside. A selector is such an edge too.
             (family, way) = (named, Way::default());
+            if inner == body && last == Last::Edge {
+                return Ok(None);
+            }
             let notch = match flow.notches.get(&(inner, def)) {
                 Some(&notch) => notch,
                 None => {
@@ -1066,13 +1170,14 @@ pub(super) fn structure_pairs(graph: &mut Graph<'_>, flow: &Flow) {
                 pair = entry.zip(first_error_output);
             }
         }
-        if let Some(Node { kind: Kind::Structure(structure), .. }) = graph.nodes.get_mut(index) {
-            structure.inputs_at = inputs_at;
-            structure.pair = pair;
-        }
         let binds =
             || bodies.iter().filter_map(|&body| graph.bodies.get(body)).any(|body| body.left.iter().any(|terminal| terminal.edge == Edge::Bound));
         let within = if kind.loops() { Within::Loop } else { Within::Arm { binds: binds() } };
+        if let Some(Node { kind: Kind::Structure(structure), .. }) = graph.nodes.get_mut(index) {
+            structure.inputs_at = inputs_at;
+            structure.pair = pair;
+            structure.within = within;
+        }
         for &body in &bodies {
             if let Some(body) = graph.bodies.get_mut(body) {
                 body.right
@@ -1083,5 +1188,42 @@ pub(super) fn structure_pairs(graph: &mut Graph<'_>, flow: &Flow) {
                 body.left.iter_mut().chain(&mut body.right).for_each(|terminal| terminal.within = within);
             }
         }
+    }
+}
+
+/// Puts the nodes of a body after those that feed them, each as near its place as that allows; a body that has no such order keeps its own.
+fn put_in_order(body: &mut BodyOf) {
+    let at: HashMap<usize, usize> = body.nodes.iter().enumerate().map(|(place, &node)| (node, place)).collect();
+    let mut after: Vec<Vec<usize>> = vec![Vec::new(); body.nodes.len()];
+    let mut before = vec![0usize; body.nodes.len()];
+    let mut backwards = false;
+    for wire in &body.wires {
+        let (End::Node { node: from, .. }, End::Node { node: to, .. }) = (wire.from, wire.to) else { continue };
+        let (Some(&from), Some(&to)) = (at.get(&from), at.get(&to)) else { continue };
+        backwards |= from > to;
+        if let (Some(after), Some(before)) = (after.get_mut(from), before.get_mut(to)) {
+            after.push(to);
+            *before += 1;
+        }
+    }
+    if !backwards {
+        return;
+    }
+    let mut ready: BinaryHeap<Reverse<usize>> =
+        before.iter().enumerate().filter(|(_, count)| **count == 0).map(|(place, _)| Reverse(place)).collect();
+    let mut ordered = Vec::with_capacity(body.nodes.len());
+    while let Some(Reverse(place)) = ready.pop() {
+        ordered.extend(body.nodes.get(place));
+        for &next in after.get(place).into_iter().flatten() {
+            if let Some(count) = before.get_mut(next) {
+                *count -= 1;
+                if *count == 0 {
+                    ready.push(Reverse(next));
+                }
+            }
+        }
+    }
+    if ordered.len() == body.nodes.len() {
+        body.nodes = ordered;
     }
 }

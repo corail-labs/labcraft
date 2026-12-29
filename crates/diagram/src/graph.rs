@@ -103,6 +103,9 @@ pub struct Seldom {
     /// For the input of a loop that an `in` clause walks: the array or the range, as the text writes it, the terminal having the name of the
     /// element.
     pub walks: Option<String>,
+    /// For a notch that an entry of `layout` makes (`input total.k at 48`, spec 11): nothing inside its structure reads its value, so its
+    /// terminal inside is hollow (notation 5). On the input of the structure, and on the terminal of the body of a loop.
+    pub unread: bool,
 }
 
 impl labcraft_check::places::Slot for Terminal {
@@ -259,6 +262,11 @@ pub struct Structure {
     /// For an `events`, how many of its own inputs are the notifiers of its arms, first, before the duration of its
     /// `timeout`; none for another structure.
     pub sources: usize,
+    /// What the terminals of its bodies are of: a loop, or arms, one of which can bind a value.
+    pub within: Within,
+    /// In a structure of arms, its inputs that an entry of `layout` alone makes and that nothing inside reads ([`Seldom::unread`]): their names
+    /// stand among those of each arm (notation 5.2).
+    pub unread: Vec<usize>,
 }
 
 impl Graph<'_> {
@@ -289,6 +297,7 @@ impl Terminal {
             no_notch: None,
             in_parts: Vec::new(),
             walks: None,
+            unread: false,
         };
         self.seldom.as_deref().unwrap_or(&NONE)
     }
@@ -668,6 +677,9 @@ pub struct Graph<'a> {
     pub frame_size: Option<(i64, i64)>,
     /// The heights of the terminals of the frame of the function that `input x at y` and `output x at y` set (spec 11).
     pub terminals_at: TerminalsAt,
+    /// The heights of the notches that `input total.k at y` set (spec 11), in hundredths, from the origin of the frame of their structure:
+    /// by node, then by input. An input of a loop is the terminal of the same index on the left of its body.
+    pub notches_at: HashMap<usize, HashMap<usize, i64>>,
     /// The text that the mask of a library gives its band (spec 11.3), by the name of the library as a band names it.
     pub band_texts: HashMap<String, String>,
 }
@@ -983,6 +995,7 @@ impl<'a> Builder<'a> {
             waits_outside: Vec::new(),
             frame_size,
             terminals_at,
+            notches_at: HashMap::new(),
             band_texts: HashMap::new(),
         }
     }
@@ -1141,6 +1154,7 @@ impl<'a> Builder<'a> {
             waits_outside: Vec::new(),
             frame_size: None,
             terminals_at: TerminalsAt::default(),
+            notches_at: HashMap::new(),
             band_texts: self
                 .checked
                 .libraries
@@ -1173,6 +1187,7 @@ impl<'a> Builder<'a> {
             waits_outside: Vec::new(),
             frame_size: None,
             terminals_at: self.terminal_entries(&self.file.file, &function.signature),
+            notches_at: HashMap::new(),
             band_texts: self
                 .checked
                 .libraries

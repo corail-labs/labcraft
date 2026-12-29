@@ -40,9 +40,12 @@ const PROJECT: &[(&str, &str)] = &[
     // `events`, notifiers and a `for … until` (0.7.0).
     ("supply_panel.lcf", include_str!("../../docs/rfc/supply_panel.lcf")),
     ("latest_reading.lcf", include_str!("../../docs/rfc/latest_reading.lcf")),
+    // Notches that `layout` places, one that nothing reads, one inside another, one by a second name (spec 11).
+    ("gains.lcf", GAINS),
 ];
 
 const WIDEN: &str = "labcraft 1\n\nuse core\n\nfn widen(step: Step, by: Level) -> (wide: Step) {\n    high = core.add(step.high, by)\n    wide = Step { name: step.name, route: step.route, voltage: step.voltage, low: step.low, high: high }\n}\n\nlayout {\n    wire high -> wide.high via (200, 80)\n}\n";
+const GAINS: &str = "labcraft 1\n\nuse core\n\nfn gains(xs: [f64], gain: f64, spare: f64, high: bool) -> (y: f64) {\n    #calib: _ = for i in 0..3 {\n        _ = core.add(i, 1)\n    }\n    same = spare\n    total = for x in xs, carry sum = 0.0 {\n        scaled = match high {\n            true => {\n                more = core.mul(x, gain)\n                yield more\n            }\n            _ => yield x\n        }\n        next sum = core.add(sum, scaled)\n    }\n    y = core.add(total, same)\n}\n\nlayout {\n    input #calib.gain at 48\n    input scaled.gain at 96\n    input scaled.high at 120\n    input scaled.spare at 144\n    input total.gain at 72\n    input total.same at 200\n    wire spare -> total via (120, 200)\n}\n";
 
 /// The files a command names: those of the project, and some that are not.
 const FILES: &[&str] = &[
@@ -57,6 +60,7 @@ const FILES: &[&str] = &[
     "",
     "Step.lct",
     "widen.lcf",
+    "gains.lcf",
 ];
 /// The files that a command of a type names.
 const TYPE_FILES: &[&str] = &["Step.lct", "Verdict.lct", "Level.lct", "widen.lcf", "none.lct"];

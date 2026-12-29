@@ -40,6 +40,8 @@ pub struct Crossing<'t> {
     bounds: Option<(&'t str, usize)>,
     /// Whether the line binds its output to `_`: its terminal outside is hollow, as that of a node (notation 3.1).
     ignored: bool,
+    /// Whether nothing inside reads it, in which case its terminal inside is hollow (notation 5).
+    unread: bool,
 }
 
 /// The shapes of a square: the square alone, which every zoom shows, then its terminals and its sign, which a small one
@@ -77,12 +79,20 @@ impl<'t> Crossing<'t> {
             inside: family,
             bounds: (found.edge == Edge::Range).then(|| (found.start.as_deref().unwrap_or(".."), found.wired)),
             ignored: found.terminal.ignored,
+            unread: found.terminal.seldom().unread,
         })
     }
 
     /// That of an outer value that the arms of a structure read, or of an output that they give.
     pub fn passing(terminal: &Terminal) -> Crossing<'static> {
-        Crossing { edge: Edge::Notch, outside: terminal.family, inside: terminal.family, bounds: None, ignored: terminal.ignored }
+        Crossing {
+            edge: Edge::Notch,
+            outside: terminal.family,
+            inside: terminal.family,
+            bounds: None,
+            ignored: terminal.ignored,
+            unread: terminal.seldom().unread,
+        }
     }
 
     /// The text of a range and the width of its box, which grows outside with it, so that the name inside keeps its place.
@@ -141,7 +151,7 @@ impl<'t> Crossing<'t> {
             let below = i64::try_from(rank).unwrap_or(0) * style::compact_pitch();
             fine.extend(size::terminal_to(self.outside, (x + way * self.outside_at(), y + below), way, self.ignored));
         }
-        fine.extend(size::terminal_to(self.inside, (x - way * terminal_at(), y), -way, false));
+        fine.extend(size::terminal_to(self.inside, (x - way * terminal_at(), y), -way, self.unread));
         match self.range() {
             Some((text, _)) => fine.push(text.centred(left + width / 2, top + height / 2, "node.title")),
             None => fine.extend(self.sign((x, y))),

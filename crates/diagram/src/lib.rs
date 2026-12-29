@@ -1016,7 +1016,7 @@ fn function_title(name: &str) -> String {
 /// The widths that titles need: the name of the function, a header and its badge, the patterns of an arm, the tabs of a
 /// structure in tabs; and which structures are in tabs.
 fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
-    let mut titles = place::Titles { bodies: vec![0; graph.bodies.len()], structures: HashMap::new(), tabs: HashSet::new() };
+    let mut titles = place::Titles { bodies: vec![0; graph.bodies.len()], structures: HashMap::new(), tabs: HashSet::new(), unread: HashMap::new() };
     if view.tabs {
         for (index, node) in graph.nodes.iter().enumerate() {
             if let Kind::Structure(structure) = &node.kind
@@ -1052,6 +1052,7 @@ fn titles(graph: &Graph<'_>, view: &ViewState) -> place::Titles {
                 width = width.max(tabs_width(&captions));
             }
             titles.structures.insert(index, width);
+            titles.unread.extend(place::unread_labels(node, structure).iter().map(|(_, label)| label.reach()).max().map(|reach| (index, reach)));
         }
     }
     titles
@@ -1448,7 +1449,6 @@ fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt) -> (Vec<Shape>,
     let mut squares = crossing::Drawn::default();
     let mut shapes = Vec::new();
     let mut over_wires = Vec::new();
-    let height = size::line_height(crate::size::medium());
     for (side, terminals, heights) in [(false, &body.left, &frame.left), (true, &body.right, &frame.right)] {
         let x = if side { frame.x + frame.width } else { frame.x };
         for (terminal, &at_height) in terminals.iter().zip(heights) {
@@ -1477,16 +1477,8 @@ fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt) -> (Vec<Shape>,
                 (true, Some(_)) => (start - style::padding(), at.constant),
                 (true, None) => (start - style::padding(), x - reach),
             };
-            let ground = Ground { token: frame_fill(frame.depth), x: from, y: y - height / 2, width: (to - from).max(0), height };
-            let mut name = label.name.shown_from(start, y, "node.title", shape::Detail::Name);
-            if let Shape::Text { ground: slot, .. } = &mut name {
-                *slot = Some(ground);
-            }
             let named = shapes.len();
-            shapes.push(name);
-            if let Some(unit) = &label.unit {
-                shapes.push(unit.shown_from(at.unit, y, "ink.muted", shape::Detail::Name));
-            }
+            shapes.extend(name_on_ground(&label, &at, y, (from, to), frame_fill(frame.depth)));
             over_wires.push((named, shapes.len()));
             if let Some(constant) = &label.constant {
                 // On the right, its line goes to its terminal; on the left its name stands between them, and the line
@@ -1559,6 +1551,17 @@ fn edge_terminal(terminal: &graph::FrameTerminal, x: i64, y: i64) -> Vec<Shape> 
     }
 }
 
+/// The name of a terminal of a frame, with its unit, where `at` puts them at the height `y`, over a ground of `fill` from `from` to `to`.
+fn name_on_ground(label: &place::TerminalLabel, at: &place::LabelAt, y: i64, (from, to): (i64, i64), fill: Token) -> impl Iterator<Item = Shape> {
+    let height = size::line_height(crate::size::medium());
+    let mut name = label.name.shown_from(at.name, y, "node.title", shape::Detail::Name);
+    if let Shape::Text { ground, .. } = &mut name {
+        *ground = Some(Ground { token: fill, x: from, y: y - height / 2, width: (to - from).max(0), height });
+    }
+    let unit = label.unit.as_ref().map(|unit| unit.shown_from(at.unit, y, "ink.muted", shape::Detail::Name));
+    std::iter::once(name).chain(unit)
+}
+
 /// The size of a block and where its inputs and outputs are.
 type Terminals<'a> = ((i64, i64), &'a [(i64, i64)], &'a [(i64, i64)]);
 
@@ -1614,6 +1617,14 @@ fn structure_shapes(
                 if let Some(constant) = place::outside_constant(graph, node, structure, index) {
                     shapes.extend(constant.shapes(at.x + x, at.y + y));
                 }
+            }
+            // The name of a value that nothing reads, once for all the arms, on the fill of the frame: each could read it.
+            let arms_at = node.bodies.first().and_then(|&body| placement.frames.get(body)).map_or(at.x, |frame| frame.x);
+            for (input, label) in place::unread_labels(node, structure) {
+                let Some(&(_, y)) = inputs.get(input) else { continue };
+                let found = label.at(false, arms_at);
+                let ends = (found.name - style::padding(), found.named + style::padding());
+                shapes.extend(name_on_ground(&label, &found, at.y + y, ends, frame_fill(depth)));
             }
             for (output, &(_, y)) in node.outputs.iter().zip(outputs) {
                 squares.join(Crossing::passing(output).drawn((at.x + width, at.y + y), true));

@@ -21,12 +21,14 @@ use super::Context;
 use crate::load::at;
 use crate::passed_in::holds_wire;
 use crate::primitives::PrimitiveLibrary;
-use crate::resolved::{Meaning, Resolved, Terminal};
+use crate::resolved::{Meaning, PlacedNotch, Resolved, Terminal};
 
 mod arguments;
 mod icon;
+mod notches;
 
 pub use icon::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments};
+use notches::Notch;
 #[cfg(test)]
 mod tests;
 
@@ -66,6 +68,7 @@ pub(in crate::declare) fn only_this_pass(code: Code) -> bool {
             | Code::Lc5021
             | Code::Lc5022
             | Code::Lc5025
+            | Code::Lc5026
     )
 }
 
@@ -98,6 +101,16 @@ pub(super) fn judge_sections<'a>(
             sections.elements(layout, file.panel.as_ref());
             sections.open_wires(layout, &bound, sources);
         }
+        // What each notch names is kept for the drawing, in a function with an error too.
+        let notches = function.and_then(|function| notches::notches(layout, function, sections.resolved));
+        let notches_left_out = function.is_some() && notches.is_none();
+        sections.pass.cut_short |= clean && notches_left_out;
+        let notches: HashMap<Id, Notch> = notches.into_iter().flatten().collect();
+        for (item, notch) in &notches {
+            if let Notch::Found(notch) = *notch {
+                sections.resolved.set_notch(*item, notch);
+            }
+        }
         match function {
             None => sections.no_diagram(layout),
             Some(function) if clean || layout.items.iter().any(|item| matches!(item.kind, LayoutKind::Wire { .. })) => {
@@ -112,11 +125,13 @@ pub(super) fn judge_sections<'a>(
                     }
                 }
                 let limit = scope.model.source_map.len().saturating_mul(WIRES_PER_PLACE).max(MIN_WIRES);
-                let wires = Wires::of(function, signature, sections.resolved, context, &mentioned, limit);
+                let mut wires = Wires::of(function, signature, sections.resolved, context, &mentioned, limit);
+                // Without the wires that the notches add, an entry of one would seem to name none.
+                wires.overflow |= notches_left_out;
                 if clean {
                     sections.pass.cut_short |= wires.overflow;
                     let sized = sized_nodes(layout, function, sections.resolved);
-                    sections.layout(layout, &wires, signature, (&sized, &bound));
+                    sections.layout(layout, &wires, signature, (&sized, &bound, &notches));
                 } else {
                     sections.ambiguous_wires(layout, &wires);
                 }
@@ -264,7 +279,7 @@ impl<'a> Sections<'_, 'a> {
     fn coordinates(&mut self, layout: &'a Layout) {
         for item in &layout.items {
             let points = match &item.kind {
-                LayoutKind::Terminal { y, .. } => {
+                LayoutKind::Terminal { y, .. } | LayoutKind::Notch { y, .. } => {
                     self.coordinate(*y, item.id);
                     continue;
                 }
@@ -376,8 +391,15 @@ impl<'a> Sections<'_, 'a> {
         }
     }
 
-    /// `sized`: the nodes that can have a size; `bound`: how many bodies bind the name of each open wire.
-    fn layout(&mut self, layout: &'a Layout, wires: &Wires, signature: &Signature, (sized, bound): (&HashSet<Id>, &HashMap<Name, BoundBy>)) {
+    /// `sized`: the nodes that can have a size; `bound`: how many bodies bind the name of each open wire; `notches`: what each entry of a
+    /// notch names.
+    fn layout(
+        &mut self,
+        layout: &'a Layout,
+        wires: &Wires,
+        signature: &Signature,
+        (sized, bound, notches): (&HashSet<Id>, &HashMap<Name, BoundBy>, &HashMap<Id, Notch>),
+    ) {
         // The inputs and the outputs, once: a file can have an entry for each of a hundred thousand.
         let frame: (HashSet<Name>, HashSet<Name>) =
             (signature.params.iter().map(|param| param.name).collect(), signature.outputs.iter().map(|output| output.name).collect());
@@ -390,6 +412,9 @@ impl<'a> Sections<'_, 'a> {
                 LayoutKind::Frame { node: None, .. } => (Some(Designated::Frame(None)), None),
                 LayoutKind::Frame { node: Some(node), .. } => (self.frame_entry(item, node, wires), None),
                 LayoutKind::Terminal { output, name, .. } => (self.terminal_entry(item, *output, *name, &frame), None),
+                LayoutKind::Notch { node, value, .. } => {
+                    (notches.get(&item.id).and_then(|notch| self.notch_entry(item, *node, *value, *notch)), None)
+                }
                 LayoutKind::Node { node, size, .. } => {
                     let found = self.node_entry(item, node, wires);
                     if let Some(Designated::Node(statement)) = found
@@ -423,6 +448,7 @@ impl<'a> Sections<'_, 'a> {
                 let what = match found {
                     Designated::Frame(_) => "frame",
                     Designated::Terminal(..) => "terminal",
+                    Designated::Notch(..) => "notch",
                     Designated::Node(_) => "node",
                     Designated::Wire(_) | Designated::Places(_) | Designated::Open(..) => "wire",
                 };
@@ -434,6 +460,9 @@ impl<'a> Sections<'_, 'a> {
                 self.say(Code::Lc5007, message, item.id, related);
             } else {
                 designated.insert(found, item.id);
+                if matches!(notches.get(&item.id), Some(Notch::Found(PlacedNotch { read: false, .. }))) {
+                    self.unread_notch(item);
+                }
                 if let Some(key) = counted {
                     numbered.entry(key).or_insert(item.id);
                 }
@@ -511,6 +540,51 @@ impl<'a> Sections<'_, 'a> {
             false => format!("`{kind} {shown} at` names no {kind}: the function has no {kind} `{shown}` (11)"),
         };
         self.say(Code::Lc5004, message, item.id, Vec::new());
+        None
+    }
+
+    /// `LC5026`: a notch that its entry makes, since nothing reads its value inside the structure (11). The program runs.
+    fn unread_notch(&mut self, item: &'a LayoutItem) {
+        let LayoutKind::Notch { node, value, .. } = &item.kind else { return };
+        let (structure, entering) = (self.reference(*node), self.text(*value));
+        let message = format!("`{entering}` enters `{structure}`, and nothing reads it there: read it inside, or remove its entry of `layout` (11)");
+        let mut diagnostic = self.diagnostic(Code::Lc5026, message, item.id);
+        diagnostic.wires = vec![Source { to: Some(format!("{structure}.{entering}")), value: Some(entering), from: None }];
+        self.pass.push(self.scope.library, diagnostic);
+    }
+
+    /// `input total.k at y`: the notch of a value on the edge of a structure (11).
+    fn notch_entry(&mut self, item: &'a LayoutItem, node: NodeRef, value: Name, notch: Notch) -> Option<Designated> {
+        let (structure, entering) = (self.reference(node), self.text(value));
+        let entry = format!("input {structure}.{entering} at");
+        let (code, message) = match notch {
+            Notch::Found(notch) => return Some(Designated::Notch(notch.structure, notch.value)),
+            Notch::NoNode => (
+                Code::Lc5004,
+                format!("`{entry}` names no notch: `{structure}` names no structure, which its label or the name of its line designates (11)"),
+            ),
+            Notch::NoStructure => {
+                (Code::Lc5004, format!("`{entry}` names no notch: `{structure}` is a node, not a structure, and only a structure has notches (11)"))
+            }
+            Notch::Several => {
+                (Code::Lc5006, format!("`{entry}` is ambiguous: `{structure}` names a node in several bodies, and a label tells them apart (11)"))
+            }
+            Notch::NoValue => (Code::Lc5004, format!("`{entry}` names no notch: `{entering}` is no value of this function (11)")),
+            Notch::NotSeen => {
+                (Code::Lc5006, format!("`{entry}` names no notch: `{entering}` cannot be seen from the frame around `{structure}` (11)"))
+            }
+            Notch::Hidden { by_a_clause: true } => (
+                Code::Lc5006,
+                format!("`{entry}` names no notch: `{entering}` is a carry or an `in` clause of `{structure}`, whose height is not set (11)"),
+            ),
+            Notch::Hidden { by_a_clause: false } => {
+                (Code::Lc5006, format!("`{entry}` names no notch: `{structure}` binds `{entering}` inside, which hides the value outside (11, R-3)"))
+            }
+            Notch::Cycle => {
+                (Code::Lc5006, format!("`{entry}` names no notch: `{entering}` depends on what `{structure}` gives, so it cannot enter it (11, 5.2)"))
+            }
+        };
+        self.say(code, message, item.id, Vec::new());
         None
     }
 
@@ -768,6 +842,8 @@ enum Designated {
     Frame(Option<Id>),
     /// A terminal of the frame of the function: an output or an input, by its name.
     Terminal(bool, Name),
+    /// The notch of a value on the edge of a structure: its statement, and what defines the value.
+    Notch(Id, Id),
     Node(Id),
     Wire(usize),
     /// The wires of one value to the places of one node, which an entry that does not number its place counts as one (11).
@@ -818,27 +894,33 @@ fn count_body(body: &Body, head: Vec<(Name, Id)>, wanted: &HashSet<Name>, bound:
             bound.entry(name).or_insert(BoundBy { bodies: 0, value }).bodies += 1;
         }
     }
-    let clauses = |clauses: &[Clause]| {
-        let name = |clause: &Clause| match &clause.kind {
-            ClauseKind::In(clause) => (clause.name, clause.id),
-            ClauseKind::Carry(carry) => (carry.name, carry.id),
-        };
-        clauses.iter().map(name).collect::<Vec<_>>()
-    };
     for statement in &body.statements {
         let StatementKind::Binding { value, .. } = &statement.kind else { continue };
         match value {
             Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
                 for arm in value.arms() {
-                    let names = arm.patterns().flat_map(|pattern| pattern.bindings().iter().map(|binding| (binding.name, binding.id))).collect();
-                    count_body(&arm.body, names, wanted, bound);
+                    count_body(&arm.body, arm_names(arm), wanted, bound);
                 }
             }
-            Rhs::For(structure) => count_body(&structure.body, clauses(&structure.clauses), wanted, bound),
-            Rhs::Loop(structure) => count_body(&structure.body, clauses(&structure.clauses), wanted, bound),
+            Rhs::For(structure) => count_body(&structure.body, clause_names(&structure.clauses), wanted, bound),
+            Rhs::Loop(structure) => count_body(&structure.body, clause_names(&structure.clauses), wanted, bound),
             Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => {}
         }
     }
+}
+
+/// What the clauses of a loop bind in its body.
+fn clause_names(clauses: &[Clause]) -> Vec<(Name, Id)> {
+    let name = |clause: &Clause| match &clause.kind {
+        ClauseKind::In(clause) => (clause.name, clause.id),
+        ClauseKind::Carry(carry) => (carry.name, carry.id),
+    };
+    clauses.iter().map(name).collect()
+}
+
+/// What the patterns of an arm bind in its body.
+fn arm_names(arm: &labcraft_graph::Arm) -> Vec<(Name, Id)> {
+    arm.patterns().flat_map(|pattern| pattern.bindings().iter().map(|binding| (binding.name, binding.id))).collect()
 }
 
 /// The nodes that can have a size, when an entry gives one: the named constants that are a text or an array of constants (11, 5.1), by
@@ -1111,7 +1193,8 @@ struct Builder<'r, 'w, 'a> {
     /// A value whose wire already leaves this frame for the one around it, and so goes on to where it is defined.
     crossed: HashSet<(Start, u32)>,
     nodes: HashMap<(Name, bool), Vec<Id>>,
-    structures: HashSet<Id>,
+    /// The structures, and the frame that holds each.
+    structures: HashMap<Id, u32>,
     inputs: HashMap<End, HashSet<Input>>,
     params: HashMap<End, Rc<HashSet<Name>>>,
     places: Places,
@@ -1141,6 +1224,12 @@ impl Wires {
         };
         let mut builder = Builder::new(resolved, context, signature, Some(wanted), limit);
         builder.body(&function.body, 0);
+        // In one order whatever the map gives, so that a file always gives the same report.
+        let mut placed: Vec<PlacedNotch> = resolved.notches().collect();
+        placed.sort_unstable_by_key(|notch| (notch.structure, notch.value));
+        for notch in placed {
+            builder.enter_structure(notch.value, notch.structure);
+        }
         builder.finish(signature)
     }
 }
@@ -1164,7 +1253,7 @@ impl<'r, 'w, 'a> Builder<'r, 'w, 'a> {
             list: Vec::new(),
             crossed: HashSet::new(),
             nodes: HashMap::new(),
-            structures: HashSet::new(),
+            structures: HashMap::new(),
             inputs: HashMap::new(),
             params: HashMap::new(),
             places: HashMap::new(),
@@ -1240,7 +1329,7 @@ impl<'a> Builder<'_, '_, 'a> {
             for statement in statements {
                 let entry = ends.entry(*key).or_default();
                 entry.push(End::Node(*statement));
-                if structures.contains(statement) {
+                if structures.contains_key(statement) {
                     entry.push(End::Inside(*statement));
                 }
             }
@@ -1257,6 +1346,7 @@ impl<'a> Builder<'_, '_, 'a> {
         for param in &signature.params {
             frame.insert(param.name, "an input");
         }
+        let structures = structures.into_keys().collect();
         Wires { list, between, crossings, overflow, starts, calls, frame, ends, nodes, structures, inputs, params, places, names }
     }
 
@@ -1296,36 +1386,12 @@ impl<'a> Builder<'_, '_, 'a> {
                     self.defined.entry(defined).or_insert((*name, frame));
                 }
             }
-            if let Some(key) = self.designation(statement) {
+            if let Some(key) = designation(self.resolved, statement) {
                 self.nodes.entry(key).or_default().push(statement.id);
             }
         }
         for statement in &body.statements {
             self.statement(statement, frame);
-        }
-    }
-
-    /// How a `layout` entry names the node of this line, if it draws one (spec 11): by its label, or by the name of its line.
-    fn designation(&self, statement: &Statement) -> Option<(Name, bool)> {
-        let draws = match &statement.kind {
-            StatementKind::Call(_) => true,
-            StatementKind::Gather(_, _) | StatementKind::Until(_) => false,
-            StatementKind::Binding { targets, value: Rhs::Operand(operand) } => match operand {
-                // `x = y` gives a value a second name, and `k = step.low` reads a field: neither draws a node.
-                Operand::Path(path) if path.rest.is_empty() => false,
-                Operand::Path(path) if matches!(self.resolved.of(path.id), Meaning::Value(_)) => false,
-                // A constant that goes to an output, or to nothing, is a terminal (R-4).
-                _ => first_name(targets).is_some_and(|(id, _)| !matches!(self.resolved.of(id), Meaning::Value(_))),
-            },
-            StatementKind::Binding { .. } => true,
-        };
-        if !draws {
-            return None;
-        }
-        match (&statement.label, first_name(targets(statement))) {
-            (Some(label), _) => Some((label.name, true)),
-            (None, Some((_, name))) => Some((name, false)),
-            (None, None) => None,
         }
     }
 
@@ -1377,7 +1443,7 @@ impl<'a> Builder<'_, '_, 'a> {
                 }
             }
             Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
-                self.structures.insert(statement.id);
+                self.structures.insert(statement.id, frame);
                 match value {
                     // The selector is its input without a name, at place 0 (commands.md 9.2).
                     Rhs::Match(branching) | Rhs::Handle(branching) => {
@@ -1418,7 +1484,7 @@ impl<'a> Builder<'_, '_, 'a> {
     }
 
     fn structure(&mut self, statement: &'a Statement, clauses: &'a [Clause], body: &'a Body, frame: u32) {
-        self.structures.insert(statement.id);
+        self.structures.insert(statement.id, frame);
         let node = End::Node(statement.id);
         let inner = self.new_frame(frame, statement.id);
         let mut names = Vec::with_capacity(clauses.len());
@@ -1628,6 +1694,16 @@ impl<'a> Builder<'_, '_, 'a> {
         }
     }
 
+    /// A notch of `layout` has `value` enter `structure`, whether or not something inside reads it (11).
+    fn enter_structure(&mut self, value: Id, structure: Id) {
+        if let Some(&frame) = self.structures.get(&structure).filter(|_| !self.overflow && self.records(value)) {
+            let start = Start::Value(value);
+            // One that something reads has its wire already, which `finish` keeps once.
+            self.add(Wire { start, end: End::Node(structure), input: Input::Crossing(value), frame });
+            self.cross(start, value, frame);
+        }
+    }
+
     /// Whether the wires of what `defined` defines are made: none on the first walk, and on the second only those that an entry names.
     fn records(&self, defined: Id) -> bool {
         self.wanted.as_ref().is_some_and(|wanted| wanted.contains(&defined))
@@ -1649,6 +1725,30 @@ impl<'a> Builder<'_, '_, 'a> {
             self.add(Wire { start, end: End::Node(structure), input, frame: parent });
             frame = parent;
         }
+    }
+}
+
+/// How a `layout` entry names the node of this line, if it draws one (spec 11): by its label, or by the name of its line.
+fn designation(resolved: &Resolved, statement: &Statement) -> Option<(Name, bool)> {
+    let draws = match &statement.kind {
+        StatementKind::Call(_) => true,
+        StatementKind::Gather(_, _) | StatementKind::Until(_) => false,
+        StatementKind::Binding { targets, value: Rhs::Operand(operand) } => match operand {
+            // `x = y` gives a value a second name, and `k = step.low` reads a field: neither draws a node.
+            Operand::Path(path) if path.rest.is_empty() => false,
+            Operand::Path(path) if matches!(resolved.of(path.id), Meaning::Value(_)) => false,
+            // A constant that goes to an output, or to nothing, is a terminal (R-4).
+            _ => first_name(targets).is_some_and(|(id, _)| !matches!(resolved.of(id), Meaning::Value(_))),
+        },
+        StatementKind::Binding { .. } => true,
+    };
+    if !draws {
+        return None;
+    }
+    match (&statement.label, first_name(targets(statement))) {
+        (Some(label), _) => Some((label.name, true)),
+        (None, Some((_, name))) => Some((name, false)),
+        (None, None) => None,
     }
 }
 

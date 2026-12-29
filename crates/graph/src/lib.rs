@@ -800,6 +800,15 @@ pub enum LayoutKind {
         name: Name,
         y: Numeral,
     },
+    /// `input total.k at y`: the height of the notch by which the outer value `k` enters the structure `total`, on its left edge,
+    /// from the origin of its frame (spec 11). When nothing in the structure reads the value, the entry makes the notch, and `check`
+    /// says so (`LC5026`). `check` judges the coordinate (`LC5005`) on the entry.
+    Notch {
+        id: Id,
+        node: NodeRef,
+        value: Name,
+        y: Numeral,
+    },
     /// `node k at (x, y) size (w, h) view standard`, or `node k view standard`. A size comes with a place: it is that of a
     /// named constant that is a text or an array, enlarged by hand (spec 11). `check` judges both (`LC5004`, `LC5005`).
     Node {

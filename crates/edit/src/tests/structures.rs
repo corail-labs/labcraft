@@ -13,7 +13,7 @@ use crate::scope::{self, Sight};
 use crate::{EditError, Edited, Files, Judge, Lookup, Op, Point, StructureKind, TypeKind, ValueType, VariantShape, Within, apply};
 
 /// The judge of the table, with the types of some values by their name.
-struct Typed(BTreeMap<&'static str, TypeKind>);
+pub(super) struct Typed(BTreeMap<&'static str, TypeKind>);
 
 impl Judge for Typed {
     fn callable(&self, file: &str, call: &str) -> Lookup {
@@ -53,7 +53,7 @@ impl Judge for Drawn {
     }
 }
 
-fn typed(pairs: &[(&'static str, TypeKind)]) -> Typed {
+pub(super) fn typed(pairs: &[(&'static str, TypeKind)]) -> Typed {
     Typed(pairs.iter().cloned().collect())
 }
 
@@ -2389,7 +2389,7 @@ fn f(e1: error) -> (err: error) {
     );
 }
 
-fn extracted(judge: &dyn Judge, before: &str, nodes: &[&str], name: &str, new_file: &str) -> Edited {
+pub(super) fn extracted(judge: &dyn Judge, before: &str, nodes: &[&str], name: &str, new_file: &str) -> Edited {
     let before = text(before);
     let mut files = Files::new();
     files.insert(FILE, &before);

@@ -547,6 +547,7 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
             | LayoutKind::OpenWire { .. }
             | LayoutKind::Frame { .. }
             | LayoutKind::Terminal { .. }
+            | LayoutKind::Notch { .. }
             | LayoutKind::Element { .. }
             | LayoutKind::Container { .. } => true,
         };

@@ -1,0 +1,18 @@
+labcraft 1
+
+use core
+
+/// The sum of the values, each times the gain.
+fn total(values: [f64], gain: f64, offset: f64) -> (result: f64) {
+    sum = for each in values, carry acc = 0.0 {
+        scaled = core.mul(each, gain)
+        next acc = core.add(acc, scaled)
+    }
+    result = core.add(sum, offset)
+}
+
+layout {
+    input sum.gain at 48
+    input sum.offset at 80
+    wire offset -> sum via (120, 200)
+}

@@ -8,6 +8,7 @@ use labcraft_format::{canonicalize, format, read};
 use labcraft_graph::{Decl, File, Function, Id, SourceMap};
 use labcraft_types::{Interner, Limits, Name, Report};
 
+use crate::notches::NotchOf;
 use crate::scope::{self, Loc};
 use crate::{Callable, EditError, Input, Judge};
 
@@ -27,6 +28,10 @@ pub(crate) struct Edit {
     pub replaced_input_of: Option<Loc>,
     /// The points of routes that the command copied, to give each place of a value an entry of its own (commands.md 9.1).
     pub points_copied: usize,
+    /// What the entries of the notches named in the text as it was given ([`crate::notches::follow`]).
+    pub notches: HashMap<Id, NotchOf>,
+    /// The first id that the file, as it was given, does not use: what the operation adds has it or a later one.
+    pub first_new: Id,
     /// The next new id, past those of the file, so that an id names one thing from the start of the operation to its end; the text
     /// is read again at the end.
     next: Id,
@@ -74,10 +79,11 @@ impl Edit {
     /// Reads the file and puts it in canonical form. A text that does not parse cannot be edited as a graph
     /// (`file.unparsed`), and a file that holds no function body has nothing a command of 6.7 edits.
     pub fn read(path: &str, text: &str, limits: &Limits) -> Result<Edit, EditError> {
-        let edit = Edit::read_any(path, text, limits, "it cannot be edited")?;
-        if edit.function().is_none() {
+        let mut edit = Edit::read_any(path, text, limits, "it cannot be edited")?;
+        let Some(function) = edit.function() else {
             return Err(EditError::invalid("file", format!("`{path}` holds no function with a body")));
-        }
+        };
+        edit.notches = crate::notches::named(&edit, function);
         Ok(edit)
     }
 
@@ -118,6 +124,8 @@ impl Edit {
             lines,
             replaced_input_of: None,
             points_copied: 0,
+            notches: HashMap::new(),
+            first_new: next,
             next,
             limits,
             apart: RefCell::default(),
@@ -136,6 +144,8 @@ impl Edit {
             lines: HashMap::new(),
             replaced_input_of: None,
             points_copied: 0,
+            notches: self.notches.clone(),
+            first_new: self.first_new,
             next: self.next,
             limits: self.limits.clone(),
             apart: self.apart.clone(),
@@ -192,6 +202,12 @@ impl Edit {
         self.names.resolve(name)
     }
 
+    /// Gives new ids to all of `file`, a text read with the names of this one: what the operation takes of it into this file is then none of
+    /// the things that were there.
+    pub fn adopt(&mut self, file: &mut File) {
+        self.next = file.renumber_from(self.next);
+    }
+
     /// A new id, for what the operation adds.
     pub fn id(&mut self) -> Id {
         let id = self.next;
@@ -224,7 +240,8 @@ impl Edit {
         &self.limits
     }
 
-    pub fn finish(self) -> Result<String, EditError> {
+    pub fn finish(mut self) -> Result<String, EditError> {
+        crate::notches::follow(&mut self)?;
         self.render()
     }
 }

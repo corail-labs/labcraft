@@ -1111,6 +1111,14 @@ impl<'a> Writer<'a> {
                 self.push(" at ");
                 self.numeral(*y);
             }
+            LayoutKind::Notch { node, value, y, .. } => {
+                self.push("input ");
+                self.node_ref(*node);
+                self.push(".");
+                self.name(*value);
+                self.push(" at ");
+                self.numeral(*y);
+            }
             LayoutKind::Node { node, at, size, view } => {
                 self.push("node ");
                 self.node_ref(*node);

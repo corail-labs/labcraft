@@ -17,9 +17,10 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_format::write_line;
-use labcraft_graph::{Arg, Body, Clause, ClauseKind, Function, Id, Operand, Pattern, Rhs, Statement, StatementKind, Target as Line};
+use labcraft_graph::{Body, Clause, ClauseKind, Function, Id, Operand, Rhs, Statement, StatementKind, Target as Line};
 use labcraft_types::{Code, Diagnostic, Fix, Name, cut_text};
 
+use super::super::reads::{gives_of, own_reads, value_read};
 use super::{Flow, at, node_of};
 use crate::resolved::{Meaning, Resolved};
 
@@ -62,94 +63,6 @@ struct LoopBody<'a> {
     /// By carry, the first line that gives its `next`: found once, not by a search of the body for each carry (#645).
     maker: HashMap<Id, usize>,
     until: Option<usize>,
-}
-
-fn value_read(operand: &Operand, resolved: &Resolved, out: &mut Vec<Id>) {
-    match operand {
-        Operand::Path(path) => {
-            if let Meaning::Value(value) = resolved.of(path.id) {
-                out.push(value);
-            }
-        }
-        Operand::Array(_, values) => {
-            for value in values {
-                value_read(value, resolved, out);
-            }
-        }
-        Operand::Bracket(id, _) => {
-            if let Meaning::ArrayOfValue(value) = resolved.of(*id) {
-                out.push(value);
-            }
-        }
-        Operand::Number(..) | Operand::Text(..) | Operand::Bool(..) | Operand::None(_) | Operand::Hole(_) => {}
-    }
-}
-
-/// What a line reads by itself: its operands, or the head of a structure (its selector, its clauses).
-fn own_reads(statement: &Statement, resolved: &Resolved, out: &mut Vec<Id>) {
-    match &statement.kind {
-        StatementKind::Call(call) | StatementKind::Binding { value: Rhs::Call(call), .. } => {
-            for arg in &call.args {
-                if let Arg::Value { value, .. } = arg {
-                    value_read(value, resolved, out);
-                }
-            }
-        }
-        StatementKind::Gather(_, value) | StatementKind::Until(value) | StatementKind::Binding { value: Rhs::Operand(value), .. } => {
-            value_read(value, resolved, out);
-        }
-        StatementKind::Binding { value: Rhs::Struct(literal), .. } => {
-            for field in &literal.fields {
-                value_read(&field.value, resolved, out);
-            }
-        }
-        StatementKind::Binding { value: Rhs::Match(branching) | Rhs::Handle(branching), .. } => {
-            value_read(&branching.selector, resolved, out);
-        }
-        // Its notifiers and the duration of its `timeout`.
-        StatementKind::Binding { value: Rhs::Events(events), .. } => {
-            for arm in &events.arms {
-                match &arm.pattern {
-                    Pattern::Source { source, .. } => {
-                        if let Meaning::Value(value) = resolved.of(source.id) {
-                            out.push(value);
-                        }
-                    }
-                    Pattern::Timeout { duration, .. } => value_read(duration, resolved, out),
-                    _ => {}
-                }
-            }
-        }
-        StatementKind::Binding { value: Rhs::For(structure), .. } => clauses_read(&structure.clauses, resolved, out),
-        StatementKind::Binding { value: Rhs::Loop(structure), .. } => clauses_read(&structure.clauses, resolved, out),
-    }
-}
-
-fn clauses_read(clauses: &[Clause], resolved: &Resolved, out: &mut Vec<Id>) {
-    for clause in clauses {
-        match &clause.kind {
-            ClauseKind::In(clause) => {
-                value_read(&clause.source, resolved, out);
-                if let Some(end) = &clause.end {
-                    value_read(end, resolved, out);
-                }
-            }
-            ClauseKind::Carry(carry) => value_read(&carry.value, resolved, out),
-        }
-    }
-}
-
-/// The values that a line gives, by the id of their definition.
-fn gives_of(statement: &Statement, resolved: &Resolved, out: &mut impl Extend<Id>) {
-    let StatementKind::Binding { targets, .. } = &statement.kind else { return };
-    for target in targets.iter() {
-        if let Line::Name(id, _) = target {
-            out.extend(Some(match resolved.of(*id) {
-                Meaning::Value(output) => output,
-                _ => *id,
-            }));
-        }
-    }
 }
 
 fn is_structure(statement: &Statement) -> bool {

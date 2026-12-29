@@ -69,8 +69,10 @@ fn each_code_of_scenario_2_has_one_case() {
     let events = ["LC4009", "LC4011"].map(str::to_owned);
     // Scenario 5 of 0.8.0: an open end in the `layout`.
     let open = ["LC5025"].map(str::to_owned);
+    // A notch that `layout` makes and that nothing reads.
+    let notches = ["LC5026"].map(str::to_owned);
     let mut wanted: Vec<String> =
-        s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).chain(atomic).chain(events).chain(open).collect();
+        s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).chain(atomic).chain(events).chain(open).chain(notches).collect();
     wanted.sort();
     assert_eq!(found, wanted);
 }
@@ -82,6 +84,7 @@ fn the_span_points_at_the_fault() {
         ("a-function-with-an-element-parameter-as-a-value", "wait_for"),
         ("a-led-as-a-control", "control enabled: led"),
         ("a-mode-that-is-no-mode", "mode: pressed"),
+        ("a-notch-that-nothing-reads", "input sum.offset at 80"),
         ("a-wire-left-open", "wire gap -> ? via (320, 128) at (400, 200)"),
         ("an-argument-the-kind-does-not-take", "history: 100"),
         ("an-element-argument-of-no-element", "stop_button"),

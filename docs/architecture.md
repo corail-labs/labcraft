@@ -1461,6 +1461,8 @@ pub fn svg_not_drawn(function: &FunctionRef, diagnostics: &[Diagnostic], theme: 
      unplaced nodes around them, right of what feeds them; then, when what feeds the notches of a frame outside asks
      for another order than the text's, all once more with the notches in that order (notation 5), a fixed number of passes. The `Drawing` keeps where each node is, by the key that follows it across a change
      of the file (notation 2.1), with its column and its rank: for the glide, and for the figure of stability.
+     The notches that the file places are fixed on their edge as the terminals of the function are, and one that nothing
+     reads is an input of the graph like the others, whose terminal inside no wire leaves (`Seldom::unread`).
   4. **Routing** (2.2), `route.rs`, in two passes: a plan on the heights alone, before anything is placed across,
      so that each channel is as wide as its verticals need (their slots, from a tree over their intervals, after
      the constraints of the wires that enter and leave at one height); then, once the columns are placed, a
@@ -1856,7 +1858,9 @@ point where the branch starts, which are never those of another value of the sam
 and in `layout.arrange`, an entry finds the wire that it designates through one index of the wires, by their value, their
 input and their node (`route::Wires`), and costs about the wires that it can name. Only a file that has a `wire … via` entry
 is drawn again for it. The commands of a batch share their last four drawings *(proposed)*, each kept with every text in
-memory that it read, so the text after one command, which is the text before the next, is drawn once. An operation never writes a file that does not parse: `apply` reads back each text it gives, and a
+memory that it read, so the text after one command, which is the text before the next, is drawn once. No operation has to say what becomes of the entry of a notch (`input total.k at 48`, spec 11): `Edit::read` keeps the ids
+of the structure and of the value that each entry names, and `Edit::finish` gives the entry the names that they have then, or
+removes it when one is gone (`notches.rs`). An operation never writes a file that does not parse: `apply` reads back each text it gives, and a
 text that does not read is `internal`, a bug of `edit`, which the fuzzing looks for (12.10).
 
 ### 12.4 `diagram` (L5)

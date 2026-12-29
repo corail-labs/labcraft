@@ -173,6 +173,8 @@ codes! {
     Lc5024 = "LC5024" Error,
     // 0.8.0, the open wire (spec 11): given by `check`.
     Lc5025 = "LC5025" Error,
+    // The notch that nothing reads (spec 11): given by `check`.
+    Lc5026 = "LC5026" Warning,
     Lc6001 = "LC6001" Error,
     Lc6002 = "LC6002" Warning,
     Lc6003 = "LC6003" Error,

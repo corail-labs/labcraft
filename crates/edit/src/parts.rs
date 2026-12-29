@@ -116,9 +116,10 @@ pub(crate) fn read_one(edit: &mut Edit, text: &str) -> Result<Option<Statement>,
     let wrapped = format!("labcraft 1\n\nfn f() -> () {{\n{text}}}\n");
     let limits = edit.limits().clone();
     let reading = read(wrapped.as_bytes(), &mut edit.names, &limits);
-    let Some(file) = reading.file else {
+    let Some(mut file) = reading.file else {
         return Err(reading.report.diagnostics().first().map(|diagnostic| diagnostic.message.clone()).unwrap_or_default());
     };
+    edit.adopt(&mut file);
     let labcraft_graph::Decl::Function(function) = file.decl else { return Ok(None) };
     if !function.body.end.is_empty() {
         return Ok(None);
@@ -430,7 +431,9 @@ pub(crate) fn follow_name(edit: &mut Edit, loc: &Loc, before: Option<(Name, bool
         None => {
             let named = edit.file.layout.as_ref().is_some_and(|layout| {
                 layout.items.iter().any(|item| match &item.kind {
+                    // A notch follows the ids of its structure and its value (`notches::follow`).
                     LayoutKind::Frame { node: None, .. }
+                    | LayoutKind::Notch { .. }
                     | LayoutKind::OpenWire { .. }
                     | LayoutKind::Terminal { .. }
                     | LayoutKind::Element { .. }

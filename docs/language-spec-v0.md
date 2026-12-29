@@ -632,7 +632,7 @@ has one text:
   signature order, then the others by name in code point order. Arguments keep their written order.
 - **Items of `layout`**: the `frame size` item, the `frame … size` items of the structures by name, the `input` items,
   then the `output` items, each in signature order (an entry that names no terminal after those of its kind), then the
-  `node` items by name, then the `wire` items by source and destination, the `frame`, `node` and `wire` items in code
+  `input` items of the notches, by structure then by value in code point order, then the `node` items by name, then the `wire` items by source and destination, the `frame`, `node` and `wire` items in code
   point order on the text of the reference (so `#close` comes before `dmm`; an open wire, whose destination is `?`, by its
   end after that, the smaller x first, then the smaller y), then the `element` items (11.5)
   by name in code point order, then the items kept for the containers (11.5), as written and in their written order.
@@ -1839,6 +1839,26 @@ layout {
   place, in signature order, around those that have one; a fixed terminal can change that order. On one
   edge, the editor keeps 24 units between two terminals (visual notation 2.1); a file that places them
   closer draws them as written. A frame that grows keeps its terminals at their height.
+- **`input total.k at y`** is the height of a **notch**, the square by which the outer value `k` enters the structure
+  `total` (visual notation 5). `total` is designated as a `node` entry designates it (`input #calib.k at 48`), and `k`
+  is a value that the frame around `total` sees. `y` is measured from the origin of the frame of `total`, as
+  `frame total size` is. The notches without an entry keep their order, around those that have one; a file that places
+  two closer than 24 draws them as written.
+  - **When nothing in `total` reads `k`**, the entry makes the notch: a wire goes from `k` to it, and its terminal inside
+    is hollow. The body does not say it and the program computes the same without it: `check` gives the warning `LC5026`,
+    and the function runs.
+  - **It counts as a reader for the frames around.** `input inner.k at 48`, with `inner` in the body of `total`, makes `k`
+    enter `total` too, by a notch placed automatically, which `input total.k` can place.
+  - **A value that is also the selector** of a `match` or a `handle`, or a notifier or a duration of an `events`, gets a
+    notch of its own by this entry; what the arms read of it then comes from there.
+  - **Each name of a value has its notch**, as in the body: with `m = k`, `input total.k` and `input total.m` place two, and
+    a node of `total` that reads `m` leaves the notch of `k` one that nothing reads.
+  - **It names an outer value only.** A carry and an `in` clause have no height of their own: `input total.sum` with
+    `carry sum` is `LC5006`, also when a value `sum` exists outside, since the carry hides it (R-3).
+  - `wire k -> total via …`, or `wire k -> total.k via …` when `k` enters `total` by another input too, is the route
+    outside, whether or not something reads `k` inside.
+  - In a `match`, a `handle` or an `events`, the height holds for the view in tabs. Unfolded, which gives the arms other
+    heights, the notch is placed automatically (visual notation 5.2).
 - Nodes are designated by their label (`#close`) if they have one, or by the name of their line
   (5.2): their first output that is neither `_` nor `next x`. A node that has no such output (all
   its outputs are `_` or `next x`, or a call statement) needs a label to be designated here. A named
@@ -1895,7 +1915,11 @@ layout {
   `yield` (`check` gives no warning there yet), and `next s = s0` when `s0` also gives `s` its first
   value. One value
   that reaches a node twice through inputs without a name (`[x, x]`, a variadic parameter) counts as
-  one wire for an entry that does not number its place (above). Two entries for one wire, one terminal or the frame are an error (`LC5007`).
+  one wire for an entry that does not number its place (above). Two entries for one wire, one terminal, one notch or the frame are an error (`LC5007`).
+- An `input` entry of a notch is `LC5004` when the structure or the value does not exist, and `LC5006` when both exist and
+  the value cannot enter: the frame around does not see it, every body of the structure hides its name, it depends on what
+  the structure gives, the notches of the entries before this one included (`input a.b` and `input b.a`), or the name of the
+  structure is that of nodes of several bodies.
 - Wires without a route are routed automatically.
 - **An open wire** is a wire that the user left unfinished, `?` in the place of the node it goes to and its end
   after `at`: `wire value -> ? via (110, 56) (110, 96) at (220, 96)`. It starts at a value, named without a terminal,
@@ -2780,6 +2804,7 @@ layout_section = "layout" "{" { layout_item } "}" ;
 layout_item    = "frame" [ node_ref ] "size" point       (* the frame of the function, or of a structure (11);
                                                              a structure named `size`: frame size size (…) *)
                | ( "input" | "output" ) IDENT "at" number  (* a terminal, its height on its edge *)
+               | "input" node_ref "." IDENT "at" number    (* a notch, its height on the edge of its structure (11) *)
                | "node" node_ref ( "at" point [ "size" point ] [ view ] | view )   (* size: a constant (11) *)
                | "wire" terminal_ref "->" terminal_ref [ "via" point { point } ]
                | "wire" IDENT "->" "?" [ "via" point { point } ] "at" point   (* an open wire (11) *)

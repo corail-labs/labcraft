@@ -30,6 +30,7 @@ pub use sections::{
 
 pub(super) mod flow;
 mod outlines;
+mod reads;
 pub(super) mod sections;
 #[cfg(test)]
 mod tests;

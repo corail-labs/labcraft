@@ -20,8 +20,8 @@ one diagnostic and the status `ok`. Those of `LC2010`, `LC5023` and `LC5024` are
 parameters, several for `LC5023`, one for each way of getting it wrong. That of `queue-new-without-a-type` (`LC3019`) is of
 scenario 5 of [acceptance-0.7.0.md](../../docs/acceptance-0.7.0.md), the queues; those of `LC4004` and `LC4107` are those of
 scenario 6, a `for` that stops early: `LC4107` is a warning, with a case in a `for` and one in a `loop`. That of
-`LC5025`, a wire left open, is of scenario 5 of [acceptance-0.8.0.md](../../docs/acceptance-0.8.0.md). From inside the
-folder, `labcraft-cli check --json .` must
+`LC5025`, a wire left open, is of scenario 5 of [acceptance-0.8.0.md](../../docs/acceptance-0.8.0.md). That of `LC5026`,
+a notch that nothing reads, is a warning. From inside the folder, `labcraft-cli check --json .` must
 give `expected.json`:
 
 - `schema`, `status`, `summary.errors` and `summary.warnings` are compared; the other counts are not;

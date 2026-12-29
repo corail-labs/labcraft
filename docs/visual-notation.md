@@ -1078,6 +1078,11 @@ chain crosses the frame in a straight line (2.1).
   arms start and the axis, the last ones, go under it, a last resort that crosses the error chain, and the frame grows
   to hold them: growing the frame frees nothing in tabs, since every arm stands on the axis and would go down with it,
   its notches and bound values too (#830).
+- **A notch placed by the file** (`input total.k at 48`, spec 11) stands at that height, and the others around it, a place
+  from it. On a `loop` or a `for`, the two squares of a carry stay at one height; the error on the axis stays there, unless
+  the entry is its own. The frame grows to hold the notch, up as well as down. When nothing inside reads the value, the
+  square and the wire outside are drawn as those of any notch, and the terminal inside is hollow, as that of an output that
+  nothing reads (3.1), with its name and no triangle.
 - **Nesting**: frames contain each other; the background darkens by one step per level (token
   `frame.fill.n`). The frame of the function is drawn, with no fill: its title and its terminals are on it, on the
   canvas (`canvas.fill`), and a structure in its body is the first level, `frame.fill.1`; from the fifth level on, the
@@ -1173,7 +1178,8 @@ chain crosses the frame in a straight line (2.1).
   error chain, joined to the error output of the frame. The output of each branch joins a vertical
   bus along the inner right edge, which enters the one square of the output; an outer value read by several
   branches enters by its square, then a vertical bus along the inner left edge (N-9). After a run, the
-  branches that the run did not take are muted (6.1).
+  branches that the run did not take are muted (6.1). The heights that the file gives to the notches are those of the tabs,
+  and are not used here; a notch that nothing reads stands under the others, a place from each.
 - **`handle`**: same frame, edge and band in error style (`wire.error`, `frame.band.error`); the tabs are the
   categories (`ok`, `dmm.overload`, `visa.*`, a code, `other`).
 

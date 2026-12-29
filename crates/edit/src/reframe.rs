@@ -753,7 +753,11 @@ impl Entry {
                 of_node(&mut to.node);
                 to.terminal = to.terminal.map(|input| inner_name(self.input, levels_of).map_or(input, Terminal::Name));
             }
-            LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
+            LayoutKind::Frame { node: None, .. }
+            | LayoutKind::Terminal { .. }
+            | LayoutKind::Notch { .. }
+            | LayoutKind::Element { .. }
+            | LayoutKind::Container { .. } => {}
         }
     }
 
@@ -800,9 +804,11 @@ fn entries_named(edit: &Edit, judge: &dyn Judge, function: &Function, values: &V
         }
         LayoutKind::OpenWire { from, .. } => Entry { start: owners.get(from).and_then(|value| key(function, value)), ..Entry::default() },
         LayoutKind::Wire { from, to, .. } => routes.entry(from, to),
-        LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {
-            Entry::default()
-        }
+        LayoutKind::Frame { node: None, .. }
+        | LayoutKind::Terminal { .. }
+        | LayoutKind::Notch { .. }
+        | LayoutKind::Element { .. }
+        | LayoutKind::Container { .. } => Entry::default(),
     };
     items.iter().map(named).collect()
 }
@@ -1056,7 +1062,7 @@ fn loc_of(function: &Function, id: Id) -> Option<Loc> {
 }
 
 /// Where each statement of the function is, by its id: for a state of it that no statement leaves.
-fn locs_by_id(function: &Function) -> HashMap<Id, Loc> {
+pub(crate) fn locs_by_id(function: &Function) -> HashMap<Id, Loc> {
     scope::all(function).into_iter().filter_map(|loc| scope::statement(function, &loc).map(|statement| (statement.id, loc))).collect()
 }
 

@@ -805,6 +805,8 @@ pub(crate) fn routes(edit: &mut Edit, judge: &dyn Judge, renamed: &[Renamed]) ->
 
 /// The text that a command gives, from `before`: each wire keeps its route, then each junction follows its trunk.
 pub(crate) fn finish(mut edit: Edit, before: &str, judge: &dyn Judge, limits: &Limits, renamed: &[Renamed]) -> Result<String, EditError> {
+    // The wires are read from the drawing of the text as it is now, where the notches have their new names.
+    crate::notches::follow(&mut edit)?;
     let drawn = routes(&mut edit, judge, renamed)?;
     let path = edit.path.clone();
     follow(&path, before, edit.finish()?, drawn, judge, limits)

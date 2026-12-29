@@ -1,0 +1,32 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "ok",
+  "summary": {
+    "errors": 0,
+    "warnings": 1
+  },
+  "diagnostics": [
+    {
+      "code": "LC5026",
+      "severity": "warning",
+      "file": "total.lcf",
+      "span": {
+        "start": {
+          "line": 16,
+          "column": 5
+        },
+        "end": {
+          "line": 16,
+          "column": 27
+        }
+      },
+      "function": "total",
+      "wires": [
+        {
+          "value": "offset",
+          "to": "sum.offset"
+        }
+      ]
+    }
+  ]
+}

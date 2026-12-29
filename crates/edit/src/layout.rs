@@ -769,6 +769,8 @@ pub(crate) fn arrange(
         scope::Bound::Head(..) if branch.is_some_and(|branch| value.seen_in.starts_with(branch)) => Some(name),
         _ => None,
     }));
+    // The notches of a structure arranged go back to their automatic heights.
+    let notches = crate::notches::arranged(edit, judge, function, &|loc| whole || locs.contains(loc));
     let Some(mut layout) = edit.file.layout.take() else { return Ok(()) };
     let mut items = std::mem::take(&mut layout.items);
     // A wire that goes to an output is not between two nodes, whatever node has the name of that output (spec 11).
@@ -795,6 +797,7 @@ pub(crate) fn arrange(
             LayoutKind::Wire { .. }
             | LayoutKind::Frame { .. }
             | LayoutKind::Terminal { .. }
+            | LayoutKind::Notch { .. }
             | LayoutKind::Element { .. }
             | LayoutKind::Container { .. } => {}
         }
@@ -816,6 +819,7 @@ pub(crate) fn arrange(
             };
             !(whole || terminals.iter().any(named))
         }
+        LayoutKind::Notch { .. } => !notches.contains(&item.id),
         LayoutKind::Node { .. }
         | LayoutKind::OpenWire { .. }
         | LayoutKind::Frame { .. }

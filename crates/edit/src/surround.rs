@@ -355,6 +355,11 @@ pub(crate) fn surround(
     let elements = elements(edit, &function);
     let mut held_values: HashSet<Name> = HashSet::new();
     let mut wire_reads = WireReads::default();
+    // The wire to a notch that `layout` places goes there whether or not something inside reads its value (spec 11).
+    let mut entered: HashMap<Loc, Vec<Name>> = HashMap::new();
+    for (loc, name) in if routed { crate::notches::placed(edit, &function) } else { HashSet::new() } {
+        entered.entry(loc).or_default().push(name);
+    }
     let all = scope::all(&function);
     for (place, loc) in all.iter().enumerate() {
         let Some(statement) = scope::statement(&function, loc) else { continue };
@@ -385,7 +390,8 @@ pub(crate) fn surround(
                 // The notifier of an arm is read too, though no operand holds it (spec 6.5).
                 let sources = crate::delete::sources(statement).into_iter().map(|(_, name)| (name, false, loc.body.as_slice()));
                 let used = reads.iter().enumerate().map(|(rank, (name, seen_in))| (*name, rank >= parts, seen_in.as_slice())).chain(sources);
-                for (name, waits, seen_in) in used {
+                let notches = entered.get(loc).into_iter().flatten().map(|name| (*name, false, loc.body.as_slice()));
+                for (name, waits, seen_in) in used.chain(notches) {
                     let Some(wire) = bindings.read(name, seen_in).and_then(|id| wires.get(&id)) else { continue };
                     for by in [Some(name), None] {
                         wire_reads.places.entry((*wire, by, waits)).or_default().push(place);
@@ -689,6 +695,8 @@ pub(crate) fn surround(
     }
     let named = designate_new(edit, &structure_loc, &mut labelled)?;
     let structure_shown = shown(edit, named);
+    // The drawings below read the text as it is then: the entries of the notches name their structures first.
+    crate::notches::follow(edit)?;
     if given.at.is_some() || !placed.is_empty() {
         push_entry(edit, named, corner, Look::default())?;
         // Where the first node stands, in the frame of the structure: the others follow it.

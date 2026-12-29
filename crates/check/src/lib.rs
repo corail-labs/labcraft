@@ -49,7 +49,7 @@ pub use literal::{NoNotch, carry_is_no_notch, carry_keeps_its_type, literal_type
 pub use load::read_shipped;
 pub use passed_in::{MAX_PASSED_IN, PassedIn, passed_in};
 pub use reach::{Reach, Unresolved};
-pub use resolved::{Coercion, Meaning, PrimitiveLibrary, Resolved, ResolvedCall, Terminal};
+pub use resolved::{Coercion, Meaning, PlacedNotch, PrimitiveLibrary, Resolved, ResolvedCall, Terminal};
 pub use terminals::{MAX_TERMINALS, Terminals, terminals};
 pub use uses::{LineNames, MemberPlaces, Said, TypeName, TypeUses, UnresolvedPlaces, Use, User, Uses, Wanted, Word};
 

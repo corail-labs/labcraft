@@ -224,6 +224,8 @@ pub struct Titles {
     pub structures: HashMap<usize, i64>,
     /// The `match` and `handle` nodes drawn in tabs.
     pub tabs: std::collections::HashSet<usize>,
+    /// How far the names of the values that enter a structure of arms and that nothing reads ([`unread_labels`]) reach into each arm, by node.
+    pub unread: HashMap<usize, i64>,
 }
 
 /// Places every body, the innermost first; `sized` gets the size of each structure, from its frame. `titles` is the
@@ -354,7 +356,9 @@ fn place_with(
         let title = titles.bodies.get(index).copied().unwrap_or(0);
         let own = graph.bodies.get(index).map_or(&[][..], |body| body.slots.as_slice());
         let slots = order.and_then(|(slots, _)| slots.get(index)).map_or(own, Vec::as_slice);
-        layout_body(graph, index, sized, (header, title, lean), slots)
+        let owner = graph.bodies.get(index).filter(|body| body.arm.is_some()).and_then(|body| body.owner);
+        let unread = owner.and_then(|owner| titles.unread.get(&owner)).copied();
+        layout_body(graph, index, sized, (header, title, lean), slots, unread)
     };
     for index in (0..count).rev() {
         let Some(body) = graph.bodies.get(index) else { continue };
@@ -586,7 +590,7 @@ fn size_structure(
             }
             let bodies: &[BodyPlace] = bodies;
             let mut y = stacked(bodies);
-            let height = framed(y);
+            let mut height = framed(y);
             // Each arm at the corner it has when no arm grows upward, so that its origin stays (spec 11); an arm that grows
             // upward pushes those above it up, as far as it needs, and the header with them (`Sized::over`). From the last.
             let mut corners: Vec<(usize, i64)> = Vec::with_capacity(found.bodies.len());
@@ -611,10 +615,16 @@ fn size_structure(
             // for the selector of a `handle`.
             let axis = last.and_then(|(y, placed)| placed.axis.map(|axis| y + axis));
             block.right = room_outside(found.outputs.iter().map(Crossing::passing));
-            block.inputs = frame_inputs(structure, found.inputs.len(), axis, style::frame_header() / 2 - over, |arm, left| {
+            block.inputs = frame_inputs(structure, found.inputs.len(), None, axis, style::frame_header() / 2 - over, |arm, left| {
                 let (y, placed) = arms.get(arm)?;
                 Some(y + placed.left.get(left).copied()?)
             });
+            // The heights that `layout` gives are those of the tabs: the arms are elsewhere here (notation 5.2).
+            let bound = bound_heights(graph, found.bodies.iter().zip(&arms).map(|(&body, &(corner, placed))| (body, corner, placed)));
+            if let Some(lowest) = stand_unread(&structure.unread, &mut block.inputs, None, (structure.header_inputs(), &bound), (first, axis)) {
+                height = height.max(lowest + style::frame_pad());
+                block.height = height;
+            }
             let outer_outputs = frame_outputs(found.outputs.len(), height, last.map(|&(y, placed)| (y, placed)));
             // Between the edge of the frame and where the arms start: a value that enters by a notch goes on to its name in
             // each arm that reads it, and what each arm yields to the output of the frame, a vertical each where they
@@ -719,23 +729,21 @@ fn tabs_block(
         over = over.max(placed.rise - (corner - top));
         arms.push((body, corner, placed));
     }
+    // A notch that `layout` places above the arms pushes the header up, as an arm that grows does.
+    let fixed = graph.notches_at.get(&node);
+    over = over.max(fixed.into_iter().flat_map(HashMap::values).map(|y| top - y).max().unwrap_or(0));
     let height =
         (arms.iter().map(|(_, corner, placed)| corner + placed.height).max().unwrap_or(top) + style::frame_pad()).max(top + style::frame_pad());
     let axis = reach.map(|reach| top + reach);
     let last = arms.last();
-    let mut inputs = frame_inputs(structure, found.inputs.len(), axis, style::frame_header() / 2 - over, |arm, left| {
+    let mut inputs = frame_inputs(structure, found.inputs.len(), fixed, axis, style::frame_header() / 2 - over, |arm, left| {
         let (_, corner, placed) = arms.get(arm)?;
         Some(corner + placed.left.get(left).copied()?)
     });
     // The values that the arms bind on the left edge, which no entry stands in front of (notation 5).
-    let bound: Vec<i64> = arms
-        .iter()
-        .filter_map(|&(body, corner, placed)| Some((graph.bodies.get(body)?, corner, placed)))
-        .flat_map(|(frame, corner, placed)| {
-            frame.left.iter().zip(&placed.left).filter(|(terminal, _)| terminal.edge == Edge::Bound).map(move |(_, y)| corner + y)
-        })
-        .collect();
-    let lowest = clear_of_bound(structure, &mut inputs, (&bound, feeders), axis, top);
+    let bound = bound_heights(graph, arms.iter().copied());
+    stand_unread(&structure.unread, &mut inputs, fixed, (structure.header_inputs(), &bound), (top, axis));
+    let lowest = clear_of_bound(structure, &mut inputs, (&bound, feeders), fixed, axis, top);
     // The frame holds an entry that went down below its arms.
     let height = height.max(lowest + style::frame_pad());
     let natural = natural.max(lowest + style::frame_pad());
@@ -842,6 +850,7 @@ fn arms_across<'a>(
 fn frame_inputs(
     structure: &crate::graph::Structure,
     count: usize,
+    fixed: Option<&HashMap<usize, i64>>,
     axis: Option<i64>,
     header: i64,
     notch: impl Fn(usize, usize) -> Option<i64>,
@@ -854,6 +863,9 @@ fn frame_inputs(
                 return (0, header + i64::try_from(input).unwrap_or(0) * style::slot());
             }
             let outside = -crossing::terminal_at();
+            if let Some(&y) = fixed.and_then(|fixed| fixed.get(&input)) {
+                return (outside, y);
+            }
             if let (Some(axis), true) = (axis, entry == Some(input)) {
                 return (outside, axis);
             }
@@ -871,17 +883,19 @@ fn frame_inputs(
 /// no higher than the entry before allows. An entry that is free where it is stays, unless it leaves no height above the
 /// axis to those after it: it goes up then ([`lowest_heights`]). Those that do not all hold there go under the axis.
 /// Entries at one height go in the order of the height of what feeds them, `feeders`, then of the text (notation 5).
-/// The terminals of the header and the error stay where they are. Returns the height of the lowest entry.
+/// The terminals of the header, the error and the notches that `layout` places, `placed`, stay where they are. Returns the height of the lowest entry.
 fn clear_of_bound(
     structure: &crate::graph::Structure,
     inputs: &mut [(i64, i64)],
     (bound, feeders): (&[i64], &[Option<i64>]),
+    placed: Option<&HashMap<usize, i64>>,
     axis: Option<i64>,
     top: i64,
 ) -> i64 {
     let slot = style::slot();
     let entry = structure.pair.map(|(input, _)| input).filter(|_| axis.is_some());
-    let moves = |input: usize| input >= structure.header_inputs() && Some(input) != entry;
+    let stays = |input: usize| Some(input) == entry || placed.is_some_and(|placed| placed.contains_key(&input));
+    let moves = |input: usize| input >= structure.header_inputs() && !stays(input);
     // What stays, sorted: whether a height is less than a place from one of them is a search, so that many entries that
     // pass many bound values cost their number squared, not cubed.
     let mut fixed: Vec<i64> =
@@ -1246,12 +1260,12 @@ fn output_y(sized: &Sized, terminal: usize) -> i64 {
     sized.outputs.get(terminal).map_or(sized.height / 2, |at| at.1)
 }
 
-/// The height of a node of the chain that stands on the axis: the input of its error pair, or the output of a `handle`,
-/// whose selector is at its header (notation 5.2).
+/// The height of a node of the chain that stands on the axis: the input of its error pair, or the output of a structure of arms, whose error
+/// can enter elsewhere: by the selector of a `handle`, at its header (notation 5.2), or by a notch that `layout` places.
 fn on_the_axis(graph: &Graph<'_>, node: Option<&usize>, sized: &Sized, (input, output): (usize, usize)) -> i64 {
     let kind = node.and_then(|&node| graph.nodes.get(node)).map(|node| &node.kind);
-    let at_header = matches!(kind, Some(Kind::Structure(structure)) if input < structure.header_inputs());
-    sized.outputs.get(output).filter(|_| at_header).map_or_else(|| input_y(sized, input), |at| at.1)
+    let of_arms = matches!(kind, Some(Kind::Structure(structure)) if !structure.kind.loops());
+    sized.outputs.get(output).filter(|_| of_arms).map_or_else(|| input_y(sized, input), |at| at.1)
 }
 
 /// The state of a body while it is placed: local indices are positions in the canonical order of the body.
@@ -1378,13 +1392,14 @@ impl Body<'_> {
 
 /// Places one body, from the top-left corner of its frame, whose header is `header` high and whose title needs `title`
 /// across. `lean`: how far its frame grows to the left with the arm of its structure that grows the furthest; 0 to work out
-/// how far its own content needs.
+/// how far its own content needs. `unread`: how far the names that its structure puts in each arm reach (`Titles::unread`).
 fn layout_body(
     graph: &Graph<'_>,
     index: usize,
     sized: &[Sized],
     (header, title, lean): (i64, i64, i64),
     slots: &[Vec<crate::graph::Slot>],
+    unread: Option<i64>,
 ) -> BodyPlace {
     let Some(frame) = graph.bodies.get(index) else { return BodyPlace::default() };
     let nodes = frame.nodes.as_slice();
@@ -1467,7 +1482,7 @@ fn layout_body(
     };
     // Across: each column as wide as its widest node, its blocks aligned on the left, each channel as wide as its wires.
     let zone = |terminals: &[FrameTerminal]| label_zone(terminals.iter().map(|terminal| TerminalLabel::of(terminal).reach()).max());
-    let left_zone = zone(&frame.left);
+    let left_zone = zone(&frame.left).max(label_zone(unread));
     let mut right_zone = zone(&frame.right);
     // The pills of the wires into a terminal on the right, before its name.
     for (wire, reach) in crate::right_pills(graph, index) {
@@ -1572,6 +1587,8 @@ fn layout_body(
     if index == 0 {
         fix_terminals(&mut left_at, &graph.terminals_at.left);
         fix_terminals(&mut right_at, &graph.terminals_at.right);
+    } else if let Some(fixed) = frame.owner.filter(|_| frame.arm.is_none()).and_then(|owner| graph.notches_at.get(&owner)) {
+        fix_notches(frame, (&mut left_at, &mut right_at), fixed);
     }
     for y in left_at.iter().chain(&right_at) {
         height = height.max(y + style::slot() / 2 + style::frame_pad());
@@ -1958,6 +1975,69 @@ fn fix_terminals(heights: &mut [i64], fixed: &HashMap<usize, i64>) {
         }
         above = Some(y);
     }
+}
+
+/// The notches of a loop at the heights that `fixed` gives (spec 11), and what else is on its edges around them, as [`fix_terminals`] does:
+/// the two squares of a register stay at one height, and the error on the axis, unless the entry is its own.
+fn fix_notches(frame: &BodyOf, (left, right): (&mut [i64], &mut [i64]), fixed: &HashMap<usize, i64>) {
+    let error = frame.pair.0.and_then(|error| Some((error, *left.get(error)?)));
+    let stays = error.into_iter().chain(fixed.iter().map(|(&place, &y)| (place, y))).collect();
+    fix_terminals(left, &stays);
+    let registers = frame.slots.iter().flatten().filter_map(|slot| slot.left.zip(slot.right));
+    let across: HashMap<usize, i64> = registers.filter_map(|(from, to)| Some((to, *left.get(from)?))).collect();
+    if across.iter().any(|(place, y)| right.get(*place) != Some(y)) {
+        fix_terminals(right, &across);
+    }
+}
+
+/// The names of the outer values that enter a structure of arms and that nothing reads, by input, as they stand among those of its arms.
+pub fn unread_labels(node: &Node<'_>, structure: &crate::graph::Structure) -> Vec<(usize, TerminalLabel)> {
+    let label = |&place: &usize| {
+        let input = node.inputs.get(place)?;
+        let start = name_start(structure.within, Edge::Notch, input.family);
+        Some((place, TerminalLabel::new(start, &input.name, input.unit.as_deref(), None)))
+    };
+    structure.unread.iter().filter_map(label).collect()
+}
+
+/// The heights of the values that the arms of a structure bind on their left, each arm given as its body, its corner and its place.
+fn bound_heights<'a>(graph: &Graph<'_>, arms: impl Iterator<Item = (usize, i64, &'a BodyPlace)>) -> Vec<i64> {
+    let of_arm = |(body, corner, placed): (usize, i64, &'a BodyPlace)| {
+        let left = graph.bodies.get(body).map_or(&[][..], |frame| frame.left.as_slice());
+        let bound = left.iter().zip(&placed.left).filter(|(terminal, _)| terminal.edge == Edge::Bound);
+        bound.map(|(_, y)| corner + y).collect::<Vec<i64>>()
+    };
+    arms.flat_map(of_arm).collect()
+}
+
+/// The heights of the notches of a structure of arms that nothing reads and that `fixed` does not place: each a place below the lowest one
+/// before and the values that the arms bind, `bound`, clear of the error on the axis (notation 5.2). Returns the lowest of them.
+fn stand_unread(
+    unread: &[usize],
+    inputs: &mut [(i64, i64)],
+    fixed: Option<&HashMap<usize, i64>>,
+    (header, bound): (usize, &[i64]),
+    (top, axis): (i64, Option<i64>),
+) -> Option<i64> {
+    let slot = style::slot();
+    let mut waiting: Vec<usize> = unread.iter().copied().filter(|place| !fixed.is_some_and(|fixed| fixed.contains_key(place))).collect();
+    waiting.sort_unstable();
+    let stands = |place: usize, y: i64| place >= header && waiting.binary_search(&place).is_err() && Some(y) != axis;
+    let others = inputs.iter().enumerate().filter(|&(place, &(_, y))| stands(place, y)).map(|(_, &(_, y))| y);
+    let mut before = others.chain(bound.iter().copied()).max();
+    let mut lowest = None;
+    for place in waiting {
+        let mut y = before.map_or(top + slot, |before| before + slot);
+        if let Some(axis) = axis.filter(|&axis| (y - axis).abs() < slot) {
+            y = axis + slot;
+        }
+        if let Some(at) = inputs.get_mut(place) {
+            at.1 = y;
+        }
+        before = Some(y);
+        lowest = before;
+    }
+    lowest
 }
 
 /// The terminal on the right of the frame that a wire reaches, if it reaches one.

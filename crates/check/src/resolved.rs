@@ -89,6 +89,17 @@ pub struct Coercion {
     pub to: TyId,
 }
 
+/// The notch that an entry `input total.k at y` of `layout` places (spec 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlacedNotch {
+    /// The statement of the structure.
+    pub structure: Id,
+    /// What defines the value that enters.
+    pub value: Id,
+    /// Whether something inside reads it, the notch of a structure inside included; the entry alone makes one that nothing reads (`LC5026`).
+    pub read: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resolved {
     meanings: Vec<Meaning>,
@@ -108,6 +119,9 @@ pub struct Resolved {
     /// (`LC5004`, `LC5006`), by the id of the item; in a function with an error, those that name several. None of an `extern`, and no
     /// open wire.
     refused_wires: HashSet<Id>,
+    /// What each entry `input total.k at y` of the `layout` section names (spec 11), by the id of the item: the statement of the structure
+    /// and what defines the value. None for an entry that names no notch (`LC5004`, `LC5006`).
+    notches: HashMap<Id, PlacedNotch>,
 }
 
 impl Resolved {
@@ -123,6 +137,7 @@ impl Resolved {
             reads_panel_live: false,
             refused_formats: HashSet::new(),
             refused_wires: HashSet::new(),
+            notches: HashMap::new(),
         }
     }
 
@@ -182,6 +197,21 @@ impl Resolved {
     /// for an open wire and in an `extern`, and past a budget.
     pub fn wire_refused(&self, item: Id) -> bool {
         self.refused_wires.contains(&item)
+    }
+
+    pub(crate) fn set_notch(&mut self, item: Id, notch: PlacedNotch) {
+        self.notches.insert(item, notch);
+    }
+
+    /// The structure and the value of each notch that `layout` places, whether or not something inside reads it.
+    pub(crate) fn notches(&self) -> impl Iterator<Item = PlacedNotch> + '_ {
+        self.notches.values().copied()
+    }
+
+    /// The notch that the entry `input total.k at y` of this id places (spec 11), in a function with an error too, whose entries `check`
+    /// does not judge.
+    pub fn notch(&self, item: Id) -> Option<PlacedNotch> {
+        self.notches.get(&item).copied()
     }
 
     /// What each id of the file means, by the index of the id.

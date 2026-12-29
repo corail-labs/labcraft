@@ -292,6 +292,77 @@ fn a_wire_left_open_names_its_value_and_its_start() {
     assert_eq!(wires("t"), one("t", None));
 }
 
+/// The notches that `layout` places (spec 11). `k` is read in the loop `total`, `spare` nowhere; `m` is a second name of `spare`; `late` depends
+/// on `total`; `inner` is bound in the loop alone, `both` in the loop and in the function; two arms have a node `twice`.
+const NOTCHES: &str = "fn f(xs: [f64], k: f64, spare: f64, c: bool) -> (y: f64) {\n    \
+m = spare\n    both = core.abs(k)\n    \
+total = for x in xs, carry sum = both {\n        both = core.add(sum, x)\n        inner = core.mul(both, k)\n        next sum = inner\n    }\n    \
+late = core.abs(total)\n    \
+w = match c {\n        true => {\n            twice = for x in xs {\n                last x\n            }\n            yield twice\n        }\n        \
+false => {\n            twice = for x in xs {\n                last x\n            }\n            yield twice\n        }\n    }\n    \
+#deep: _ = for i in 0..3 {\n        #calib: _ = for j in 0..i {\n            _ = core.add(i, j)\n        }\n    }\n    \
+v = core.add(late, w)\n    y = core.add(v, m)\n}";
+
+#[test]
+fn a_notch_that_nothing_reads_is_a_warning_and_one_that_is_read_says_nothing() {
+    assert_eq!(codes(NOTCHES), NOTHING);
+    let said = |entries: &str| with(NOTCHES, &format!("layout {{\n{entries}\n}}"));
+    assert_eq!(said("input total.k at 48"), NOTHING);
+    assert_eq!(said("input total.spare at 48"), ["LC5026"]);
+    // The value of the selector, which the arms do not read; the array of the clause, whole.
+    assert_eq!(said("input w.c at 48"), ["LC5026"]);
+    assert_eq!(said("input total.xs at 48"), ["LC5026"]);
+    // Each name of a value has its notch, as the diagram draws one for each name read.
+    assert_eq!(said("input total.spare at 48\ninput total.m at 80"), ["LC5026", "LC5026"]);
+    let by_the_other = NOTCHES.replace("core.mul(both, k)", "core.mul(both, m)");
+    let with_both = "layout {\n    input total.m at 48\n    input total.spare at 80\n}";
+    assert_eq!(with(&by_the_other, with_both), ["LC5026"], "the node that reads `m` does not read `spare`");
+    // A notch inside reads the one of the structure around, which has no warning.
+    assert_eq!(said("input #calib.k at 48"), ["LC5026"]);
+    assert_eq!(said("input #calib.k at 48\ninput #deep.k at 80"), ["LC5026"]);
+}
+
+#[test]
+fn a_notch_whose_structure_or_value_is_missing_names_nothing() {
+    let said = |entries: &str| with(NOTCHES, &format!("layout {{\n{entries}\n}}"));
+    for entry in ["input nowhere.k at 48", "input late.k at 48", "input total.nowhere at 48", "input #total.k at 48"] {
+        assert_eq!(said(entry), ["LC5004"], "{entry}");
+    }
+    // Both exist: a carry, a clause, a value of the loop, one that it hides, what depends on the loop, its own output, a node of two arms.
+    for value in ["sum", "x", "inner", "both", "late", "v", "total"] {
+        assert_eq!(said(&format!("input total.{value} at 48")), ["LC5006"], "{value}");
+    }
+    assert_eq!(said("input twice.k at 48"), ["LC5006"]);
+    assert_eq!(said("input total.k at 48\ninput total.k at 80"), ["LC5007"]);
+    // The warning is said once for a notch, on the entry that counts.
+    assert_eq!(said("input total.spare at 48\ninput total.spare at 80"), ["LC5026", "LC5007"]);
+    assert_eq!(said("input total.k at 4.5"), ["LC5005"]);
+}
+
+/// Two entries that are right alone and close a cycle together: the second is refused, as one whose value depends on the structure.
+#[test]
+fn two_notches_that_close_a_cycle_together() {
+    let two = "fn f(xs: [f64]) -> (y: f64) {\n    a = for x in xs {\n        last x\n    }\n    b = for x in xs {\n        last x\n    }\n    \
+c = core.abs(b)\n    y = core.add(a, c)\n}";
+    let said = |entries: &str| with(two, &format!("layout {{\n{entries}\n}}"));
+    assert_eq!(said("input a.b at 48"), ["LC5026"]);
+    assert_eq!(said("input b.a at 48"), ["LC5026"]);
+    assert_eq!(said("input a.b at 48\ninput b.a at 48"), ["LC5026", "LC5006"]);
+    assert_eq!(said("input b.a at 48\ninput a.c at 48"), ["LC5026", "LC5006"]);
+    assert_eq!(said("input a.b at 48\ninput a.c at 80\ninput b.xs at 48"), ["LC5026", "LC5026", "LC5026"]);
+}
+
+/// The wire outside reaches a notch that nothing reads: an entry gives its route, which names nothing without the notch.
+#[test]
+fn the_route_of_the_wire_to_a_notch_that_nothing_reads() {
+    let said = |entries: &str| with(NOTCHES, &format!("layout {{\n{entries}\n}}"));
+    for route in ["wire spare -> total via (8, 8)", "wire spare -> total.spare via (8, 8)"] {
+        assert_eq!(said(&format!("input total.spare at 48\n{route}")), ["LC5026"], "{route}");
+    }
+    assert_eq!(said("wire spare -> total via (8, 8)"), ["LC5006"]);
+    assert_eq!(said("input #calib.spare at 48\nwire spare -> #deep via (8, 8)\nwire spare -> #calib via (8, 8)"), ["LC5026"]);
+}
+
 #[test]
 fn a_size_is_that_of_a_text_or_an_array_of_constants() {
     for entry in ["node names at (1, 2) size (96, 48)", "node title at (1, 2) size (1, 1) view standard"] {

@@ -82,6 +82,35 @@ fn renames_written_with_other_changes_follow() {
     assert_eq!(renamed, pairs(&[("v", "voltage"), ("w", "doubled")]));
 }
 
+/// The height of a notch names its structure and its value (spec 11): each follows its own rename.
+#[test]
+fn the_notch_of_a_value_renamed_follows() {
+    let before = "labcraft 1
+
+use core
+
+fn f(xs: [f64], x: f64) -> (y: f64) {
+    gain = core.abs(x)
+    total = for each in xs {
+        last each
+    }
+    y = core.add(total, gain)
+}
+
+layout {
+    input total.gain at 48
+}
+";
+    let after = before.replacen("gain", "level", 1);
+    let (text, renamed) = follow(before, &after).unwrap_or_default();
+    assert!(text.contains("    input total.level at 48\n"), "{text}");
+    assert_eq!(renamed, pairs(&[("gain", "level")]));
+    let after = before.replacen("total", "sum", 1);
+    let (text, renamed) = follow(before, &after).unwrap_or_default();
+    assert!(text.contains("    input sum.gain at 48\n"), "{text}");
+    assert_eq!(renamed, pairs(&[("total", "sum")]));
+}
+
 /// A line that changes besides its name is another node: its entries stay (spec 11, the rule of a missing node).
 #[test]
 fn a_line_that_changes_besides_its_name_is_not_a_rename() {

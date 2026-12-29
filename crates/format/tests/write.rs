@@ -1519,6 +1519,33 @@ fn an_open_wire_and_a_size_are_kept_in_order() {
     assert_stays(&format!("{function}layout {{\n    node names at (1, 2) size (96, 48) view standard\n}}\n"));
 }
 
+/// The height of a notch (spec 5.2, 11): after the terminals of the function, by structure then by value, before the nodes.
+#[test]
+fn the_notches_are_kept_in_order() {
+    let function = "labcraft 1\n\nfn f(x: f64, k: f64) -> (y: f64) {\n    a = match x {\n        _ => yield k\n    }\n    #all: _ = for i in 0..3 {\n        _ = g(i)\n    }\n    y = h(a)\n}\n\n";
+    assert_canonical(
+        &format!(
+            "{function}layout {{\nnode a at (5, 5)\ninput a.x at 0_40\ninput a.k at -8 // low\ninput #all.k at 48\noutput y at 9\ninput x at 7\n}}\n"
+        ),
+        &format!(
+            "{function}layout {{\n    input x at 7\n    output y at 9\n    input #all.k at 48\n    input a.k at -8 // low\n    input a.x at 40\n    node a at (5, 5)\n}}\n"
+        ),
+    );
+}
+
+/// One file tells that a name is no structure or no value; whether the value can enter is for `check` (spec 11).
+#[test]
+fn a_notch_of_nothing_is_removed() {
+    let function = "labcraft 1\n\nfn f(x: f64, led: element bool) -> (y: f64) {\n    a = for i in 0..3 {\n        k = g(i)\n        last k\n    }\n    y = h(a, led)\n}\n\n";
+    for stale in ["input a.nowhere at 1", "input nowhere.x at 1", "input y.x at 1", "input #a.x at 1", "input a.led at 1"] {
+        let result = formatted(&format!("{function}layout {{\n    {stale}\n}}\n"));
+        assert_eq!(result.text, format!("{}\n", function.trim_end()), "{stale}");
+    }
+    for kept in ["input a.x at 1", "input a.i at 1", "input a.k at 1", "input a.y at 1"] {
+        assert_stays(&format!("{function}layout {{\n    {kept}\n}}\n"));
+    }
+}
+
 #[test]
 fn an_open_wire_of_nothing_and_a_size_of_nothing_are_removed() {
     let function = "labcraft 1\n\nfn f(x: f64, led: element bool) -> (y: f64) {\n    n = 240\n    y = h(x, n, led)\n}\n\n";

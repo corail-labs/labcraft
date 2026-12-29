@@ -9,6 +9,7 @@ mod crossings;
 mod entries;
 mod fields;
 mod leftward;
+mod notches;
 mod open;
 mod panel;
 mod preview;

@@ -12,7 +12,12 @@ use crate::{
 impl File {
     /// After this, the spans of the source map that made this model no longer apply. Gives the first id that it does not use.
     pub fn renumber(&mut self) -> Id {
-        let mut ids = Ids(0);
+        self.renumber_from(Id(0))
+    }
+
+    /// As [`File::renumber`], from `first` on: for a text whose parts go into a file that has the ids before it.
+    pub fn renumber_from(&mut self, first: Id) -> Id {
+        let mut ids = Ids(first.0);
         for line in &mut self.uses {
             ids.next(&mut line.id);
             ids.path(&mut line.path);
@@ -374,6 +379,10 @@ impl Ids {
                     self.point(size);
                 }
                 LayoutKind::Terminal { .. } => {}
+                LayoutKind::Notch { id, node, .. } => {
+                    self.next(id);
+                    self.node_ref(node);
+                }
                 LayoutKind::Node { node, at, size, .. } => {
                     self.node_ref(node);
                     for point in [at, size].into_iter().flatten() {

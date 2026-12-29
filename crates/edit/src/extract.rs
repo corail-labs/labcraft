@@ -143,7 +143,7 @@ pub fn extract(
         // Not drawn: what was counted from the corner of the selection is placed automatically.
         None => items.retain(|kept| !kept.in_frame),
     }
-    fragment::set_layout(&mut clip, items);
+    fragment::set_layout(&mut clip, items)?;
     // An array can read there as a wire what was a constant here.
     crate::layout::drop_sizes(&mut clip)?;
     let new_text = clip.render()?;
@@ -294,9 +294,11 @@ fn rename_errors(
                 }
             }
             LayoutKind::OpenWire { from, .. } => *from = start.unwrap_or(*from),
+            LayoutKind::Notch { value, .. } if *value == entering.name => *value = err,
             _ => {}
         }
     }
+    crate::notches::renamed(clip, entering.name, err);
     Ok(renamed)
 }
 
@@ -437,7 +439,11 @@ fn sign(clip: &mut Edit, name: &str, text: &str) -> Result<(), EditError> {
 fn read_signature(edit: &mut Edit, text: &str) -> Result<labcraft_graph::Signature, EditError> {
     let limits = edit.limits().clone();
     let reading = read(text.as_bytes(), &mut edit.names, &limits);
-    match reading.file.map(|file| file.decl) {
+    let file = reading.file.map(|mut file| {
+        edit.adopt(&mut file);
+        file
+    });
+    match file.map(|file| file.decl) {
         Some(Decl::Function(function)) => Ok(function.signature),
         _ => {
             let why = reading.report.diagnostics().first().map(|diagnostic| diagnostic.message.clone()).unwrap_or_default();

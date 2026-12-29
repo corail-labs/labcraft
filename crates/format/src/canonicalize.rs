@@ -183,8 +183,8 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
         _ if !ordered => None,
         Decl::Function(function) => {
             let outputs: HashSet<Name> = function.signature.outputs.iter().map(|output| output.name).collect();
-            let (mut nodes, mut sized) = (HashSet::new(), HashSet::new());
-            add_nodes(&function.body, &outputs, &mut nodes, &mut sized);
+            let (mut nodes, mut sized, mut structures) = (HashSet::new(), HashSet::new(), HashSet::new());
+            add_nodes(&function.body, &outputs, &mut nodes, &mut sized, &mut structures);
             // Terminals of the frame, not nodes: an entry that names one is for `check` to judge (spec 11).
             let frame = function.signature.params.iter().map(|param| param.name).chain(function.signature.outputs.iter().map(|output| output.name));
             nodes.extend(frame.map(|name| (name, false)));
@@ -194,7 +194,7 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
             let passed = function.signature.params.iter().filter(|param| param.element).map(|param| param.name).collect();
             let inputs = function.signature.params.iter().map(|param| param.name).collect();
             let elements = file.panel.iter().flat_map(|panel| &panel.items).map(|item| item.name).collect();
-            Some(Known { nodes, starts, passed, sized, inputs, outputs, elements })
+            Some(Known { nodes, starts, structures, passed, sized, inputs, outputs, elements })
         }
         Decl::Extern(_) => Some(Known::default()),
         // A section in a type file is the business of `check` (`LC0104`).
@@ -225,7 +225,7 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
     for item in &mut layout.items {
         match &mut item.kind {
             LayoutKind::Frame { size, .. } => plain_point(size, names),
-            LayoutKind::Terminal { y, .. } => plain_coordinate(y, names),
+            LayoutKind::Terminal { y, .. } | LayoutKind::Notch { y, .. } => plain_coordinate(y, names),
             LayoutKind::Node { at, size, .. } => {
                 for point in [at, size].into_iter().flatten() {
                     plain_point(point, names);
@@ -262,8 +262,9 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
         }
     }
     // The frame of the function, those of the structures by name, the inputs then the outputs in signature order (an
-    // entry that names no terminal after those of its kind), the nodes, the wires (an open one goes to `?`, then by its end), the
-    // elements of the panel by name, then the items kept for the containers of the panel in their written order (spec 5.2).
+    // entry that names no terminal after those of its kind), the notches by structure then by value, the nodes, the wires (an open
+    // one goes to `?`, then by its end), the elements of the panel by name, then the items kept for the containers of the panel in
+    // their written order (spec 5.2).
     let key = |item: &LayoutItem| match &item.kind {
         LayoutKind::Frame { node: None, .. } => (0_u8, 0, String::new(), String::new()),
         LayoutKind::Frame { node: Some(node), .. } => (1_u8, 0, reference_text(*node, None, names), String::new()),
@@ -271,11 +272,12 @@ fn canonicalize_layout(file: &mut File, ordered: bool, map: &SourceMap, names: &
             let (group, places) = if *output { (3_u8, &outputs) } else { (2_u8, &inputs) };
             (group, places.get(name).copied().unwrap_or(usize::MAX), String::new(), String::new())
         }
-        LayoutKind::Node { node, .. } => (4_u8, 0, reference_text(*node, None, names), String::new()),
-        LayoutKind::Wire { from, to, .. } => (5_u8, 0, reference_text(from.node, from.terminal, names), reference_text(to.node, to.terminal, names)),
-        LayoutKind::OpenWire { from, .. } => (5_u8, 0, names.resolve(*from).to_owned(), "?".to_owned()),
-        LayoutKind::Element { name, .. } => (6_u8, 0, names.resolve(*name).to_owned(), String::new()),
-        LayoutKind::Container { .. } => (7_u8, 0, String::new(), String::new()),
+        LayoutKind::Notch { node, value, .. } => (4_u8, 0, reference_text(*node, None, names), names.resolve(*value).to_owned()),
+        LayoutKind::Node { node, .. } => (5_u8, 0, reference_text(*node, None, names), String::new()),
+        LayoutKind::Wire { from, to, .. } => (6_u8, 0, reference_text(from.node, from.terminal, names), reference_text(to.node, to.terminal, names)),
+        LayoutKind::OpenWire { from, .. } => (6_u8, 0, names.resolve(*from).to_owned(), "?".to_owned()),
+        LayoutKind::Element { name, .. } => (7_u8, 0, names.resolve(*name).to_owned(), String::new()),
+        LayoutKind::Container { .. } => (8_u8, 0, String::new(), String::new()),
     };
     layout.items.sort_by_cached_key(|item| (key(item), open_end(item, names)));
     if layout.items.is_empty() && layout.end.is_empty() && nothing_attached(&layout.comments) {
@@ -410,6 +412,7 @@ fn report_stale_entry(item: &LayoutItem, map: &SourceMap, names: &Interner, repo
         LayoutKind::Frame { node: None, .. } => "frame size".to_owned(),
         LayoutKind::Frame { node: Some(node), .. } => format!("frame {} size", reference_text(*node, None, names)),
         LayoutKind::Terminal { output, name, .. } => format!("{} {}", if *output { "output" } else { "input" }, names.resolve(*name)),
+        LayoutKind::Notch { node, value, .. } => format!("input {}.{}", reference_text(*node, None, names), names.resolve(*value)),
         LayoutKind::Node { node, .. } => format!("node {}", reference_text(*node, None, names)),
         LayoutKind::Wire { from, to, .. } => {
             format!("wire {} -> {}", reference_text(from.node, from.terminal, names), reference_text(to.node, to.terminal, names))
@@ -448,6 +451,8 @@ struct Known {
     nodes: HashSet<(Name, bool)>,
     /// Those, and every value and label of the function: where a wire starts.
     starts: HashSet<(Name, bool)>,
+    /// The structures, which the values around them enter.
+    structures: HashSet<(Name, bool)>,
     /// The element parameters, which are inputs but no values (10.1).
     passed: HashSet<Name>,
     /// The nodes that one file cannot tell from a named constant that is a text or an array: what can have a size (11).
@@ -468,6 +473,10 @@ fn names_what_is_known(item: &LayoutItem, known: &Known) -> bool {
         LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => is(&known.nodes, node),
         // A wire starts at the value it carries, never at a terminal (`raw.session`): one file is enough to see it.
         LayoutKind::Wire { from, to, .. } => from.terminal.is_none() && is(&known.starts, &from.node) && is(&known.nodes, &to.node),
+        // `check` tells whether the node is a structure that the value can enter. An element parameter is no value (10.1).
+        LayoutKind::Notch { node, value, .. } => {
+            is(&known.structures, node) && known.starts.contains(&(*value, false)) && !known.passed.contains(value)
+        }
         // An element parameter is no value (10.1).
         LayoutKind::OpenWire { from, .. } => known.starts.contains(&(*from, false)) && !known.passed.contains(from),
         LayoutKind::Element { name, .. } => known.elements.contains(name),
@@ -525,23 +534,32 @@ fn add_clauses(clauses: &[Clause], values: &mut HashSet<(Name, bool)>) {
 /// constant does (5.1). `fmt` reads one file, so it cannot tell `Verdict.Pass` from `step.low`: `check` judges those.
 /// `sized` gets the named constants that are a text or an array. The elements of an array are not looked at: one file
 /// cannot tell the name of a constant from that of a wire, and `check` judges it.
-fn add_nodes(body: &Body, outputs: &HashSet<Name>, nodes: &mut HashSet<(Name, bool)>, sized: &mut HashSet<(Name, bool)>) {
+fn add_nodes(
+    body: &Body,
+    outputs: &HashSet<Name>,
+    nodes: &mut HashSet<(Name, bool)>,
+    sized: &mut HashSet<(Name, bool)>,
+    structures: &mut HashSet<(Name, bool)>,
+) {
     // Only a line of the body of the function binds an output (R-2). In a body inside, a line of that name binds a value of its own (R-3).
     let no_outputs = HashSet::new();
     for statement in &body.statements {
         let node = node_of(statement, outputs);
         nodes.extend(node);
         let StatementKind::Binding { value, .. } = &statement.kind else { continue };
+        if matches!(value, Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) | Rhs::For(_) | Rhs::Loop(_)) {
+            structures.extend(node);
+        }
         match value {
             Rhs::Operand(Operand::Text(..) | Operand::Array(..) | Operand::Bracket(..)) => sized.extend(node),
             Rhs::Operand(_) | Rhs::Call(_) | Rhs::Struct(_) => {}
             Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
                 for arm in value.arms() {
-                    add_nodes(&arm.body, &no_outputs, nodes, sized);
+                    add_nodes(&arm.body, &no_outputs, nodes, sized, structures);
                 }
             }
-            Rhs::For(structure) => add_nodes(&structure.body, &no_outputs, nodes, sized),
-            Rhs::Loop(structure) => add_nodes(&structure.body, &no_outputs, nodes, sized),
+            Rhs::For(structure) => add_nodes(&structure.body, &no_outputs, nodes, sized, structures),
+            Rhs::Loop(structure) => add_nodes(&structure.body, &no_outputs, nodes, sized, structures),
         }
     }
 }

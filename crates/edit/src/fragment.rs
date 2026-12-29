@@ -379,7 +379,7 @@ pub(crate) fn copy(edit: &Edit, judge: &dyn Judge, nodes: &[String]) -> Result<S
     rename_givers(&mut clip, edit, judge, &heard, &mut items)?;
     // The route of a wire goes with what read its value.
     settle_routes(&clip, judge, &mut items, Becomes::Copy)?;
-    set_layout(&mut clip, items);
+    set_layout(&mut clip, items)?;
     let mut avoided = avoided_in_a_copy(&clip, edit, judge)?;
     holes_apart(&mut clip, judge, &second, &mut avoided)?;
     // The `use` lines that it needs: those of the file whose library the text names.
@@ -539,6 +539,13 @@ pub(crate) struct Kept {
     pub renamed: bool,
     /// Whether a wire ends at an output of the function that `node` gives, not at an input of `node`.
     pub to_output: bool,
+}
+
+impl Kept {
+    /// An entry that names the structure of the statement `node`, counted in it.
+    fn beside(item: LayoutItem, node: Id) -> Kept {
+        Kept { item, in_frame: false, node: Some(node), start: None, crosses: false, unsure: false, renamed: false, to_output: false }
+    }
 }
 
 /// Nodes of one frame as a function of their own, `clipboard`, which `fragment.copy` and `function.extract` (commands.md
@@ -1107,6 +1114,14 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], becomes: Be
     for item in layout() {
         match &item.kind {
             LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
+            // A notch goes with its structure, when the text made has its value too (`set_layout`).
+            LayoutKind::Notch { node, .. } => {
+                let held = named_by(&entries_of, node).filter(|loc| is_held(loc)).and_then(|loc| scope::statement(function, loc));
+                if let Some(statement) = held {
+                    leaves.insert(item.id);
+                    wires.push(Kept::beside(item.clone(), statement.id));
+                }
+            }
             LayoutKind::Frame { node: Some(node), size } => {
                 let Some(loc) = named_by(&entries_of, node).filter(|loc| is_held(loc)) else { continue };
                 leaves.insert(item.id);
@@ -1384,13 +1399,15 @@ fn named_twice(edit: &Edit, judge: &dyn Judge, moved: &HashSet<Id>) -> Result<Ha
     Ok(gone)
 }
 
-/// The `layout` section of `edit`: the entries of `items`, or none.
-pub(crate) fn set_layout(edit: &mut Edit, items: Vec<Kept>) {
+/// The `layout` section of `edit`: the entries of `items`, or none. Those of the notches take the names of the text made, or go.
+pub(crate) fn set_layout(edit: &mut Edit, items: Vec<Kept>) -> Result<(), EditError> {
     let items: Vec<LayoutItem> = items.into_iter().map(|kept| kept.item).collect();
     if !items.is_empty() {
         let id = edit.id();
         edit.file.layout = Some(Layout { id, comments: Attached::default(), items, end: Vec::new() });
+        crate::notches::follow(edit)?;
     }
+    Ok(())
 }
 
 /// The entries of `items` that are counted from the corner of the selection, moved by `by`.
@@ -1624,6 +1641,10 @@ fn rename_all(edit: &mut Edit, judge: &dyn Judge, values: &HashMap<Name, Name>, 
     for item in edit.file.layout.iter_mut().flat_map(|layout| layout.items.iter_mut()) {
         match &mut item.kind {
             LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
+            LayoutKind::Notch { node, value, .. } => {
+                of(node);
+                *value = values.get(value).copied().unwrap_or(*value);
+            }
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => of(node),
             LayoutKind::Wire { from, to, .. } => {
                 of(&mut from.node);
@@ -1789,6 +1810,12 @@ fn prepare(
             }
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => (named_by(&entries_of, node), None),
             LayoutKind::Wire { from, to, .. } => (end_of(&outputs, &entries_of, from, to).and_then(EntryEnd::node), Some((*from, *to))),
+            LayoutKind::Notch { node, value, .. } => {
+                if named_by(&entries_of, node).is_some() && bound.contains(value) {
+                    kept.push((item, false));
+                }
+                continue;
+            }
             LayoutKind::OpenWire { from, .. } => {
                 match owned.get(from).map(|value| &value.bound) {
                     Some(Bound::Line(loc, _)) => kept.push((item, loc.body.is_empty())),
@@ -1838,6 +1865,7 @@ fn prepare(
                 LayoutKind::Node { at: None, .. }
                 | LayoutKind::Frame { .. }
                 | LayoutKind::Terminal { .. }
+                | LayoutKind::Notch { .. }
                 | LayoutKind::Element { .. }
                 | LayoutKind::Container { .. } => {}
                 wire @ (LayoutKind::Wire { .. } | LayoutKind::OpenWire { .. }) => shift_wire(edit, wire, by, "at")?,
@@ -1862,7 +1890,8 @@ pub(crate) fn paste(edit: &mut Edit, judge: &dyn Judge, text: &str, at: Point, f
         return Err(EditError::invalid("text", format!("the text does not parse: {why}")));
     };
     let mut changes = Report::for_limits(&limits);
-    let fragment = canonicalize(fragment, &reading.source_map, &mut edit.names, &mut changes);
+    let mut fragment = canonicalize(fragment, &reading.source_map, &mut edit.names, &mut changes);
+    edit.adopt(&mut fragment);
     let Decl::Function(function) = &fragment.decl else {
         return Err(EditError::invalid("text", "the text holds no function with a body, so it has nothing to paste"));
     };

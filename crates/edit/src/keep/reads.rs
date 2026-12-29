@@ -46,6 +46,14 @@ pub(super) fn of(edit: &Edit, judge: &dyn Judge, function: &Function, index: &In
             }
         }
     }
+    // A notch that `layout` places is reached whether or not something inside reads its value (spec 11).
+    for (loc, name) in crate::notches::placed(edit, function) {
+        if let Some(depth) = enclosing(&destinations, &loc)
+            && let Some(id) = bindings.read(name, &loc.body).filter(|id| bindings.values.get(*id).is_some_and(|value| value.seen_in.len() <= depth))
+        {
+            reached.extend(wires.get(&id));
+        }
+    }
     let of_a_wire_read = |id: usize| wires.get(&id).is_some_and(|wire| reached.contains(wire));
     found.extend(bindings.values.iter().enumerate().filter(|(id, _)| of_a_wire_read(*id)).map(|(_, value)| value.name));
     found

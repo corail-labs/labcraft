@@ -1982,12 +1982,7 @@ impl<'a> Parser<'a, '_> {
         } else if self.at_word("input")? || self.at_word("output")? {
             let output = self.at_word("output")?;
             self.bump();
-            let (name, _) = self.name("the name of an input or an output of the function")?;
-            if !self.eat_word("at")? {
-                return Err(self.unexpected("`at`"));
-            }
-            let y = self.numeral()?;
-            LayoutKind::Terminal { output, name, y }
+            self.edge_item(output)?
         } else if self.eat_word("node")? {
             let node = self.node_ref()?;
             if self.eat_word("at")? {
@@ -2029,6 +2024,37 @@ impl<'a> Parser<'a, '_> {
         let id = self.place(start);
         let comments = self.end_item(before)?;
         Ok(LayoutItem { id, comments, kind })
+    }
+
+    /// After `input` or `output`: a terminal of the frame of the function, `x at y`, or after `input` the notch of a value on the edge of
+    /// a structure, `total.k at y` (spec 11).
+    fn edge_item(&mut self, output: bool) -> Parse<LayoutKind> {
+        let start = self.start()?;
+        let is_label = !output && self.eat(T::Hash)?;
+        let (name, _) =
+            self.name(if output { "the name of an output of the function" } else { "the name of an input of the function, or of a structure" })?;
+        let node = NodeRef { id: self.place(start), is_label, name };
+        let value = if is_label {
+            self.expect(T::Dot, "`.`")?;
+            true
+        } else {
+            !output && self.eat(T::Dot)?
+        };
+        let value = match value {
+            true => {
+                let (value, _) = self.name("the name of the value that enters the structure")?;
+                Some((self.place(start), value))
+            }
+            false => None,
+        };
+        if !self.eat_word("at")? {
+            return Err(self.unexpected(if output || value.is_some() { "`at`" } else { "`.` or `at`" }));
+        }
+        let y = self.numeral()?;
+        Ok(match value {
+            Some((id, value)) => LayoutKind::Notch { id, node, value, y },
+            None => LayoutKind::Terminal { output, name, y },
+        })
     }
 
     /// `via (x, y) (x, y)`, or nothing.

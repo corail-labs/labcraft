@@ -14,7 +14,7 @@ use labcraft_types::Name;
 
 use crate::constant::{args_among, args_that_fill};
 use crate::delete::{inside, sources};
-use crate::fragment::read_names;
+use crate::fragment::{entry_index, index, named_by, read_names};
 use crate::model::{Edit, Inputs};
 use crate::places::{Slot, args, operand, slots};
 use crate::scope::{self, BodyPath, Bound, Loc, Step, Value};
@@ -161,9 +161,17 @@ impl NodeInput {
 /// What a statement reads: its operands, its `after:` and the sources of its arms (spec 6.5). A unit, an error category and an element of
 /// the panel are no values, whatever values have their name (R-1, R-5, R-23).
 pub(crate) fn statement_reads(edit: &Edit, judge: &dyn Judge, statement: &Statement, loc: &Loc) -> Vec<Read> {
-    let non_values = args_that_fill(edit, judge, statement, Input::takes_no_value);
+    statement_reads_of(edit, judge, statement, loc, |_| true)
+}
+
+/// The [`statement_reads`] of the names that `wanted` takes: the judge is asked only of a call whose arguments read one.
+pub(crate) fn statement_reads_of(edit: &Edit, judge: &dyn Judge, statement: &Statement, loc: &Loc, wanted: impl Fn(Name) -> bool) -> Vec<Read> {
     let mut found = names_read(edit, statement, loc);
-    found.retain(|read| !matches!(read.input, NodeInput::Slot(Slot::Arg(index)) if non_values.contains(&index)));
+    found.retain(|read| wanted(read.name));
+    if found.iter().any(|read| matches!(read.input, NodeInput::Slot(Slot::Arg(_)))) {
+        let non_values = args_that_fill(edit, judge, statement, Input::takes_no_value);
+        found.retain(|read| !matches!(read.input, NodeInput::Slot(Slot::Arg(index)) if non_values.contains(&index)));
+    }
     found
 }
 
@@ -378,6 +386,8 @@ pub(crate) struct OutputWires<'e> {
     outputs: HashSet<Name>,
     /// The entries of a value that have a terminal and end at the name of an output.
     with_terminal: Vec<(TerminalRef, TerminalRef)>,
+    /// The notches that the entries place, each a wire into its structure whether or not something inside reads it (spec 11).
+    notches: Vec<(NodeRef, Name)>,
     found: OnceCell<Found>,
     /// [`OutputWires::wires_with_terminal`].
     wires_with_terminal: OnceCell<HashMap<Name, HashSet<usize>>>,
@@ -443,6 +453,8 @@ struct Found {
     elements: HashSet<Name>,
     /// The order wire that starts at each label, known by an index past those of the values, and how deep the body of the label is.
     labels: HashMap<Name, (usize, usize)>,
+    /// The names of the values that a notch of `layout` has enter each structure, by the id of its statement.
+    entered: HashMap<Id, HashSet<Name>>,
 }
 
 /// What an output takes.
@@ -538,23 +550,25 @@ impl<'e> OutputWires<'e> {
         entries: impl IntoIterator<Item = &'i LayoutItem>,
     ) -> OutputWires<'e> {
         let outputs = scope::output_names(function);
-        let with_terminal = entries
-            .into_iter()
-            .filter_map(|item| match &item.kind {
+        let (mut with_terminal, mut notches) = (Vec::new(), Vec::new());
+        for item in entries {
+            match &item.kind {
                 LayoutKind::Wire { from, to, .. }
                     if to.terminal.is_some() && !from.node.is_label && !to.node.is_label && outputs.contains(&to.node.name) =>
                 {
-                    Some((*from, *to))
+                    with_terminal.push((*from, *to));
                 }
-                _ => None,
-            })
-            .collect();
+                LayoutKind::Notch { node, value, .. } => notches.push((*node, *value)),
+                _ => {}
+            }
+        }
         OutputWires {
             edit,
             judge,
             function,
             outputs,
             with_terminal,
+            notches,
             found: OnceCell::new(),
             wires_with_terminal: OnceCell::new(),
             elements: RefCell::default(),
@@ -790,7 +804,7 @@ impl<'e> OutputWires<'e> {
     }
 
     fn found(&self) -> &Found {
-        self.found.get_or_init(|| Found::of(self.edit, self.function, &self.outputs))
+        self.found.get_or_init(|| Found::of(self.edit, self.function, &self.outputs, &self.notches))
     }
 
     /// What the line at `node` reads as a node, nothing when it is none. A line that only gives a new name or reads a field is no node in any
@@ -1339,7 +1353,7 @@ impl<'n> Namesakes<'_, '_, 'n> {
 }
 
 impl Found {
-    fn of(edit: &Edit, function: &Function, outputs: &HashSet<Name>) -> Found {
+    fn of(edit: &Edit, function: &Function, outputs: &HashSet<Name>, notches: &[(NodeRef, Name)]) -> Found {
         let bindings = Bindings::of(scope::values(function));
         let wires = bindings.wires(function);
         let mut named: HashMap<Name, HashSet<usize>> = HashMap::new();
@@ -1355,7 +1369,17 @@ impl Found {
         }
         let depths = scope::labels(function).into_iter().map(|(label, loc)| (label, loc.body.len()));
         let labels = (bindings.values.len()..).zip(depths).map(|(wire, (label, depth))| (label, (wire, depth))).collect();
-        Found { bindings, wires, named, given, elements: elements(edit, function), labels }
+        let mut entered: HashMap<Id, HashSet<Name>> = HashMap::new();
+        if !notches.is_empty() {
+            let nodes = entry_index(function, &index(function));
+            for (node, value) in notches {
+                let statement = named_by(&nodes, node).and_then(|loc| scope::statement(function, loc));
+                if let Some(statement) = statement.filter(|statement| !scope::subs(statement).is_empty()) {
+                    entered.entry(statement.id).or_default().insert(*value);
+                }
+            }
+        }
+        Found { bindings, wires, named, given, elements: elements(edit, function), labels, entered }
     }
 
     /// What `node` reads, in one walk of its line and of what it holds. `wires`: the wires of the values, as [`Bindings::wires`] gives them.
@@ -1390,6 +1414,14 @@ impl Found {
                 for input in inputs.into_iter().flatten() {
                     found.names.insert(read.name);
                     found.wires.entry(*wire).or_default().reads.push(WireRead { name: read.name, input, asked });
+                }
+            }
+            for &name in self.entered.get(&statement.id).into_iter().flatten() {
+                let Some(id) = self.bindings.read(name, &loc.body) else { continue };
+                let (Some(value), Some(wire)) = (self.bindings.values.get(id), wires.get(&id)) else { continue };
+                if value.seen_in.len() <= depth {
+                    found.names.insert(name);
+                    found.wires.entry(*wire).or_default().reads.push(WireRead { name, input: NodeInput::Edge, asked: None });
                 }
             }
             for (label, input) in labels_read(statement) {

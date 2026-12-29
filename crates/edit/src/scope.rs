@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use labcraft_graph::{Body, ClauseKind, Function, Operand, Rhs, Statement, StatementKind, Target};
+use labcraft_graph::{Body, Clause, ClauseKind, Function, Id, Operand, Rhs, Statement, StatementKind, Target};
 use labcraft_types::Name;
 
 /// One step down from a body: the statement `stmt` of it, and the body `sub` of that statement (an arm, or the body of a
@@ -148,29 +148,26 @@ pub(crate) fn line_name(statement: &Statement) -> Option<Name> {
 /// The names that a body of a statement binds for itself, at its head: the bindings of the patterns of an arm, the `in`
 /// clauses and the carries of a loop. They hide an outer value of the same name (R-3).
 pub(crate) fn head_names(statement: &Statement, sub: usize) -> Vec<Name> {
+    head(statement, sub).into_iter().map(|(name, _)| name).collect()
+}
+
+/// The [`head_names`], each with the id of what binds it.
+fn head(statement: &Statement, sub: usize) -> Vec<(Name, Id)> {
     let StatementKind::Binding { value, .. } = &statement.kind else { return Vec::new() };
+    let clauses = |clauses: &[Clause]| {
+        let name = |clause: &Clause| match &clause.kind {
+            ClauseKind::In(clause) => (clause.name, clause.id),
+            ClauseKind::Carry(carry) => (carry.name, carry.id),
+        };
+        clauses.iter().map(name).collect()
+    };
     match value {
-        Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => value
-            .arms()
-            .get(sub)
-            .map(|arm| arm.patterns().flat_map(|pattern| pattern.bindings().iter().map(|binding| binding.name)).collect())
-            .unwrap_or_default(),
-        Rhs::For(each) => each
-            .clauses
-            .iter()
-            .map(|clause| match &clause.kind {
-                ClauseKind::In(clause) => clause.name,
-                ClauseKind::Carry(carry) => carry.name,
-            })
-            .collect(),
-        Rhs::Loop(repeat) => repeat
-            .clauses
-            .iter()
-            .filter_map(|clause| match &clause.kind {
-                ClauseKind::Carry(carry) => Some(carry.name),
-                ClauseKind::In(_) => None,
-            })
-            .collect(),
+        Rhs::Match(_) | Rhs::Handle(_) | Rhs::Events(_) => {
+            let patterns = value.arms().get(sub).into_iter().flat_map(|arm| arm.patterns());
+            patterns.flat_map(|pattern| pattern.bindings()).map(|binding| (binding.name, binding.id)).collect()
+        }
+        Rhs::For(each) => clauses(&each.clauses),
+        Rhs::Loop(repeat) => clauses(&repeat.clauses),
         Rhs::Call(_) | Rhs::Struct(_) | Rhs::Operand(_) => Vec::new(),
     }
 }
@@ -197,26 +194,31 @@ pub(crate) struct Value {
 
 /// Every value of the function.
 pub(crate) fn values(function: &Function) -> Vec<Value> {
+    values_by_id(function).into_iter().map(|(_, value)| value).collect()
+}
+
+/// The [`values`], each with the id of what binds it: the input, the target of the line, the clause or the name of the pattern.
+pub(crate) fn values_by_id(function: &Function) -> Vec<(Id, Value)> {
     // An element parameter is no value (spec 10.1).
-    let mut found: Vec<Value> = function
+    let mut found: Vec<(Id, Value)> = function
         .signature
         .params
         .iter()
         .filter(|param| !param.element)
-        .map(|param| Value { name: param.name, bound: Bound::Input, seen_in: Vec::new() })
+        .map(|param| (param.id, Value { name: param.name, bound: Bound::Input, seen_in: Vec::new() }))
         .collect();
     for loc in all(function) {
         let Some(statement) = statement(function, &loc) else { continue };
         if let StatementKind::Binding { targets, .. } = &statement.kind {
             for (index, target) in targets.iter().enumerate() {
-                if let Target::Name(_, name) = target {
-                    found.push(Value { name: *name, bound: Bound::Line(loc.clone(), index), seen_in: loc.body.clone() });
+                if let Target::Name(id, name) = target {
+                    found.push((*id, Value { name: *name, bound: Bound::Line(loc.clone(), index), seen_in: loc.body.clone() }));
                 }
             }
         }
         for sub in 0..subs(statement).len() {
-            for name in head_names(statement, sub) {
-                found.push(Value { name, bound: Bound::Head(loc.clone(), sub), seen_in: loc.sub(sub) });
+            for (name, id) in head(statement, sub) {
+                found.push((id, Value { name, bound: Bound::Head(loc.clone(), sub), seen_in: loc.sub(sub) }));
             }
         }
     }
