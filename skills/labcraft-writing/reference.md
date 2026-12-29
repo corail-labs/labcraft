@@ -274,10 +274,13 @@ fn wait_ready(
   input holds an error **is skipped**: it does not run, its outputs take their defaults, and the error goes on
   unchanged. An output named like an input passes that input through instead (the session, so that a close
   still gets it).
-- **`always`** functions run anyway (closing a session, switching a supply off), and pass on the error they
+- **`always`** functions run anyway (closing a session or a connection), and pass on the error they
   received before their own. `functions_list` says which.
 - **A function written in LabCraft always runs its body**: only its native nodes skip, each by its own `err`.
   So a `cleanup(session, err)` that calls `visa.close` closes the session even when called with an error.
+- **A command that makes the bench safe takes `after:`, not the incoming `err`**: `visa.close` runs even after an
+  error, but `visa.write(s, "OUTP OFF", err: e)` is skipped when `e` holds one. Write
+  `s2, e2 = visa.write(s, "OUTP OFF", after: e)`, and put `e` first in the result: `errors.merge(e, e2)`.
 - **Values after an error are defaults** (`0 V`); only `err` says whether they were measured. Decide from a
   measurement through a `handle` on its error.
 

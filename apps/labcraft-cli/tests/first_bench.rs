@@ -30,6 +30,13 @@ impl Scratch {
         serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stdout)))
     }
 
+    /// Rewrites the simulation file of the copy.
+    fn edit_sim(&self, change: impl FnOnce(String) -> String) {
+        let path = self.0.join("first_bench.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, change(text)).unwrap();
+    }
+
     /// The text of `results.txt`, `None` when the run did not write it.
     fn results(&self) -> Option<String> {
         std::fs::read_to_string(self.0.join("results.txt")).ok()
@@ -64,23 +71,55 @@ fn without_real_time(mut report: Value) -> Value {
     report
 }
 
-const SIM: [&str; 9] = ["run", "--json", "--no-trace", "--sim", "first_bench.toml", "--arg", "host=10.0.0.7", "--arg", "supply=ASRL3::INSTR"];
+const SIM: [&str; 11] =
+    ["run", "--json", "--no-trace", "--sim", "first_bench.toml", "--arg", "host=10.0.0.7", "--arg", "supply=ASRL3::INSTR", ".", "first_bench"];
 
 /// Point 1: on the simulator, in the default deterministic mode, the values of the file, `err` none, one line appended to
 /// `path`; a second run gives the same report and a second line.
 #[test]
 fn on_the_simulator_the_bench_gives_the_values_of_the_file() {
     let scratch = Scratch::new("sim");
-    let report = scratch.run(&[&SIM[..], &[".", "first_bench"]].concat());
+    let report = scratch.run(&SIM);
     assert_eq!(report["status"], "ok", "{report}");
     assert_eq!(output(&report, "registers"), json!([230, 25]), "{report}");
     assert_eq!(output(&report, "identity"), json!("SIM,PSU,0,1.0"), "{report}");
     assert_eq!(output(&report, "measured"), json!(5.0), "{report}");
     assert_eq!(output(&report, "err")["category"], Value::Null, "{report}");
     assert_eq!(scratch.results().as_deref(), Some("[230, 25] 5.0000\n"));
-    let again = scratch.run(&[&SIM[..], &[".", "first_bench"]].concat());
+    let again = scratch.run(&SIM);
     assert_eq!(without_real_time(again), without_real_time(report));
     assert_eq!(scratch.results().as_deref(), Some("[230, 25] 5.0000\n[230, 25] 5.0000\n"));
+}
+
+/// What the supply of the simulation file received, in order; empty when it was never opened.
+fn sent(report: &Value) -> Vec<Value> {
+    let instruments = report["instruments"].as_array().unwrap();
+    let supply = instruments.iter().filter(|instrument| instrument["resource"].as_str().unwrap().starts_with("ASRL"));
+    supply.flat_map(|instrument| instrument["commands"].as_array().unwrap()).map(|command| command["sent"].clone()).collect()
+}
+
+/// A measurement that times out (`io.timeout`, spec 7) still switches the output off, and the error of the run stays
+/// that of the measurement; no line is appended, since `file.append_text` takes the merged error.
+#[test]
+fn a_measurement_that_fails_still_switches_the_output_off() {
+    let scratch = Scratch::new("timeout");
+    scratch.edit_sim(|text| text + "\n[visa.instrument.faults]\ntimeout = [\"MEAS:VOLT?\"]\n");
+    let report = scratch.run(&SIM);
+    assert_eq!(sent(&report), ["SYST:REM", "*IDN?", "VOLT 5", "OUTP ON", "MEAS:VOLT?", "OUTP OFF"], "{report}");
+    assert_eq!(output(&report, "err")["category"], json!("io.timeout"), "{report}");
+    assert_eq!(scratch.results(), None);
+}
+
+/// A supply that does not open: nothing is sent to it, and the run ends with the error of the open, not with that of a
+/// command on the session it did not give.
+#[test]
+fn a_supply_that_does_not_open_gives_the_error_of_the_open() {
+    let scratch = Scratch::new("absent");
+    scratch.edit_sim(|text| text.replace("ASRL3::INSTR", "ASRL4::INSTR"));
+    let report = scratch.run(&SIM);
+    assert_eq!(sent(&report), Vec::<Value>::new(), "{report}");
+    assert_eq!(output(&report, "err")["category"], json!("visa.resource_not_found"), "{report}");
+    assert_eq!(scratch.results(), None);
 }
 
 /// Point 3: without `--sim`, in deterministic mode, the first open of a real endpoint gives `io.needs_real_time`, code 0;

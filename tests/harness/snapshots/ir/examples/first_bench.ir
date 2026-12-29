@@ -9,9 +9,9 @@ fn first_bench(host: string = "10.0.0.7", port: u16 = 502, unit: u8 = 1, supply:
     6 session6, err8 = call visa.write(session4, "OUTP ON", err6)  runs  holds session4
     7 err7 = primitive time.wait(500000000 ns, err8)  skip(err: 1)
     8 session7, measured, err9 = call scpi.query_f64(session6, "MEAS:VOLT?", err7)  runs  holds session6
-    9 session8, err11 = call visa.write(session7, "OUTP OFF", err9)  runs  holds session7
+    9 session8, err11 = call visa.write(session7, "OUTP OFF", none) after(err9)  runs  holds session7
     10 err10 = call visa.close(session8, err11)  runs  holds session8
-    11 err12 = primitive errors.merge(err10, err13)
+    11 err12 = primitive errors.merge(err9, err10, err13)
     12 text = primitive string.format(registers, measured, template "{registers} {measured:.4}")
     13 text2 = primitive string.concat(text, "\n")
     14 err = native file.append_text(path, text2, err12)  skip(err: 2)
