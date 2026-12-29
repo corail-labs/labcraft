@@ -1067,6 +1067,9 @@ pub(crate) fn passage_marks(through: &[&str]) -> String {
         .join("  ·  ")
 }
 
+/// The signs that [`passage_marks`] writes: the font of the panels lacks one, that of the notation has them all.
+pub(crate) const SIGNS: [char; 3] = ['≡', '↻', '⇥'];
+
 /// The centre of a port, in units.
 pub(crate) fn centre(port: &Port) -> Pos2 {
     Pos2::new(port.x as f32, port.y as f32) / 100.0

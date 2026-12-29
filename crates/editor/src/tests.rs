@@ -2537,6 +2537,20 @@ fn a_wire_out_of_a_loop_chooses_its_passage_by_the_type_of_its_input() {
     assert_eq!(passage("output y", true), vec!["collect"]);
     assert_eq!(passage("output z", true), vec!["last"]);
     assert_eq!(wiring::passage_marks(&["last", "collect"]), "⇥ last value  ·  ≡ collect");
+    // The font of the panels has no `≡`: the signs are in that of the notation, the words in that of the panels.
+    let ctx = context();
+    install_fonts(&ctx);
+    ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+    let job = crate::signed(&ctx, &wiring::passage_marks(&["last", "collect", "carry"]), 13.0, egui::Color32::BLACK, 360.0);
+    let runs: Vec<(&str, bool)> = job
+        .sections
+        .iter()
+        .map(|section| {
+            (job.text.get(section.byte_range.start.0..section.byte_range.end.0).unwrap(), section.format.font_id.family == crate::family())
+        })
+        .collect();
+    let expected = [("⇥", true), (" last value  ·  ", false), ("≡", true), (" collect  ·  ", false), ("↻", true), (" carry", false)];
+    assert_eq!(runs, expected);
     // The default of a `loop` is a `last`, and of a `for parallel` as of any `for`, a `collect`, Alt the other one.
     for (head, default, other) in [("loop {", "last", "collect"), ("for parallel v in xs {", "collect", "last")] {
         let text = format!(

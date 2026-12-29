@@ -4262,7 +4262,7 @@ impl Canvas {
             let ink = if near { select } else { select.gamma_multiply(0.7) };
             let (top, bottom) = (screen(Pos2::new(edge.x, edge.top)), screen(Pos2::new(edge.x, edge.bottom)));
             painter.line_segment([top, bottom], egui::Stroke::new((3.0 * zoom).max(2.0), ink));
-            let galley = painter.layout_no_wrap(edge.makes, egui::FontId::proportional((11.0 * zoom).clamp(9.0, 16.0)), ink);
+            let galley = painter.layout_job(signed(painter.ctx(), &edge.makes, (11.0 * zoom).clamp(9.0, 16.0), ink, f32::INFINITY));
             let middle = screen(wiring.at).y.clamp(top.y, bottom.y);
             let height = galley.size().y;
             // Over the wire, which comes in at its height.
@@ -4670,10 +4670,27 @@ pub(crate) fn arms_shown(drawing: &Drawing, shown: &Shown) -> Vec<bool> {
     result
 }
 
+/// The text `text` in the font of the panels, `width` points wide at most, its [`wiring::SIGNS`] in the font of the notation.
+fn signed(ctx: &egui::Context, text: &str, size: f32, ink: egui::Color32, width: f32) -> egui::text::LayoutJob {
+    let of_the_notation = fonts::has_family(ctx);
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = width;
+    for part in text.split_inclusive(wiring::SIGNS) {
+        let (plain, sign) = part.split_at(part.trim_end_matches(wiring::SIGNS).len());
+        for (run, notation) in [(plain, false), (sign, of_the_notation)] {
+            if !run.is_empty() {
+                let family = if notation { fonts::family() } else { egui::FontFamily::Proportional };
+                job.append(run, 0.0, egui::TextFormat::simple(egui::FontId::new(size, family), ink));
+            }
+        }
+    }
+    job
+}
+
 /// A note beside the pointer, its top-left corner at `corner` on the screen: the reason of a refusal, or the passages out
 /// of loops, in `ink` on the canvas (notation 2.5).
 fn paint_note(painter: &egui::Painter, theme: Theme, corner: Pos2, text: String, ink: egui::Color32) {
-    let galley = painter.layout(text, egui::FontId::proportional(13.0), ink, 360.0);
+    let galley = painter.layout_job(signed(painter.ctx(), &text, 13.0, ink, 360.0));
     let area = Rect::from_min_size(corner, galley.size()).expand(4.0);
     painter.rect(area, 3.0, theme.color("canvas.fill"), egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
     painter.galley(corner, galley, ink);
