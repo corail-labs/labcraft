@@ -5936,6 +5936,11 @@ fn a_newer_version_shows_a_button_whose_dialog_skips_it() {
     assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some());
     assert!(harness.query_by_label("What changed.").is_some(), "the notes of the release");
     shot(&mut harness, "update-dialog");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_none(), "Escape closes it");
+    harness.get_by_label(&offered("9.1.0")).click();
+    steps(&mut harness, 2);
     harness.get_by_label("Open the release page").click();
     steps(&mut harness, 2);
     assert_eq!(harness.state().outward, [Outward::OpenLink("https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned())]);

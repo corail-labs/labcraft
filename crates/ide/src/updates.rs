@@ -292,14 +292,16 @@ impl Notice {
                 }
             });
         });
+        // Asked once: it takes the key Escape, and a second call would not see it.
+        let close = close || modal.should_close();
         // Escape while the MSI downloads cancels it, as its `Cancel` does.
-        if (close || modal.should_close()) && matches!(self.dialog, Dialog::Installing(..)) {
+        if close && matches!(self.dialog, Dialog::Installing(..)) {
             asked = Some(Asked::CancelInstall);
         }
         if let Some(next) = next {
             self.dialog = next;
         }
-        if close || modal.should_close() {
+        if close {
             self.dialog = Dialog::Closed;
         }
         asked

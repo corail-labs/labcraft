@@ -172,7 +172,7 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   An area called back opens beside the canvas, never over it, one at a time: showing another folds the first. Wider
   again, the window shows the areas that were shown before, whatever was called back.
 - **A top bar with no room for all of it** never covers itself. The field becomes an icon, then these leave
-  one after the other: the version, the name of the IDE, `⧉`, Back and Forward, undo and redo, the three toggles, the agent, the house. Each has
+  one after the other: the version, the name of the IDE, `⧉` where it is greyed, Back and Forward, undo and redo, the three toggles, the agent, the house. Each has
   another way: a menu, a key or the command palette. The button of a newer version never leaves. With it, the version, then the name of the IDE leave
   and `Update to 0.10.0` becomes `Update` before the field becomes an icon, so that the name of the project stays; after the three
   toggles, `Update` becomes its icon alone. The logo, the menus, the search, the theme, the settings and the

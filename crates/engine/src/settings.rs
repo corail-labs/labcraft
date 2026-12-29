@@ -256,7 +256,7 @@ pub const KEYS: &[Key] = &[
         false,
     ),
     key(UPDATES_CHECK, "Check for updates", "Ask GitHub for a newer release at start and once a day.", Kind::Bool(true), false),
-    key(UPDATES_SKIPPED, "Version skipped", "The release that Skip this version set aside: its mark does not show.", Kind::Version, false),
+    key(UPDATES_SKIPPED, "Version skipped", "The release that Skip this version set aside: its button does not show.", Kind::Version, false),
 ];
 
 /// Whether a key is one of the settings of AI and of the agents, which an agent neither reads nor writes (ide.md 8).
