@@ -317,6 +317,14 @@ const CASES: &[Case] = &[
         codes: Some((&[], &["LC2103"])),
     },
     Case {
+        name: "drawn-many-outputs-and-crossing-values",
+        folders: drawn_many_outputs_and_crossing_values,
+        fmt: false,
+        diagram: true,
+        seconds: SECONDS,
+        codes: Some((&[], &["LC4002"])),
+    },
+    Case {
         name: "drawn-1000-nodes-2000-wires",
         folders: drawn_1000_nodes_2000_wires,
         fmt: false,
@@ -1510,6 +1518,23 @@ fn drawn_call_of_60000_targets() -> Vec<Folder> {
     let outputs: Vec<String> = (0..60_000).map(|k| format!("y{k}: f64")).collect();
     let targets: Vec<String> = (0..60_000).map(|k| format!("y{k}")).collect();
     alone("many.lcf", format!("{HEAD}fn many(a: f64, b: f64) -> ({}) {{\n    {} = core.min(a, b)\n}}\n", outputs.join(", "), targets.join(", ")))
+}
+
+/// A function of 20,000 outputs and a `for` that reads 10,000 values from outside (#452): `check` reports `LC4002` for each
+/// output, and the drawing still looks up each crossing wire against the outputs of the function.
+fn drawn_many_outputs_and_crossing_values() -> Vec<Folder> {
+    let outputs: Vec<String> = (0..20_000).map(|k| format!("y{k}: f64")).collect();
+    let params: Vec<String> = (0..10_000).map(|k| format!("a{k}: f64")).collect();
+    let reads: Vec<String> = (0..10_000).map(|k| format!("a{k}")).collect();
+    alone(
+        "many.lcf",
+        format!(
+            "labcraft 1\n\nfn many({}) -> ({}) {{\n    _ = for i in [1] {{\n        x = [{}]\n    }}\n}}\n",
+            params.join(", "),
+            outputs.join(", "),
+            reads.join(", ")
+        ),
+    )
 }
 
 /// Pairs of values swapped between two calls, all in two columns: crossings in one channel, each a cycle that jogs.

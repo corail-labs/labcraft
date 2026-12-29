@@ -523,7 +523,8 @@ fn shapes(
     let (plan, sources) = values::plan(graph, placement, &placed_of);
     drawing.trace = plan;
     let command_names = command_names(graph);
-    let twice = Twice { yields: yields_named_twice(graph, &command_names), gathers: gathers_named_twice(graph) };
+    let function_outputs = function_output_names(graph);
+    let twice = Twice { yields: yields_named_twice(graph, &command_names, &function_outputs), gathers: gathers_named_twice(graph) };
     // The function's frame, then each node, a structure with its frame before what it holds.
     if let (Some(body), Some(frame)) = (graph.bodies.first(), placement.frames.first()) {
         drawing.loose = frame_shapes(
@@ -546,7 +547,7 @@ fn shapes(
     let mut field_pills: PillsPlaced = HashMap::new();
     let mut wires: Vec<Vec<GroupOfWires>> = (0..graph.bodies.len())
         .map(|body| {
-            let (mut groups, placed) = wire_groups(graph, body, (placement, &routes), &sized, &sources, &command_names, &twice);
+            let (mut groups, placed) = wire_groups(graph, body, (placement, &routes), &sized, &sources, (&command_names, &function_outputs), &twice);
             field_pills.extend(placed);
             for (group, hint) in open_wires(graph, body, placement) {
                 let owner = graph.bodies.get(body).and_then(|of| of.owner).and_then(|owner| placed_of.get(owner).copied().flatten());
@@ -856,6 +857,7 @@ fn shapes(
         shared: &shared,
         placed_of: &placed_of,
         command_names: &command_names,
+        function_outputs: &function_outputs,
         within: &within,
         types,
         field_pills: &field_pills,
@@ -1918,7 +1920,7 @@ fn wire_groups(
     (placement, routes): (&place::Placement, &[Vec<route::Routed>]),
     sized: &[size::Sized],
     sources: &values::Sources,
-    names: &[Option<String>],
+    (names, function_outputs): (&[Option<String>], &HashSet<&str>),
     twice: &Twice,
 ) -> (Vec<GroupOfWires>, PillsPlaced) {
     let (Some(of), Some(routes)) = (graph.bodies.get(body), routes.get(body)) else { return (Vec::new(), HashMap::new()) };
@@ -2102,8 +2104,11 @@ fn wire_groups(
             to.dedup();
             let wires_of = || routed.wires.iter().filter_map(|&wire| of.wires.get(wire));
             // Each wire as a command names it, by reader: the whole value (`named`) and each branch (`branches`).
-            let by_reader: Vec<Option<WireName>> =
-                routed.wires.iter().map(|&wire| of.wires.get(wire).and_then(|wire| wire_name(graph, of, body, wire, names, twice))).collect();
+            let by_reader: Vec<Option<WireName>> = routed
+                .wires
+                .iter()
+                .map(|&wire| of.wires.get(wire).and_then(|wire| wire_name(graph, of, body, wire, names, function_outputs, twice)))
+                .collect();
             let mut named: Vec<WireName> = by_reader.iter().flatten().cloned().collect();
             named.dedup();
             let stable = |end: &graph::End| stable_of(graph, end);
@@ -2154,16 +2159,23 @@ fn wire_groups(
                     named,
                     from_node: stable(&first.from),
                     to_nodes,
-                    entries: routed.wires.iter().map(|&wire| of.wires.get(wire).and_then(|wire| entry_wire(graph, of, body, wire, names))).collect(),
+                    entries: routed
+                        .wires
+                        .iter()
+                        .map(|&wire| of.wires.get(wire).and_then(|wire| entry_wire(graph, of, body, wire, names, function_outputs)))
+                        .collect(),
                     vias: routed.wires.iter().map(|&wire| graph.vias.contains_key(&(body, wire))).collect(),
                     arm_sources: routed
                         .wires
                         .iter()
                         .map(|&wire| {
-                            of.wires.get(wire).filter(|wire| to_a_source(graph, wire)).and_then(|wire| command_wire(graph, of, body, wire, names))
+                            of.wires
+                                .get(wire)
+                                .filter(|wire| to_a_source(graph, wire))
+                                .and_then(|wire| command_wire(graph, of, body, wire, names, function_outputs))
                         })
                         .collect(),
-                    branches: branches_of(graph, of, body, (&routed.wires, &by_reader), names),
+                    branches: branches_of(graph, of, body, (&routed.wires, &by_reader), names, function_outputs),
                     left_open: None,
                     open: None,
                 }),
@@ -2500,12 +2512,30 @@ fn wire_names(
     shapes
 }
 
+/// The names of the outputs of the function, built once for the drawing (commands.md 9.2).
+fn function_output_names<'g>(graph: &'g Graph<'_>) -> HashSet<&'g str> {
+    graph
+        .bodies
+        .first()
+        .map(|function| {
+            function.right.iter().filter(|terminal| terminal.edge == graph::Edge::Output).map(|terminal| terminal.terminal.name.as_str()).collect()
+        })
+        .unwrap_or_default()
+}
+
 /// A wire as an editing command names it (commands.md 9.2): `value -> node.input`, `#label -> node.after` for an order,
 /// `value -> output` for an output of the function, the node by its name of `command_names`, and the parts of a
 /// structure (commands.md 9.2). None for what no command names: a value with no name (`_`), an outer value that crosses
 /// the edge of a structure.
-fn command_wire(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph::Wire, names: &[Option<String>]) -> Option<String> {
-    let (value, end) = command_ends(graph, of, body, wire, names)?;
+fn command_wire(
+    graph: &Graph<'_>,
+    of: &graph::BodyOf,
+    body: usize,
+    wire: &graph::Wire,
+    names: &[Option<String>],
+    function_outputs: &HashSet<&str>,
+) -> Option<String> {
+    let (value, end) = command_ends(graph, of, body, wire, names, function_outputs)?;
     Some(format!("{value} -> {end}"))
 }
 
@@ -2516,6 +2546,7 @@ fn command_ends<'a>(
     body: usize,
     wire: &'a graph::Wire,
     names: &[Option<String>],
+    function_outputs: &HashSet<&str>,
 ) -> Option<(&'a str, String)> {
     let value = wire.name.split('.').next().filter(|value| !value.is_empty() && *value != "_" && !value.starts_with('@'))?;
     let end = match wire.to {
@@ -2525,10 +2556,7 @@ fn command_ends<'a>(
             // A structure: its selector by the node alone, a carry or an `in` by its name; an outer value that crosses its
             // edge is no wire that a command names.
             if let Kind::Structure(structure) = &found.kind {
-                let output = graph
-                    .bodies
-                    .first()
-                    .is_some_and(|function| function.right.iter().any(|found| found.edge == graph::Edge::Output && found.terminal.name == name));
+                let output = function_outputs.contains(name);
                 let end = structure.input_name(name, terminal, &found.inputs.get(terminal)?.name, output)?;
                 return Some((value, end));
             }
@@ -2574,6 +2602,7 @@ fn branches_of(
     body: usize,
     (wires, by_reader): (&[usize], &[Option<WireName>]),
     names: &[Option<String>],
+    function_outputs: &HashSet<&str>,
 ) -> Vec<Option<BranchOf>> {
     // The node that a wire reaches, by an input or by `after:`, unless it is a structure, whose parts the menu names.
     let node_of = |wire: &graph::Wire| match wire.to {
@@ -2594,7 +2623,7 @@ fn branches_of(
         .zip(&reached)
         .map(|((&wire, name), &node)| {
             let found = of.wires.get(wire).filter(|wire| !to_a_source(graph, wire))?;
-            let (_, end) = command_ends(graph, of, body, found, names)?;
+            let (_, end) = command_ends(graph, of, body, found, names, function_outputs)?;
             let reader = match node.filter(|node| reads.get(node) == Some(&1)).and_then(|node| names.get(node)?.clone()) {
                 Some(node) => node,
                 None => end,
@@ -2614,8 +2643,16 @@ fn stable_of(graph: &Graph<'_>, end: &graph::End) -> Option<String> {
 
 /// A wire as an editing command names it ([`command_wire`]), with its arm when it is a `yield` that the name alone does
 /// not tell apart.
-fn wire_name(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph::Wire, names: &[Option<String>], twice: &Twice) -> Option<WireName> {
-    let (value, end) = command_ends(graph, of, body, wire, names)?;
+fn wire_name(
+    graph: &Graph<'_>,
+    of: &graph::BodyOf,
+    body: usize,
+    wire: &graph::Wire,
+    names: &[Option<String>],
+    function_outputs: &HashSet<&str>,
+    twice: &Twice,
+) -> Option<WireName> {
+    let (value, end) = command_ends(graph, of, body, wire, names, function_outputs)?;
     if let graph::End::Right(index) = wire.to
         && twice.gathers.contains(&(body, index))
     {
@@ -2691,12 +2728,12 @@ fn is_yield(of: &graph::BodyOf, wire: &graph::Wire) -> bool {
 /// The names of the `yield` wires that the name alone does not tell apart: the same value to the same output of a
 /// structure from two arms, or the value that the selector reads too (`x -> m`), which `view.select` tells apart by the
 /// arm (commands.md 9.2).
-fn yields_named_twice(graph: &Graph<'_>, names: &[Option<String>]) -> HashSet<String> {
+fn yields_named_twice(graph: &Graph<'_>, names: &[Option<String>], function_outputs: &HashSet<&str>) -> HashSet<String> {
     // By name, the arms whose `yield` it names, and whether it names a wire that is no `yield`.
     let mut named: HashMap<String, (HashSet<usize>, bool)> = HashMap::new();
     for (body, of) in graph.bodies.iter().enumerate() {
         for wire in &of.wires {
-            let Some(name) = command_wire(graph, of, body, wire, names) else { continue };
+            let Some(name) = command_wire(graph, of, body, wire, names, function_outputs) else { continue };
             if is_yield(of, wire) {
                 named.entry(name).or_default().0.insert(body);
             } else {
@@ -2726,12 +2763,19 @@ fn to_a_source(graph: &Graph<'_>, wire: &graph::Wire) -> bool {
 /// wires that no editing command names yet: into a structure, by its carry, its clause or the outer value that crosses
 /// its edge (`k -> total.k`), or by the selector (`c -> m`); from inside, to `next x` (`grown -> total.acc`), or to
 /// `until`, `collect` or `yield` (`stop -> n`); the notifier of an arm by its name (`quit -> h.quit`).
-fn entry_wire(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph::Wire, names: &[Option<String>]) -> Option<String> {
+fn entry_wire(
+    graph: &Graph<'_>,
+    of: &graph::BodyOf,
+    body: usize,
+    wire: &graph::Wire,
+    names: &[Option<String>],
+    function_outputs: &HashSet<&str>,
+) -> Option<String> {
     // To a part of a structure, the entry names the structure (`stop -> n`), which `layout` reads (spec 11, 14.6).
     let to_a_part = matches!(wire.to, graph::End::Right(_)) && body != 0;
     if !to_a_part
         && !to_a_source(graph, wire)
-        && let Some(found) = command_wire(graph, of, body, wire, names)
+        && let Some(found) = command_wire(graph, of, body, wire, names, function_outputs)
     {
         return Some(found);
     }

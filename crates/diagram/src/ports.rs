@@ -39,6 +39,7 @@ pub(crate) struct Context<'a, 'g> {
     pub shared: &'a Shared,
     pub placed_of: &'a [Option<usize>],
     pub command_names: &'a [Option<String>],
+    pub function_outputs: &'a HashSet<&'a str>,
     pub within: &'a dyn Fn(usize) -> Option<usize>,
     pub types: Option<&'a TypeTable>,
     /// Where the pill of each field that an input reads is drawn, by body and wire of the graph (notation 3.3).
@@ -63,14 +64,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
         size::wire_style(family, crate::frame_fill(depth))
     };
     // The outputs of the function, which a bare name names (commands.md 9.2).
-    let function_outputs: Vec<&str> = graph
-        .bodies
-        .first()
-        .map(|function| {
-            function.right.iter().filter(|terminal| terminal.edge == Edge::Output).map(|terminal| terminal.terminal.name.as_str()).collect()
-        })
-        .unwrap_or_default();
-    let outputs = &function_outputs;
+    let function_outputs = context.function_outputs;
+    let outputs = function_outputs;
     // How many things a bare name can mean as the end of a wire: a `collect` or a `last` by the output of its loop, a node by its line.
     let mut named: HashMap<&str, usize> = HashMap::new();
     let gathers = graph.bodies.iter().flat_map(|of| &of.right).filter(|terminal| matches!(terminal.edge, Edge::Collect | Edge::Last));
