@@ -179,8 +179,8 @@ hand.
 
 ## Scenario 11: what is planned
 
-**Expected.** `Search`, `Build`, `Debug` and `Agent` open at their places from `View`; `Search`, `Build` and `Agent` from
-their icons too, `Search` with Ctrl+Shift+F and `Build` from `Run`; each says what it will do, what can be done today, with commands that work, and opens its issue. None gives a date or a
+**Expected.** `Build`, `Debug` and `Agent` open at their places from `View`; `Build` and `Agent` from their icons too,
+and `Build` from `Run`; each says what it will do, what can be done today, with commands that work, and opens its issue. None gives a date or a
 milestone. With AI off in the settings, `Agent` is nowhere.
 
 **Verified** in CI by headless tests of the window; the look by hand.
@@ -188,7 +188,7 @@ milestone. With AI off in the settings, `Agent` is nowhere.
 ## Not covered by these scenarios
 
 Breadcrumbs, Ctrl+P, Ctrl+Tab, the filter of `Project`, `Git`, the third view of `Palette`, named layouts; the features
-that `Search`, `Build`, `Debug` and `Agent` announce; user libraries (0.10.0).
+that `Build`, `Debug` and `Agent` announce; user libraries (0.10.0).
 
 ## Summary
 

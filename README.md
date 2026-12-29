@@ -31,7 +31,8 @@ alone, in the operator window. The acquisition, the panel and the log of a test 
 joined by queues and notifiers, and a run in real time replays on the simulator. An AI agent attached to the window edits
 the same program and its panel in one history, and reads and sets the panel during a run. The program runs against
 simulated instruments or real devices over TCP and serial ports, the same program either way; an agent reaches real
-hardware only after you have said yes. `labcraft-cli` reads, checks, writes and runs programs (`fmt`, `check`, `run`,
+hardware only after you have said yes. USB, GPIB, VXI-11 and HiSLIP do not work yet
+([docs/io.md](docs/io.md), section 2). `labcraft-cli` reads, checks, writes and runs programs (`fmt`, `check`, `run`,
 `exec`), and an agent drives it over MCP (`labcraft-cli mcp`).
 
 In the browser, a program is drawn and checked, but does not run yet
@@ -105,12 +106,14 @@ commands there without `./`:
 ```sh
 ./labcraft-cli check examples
 ./labcraft-cli run --sim sim/dmm-230V.toml --arg resource=SIM::DMM0 examples check_voltage
+./labcraft-cli run --sim examples/first_bench.toml examples first_bench
 ./labcraft examples
 ```
 
-The run writes its trace in `examples/.labcraft/runs/`, and the window shows its values on the wires of
-`check_voltage`: open it and change it in the diagram. To run a program from the window, open `first_bench` and press
-`Run`. The binaries are not signed yet: the note of each release says how to open them on Windows and macOS. The
+The runs write their traces in `examples/.labcraft/runs/`, and the window shows the values of the run of
+`check_voltage` on its wires: open it and change it in the diagram. To run programs from the window, click the house in
+the top bar, then `The examples`: your own copy of them opens, where F5 runs `first_bench` on its simulated bench. The
+binaries are not signed yet: the note of each release says how to open them on Windows and macOS. The
 release also has the web page, the same window in the browser, `labcraft-web-<version>.zip`, a folder to serve with any
 static server.
 
