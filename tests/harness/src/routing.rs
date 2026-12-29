@@ -346,7 +346,8 @@ pub fn crossings(drawing: &Drawing, most: usize) -> Vec<String> {
             let Some(wire) = group.wire.as_ref().filter(|wire| wire.body == body && !wire.via) else { continue };
             for (_, points) in &wire.readers {
                 let Some(what) = crossed(points) else { continue };
-                let mouth = |from_source: bool| mouth(points, from_source, &walls, &labels, of.frame);
+                let points = on_the_edges(drawing, body, points);
+                let mouth = |from_source: bool| mouth(&points, from_source, &walls, &labels, of.frame);
                 let (Some(from), Some(to)) = (mouth(true), mouth(false)) else { continue };
                 if free.get_or_insert_with(|| Free::new(&walls, (of.frame.0, of.frame.0 + of.frame.2))).joined(from, to) {
                     found.push(format!("{}: the wire `{}` crosses {what}", drawing.function, wire.value));
@@ -357,6 +358,30 @@ pub fn crossings(drawing: &Drawing, most: usize) -> Vec<String> {
     found.sort();
     found.dedup();
     found
+}
+
+/// A wire of `body` with its ends on the edges that they belong to: the terminal of a square stands beside the edge of its structure
+/// (notation 5), where [`mouth`] would take the block of another node over it for its own.
+fn on_the_edges(drawing: &Drawing, body: usize, points: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    // The structure whose square has a terminal there, outside for a wire beside it, inside for one that it holds.
+    let structure_at = |at: (i64, i64)| {
+        drawing.ports.iter().filter(|port| port.square.is_some() && (port.x, port.y) == at).find_map(|port| {
+            let structure = drawing.placed.get(port.placed?)?;
+            let here = if port.frame { structure.holds.contains(&body) } else { structure.body == body };
+            here.then_some(structure)
+        })
+    };
+    let mut points = points.to_vec();
+    let last = points.len().saturating_sub(1);
+    for (index, point) in points.iter_mut().enumerate() {
+        if (index == 0 || index == last)
+            && let Some(structure) = structure_at(*point)
+        {
+            let (left, right) = (structure.x, structure.x + structure.width);
+            point.0 = if (point.0 - left).abs() < (point.0 - right).abs() { left } else { right };
+        }
+    }
+    points
 }
 
 /// Where a wire can first turn after its source, or last before its reader (`from_source` false): past its name at a
@@ -497,7 +522,8 @@ fn block_box(placed: &labcraft_diagram::Placed) -> Box {
     }
 }
 
-/// The segments of a wire of net `net`, its ends stopped short of the terminals they reach.
+/// The segments of a wire of net `net`, its ends stopped short of the terminals they reach: none when its two terminals
+/// touch and nothing is left between them.
 fn wire_segments(points: &[(i64, i64)], net: usize) -> Vec<Segment> {
     let last = points.len().saturating_sub(1);
     points
@@ -507,7 +533,7 @@ fn wire_segments(points: &[(i64, i64)], net: usize) -> Vec<Segment> {
             let (&a, &b) = (pair.first()?, pair.get(1)?);
             let a = if index == 0 { toward(a, b, TERMINAL) } else { a };
             let b = if index + 1 == last { toward(b, a, TERMINAL) } else { b };
-            Some(Segment { a, b, net, reaches: None, end: index == 0 || index + 1 == last, under: false })
+            (last > 1 || a != b).then_some(Segment { a, b, net, reaches: None, end: index == 0 || index + 1 == last, under: false })
         })
         .collect()
 }
@@ -797,6 +823,8 @@ fn main(x: f64) -> () {{
                 let view = ViewState { standard_everywhere, ..ViewState::default() };
                 let Drawn::Drawing(drawing) = draw(&checked, index, &names, &view, &DiagramLimits::default()) else { panic!("{}", file.shown) };
                 faults.extend(super::faults(&drawing));
+                // As the fuzz target `diagram` reads them, in a body of at most 12 wires.
+                faults.extend(super::crossings(&drawing, 12));
             }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
@@ -935,6 +963,30 @@ fn main(x: f64) -> () {{
     #[test]
     fn labels_placed_at_random_are_not_crossed() {
         assert_eq!(crossings_of(&placed_at_random(true)), Vec::<String>::new());
+    }
+
+    /// The same bodies with a structure among their nodes, a `for` or a `match` that some of the values enter: a wire that
+    /// has a way round the nodes to the square of its structure crosses none (notation 2.2, 5).
+    #[test]
+    fn structures_placed_at_random_are_not_crossed() {
+        let texts: Vec<String> = placed_at_random(false)
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                // After the first node, whose value it reads with `w`; the last output reads it.
+                let structure = if index % 2 == 0 {
+                    "    s = for i in 0..3, carry c = n0 {\n        next c = core.add(c, w)\n    }\n"
+                } else {
+                    "    p = core.gt(n0, 1.0)\n    s = match p {\n        true => yield n0\n        false => yield w\n    }\n"
+                };
+                let (head, body) = text.split_once("    n1 = ").expect("two nodes at least");
+                let (body, tail) = body.split_once("    z = ").expect("two outputs");
+                let layout = tail.split_once("layout {\n").expect("a layout").1;
+                let at = format!("    node s at ({}, {})\n", 8 * (3 + index % 23), 8 * (3 + index % 11));
+                format!("{head}{structure}    n1 = {body}    z = s\n}}\n\nlayout {{\n{layout}").replace("layout {\n", &format!("layout {{\n{at}"))
+            })
+            .collect();
+        assert_eq!(crossings_of(&texts), Vec::<String>::new());
     }
 
     /// Functions whose every node the file places at random, from a fixed seed, each node with a label or none.
