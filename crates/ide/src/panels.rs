@@ -17,9 +17,9 @@ use labcraft_editor::sources::in_front;
 use labcraft_engine::drawings::TracePart;
 use labcraft_engine::settings::Stores;
 use labcraft_engine::view::{Opened, Published, Shown};
-use labcraft_types::Severity;
 use labcraft_types::listing::Typed;
 use labcraft_types::printed::{diagnostic_line, printable_line};
+use labcraft_types::{Diagnostic, Severity};
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
@@ -29,7 +29,7 @@ use crate::help_on::{self, On, Said, Topic};
 use crate::host::{Host, Reply};
 use crate::messages::{Notice, Offer};
 use crate::running::RunOn;
-use crate::search::{self, of_callable};
+use crate::search::{self, Sought, of_callable};
 use crate::{keys, table};
 
 /// What a panel asks the window for.
@@ -961,6 +961,14 @@ fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], clicked: &mut Option<(Stri
     asked
 }
 
+/// The function that a problem of the manifest of a library names, one of that library.
+fn of_manifest(diagnostic: &Diagnostic, published: &Published) -> Option<String> {
+    match search::named(diagnostic.function.as_deref()?, &diagnostic.file, published, &[])? {
+        Sought::Function(function) => Some(function),
+        _ => None,
+    }
+}
+
 /// `Problems`: the problems of LabCraft that last, then the diagnostics of the project, by file, error first, with the
 /// error of a text typed that does not parse before those of its file; a click shows the function, and in its view `Text`
 /// the place. `help`: the key of `Help`, which the menu of a line shows.
@@ -994,13 +1002,13 @@ pub fn problems(
         .and_then(|function| published.functions.iter().find(|listed| listed.function == *function))
         .map(|listed| listed.file.as_str());
     let function_of = |file: &str| published.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone());
-    let diagnostics: &[labcraft_types::Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
+    let diagnostics: &[Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
     let mut clicked = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if !lasting.is_empty() {
             asked = of_labcraft(ui, lasting, &mut clicked);
         }
-        let mut by_file: BTreeMap<&str, Vec<&labcraft_types::Diagnostic>> = BTreeMap::new();
+        let mut by_file: BTreeMap<&str, Vec<&Diagnostic>> = BTreeMap::new();
         let typed: Vec<&Unparsed<'_>> = unparsed.iter().filter(|text| !filter.shown_only || shown_file == Some(text.file)).collect();
         for text in &typed {
             by_file.entry(text.file).or_default();
@@ -1042,8 +1050,9 @@ pub fn problems(
                 let top = ui.cursor().top();
                 let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()).wrap());
                 if response.clicked() {
-                    let function = diagnostic.function.clone().or_else(|| function_of(&diagnostic.file));
-                    if let Some(function) = function.filter(|function| published.functions.iter().any(|listed| listed.function == *function)) {
+                    // By its file: `Diagnostic::function` is a short name, which another function can have.
+                    let function = function_of(&diagnostic.file).or_else(|| of_manifest(diagnostic, published));
+                    if let Some(function) = function {
                         asked = Some(match diagnostic.span {
                             Some(span) => Asked::ShowAt { function, file: diagnostic.file.clone(), line: span.start.line, column: span.start.column },
                             None => Asked::Show { function, preview: false },

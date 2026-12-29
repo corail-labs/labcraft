@@ -736,3 +736,26 @@ fn each_view_has_its_help() {
     steps(&mut harness, 6);
     assert!(help_starts(&harness, "What a type of the project is made of"), "{:?}", texts(&harness));
 }
+
+/// A click on a problem opens its function, also one in a folder, and not another function of its name. A problem of the mask of a
+/// library is in its manifest, and names the first function that has it (spec 11.4).
+#[test]
+fn a_click_on_a_problem_opens_its_function_in_a_folder() {
+    let of = |value: &str| format!("labcraft 1\n\nuse core\n\nfn limits(x: f64) -> (y: f64) {{\n    y = core.add({value}, 1.0)\n}}\n");
+    let (sound, broken) = (of("x"), of("low"));
+    let root = ("/p/limits.lcf", sound.as_str());
+    let mask = "[mask]\noutline = '''\npath (0, 0) (w, zz) (w, h) (0, h)\n'''\n";
+    let of_mask = [("/p/psu/labcraft.toml", mask), ("/p/psu/limits.lcf", sound.as_str())];
+    let of_body = [("/p/psu/limits.lcf", broken.as_str())];
+    let shown = |files: &[(&str, &str)], said: &str| {
+        let mut harness = on_files(files, Prefs::default());
+        let at = problem(&harness, said);
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 5);
+        harness.state().host.snapshot().view.main.function.clone().unwrap_or_default()
+    };
+    let opened = [(&of_body[..], "unknown value `low`"), (&of_mask[..], "LC5017")]
+        .map(|(files, said)| (said, shown(files, said), shown(&[&[root][..], files].concat(), said)));
+    let limits = || "psu.limits".to_owned();
+    assert_eq!(opened, [("unknown value `low`", limits(), limits()), ("LC5017", limits(), limits())]);
+}
