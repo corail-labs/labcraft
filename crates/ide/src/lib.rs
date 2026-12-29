@@ -1674,7 +1674,7 @@ impl Ide {
             self.follow_texts(host, &view, ui.ctx());
             self.take_clips(ui.ctx(), host, &view);
             self.follow_run(host, &view, ui.ctx());
-            self.follow_panel_values(host, view.checks, ui.ctx());
+            self.follow_panel_values(host, &view, ui.ctx());
             self.sync_tabs(ui.ctx(), &view);
             self.sync_order(host, &view);
             self.follow_column(ui.ctx(), Some(&view));
@@ -2207,6 +2207,7 @@ impl Ide {
         self.agent_view.reset();
         // A run of the project before is not followed into this session, whose runs count from the start again.
         self.running = None;
+        self.panel_values = None;
         self.outcomes.clear();
         self.deleting.clear();
         self.project_tree.new_project();
@@ -2638,7 +2639,7 @@ impl Ide {
             if let Some(before) = &self.panel_values {
                 self.operator.keep(before);
             }
-            self.panel_values = Some(panel_values::PanelValues::new(&function, run));
+            self.panel_values = Some(panel_values::PanelValues::new(&function, run, file_checked(view, &function)));
         }
         match heard {
             running::Heard::Going => {}
@@ -2664,9 +2665,9 @@ impl Ide {
     }
 
     /// Reads the values of the panel of the run the window started, once a frame while a view of its panel shows it (`run.panel`,
-    /// architecture 13.3): a run that has its id takes the place of the last one. After the run, its values stay until a check
-    /// of the session, which a change of the file makes (ide.md 3). Takes the answers of `run.set_element`.
-    fn follow_panel_values(&mut self, host: &dyn Host, checks: u64, ctx: &egui::Context) {
+    /// architecture 13.3): a run that has its id takes the place of the last one. After the run, its values stay until the
+    /// file of its function changes (ide.md 3). Takes the answers of `run.set_element`.
+    fn follow_panel_values(&mut self, host: &dyn Host, view: &Published, ctx: &egui::Context) {
         self.take_settings();
         let going = self.running.as_ref().and_then(running::Running::run).map(str::to_owned);
         let Some(values) = &mut self.panel_values else {
@@ -2675,9 +2676,10 @@ impl Ide {
         };
         // The merged elements of another run are no longer shown.
         self.panel_shown.retain(|_, (from, _)| from.0 == values.run);
-        if going.as_ref().is_some_and(|run| *run == values.run) || values.checks.is_none() {
-            values.checks = Some(checks);
-        } else if values.checks != Some(checks) {
+        let file = file_checked(view, &values.function);
+        if going.as_ref().is_some_and(|run| *run == values.run) {
+            values.file = file;
+        } else if values.file != file {
             self.operator.keep(values);
             self.panel_values = None;
             self.panel_shown.clear();
@@ -6379,6 +6381,11 @@ fn drawn_in<'a>(view: &'a Published, function: Option<&str>) -> Option<&'a str> 
 /// The file of a function, as the session lists it.
 fn file_of(view: &Published, function: &str) -> Option<String> {
     view.functions.iter().find(|listed| listed.function == function).map(|listed| listed.file.clone())
+}
+
+/// The file of a function of the folder and its SHA-256, as the session last checked it.
+fn file_checked(view: &Published, function: &str) -> Option<(String, Option<String>)> {
+    view.functions.iter().find(|listed| listed.function == function).map(|listed| (listed.file.clone(), listed.sha.clone()))
 }
 
 /// The texts typed in a view `Text` that do not parse, which `Problems` lists.

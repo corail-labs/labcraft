@@ -209,6 +209,7 @@ mod tests {
             external: false,
             live: false,
             panel: false,
+            sha: None,
         };
         Published {
             functions: vec![listed("a"), listed("b"), listed("c")],

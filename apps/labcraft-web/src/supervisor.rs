@@ -537,6 +537,7 @@ impl Supervisor {
             external: false,
             live: false,
             panel: false,
+            sha: None,
         };
         let functions = self.listing.functions.iter().map(listed).collect();
         self.published = Arc::new(Published {

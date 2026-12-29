@@ -75,6 +75,9 @@ pub struct Listed {
     pub live: bool,
     /// Its file declares an element of a panel: the operator window has something to show (ide.md 3).
     pub panel: bool,
+    /// The SHA-256 of its file, as the check read it: what the window keeps of a run of it goes when this changes
+    /// (architecture 13.3).
+    pub sha: Option<String>,
 }
 
 /// A type of the folder, as the tree of the window lists it.
@@ -1872,6 +1875,7 @@ fn listed_types(loaded: &Loaded) -> Vec<ListedType> {
 /// The functions of a folder, with whether each is drawable and the counts of its file.
 fn listed(loaded: &Loaded) -> Vec<Listed> {
     let files = drawings::files_of(loaded.checked.as_ref());
+    let hashes: HashMap<&str, &str> = loaded.hashes.iter().map(|(file, sha)| (file.as_str(), sha.as_str())).collect();
     loaded
         .functions
         .iter()
@@ -1892,6 +1896,7 @@ fn listed(loaded: &Loaded) -> Vec<Listed> {
                 external: declared.is_some_and(|declared| declared.external),
                 live: live(loaded, &files, function),
                 panel: has_panel(loaded, &files, function),
+                sha: hashes.get(function.shown.as_str()).map(|sha| (*sha).to_owned()),
             }
         })
         .collect()

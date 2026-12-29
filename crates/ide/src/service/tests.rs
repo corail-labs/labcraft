@@ -74,6 +74,7 @@ impl Asked {
             external: false,
             live: false,
             panel: false,
+            sha: None,
         };
         Asked {
             callables: callables(),

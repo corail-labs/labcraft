@@ -51,7 +51,7 @@ impl Host for Later {
 #[test]
 fn one_call_at_a_time_from_the_seq_of_the_last_answer() {
     let host = Later::default();
-    let mut values = PanelValues::new("pump", "r2");
+    let mut values = PanelValues::new("pump", "r2", None);
     values.follow(&host);
     values.follow(&host);
     assert_eq!(*host.asked.borrow(), [json!({ "run": "r2", "since": 0 })], "the answer has not come: no second call");
@@ -69,7 +69,7 @@ fn one_call_at_a_time_from_the_seq_of_the_last_answer() {
 #[test]
 fn a_chart_adds_the_points_and_keeps_as_many_as_the_run() {
     let host = Later::default();
-    let mut values = PanelValues::new("pump", "r1");
+    let mut values = PanelValues::new("pump", "r1", None);
     values.follow(&host);
     host.answer(Ok(json!({ "seq": 5, "ended": false, "more": false, "elements": [
         { "element": "trend", "points": [1, 2, 3], "from_start": true, "kept": 3 }
@@ -92,7 +92,7 @@ fn a_chart_adds_the_points_and_keeps_as_many_as_the_run() {
 #[test]
 fn it_stops_once_the_end_is_read_and_keeps_the_values() {
     let host = Later::default();
-    let mut values = PanelValues::new("pump", "r1");
+    let mut values = PanelValues::new("pump", "r1", None);
     values.follow(&host);
     host.answer(Ok(json!({ "seq": 9, "ended": true, "more": true, "elements": [{ "element": "count", "value": 8 }] })));
     values.follow(&host);
@@ -108,7 +108,7 @@ fn it_stops_once_the_end_is_read_and_keeps_the_values() {
 #[test]
 fn a_panel_the_session_no_longer_keeps_is_not_asked_again() {
     let host = Later::default();
-    let mut values = PanelValues::new("pump", "r1");
+    let mut values = PanelValues::new("pump", "r1", None);
     values.follow(&host);
     host.answer(Err(CommandError::new("run.unknown", "the panel of `r1` is not kept")));
     values.follow(&host);

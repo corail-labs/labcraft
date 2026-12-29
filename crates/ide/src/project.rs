@@ -874,6 +874,7 @@ mod tests {
             external: false,
             live: false,
             panel: false,
+            sha: None,
         }
     }
 

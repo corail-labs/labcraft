@@ -600,7 +600,8 @@ function has no panel to show now: see Problems", as the view `Block` does: neve
   pressed; Escape, a press elsewhere, or the focus that leaves it, but for a dialog, closes the list and sends
   nothing, and a press on another control also operates it, as it would with no list open;
   Space or Enter on a `button` presses it as the pointer does; each is `run.set_element`, as an agent does it. An indicator is never edited. Editing waits for the end of the run, and the
-  values stay shown after it, until the next run or a change of the file.
+  values stay shown after it, in the operator window too, until the next run or a change of the file of the function; a
+  change of another file of the project leaves them.
 - **The panel is live without `Record values`**: the values come from the run, not from its trace, which only
   `Record values` writes. Only a run in real time can be operated while it goes ([commands.md](commands.md) 6.4): the
   clock is the toggle of the toolbar (section 3), which always wins (#578). On the simulated clock, a

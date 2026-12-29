@@ -267,6 +267,7 @@ mod tests {
             external: false,
             live: true,
             panel: true,
+            sha: None,
         }
     }
 

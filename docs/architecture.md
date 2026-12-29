@@ -2585,9 +2585,10 @@ goes, without the trace:
 
 `Running` of `ide` follows a run by `run.status` every 0.25 s; beside it, `ide::panel_values` calls `run.panel` once per
 frame while a view `Panel` or the operator window shows the function run, one call at a time from the `seq` of the last
-answer, and keeps the values after the run ends, until the window starts another or the session checks the folder again
-after a change of a file (ide.md 3); the values on the wires still come
-from the trace.
+answer, and keeps the values after the run ends, until the window starts another or the file of the function run changes:
+its body, its signature or its panel (ide.md 3). The session gives the SHA-256 of each file that it checked with the list
+of the functions, and the window compares it after each check. A change of any other file leaves the values; the values on
+the wires still come from the trace.
 
 ### 13.4 The crate `panel`
 

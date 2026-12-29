@@ -1,7 +1,7 @@
 //! The values of the panel of the run the window started (architecture 13.3): `run.panel` once per frame while a view of the
 //! panel of the run is shown, from the `seq` of its last answer, and never more than one call going. The values on the wires
-//! still come from the trace. Kept after the run ends, until the window starts another run or the session checks the
-//! folder again, which a change of a file makes (ide.md 3).
+//! still come from the trace. Kept after the run ends, until the window starts another run or the file of the function run
+//! changes (ide.md 3).
 //!
 //! Each element keeps its value as `run.panel` gives it (commands.md 6.4), in the JSON of commands.md 5; a `chart` keeps its
 //! history, an array of the values set, oldest first, as `panel::Element.value` takes it: the points of an answer are added to
@@ -26,10 +26,9 @@ pub struct PanelValues {
     values: HashMap<String, Value>,
     /// By element: the text of the value of a `numeric` with a `format:`, as the runtime wrote it.
     texts: HashMap<String, String>,
-    /// The checks of the session seen while the run went: a check after its end is a change of the file, which its values
-    /// give way to (ide.md 3).
-    /// None until the window has seen one.
-    pub checks: Option<u64>,
+    /// The file of the function, by its name and its SHA-256, as last checked while the run went: another one after its end
+    /// is a change of the file, which its values give way to (ide.md 3).
+    pub file: Option<(String, Option<String>)>,
     /// The run ended and every change it made is read, or the session no longer knows its panel: nothing more to ask.
     done: bool,
     /// Counts the answers taken: the view merges the values with its elements again only when it moves.
@@ -37,7 +36,7 @@ pub struct PanelValues {
 }
 
 impl PanelValues {
-    pub fn new(function: &str, run: &str) -> PanelValues {
+    pub fn new(function: &str, run: &str, file: Option<(String, Option<String>)>) -> PanelValues {
         PanelValues {
             run: run.to_owned(),
             function: function.to_owned(),
@@ -45,7 +44,7 @@ impl PanelValues {
             asked: None,
             values: HashMap::new(),
             texts: HashMap::new(),
-            checks: None,
+            file,
             done: false,
             generation: 0,
         }
