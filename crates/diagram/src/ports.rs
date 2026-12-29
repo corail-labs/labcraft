@@ -1183,8 +1183,14 @@ pub fn passage_refusal(drawing: &Drawing, source: &Port, target: &Port, collects
 pub fn refusal_of(drawing: &Drawing, (ty, family): (Option<usize>, &str), target: &Port, collects: usize) -> Option<Refusal> {
     let text = |ty: Option<usize>| ty.and_then(|ty| drawing.types.get(ty)).cloned().unwrap_or_default();
     let found = text(ty);
+    // A `collect` or a `last` that gives an output of the function: its type is declared, that of the array for a `collect`.
+    let declared = given_output(drawing, target).and_then(|output| output.ty);
+    let (expected, collects) = match declared {
+        Some(_) => (declared, collects + usize::from(target.part.starts_with("collect "))),
+        None => (target.ty, collects),
+    };
     let arrayed = |inner: &str| format!("{}{inner}{}", "[".repeat(collects), "]".repeat(collects));
-    let wrong = match (ty, target.ty) {
+    let wrong = match (ty, expected) {
         _ if target.order => None,
         // In an array, a wire keeps its type (spec 6.2): an `[i32]` is no `[f64]`.
         (Some(_), Some(expected)) if collects > 0 => (arrayed(&found) != text(Some(expected))).then(|| text(Some(expected))),
@@ -1214,6 +1220,14 @@ pub fn refusal_of(drawing: &Drawing, (ty, family): (Option<usize>, &str), target
     let message =
         if found.is_empty() { format!("the value does not go to `{expected}`") } else { format!("`{found}` where `{expected}` is expected") };
     Some(Refusal { code: "wire.type_mismatch", message })
+}
+
+/// The output of the function that the `collect` or the `last` `target` gives: that of its name, when its loop is in the body of the
+/// function; in a frame inside, that name is another value.
+fn given_output<'d>(drawing: &'d Drawing, target: &Port) -> Option<&'d Port> {
+    let name = target.part.strip_prefix("collect ").or_else(|| target.part.strip_prefix("last "))?;
+    drawing.placed.get(target.placed?).filter(|structure| structure.body == 0)?;
+    drawing.ports.iter().find(|port| port.frame && port.input && port.placed.is_none() && port.name.strip_prefix("output ") == Some(name))
 }
 
 /// What the input holds, for the refusal of a drop that would replace it without the modifier (notation 2.4).

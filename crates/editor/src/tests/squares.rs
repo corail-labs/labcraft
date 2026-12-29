@@ -335,3 +335,24 @@ fn space_after_w_on_a_notch_falls_beside_it() {
     };
     assert_eq!(place(true), place(false));
 }
+
+/// What a `collect` and a `last` take when their output is an output of the function, whose type is declared: an array keeps the type
+/// of its elements (spec 6.2), so a `u8` does not go to a `[u16]`; alone, it becomes a `u16` (spec 3.3). A hole takes no more.
+#[test]
+fn a_gather_of_an_output_of_the_function_takes_its_declared_type() {
+    for collected in ["b", "?"] {
+        let text = format!(
+            "labcraft 1\n\nuse core\n\nfn main(xs: [u16], a: u8, b: u16) -> (all: [u16], top: u16) {{\n    all, top = for v in xs {{\n        collect {collected}\n        last v\n    }}\n}}\n"
+        );
+        let drawn = drawing(&text, &ViewState::default());
+        let said = |value: &str, caption: &str| {
+            let from = drawn.ports.iter().position(|port| !port.input && port.name == value).unwrap();
+            match labcraft_diagram::wiring(&drawn, from)[inside(&drawn, caption).0].clone().expect("a verdict") {
+                labcraft_diagram::Verdict::Takes { .. } => None,
+                labcraft_diagram::Verdict::Refused { refusal, .. } => Some(refusal.message),
+            }
+        };
+        assert_eq!((said("a", "all"), said("b", "all")), (Some("`[u8]` where `[u16]` is expected".to_owned()), None), "{collected}");
+        assert_eq!((said("a", "top"), said("b", "top")), (None, None), "{collected}");
+    }
+}
