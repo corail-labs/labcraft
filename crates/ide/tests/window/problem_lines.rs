@@ -8,6 +8,7 @@ use super::bars;
 use super::messages::written;
 use super::project_lines::{keyed, press};
 use super::*;
+use labcraft_engine::view::ViewKind;
 
 /// Two errors and a warning, the library imported twice: after `broken.lcf`, which has one error.
 const LIMITS: &str =
@@ -233,6 +234,13 @@ fn f8(harness: &mut Harness<'_, State>, modifiers: Modifiers) {
     steps(harness, 6);
 }
 
+/// Whether Delete takes this node away: the canvas has the keyboard.
+fn deletes(harness: &mut Harness<'_, State>, node: &str) -> bool {
+    press(harness, Key::Delete);
+    let sent = harness.state().host.sent.borrow().iter().rfind(|(id, _)| id == "commands.batch").map(|(_, params)| params.to_string());
+    sent.is_some_and(|sent| sent.contains("node.delete") && sent.contains(&format!("\"{node}\"")))
+}
+
 /// The problem that is lit in the list.
 fn lit(harness: &Harness<'_, State>) -> Option<String> {
     let mut lines = harness.query_all_by_role(Role::TreeItem);
@@ -330,19 +338,48 @@ fn pick(n: i64, x: f64) -> (y: f64) {
     }
 }
 
-/// A tab that shows the text alone keeps it, at the place of the problem; one that shows neither goes to its diagram.
+fn set_view(harness: &mut Harness<'_, State>, view: &str) {
+    run_in_palette(harness, &format!("view.set_view {{\"function\": \"holes\", \"view\": \"{view}\"}}"));
+    steps(harness, 4);
+}
+
+fn view_of_holes(harness: &Harness<'_, State>) -> ViewKind {
+    harness.state().host.snapshot().view.tabs.get("holes").map(|tab| tab.view).unwrap_or_default()
+}
+
+/// A tab that shows the text alone keeps it: the cursor goes to the place of the problem, and the node that it names is selected, so that
+/// the band in the text and `Inspector` are on it too. After F8 the text has the keyboard. The diagram, shown again, has that node.
 #[test]
 fn a_problem_keeps_the_view_text() {
     let mut harness = holes();
-    let view = |harness: &Harness<'_, State>| harness.state().host.snapshot().view.tabs.get("holes").map(|tab| tab.view).unwrap_or_default();
-    run_in_palette(&mut harness, "view.set_view {\"function\": \"holes\", \"view\": \"text\"}");
-    steps(&mut harness, 4);
+    f8(&mut harness, Modifiers::NONE);
+    assert_eq!(selection(&harness).nodes, ["a"]);
+    set_view(&mut harness, "text");
     click_problem(&mut harness, OF_B);
-    assert_eq!((view(&harness), selection(&harness).is_empty()), (labcraft_engine::view::ViewKind::Text, true));
+    assert_eq!((view_of_holes(&harness), selection(&harness).nodes), (ViewKind::Text, vec!["b".to_owned()]));
     assert!(harness.query_all_by_label_contains("Line 8, column 21").next().is_some());
-    run_in_palette(&mut harness, "view.set_view {\"function\": \"holes\", \"view\": \"block\"}");
-    click_problem(&mut harness, OF_B);
-    assert_eq!((view(&harness), selection(&harness).nodes), (labcraft_engine::view::ViewKind::Diagram, vec!["b".to_owned()]));
+    f8(&mut harness, Modifiers::NONE);
+    assert_eq!((view_of_holes(&harness), selection(&harness).nodes), (ViewKind::Text, vec!["c".to_owned()]));
+    assert!(harness.query_all_by_label_contains("Line 9, column 21").next().is_some());
+    assert!(harness.get_by_label("Text of holes.lcf").accesskit_node().is_focused(), "{:?}", keyed(&harness));
+    set_view(&mut harness, "diagram");
+    assert!(canvas_element(&harness, "c, core.add").1);
+}
+
+/// A tab that shows neither the diagram nor the text goes to its diagram, whose canvas then has the keyboard.
+#[test]
+fn a_problem_goes_to_the_diagram_from_the_other_views() {
+    for view in ["block", "panel"] {
+        let mut harness = holes();
+        set_view(&mut harness, view);
+        click_problem(&mut harness, OF_B);
+        assert_eq!((view_of_holes(&harness), selection(&harness).nodes), (ViewKind::Diagram, vec!["b".to_owned()]), "{view}");
+
+        set_view(&mut harness, view);
+        f8(&mut harness, Modifiers::NONE);
+        assert_eq!((view_of_holes(&harness), selection(&harness).nodes), (ViewKind::Diagram, vec!["c".to_owned()]), "{view}");
+        assert!(deletes(&mut harness, "c"), "{view}: the canvas has the keyboard");
+    }
 }
 
 /// F8 and Shift+F8 (notation 2.6) go through the problems of the function shown alone, in the order of the list, around its ends,
@@ -366,9 +403,7 @@ fn f8_goes_through_the_problems_of_the_function_shown() {
         assert!(lit_is(&harness, line), "{:?} is not {line}", lit(&harness));
         assert_eq!(function_shown(&harness).as_deref(), Some("holes"));
     }
-    press(&mut harness, Key::Delete);
-    let sent = harness.state().host.sent.borrow().iter().rfind(|(id, _)| id == "commands.batch").map(|(_, params)| params.to_string());
-    assert!(sent.is_some_and(|sent| sent.contains("node.delete") && sent.contains("\"b\"")), "the canvas has the keyboard");
+    assert!(deletes(&mut harness, "b"), "the canvas has the keyboard");
 }
 
 /// Shift+F8 starts from the last problem. From a line of the list, F8 goes on from it, unfolds the file and leaves the list.

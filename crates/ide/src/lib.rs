@@ -4134,10 +4134,7 @@ impl Ide {
                 }
                 self.panel_asked(panels::Asked::Show { function: function.clone(), preview: false }, host, view, outward);
                 let Some(node) = node else { return };
-                if !shows(ViewKind::Diagram) {
-                    if shows(ViewKind::Text) {
-                        return;
-                    }
+                if !shows(ViewKind::Diagram) && !shows(ViewKind::Text) {
                     let params = json!({ "function": function, "view": ViewKind::Diagram.as_str() });
                     self.run(CommandRef::with_params("view.set_view", params), host, view, outward);
                 }
@@ -7694,7 +7691,7 @@ impl Content<'_> {
             }
             drawn.split_seen = Some(placed);
         }
-        match tab {
+        let at = match tab {
             Tab { view: first, split: Some(second), .. } => {
                 let shown = self.ide.divider_shown(function, tab);
                 let rect = ui.available_rect_before_wrap();
@@ -7737,7 +7734,26 @@ impl Content<'_> {
                 at
             }
             Tab { view: kind, split: None, .. } => self.one_view(ui, function, kind, (file.as_deref(), None), theme),
+        };
+        let shows = |kind: ViewKind| tab.view == kind || tab.split == Some(kind);
+        if shows(ViewKind::Diagram) {
+            return at;
         }
+        if shows(ViewKind::Text) {
+            // The node that a problem names is selected beside its place in the text (ide.md 4).
+            self.land(function);
+            return at;
+        }
+        // The tab goes to its diagram for that node, which then takes the keyboard.
+        if self.ide.search.awaits_node(function) { KeysAt::Later } else { at }
+    }
+
+    /// Selects what comes to the canvas of `function`, a use of the list of `Search` or the node that a problem names.
+    fn land(&mut self, function: &str) {
+        let Some(window) = self.view.window_of(function) else { return };
+        let Some(drawn) = self.ide.drawn.get_mut(function).filter(|drawn| drawn.canvas.drawing().is_some()) else { return };
+        let shown = canvas_shown(window, &self.ide.settings);
+        self.asked.extend(self.ide.search.land(function, &mut drawn.canvas, &shown, window.drawn));
     }
 
     /// A view of a tab, and what takes the keyboard in it. `diagram`: where the diagram is, in a split that shows it.
@@ -7785,6 +7801,8 @@ impl Content<'_> {
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
             return KeysAt::awaited(coming);
         }
+        self.land(function);
+        let Some(drawn) = self.ide.drawn.get_mut(function) else { return KeysAt::Nowhere };
         let mut shown = window.map(|window| canvas_shown(window, &self.ide.settings)).unwrap_or_default();
         // It no longer draws: its last drawing stays, dimmed and read only, under a band (ide.md 3).
         let kept = window.is_some_and(|window| window.kept);
@@ -7800,9 +7818,6 @@ impl Content<'_> {
         {
             drawn.canvas.reveal_selection();
         }
-        // A use of the list of `Search`, once the session selected it, or the node that a problem names.
-        let of_the_file = window.is_some_and(|window| window.drawn);
-        self.asked.extend(self.ide.search.land(function, &mut drawn.canvas, &shown, of_the_file));
         // Either way the drawing is not the file: no gesture edits it.
         let read_only = locked || kept || shipped;
         // No gesture edits it, so the status bar names none.

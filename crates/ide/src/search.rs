@@ -810,6 +810,11 @@ impl Search {
         found.filter_map(|found| found.select.as_ref()).filter(move |(_, name)| known || !name.starts_with('@'))
     }
 
+    /// Whether the node that a problem names is still to be selected in `function`.
+    pub fn awaits_node(&self, function: &str) -> bool {
+        self.coming.as_ref().is_some_and(|coming| coming.function == function && matches!(coming.wanted, Wanted::Named(..)))
+    }
+
     /// The user does something else, or it is too late.
     pub fn stays(&mut self, ctx: &egui::Context, now: f64) {
         let acts = ctx.input(|input| input.pointer.any_pressed());

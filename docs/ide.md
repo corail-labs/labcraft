@@ -885,9 +885,10 @@ not read opens on `Text`.
   page behind the link alone is missing.
 - **`Problems`**: the diagnostics of the project, a line for each file with its folder and the number of its problems, and under it a
   line for each problem, errors first: an icon in the colour of its severity, its code, its message, cut where the line ends, then
-  its place in the file. The whole message is on hover. A click opens the function and selects the node, or the line in the `Text`
-  view; one on a file folds or unfolds it. The node comes into view when it is not, once the arm that hides it is shown; a tab
-  that shows neither the diagram nor the text goes to `Diagram`. A problem that names no node, or whose function does not draw,
+  its place in the file. The whole message is on hover. A click opens the function and selects the node; where the tab shows the text,
+  the cursor goes to the place of the problem too, and a tab that shows the text alone stays on it. One on a file folds or unfolds
+  it. The node comes into view when it is not, once the arm that hides it is shown; a tab that shows neither the diagram nor the
+  text goes to `Diagram`. A problem that names no node, or whose function does not draw,
   only opens the function. **F8 and Shift+F8** (`Next problem`, `Previous problem`) go to the problem after the last one gone to, or before it,
   among those that the list has of the function shown, around its ends, as a click does, and give the function the keyboard.
   That problem is lit in the list, which scrolls to it. When it is solved, F8 goes to the one that takes its place. The keys go through the lines as in `Project`: the arrows, Home, End, Page Up and Page
