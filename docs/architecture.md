@@ -2469,6 +2469,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   written as it changes and merged by project, whole: two windows, each on its project, lose nothing of the other's.
   Opening, the tabs and the windows go to the session before its first command (`Session::reopen`), which `view.open`
   puts back, and the places of the windows and the zooms to the window (`Ide::reopen`).
+- **The computer of a report** (commands.md 6.8) is a `Machine` that each app gives to its session and to its window: the name
+  and the version of the system, and the folder of the user, which a report writes `~`. `labcraft_cli::machine` reads it for `labcraft` and
+  `labcraft-cli mcp`; the web page names itself, with no folder.
 - **`labcraft-web`**: the same window, its session in a worker (10.8). The project is in memory (`engine::Memory`): an
   example, or a folder dropped on the page; `Download` gives it as a zip, written in the worker from the files of its
   session: every file under the root but the journal (the program files, the simulation files of an example, `.labcraft/config.toml` and its `.gitignore`,

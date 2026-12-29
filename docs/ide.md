@@ -56,7 +56,7 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
   as narrow as a column, section 9): the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Go`, `Run`, `Help`; undo and redo;
   the arrows of Back and Forward (section 3); in the middle, the name of the folder of the project, in the field that opens the command palette
   (section 5), whose hover adds the whole path; on the right, the state of the agent (section 8), the version (then the button of a newer version,
-  below), the settings, the buttons of the
+  below), the button `Report a bug` (below), the settings, the buttons of the
   interface (three toggles that show or fold the left, the bottom and the right area, a sun or a moon that switches to
   the light or the dark theme, as in the other Craft apps, then the mode “Every function in its window” of section 9) and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window, a double click
   maximizes it. On macOS the menus are those of the system bar, and the bar leaves room for the buttons of the
@@ -174,7 +174,7 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   again, the window shows the areas that were shown before, whatever was called back.
 - **A top bar with no room for all of it** never covers itself. The field becomes an icon, then these leave
   one after the other: the version, the name of the IDE, `⧉` where it is greyed, Back and Forward, undo and redo, the three toggles, the agent, the house. Each has
-  another way: a menu, a key or the command palette. The button of a newer version never leaves. With it, the version, then the name of the IDE leave
+  another way: a menu, a key or the command palette. The button of a newer version and that of a report never leave. With it, the version, then the name of the IDE leave
   and `Update to 0.10.0` becomes `Update` before the field becomes an icon, so that the name of the project stays; after the three
   toggles, `Update` becomes its icon alone. The logo, the menus, the search, the theme, the settings and the
   buttons of the window stay, with some empty bar to move the window.
@@ -243,7 +243,7 @@ View
 - **`Run`** has `Run` and `Abort`, what a run does (`Record values`, `Real time`), the traces, `Real hardware`, and `Build`,
   which shows the panel `Build` (section 6) and never folds it.
 - **`Help`** has the three help pages of the start page first (section 10), which open in the browser, then
-  `Help for this panel` (F1, section 4).
+  `Help for this panel` (F1, section 4), then `Report a bug…` ("A report", below).
 
 **The keys of the window**, those of VS Code, defaults that the user changes as any other
 ([diagram-editing.md](diagram-editing.md) 2.6):
@@ -384,6 +384,29 @@ the latest) and the operator window (section 9: an operator sees their panel and
   (commands.md 9.7), stops the checks at start and each day; `Help > Check for updates` still
   asks. On a machine without network or under a policy, `LABCRAFT_NO_UPDATE_CHECK` ([cli.md](cli.md) 8) stops every
   request, and `Help > Check for updates` says that this computer does not check.
+
+**A report** (#698). `Report a bug` tells the project what does not work, an idea or a question. LabCraft sends nothing by
+itself: a report leaves by the hand of the user, who sees all of it first. The operator window has none.
+
+- **Where it opens.** The button `Report a bug` of the top bar, a square bubble with a mark, after the version; `Help > Report a bug…`
+  (`ide.report_bug`) and the command palette; `Report a bug…` in the menu of a line of `Problems` (section 6); a click on a
+  message of the status bar that refuses something for a bug of LabCraft, which its hover tells. It is in the window of the project, which comes to the front. The start page has the first two.
+- **What it asks.** `Bug`, `Idea` or `Question`, a title, a description, and how to answer the user, which may stay empty.
+  The description starts with the last error, when there is one and nothing is typed: a bug of LabCraft in `Problems`
+  (`LC0099`), else what the status bar refused in the last 60 seconds *(proposed)*. Opened from a line of `Problems` or from a
+  message, the form has that one, after what is typed already. What is typed stays when the form closes and when LabCraft
+  starts again, until `Clear`; an error that the user wrote nothing about goes.
+- **What can go with it**, each a box that is never ticked when the form opens, with what it can give away under it: a picture of
+  the window, taken without the form, which its hover shows larger; the text of the function shown, as it is written; the last lines of the journal
+  ([commands.md](commands.md) 6.8 gives their limits).
+- **`Exactly what is sent`** shows the text as it leaves, beside the form or under it in a narrow window: the title, the
+  description, the version of LabCraft, the operating system, how to answer, then what is ticked. The folder of the user is written `~` in it. The
+  names of the project, the addresses of the instruments and the constants are not hidden: the user reads them there. In place of the picture it has its size.
+- **`Open GitHub Issue`**, the main button, opens in the browser the page of a new issue of `corail-labs/labcraft`, filled with
+  the report; GitHub publishes it once the user submits it there, signed in. It waits for a title. The page gets the text in its address, which GitHub sees when it opens. A report too long for an address is
+  put on the clipboard, and the form says to paste it. The picture is never in the address: it is put on the clipboard, to paste in the issue, and
+  `Copy picture` puts it there again.
+- **`Copy report`** puts the same text on the clipboard, for another way than GitHub.
 
 ## 3. The tabs of a function
 
@@ -907,7 +930,7 @@ not read opens on `Text`.
   That problem is lit in the list, which scrolls to it. When it is solved, F8 goes to the one that takes its place. The keys go through the lines as in `Project`: the arrows, Home, End, Page Up and Page
   Down, and Enter, which does what a click does. A filter by severity, and one for the function shown. The problems of
   LabCraft itself come first (section 2, "The messages"), whatever the filters, and the header counts them. A
-  right click on a line has `Help` (F1), and `Copy`, which copies its place, its code and its message on one line, as `labcraft-cli check` writes them
+  right click on a line has `Help` (F1), `Report a bug…` (section 2, "A report"), and `Copy`, which copies its place, its code and its message on one line, as `labcraft-cli check` writes them
   ([cli.md](cli.md) 4.1); a text not written yet and a problem of LabCraft have no code: their file, if they have one, with the line of an error of the text, and their message.
 - **`Run`**: the run of the function shown, its status, its report and its trace, and the choice of the bench alone (#578; the clock is the toggle of the toolbar, section 3):
   a simulation file of the project or of `<labcraft>/`, or **Real hardware**, which runs without a simulation file.
@@ -1141,7 +1164,7 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
     maximized, it goes to the left edge of its screen, over the whole height. The width of the column and that of the whole
     window are kept, each as the user left it. The rule of a narrow window (section 2) does not hold for the column, whatever
     its width.
-  - **Its top** has rows: the name of the project, whose hover gives the whole path, and the buttons of the window; the menus,
+  - **Its top** has rows: the name of the project, whose hover gives the whole path, the button `Report a bug` and the buttons of the window; the menus,
     with undo and redo; the field of the command palette, Back and Forward before it, and the buttons of the
     interface. The button of a newer version, as long as the row allows, and an agent attached, when there are, have a row under them. The house and the
     three toggles of the areas are not there. Its status bar says how many windows are open, then, where it has the room and no message needs
@@ -1270,7 +1293,7 @@ Its start page has `Learn` too (section 10): the first page says how to install 
 no program. It holds the project in memory: an example opens as it is, with no copy and nothing written on a disk; `New project` makes `main` in memory; `Open folder` chooses a folder, or one is
 dropped on the page; no project is recent. The page holds one project: another replaces it, and when the project
 changed (a file written, or a step in its history) the page asks first, as it does before it is left or reloaded; a
-project saved by `Download` counts as unchanged until it changes again. The page asks too while a text typed, in a
+project saved by `Download` counts as unchanged until it changes again. A report (section 2) names the web page in place of an operating system. The page asks too while a text typed, in a
 field or in a view `Text`, is not written yet. The address names the folder and the function shown.
 
 ## 13. Left for later

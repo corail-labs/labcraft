@@ -75,6 +75,7 @@ impl Session {
         let mut engine = labcraft_engine::Session::new(Arc::new(Disk), config, false)
             .map_err(|error| CommandError { parameter: Some("folder".to_owned()), ..error })?;
         engine.with_window();
+        engine.with_machine(labcraft_cli::machine::machine());
         engine.with_png(crate::picture::png);
         // The panel shows the text of each output, which the command line writes too (cli.md 6.7; review of #493).
         engine.keep_texts();

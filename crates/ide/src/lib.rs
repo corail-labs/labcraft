@@ -49,6 +49,7 @@ use kit_shell::start::{self, Example, Recent};
 use kit_shell::status::{Entry, Middle, Segment};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
 use labcraft_editor::{Canvas, Helped, Intent, Selection, Shown, Step, Theme};
+use labcraft_engine::bug_report::Machine;
 use labcraft_engine::settings::{self as keyed, Stores, Values};
 use labcraft_engine::view::export::{Export, Format};
 use labcraft_engine::view::jumps::{self, Way};
@@ -56,7 +57,7 @@ use labcraft_engine::view::{
     Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
     window::{file_of_opened, file_of_tab, tab_of, view_of_type},
 };
-use messages::{Kind, REVEAL_RUN, REVEAL_RUN_SAID};
+use messages::{Kind, REPORT_SAID, REVEAL_RUN, REVEAL_RUN_SAID};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -100,6 +101,7 @@ mod problems;
 mod project;
 mod queue_depths;
 mod reopen;
+pub mod report;
 mod running;
 mod search;
 pub mod service;
@@ -175,6 +177,9 @@ pub struct Prefs {
     /// The last diagram was exported as an SVG, not as a PNG.
     #[serde(deserialize_with = "or_default", skip_serializing_if = "is_default")]
     pub export_svg: bool,
+    /// The report of a bug that the user began (ide.md 2).
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "is_default")]
+    pub report: report::Kept,
     /// The insertions of this user, the most recent first, which order quick insertion (notation 2.6): kept on their
     /// machine, with their settings.
     pub recent: Vec<String>,
@@ -237,6 +242,7 @@ impl Default for Prefs {
             help_part: None,
             export_dark: false,
             export_svg: false,
+            report: report::Kept::default(),
             recent: Vec::new(),
             fields: Fields::default(),
             fields_taken: false,
@@ -498,6 +504,9 @@ pub struct Ide {
     checks_updates: bool,
     /// The newer release found, its button in the top bar and its dialog.
     updates: updates::Notice,
+    /// The form of a report (ide.md 2), and the computer that it names.
+    report: report::Form,
+    machine: Machine,
     /// `Help > Check for updates` found again the release skipped: `updates.skipped` is taken out at the next frame.
     unskip: bool,
     /// The layout of the dock, one value kept across frames: the dock edits it in place.
@@ -814,6 +823,8 @@ impl Ide {
             export: export::Dialog::default(),
             checks_updates: false,
             updates: updates::Notice::default(),
+            report: report::Form::default(),
+            machine: Machine::default(),
             unskip: false,
             prefs,
             prefs_changed,
@@ -1123,6 +1134,23 @@ impl Ide {
     /// The app asks GitHub for a newer release (ide.md 2): the desktop says so once, and `Help` gets `Check for updates`.
     pub fn set_checks_updates(&mut self, checks: bool) {
         self.checks_updates = checks;
+    }
+
+    /// The computer that a report names (ide.md 2): the app says it once, to its session too.
+    pub fn set_machine(&mut self, machine: Machine) {
+        self.machine = machine;
+    }
+
+    /// Opens the form of a report on `error`, which the user reports, else on the last one: a bug of LabCraft in `Problems`, or what
+    /// the status bar said a short time ago.
+    fn open_report(&mut self, error: Option<&str>, view: &Published) {
+        // The form is in the window of the project, which may be behind the one where it was asked.
+        self.project_raised |= self.messages.here.is_some();
+        let bug = view.report.as_ref().and_then(|report| report.diagnostics().iter().find(|found| found.code() == labcraft_types::Code::Lc0099));
+        let last = bug.map(labcraft_types::printed::diagnostic_line).or_else(|| self.messages.last_error(self.now).map(str::to_owned));
+        let file = self.target(view).tab().and_then(|tab| file_of_opened(view, &tab).map(str::to_owned));
+        self.report.open(&mut self.prefs.report, error.or(last.as_deref()), error.is_some(), file);
+        self.prefs_changed = true;
     }
 
     /// Whether the checks at start and each day run: `updates.check` (commands.md 9.7).
@@ -1631,7 +1659,8 @@ impl Ide {
         craft_ui_shell::shell::ShellRegion::window().id_salt("ide").show(ui, |ui, _| {
             // The region gives its content the spacing of the Craft tokens; the window keeps the style it installed.
             ui.set_style(ui.ctx().global_style());
-            outward = self.show_window(ui, host, start);
+            // The region can draw its content twice in a frame: what the first one asks is asked still.
+            outward.extend(self.show_window(ui, host, start));
         });
         outward
     }
@@ -1800,6 +1829,7 @@ impl Ide {
             let agents = self.waiting.is_some() || !self.agent_view.connected.is_empty();
             right.retain(|segment| segment.opens && agents);
         }
+        let report = Tool { icon: Icon::Report, hover: report::hover().to_owned(), command: keys::REPORT_BUG.to_owned(), on: None, enabled: true };
         // The interface of the window: every function in its window, the theme, the settings, the first one rightmost.
         let tools = [
             Tool { icon: Icon::Settings, hover: table::name(keys::SETTINGS).to_owned(), command: keys::SETTINGS.to_owned(), on: None, enabled: true },
@@ -1845,6 +1875,7 @@ impl Ide {
                     palette_key: palette_key.as_deref(),
                     right: &right,
                     offer: offer.as_ref(),
+                    report: Some(&report),
                     areas: &toggles,
                     narrow: self.areas.is_narrow(),
                     tools: &tools,
@@ -1987,6 +2018,9 @@ impl Ide {
             Some(updates::Asked::CancelInstall) => outward.push(Outward::CancelUpdate),
             None => {}
         }
+        let report::Shown { opens, typed } = self.report.show(ui.ctx(), &mut self.prefs.report, &self.machine, host);
+        outward.extend(opens.map(Outward::OpenLink));
+        self.prefs_changed |= typed;
         // Over everything, the settings included: the agent waits for the answer.
         // The projects kept for clients started elsewhere, once their agent was taken.
         for (client, folder, project) in std::mem::take(&mut self.projects_to_keep) {
@@ -3500,7 +3534,7 @@ impl Ide {
                 "view.dock_all" => item_state(project && !view.in_windows && !view.detached.is_empty(), None),
                 keys::RECORD => item_state(true, Some(self.settings.record_values)),
                 keys::REAL_TIME => item_state(true, Some(self.settings.real_time)),
-                keys::SETTINGS => item_state(true, None),
+                keys::SETTINGS | keys::REPORT_BUG => item_state(true, None),
                 keys::RUN => item_state(offers.no_run.is_none(), None),
                 keys::STOP => item_state(self.running.as_ref().is_some_and(|running| !running.stopping()), None),
                 // The entry of `Run` that shows a panel, whatever it is.
@@ -3734,6 +3768,9 @@ impl Ide {
             self.messages.take_back_run();
             let said = self.run_said_of.take().filter(|_| command == REVEAL_RUN_SAID);
             return Some(said.map_or(panels::Asked::Reveal(Pane::Run), panels::Asked::RevealRun));
+        }
+        if command == REPORT_SAID {
+            return self.messages.bug().map(|error| panels::Asked::Report(error.to_owned()));
         }
         Some(panels::Asked::Command(command, params))
     }
@@ -4349,6 +4386,7 @@ impl Ide {
                 }
             }
             panels::Asked::Link(address) => outward.push(Outward::OpenLink(address)),
+            panels::Asked::Report(error) => self.open_report(Some(&error), view),
             panels::Asked::RunOn(on) => self.choose_bench(self.followed(view).function.as_deref(), on),
             panels::Asked::Reveal(pane) => self.show_view(&pane),
             panels::Asked::RevealRun(function) => {
@@ -5805,6 +5843,7 @@ impl Ide {
                 }
             }
             keys::SETTINGS => self.settings_dialog.open(),
+            keys::REPORT_BUG => self.open_report(None, view),
             keys::CONNECT_AGENT => {
                 if !self.offers_agents() {
                     self.say("Connect an AI agent: AI is off, or this window does not connect MCP clients");

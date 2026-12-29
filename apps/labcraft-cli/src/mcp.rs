@@ -215,6 +215,7 @@ fn session_of(
         process: std::process::id(),
     };
     let mut session = Session::new(Arc::new(Disk), config, background)?;
+    session.with_machine(crate::machine::machine());
     if let Some(problem) = crate::user_settings::give_read(&mut session, settings) {
         let _ = writeln!(std::io::stderr(), "warning: {problem}");
     }

@@ -84,6 +84,15 @@ impl Journal {
         }
     }
 
+    /// The last lines written, the oldest first, for a report (commands.md 6.8).
+    pub(crate) fn last_lines(&self, ws: &dyn Workspace) -> Vec<String> {
+        match &self.sink {
+            Sink::Memory(_) => self.in_memory(),
+            Sink::Open(path, _) => crate::bug_report::last_lines(ws, path),
+            Sink::Closed | Sink::Off => Vec::new(),
+        }
+    }
+
     pub(crate) fn write(&mut self, ws: &Arc<dyn Workspace>, root: &Path, entry: &Entry<'_>) {
         let mut line = line_of(entry);
         line.push('\n');

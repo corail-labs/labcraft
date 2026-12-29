@@ -75,16 +75,21 @@ fn about(harness: &mut Harness<'_, State>) {
     harness.state_mut().ide.ask("ide.about");
 }
 
+fn report(harness: &mut Harness<'_, State>) {
+    harness.state_mut().ide.ask("ide.report_bug");
+}
+
 /// A dialog: its name in the messages, what opens it, what only it shows, and the button that closes it, else Escape.
 type Dialog = (&'static str, fn(&mut Harness<'_, State>), &'static str, Option<&'static str>);
 
-const DIALOGS: [Dialog; 6] = [
+const DIALOGS: [Dialog; 7] = [
     ("Settings", settings, "Block fill", None),
     ("the question of an agent", question, "Claude Code asks: Start Run", Some("Refuse")),
     ("the question of consent", consent, "claude wants to reach real hardware", Some("Refuse")),
     ("Connect an AI agent", connect, "The MCP clients of this computer get the server", Some("Close")),
     ("the update dialog", updates, "Checking…", Some("Close")),
     ("the card About", about, "See it on the web", Some("Close")),
+    ("the form of a report", report, "Exactly what is sent", Some("Close")),
 ];
 
 /// Closes the dialog in front by its button `close`, else by Escape.

@@ -117,6 +117,8 @@ pub enum Icon {
     WholeWord,
     /// An arrow pointing down into a tray: a newer version to install.
     Update,
+    /// An exclamation mark in a square bubble: say that something is wrong.
+    Report,
 }
 
 /// A button showing an icon that can be on, as one of a group (the views of a tab): its hover text names it; the one on
@@ -317,6 +319,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("house", include_bytes!("../../../assets/icons/lucide/house.svg")),
     ("layout-grid", include_bytes!("../../../assets/icons/lucide/layout-grid.svg")),
     ("locate-fixed", include_bytes!("../../../assets/icons/lucide/locate-fixed.svg")),
+    ("message-square-warning", include_bytes!("../../../assets/icons/lucide/message-square-warning.svg")),
     ("minus", include_bytes!("../../../assets/icons/lucide/minus.svg")),
     ("moon", include_bytes!("../../../assets/icons/lucide/moon.svg")),
     ("panel-bottom", include_bytes!("../../../assets/icons/lucide/panel-bottom.svg")),
@@ -416,6 +419,7 @@ impl Icon {
             Icon::MatchCase => "case-sensitive",
             Icon::WholeWord => "whole-word",
             Icon::Update => "download",
+            Icon::Report => "message-square-warning",
         }
     }
 }

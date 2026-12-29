@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kit_shell::status::Segment;
+use labcraft_engine::panics::is_bug;
 use labcraft_engine::view::Opened;
 use labcraft_types::printed::printable_line;
 
@@ -21,6 +22,10 @@ const SAVE_SECONDS: f64 = 4.0;
 pub(crate) const REVEAL_RUN: &str = "status.reveal_run";
 /// [`REVEAL_RUN`], on the function whose run the message says.
 pub(crate) const REVEAL_RUN_SAID: &str = "status.reveal_run_said";
+/// Not a command of the program either: a click on the message of a bug of LabCraft opens the form of a report.
+pub(crate) const REPORT_SAID: &str = "status.report_said";
+/// How long an error said is the last one, for a report, in seconds *(proposed)*.
+const LAST_ERROR_SECONDS: f64 = 60.0;
 
 /// A problem of LabCraft itself that lasts: a line at the top of `Problems`, until it is solved.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,6 +121,8 @@ pub(crate) struct Messages {
     /// The tab shown in the project window, once observed.
     tab: Option<Option<Opened>>,
     lasting: BTreeMap<Lasting, Notice>,
+    /// The last refusal or failed run said, and since when a frame has shown it.
+    error: Option<(String, Option<f64>)>,
 }
 
 impl Messages {
@@ -128,7 +135,11 @@ impl Messages {
     /// window said it: for an answer that comes after the gesture.
     pub fn say_in(&mut self, window: Option<Opened>, kind: Kind, text: impl Into<String>) {
         self.said += 1;
-        self.message = Some(Message { text: text.into(), kind, window, since: None, shown: false });
+        let text = text.into();
+        if matches!(kind, Kind::Refusal | Kind::Run { failed: true }) {
+            self.error = Some((text.clone(), None));
+        }
+        self.message = Some(Message { text, kind, window, since: None, shown: false });
         (self.moved, self.pressed) = (false, false);
     }
 
@@ -215,6 +226,9 @@ impl Messages {
     /// for all the windows: `seen` says whether the user sees that of a tab. The window of the project says the message of
     /// one that closed, or that is minimized. Asks for the frame in which it goes: no key nor pointer may come.
     pub fn follow_time(&mut self, ctx: &egui::Context, now: f64, seen: impl Fn(&Opened) -> bool) {
+        if let Some((_, since)) = &mut self.error {
+            since.get_or_insert(now);
+        }
         let moved = self.moved;
         let Some(message) = &mut self.message else { return };
         message.shown = true;
@@ -238,6 +252,7 @@ impl Messages {
         let message = self.message.as_ref().filter(|message| message.shown && message.window.as_ref() == tab)?;
         let segment = Segment::new(message.text.as_str());
         let segment = match message.kind {
+            Kind::Refusal if is_bug(&message.text) => segment.command(REPORT_SAID).hover("Click to report this bug").alert(),
             Kind::Refusal => segment.alert(),
             Kind::Run { failed } => {
                 let segment = segment.command(REVEAL_RUN_SAID).hover("Click to show Run");
@@ -246,6 +261,17 @@ impl Messages {
             Kind::Tip | Kind::Save | Kind::Undone(_) => segment,
         };
         Some((self.said, segment))
+    }
+
+    /// The last refusal or failed run, said a short time before `now`, for a report.
+    pub fn last_error(&self, now: f64) -> Option<&str> {
+        let (text, since) = self.error.as_ref()?;
+        since.is_none_or(|since| now - since <= LAST_ERROR_SECONDS).then_some(text.as_str())
+    }
+
+    /// The bug of LabCraft that the message says, for a report.
+    pub fn bug(&self) -> Option<&str> {
+        self.message.as_ref().map(|message| message.text.as_str()).filter(|text| is_bug(text))
     }
 
     /// Whether the message was said after the bar was drawn, and waits for the next frame.

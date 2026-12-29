@@ -52,6 +52,9 @@ pub const SHOW_IN_PROJECT: &str = "view.show_in_project";
 pub const CONNECT_AGENT: &str = "ide.connect_agent";
 /// `Help > Check for updates` (ide.md 2): asks GitHub for a newer release at once, and always answers; the desktop only.
 pub const CHECK_UPDATES: &str = "ide.check_updates";
+/// `Report a bug` (ide.md 2): the form of a report, which the command of the session [`BUG_REPORT`] drafts too.
+pub const REPORT_BUG: &str = "ide.report_bug";
+pub const BUG_REPORT: &str = "diagnostics.bug_report";
 /// The inspector and the palette of functions beside the canvas of a detached window (ide.md 9).
 pub const DETACHED_INSPECTOR: &str = "ide.detached_inspector";
 pub const DETACHED_PALETTE: &str = "ide.detached_palette";
@@ -525,6 +528,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
     let help = vec![
         crate::catalog::HELP_PAGES.iter().map(|page| page.command).chain([HELP]).map(entry).collect(),
         entries(&[CONNECT_AGENT]),
+        entries(&[REPORT_BUG]),
         entries(&[CHECK_UPDATES, ABOUT]),
     ];
     MenuBar::new(vec![

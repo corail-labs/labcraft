@@ -688,6 +688,7 @@ impl App {
         app.ide.set_connects_agents(true);
         app.ide.set_reaches_hardware(true);
         app.ide.set_checks_updates(true);
+        app.ide.set_machine(labcraft_cli::machine::machine());
         app.settings_problem(problem);
         app.ide.set_lasting(Lasting::Window, not_kept(&report));
         if fields || viewer {

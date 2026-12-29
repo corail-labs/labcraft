@@ -10,7 +10,7 @@ use labcraft_engine::view::{Published, Shown};
 use labcraft_types::printed::{diagnostic_line, printable_line};
 use labcraft_types::{Diagnostic, Node, Severity};
 
-use crate::context::{line_clicked, line_from, line_menu, right_clicked};
+use crate::context::{OfLine, line_clicked, line_from, line_menu, right_clicked};
 use crate::help_on::{self, On, Said, Topic};
 use crate::messages::{Notice, Offer};
 use crate::pane::Pane;
@@ -274,7 +274,11 @@ impl Problems {
                 }
             }
         });
-        line_menu(ui, "problems", clicked, help).map(|about| Asked::Help(Box::new(about))).or(asked)
+        let of_line = line_menu(ui, "problems", clicked, help).map(|chosen| match chosen {
+            OfLine::Help(about) => Asked::Help(Box::new(about)),
+            OfLine::Report(error) => Asked::Report(error),
+        });
+        of_line.or(asked)
     }
 
     /// What the filters let through: under each file the error of the text typed, then its errors, then its warnings.

@@ -497,8 +497,8 @@ fn the_button_of_a_newer_version_gets_shorter_and_never_leaves() {
         offer(&mut harness, "9.1.0");
         for (width, text, field) in [
             (1500.0, "Update to 9.1.0", true),
-            (1280.0, "Update to 9.1.0", true),
-            (1240.0, "Update", true),
+            (1320.0, "Update to 9.1.0", true),
+            (1280.0, "Update", true),
             (960.0, "Update", false),
             (640.0, "", false),
         ] {
@@ -512,7 +512,7 @@ fn the_button_of_a_newer_version_gets_shorter_and_never_leaves() {
         let agent =
             Connected { id: 1, client: "claude".to_owned(), signed: "claude".to_owned(), project: "/p".to_owned(), policy: Some(Policy::Edits) };
         harness.state_mut().ide.set_agents(vec![agent]);
-        assert!(offered(&mut harness, 1280.0).1, "the field, with an agent");
+        assert!(offered(&mut harness, 1320.0).1, "the field, with an agent");
         shot(&mut harness, &format!("update-agent-{theme}"));
         harness.state_mut().ide.set_agents(Vec::new());
         let _ = offered(&mut harness, 640.0);
@@ -546,7 +546,7 @@ fn the_button_of_a_newer_version_gets_shorter_and_never_leaves() {
 fn the_top_bar_follows_what_its_segments_say() {
     use labcraft_ide::agents::{Connected, Policy};
     let version = labcraft_ide::VERSION;
-    for width in [680.0, 700.0, 990.0] {
+    for width in [712.0, 732.0, 990.0] {
         let mut harness = harness_framed(fake(), Prefs::default(), Some(windows_frame()));
         harness.set_size(egui::vec2(width, 700.0));
         steps(&mut harness, 6);
@@ -575,7 +575,7 @@ fn the_top_bar_follows_what_its_segments_say() {
     let off = prefs_with(labcraft_engine::settings::AI_ENABLED, json!(false));
     let mut harness = harness_framed(fake(), off, Some(windows_frame()));
     assert!(harness.query_by_label(version).is_some());
-    harness.set_size(egui::vec2(720.0, 700.0));
+    harness.set_size(egui::vec2(752.0, 700.0));
     steps(&mut harness, 6);
     assert!(harness.query_by_label(version).is_none(), "the version left");
     assert!(harness.query_by_label("Left area").is_some(), "the toggles did not");

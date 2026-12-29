@@ -48,6 +48,8 @@ pub struct Bar<'a> {
     pub right: &'a [Segment],
     /// What the user is offered (a newer version), a button after the segments. It gets shorter, and never leaves.
     pub offer: Option<&'a Offer>,
+    /// A button after the offer that is always in sight: to say that something is wrong.
+    pub report: Option<&'a Tool>,
     /// The toggles of the areas of the window, in their order, before the buttons; none on the start page.
     pub areas: &'a [AreaToggle],
     /// The window is narrow: the field of the command palette is an icon.
@@ -129,8 +131,8 @@ pub enum Answer {
 }
 
 /// The parts of the bar that leave, whole, when the window has no room for all of them, the first one first: each has
-/// another way, a menu, a key or the command palette. The mark, the menus, the search, the tools that work and the button of the
-/// offer stay.
+/// another way, a menu, a key or the command palette. The mark, the menus, the search, the tools that work, the button of the
+/// offer and that of the report stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     /// The segments that only say something.
@@ -300,7 +302,7 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
 }
 
 /// Shows the bar of a window as narrow as a column, in rows: the mark, the name of the project, with its whole path on
-/// hover, and the buttons of the window; the menus, then undo and redo where they have room, else before the next; the arrows of Back and Forward, the field of the
+/// hover, the report and the buttons of the window; the menus, then undo and redo where they have room, else before the next; the arrows of Back and Forward, the field of the
 /// palette, then the tools; and, when there are some, the segments of [`Bar::right`] and the offer. It has no house and no
 /// toggles of the areas.
 pub fn column(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
@@ -315,8 +317,13 @@ pub fn column(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
                         mark(ui, shown, bar.name);
                     }
                     let name = RichText::new(bar.project.unwrap_or(bar.name)).strong();
-                    ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::hover()))
-                        .on_hover_text(bar.path.unwrap_or_default());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        answers.extend(bar.report.and_then(|report| self::tool(ui, report)));
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::hover()))
+                                .on_hover_text(bar.path.unwrap_or_default());
+                        });
+                    });
                 });
             })
             .output
@@ -489,6 +496,7 @@ fn trailing(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
             let gone = [Part::OfferText, Part::OfferShort].into_iter().filter(|part| !drawn.has(*part)).count();
             answers.extend(offer.show(ui, gone));
         }
+        answers.extend(bar.report.and_then(|report| self::tool(ui, report)));
         if !bar.areas.is_empty() {
             drawn.part(ui, Part::Areas, |ui| answers.extend(toggles(ui, bar.areas)));
         }

@@ -22,6 +22,11 @@ const ROOT: &str = "/folder";
 /// The journal of the session, in the project (architecture 12.5).
 const JOURNAL: &str = ".labcraft/journal";
 
+/// What a report names in place of a computer (commands.md 6.8), in the window and in the session of the worker.
+pub fn machine() -> labcraft_engine::bug_report::Machine {
+    labcraft_engine::bug_report::Machine { system: "The web page".to_owned(), home: None }
+}
+
 /// The session of the worker, its files, and what it sent last: the drawing, the report of the listing, the time of
 /// change of each file.
 #[derive(Default)]
@@ -139,6 +144,7 @@ impl Host {
         };
         let mut session = Session::new(memory.clone(), config, false)?;
         session.with_window();
+        session.with_machine(machine());
         session.skip_drawing(skipped.into_iter().collect());
         session.before_drawing(self.before_drawing);
         session.set_user_settings(&keys_of(user_settings));

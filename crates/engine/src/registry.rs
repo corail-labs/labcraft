@@ -953,6 +953,45 @@ fn catalog() -> Vec<Command> {
             direct: true,
             window: false,
         },
+        // 6.8 A report for the project
+        Command {
+            id: "diagnostics.bug_report",
+            label: "Draft a report",
+            summary: "Draft the report of a bug, an idea or a question, and the link of a GitHub issue",
+            description: "Makes the text of a report and the link of a new GitHub issue filled with it, as the form `Report a bug` of the window makes them. It opens nothing and sends nothing: give the link to the user, who reads the issue and submits it. An issue is public: keep it generic, with no detail of a real or client project. The report holds the version of LabCraft, the operating system, what is given here, and a file or the journal only when asked for.",
+            params: object(
+                &[
+                    ("kind", one_of("What the report is.", &["bug", "idea", "question"], "bug")),
+                    ("title", string("Its title, on one line.")),
+                    ("description", string("What was done, what happened, and what was expected.")),
+                    ("contact", string("How to answer the user, if they gave a way: it is written in the report.")),
+                    ("file", string("A `.lcf` or a `.lct` file whose text the report holds: its names and constants leave with it.")),
+                    (
+                        "journal",
+                        boolean("The report holds the last lines of the journal of the session, which name files and what was typed.", false),
+                    ),
+                ],
+                &[],
+            ),
+            result: "a small object: `text`, `attached`, `link`, `fits`",
+            errors: &[
+                "params.unknown",
+                "params.invalid",
+                "path.outside_project",
+                "path.not_found",
+                "path.invalid",
+                "file.unreadable",
+                "file.too_large",
+                "internal",
+            ],
+            effects: &[],
+            long: false,
+            planned: None,
+            undoable: false,
+            at_once: false,
+            direct: false,
+            window: false,
+        },
     ]
 }
 

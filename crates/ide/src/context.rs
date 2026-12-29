@@ -54,18 +54,29 @@ pub fn menu_of_clicked<T: Clone + Send + Sync + 'static>(ui: &Ui, id: Id, clicke
     }
 }
 
-/// The menu of the lines of the list `of`, drawn once after them: `Copy`, and `Help`, with its key `help`, on a line that has one, which is
-/// given back once chosen. `clicked`, the text of the line right-clicked in this frame, and what its help is on.
-pub fn line_menu(ui: &Ui, of: &str, clicked: Option<(String, Option<Topic>)>, help: Option<&str>) -> Option<Topic> {
+/// What the menu of a line gives back.
+pub enum OfLine {
+    /// Its help, on this.
+    Help(Topic),
+    /// A report of what it says.
+    Report(String),
+}
+
+/// The menu of the lines of the list `of`, drawn once after them: `Copy`; on a line that has a help, `Report a bug…`, then `Help`, with its
+/// key `help`, which are given back once chosen. `clicked`, the text of the line right-clicked in this frame, and what its help is on.
+pub fn line_menu(ui: &Ui, of: &str, clicked: Option<(String, Option<Topic>)>, help: Option<&str>) -> Option<OfLine> {
     let mut chosen = None;
     menu_of_clicked(ui, Id::unique(("labcraft-copy", of)), clicked, |ui, (text, about)| {
         if entry(ui, keys::COPY, None, Ok(())) {
-            ui.ctx().copy_text(text);
+            ui.ctx().copy_text(text.clone());
         }
         if let Some(about) = about {
+            if entry(ui, keys::REPORT_BUG, None, Ok(())) {
+                chosen = Some(OfLine::Report(text));
+            }
             ui.separator();
             if named(ui, table::HELP_HERE, help, Ok(())) {
-                chosen = Some(about);
+                chosen = Some(OfLine::Help(about));
             }
         }
     });

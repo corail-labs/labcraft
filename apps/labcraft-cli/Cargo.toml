@@ -26,5 +26,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 toml_edit = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+# The version of Windows, which a report names (commands.md 6.8).
+winreg = { workspace = true }
+
 [lints]
 workspace = true

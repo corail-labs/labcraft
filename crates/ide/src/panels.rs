@@ -64,6 +64,8 @@ pub enum Asked {
     Window(&'static str),
     /// The help of this, shown with the keyboard: `Help` of a context menu (ide.md 4).
     Help(Box<Topic>),
+    /// The form of a report, on this error: `Report a bug…` of a line of `Problems`, or a click on the message of a bug (ide.md 2).
+    Report(String),
     /// This address, in the browser.
     Link(String),
     /// This panel shown and brought forward: "Show in Problems" of the band of a drawing kept (ide.md 3).

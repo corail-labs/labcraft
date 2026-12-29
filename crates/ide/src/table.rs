@@ -245,6 +245,7 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(HELP_PROGRAM, "Draw your first program", "Read in the browser how to draw a small program with the mouse, and run it"),
         row(HELP_PANEL, "Give it a panel and run it", "Read in the browser how to make the panel of that program, and run it as its operator"),
         row(CONNECT_AGENT, "Connect an AI agent…", "Add LabCraft to the MCP clients of this computer"),
+        row(REPORT_BUG, "Report a bug…", "Write a report, see exactly what it says, then open it as a GitHub issue or copy it"),
         row(CHECK_UPDATES, "Check for updates", "Ask GitHub for a newer release"),
         row(ABOUT, "About LabCraft", "Show the version, the licences and the address of the project"),
     ];
@@ -455,6 +456,7 @@ mod tests {
         ("diagram", "svg export"),
         ("commands", "list describe execute batch"),
         ("history", "list"),
+        ("diagnostics", "bug_report"),
         ("node", "add delete set_template set_unit set_types move place reframe set_view set_label resize"),
         ("constant", "add set"),
         ("value", "rename"),

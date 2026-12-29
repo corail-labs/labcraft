@@ -21,6 +21,7 @@ pub mod disk;
 pub mod elsewhere;
 pub mod exec;
 pub mod fmt;
+pub mod machine;
 pub mod mcp;
 pub mod output;
 pub mod run;

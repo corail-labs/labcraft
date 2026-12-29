@@ -6211,6 +6211,8 @@ mod project_lines;
 mod project_menu;
 #[path = "window/reopen.rs"]
 mod reopen;
+#[path = "window/report.rs"]
+mod report;
 #[path = "window/right_click_node.rs"]
 mod right_click_node;
 #[path = "window/save.rs"]

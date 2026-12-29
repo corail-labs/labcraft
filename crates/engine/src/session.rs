@@ -83,6 +83,8 @@ pub struct Session {
     pub(crate) wrote_now: Vec<(String, Option<String>)>,
     /// The settings of the user and of the project (commands.md 9.7).
     pub(crate) settings: crate::settings::Held,
+    /// The computer, as a report names it (`with_machine`).
+    machine: crate::bug_report::Machine,
 }
 
 impl Session {
@@ -118,6 +120,7 @@ impl Session {
             wrote_now: Vec::new(),
             agents: Allowed::default(),
             settings,
+            machine: crate::bug_report::Machine::default(),
         };
         crate::view::settings_changed(&mut session);
         session.view.settle();
@@ -343,6 +346,20 @@ impl Session {
         self.has_window = true;
     }
 
+    /// The computer that a report of `diagnostics.bug_report` names, which the app knows (commands.md 6.8).
+    pub fn with_machine(&mut self, machine: crate::bug_report::Machine) {
+        self.machine = machine;
+    }
+
+    pub(crate) fn machine(&self) -> &crate::bug_report::Machine {
+        &self.machine
+    }
+
+    /// The last lines of the journal of this session, the oldest first.
+    pub(crate) fn journal_lines(&self) -> Vec<String> {
+        self.journal.last_lines(&*self.ws)
+    }
+
     /// A session whose window draws the PNG of an export (ide.md 2): the font and the renderer are the window's.
     pub fn with_png(&mut self, to_png: crate::view::export::ToPng) {
         self.to_png = Some(to_png);
@@ -513,6 +530,7 @@ impl Session {
             "history.redo" => crate::edits::redo(self, author),
             "history.list" => Ok(crate::edits::list(self, params)),
             "guide.read" => crate::guide::read(params),
+            "diagnostics.bug_report" => crate::bug_report::command(self, params, author.is_agent()),
             "commands.list" => Ok(catalog::list(self, params)),
             "commands.describe" => catalog::describe(self, params),
             "library.check" => files::library_check(self, params),

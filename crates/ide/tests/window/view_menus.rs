@@ -655,7 +655,7 @@ fn the_menu_of_a_value_of_a_variant_removes_it() {
 fn copy_line(harness: &mut Harness<'_, State>, line: &str, picture: Option<String>) -> Option<String> {
     let at = harness.query_all_by_label_contains(line).next().unwrap_or_else(|| panic!("no line {line}")).rect().center();
     right_click(harness, at);
-    assert_eq!(entries(harness, "Copy"), listed(&[("Copy", true), ("Help F1", true)]));
+    assert_eq!(entries(harness, "Copy"), listed(&[("Copy", true), ("Report a bug…", true), ("Help F1", true)]));
     if let Some(name) = picture {
         shot(harness, &name);
     }

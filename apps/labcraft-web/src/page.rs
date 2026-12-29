@@ -216,6 +216,7 @@ impl Page {
             guarded: false,
         };
         page.ide.set_system(asked_by_the_system());
+        page.ide.set_machine(crate::host::machine());
         // The folder and the function of the address; without one, the start page.
         let link = address();
         page.smoke = link.smoke.then(|| Smoke::start(link.reloaded));

@@ -1,0 +1,481 @@
+//! `Report a bug` (ide.md 2, #698): a form that shows exactly what leaves, and two ways out by the hand of the user, a new issue of
+//! GitHub filled with it and a copy. The text and the link are those of `diagnostics.bug_report`
+//! ([`labcraft_engine::bug_report`]). A file, the journal and a picture of the window are in it only once ticked, and what is
+//! ticked is forgotten when the form closes; what is typed stays ([`Kept`]).
+
+use std::sync::Arc;
+
+use craft_ui_contract::runtime::windows::{ScreenshotSlot, WindowHost};
+use egui::{ColorImage, RichText, TextEdit, TextureHandle};
+use kit_shell::theme::{RADIUS, primary_button};
+use labcraft_engine::bug_report::{Draft, Kind, Machine, Report, report};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::host::{Host, Reply};
+use crate::{keys, table};
+
+/// The width of the form, and of what the user fills in, where the window has the room; under `TWO_COLUMNS` what is sent goes
+/// under the rest.
+const WIDTH: f32 = 920.0;
+const FILLED: f32 = 500.0;
+const TWO_COLUMNS: f32 = 720.0;
+/// What the title of the form, its last row and its margins take of the height of the window.
+const AROUND: f32 = 150.0;
+/// The most height of the field of the description.
+const DESCRIPTION: f32 = 180.0;
+/// The most characters of a field of a line, and of the description: an issue of GitHub holds 65,536 in all.
+const MOST_ON_A_LINE: usize = 200;
+const MOST_TYPED: usize = 40_000;
+/// The picture shown in the form, and over it, to read it.
+const READABLE: egui::Vec2 = egui::Vec2::new(900.0, 560.0);
+const THUMBNAIL: egui::Vec2 = egui::Vec2::new(160.0, 100.0);
+/// The largest picture taken: that of a window of 8,192 x 4,320 pixels.
+const MAX_PICTURE: usize = 8_192 * 4_320 * 4;
+/// How long the form waits for a picture, in seconds.
+const PATIENCE: f64 = 3.0;
+
+/// What the user typed, which stays when the form closes and when LabCraft starts again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    pub kind: Kind,
+    pub title: String,
+    pub description: String,
+    pub contact: String,
+    /// The error put in the description, which goes with the form when nothing else was typed.
+    filled: Option<String>,
+}
+
+impl Kept {
+    /// Takes out an error that nobody wrote about.
+    fn settle(&mut self) {
+        if self.title.trim().is_empty() && self.filled.as_ref() == Some(&self.description) {
+            self.description.clear();
+        }
+        self.filled = None;
+    }
+}
+
+/// A part that the session gives, once ticked.
+#[derive(Default)]
+enum Part {
+    #[default]
+    Off,
+    Asked(Reply),
+    Here(String),
+    Refused(String),
+}
+
+impl Part {
+    fn is_on(&self) -> bool {
+        !matches!(self, Part::Off)
+    }
+
+    fn text(&self) -> Option<&str> {
+        match self {
+            Part::Here(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Takes the answer of the session, if it came. Whether it did.
+    fn follow(&mut self) -> bool {
+        let Part::Asked(reply) = self else { return false };
+        let Some(answer) = reply.take() else { return false };
+        *self = match answer {
+            Ok(value) => Part::Here(value.get("attached").and_then(Value::as_str).unwrap_or_default().to_owned()),
+            Err(error) => Part::Refused(error.message),
+        };
+        true
+    }
+}
+
+/// The picture of the window, which the form leaves while it is taken.
+#[derive(Default)]
+enum Picture {
+    #[default]
+    Off,
+    /// Since when; no slot until a frame without the form is drawn.
+    Taking(f64, Option<ScreenshotSlot>),
+    Here(Arc<ColorImage>, TextureHandle),
+    Failed(String),
+}
+
+/// The form.
+#[derive(Default)]
+pub struct Form {
+    open: bool,
+    /// The frames before the title takes the keyboard, once: at the first one, a field behind the form does not know yet that a
+    /// dialog shuts it out, and would end its edit ([`kit_shell::behind`]).
+    enter: Option<u8>,
+    /// The file that the user may tick, as it was when the form opened.
+    file: Option<String>,
+    of_file: Part,
+    of_journal: Part,
+    picture: Picture,
+    /// The report as the form shows it, made again when something changes.
+    made: Option<Report>,
+    /// What the last button did, and what is left to the user.
+    said: Option<&'static str>,
+    /// The height of what the user fills in, at the last frame.
+    height: f32,
+}
+
+/// What a frame of the form asks of the window.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    /// `Open GitHub Issue`: this page, in the browser.
+    pub opens: Option<String>,
+    /// What is typed changed: it is kept.
+    pub typed: bool,
+}
+
+/// The sentence that ends the description for this error.
+fn of_error(error: &str) -> String {
+    format!("The error:\n{error}")
+}
+
+impl Form {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Opens the form on what was typed, with `error`, the last one, when nothing was; `asked`: the user reports that error, which
+    /// goes after what they typed. `file`: the one that the window shows.
+    pub fn open(&mut self, kept: &mut Kept, error: Option<&str>, asked: bool, file: Option<String>) {
+        if self.open {
+            return;
+        }
+        *self = Form { open: true, enter: Some(1), file, ..Form::default() };
+        // LabCraft may have closed on an open form.
+        kept.settle();
+        let Some(error) = error.map(of_error) else { return };
+        if kept.description.trim().is_empty() {
+            kept.description.clone_from(&error);
+            kept.filled = Some(error);
+        } else if asked && !kept.description.contains(&error) {
+            kept.description = format!("{}\n\n{error}", kept.description.trim_end());
+        }
+    }
+
+    /// Closes the form: what is ticked goes, and an error that nobody wrote about.
+    fn close(&mut self, kept: &mut Kept) {
+        kept.settle();
+        *self = Form::default();
+    }
+
+    /// The form, while it is open. `host`: the session, none on the start page.
+    pub fn show(&mut self, ctx: &egui::Context, kept: &mut Kept, machine: &Machine, host: Option<&dyn Host>) -> Shown {
+        let mut shown = Shown::default();
+        if !self.open {
+            return shown;
+        }
+        if self.takes_picture(ctx) {
+            // A dialog that is not seen: the keys and the pointer do nothing behind the form meanwhile.
+            let nothing =
+                egui::Modal::new(egui::Id::unique("ide-report-picture")).frame(egui::Frame::NONE).backdrop_color(egui::Color32::TRANSPARENT);
+            let _ = kit_shell::dialog::show(ctx, nothing, |_| {});
+            return shown;
+        }
+        if self.of_file.follow() | self.of_journal.follow() {
+            self.made = None;
+        }
+        let before = kept.clone();
+        let mut close = false;
+        let modal = kit_shell::dialog::show(ctx, egui::Modal::new(egui::Id::unique("ide-report")), |ui| {
+            ui.set_width(kit_shell::dialog::width(ctx, WIDTH));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Report a bug").strong().size(16.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    close |= kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, "Close").clicked();
+                });
+            });
+            ui.add_space(6.0);
+            let height = (ctx.content_rect().height() - AROUND).max(80.0);
+            egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
+                // The bar of the scroll never covers a field.
+                ui.set_width(ui.available_width() - ui.spacing().scroll.bar_width);
+                if ui.available_width() >= TWO_COLUMNS {
+                    ui.horizontal_top(|ui| {
+                        let filled = ui.vertical(|ui| {
+                            ui.set_width(FILLED);
+                            self.fields(ui, kept, host);
+                        });
+                        self.height = filled.response.rect.height();
+                        ui.add_space(14.0);
+                        ui.vertical(|ui| self.sent(ui, kept, machine, self.height));
+                    });
+                } else {
+                    self.fields(ui, kept, host);
+                    ui.add_space(8.0);
+                    self.sent(ui, kept, machine, 240.0);
+                }
+            });
+            ui.add_space(10.0);
+            self.ways_out(ui, kept, &mut shown);
+        });
+        close |= modal.should_close();
+        if close {
+            self.close(kept);
+        }
+        shown.typed = *kept != before;
+        shown
+    }
+
+    /// Follows the picture being taken: the form is away meanwhile, so that the picture is that of the window.
+    fn takes_picture(&mut self, ctx: &egui::Context) -> bool {
+        let Picture::Taking(since, slot) = &mut self.picture else { return false };
+        let late = ctx.input(|input| input.time) - *since > PATIENCE;
+        let Some(asked) = slot else {
+            *slot = Some(WindowHost::of(ctx).screenshot(ctx.viewport_id(), MAX_PICTURE));
+            ctx.request_repaint();
+            return true;
+        };
+        let most = ctx.input(|input| input.max_texture_side);
+        self.picture = match asked.take() {
+            Some(Ok(image)) if image.size.iter().all(|side| *side <= most) => {
+                let texture = ctx.load_texture("ide-report-picture", egui::ImageData::Color(image.clone()), egui::TextureOptions::LINEAR);
+                Picture::Here(image, texture)
+            }
+            Some(Ok(_)) => Picture::Failed("the window is too large".to_owned()),
+            Some(Err(error)) => Picture::Failed(error.to_string()),
+            None if late => Picture::Failed("the system gave none".to_owned()),
+            None => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                return true;
+            }
+        };
+        self.made = None;
+        false
+    }
+
+    /// What the user fills in.
+    fn fields(&mut self, ui: &mut egui::Ui, kept: &mut Kept, host: Option<&dyn Host>) {
+        let before = kept.clone();
+        ui.horizontal(|ui| {
+            egui::Frame::new().stroke(ui.visuals().widgets.inactive.bg_stroke).corner_radius(RADIUS).inner_margin(1).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 1.0;
+                for kind in Kind::ALL {
+                    ui.selectable_value(&mut kept.kind, kind, kind.title());
+                }
+            });
+            let typed = [&kept.title, &kept.description, &kept.contact].iter().any(|text| !text.is_empty());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_enabled(typed, egui::Button::new("Clear")).on_hover_text("Empty the form").clicked() {
+                    *kept = Kept { kind: kept.kind, ..Kept::default() };
+                }
+            });
+        });
+        ui.add_space(6.0);
+        let title = field(ui, "Title", TextEdit::singleline(&mut kept.title).char_limit(MOST_ON_A_LINE).return_key(None));
+        self.enter = match self.enter {
+            Some(0) => {
+                title.request_focus();
+                None
+            }
+            Some(frames) => {
+                ui.ctx().request_repaint();
+                Some(frames - 1)
+            }
+            None => None,
+        };
+        let label = ui.label(RichText::new("Description").weak()).id;
+        // A long text scrolls in its field: what there is to tick stays in view.
+        egui::ScrollArea::vertical().id_salt("ide-report-description").max_height(DESCRIPTION).show(ui, |ui| {
+            let edit = TextEdit::multiline(&mut kept.description)
+                .char_limit(MOST_TYPED)
+                .desired_rows(6)
+                .desired_width(f32::INFINITY)
+                .hint_text("What you did, what happened, what you expected.\nKeep it generic: no name of a client or of a real project.");
+            ui.add(edit).labelled_by(label);
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new("Add to the report").weak());
+        self.ticks(ui, host);
+        ui.add_space(6.0);
+        field(
+            ui,
+            "To answer you (optional)",
+            TextEdit::singleline(&mut kept.contact).char_limit(MOST_ON_A_LINE).return_key(None).hint_text("An e-mail address or a GitHub name"),
+        );
+        // Before the report is shown and leaves, in this same frame.
+        if *kept != before {
+            self.made = None;
+            self.said = None;
+        }
+    }
+
+    /// The parts to tick, each with what it can name.
+    fn ticks(&mut self, ui: &mut egui::Ui, host: Option<&dyn Host>) {
+        let mut on = !matches!(self.picture, Picture::Off);
+        let mut take = false;
+        if tick(ui, &mut on, true, "A picture of the window", "Can show the names and the addresses of your instruments.") {
+            self.made = None;
+            self.picture = Picture::Off;
+            take = on;
+        }
+        match &self.picture {
+            Picture::Here(image, texture) => {
+                ui.horizontal(|ui| {
+                    ui.add_space(ui.spacing().icon_width + ui.spacing().icon_spacing);
+                    let shown = egui::Image::new(texture).fit_to_exact_size(THUMBNAIL).maintain_aspect_ratio(true);
+                    ui.add(shown.alt_text("The picture of the window")).on_hover_ui(|ui| {
+                        ui.set_max_width(READABLE.x);
+                        ui.add(egui::Image::new(texture).fit_to_exact_size(READABLE).maintain_aspect_ratio(true));
+                    });
+                    ui.vertical(|ui| {
+                        take |= ui.button("Take again").clicked();
+                        if ui.button("Copy picture").clicked() {
+                            ui.ctx().copy_image(ColorImage::clone(image));
+                            self.said = Some("The picture is on the clipboard.");
+                        }
+                    });
+                });
+            }
+            Picture::Failed(why) => refused(ui, &format!("No picture: {why}")),
+            Picture::Off | Picture::Taking(..) => {}
+        }
+        if take {
+            self.picture = Picture::Taking(ui.input(|input| input.time), None);
+            ui.ctx().request_repaint();
+        }
+        let name = self.file.as_deref().map_or("The text of the function shown".to_owned(), |file| format!("The text of {file}"));
+        let file = host.zip(self.file.as_deref()).map(|(host, file)| (host, json!({ "file": file })));
+        if part(ui, &mut self.of_file, file, &name, "The whole file as it is written, with its names and its constants.") {
+            self.made = None;
+        }
+        let journal = host.map(|host| (host, json!({ "journal": true })));
+        if part(ui, &mut self.of_journal, journal, "The last lines of the journal", "The last edits, with the names of the files and what was typed.")
+        {
+            self.made = None;
+        }
+    }
+
+    /// The report as it leaves.
+    fn made(&mut self, kept: &Kept, machine: &Machine) -> &Report {
+        let attached: Vec<&str> = [&self.of_file, &self.of_journal].into_iter().filter_map(Part::text).collect();
+        let picture = match &self.picture {
+            Picture::Here(image, _) => Some(image.size),
+            _ => None,
+        };
+        self.made.get_or_insert_with(|| {
+            let Kept { kind, title, description, contact, filled: _ } = kept;
+            report(&Draft { kind: *kind, title, description, contact, picture, attached: &attached }, machine)
+        })
+    }
+
+    /// Exactly what is sent, `height` high with its name.
+    fn sent(&mut self, ui: &mut egui::Ui, kept: &Kept, machine: &Machine, height: f32) {
+        const NAME: &str = "Exactly what is sent";
+        let label = ui.label(RichText::new(NAME).weak()).id;
+        let height = (height - ui.text_style_height(&egui::TextStyle::Body) - ui.spacing().item_spacing.y).max(160.0);
+        let mut text = self.made(kept, machine).text.as_str();
+        egui::ScrollArea::vertical().id_salt("ide-report-sent").max_height(height).show(ui, |ui| {
+            let rows = (height / ui.text_style_height(&egui::TextStyle::Monospace)).floor() as usize;
+            let shown =
+                TextEdit::multiline(&mut text).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY).desired_rows(rows.saturating_sub(1));
+            ui.add(shown).labelled_by(label);
+        });
+    }
+
+    /// The last row: what an issue is, then the ways out.
+    fn ways_out(&mut self, ui: &mut egui::Ui, kept: &Kept, shown: &mut Shown) {
+        ui.label(match self.said {
+            Some(said) => RichText::new(said),
+            None => RichText::new("Open GitHub Issue is public: everyone can read it.").weak(),
+        });
+        ui.add_space(6.0);
+        let waits = matches!(self.of_file, Part::Asked(_)) || matches!(self.of_journal, Part::Asked(_));
+        let titled = !kept.title.trim().is_empty();
+        let (mut opens, mut copies) = (false, false);
+        kit_shell::dialog::buttons(ui, |ui, side| {
+            if side == kit_shell::dialog::Side::End {
+                let open = ui.add_enabled_ui(titled && !waits, |ui| primary_button(ui, "Open GitHub Issue")).inner;
+                opens |= open.on_disabled_hover_text("Give it a title first").clicked();
+                copies |= ui.add_enabled(!waits, egui::Button::new("Copy report")).clicked();
+            }
+        });
+        let Some(made) = &self.made else { return };
+        if copies {
+            ui.ctx().copy_text(made.text.clone());
+            self.said = Some("The report is on the clipboard.");
+        }
+        if opens {
+            shown.opens = Some(made.link.clone());
+            // One thing at a time on the clipboard: the text first, which `Copy picture` comes after.
+            self.said = Some(match (&self.picture, made.fits) {
+                // The page that opens takes the focus, without which a browser refuses the clipboard.
+                (Picture::Here(..), true) if cfg!(target_arch = "wasm32") => "Then Copy picture, and paste it in the issue.",
+                (Picture::Here(image, _), true) => {
+                    ui.ctx().copy_image(ColorImage::clone(image));
+                    "The picture is on the clipboard: paste it in the issue."
+                }
+                (picture, false) => {
+                    ui.ctx().copy_text(made.text.clone());
+                    if matches!(picture, Picture::Here(..)) {
+                        "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it too."
+                    } else {
+                        "The report is too long for a link: it is on the clipboard, paste it in the issue."
+                    }
+                }
+                _ => "The issue is in your browser: read it there, then submit it.",
+            });
+        }
+    }
+}
+
+/// A field under its name. Enter leaves the keyboard in one of a line: a field behind the form would take it.
+fn field(ui: &mut egui::Ui, name: &str, edit: TextEdit<'_>) -> egui::Response {
+    let label = ui.label(RichText::new(name).weak());
+    let response = ui.add(edit.desired_width(f32::INFINITY)).labelled_by(label.id);
+    ui.add_space(6.0);
+    response
+}
+
+/// A box to tick, and under it what it can name. Whether it changed.
+fn tick(ui: &mut egui::Ui, on: &mut bool, enabled: bool, name: &str, says: &str) -> bool {
+    let changed = ui.add_enabled(enabled, egui::Checkbox::new(on, name)).on_disabled_hover_text("No function is shown").changed();
+    under(ui, |ui| {
+        ui.label(RichText::new(says).weak().small());
+    });
+    changed
+}
+
+/// What goes under a box, at its text.
+fn under(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let left = (ui.spacing().icon_width + ui.spacing().icon_spacing).round() as i8;
+    egui::Frame::new().inner_margin(egui::Margin { left, ..egui::Margin::ZERO }).show(ui, add);
+}
+
+fn refused(ui: &mut egui::Ui, why: &str) {
+    under(ui, |ui| {
+        ui.label(RichText::new(why).color(ui.visuals().warn_fg_color).small());
+    });
+}
+
+/// The box of a part that the session gives: `asks`, the session and what to ask it for, none where it has nothing to give.
+/// Whether the report changes at once.
+fn part(ui: &mut egui::Ui, part: &mut Part, asks: Option<(&dyn Host, Value)>, name: &str, says: &str) -> bool {
+    let mut on = part.is_on();
+    let changed = tick(ui, &mut on, asks.is_some(), name, says);
+    if changed {
+        *part = match asks {
+            Some((host, params)) if on => Part::Asked(host.send(keys::BUG_REPORT, params)),
+            _ => Part::Off,
+        };
+        // The answer may be there already.
+        ui.ctx().request_repaint();
+    }
+    match part {
+        Part::Refused(why) => refused(ui, why),
+        Part::Asked(_) => refused(ui, "Reading…"),
+        Part::Off | Part::Here(_) => {}
+    }
+    changed
+}
+
+/// The name of the button of the top bar.
+pub fn hover() -> &'static str {
+    table::name(keys::REPORT_BUG).trim_end_matches('…')
+}

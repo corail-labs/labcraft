@@ -38,6 +38,11 @@ pub fn last_panic() -> String {
     LAST_PANIC.lock().ok().and_then(|mut last| last.take()).unwrap_or_else(|| "a panic".to_owned())
 }
 
+/// Whether an error says that LabCraft itself is wrong, not what it was given: the message of a panic caught.
+pub fn is_bug(message: &str) -> bool {
+    ["a bug of LabCraft in ", "which is a bug of the tool", "a bug of the runtime, caught"].iter().any(|said| message.contains(said))
+}
+
 /// The last resort of a command (D-18; `docs/commands.md`, section 3): its work, its result bounded as any result is,
 /// and a panic of it caught. `Err` is that panic, already the `internal` error to give; the caller may first forget what
 /// the command was changing.
@@ -56,6 +61,7 @@ mod tests {
         let caught = guarded("file.read", || panic!("half done")).unwrap_err();
         assert_eq!(caught.code, "internal");
         assert!(caught.message.starts_with("a bug of LabCraft in `file.read`, caught: "), "{}", caught.message);
+        assert!(is_bug(&caught.message) && !is_bug("no such file"));
         let refused = guarded("file.read", || Err(CommandError::new("path.invalid", "no"))).unwrap();
         assert_eq!(refused.unwrap_err().code, "path.invalid");
         let long = Value::String("x".repeat(MAX_RESULT + 1));

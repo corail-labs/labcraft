@@ -1,0 +1,309 @@
+//! `Report a bug` (ide.md 2, #698): the form shows exactly what leaves, nothing of the project is in it before it is ticked, and
+//! nothing leaves but by a click. What is expected is written by hand from ide.md 2 and commands.md 6.8.
+
+use egui::accesskit::{Role, Toggled};
+use egui_kittest::kittest::NodeT as _;
+use labcraft_engine::bug_report::Machine;
+
+use super::bars::{offer, press};
+use super::problem_lines::line;
+use super::*;
+
+const SENT: &str = "Exactly what is sent";
+const SYSTEM: &str = "Windows 11 (10.0.22631)";
+const PICTURE: &str = "A picture of the window";
+const FILE: &str = "The text of main.lcf";
+const JOURNAL: &str = "The last lines of the journal";
+
+fn machine() -> Machine {
+    Machine { system: SYSTEM.to_owned(), home: Some("/home/me".to_owned()) }
+}
+
+fn window(prefs: Prefs) -> Harness<'static, State> {
+    let mut harness = harness_with(fake(), prefs);
+    harness.state_mut().ide.set_machine(machine());
+    harness.state().host.session.borrow_mut().with_machine(machine());
+    steps(&mut harness, 4);
+    harness
+}
+
+/// Opens the form by the button of the top bar.
+fn open(harness: &mut Harness<'_, State>) {
+    click_role(harness, "Report a bug", Role::Button);
+    steps(harness, 3);
+    assert!(is_open(harness));
+}
+
+fn is_open(harness: &Harness<'_, State>) -> bool {
+    harness.query_by_label(SENT).is_some()
+}
+
+/// The text of a field, by its name.
+fn holds(harness: &Harness<'_, State>, name: &str) -> String {
+    let nodes: Vec<_> = harness.query_all_by_label(name).filter(|node| node.accesskit_node().is_text_input()).collect();
+    assert_eq!(nodes.len(), 1, "{name}");
+    nodes[0].value().unwrap_or_default()
+}
+
+fn write(harness: &mut Harness<'_, State>, name: &str, text: &str) {
+    let node = harness.query_all_by_label(name).find(|node| node.accesskit_node().is_text_input()).expect("the field");
+    node.focus();
+    steps(harness, 2);
+    harness.event(egui::Event::Text(text.to_owned()));
+    steps(harness, 2);
+}
+
+fn ticked(harness: &Harness<'_, State>, name: &str) -> bool {
+    harness.get_by_label(name).accesskit_node().toggled() == Some(Toggled::True)
+}
+
+fn tick(harness: &mut Harness<'_, State>, name: &str) {
+    harness.get_by_label(name).click();
+    steps(harness, 4);
+}
+
+/// Clicks a way out: what it put on the clipboard, a picture as its size.
+fn leave(harness: &mut Harness<'_, State>, button: &str) -> Vec<String> {
+    harness.get_by_label(button).click();
+    let mut copied = Vec::new();
+    for _ in 0..4 {
+        steps(harness, 1);
+        copied.extend(harness.output().platform_output.commands.iter().filter_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            egui::OutputCommand::CopyImage(image) => Some(format!("{:?}", image.size)),
+            _ => None,
+        }));
+    }
+    copied
+}
+
+fn about() -> String {
+    format!("LabCraft {}\n{SYSTEM}", labcraft_ide::VERSION)
+}
+
+/// What the command of the session drafts.
+fn drafted(harness: &Harness<'_, State>, params: &Value) -> Value {
+    harness.state().host.session.borrow_mut().execute("diagnostics.bug_report", params).unwrap()
+}
+
+/// The button of the top bar and the row of `Help` open the same form. It shows what is typed as it leaves; the two ways out give the
+/// draft of the command, and nothing leaves before.
+#[test]
+fn the_form_shows_what_leaves_and_leaves_by_a_click_alone() {
+    let mut harness = window(Prefs::default());
+    menu_item(&harness, "Help").expect("the menu").click();
+    steps(&mut harness, 3);
+    let row = menu_row(&harness, "Report a bug…").expect("the row of the menu");
+    click_at(&mut harness, row, Modifiers::NONE);
+    steps(&mut harness, 3);
+    assert!(is_open(&harness), "from the menu");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(!is_open(&harness), "Escape closes it");
+
+    open(&mut harness);
+    assert_eq!(holds(&harness, SENT), format!("[Bug]\n\n{}\n", about()));
+    assert!([PICTURE, FILE, JOURNAL].iter().all(|name| !ticked(&harness, name)), "nothing is ticked");
+    assert!(harness.get_by_label("Open GitHub Issue").accesskit_node().is_disabled(), "an issue has a title");
+    // The title has the keyboard.
+    harness.event(egui::Event::Text("A wire moves".to_owned()));
+    steps(&mut harness, 2);
+    write(&mut harness, "Description", "I opened /home/me/bench.");
+    write(&mut harness, "To answer you (optional)", "@me");
+    harness.get_by_label("Idea").click();
+    steps(&mut harness, 2);
+    let text = format!("[Idea] A wire moves\n\nI opened ~/bench.\n\n{}\n\nTo answer: @me\n", about());
+    assert_eq!(holds(&harness, SENT), text);
+    let sent = harness.state().host.sent.borrow().iter().filter(|(id, _)| id == "diagnostics.bug_report").count();
+    assert!(harness.state().outward.is_empty() && sent == 0, "nothing left, nothing was read");
+
+    assert_eq!(leave(&mut harness, "Copy report"), [text.as_str()]);
+    assert!(harness.state().outward.is_empty());
+    assert_eq!(leave(&mut harness, "Open GitHub Issue"), [""; 0], "the clipboard stays as it is");
+    let draft = drafted(&harness, &json!({ "kind": "idea", "title": "A wire moves", "description": "I opened /home/me/bench.", "contact": "@me" }));
+    assert_eq!(harness.state().outward, [Outward::OpenLink(draft["link"].as_str().unwrap().to_owned())]);
+    assert_eq!(draft["text"].as_str().unwrap(), text.trim_end());
+}
+
+/// What is typed stays when the form closes and when LabCraft starts again; what is ticked does not. `Clear` empties the form.
+#[test]
+fn what_is_typed_stays_and_what_is_ticked_goes() {
+    let mut harness = window(Prefs::default());
+    open(&mut harness);
+    write(&mut harness, "Title", "Kept");
+    write(&mut harness, "Description", "Kept too");
+    tick(&mut harness, FILE);
+    tick(&mut harness, JOURNAL);
+    let sent = holds(&harness, SENT);
+    assert!(sent.contains(&format!("main.lcf:\n\n```text\n{MAIN}```")), "{sent}");
+    assert!(sent.contains("The journal has no line yet."), "{sent}");
+    assert_eq!(leave(&mut harness, "Copy report"), [sent.as_str()]);
+    tick(&mut harness, FILE);
+    assert!(!holds(&harness, SENT).contains("fn main"), "unticked, it is gone at once");
+    harness.get_by_label("Close").click();
+    steps(&mut harness, 3);
+    assert!(!is_open(&harness));
+    let mut again = restarted(&harness);
+    for harness in [&mut harness, &mut again] {
+        open(harness);
+        assert_eq!((holds(harness, "Title"), holds(harness, "Description")), ("Kept".to_owned(), "Kept too".to_owned()));
+        assert!(!ticked(harness, FILE) && !ticked(harness, JOURNAL));
+        assert!(!holds(harness, SENT).contains("journal"));
+    }
+    harness.get_by_label("Clear").click();
+    steps(&mut harness, 3);
+    assert_eq!(holds(&harness, "Title") + &holds(&harness, "Description"), "");
+}
+
+/// While the session has not answered, the report cannot leave without what was ticked; a refusal is said under its box.
+#[test]
+fn a_part_that_is_not_there_yet_holds_the_ways_out() {
+    let mut harness = window(Prefs::default());
+    open(&mut harness);
+    write(&mut harness, "Title", "Slow");
+    *harness.state().host.hold.borrow_mut() = Some("diagnostics.bug_report");
+    tick(&mut harness, JOURNAL);
+    for button in ["Open GitHub Issue", "Copy report"] {
+        assert!(harness.get_by_label(button).accesskit_node().is_disabled(), "{button}");
+    }
+    let (sender, result) = harness.state().host.held.borrow_mut().pop().expect("asked");
+    let _ = sender.send(result);
+    steps(&mut harness, 3);
+    assert!(!harness.get_by_label("Copy report").accesskit_node().is_disabled());
+    *harness.state().host.hold.borrow_mut() = None;
+    harness.state().host.session.borrow_mut().execute("file.delete", &json!({ "path": "main.lcf" })).unwrap();
+    tick(&mut harness, FILE);
+    assert!(harness.query_by_label("`main.lcf` does not exist").is_some());
+    assert!(!harness.get_by_label("Copy report").accesskit_node().is_disabled());
+}
+
+/// The last error said is in the description of a form with nothing typed, and goes with it; `Report a bug…` of a line of `Problems`
+/// puts that problem, after what was typed.
+#[test]
+fn the_form_opens_on_the_last_error() {
+    let mut harness = window(Prefs::default());
+    open(&mut harness);
+    assert_eq!(holds(&harness, "Description"), "", "no error, nothing");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    harness.state_mut().ide.say("a bug of LabCraft in `node.add`, caught: /home/me/x");
+    steps(&mut harness, 2);
+    open(&mut harness);
+    assert_eq!(holds(&harness, "Description"), "The error:\na bug of LabCraft in `node.add`, caught: /home/me/x");
+    assert!(holds(&harness, SENT).contains("caught: ~/x"));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(harness.state().ide.prefs().report, labcraft_ide::report::Kept::default(), "nobody wrote about it");
+
+    // LabCraft closed on the open form: the error is not taken for what the user typed.
+    harness.state_mut().ide.say("a bug of LabCraft in `node.add`, caught: old");
+    steps(&mut harness, 2);
+    open(&mut harness);
+    let mut again = restarted(&harness);
+    open(&mut again);
+    assert_eq!(holds(&again, "Description"), "");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    // The message itself opens the form.
+    harness.state_mut().ide.say("a bug of LabCraft in `node.move`, caught: y");
+    steps(&mut harness, 2);
+    let message = harness.query_all_by_label_contains("a bug of LabCraft in `node.move`").next().expect("the message").rect().center();
+    click_at(&mut harness, message, Modifiers::NONE);
+    steps(&mut harness, 3);
+    assert_eq!(holds(&harness, "Description"), "The error:\na bug of LabCraft in `node.move`, caught: y");
+    write(&mut harness, "Title", "Moved");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    let at = line(&harness, "error LC2001").expect("the problem of broken.lcf").center();
+    click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
+    steps(&mut harness, 3);
+    harness.get_by_label("Report a bug…").click();
+    steps(&mut harness, 3);
+    let description = holds(&harness, "Description");
+    assert!(description.starts_with("The error:\na bug of LabCraft in `node.move`, caught: y\n\nThe error:\n"), "{description}");
+    assert!(description.contains("LC2001") && description.contains("broken.lcf:6:18"), "{description}");
+}
+
+/// A report that a link does not hold is on the clipboard, whole, and the form says to paste it.
+#[test]
+fn a_report_too_long_for_a_link_goes_to_the_clipboard() {
+    let mut harness = window(Prefs::default());
+    open(&mut harness);
+    write(&mut harness, "Title", "Long");
+    let long = "é ".repeat(2_000);
+    write(&mut harness, "Description", &long);
+    steps(&mut harness, 6);
+    shot(&mut harness, "report-long");
+    let sent = holds(&harness, SENT);
+    assert!(sent.contains(long.trim_end()));
+    assert_eq!(leave(&mut harness, "Open GitHub Issue"), [sent]);
+    let [Outward::OpenLink(link)] = harness.state().outward.as_slice() else { panic!("one link") };
+    assert!(link.contains("Paste%20it%20here") && !link.contains("%C3%A9%20%C3%A9"), "{link}");
+    assert!(harness.query_all_by_label_contains("too long for a link").next().is_some());
+}
+
+/// The picture is that of the window without the form; the text says its size, and it goes to the clipboard with the issue.
+#[test]
+fn the_picture_is_that_of_the_window_without_the_form() {
+    let mut harness = window(Prefs::default());
+    let set = json!({ "file": "main.lcf", "to": "y.b", "value": "2.0", "replace": true });
+    harness.state().host.session.borrow_mut().execute("input.set_constant", &set).unwrap();
+    let edited = text_of(&harness, "/p/main.lcf");
+    assert_ne!(edited, MAIN, "CONTROL: there is a step to undo");
+    steps(&mut harness, 4);
+    open(&mut harness);
+    write(&mut harness, "Title", "Seen");
+    harness.get_by_label(PICTURE).click();
+    (0..4).any(|_| {
+        steps(&mut harness, 1);
+        !is_open(&harness)
+    });
+    // The keys do nothing behind the form, which is not seen meanwhile.
+    assert!(!is_open(&harness), "away while it is taken");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    steps(&mut harness, 6);
+    assert!(is_open(&harness), "then back");
+    assert_eq!(text_of(&harness, "/p/main.lcf"), edited);
+    assert!(harness.query_by_label("The picture of the window").is_some());
+    assert!(holds(&harness, SENT).contains("[A picture of the window, 1280 x 800]"));
+    assert_eq!(leave(&mut harness, "Open GitHub Issue"), ["[1280, 800]"]);
+    assert_eq!(leave(&mut harness, "Copy picture"), ["[1280, 800]"]);
+    shot(&mut harness, "report-picture");
+    tick(&mut harness, PICTURE);
+    assert!(!holds(&harness, SENT).contains("picture"));
+}
+
+/// On the start page there is no function and no journal: their boxes are greyed, and a report leaves all the same.
+#[test]
+fn the_start_page_reports_too() {
+    let mut harness = window(Prefs::default());
+    harness.state_mut().closed = true;
+    steps(&mut harness, 4);
+    open(&mut harness);
+    for name in ["The text of the function shown", JOURNAL] {
+        assert!(harness.get_by_label(name).accesskit_node().is_disabled(), "{name}");
+    }
+    write(&mut harness, "Title", "Start");
+    assert_eq!(leave(&mut harness, "Copy report"), [format!("[Bug] Start\n\n{}\n", about())]);
+}
+
+/// The form and the button of the top bar stay inside the window at each size, in the two themes, a newer version offered or not.
+#[test]
+fn the_form_and_its_button_stay_in_the_window() {
+    for theme in ["light", "dark"] {
+        let mut harness = window(prefs_with("appearance.theme", json!(theme)));
+        for (width, height) in [(1280.0, 720.0), (1000.0, 700.0), (640.0, 400.0)] {
+            harness.set_size(egui::vec2(width, height));
+            steps(&mut harness, 6);
+            offer(&mut harness, "9.1.0");
+            let room = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+            let button = harness.get_by_role_and_label(Role::Button, "Report a bug").rect();
+            let newer = harness.get_by_label("Update to 9.1.0").rect();
+            assert!(room.contains_rect(button) && button.left() >= newer.right(), "{width}: {button:?}, {newer:?}");
+            open(&mut harness);
+            for name in ["Close", "Copy report", "Open GitHub Issue"] {
+                let rect = harness.get_by_label(name).rect();
+                assert!(room.contains_rect(rect), "{width} x {height}, {name}: {rect:?}");
+            }
+            shot(&mut harness, &format!("report-{width}-{theme}"));
+            press(&mut harness, Modifiers::NONE, Key::Escape);
+        }
+    }
+}

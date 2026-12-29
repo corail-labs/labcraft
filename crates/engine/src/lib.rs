@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 mod bound;
+pub mod bug_report;
 mod catalog;
 pub mod consent;
 pub mod drawings;

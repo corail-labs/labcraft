@@ -681,6 +681,18 @@ read.
 | `text.recovered` | | The texts of the recovery folder whose file exists and changed before them (a time that the system does not give counts as before): `{ "texts": [{ "path", "text", "modified" }], "truncated": false }`, `modified` in nanoseconds since 1970, by path. A copy over 4 MiB, or that is not UTF-8, is not given; at most 16 MiB of text in all and 1,000 entries of the folder looked at, then `truncated`. The window calls it when the project opens |
 | `text.discard` | `path` | Removes the copy of the file in the recovery folder: `{ "discarded": true }`, `false` when there was none |
 
+### 6.8 A report for the project
+
+| Command | Parameters | Returns |
+|---|---|---|
+| `diagnostics.bug_report` | *`kind`* (`bug`) (or `idea`, `question`), *`title`*, *`description`*, *`contact`* (how to answer the user), *`file`* (a `.lcf` or a `.lct` of the project or of a shipped library), *`journal`* (`false`) (the last lines of the journal of the session) | The draft that the form `Report a bug` of the window makes ([ide.md](ide.md), 2), and nothing else: no page opens, no text is copied, nothing is sent. `{ "text", "attached", "link", "fits" }`: `text`, the title on its first line, the description, the version of LabCraft, the operating system and `contact`; `attached`, what `file` and `journal` add after it, `""` with neither; `link`, the page of a new issue of `corail-labs/labcraft` filled with both; `fits`, whether that link holds all of it, else its issue says to paste the report. An agent gives the link to the user, who reads the issue and submits it |
+
+In every part of a report, the folder of the user is written `~`. A file over 40,000 bytes *(proposed)* is `file.too_large`: an
+issue of GitHub holds 65,536 characters. Of the journal ([architecture.md](architecture.md), 12.5), the report has the last 50
+lines at most, 14,000 bytes in all, each cut past 1,000 characters *(proposed)*; for an agent, less those on a setting that it
+does not read ([ide.md](ide.md), 8); a session of `labcraft-cli exec`, one for each command, has none to give. A link is at most 6,000 bytes once it is encoded again *(proposed)*, since GitHub puts it
+in the address of the page that asks to sign in, and refuses an address past about 7,000.
+
 ## 7. The report of a run: `labcraft-run/1`
 
 What `run.start`, `run.wait`, `run.status` and `run.abort` return, and what `labcraft-cli run --json`
