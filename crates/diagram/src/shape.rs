@@ -505,6 +505,10 @@ pub struct TerminalsOf {
     /// the squares on the edge of a structure, which stay (notation 7). Not in the SVG.
     #[cfg_attr(feature = "serde", serde(default))]
     pub fine: (usize, usize),
+    /// What lies over the wires of its terminals (notation 5), each from one of its shapes up to another: a name with its unit, the
+    /// constant of a default. The mark of such a wire draws it again. Not in the SVG.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub over_wires: Vec<(usize, usize)>,
 }
 
 impl Group {

@@ -939,7 +939,9 @@ does not exist or cannot be read, is data: `LC7004` for each function, `LC7101` 
     the order of a cut of the report (section 1), has a mark, a `<g data-code>` drawn over the rest, in
     `mark.invalid`: each wire it names drawn again, from its source to the terminal it names
     (notation 4.2), and for `LC5025` the open wire alone, not the other wires of its value; else the node it
-    names, outlined 3 units around its block; else the frame of the function. A
+    names, outlined 3 units around its block; else the frame of the function. The names at the terminals
+    of a frame, and the constants of their defaults, stay over a wire drawn again, as over any wire
+    (notation 5): the mark holds them too, after its wires. A
     warning has no mark: the report lists it. On a function that is not drawn, each line of a diagnostic is its
     mark. Which diagnostics an SVG shows does not depend on `--max-report`;
   - each value of a run (7.3) is a `<g data-value="raw">`, named after its wire, and its `<title>` holds

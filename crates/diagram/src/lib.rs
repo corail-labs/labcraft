@@ -564,7 +564,7 @@ fn shapes(
         let (Some(of), Some(frame)) = (graph.bodies.get(body), placement.frames.get(body)) else { return None };
         hints.extend(frame_hints(graph, body, frame, &shared, placed, within(body)));
         let arm = is_arm(graph, of).then(|| of.pattern.clone());
-        let (shapes, fine) = frame_terminals(of, frame);
+        let (shapes, fine, over_wires) = frame_terminals(of, frame);
         (!shapes.is_empty()).then(|| Group {
             node: String::new(),
             title: String::new(),
@@ -573,7 +573,7 @@ fn shapes(
             wire: None,
             placed,
             within: within(body),
-            terminals: Some(TerminalsOf { arm, fine }),
+            terminals: Some(TerminalsOf { arm, fine, over_wires }),
         })
     };
     let mut group_of = HashMap::new();
@@ -823,7 +823,7 @@ fn shapes(
                 wire: None,
                 placed,
                 within: within(node.body),
-                terminals: Some(TerminalsOf { arm: None, fine }),
+                terminals: Some(TerminalsOf { arm: None, fine, over_wires: Vec::new() }),
             });
         }
         for found in tabs {
@@ -1431,14 +1431,18 @@ fn family_mark(family: Family, (cx, cy): (i64, i64), side: i64, stroke: Token) -
     }
 }
 
+/// Shapes of a list that follow one another: from one, up to another, by their ranks.
+type Stretch = (usize, usize);
+
 /// The terminals of the frame of a body on its edges, their names inside (notation 2, 5). They are drawn over the wires
 /// of the body, which leave a terminal from its centre: the terminal covers the end of its wire, and the name with its
 /// unit lies on a ground of the fill of the frame, from the terminal to where the wire was routed from, so that the
 /// wire shows when the name does not (notation 7). Those of a loop are the squares on its edge (5), which come first, with
-/// which of their shapes a small zoom leaves out.
-fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt) -> (Vec<Shape>, (usize, usize)) {
+/// which of their shapes a small zoom leaves out, then which lie over the wires (`TerminalsOf::over_wires`).
+fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt) -> (Vec<Shape>, Stretch, Vec<Stretch>) {
     let mut squares = crossing::Drawn::default();
     let mut shapes = Vec::new();
+    let mut over_wires = Vec::new();
     let height = size::line_height(crate::size::medium());
     for (side, terminals, heights) in [(false, &body.left, &frame.left), (true, &body.right, &frame.right)] {
         let x = if side { frame.x + frame.width } else { frame.x };
@@ -1473,10 +1477,12 @@ fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt) -> (Vec<Shape>,
             if let Shape::Text { ground: slot, .. } = &mut name {
                 *slot = Some(ground);
             }
+            let named = shapes.len();
             shapes.push(name);
             if let Some(unit) = &label.unit {
                 shapes.push(unit.shown_from(at.unit, y, "ink.muted", shape::Detail::Name));
             }
+            over_wires.push((named, shapes.len()));
             if let Some(constant) = &label.constant {
                 // On the right, its line goes to its terminal; on the left its name stands between them, and the line
                 // goes from the name to the box.
@@ -1488,13 +1494,16 @@ fn frame_terminals(body: &graph::BodyOf, frame: &place::FrameAt) -> (Vec<Shape>,
                     }
                 };
                 shapes.push(constant.lead(ends.0, ends.1));
+                let boxed = shapes.len();
                 shapes.extend(constant.shapes(at.constant, y));
+                over_wires.push((boxed, shapes.len()));
             }
         }
     }
     let (mut all, fine) = squares.listed();
+    over_wires.iter_mut().for_each(|(from, to)| (*from, *to) = (*from + all.len(), *to + all.len()));
     all.extend(shapes);
-    (all, fine)
+    (all, fine, over_wires)
 }
 
 /// Where the outer values that an arm in tabs reads and what it yields are: at the terminals inside of the squares of its

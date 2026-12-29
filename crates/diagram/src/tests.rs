@@ -3017,8 +3017,8 @@ fn mark_in_svg(signature: &str, body: &str, code: &str) -> String {
     crate::mark(&mut drawing, checked.report.diagnostics());
     let svg = crate::svg(&drawing, crate::Theme::Light);
     assert_eq!(svg.matches("<g data-code").count(), 1, "{svg}");
-    let mark = &svg[svg.find("<g data-code").unwrap()..];
-    mark[..mark.find("</g>").unwrap()].to_owned()
+    let (_, mark) = svg.split_once("<g data-code").unwrap();
+    format!("<g data-code{}", mark.split_once("</g>").unwrap().0)
 }
 
 /// Notation 5, `docs/cli.md` 7.2: a wire in error runs under the name of each terminal of a frame, its unit and the constant of its

@@ -3673,10 +3673,10 @@ impl Canvas {
             if let Some(taken) = lit {
                 lit::paint(&painter, drawing, taken, theme, zoom, &to_screen);
             }
-            // The mark of an open wire taken up hides with it: it draws that wire again (`LC5025`).
+            // The mark of an open wire taken up hides with it: it draws that wire again, then the name over it (`LC5025`).
             let taken_up_shapes = taken_up.and_then(|group| drawing.groups.get(group)).map(|group| group.shapes.as_slice());
             for index in 0..drawing.marks.len() {
-                if drawing.marks.get(index).is_some_and(|mark| Some(mark.shapes.as_slice()) == taken_up_shapes) {
+                if drawing.marks.get(index).is_some_and(|mark| taken_up_shapes.is_some_and(|wire| mark.shapes.starts_with(wire))) {
                     continue;
                 }
                 if let Some(painted) = self.painter.mark(ctx, drawing, index, theme, step) {

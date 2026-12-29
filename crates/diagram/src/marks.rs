@@ -89,11 +89,13 @@ fn line(diagnostic: &Diagnostic, x: i64, middle: i64) -> Shape {
 
 /// The marks of the errors of `diagnostics` on a drawing (`docs/cli.md`, 7.1): each wire at fault drawn again in
 /// `mark.invalid` (notation 4.2), each node at fault outlined in it, and the frame of the function for an error that
-/// names neither. A wire left open (`LC5025`) is marked alone, not the other wires of its value. Each mark carries its code. A warning has no mark: the report lists it.
+/// names neither. A wire left open (`LC5025`) is marked alone, not the other wires of its value. The names that a wire runs under are
+/// drawn again over its mark (notation 5). Each mark carries its code. A warning has no mark: the report lists it.
 pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
     let mut marks = Vec::new();
     for diagnostic in diagnostics.iter().filter(|diagnostic| diagnostic.severity() == Severity::Error) {
         let mut shapes = Vec::new();
+        let mut over: Vec<&[Shape]> = Vec::new();
         for wire in &diagnostic.wires {
             match &wire.value {
                 // The path of the reader it names, from the source; else the first one, from its source.
@@ -104,6 +106,7 @@ pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
                         if diagnostic.code() == Code::Lc5025 {
                             if of.left_open.is_some() && of.left_open == diagnostic.span.map(|span| span.start.line) {
                                 shapes.extend(group.shapes.iter().cloned());
+                                over_wire(drawing, group, group.open_line(), &mut over);
                             }
                             continue;
                         }
@@ -118,6 +121,7 @@ pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
                         });
                         if let Some((_, (_, points))) = path {
                             shapes.push(Shape::Wire { points: points.clone(), style: invalid(group) });
+                            over_wire(drawing, group, points, &mut over);
                         }
                     }
                 }
@@ -143,9 +147,32 @@ pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
                 Shape::Rect { x, y, width, height, radius: style::radius(), paint: Paint::stroke("mark.invalid", style::mark_width()) }
             }));
         }
+        shapes.extend(over.into_iter().flatten().cloned());
         marks.push(Mark { code: diagnostic.code().as_str().to_owned(), shapes });
     }
     drawing.marks.extend(marks);
+}
+
+/// Adds to `over`, once each, the names and the constants at the terminals of the frame around the wire `group` that lie over it
+/// along `points` (notation 5).
+fn over_wire<'a>(drawing: &'a Drawing, group: &Group, points: &[(i64, i64)], over: &mut Vec<&'a [Shape]>) {
+    for edges in drawing.groups.iter().filter(|edges| edges.within == group.within) {
+        for &(from, to) in edges.terminals.iter().flat_map(|of| &of.over_wires) {
+            let Some(shapes) = edges.shapes.get(from..to) else { continue };
+            let (left, top, right, bottom) = match shapes.first() {
+                Some(Shape::Text { ground: Some(ground), .. }) => (ground.x, ground.y, ground.x + ground.width, ground.y + ground.height),
+                Some(first) => crate::extent(first),
+                None => continue,
+            };
+            let under = points
+                .iter()
+                .zip(points.iter().skip(1))
+                .any(|(a, b)| a.0.min(b.0) < right && a.0.max(b.0) > left && a.1.min(b.1) < bottom && a.1.max(b.1) > top);
+            if under && !over.contains(&shapes) {
+                over.push(shapes);
+            }
+        }
+    }
 }
 
 /// The style of a wire of this group in `mark.invalid`, its pattern kept.
