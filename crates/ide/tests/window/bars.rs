@@ -411,12 +411,16 @@ fn windows_frame() -> craft_window::policy::Decision {
 
 /// The top bar never covers itself, from the narrowest window to a wide one, with the buttons of the window that the app draws
 /// under Windows and without: no button is on another, the search opens the command palette, and there is empty bar left to
-/// move the window. What leaves first comes back last, and the search is a field as soon as it has room, for good.
+/// move the window. What leaves first comes back last, and the search is a field as soon as it has room, for good. So it is with
+/// the button of a newer version.
 #[test]
 fn the_top_bar_never_covers_itself() {
-    for frame in [None, Some(windows_frame())] {
+    for (frame, newer) in [(None, false), (None, true), (Some(windows_frame()), false), (Some(windows_frame()), true)] {
         let drawn_by_app = frame.is_some();
         let mut harness = harness_framed(fake(), Prefs::default(), frame);
+        if newer {
+            offer(&mut harness, "9.1.0");
+        }
         assert_eq!(harness.query_by_label("Minimize").is_some(), drawn_by_app, "the buttons of the window");
         let mut before: Option<(usize, bool)> = None;
         for width in (640..=1500).step_by(20) {
@@ -451,19 +455,96 @@ fn the_top_bar_never_covers_itself() {
             assert!(palette_field(&harness).rect().is_positive(), "{width}");
             press(&mut harness, Modifiers::NONE, Key::Escape);
             if [640, 900, 1000].contains(&width) {
-                shot(&mut harness, &format!("bars-top-{width}-{drawn_by_app}"));
+                shot(&mut harness, &format!("bars-top-{width}-{drawn_by_app}-{newer}"));
             }
         }
         assert_eq!(before.map(|(_, field)| field), Some(true), "a wide window has the field");
     }
 }
 
+/// The app found a newer release.
+pub(super) fn offer(harness: &mut Harness<'_, State>, version: &str) {
+    use labcraft_ide::updates::{Found, Release};
+    let page = format!("https://github.com/corail-labs/labcraft/releases/tag/v{version}");
+    harness.state_mut().ide.set_checks_updates(true);
+    let release = Release { version: version.to_owned(), notes: String::new(), page, installs: false };
+    harness.state_mut().ide.update_found(Found::Newer(release), false);
+    steps(harness, 6);
+}
+
+/// What the button of a newer version says at a width of the window, `""` for its icon alone, and whether the search is a field.
+fn offered(harness: &mut Harness<'_, State>, width: f32) -> (String, bool) {
+    harness.set_size(egui::vec2(width, 700.0));
+    steps(harness, 6);
+    let button = harness.get_by_label("Update to 9.1.0").rect();
+    assert!(button.left() > 0.0 && button.right() <= width, "{width}: {button:?}");
+    let texts = harness.output().shapes.iter().filter_map(|found| match &found.shape {
+        egui::Shape::Text(text) if button.contains(text.pos) => Some(text.galley.text().to_owned()),
+        _ => None,
+    });
+    (texts.collect(), harness.get_by_label("Search or run a command").rect().width() >= 140.0)
+}
+
+/// The button of a newer version (ide.md 2, #1289) gets shorter as the window does and never leaves: its whole text beside the
+/// field of the search, then `Update`, then its icon, whose hover says the whole text. It is a target of the keyboard. With no
+/// newer version, skipped or put off, there is none.
+#[test]
+fn the_button_of_a_newer_version_gets_shorter_and_never_leaves() {
+    use labcraft_ide::agents::{Connected, Policy};
+    for theme in ["dark", "light"] {
+        let mut harness = harness_framed(fake(), prefs_with("appearance.theme", json!(theme)), Some(windows_frame()));
+        assert!(harness.query_by_label("Update to 9.1.0").is_none());
+        offer(&mut harness, "9.1.0");
+        for (width, text, field) in [
+            (1500.0, "Update to 9.1.0", true),
+            (1280.0, "Update to 9.1.0", true),
+            (1240.0, "Update", true),
+            (960.0, "Update", false),
+            (640.0, "", false),
+        ] {
+            assert_eq!(offered(&mut harness, width), (text.to_owned(), field), "{width}");
+            shot(&mut harness, &format!("update-{width}-{theme}"));
+        }
+        // From the widest to the narrowest and back, it only gets shorter, then longer.
+        let widths: Vec<usize> = (640..=1500).step_by(20).map(|width| offered(&mut harness, width as f32).0.len()).collect();
+        assert!(widths.is_sorted(), "{widths:?}");
+        // The name of the project stays with an agent attached too. The font of the tests is wider than that of the app.
+        let agent =
+            Connected { id: 1, client: "claude".to_owned(), signed: "claude".to_owned(), project: "/p".to_owned(), policy: Some(Policy::Edits) };
+        harness.state_mut().ide.set_agents(vec![agent]);
+        assert!(offered(&mut harness, 1280.0).1, "the field, with an agent");
+        shot(&mut harness, &format!("update-agent-{theme}"));
+        harness.state_mut().ide.set_agents(Vec::new());
+        let _ = offered(&mut harness, 640.0);
+        harness.hover_at(harness.get_by_label("Update to 9.1.0").rect().center());
+        steps(&mut harness, 60);
+        assert!(harness.query_all_by_label("Update to 9.1.0").count() > 1, "the hover of the icon says the whole text");
+        shot(&mut harness, &format!("update-hover-{theme}"));
+        harness.get_by_label_contains("Settings").hover();
+        steps(&mut harness, 60);
+        harness.get_by_label("Update to 9.1.0").focus();
+        steps(&mut harness, 2);
+        press(&mut harness, Modifiers::NONE, Key::Enter);
+        steps(&mut harness, 2);
+        assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some(), "Enter opens the dialog");
+        for (action, version) in [("Remind me later", "9.1.0"), ("Skip this version", "9.2.0")] {
+            harness.get_by_label(action).click();
+            steps(&mut harness, 4);
+            assert!(harness.query_by_label_contains("Update to").is_none(), "{action}");
+            if version == "9.1.0" {
+                offer(&mut harness, "9.2.0");
+                harness.get_by_label("Update to 9.2.0").click();
+                steps(&mut harness, 2);
+            }
+        }
+    }
+}
+
 /// What the segments say decides what fits, as it is now: a long text gone, the bar is the one it was before it. The version
-/// leaves first, with or without an agent beside it, and its mark of a newer one after it (ide.md 2).
+/// leaves first, with or without an agent beside it, and the button of a newer one stays (ide.md 2).
 #[test]
 fn the_top_bar_follows_what_its_segments_say() {
     use labcraft_ide::agents::{Connected, Policy};
-    use labcraft_ide::updates::{Found, Release};
     let version = labcraft_ide::VERSION;
     for width in [680.0, 700.0, 990.0] {
         let mut harness = harness_framed(fake(), Prefs::default(), Some(windows_frame()));
@@ -485,12 +566,8 @@ fn the_top_bar_follows_what_its_segments_say() {
         assert_eq!(shown(&harness), before, "{width}: the same bar once the agent is gone");
         if width == 990.0 {
             assert!(harness.query_by_label(version).is_none(), "the version left");
-            harness.state_mut().ide.set_checks_updates(true);
-            let page = "https://github.com/corail-labs/labcraft/releases/tag/v9.1.0".to_owned();
-            let release = Release { version: "9.1.0".to_owned(), notes: String::new(), page, installs: false };
-            harness.state_mut().ide.update_found(Found::Newer(release), false);
-            steps(&mut harness, 6);
-            assert!(harness.query_by_label(&format!("{version}, LabCraft 9.1.0 is out")).is_some(), "its mark did not");
+            offer(&mut harness, "9.1.0");
+            assert!(harness.query_by_label("Update to 9.1.0").is_some(), "the button of a newer one is there");
             assert!(harness.query_by_label("Nothing to undo").is_some());
         }
     }

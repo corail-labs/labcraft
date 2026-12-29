@@ -43,15 +43,45 @@ pub struct Bar<'a> {
     pub path: Option<&'a str>,
     /// The key of the command palette, shown in its field.
     pub palette_key: Option<&'a str>,
-    /// The segments of the right. Where the bar has no room, one that opens a menu is among the last parts to leave, one with
-    /// a dot leaves after the tools greyed, and the others are the first.
+    /// The segments of the right. Where the bar has no room, one that opens a menu is among the last parts to leave, and the
+    /// others are the first.
     pub right: &'a [Segment],
+    /// What the user is offered (a newer version), a button after the segments. It gets shorter, and never leaves.
+    pub offer: Option<&'a Offer>,
     /// The toggles of the areas of the window, in their order, before the buttons; none on the start page.
     pub areas: &'a [AreaToggle],
     /// The window is narrow: the field of the command palette is an icon.
     pub narrow: bool,
     /// The buttons at the right end, before the buttons of the window, the first one rightmost.
     pub tools: &'a [Tool],
+}
+
+/// A button filled with the accent, for something new.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    pub icon: Icon,
+    /// What it says where the field of the palette has its room beside it: `Update to 0.10.0`.
+    pub text: String,
+    /// What it says in less room; in the least, it is its icon. Its hover then says the whole text.
+    pub short: String,
+    pub command: String,
+}
+
+impl Offer {
+    /// What it says with this many of its parts gone, none for the icon alone.
+    fn says(&self, gone: usize) -> Option<&str> {
+        [&self.text, &self.short].get(gone).map(|text| text.as_str())
+    }
+
+    fn show(&self, ui: &mut egui::Ui, gone: usize) -> Option<Answer> {
+        icon::accent_button(ui, self.icon, self.says(gone), &self.text).clicked().then(|| Answer::Segment(self.command.clone()))
+    }
+
+    /// What it takes less each time that it gets shorter.
+    fn gains(&self, ui: &egui::Ui) -> [f32; 2] {
+        let [text, short, alone] = [0, 1, 2].map(|gone| icon::accent_width(ui, self.says(gone)));
+        [text - short, short - alone]
+    }
 }
 
 /// A button of the right of the bar: an icon that runs a command.
@@ -98,25 +128,25 @@ pub enum Answer {
     Close,
 }
 
-/// The width of the dot of a segment ([`Segment::dot`]).
-const DOT: f32 = 6.0;
-
 /// The parts of the bar that leave, whole, when the window has no room for all of them, the first one first: each has
-/// another way, a menu, a key or the command palette. The mark, the menus, the search and the tools that work stay.
+/// another way, a menu, a key or the command palette. The mark, the menus, the search, the tools that work and the button of the
+/// offer stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     /// The segments that only say something.
     Saying,
     Name,
+    /// The end of the text of the offer.
+    OfferText,
     /// The tools greyed.
     Greyed,
-    /// The segments with a dot: something new to see.
-    Marked,
     /// Back and Forward.
     Jumps,
     /// Undo and redo.
     History,
     Areas,
+    /// The short text of the offer.
+    OfferShort,
     /// The segments that open a menu, which nothing else opens.
     Opening,
     Home,
@@ -124,16 +154,16 @@ enum Part {
 
 const PARTS: usize = Part::Home as usize + 1;
 
+/// The parts that leave before the field of the palette is an icon, when there is an offer: the name of the project is worth more
+/// than they are. With none, the field is an icon first.
+const BEFORE_FIELD: usize = Part::OfferText as usize + 1;
+
 /// The parts of the segments.
-const SEGMENTS: [Part; 3] = [Part::Saying, Part::Marked, Part::Opening];
+const SEGMENTS: [Part; 2] = [Part::Saying, Part::Opening];
 
 impl Part {
     fn of(segment: &Segment) -> Part {
-        match segment {
-            Segment { opens: true, .. } => Part::Opening,
-            Segment { dot: true, .. } => Part::Marked,
-            _ => Part::Saying,
-        }
+        if segment.opens { Part::Opening } else { Part::Saying }
     }
 }
 
@@ -163,13 +193,22 @@ impl Drawn {
     /// text would keep them away once it is short.
     fn say(&mut self, segments: &[Segment]) {
         let mut hasher = std::hash::DefaultHasher::new();
-        segments.iter().for_each(|segment| (&segment.text, segment.dot, segment.opens).hash(&mut hasher));
+        segments.iter().for_each(|segment| (&segment.text, segment.opens).hash(&mut hasher));
         let said = hasher.finish();
         if std::mem::replace(&mut self.fit.said, said) != said {
             for part in SEGMENTS {
                 if let Some(width) = self.fit.widths.get_mut(part as usize) {
                     *width = 0.0;
                 }
+            }
+        }
+    }
+
+    /// The widths of the texts of the offer: they are known without drawing it.
+    fn offer(&mut self, gains: [f32; 2]) {
+        for (part, gain) in [Part::OfferText, Part::OfferShort].into_iter().zip(gains) {
+            if let Some(width) = self.fit.widths.get_mut(part as usize) {
+                *width = gain;
             }
         }
     }
@@ -199,19 +238,24 @@ impl Drawn {
         }
     }
 
-    /// What fits in `room`: as few parts gone as leave the search as an icon `search` wide, and some empty bar to move the
-    /// window. It depends on the widths of the parts alone, not on which of them were drawn: it does not go back and forth.
-    fn fitted(&self, room: f32, search: f32) -> Fit {
+    /// How many parts may be gone with the field of the palette still there.
+    fn before_field(&self) -> usize {
+        let offered = self.fit.widths.get(Part::OfferText as usize).is_some_and(|width| *width > 0.0);
+        if offered { BEFORE_FIELD } else { 0 }
+    }
+
+    /// What fits in `room`: as few parts gone as leave the field of the palette its room (`field`, unless the window is narrow),
+    /// else as few as leave the search as an icon `search` wide, and some empty bar to move the window. It depends on the widths
+    /// of the parts alone, not on which of them were drawn: it does not go back and forth.
+    fn fitted(&self, room: f32, search: f32, field: bool) -> Fit {
         let gone_now: f32 = self.fit.widths.iter().take(self.fit.gone).sum();
-        let mut needed = self.leading + search + LEAST_DRAG_ROOM + self.trailing + gone_now;
-        let mut gone = 0;
-        for width in self.fit.widths {
-            if needed <= room {
-                break;
-            }
-            needed -= width;
-            gone += 1;
-        }
+        let ends = self.leading + self.trailing + gone_now;
+        let with_field = ends + FIELD_MIN_WIDTH + 2.0 * DRAG_ROOM;
+        let with_icon = ends + search + LEAST_DRAG_ROOM;
+        let before = self.before_field();
+        let left = |gone: usize| self.fit.widths.iter().take(gone).sum::<f32>();
+        let kept = (0..=before).find(|gone| field && with_field - left(*gone) <= room);
+        let gone = kept.or_else(|| (before..PARTS).find(|gone| with_icon - left(*gone) <= room)).unwrap_or(PARTS);
         Fit { gone, trailing: self.trailing, ..self.fit }
     }
 }
@@ -229,6 +273,7 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
             let fit: Fit = ui.data(|data| data.get_temp(kept)).unwrap_or_default();
             let mut drawn = Drawn { fit, ..Drawn::default() };
             drawn.say(bar.right);
+            drawn.offer(bar.offer.map_or([0.0; 2], |offer| offer.gains(ui)));
             // The end stands against the right, as wide as it was drawn last.
             let middle = (room.right() - fit.trailing).max(room.left());
             let start = egui::Rect::from_min_max(room.min, egui::pos2(middle, room.max.y));
@@ -238,7 +283,8 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
             answers.extend(ui.scope_builder(part(end, "end"), |ui| trailing(ui, bar, &mut drawn)).inner);
             // A pass that only measures has no room to fit in.
             let search = ui.spacing().interact_size.y;
-            let now = if ui.is_sizing_pass() { Fit { trailing: drawn.trailing, ..drawn.fit } } else { drawn.fitted(room.width(), search) };
+            let now =
+                if ui.is_sizing_pass() { Fit { trailing: drawn.trailing, ..drawn.fit } } else { drawn.fitted(room.width(), search, !bar.narrow) };
             if now != fit {
                 ui.data_mut(|data| data.insert_temp(kept, now));
                 if now.gone != fit.gone || now.trailing != fit.trailing {
@@ -255,7 +301,8 @@ pub fn show(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
 
 /// Shows the bar of a window as narrow as a column, in rows: the mark, the name of the project, with its whole path on
 /// hover, and the buttons of the window; the menus, then undo and redo where they have room, else before the next; the arrows of Back and Forward, the field of the
-/// palette, then the tools; and, when there are some, the segments of [`Bar::right`]. It has no house and no toggles of the areas.
+/// palette, then the tools; and, when there are some, the segments of [`Bar::right`] and the offer. It has no house and no
+/// toggles of the areas.
 pub fn column(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
     let mut answers = Vec::new();
     let closes = title_alone(ui, |ui| {
@@ -309,8 +356,17 @@ pub fn column(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
             }
         });
     });
-    if !bar.right.is_empty() {
+    if !bar.right.is_empty() || bar.offer.is_some() {
         row(ui, &mut |ui| {
+            // The offer first, so that a long segment never pushes it out: it is as short as leaves the segments their room.
+            if let Some(offer) = bar.offer {
+                let font = egui::TextStyle::Small.resolve(ui.style());
+                let text = |segment: &Segment| ui.painter().layout_no_wrap(segment.text.clone(), font.clone(), egui::Color32::PLACEHOLDER).size().x;
+                let segments: f32 = bar.right.iter().map(|segment| text(segment) + ui.spacing().item_spacing.x).sum();
+                let fits = |gone: &usize| icon::accent_width(ui, offer.says(*gone)) + segments <= ui.available_width();
+                let gone = (0..2).find(fits).unwrap_or(2);
+                answers.extend(offer.show(ui, gone));
+            }
             for segment in bar.right {
                 answers.extend(self::segment(ui, segment));
             }
@@ -352,8 +408,8 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
         drawn.begin(&[Part::Name, Part::Home, Part::History, Part::Jumps]);
         let from = ui.cursor().left();
-        // The search as an icon comes before any part leaves.
-        let whole = drawn.fit.gone == 0;
+        // The search as an icon comes before any part leaves, but those that an offer sends away first.
+        let whole = drawn.fit.gone <= drawn.before_field();
         if let Some(shown) = &bar.mark {
             mark(ui, shown, bar.name);
         }
@@ -429,10 +485,14 @@ fn trailing(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
         for segment in bar.right {
             drawn.part(ui, Part::of(segment), |ui| answers.extend(self::segment(ui, segment)));
         }
+        if let Some(offer) = bar.offer {
+            let gone = [Part::OfferText, Part::OfferShort].into_iter().filter(|part| !drawn.has(*part)).count();
+            answers.extend(offer.show(ui, gone));
+        }
         if !bar.areas.is_empty() {
             drawn.part(ui, Part::Areas, |ui| answers.extend(toggles(ui, bar.areas)));
         }
-        if !bar.tools.is_empty() && !(bar.right.is_empty() && bar.areas.is_empty()) {
+        if !bar.tools.is_empty() && !(bar.right.is_empty() && bar.areas.is_empty() && bar.offer.is_none()) {
             ui.separator();
         }
         for tool in bar.tools.iter().rev() {
@@ -459,13 +519,6 @@ fn tool(ui: &mut egui::Ui, tool: &Tool) -> Option<Answer> {
 /// A segment of the end of the bar, and what a click on it asks.
 fn segment(ui: &mut egui::Ui, segment: &Segment) -> Option<Answer> {
     let mut response = ui.add(egui::Button::new(RichText::new(&segment.text).small()).frame(false));
-    if segment.dot {
-        // Painted, not a glyph that a face may lack; the readers of the screen hear what the hover says.
-        let said = format!("{}, {}", segment.text, segment.hover.as_deref().unwrap_or_default());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.clone()));
-        let (dot, _) = ui.allocate_exact_size(Vec2::new(DOT, response.rect.height()), egui::Sense::hover());
-        ui.painter().circle_filled(dot.center(), DOT / 2.0, crate::theme::Tokens::of(ui.ctx()).accent);
-    }
     if let Some(hover) = &segment.hover {
         response = response.on_hover_text(hover.as_str());
     }

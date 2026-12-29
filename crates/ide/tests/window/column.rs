@@ -657,3 +657,27 @@ fn f1_in_the_column_shows_the_help_in_the_window_of_a_function() {
     frames(&mut harness, &mut desktop, 3);
     assert!(harness.query_by_label_contains("Help: open a function first").is_some(), "{:?}", bar_of_project(&harness));
 }
+
+/// The button of a newer version (ide.md 2, #1289) is in the bar of the column too, whole in the window whatever the agent
+/// beside it is called.
+#[test]
+fn the_column_keeps_the_button_of_a_newer_version_in_sight() {
+    use labcraft_ide::agents::{Connected, Policy};
+    let (mut harness, mut desktop) = in_windows();
+    super::bars::offer(&mut harness, "9.1.0");
+    for client in ["", "claude", "an agent whose name is far too long for a window as narrow as a column"] {
+        let agent = |client: &str| Connected {
+            id: 1,
+            client: client.to_owned(),
+            signed: client.to_owned(),
+            project: "/p".to_owned(),
+            policy: Some(Policy::Edits),
+        };
+        harness.state_mut().ide.set_agents(if client.is_empty() { Vec::new() } else { vec![agent(client)] });
+        frames(&mut harness, &mut desktop, 4);
+        let width = place_of(&mut harness).width();
+        let button = harness.get_by_label("Update to 9.1.0").rect();
+        assert!(width < 500.0 && button.left() >= 0.0 && button.right() <= width, "{client}: {button:?} in {width}");
+        shot(&mut harness, &format!("update-column-{}", client.len()));
+    }
+}

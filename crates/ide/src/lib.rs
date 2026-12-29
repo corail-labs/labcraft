@@ -304,8 +304,8 @@ impl Place {
 /// The version of the window, as the top bar says it and a newer release is compared with (ide.md 2).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The mark of a newer version in the top bar: no command of the program, the window opens its dialog.
-const UPDATE_MARK: &str = "status.update_mark";
+/// The button of a newer version in the top bar: no command of the program, the window opens its dialog.
+const UPDATE_BUTTON: &str = "status.update";
 
 /// How many frames a field in place has to show itself once `Save` enters it: a detached window takes its keys after it is
 /// drawn, and a field takes the keyboard in its first frame.
@@ -496,7 +496,7 @@ pub struct Ide {
     export: export::Dialog,
     /// Whether the app asks GitHub for a newer release (ide.md 2): the desktop, not the web, which always serves the latest.
     checks_updates: bool,
-    /// The newer release found, its mark in the top bar and its dialog.
+    /// The newer release found, its button in the top bar and its dialog.
     updates: updates::Notice,
     /// `Help > Check for updates` found again the release skipped: `updates.skipped` is taken out at the next frame.
     unskip: bool,
@@ -1127,7 +1127,7 @@ impl Ide {
     }
 
     /// What a check for a newer release came to (ide.md 2): `asked` by `Help > Check for updates`, which answers in its
-    /// dialog; the others change only the mark of the top bar.
+    /// dialog; the others change only the button of the top bar.
     pub fn update_found(&mut self, found: updates::Found, asked: bool) {
         if self.updates.found(found, asked, &self.settings.skipped) {
             self.unskip = true;
@@ -1782,15 +1782,18 @@ impl Ide {
         let palette_key = keys::key_of(&self.keymap, &CommandRef::new(keys::PALETTE));
         let mut right: Vec<Segment> =
             if self.agents_shown(host) { vec![pill::segment(&self.agent_view.connected, self.waiting.as_deref())] } else { Vec::new() };
-        // The version, and the mark of a newer one (ide.md 2).
-        right.push(match self.updates.mark(&self.settings.skipped) {
-            Some(newer) => Segment::new(VERSION).dot().hover(format!("LabCraft {} is out", newer.version)).command(UPDATE_MARK),
-            None => Segment::new(VERSION).hover(format!("LabCraft {VERSION}")),
+        // The version, and the button of a newer one (ide.md 2).
+        right.push(Segment::new(VERSION).hover(format!("LabCraft {VERSION}")));
+        let offer = self.updates.offered(&self.settings.skipped).map(|newer| top_bar::Offer {
+            icon: Icon::Update,
+            text: format!("Update to {}", newer.version),
+            short: "Update".to_owned(),
+            command: UPDATE_BUTTON.to_owned(),
         });
         if self.areas.is_column() {
-            // The column has room for what has something to say alone: an agent, a newer version.
+            // The column has room for what has something to say alone: an agent, beside a newer version.
             let agents = self.waiting.is_some() || !self.agent_view.connected.is_empty();
-            right.retain(|segment| segment.dot || (segment.opens && agents));
+            right.retain(|segment| segment.opens && agents);
         }
         // The interface of the window: every function in its window, the theme, the settings, the first one rightmost.
         let tools = [
@@ -1836,6 +1839,7 @@ impl Ide {
                     path: snapshot.project.as_deref(),
                     palette_key: palette_key.as_deref(),
                     right: &right,
+                    offer: offer.as_ref(),
                     areas: &toggles,
                     narrow: self.areas.is_narrow(),
                     tools: &tools,
@@ -1869,7 +1873,7 @@ impl Ide {
                         self.run(keys::toggle_area(area), host, &view, &mut outward);
                     }
                 }
-                Answer::Segment(command) if command == UPDATE_MARK => self.updates.open(),
+                Answer::Segment(command) if command == UPDATE_BUTTON => self.updates.open(),
                 Answer::Segment(command) => self.run(CommandRef::new(command), host, &view, &mut outward),
                 Answer::Opens(command, below) if command == pill::COMMAND => self.agent_view.pill.toggle(below),
                 Answer::Opens(command, _) => self.run(CommandRef::new(command), host, &view, &mut outward),

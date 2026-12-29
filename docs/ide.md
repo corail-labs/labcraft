@@ -55,7 +55,7 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
 - **The top bar is the title bar**, 36 points high (32 for a bar that has a title alone: that of a detached window, and of the window
   as narrow as a column, section 9): the logo; a house that opens the start page; the menus `File`, `Edit`, `View`, `Go`, `Run`, `Help`; undo and redo;
   the arrows of Back and Forward (section 3); in the middle, the name of the folder of the project, in the field that opens the command palette
-  (section 5), whose hover adds the whole path; on the right, the state of the agent (section 8), the version (with the mark of a newer version,
+  (section 5), whose hover adds the whole path; on the right, the state of the agent (section 8), the version (then the button of a newer version,
   below), the settings, the buttons of the
   interface (three toggles that show or fold the left, the bottom and the right area, a sun or a moon that switches to
   the light or the dark theme, as in the other Craft apps, then the mode “Every function in its window” of section 9) and, where the desktop draws none, the buttons of the window. An empty part of the bar moves the window, a double click
@@ -172,9 +172,10 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   An area called back opens beside the canvas, never over it, one at a time: showing another folds the first. Wider
   again, the window shows the areas that were shown before, whatever was called back.
 - **A top bar with no room for all of it** never covers itself. The field becomes an icon, then these leave
-  one after the other: the version, the name of the IDE, `⧉`, Back and Forward, undo and redo, the three toggles, the agent, the house. The
-  version with the mark of a newer one leaves after `⧉` only. Each has
-  another way: a menu, a key or the command palette. The logo, the menus, the search, the theme, the settings and the
+  one after the other: the version, the name of the IDE, `⧉`, Back and Forward, undo and redo, the three toggles, the agent, the house. Each has
+  another way: a menu, a key or the command palette. The button of a newer version never leaves. With it, the version, then the name of the IDE leave
+  and `Update to 0.10.0` becomes `Update` before the field becomes an icon, so that the name of the project stays; after the three
+  toggles, `Update` becomes its icon alone. The logo, the menus, the search, the theme, the settings and the
   buttons of the window stay, with some empty bar to move the window.
 - **Dialogs.** While a dialog is in front of a window, no key of the window runs a command, but Ctrl+Shift+P,
   which opens the command palette over the dialog, and Shift+F5 (`Abort`), which ends the run: the question of an agent
@@ -348,13 +349,13 @@ the latest) and the operator window (section 9: an operator sees their panel and
   the timeout of `craft-update` for a request to the API of GitHub.
 - **Which release.** The one that GitHub gives as the latest: published, never a draft or a pre-release. It is newer
   when its version is greater as semver says: a build `-dev` whose version is above the last release sees nothing.
-- **The mark.** A dot in the accent colour after the version in the top bar, which says on hover `LabCraft 0.8.0 is
-  out`; nothing opens by itself, since a dialog at start would interrupt someone starting a test bench. A click opens
+- **The button.** `Update to 0.8.0`, filled with the accent, after the version in the top bar; in a narrow window, or where the bar has no
+  room for its words, it is shorter and says them on hover. Nothing opens by itself, since a dialog at start would interrupt someone starting a test bench. A click opens
   the dialog `LabCraft 0.8.0 is out`: the version of the window, the first paragraph of the notes of the release, its
   summary (the rest is on the page), and `Open the release page` (the page in the browser), `Skip this version` and
-  `Remind me later`; Escape closes it and leaves the mark. The main action of a dialog is the button filled with the
+  `Remind me later`; Escape closes it and leaves the button. The main action of a dialog is the button filled with the
   accent, on the right of its row: here `Open the release page`, or `Install now` where it shows. `Skip this version` keeps that version in `updates.skipped` (commands.md 9.7): its
-  mark does not come back, and that of a newer one does. `Remind me later` hides the mark until the next start or
+  button does not come back, and that of a newer one does. `Remind me later` hides the button until the next start or
   the next day's check. *(planned)* With no newer version, a click on the version opens `About LabCraft`.
 - **`Help > Check for updates`** (`ide.check_updates`) asks at once, even with `updates.check` off, and always
   answers in the same dialog: `Checking…`, then the newer release, shown even when it was skipped or put off (and no
@@ -1134,7 +1135,7 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
     its width.
   - **Its top** has rows: the name of the project, whose hover gives the whole path, and the buttons of the window; the menus,
     with undo and redo; the field of the command palette, Back and Forward before it, and the buttons of the
-    interface. An agent attached and a newer version, when there are, have a row under them. The house and the
+    interface. The button of a newer version, as long as the row allows, and an agent attached, when there are, have a row under them. The house and the
     three toggles of the areas are not there. Its status bar says how many windows are open, then, where it has the room and no message needs
     it, the file of the function where the user works, and where a run of it would go.
   - **`Dock`** is greyed in these windows, with the reason on hover: a function is a tab again when the mode is off. The start

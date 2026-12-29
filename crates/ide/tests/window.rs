@@ -5908,12 +5908,12 @@ fn the_grid_asks_again_after_a_setting_a_check_and_a_file_and_never_waits() {
     assert!(grid_asked(&harness).iter().all(|(names, _)| !names.iter().any(|name| name == "Volts")), "a type never asked");
 }
 
-/// A newer version (ide.md 2, #331): what the app found, given here as GitHub would make it found, shows a mark beside
+/// A newer version (ide.md 2, #331, #1289): what the app found, given here as GitHub would make it found, shows a button beside
 /// the version in the top bar and opens nothing; a click opens the dialog, whose `Skip this version` keeps the version
-/// in `updates.skipped`, so that its mark goes and that of a newer one comes; `Help > Check for updates` asks the app
+/// in `updates.skipped`, so that its button goes and that of a newer one comes; `Help > Check for updates` asks the app
 /// and always answers in the dialog, and a release found again by hand is no longer skipped.
 #[test]
-fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
+fn a_newer_version_shows_a_button_whose_dialog_skips_it() {
     use labcraft_ide::updates::{Found, Release};
     let release = |version: &str| Release {
         version: version.to_owned(),
@@ -5921,16 +5921,17 @@ fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
         page: format!("https://github.com/corail-labs/labcraft/releases/tag/v{version}"),
         installs: false,
     };
-    // The mark, as the readers of the screen hear it: the version, then what its hover says.
-    let marked = |version: &str| format!("{}, LabCraft {version} is out", labcraft_ide::VERSION);
+    // The name of the button, as the readers of the screen hear it.
+    let offered = |version: &str| format!("Update to {version}");
     let mut harness = harness(fake());
     harness.state_mut().ide.set_checks_updates(true);
     steps(&mut harness, 2);
-    assert!(harness.query_by_label(labcraft_ide::VERSION).is_some(), "the version, without a mark");
+    assert!(harness.query_by_label(labcraft_ide::VERSION).is_some());
+    assert!(harness.query_by_label_contains("Update to").is_none(), "no button with no newer version");
     harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
     steps(&mut harness, 2);
     assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_none(), "nothing opens by itself");
-    harness.get_by_label(&marked("9.1.0")).click();
+    harness.get_by_label(&offered("9.1.0")).click();
     steps(&mut harness, 2);
     assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_some());
     assert!(harness.query_by_label("What changed.").is_some(), "the notes of the release");
@@ -5942,13 +5943,13 @@ fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
     steps(&mut harness, 4);
     assert!(harness.query_by_label("LabCraft 9.1.0 is out").is_none(), "the dialog closes");
     assert_eq!(harness.state().ide.prefs().settings.get("updates.skipped"), Some(&json!("9.1.0")));
-    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "a version skipped has no mark");
+    assert!(harness.query_by_label(&offered("9.1.0")).is_none(), "a version skipped has no button");
     harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
     steps(&mut harness, 2);
-    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "nor at the next day's check");
+    assert!(harness.query_by_label(&offered("9.1.0")).is_none(), "nor at the next day's check");
     harness.state_mut().ide.update_found(Found::Newer(release("9.2.0")), false);
     steps(&mut harness, 2);
-    assert!(harness.query_by_label(&marked("9.2.0")).is_some(), "a newer one shows");
+    assert!(harness.query_by_label(&offered("9.2.0")).is_some(), "a newer one shows");
     // `Help > Check for updates`: the app is asked, and the dialog waits for its answer.
     harness.state_mut().outward.clear();
     harness.state_mut().ide.ask("ide.check_updates");
@@ -5958,7 +5959,7 @@ fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
     harness.state_mut().ide.update_found(Found::UpToDate, true);
     steps(&mut harness, 2);
     assert!(harness.query_by_label(&format!("LabCraft {} is up to date.", labcraft_ide::VERSION)).is_some());
-    assert!(harness.query_by_label(&marked("9.2.0")).is_none(), "up to date: no mark");
+    assert!(harness.query_by_label(&offered("9.2.0")).is_none(), "up to date: no button");
     harness.get_by_label("Close").click();
     steps(&mut harness, 2);
     harness.state_mut().ide.ask("ide.check_updates");
@@ -5977,11 +5978,11 @@ fn a_newer_version_shows_a_mark_whose_dialog_skips_it() {
     assert_eq!(harness.state().ide.prefs().settings.get("updates.skipped"), None);
     harness.get_by_label("Remind me later").click();
     steps(&mut harness, 2);
-    assert!(harness.query_by_label(&marked("9.1.0")).is_none(), "put off until the next check");
+    assert!(harness.query_by_label(&offered("9.1.0")).is_none(), "put off until the next check");
     harness.state_mut().ide.update_found(Found::Newer(release("9.1.0")), false);
     steps(&mut harness, 2);
-    assert!(harness.query_by_label(&marked("9.1.0")).is_some(), "the next day's check shows it again");
-    shot(&mut harness, "update-mark");
+    assert!(harness.query_by_label(&offered("9.1.0")).is_some(), "the next day's check shows it again");
+    shot(&mut harness, "update-button");
 }
 
 /// `Install now` (ide.md 2; decisions of the owner, 2026-12-12): only for a release that this copy installs; it says
@@ -6000,14 +6001,14 @@ fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     harness.state_mut().ide.set_checks_updates(true);
     harness.state_mut().ide.update_found(Found::Newer(release(false)), false);
     steps(&mut harness, 2);
-    harness.get_by_label(&format!("{}, LabCraft 9.1.0 is out", labcraft_ide::VERSION)).click();
+    harness.get_by_label("Update to 9.1.0").click();
     steps(&mut harness, 2);
     assert!(harness.query_by_label("Install now").is_none(), "a copy that the MSI did not install updates by hand");
     harness.get_by_label("Remind me later").click();
     steps(&mut harness, 2);
     harness.state_mut().ide.update_found(Found::Newer(release(true)), false);
     steps(&mut harness, 2);
-    harness.get_by_label(&format!("{}, LabCraft 9.1.0 is out", labcraft_ide::VERSION)).click();
+    harness.get_by_label("Update to 9.1.0").click();
     steps(&mut harness, 2);
     harness.get_by_label("Install now").click();
     steps(&mut harness, 2);

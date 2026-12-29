@@ -115,6 +115,8 @@ pub enum Icon {
     MatchCase,
     /// Two letters over a bracket: a search of whole words.
     WholeWord,
+    /// An arrow pointing down into a tray: a newer version to install.
+    Update,
 }
 
 /// A button showing an icon that can be on, as one of a group (the views of a tab): its hover text names it; the one on
@@ -245,6 +247,38 @@ pub fn button_text(ui: &mut egui::Ui, icon: Icon, text: &str, most: f32, hover: 
     hover.on(response)
 }
 
+/// The width of [`accent_button`] with `text`.
+pub(crate) fn accent_width(ui: &egui::Ui, text: Option<&str>) -> f32 {
+    let text = text.map(|text| ui.painter().layout_no_wrap(text.to_owned(), egui::TextStyle::Button.resolve(ui.style()), Color32::PLACEHOLDER));
+    text.map_or(ui.spacing().interact_size.y, |text| width_with(&text))
+}
+
+/// A button filled with the accent: an icon, then `text` if there is one. `name` names it for the readers of the screen, and is
+/// its hover where it does not show whole.
+pub(crate) fn accent_button(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str) -> Response {
+    let tokens = crate::theme::Tokens::of(ui.ctx());
+    let size = Vec2::new(accent_width(ui, text), ui.spacing().interact_size.y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        // Towards the text of the theme: away from what is written on the accent, which stays as easy to read.
+        let fill = if response.hovered() { tokens.accent.lerp_to_gamma(tokens.text, 0.15) } else { tokens.accent };
+        let radius = f32::from(crate::theme::RADIUS);
+        ui.painter().rect_filled(rect, radius, fill);
+        if response.has_focus() {
+            ui.painter().rect_stroke(rect, radius, egui::Stroke::new(2.0, tokens.text), egui::StrokeKind::Inside);
+        }
+        match text {
+            Some(text) => {
+                let galley = ui.painter().layout_no_wrap(text.to_owned(), egui::TextStyle::Button.resolve(ui.style()), tokens.on_accent);
+                paint_with(ui, rect, icon, galley, tokens.on_accent);
+            }
+            None => paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, tokens.on_accent),
+        }
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    if text == Some(name) { response } else { response.on_hover_text(name) }
+}
+
 /// An icon before the label of a line (a tree of files): 14 points, in `colour`, the height of a line.
 pub fn leading(ui: &mut egui::Ui, icon: Icon, colour: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(16.0, ui.spacing().interact_size.y), Sense::hover());
@@ -273,6 +307,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("clock", include_bytes!("../../../assets/icons/lucide/clock.svg")),
     ("columns-2", include_bytes!("../../../assets/icons/lucide/columns-2.svg")),
     ("columns-2-knob", include_bytes!("../../../assets/icons/lucide/columns-2-knob.svg")),
+    ("download", include_bytes!("../../../assets/icons/lucide/download.svg")),
     ("ellipsis", include_bytes!("../../../assets/icons/lucide/ellipsis.svg")),
     ("ellipsis-vertical", include_bytes!("../../../assets/icons/lucide/ellipsis-vertical.svg")),
     ("file-code", include_bytes!("../../../assets/icons/lucide/file-code.svg")),
@@ -380,6 +415,7 @@ impl Icon {
             Icon::Documentation => "pilcrow",
             Icon::MatchCase => "case-sensitive",
             Icon::WholeWord => "whole-word",
+            Icon::Update => "download",
         }
     }
 }

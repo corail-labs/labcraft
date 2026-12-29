@@ -1,5 +1,5 @@
 //! A newer version (ide.md 2, "A newer version"; decisions of the owner, 2026-12-11, #331): the app asks GitHub, in the
-//! background, and gives the window what it found; the window shows a mark beside its version in the top bar, and the
+//! background, and gives the window what it found; the window shows a button beside its version in the top bar, and the
 //! dialog that a click on it, or `Help > Check for updates`, opens. Only the desktop app asks: the window of the web
 //! page, which always serves the latest, never gets an answer, and the operator window has no top bar.
 
@@ -68,11 +68,11 @@ enum Dialog {
     InstallFailed(String),
 }
 
-/// The newer release known, the mark and the dialog.
+/// The newer release known, its button and the dialog.
 #[derive(Debug, Default)]
 pub struct Notice {
     newer: Option<Release>,
-    /// `Remind me later`: no mark until the next answer of a check, at the next start or the next day.
+    /// `Remind me later`: no button until the next answer of a check, at the next start or the next day.
     later: bool,
     dialog: Dialog,
 }
@@ -84,7 +84,7 @@ impl Notice {
     }
 
     /// What a check came to: `asked` by `Help > Check for updates`, which always answers in the dialog, else one of
-    /// those at start and each day, which say nothing but the mark. True when the release `skipped` was found again by
+    /// those at start and each day, which show nothing but the button. True when the release `skipped` was found again by
     /// hand: it is no longer skipped.
     pub fn found(&mut self, found: Found, asked: bool, skipped: &str) -> bool {
         // Only an answer that the dialog shows: one that nobody waits for any more unskips nothing.
@@ -114,12 +114,12 @@ impl Notice {
         unskip
     }
 
-    /// The release that the mark of the top bar says, if one shows: newer, not skipped and not put off.
-    pub fn mark(&self, skipped: &str) -> Option<&Release> {
+    /// The release that the button of the top bar offers, if it shows: newer, not skipped and not put off.
+    pub fn offered(&self, skipped: &str) -> Option<&Release> {
         self.newer.as_ref().filter(|release| !self.later && !same_version(skipped, &release.version))
     }
 
-    /// A click on the mark: the dialog of the release.
+    /// A click on the button: the dialog of the release.
     pub fn open(&mut self) {
         if self.newer.is_some() {
             self.dialog = Dialog::Newer;
@@ -346,21 +346,21 @@ mod tests {
     }
 
     #[test]
-    fn the_mark_shows_a_newer_release_unless_skipped_or_put_off() {
+    fn the_button_offers_a_newer_release_unless_skipped_or_put_off() {
         let mut notice = Notice::default();
         assert!(!notice.found(Found::Newer(release("0.8.0")), false, ""));
-        assert_eq!(notice.mark("").map(|release| release.version.as_str()), Some("0.8.0"));
+        assert_eq!(notice.offered("").map(|release| release.version.as_str()), Some("0.8.0"));
         assert!(!notice.is_open(), "a check at start or each day opens nothing");
-        assert!(notice.mark("0.8.0").is_none(), "skipped");
-        assert!(notice.mark("v0.8.0").is_none(), "skipped, as a tag names it");
+        assert!(notice.offered("0.8.0").is_none(), "skipped");
+        assert!(notice.offered("v0.8.0").is_none(), "skipped, as a tag names it");
         notice.later = true;
-        assert!(notice.mark("").is_none(), "put off");
+        assert!(notice.offered("").is_none(), "put off");
         notice.found(Found::Newer(release("0.8.0")), false, "");
-        assert!(notice.mark("").is_some(), "the next day's check shows it again");
+        assert!(notice.offered("").is_some(), "the next day's check shows it again");
         notice.found(Found::Failed("offline".to_owned()), false, "");
-        assert!(notice.mark("").is_some(), "a failure changes nothing");
+        assert!(notice.offered("").is_some(), "a failure changes nothing");
         notice.found(Found::UpToDate, false, "");
-        assert!(notice.mark("").is_none());
+        assert!(notice.offered("").is_none());
     }
 
     #[test]

@@ -23,8 +23,6 @@ pub struct Segment {
     pub menu: Vec<Entry>,
     /// In the middle of the status bar, a mark in the warning colour before the text: a refusal.
     pub alert: bool,
-    /// In the top bar, a dot in the accent colour after the text: something new to see (a newer version, ide.md 2).
-    pub dot: bool,
 }
 
 /// An entry of the menu of a segment: its text, its key, and the command it runs, with its parameters.
@@ -66,12 +64,6 @@ impl Segment {
     /// A click opens a menu under it (the top bar).
     pub fn opens(mut self) -> Segment {
         self.opens = true;
-        self
-    }
-
-    /// A dot in the accent colour after the text (the top bar).
-    pub fn dot(mut self) -> Segment {
-        self.dot = true;
         self
     }
 
