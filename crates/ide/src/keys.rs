@@ -32,6 +32,8 @@ pub const LAB: &str = "ide.look_lab";
 pub const REDUCED_MOTION: &str = "ide.reduced_motion";
 pub const VALUES: &str = "ide.values";
 pub const OPEN_TRACE: &str = "ide.open_trace";
+/// The dialog of `diagram.export` (ide.md 2).
+pub const EXPORT_DIAGRAM: &str = "ide.export_diagram";
 pub const ABOUT: &str = "ide.about";
 /// The help pages of LabCraft, which open in the browser (ide.md 10): `crate::catalog::HELP_PAGES`.
 pub const HELP_EXAMPLE: &str = "ide.help_example";
@@ -403,6 +405,8 @@ pub struct Offers {
     /// Back and Forward have somewhere to go from there (ide.md 3).
     pub back: bool,
     pub forward: bool,
+    /// Why the diagram shown cannot be exported now; none when it can.
+    pub no_export: Option<&'static str>,
 }
 
 impl Offers {
@@ -460,7 +464,12 @@ pub fn menus(offers: &Offers) -> MenuBar {
     if offers.in_memory {
         file.push(entry(DOWNLOAD));
     }
-    let file = vec![file, entries(&[HOME, SETTINGS, "view.close_function"])];
+    // Greyed where it cannot run, with the reason.
+    let export = match (entry(EXPORT_DIAGRAM), offers.no_export) {
+        (Node::Item(item), Some(why)) => Node::Item(item.tooltip(why)),
+        (node, _) => node,
+    };
+    let file = vec![file, vec![export], entries(&[HOME, SETTINGS, "view.close_function"])];
     let edit = vec![
         entries(&["history.undo", "history.redo"]),
         entries(&[CUT, COPY, PASTE, DUPLICATE, DELETE, RENAME]),
@@ -476,7 +485,6 @@ pub fn menus(offers: &Offers) -> MenuBar {
         ],
         entries(&[FORMAT]),
     ];
-    // Greyed where it cannot run, with the reason.
     let in_windows = match entry(FUNCTIONS_IN_WINDOWS) {
         Node::Item(item) if !offers.windows => Node::Item(item.tooltip(crate::catalog::NO_WINDOWS)),
         node => node,
@@ -546,6 +554,7 @@ mod tests {
         type_shown: false,
         back: true,
         forward: true,
+        no_export: None,
     };
 
     #[test]

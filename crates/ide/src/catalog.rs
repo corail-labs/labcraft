@@ -205,6 +205,9 @@ fn level(examples: &[Example]) -> Option<start::Level> {
 /// the web, is downloaded (ide.md 12).
 pub const DOWNLOAD_ON_DISK: &str = "web page only: here the files are on the disk";
 
+/// Why the web page exports no diagram: it holds the project in memory, and writes no file (ide.md 12).
+pub const EXPORT_IN_MEMORY: &str = "The desktop app exports a diagram: the web page writes no file";
+
 /// Why a function has no window of its own here (ide.md 9): the web page is one window of the browser, and Wayland does not say
 /// where windows are.
 pub const NO_WINDOWS: &str = "Every function in its window: not here, on a web page or on a desktop that does not place windows";
@@ -238,6 +241,7 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
                     | keys::ZOOM_ACTUAL
                     | keys::VALUES
                     | keys::OPEN_TRACE
+                    | keys::EXPORT_DIAGRAM
                     | keys::RUN
                     | keys::STOP
                     | keys::NEW_STRUCT
@@ -248,6 +252,8 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             State::Disabled(NO_PROJECT.to_owned())
         } else if id == keys::FUNCTIONS_IN_WINDOWS && !offers.windows {
             State::Disabled(NO_WINDOWS.to_owned())
+        } else if let Some(why) = offers.no_export.filter(|_| id == keys::EXPORT_DIAGRAM) {
+            State::Disabled(why.to_owned())
         } else if id == "view.set_view" && !offers.tab_shown {
             State::Disabled("Open a function or a type first".to_owned())
         } else if let Some(why) = labcraft_engine::runs::not_enabled_here().filter(|_| matches!(id, keys::RUN | keys::STOP)) {
@@ -304,6 +310,7 @@ mod tests {
         type_shown: false,
         back: true,
         forward: true,
+        no_export: None,
     };
 
     #[test]

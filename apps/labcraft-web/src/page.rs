@@ -359,6 +359,8 @@ impl Page {
             Outward::OpenTrace(_) => {
                 self.say("A trace comes from a run, which the web page cannot make: runs need the desktop app (D-22)".to_owned())
             }
+            // Greyed on the page (`catalog::EXPORT_IN_MEMORY`).
+            Outward::ExportDiagram(..) => {}
             // The page shows nothing of AI (ide.md 8), and never offers it.
             Outward::ConnectAgent => {}
             // The page always serves the latest (ide.md 2): it never checks for a newer version, and never offers it.

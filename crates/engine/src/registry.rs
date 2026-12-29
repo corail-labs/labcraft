@@ -154,6 +154,9 @@ const PATH_RULES: &str = "Paths are relative to the root of the project, written
 const JUMP: &str = "For the window: the user goes there from another tab, to which `view.back` then goes back. It names the tab left, `{ \"function\" }` or `{ \"file\" }`; `{}` is that of the window of the project. Without it, the tab is shown as by a click on its title. What an agent shows is never a jump.";
 
 const CHECK_ERRORS: &[&str] = &["params.unknown", "params.missing", "params.invalid", "internal"];
+const EXPORT_ERRORS: &[&str] =
+    &["params.unknown", "params.missing", "params.invalid", "path.outside_project", "path.invalid", "path.exists", "file.unwritable", "internal"];
+
 const FILE_ERRORS: &[&str] = &[
     "params.unknown",
     "params.missing",
@@ -720,6 +723,30 @@ fn catalog() -> Vec<Command> {
             at_once: false,
             direct: true,
             window: false,
+        },
+        Command {
+            id: "diagram.export",
+            label: "Write diagram",
+            summary: "Write the diagram of a function in an SVG file of the project",
+            description: "The whole function as the viewer draws it, with the settings of the reader (`view.standard_everywhere` and those of `appearance`), every arm of a `match`, a `handle` and an `events` drawn, in one theme. The SVG holds its colours as values, with no CSS variable, for a tool that is not a browser. The file is written whole or not at all; one that exists is replaced only when it is such an SVG. A function that does not draw now is refused.",
+            params: object(
+                &[
+                    ("function", string("A function of the open folder or of a shipped library.")),
+                    ("path", string("The file to write, of the project, whose name ends with `.svg`.")),
+                    ("theme", one_of("The theme of its colours.", &["light", "dark"], "light")),
+                    ("values", boolean("The values of the run that the viewer shows over the function.", false)),
+                ],
+                &["function", "path"],
+            ),
+            result: "`{ written }`",
+            errors: EXPORT_ERRORS,
+            effects: &[Effect::Files],
+            long: false,
+            planned: None,
+            undoable: false,
+            at_once: false,
+            direct: false,
+            window: true,
         },
         Command {
             id: "view.open",

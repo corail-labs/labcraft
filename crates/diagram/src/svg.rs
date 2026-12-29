@@ -1,6 +1,7 @@
 //! The SVG of a drawing (`docs/cli.md`, 7.2): the same bytes on every platform and in WASM, numbers in their shortest
 //! form with at most two decimals and no exponent, attributes in a fixed order, colours as CSS variables of the tokens.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::shape::{Colour, Corner, Drawing, IconItem, IconShape, Paint, Pattern, Row, Run, Shape, WireStyle, corners};
@@ -30,6 +31,38 @@ impl Theme {
             _ => None,
         }
     }
+}
+
+/// How an SVG writes its colours: as the CSS variables that its `<style>` defines, or, for a tool that reads none, as
+/// the values of one theme.
+enum Colours {
+    Variables,
+    Values { tokens: HashMap<&'static str, String>, dark: bool },
+}
+
+impl Colours {
+    fn values(style: &style::Style, dark: bool) -> Colours {
+        let tokens = TOKENS.iter().zip(&style.colors).map(|(token, (light, night))| (token.name, style::written(if dark { *night } else { *light })));
+        Colours::Values { tokens: tokens.collect(), dark }
+    }
+
+    fn of(&self, colour: Colour) -> String {
+        match (self, colour) {
+            (Colours::Values { tokens, .. }, Colour::Token(token)) => tokens.get(token).cloned().unwrap_or_else(|| "none".to_owned()),
+            (Colours::Values { dark, .. }, Colour::Written(light, night)) => style::written(if *dark { night } else { light }),
+            (Colours::Variables, colour) => format!("var({})", colour_variable(colour)),
+        }
+    }
+
+    fn token(&self, token: &'static str) -> String {
+        self.of(Colour::Token(token))
+    }
+}
+
+/// What the shapes are written with: the ids of the icons, and the colours.
+struct Pen {
+    icons: Vec<String>,
+    colours: Colours,
 }
 
 /// `value / 10^scale` in its shortest decimal form, without an exponent.
@@ -124,10 +157,10 @@ fn written_colours(drawing: &Drawing, overlay: Option<&Overlay>) -> std::collect
     found
 }
 
-fn style(paint: &Paint) -> String {
-    let fill = paint.fill.map_or_else(|| "none".to_owned(), |colour| format!("var({})", colour_variable(colour)));
+fn style(paint: &Paint, colours: &Colours) -> String {
+    let fill = paint.fill.map_or_else(|| "none".to_owned(), |colour| colours.of(colour));
     let mut style = match paint.stroke {
-        Some(stroke) => format!("fill: {fill}; stroke: var({}); stroke-width: {}", colour_variable(stroke), n(paint.width)),
+        Some(stroke) => format!("fill: {fill}; stroke: {}; stroke-width: {}", colours.of(stroke), n(paint.width)),
         None => format!("fill: {fill}"),
     };
     if paint.dashed && paint.stroke.is_some() {
@@ -161,6 +194,17 @@ pub fn svg(drawing: &Drawing, theme: Theme) -> String {
 /// The SVG of a drawing with the values of a run over it (`docs/cli.md`, 7.3): the banner above the drawing, which makes
 /// the image taller, then the veils, the hatching and the counters, then the bubbles, each in a `<g data-value>`.
 pub fn svg_with(drawing: &Drawing, overlay: Option<&Overlay>, theme: Theme) -> String {
+    write_svg(drawing, overlay, theme, Colours::Variables)
+}
+
+/// The same SVG for a tool that is not a browser (`docs/ide.md`, 2): its colours are the values of one theme, with no CSS
+/// variable and no media query.
+pub fn svg_of_values(drawing: &Drawing, overlay: Option<&Overlay>, dark: bool) -> String {
+    let theme = if dark { Theme::Dark } else { Theme::Light };
+    write_svg(drawing, overlay, theme, Colours::values(&drawing.style, dark))
+}
+
+fn write_svg(drawing: &Drawing, overlay: Option<&Overlay>, theme: Theme, colours: Colours) -> String {
     let mut out = String::new();
     let top = overlay.map_or(0, |overlay| overlay.top);
     let width = n(drawing.width.max(overlay.map_or(0, |overlay| overlay.width)));
@@ -176,30 +220,26 @@ pub fn svg_with(drawing: &Drawing, overlay: Option<&Overlay>, theme: Theme) -> S
         attribute("data-drawn", "false", &mut out);
     }
     out.push_str(">\n<style>\n");
-    let written = written_colours(drawing, overlay);
-    match theme {
-        Theme::Both => {
-            let _ = writeln!(out, "svg {{ {} }}", values(&drawing.style, &written, false, drawing.by_type));
-            let _ = writeln!(out, "@media (prefers-color-scheme: dark) {{ svg {{ {} }} }}", values(&drawing.style, &written, true, drawing.by_type));
-        }
-        Theme::Light => {
-            let _ = writeln!(out, "svg {{ {} }}", values(&drawing.style, &written, false, drawing.by_type));
-        }
-        Theme::Dark => {
-            let _ = writeln!(out, "svg {{ {} }}", values(&drawing.style, &written, true, drawing.by_type));
+    if matches!(colours, Colours::Variables) {
+        let of = |dark| values(&drawing.style, &written_colours(drawing, overlay), dark, drawing.by_type);
+        let _ = writeln!(out, "svg {{ {} }}", of(theme == Theme::Dark));
+        if theme == Theme::Both {
+            let _ = writeln!(out, "@media (prefers-color-scheme: dark) {{ svg {{ {} }} }}", of(true));
         }
     }
     out.push_str("text { direction: ltr; unicode-bidi: isolate; white-space: pre; }\n</style>\n");
+    let ground = colours.token("canvas.fill");
     if top > 0 {
-        let _ = writeln!(out, "<rect y=\"{}\" width=\"{width}\" height=\"{height}\" style=\"fill: var(--canvas-fill)\"/>", n(-top));
+        let _ = writeln!(out, "<rect y=\"{}\" width=\"{width}\" height=\"{height}\" style=\"fill: {ground}\"/>", n(-top));
     } else {
-        let _ = writeln!(out, "<rect width=\"{width}\" height=\"{height}\" style=\"fill: var(--canvas-fill)\"/>");
+        let _ = writeln!(out, "<rect width=\"{width}\" height=\"{height}\" style=\"fill: {ground}\"/>");
     }
-    let icons = icons(drawing, &mut out);
+    let icons = icons(drawing, &colours, &mut out);
+    let pen = Pen { icons, colours };
     outlines(drawing, &mut out);
-    tiles(drawing, overlay, &mut out);
+    tiles(drawing, overlay, &pen.colours, &mut out);
     for shape in &drawing.loose {
-        write_shape(shape, &icons, &mut out);
+        write_shape(shape, &pen, &mut out);
     }
     for group in &drawing.groups {
         out.push_str("<g");
@@ -238,25 +278,25 @@ pub fn svg_with(drawing: &Drawing, overlay: Option<&Overlay>, theme: Theme) -> S
             }
         }
         for shape in &group.shapes {
-            write_shape(shape, &icons, &mut out);
+            write_shape(shape, &pen, &mut out);
         }
         out.push_str("</g>\n");
     }
     for layer in overlay.iter().flat_map(|overlay| overlay.under.iter()) {
-        group(&layer.shapes, &icons, &mut out);
+        group(&layer.shapes, &pen, &mut out);
     }
     for mark in &drawing.marks {
         out.push_str("<g");
         attribute("data-code", &mark.code, &mut out);
         out.push_str(">\n");
         for shape in &mark.shapes {
-            write_shape(shape, &icons, &mut out);
+            write_shape(shape, &pen, &mut out);
         }
         out.push_str("</g>\n");
     }
     if let Some(overlay) = overlay {
         if !overlay.banner.is_empty() {
-            group(&overlay.banner, &icons, &mut out);
+            group(&overlay.banner, &pen, &mut out);
         }
         for bubble in &overlay.bubbles {
             out.push_str("<g");
@@ -265,7 +305,7 @@ pub fn svg_with(drawing: &Drawing, overlay: Option<&Overlay>, theme: Theme) -> S
             escape(&bubble.title, &mut out);
             out.push_str("</title>\n");
             for shape in &bubble.layer.shapes {
-                write_shape(shape, &icons, &mut out);
+                write_shape(shape, &pen, &mut out);
             }
             out.push_str("</g>\n");
         }
@@ -275,24 +315,24 @@ pub fn svg_with(drawing: &Drawing, overlay: Option<&Overlay>, theme: Theme) -> S
 }
 
 /// Shapes in a `<g>` of their own, with no attribute.
-fn group(shapes: &[Shape], icons: &[String], out: &mut String) {
+fn group(shapes: &[Shape], pen: &Pen, out: &mut String) {
     out.push_str("<g>\n");
     for shape in shapes {
-        write_shape(shape, icons, out);
+        write_shape(shape, pen, out);
     }
     out.push_str("</g>\n");
 }
 
-fn runs(runs: &[Run], out: &mut String) {
+fn runs(runs: &[Run], colours: &Colours, out: &mut String) {
     match runs {
         [one] => {
-            let _ = write!(out, " style=\"fill: var({})\">", variable(one.token));
+            let _ = write!(out, " style=\"fill: {}\">", colours.token(one.token));
             escape(&one.text, out);
         }
         _ => {
             out.push('>');
             for run in runs {
-                let _ = write!(out, "<tspan style=\"fill: var({})\">", variable(run.token));
+                let _ = write!(out, "<tspan style=\"fill: {}\">", colours.token(run.token));
                 escape(&run.text, out);
                 out.push_str("</tspan>");
             }
@@ -327,33 +367,33 @@ fn mark(at: (i64, i64), way: (i64, i64), style: &WireStyle, data: &mut String) {
 }
 
 /// The path of the marks of a wire.
-fn marks_path(data: &str, style: &WireStyle) -> String {
+fn marks_path(data: &str, style: &WireStyle, colours: &Colours) -> String {
     let paint = if style.pattern == Pattern::Beads {
-        format!("fill: var({}); stroke: none", variable(style.token))
+        format!("fill: {}; stroke: none", colours.token(style.token))
     } else {
-        format!("fill: none; stroke: var({}); stroke-width: {}", variable(style.ground), n(crate::shape::CHEVRON_STROKE))
+        format!("fill: none; stroke: {}; stroke-width: {}", colours.token(style.ground), n(crate::shape::CHEVRON_STROKE))
     };
     format!("<path d=\"{}\" style=\"{paint}\"/>", data.trim_end())
 }
 
 /// The `<pattern>` of the marks of a wire that runs right, one mark in the middle of a tile as wide as the wire: its id, a
 /// hash of what it draws as that of an icon, and the element after it.
-fn tile(row: &Row, style: &WireStyle) -> (String, String) {
+fn tile(row: &Row, style: &WireStyle, colours: &Colours) -> (String, String) {
     let mut data = String::new();
     mark((row.step / 2, style.width / 2), (1, 0), style, &mut data);
     let (width, height) = (n(row.step), n(style.width));
-    let body = format!(" patternUnits=\"userSpaceOnUse\" width=\"{width}\" height=\"{height}\">{}</pattern>", marks_path(&data, style));
+    let body = format!(" patternUnits=\"userSpaceOnUse\" width=\"{width}\" height=\"{height}\">{}</pattern>", marks_path(&data, style, colours));
     (format!("marks-{:016x}", fnv(body.as_bytes())), body)
 }
 
 /// The patterns that the long stretches of the wires use, each once.
-fn tiles(drawing: &Drawing, overlay: Option<&Overlay>, out: &mut String) {
+fn tiles(drawing: &Drawing, overlay: Option<&Overlay>, colours: &Colours, out: &mut String) {
     let mut found = std::collections::BTreeMap::new();
     for shape in shapes(drawing, overlay) {
         if let Shape::Wire { points, style } = shape
             && let Some(row) = rows(points, style).iter().find(|row| row.count > MARKS)
         {
-            found.extend([tile(row, style)]);
+            found.extend([tile(row, style, colours)]);
         }
     }
     if found.is_empty() {
@@ -368,7 +408,7 @@ fn tiles(drawing: &Drawing, overlay: Option<&Overlay>, out: &mut String) {
 
 /// The marks of one long stretch: a rectangle from half a step before the first to half a step after the last, turned the
 /// way that the wire runs, whose corner is that of the first tile.
-fn long_row(row: &Row, style: &WireStyle, out: &mut String) {
+fn long_row(row: &Row, style: &WireStyle, colours: &Colours, out: &mut String) {
     let Row { first: (x, y), way: (dx, dy), count, step } = *row;
     let (along, across) = (step / 2, style.width / 2);
     let corner = (x - dx * along + dy * across, y - dy * along - dx * across);
@@ -385,7 +425,7 @@ fn long_row(row: &Row, style: &WireStyle, out: &mut String) {
         n(style.width),
         n(corner.0),
         n(corner.1),
-        tile(row, style).0
+        tile(row, style, colours).0
     );
 }
 
@@ -405,19 +445,19 @@ fn outlines(drawing: &Drawing, out: &mut String) {
     out.push_str("</defs>\n");
 }
 
-fn icons(drawing: &Drawing, out: &mut String) -> Vec<String> {
+fn icons(drawing: &Drawing, colours: &Colours, out: &mut String) -> Vec<String> {
     if drawing.icons.is_empty() {
         return Vec::new();
     }
     out.push_str("<defs>\n");
     let mut ids = Vec::new();
-    let mut written: std::collections::HashMap<u64, Vec<String>> = std::collections::HashMap::new();
+    let mut written: HashMap<u64, Vec<String>> = HashMap::new();
     for icon in &drawing.icons {
         let mut body = String::new();
         attribute("viewBox", &format!("0 0 {} {}", icon.grid.0, icon.grid.1), &mut body);
         body.push_str(" overflow=\"hidden\">\n");
         for item in &icon.items {
-            icon_item(item, &mut body);
+            icon_item(item, colours, &mut body);
         }
         let hash = fnv(body.as_bytes());
         let bodies = written.entry(hash).or_default();
@@ -442,22 +482,23 @@ fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
-fn write_shape(shape: &Shape, icons: &[String], out: &mut String) {
+fn write_shape(shape: &Shape, pen: &Pen, out: &mut String) {
+    let colours = &pen.colours;
     match shape {
         Shape::Rect { x, y, width, height, radius, paint } => {
             let _ = write!(out, "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"", n(*x), n(*y), n(*width), n(*height));
             if *radius > 0 {
                 let _ = write!(out, " rx=\"{}\"", n(*radius));
             }
-            let _ = writeln!(out, " style=\"{}\"/>", style(paint));
+            let _ = writeln!(out, " style=\"{}\"/>", style(paint, colours));
         }
         Shape::Circle { x, y, radius, paint } => {
-            let _ = writeln!(out, "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" style=\"{}\"/>", n(*x), n(*y), n(*radius), style(paint));
+            let _ = writeln!(out, "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" style=\"{}\"/>", n(*x), n(*y), n(*radius), style(paint, colours));
         }
         Shape::Poly { points, closed, paint } => {
             let points: Vec<String> = points.iter().map(|(x, y)| format!("{},{}", n(*x), n(*y))).collect();
             let element = if *closed { "polygon" } else { "polyline" };
-            let _ = writeln!(out, "<{element} points=\"{}\" style=\"{}\"/>", points.join(" "), style(paint));
+            let _ = writeln!(out, "<{element} points=\"{}\" style=\"{}\"/>", points.join(" "), style(paint, colours));
         }
         Shape::Text { x, y, size, runs: text, ground, .. } => {
             if text.is_empty() {
@@ -468,21 +509,21 @@ fn write_shape(shape: &Shape, icons: &[String], out: &mut String) {
                 let _ = writeln!(
                     out,
                     "<rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" style=\"{}\"/>",
-                    style(&Paint::fill(ground.token))
+                    style(&Paint::fill(ground.token), colours)
                 );
             }
             let _ = write!(out, "<text x=\"{}\" y=\"{}\" font-size=\"{}\"", n(*x), n(*y), decimal(i128::from(*size), 2));
-            runs(text, out);
+            runs(text, colours, out);
             out.push_str("</text>\n");
         }
         Shape::Outline { x, y, outline, paint, .. } => {
-            let _ = writeln!(out, "<use href=\"#outline-{outline}\" x=\"{}\" y=\"{}\" style=\"{}\"/>", n(*x), n(*y), style(paint));
+            let _ = writeln!(out, "<use href=\"#outline-{outline}\" x=\"{}\" y=\"{}\" style=\"{}\"/>", n(*x), n(*y), style(paint, colours));
         }
         Shape::Icon { x, y, width, height, icon } => {
-            let Some(id) = icons.get(*icon) else { return };
+            let Some(id) = pen.icons.get(*icon) else { return };
             let _ = writeln!(out, "<use href=\"#{id}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>", n(*x), n(*y), n(*width), n(*height));
         }
-        Shape::Wire { points, style } => wire(points, style, out),
+        Shape::Wire { points, style } => wire(points, style, colours, out),
     }
 }
 
@@ -512,27 +553,24 @@ fn dash_array(dashes: &[i64]) -> String {
 
 /// A wire, as its family draws it (notation 4.1): a stroke, the core of a sheath or a pipe, the ticks of an array, the
 /// chevrons of an error, the beads of a queue.
-fn wire(points: &[(i64, i64)], style: &WireStyle, out: &mut String) {
+fn wire(points: &[(i64, i64)], style: &WireStyle, colours: &Colours, out: &mut String) {
     let data = rounded(points);
-    let token = variable(style.token);
+    let token = colours.token(style.token);
     let dash = match style.pattern.dashes() {
         [] => String::new(),
         dashes => format!("; stroke-dasharray: {}", dash_array(dashes)),
     };
-    let _ = writeln!(out, "<path d=\"{data}\" style=\"fill: none; stroke: var({token}); stroke-width: {}{dash}\"/>", n(style.width));
+    let _ = writeln!(out, "<path d=\"{data}\" style=\"fill: none; stroke: {token}; stroke-width: {}{dash}\"/>", n(style.width));
     if let Some(core) = style.core {
-        let _ = writeln!(out, "<path d=\"{data}\" style=\"fill: none; stroke: var({}); stroke-width: {}\"/>", variable(core), n(style.core_width()));
+        let _ = writeln!(out, "<path d=\"{data}\" style=\"fill: none; stroke: {}; stroke-width: {}\"/>", colours.token(core), n(style.core_width()));
     }
     if style.ticks > 0 {
         // A tick is a dash across the whole width of the wire, 1 along, one per dimension, every 8: a rung of the wire's
         // color in a sheath, a cut showing the ground in a solid wire.
         let dashes = dash_array(style.tick_dashes());
-        let tick = if style.core.is_some() { token } else { variable(style.ground) };
-        let _ = writeln!(
-            out,
-            "<path d=\"{data}\" style=\"fill: none; stroke: var({tick}); stroke-width: {}; stroke-dasharray: {dashes}\"/>",
-            n(style.width)
-        );
+        let tick = if style.core.is_some() { token } else { colours.token(style.ground) };
+        let _ =
+            writeln!(out, "<path d=\"{data}\" style=\"fill: none; stroke: {tick}; stroke-width: {}; stroke-dasharray: {dashes}\"/>", n(style.width));
     }
     let (long, short): (Vec<Row>, Vec<Row>) = rows(points, style).into_iter().partition(|row| row.count > MARKS);
     let mut data = String::new();
@@ -540,18 +578,18 @@ fn wire(points: &[(i64, i64)], style: &WireStyle, out: &mut String) {
         mark(at, way, style, &mut data);
     }
     if !data.is_empty() {
-        let _ = writeln!(out, "{}", marks_path(&data, style));
+        let _ = writeln!(out, "{}", marks_path(&data, style, colours));
     }
     for row in &long {
-        long_row(row, style, out);
+        long_row(row, style, colours, out);
     }
 }
 
-fn icon_item(item: &IconItem, out: &mut String) {
-    let token = variable(item.token);
+fn icon_item(item: &IconItem, colours: &Colours, out: &mut String) {
+    let token = colours.token(item.token);
     // Round ends and joins, its own `width` or 1.5 units of its grid (spec 11.1).
-    let fill = if item.fill { format!("var({token})") } else { "none".to_owned() };
-    let paint = format!("fill: {fill}; stroke: var({token}); stroke-width: {}; stroke-linecap: round; stroke-linejoin: round", n(item.width));
+    let fill = if item.fill { token.as_str() } else { "none" };
+    let paint = format!("fill: {fill}; stroke: {token}; stroke-width: {}; stroke-linecap: round; stroke-linejoin: round", n(item.width));
     match &item.shape {
         IconShape::Rect { x, y, width, height, radius } => {
             out.push_str("<rect");
@@ -594,7 +632,7 @@ fn icon_item(item: &IconItem, out: &mut String) {
             attribute("y", y, out);
             attribute("font-size", size, out);
             out.push_str(" text-anchor=\"middle\"");
-            runs(text, out);
+            runs(text, colours, out);
             out.push_str("</text>\n");
         }
     }
@@ -643,7 +681,7 @@ mod tests {
         ];
         for ((dx, dy), transform) in transforms {
             let mut out = String::new();
-            wire(&[(0, 0), (dx * 480_000, dy * 480_000)], &style, &mut out);
+            wire(&[(0, 0), (dx * 480_000, dy * 480_000)], &style, &Colours::Variables, &mut out);
             let rows: Vec<&str> = out.lines().skip(1).collect();
             let [row] = rows.as_slice() else { panic!("{out}") };
             assert!(row.starts_with(&format!("<rect width=\"4784\" height=\"4\" transform=\"{transform}\" style=\"fill: url(#marks-")), "{row}");

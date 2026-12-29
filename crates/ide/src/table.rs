@@ -232,6 +232,7 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(STOP, "Abort", "End the run now").keyed_on_desktop(&["Shift+F5"]),
         row(REAL_HARDWARE, "Real hardware", "Run on the real instruments and devices, or on the simulation again"),
         row(OPEN_TRACE, "Open a trace…", "Show the values that a trace file holds"),
+        row(EXPORT_DIAGRAM, "Export the diagram…", "Write the diagram of the function, whole, in an SVG file"),
         // Help.
         row(HELP, "Help for this panel", "Show the help of what is selected, or go back from it to where the keyboard was").keyed(&["F1"]),
         session(TOGGLE_HELP),
@@ -447,7 +448,7 @@ mod tests {
         ("library", "check set_mask"),
         ("simulation", "describe"),
         ("run", "start wait status panel set_element abort trace queues"),
-        ("diagram", "svg"),
+        ("diagram", "svg export"),
         ("commands", "list describe execute batch"),
         ("history", "list"),
         ("node", "add delete set_template set_unit set_types move place reframe set_view set_label resize"),
@@ -501,6 +502,7 @@ mod tests {
             type_shown,
             back: true,
             forward: true,
+            no_export: None,
         })
     }
 

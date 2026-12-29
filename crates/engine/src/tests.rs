@@ -1229,6 +1229,95 @@ fn diagram_svg_draws_the_values_of_a_run_of_the_project() {
     assert_eq!((&schema["default"], &schema["maximum"]), (&json!(536_870_912_u64), &json!(4_294_967_296_u64)));
 }
 
+/// The tags of an SVG after its style, each without its colours and without the hash that names an icon.
+fn shapes_of(svg: &str) -> Vec<&str> {
+    let (_, body) = svg.split_once("</style>").unwrap();
+    body.split('<').map(|tag| tag.split(" style=").next().unwrap().split("icon-").next().unwrap()).collect()
+}
+
+/// `diagram.export` (commands.md 6.5): every arm of a function whose arms are in tabs on the canvas, in one theme with its colours
+/// as values, and as the settings of the reader draw it.
+#[test]
+fn diagram_export_writes_the_whole_function_as_the_reader_has_set_the_canvas() {
+    let (mut session, counting) = session();
+    counting.memory.put(
+        "/p/pick.lcf",
+        "labcraft 1\n\nfn pick(n: i64) -> (y: f64) {\n    y = match n {\n        0 => yield 11.0\n        _ => yield 22.0\n    }\n}\n",
+    );
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "pick" }));
+    assert!(!session.view().main.drawing.as_ref().unwrap().arms.is_empty(), "its arms are in tabs on the canvas");
+    let export = |session: &mut Session, params: Value| {
+        let path = params["path"].as_str().unwrap().to_owned();
+        assert_eq!(ok(session, "diagram.export", params), json!({ "written": path }));
+        String::from_utf8(counting.memory.get(format!("/p/{path}")).unwrap()).unwrap()
+    };
+    let light = export(&mut session, json!({ "function": "pick", "path": "doc/pick.svg" }));
+    let dark = export(&mut session, json!({ "function": "pick", "path": "dark.svg", "theme": "dark" }));
+    assert_eq!(shapes_of(&light), shapes_of(&dark));
+    assert_ne!(light, dark);
+    for svg in [&light, &dark] {
+        assert!(svg.contains(">11.0<") && svg.contains(">22.0<"), "both arms: {svg}");
+        assert!(!svg.contains("var(") && !svg.contains("@media"), "{svg}");
+    }
+    // With the colours by type off, the shapes are those of `diagram.svg`, which reads no setting.
+    ok(&mut session, "settings.set", json!({ "key": "appearance.color_by_type", "value": false }));
+    let plain = export(&mut session, json!({ "function": "pick", "path": "doc/pick.svg" }));
+    let drawn = ok(&mut session, "diagram.svg", json!({ "folder": ".", "functions": ["pick"], "theme": "light" }));
+    assert_eq!(shapes_of(&plain), shapes_of(drawn["diagrams"][0]["image"].as_str().unwrap()));
+    // The function need not be the one shown, and the standard view counts.
+    let compact = export(&mut session, json!({ "function": "double", "path": "double.svg" }));
+    ok(&mut session, "view.set_standard_view", json!({ "on": true }));
+    let standard = export(&mut session, json!({ "function": "double", "path": "double.svg" }));
+    assert_ne!(shapes_of(&compact), shapes_of(&standard));
+}
+
+/// What `diagram.export` refuses writes nothing: it is no step of the history, so a file that is no export stays as it is.
+#[test]
+fn diagram_export_refuses_what_it_cannot_draw_or_would_lose() {
+    let (mut session, counting) = session();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    counting.memory.put("/p/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    let to = |function: &str, path: &str| json!({ "function": function, "path": path });
+    let with_values = json!({ "function": "double", "path": "new.svg", "values": true });
+    let refused = [
+        (to("dobule", "new.svg"), "params.invalid"),
+        (to("double", "new.png"), "path.invalid"),
+        (to("double", "../new.svg"), "path.outside_project"),
+        (to("double", "logo.svg"), "path.exists"),
+        (with_values.clone(), "params.invalid"),
+    ];
+    for (params, code) in refused {
+        assert_eq!(error(&mut session, "diagram.export", params.clone()).code, code, "{params}");
+    }
+    assert_eq!(counting.memory.get("/p/logo.svg").as_deref(), Some(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".as_slice()));
+    assert!(counting.memory.get("/p/new.svg").is_none());
+    // The values of the run that the window shows.
+    counting.memory.put("/p/.labcraft/runs/double.trace.jsonl", trace_of("double", &[("double.lcf", MAIN)], 4.0, 8.0));
+    assert!(session.look_at_trace());
+    ok(&mut session, "diagram.export", with_values);
+    let written = counting.memory.get("/p/new.svg").unwrap();
+    assert!(String::from_utf8_lossy(&written).contains(">8.0<"));
+    // The canvas keeps the last drawing of a function that no longer draws; an export never gives it.
+    counting.memory.put("/p/double.lcf", DOUBLE_BROKEN);
+    session.files_changed();
+    assert!(session.view().main.kept);
+    let kept = error(&mut session, "diagram.export", to("double", "new.svg"));
+    assert!(kept.code == "params.invalid" && kept.message.contains("does not draw now"), "{}", kept.message);
+    assert_eq!(counting.memory.get("/p/new.svg"), Some(written));
+}
+
+/// The save dialog of the window gives a path anywhere on the disk; one that cannot be written says so.
+#[test]
+fn a_picture_goes_where_the_window_says() {
+    let (mut session, counting) = session();
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let export = crate::view::export::Export::default();
+    assert_eq!(session.export_at("double", Path::new("/elsewhere/d.svg"), export).unwrap(), json!({ "written": "/elsewhere/d.svg" }));
+    assert!(counting.memory.get("/elsewhere/d.svg").unwrap().starts_with(b"<svg"));
+    assert_eq!(session.export_at("double", Path::new("/p/double.lcf/d.svg"), export).unwrap_err().code, "file.unwritable");
+}
+
 #[test]
 fn the_viewer_opens_a_folder_of_the_project_and_shows_its_first_function() {
     let (mut session, _) = session();

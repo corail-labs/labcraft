@@ -30,6 +30,7 @@ use crate::session::Session;
 use crate::walk::slashed;
 use crate::workspace::Workspace;
 
+pub mod export;
 pub mod jumps;
 mod open_tabs;
 pub mod window;

@@ -73,7 +73,7 @@ pub use shape::{
 };
 pub use shift::shift_between;
 pub use surrounding::{FIRST_EVENT, Head, OTHER, Surrounding, other_of, other_tab, previewed, short_of, surrounding};
-pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_with};
+pub use svg::{FONT_FAMILY, SCHEMA, Theme, svg, svg_of_values, svg_with};
 pub use values::{
     Choice, Judged, Overlay, Sample, Selector, Series, Valued, expected, input_boxes, inputs_of, loops_inside, selected_node, selected_wire, series,
     values, wire_lines,

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use labcraft_cli::disk::Disk;
 use labcraft_diagram::style::Style;
 use labcraft_engine::view::OpenTabs;
+use labcraft_engine::view::export::Export;
 use labcraft_engine::{Config, gesture};
 use labcraft_ide::{Host, Notice, Reply, Snapshot};
 use labcraft_types::Limits;
@@ -184,6 +185,11 @@ impl Session {
         self.engine.open_trace_at(function, path).map(|()| Value::Null)
     }
 
+    /// Writes the picture of `function` at `path`, chosen in the window (`diagram.export`).
+    pub fn export_at(&mut self, function: &str, path: &Path, export: Export) -> Result<Value, CommandError> {
+        self.engine.export_at(function, path, export)
+    }
+
     /// The files watched changed: the session reads, checks and draws again.
     pub fn files_changed(&mut self) {
         self.engine.files_changed();
@@ -204,6 +210,8 @@ pub enum Message {
     },
     /// A trace chosen in the window, anywhere on the disk.
     OpenTrace(Option<String>, PathBuf),
+    /// The picture of a function, to write at a place chosen in the window, anywhere on the disk, and where to send the result.
+    Export(String, PathBuf, Export, Sender<Result<Value, CommandError>>),
     /// The detached tab where the user works.
     Working(Option<labcraft_engine::view::Opened>),
     /// The zoom of the canvas shown.
@@ -314,6 +322,13 @@ impl Handle {
     /// it changes shows in what is published.
     pub fn open_trace(&self, function: Option<String>, path: &Path) {
         let _ = self.sender.send(Message::OpenTrace(function, path.to_path_buf()));
+    }
+
+    /// Writes the picture of `function` at `path`, chosen in the window; the result comes on the reply.
+    pub fn export_diagram(&self, function: String, path: PathBuf, export: Export) -> Reply {
+        let (sender, reply) = Reply::channel();
+        let _ = self.sender.send(Message::Export(function, path, export, sender));
+        reply
     }
 
     /// Reads the settings of the project again if they did not read (commands.md 9.7).
@@ -462,6 +477,10 @@ fn run(mut session: Session, receiver: &Receiver<Message>, shared: &Mutex<Snapsh
             }
             Message::OpenTrace(function, path) => {
                 let _ = caught(|| session.open_trace_at(function.as_deref(), path));
+            }
+            // The frame that is published below reads the answer.
+            Message::Export(function, path, export, reply) => {
+                let _ = reply.send(caught(|| session.export_at(&function, &path, export)));
             }
             Message::Working(tab) => {
                 session.engine.set_working(tab);

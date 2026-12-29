@@ -326,6 +326,12 @@ impl Session {
         opened
     }
 
+    /// The picture of a function at `path`, as `diagram.export` writes it, for a file that the save dialog of the window
+    /// chose anywhere on the disk, which a command cannot name (`docs/commands.md`, 2).
+    pub fn export_at(&mut self, function: &str, path: &std::path::Path, export: crate::view::export::Export) -> Result<Value, CommandError> {
+        crate::view::export::export_at(self, function, path, &path.display().to_string(), export)
+    }
+
     /// A session that a window of the IDE shows: the commands of the window are enabled (commands.md 6.7, "The window").
     pub fn with_window(&mut self) {
         self.has_window = true;
@@ -511,6 +517,7 @@ impl Session {
             "functions.block" => crate::view::function_block(self, params),
             "simulation.describe" => simulations::describe(self, params),
             "diagram.svg" => crate::drawings::svg_command(self, params),
+            "diagram.export" => crate::view::export::command(self, params),
             "view.open" => crate::view::open(self, params),
             "view.show_function" => crate::view::show_function(self, author, params),
             "view.show_file" => crate::view::show_file(self, author, params),

@@ -39,6 +39,7 @@ use labcraft::updates::Checker;
 use labcraft_diagram::style;
 use labcraft_editor::Canvas;
 use labcraft_engine::settings as keyed;
+use labcraft_engine::view::export::Export;
 use labcraft_ide::catalog::{FOLDERS, Folder};
 use labcraft_ide::{Host, Ide, Lasting, LeftOpen, Notice, Outward, Reply, StartList};
 use serde::{Deserialize, Serialize};
@@ -560,6 +561,8 @@ enum Ask {
     Example(&'static Folder),
     /// A trace for the window that shows this function (the window that had focus), or for the window of the project.
     Trace(Option<String>),
+    /// Where the picture of this function goes.
+    Export(String, Export),
 }
 
 /// A project being opened: its session started, `view.open` not answered yet.
@@ -977,6 +980,10 @@ impl App {
             Outward::OpenTrace(function) => {
                 self.dialogs.ask(FileDialog::open().title("Open a trace").filter("Trace", &["jsonl"]), Ask::Trace(function))
             }
+            Outward::ExportDiagram(function, export) => {
+                let dialog = FileDialog::save().title("Export the diagram").file_name(format!("{function}.svg")).filter("SVG", &["svg"]);
+                self.dialogs.ask(dialog, Ask::Export(function, export));
+            }
             Outward::ConnectAgent => self.connect_agents(ctx),
             Outward::InstallUpdate(version) => self.install(ctx, &version),
             Outward::CancelUpdate => {
@@ -1138,6 +1145,7 @@ impl App {
                 Some(path) => path,
                 None => return,
             },
+            Answer::Saved { path, .. } => path,
             Answer::Unavailable(why) => {
                 self.ide.say(why);
                 return;
@@ -1157,6 +1165,11 @@ impl App {
             Ask::Trace(function) => {
                 if let Some(project) = &self.project {
                     project.open_trace(function, &path);
+                }
+            }
+            Ask::Export(function, export) => {
+                if let Some(project) = &self.project {
+                    self.ide.exporting(project.export_diagram(function, path, export));
                 }
             }
         }

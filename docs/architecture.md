@@ -1611,7 +1611,8 @@ structure is the one the developer picked, else the one the run took; the picks 
 another trace arrives (notation 6.1). The trace is looked at, not
 watched by `notify`: it may be in a folder above the one open, and a second is the time a person reads a run in. A trace
 replaced while it is read is read again, three times at most. `Session::open_trace_at` takes a trace that the window
-chose anywhere on the disk, which a command cannot name (commands.md 2): not a command, as `files_changed`. The watcher
+chose anywhere on the disk, which a command cannot name (commands.md 2): not a command, as `files_changed`, nor is
+`Session::export_at`, which writes the picture of `diagram.export` where the save dialog says. The watcher
 leaves out every path under a hidden name below what it watches, which a walk never reads: a run renaming its
 `.partial` in `.labcraft/runs/` would check the folder again.
 

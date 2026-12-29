@@ -183,7 +183,7 @@ pub(crate) fn refuse_case_twin(session: &Session, path: &Path, shown: &str, para
     }
 }
 
-fn unwritable(parameter: &str, shown: &str, error: &std::io::Error) -> CommandError {
+pub(crate) fn unwritable(parameter: &str, shown: &str, error: &std::io::Error) -> CommandError {
     CommandError::of("file.unwritable", parameter, format!("`{shown}` cannot be written: {}", io_text(error)))
 }
 

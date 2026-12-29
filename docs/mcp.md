@@ -96,7 +96,7 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
   reaches instruments (its effect `hardware`, io.md 4), and `destructiveHint`, since what a run writes with
   `file` is no step of the history; `commands_execute` is `openWorldHint` too, since its effects are those of the
   command it runs, `run.start` among them; every other hint is false. Every command that writes a file makes a
-  step of the history, which undo reverses, and `destructiveHint` is kept for a command whose effect the history cannot
+  step of the history, which undo reverses, but `diagram.export`, which replaces only an SVG of a diagram, and `destructiveHint` is kept for a command whose effect the history cannot
   undo ([architecture.md](architecture.md), 12.8).
 - **Two ids, one name:** `a.b_c` and `a_b.c` would give one tool name, so the registry refuses such a
   pair ([commands.md](commands.md), section 1).

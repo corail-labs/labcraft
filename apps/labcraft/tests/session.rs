@@ -403,3 +403,16 @@ fn a_new_project_is_main_in_an_empty_folder() {
     assert_eq!(labcraft::session::make_new_folder(&full.0).unwrap_err().code, "path.exists");
     assert_eq!(std::fs::read_to_string(full.0.join("main.lcf")).unwrap(), ONE);
 }
+
+/// `Export the diagram…`: the session writes the picture outside the project, where the save dialog said, or says why it did not.
+#[test]
+fn a_diagram_is_exported_where_the_window_says() {
+    let (folder, elsewhere) = (Folder::new(&[("main.lcf", ONE)]), Folder::new(&[]));
+    let session = spawn(&folder.0, false, None);
+    let export = labcraft_engine::view::export::Export::default();
+    let written = |path: PathBuf| session.export_diagram("main".to_owned(), path, export).wait(Duration::from_secs(30)).unwrap();
+    let path = elsewhere.0.join("main.svg");
+    assert_eq!(written(path.clone()).unwrap(), json!({ "written": path.display().to_string() }));
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with("<svg"));
+    assert_eq!(written(folder.0.join("main.lcf/main.svg")).unwrap_err().code, "file.unwritable");
+}

@@ -50,6 +50,7 @@ use kit_shell::status::{Entry, Middle, Segment};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
 use labcraft_editor::{Canvas, Helped, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::settings::{self as keyed, Stores, Values};
+use labcraft_engine::view::export::Export;
 use labcraft_engine::view::jumps::{self, Way};
 use labcraft_engine::view::{
     Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
@@ -74,6 +75,7 @@ mod console;
 mod context;
 mod detached;
 mod dispatch;
+mod export;
 mod field_list;
 mod grid;
 mod help;
@@ -165,6 +167,9 @@ pub struct Prefs {
     /// The part of the room of the `Inspector` and of the help that the help takes; none, [`foot::PART`].
     #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
     pub help_part: Option<f32>,
+    /// The theme of the last diagram exported, for the next one (ide.md 2).
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "is_default")]
+    pub export_dark: bool,
     /// The insertions of this user, the most recent first, which order quick insertion (notation 2.6): kept on their
     /// machine, with their settings.
     pub recent: Vec<String>,
@@ -225,6 +230,7 @@ impl Default for Prefs {
             folded_sections: BTreeSet::new(),
             help_folded: false,
             help_part: None,
+            export_dark: false,
             recent: Vec::new(),
             fields: Fields::default(),
             fields_taken: false,
@@ -326,6 +332,9 @@ pub enum Outward {
     /// Ask for a trace file, anywhere on the disk, and show its values over the function of the window that has focus,
     /// named here; none for the window of the project.
     OpenTrace(Option<String>),
+    /// `Export…` of the dialog `Export the diagram` (ide.md 2): ask where the picture of this function goes, have the session
+    /// write it there, and give its reply to [`Ide::exporting`].
+    ExportDiagram(String, Export),
     /// `Connect an AI agent` (ide.md 8): write the entry of the MCP server in the MCP clients found, then give the lines
     /// of what was done with [`Ide::connected_clients`].
     ConnectAgent,
@@ -478,6 +487,7 @@ pub struct Ide {
     /// The `Run` panel was shown at the last frame: the simulation files it offers are asked for again then.
     run_panel_shown: bool,
     connect: connect::Connect,
+    export: export::Dialog,
     /// Whether the app asks GitHub for a newer release (ide.md 2): the desktop, not the web, which always serves the latest.
     checks_updates: bool,
     /// The newer release found, its mark in the top bar and its dialog.
@@ -783,6 +793,7 @@ impl Ide {
             reaches_hardware: false,
             run_panel_shown: false,
             connect: connect::Connect::default(),
+            export: export::Dialog::default(),
             checks_updates: false,
             updates: updates::Notice::default(),
             unskip: false,
@@ -1137,6 +1148,24 @@ impl Ide {
     /// What `Connect an AI agent` did, a line for each client (mcp.md 9), shown until the user closes it.
     pub fn connected_clients(&mut self, lines: Vec<String>) {
         self.connect = connect::Connect::Done(lines);
+    }
+
+    /// The session writes the picture of a diagram: the status bar says where it is, or why it could not be written.
+    pub fn exporting(&mut self, reply: Reply) {
+        self.pending.push(("diagram.export".to_owned(), reply));
+    }
+
+    /// The function that `Export the diagram…` acts on in a window, or why it does not: an export never shows a drawing that is not
+    /// that of the file.
+    fn exportable<'a>(&self, shown: &'a WindowShown) -> Result<&'a str, &'static str> {
+        let function = shown.function.as_deref().ok_or("Open a function first")?;
+        if self.in_memory {
+            Err(catalog::EXPORT_IN_MEMORY)
+        } else if shown.kept || !shown.drawn {
+            Err("This function does not draw now: see Problems")
+        } else {
+            Ok(function)
+        }
     }
 
     /// Whether the window offers `Connect an AI agent` and the commands about the agents: where it shows something of
@@ -1914,6 +1943,11 @@ impl Ide {
         }
         self.show_settings(ui.ctx(), host, &view, &mut outward);
         self.connect.show(ui.ctx());
+        let mut dark = self.prefs.export_dark;
+        if let Some((function, export)) = self.export.show(ui.ctx(), &mut dark) {
+            outward.push(Outward::ExportDiagram(function, export));
+        }
+        self.prefs_changed |= std::mem::replace(&mut self.prefs.export_dark, dark) != dark;
         if std::mem::take(&mut self.unskip) {
             self.write_setting(keyed::UPDATES_SKIPPED, Value::Null, false, host, &view, &mut outward);
         }
@@ -2301,6 +2335,7 @@ impl Ide {
         // Each with the tab whose window says it: that of the gesture, or that of the function.
         let mut failures: Vec<(Option<Opened>, String)> = Vec::new();
         let (mut undone, mut redone) = (None, None);
+        let mut exported = None;
         self.pending.retain(|(id, reply)| match reply.take() {
             None => true,
             Some(Ok(result)) => {
@@ -2308,6 +2343,7 @@ impl Ide {
                 match id.as_str() {
                     "history.undo" => (undone, redone) = (number.zip(step_named(&result)).map(|step| (reply.window(), step)), None),
                     "history.redo" => redone = number,
+                    "diagram.export" => exported = result.get("written").and_then(Value::as_str).map(|path| format!("Exported to `{path}`")),
                     _ => {}
                 }
                 false
@@ -2317,6 +2353,9 @@ impl Ide {
                 false
             }
         });
+        if let Some(exported) = exported {
+            self.tell(exported);
+        }
         // The failures after these are those of edits.
         let said = failures.len();
         let mut moved_back = Vec::new();
@@ -3279,6 +3318,7 @@ impl Ide {
             type_shown: shown.function.is_none() && shown.type_file.is_some(),
             back: view.jumps.next(Way::Back, from.as_ref()).is_some(),
             forward: view.jumps.next(Way::Forward, from.as_ref()).is_some(),
+            no_export: self.exportable(shown).err(),
         }
     }
 
@@ -3315,6 +3355,7 @@ impl Ide {
                     item_state(!held, checked)
                 }
                 _ if catalog::help_page(id).is_some() => item_state(true, None),
+                keys::EXPORT_DIAGRAM => item_state(offers.no_export.is_none(), None),
                 keys::CONNECT_AGENT => item_state(!self.connect.is_open(), None),
                 keys::CHECK_UPDATES => item_state(!self.updates.is_checking(), None),
                 keys::REAL_HARDWARE => item_state(true, Some(self.bench(shown) == running::RunOn::RealHardware)),
@@ -5473,6 +5514,14 @@ impl Ide {
                 }
             }
             keys::OPEN_TRACE => outward.push(Outward::OpenTrace(self.working_function(view))),
+            keys::EXPORT_DIAGRAM => {
+                let window = self.target(view);
+                match self.exportable(window) {
+                    // As the canvas shows them.
+                    Ok(function) => self.export.open(function, window.overlay.is_some() && self.settings.values_shown),
+                    Err(why) => self.say(format!("Export the diagram: {why}")),
+                }
+            }
             keys::RUN => {
                 let Some(host) = host else {
                     self.say("Run: open a project first");
