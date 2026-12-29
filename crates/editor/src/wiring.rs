@@ -158,25 +158,67 @@ fn reader_entry(drawing: &Drawing, reader: &Port) -> Option<String> {
     Some(wire_end(reader))
 }
 
-/// The wires drawn but for the one that ends at `reader`, whose place a new one takes: the body of each, and its name in a `wire` entry of
-/// `layout` (spec 11).
+/// The wires drawn as they stay once a new one ends at `reader`: the body of each, and its name in a `wire` entry of `layout` (spec 11). The
+/// one that ends there now goes. At an output of the function, the node that gave it takes another name (notation 2.4), so those that end at
+/// that node have no name of the output any more.
 fn other_entries<'d>(drawing: &'d Drawing, reader: &'d Port) -> impl Iterator<Item = (usize, &'d str)> {
-    let ends = move |body: usize, path: &Path| body == reader.body && path.last() == Some(&(reader.x, reader.y));
-    drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(move |wire| {
-        let apart = wire.entries.iter().zip(&wire.readers).filter(move |(_, (_, path))| !ends(wire.body, path));
-        apart.filter_map(move |(entry, _)| Some((wire.body, entry.as_deref()?)))
+    let output = reader.name.strip_prefix("output ");
+    let gives = move |body: usize| body == 0 || owner_of(drawing, body).is_some_and(|node| node.body == 0 && Some(node.name.as_str()) == output);
+    let renamed = move |body: usize, entry: &str| {
+        let end = entry.split_once(" -> ").and_then(|(_, end)| end.split('.').next());
+        output.is_some() && end == output && gives(body)
+    };
+    drawing.groups.iter().enumerate().filter_map(|(index, group)| Some((index, group.wire.as_ref()?))).flat_map(move |(index, wire)| {
+        let replaced = replaced_entry(drawing, (index, wire), reader);
+        let others = wire.entries.iter().enumerate().filter(move |(rank, _)| Some(*rank) != replaced);
+        others.filter_map(move |(_, entry)| entry.as_deref().filter(|entry| !renamed(wire.body, entry)).map(|entry| (wire.body, entry)))
     })
+}
+
+/// The entry of `wire`, the group `index`, that ends at `reader`: by where it ends, or by its name where the arms are in tabs, whose
+/// terminals stand on the edge of the structure and not where the wire of each arm ends.
+fn replaced_entry(drawing: &Drawing, (index, wire): (usize, &labcraft_diagram::WireOf), reader: &Port) -> Option<usize> {
+    if wire.body == reader.body
+        && let Some(rank) = wire.readers.iter().position(|(_, path)| path.last() == Some(&(reader.x, reader.y)))
+    {
+        return Some(rank);
+    }
+    let own = Some(format!("{} -> {}", reader.value, reader_entry(drawing, reader)?));
+    (reader.group == Some(index)).then(|| wire.entries.iter().position(|entry| *entry == own)).flatten()
+}
+
+/// Whether the wire `crossing` of `value` enters `structure` by a second name of the value too (`n = g`, both read inside), once a new one ends
+/// at `reader`: each has its notch, which shows `value`, and the wires that leave that notch inside carry the second name.
+fn enters_by_another_name(drawing: &Drawing, crossing: &str, (value, structure): (&str, &str), reader: &Port) -> bool {
+    let wire_of = |group: Option<usize>| group.and_then(|index| Some((index, drawing.groups.get(index)?.wire.as_ref()?)));
+    drawing.ports.iter().filter(|port| port.notch).any(|notch| {
+        let of_structure = notch.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|node| node.name == structure);
+        let crosses = || wire_of(notch.group).is_some_and(|(_, wire)| wire.entries.iter().flatten().any(|entry| entry == crossing));
+        let read_by_another = || {
+            wire_of(notch.leads).is_some_and(|(index, wire)| {
+                wire.value != value && wire.entries.len() > usize::from(replaced_entry(drawing, (index, wire), reader).is_some())
+            })
+        };
+        of_structure && crosses() && read_by_another()
+    })
+}
+
+/// The structure whose frame is `body`; none for the frame of the function.
+fn owner_of(drawing: &Drawing, body: usize) -> Option<&labcraft_diagram::Placed> {
+    drawing.bodies.get(body)?.owner.and_then(|owner| drawing.placed.get(owner))
 }
 
 /// The wire of `value` that crosses the edge of `structure`, as an entry names it beside the wires `others` (spec 11): by its input when the
 /// value reaches the structure by another wire too, a carry, or one inside that ends at the structure itself, as a `yield` does and as the
-/// new one does when it `ends_there`. The selector serves as the notch of its value and is then the input 0, which `wire.route` does not
-/// write yet: None.
-fn crossing_entry(drawing: &Drawing, others: &[(usize, &str)], value: &str, structure: &str, ends_there: bool) -> Option<String> {
+/// new one does when it `ends_there`. None where `wire.route` writes no such entry: beside a wire of the value read by a second name, and for
+/// the selector, which serves as the notch of its value and is then the input 0.
+fn crossing_entry(drawing: &Drawing, others: &[(usize, &str)], (value, structure): (&str, &str), reader: &Port, ends_there: bool) -> Option<String> {
     let whole = format!("{value} -> {structure}");
     let (crossing, selector) = (format!("{whole}.{value}"), format!("{whole}.0"));
-    let owner = |body: usize| drawing.bodies.get(body).and_then(|found| found.owner).and_then(|owner| drawing.placed.get(owner));
-    let inside = |body: usize| owner(body).is_some_and(|node| node.name == structure);
+    if enters_by_another_name(drawing, &crossing, (value, structure), reader) {
+        return None;
+    }
+    let inside = |body: usize| owner_of(drawing, body).is_some_and(|node| node.name == structure);
     let drawn = |name: &str| others.iter().any(|&(_, other)| other == name);
     let selects = drawn(&selector) && !drawn(&crossing);
     let another = |name: &str| name.strip_prefix(&whole).and_then(|rest| rest.strip_prefix('.')).is_some_and(|input| !input.contains('.'));
@@ -672,7 +714,7 @@ impl Wiring {
             let name = match into {
                 Some(structure) if through.is_empty() => {
                     let ends_there = end.as_ref() == Some(&structure);
-                    crossing_entry(drawing, &others, &source.value, &structure, ends_there)
+                    crossing_entry(drawing, &others, (&source.value, &structure), reader, ends_there)
                 }
                 Some(structure) => Some(format!("{} -> {structure}", source.value)),
                 // None for a reader that `wire.route` cannot name: a value of a variadic parameter, or one of several wires of one name, as

@@ -179,10 +179,15 @@ fn shared_yield() -> String {
 
 /// What the clicks on these points of the canvas ask for, `text` shown at 100 % from its corner.
 fn asked_by(text: &str, clicks: impl Fn(&Drawing) -> Vec<Pos2>) -> Vec<Intent> {
+    asked_in(text, &ViewState::default(), clicks)
+}
+
+/// As [`asked_by`], drawn in `view`.
+fn asked_in(text: &str, view: &ViewState, clicks: impl Fn(&Drawing) -> Vec<Pos2>) -> Vec<Intent> {
     let ctx = context();
     install_fonts(&ctx);
     let mut canvas = Canvas::new();
-    let drawing = drawing(text, &ViewState::default());
+    let drawing = drawing(text, view);
     canvas.set_drawing(drawing.clone(), false);
     canvas.set_viewport(1.0, Vec2::ZERO);
     let shown = on_wire();
@@ -271,6 +276,54 @@ fn a_bend_outside_of_a_structure_is_kept_beside_a_yield_of_the_same_value() {
         let routes = names.iter().zip([(40, low), via]).map(|(name, bend)| ((*name).to_owned(), vec![bend])).collect();
         assert!(intents.contains(&into_the_arm(value, arm, routes)), "{intents:?}\n{text}");
         assert_eq!(left_out(&intents), said, "{intents:?}\n{text}");
+    }
+}
+
+/// A wire to an output of the function takes the name of the output from the node that gave it, so a wire that ends at that node, inside of
+/// it (`last c`) or at its edge, has another name once the new one is written, and the bend is kept.
+#[test]
+fn a_bend_to_an_output_is_kept_beside_the_wires_of_the_node_that_gave_it() {
+    for lines in ["last c", "n = core.not(c)\n        last n"] {
+        let text =
+            format!("labcraft 1\n\nuse core\n\nfn main(xs: [f64], c: bool) -> (y: bool) {{\n    y = for v in xs {{\n        {lines}\n    }}\n}}\n");
+        let low = below(&drawing(&text, &ViewState::default()));
+        let intents = asked_by(&text, |drawing| vec![given(drawing, "c"), on_grid(drawing, (40, low)), port_of(drawing, "output y", true)]);
+        assert!(intents.contains(&wired("c", "output y", true, vec![("c -> y".to_owned(), vec![(40, low)])])), "{intents:?}\n{text}");
+        assert_eq!(left_out(&intents), Vec::<&str>::new(), "{text}");
+    }
+}
+
+/// The wire of a `yield` drawn again replaces the one of its name, in tabs too, where the arms share the terminal of the structure.
+#[test]
+fn a_bend_of_a_yield_drawn_again_is_kept_with_the_arms_in_tabs() {
+    let text = two_arms("e: error, n1: f64, c: f64", "handle e", ("ok", "core.mul(n1, c)"), "_ => yield c").replacen("yield a\n", "yield n1\n", 1);
+    for tabs in [false, true] {
+        let view = ViewState { tabs, ..ViewState::default() };
+        let drawn = drawing(&text, &view);
+        let (via, _) = low_in_the_frame_of(&drawn, yield_of(&drawn, "ok"));
+        let intents = asked_in(&text, &view, |drawing| {
+            let end = yield_of(drawing, "ok");
+            vec![given(drawing, "n1"), low_in_the_frame_of(drawing, end).1, wiring::centre(&drawing.ports[end])]
+        });
+        assert!(intents.contains(&into_the_arm("n1", "ok", vec![("n1 -> y".to_owned(), vec![via])])), "tabs: {tabs}, {intents:?}");
+        assert_eq!(left_out(&intents), Vec::<&str>::new(), "tabs: {tabs}");
+    }
+}
+
+/// Read inside by a second name too (`n = g`), the value enters the structure by two wires of one name outside, `g -> y.g`, which no command
+/// tells apart: the wire is written without the bend outside. Once the new wire takes the one reader of `n`, a single wire enters.
+#[test]
+fn a_bend_outside_of_a_structure_that_reads_a_second_name_of_the_value_is_left_out() {
+    let said = "1 bend left out: the file cannot keep them where the wire goes";
+    for (first, second, names, tips) in [("g", "n", &[][..], &[said][..]), ("n", "g", &["g -> y.g"][..], &[][..])] {
+        let text = format!(
+            "labcraft 1\n\nuse core\n\nfn main(g: f64, mode: i32) -> (y: f64) {{\n    n = g\n    y = match mode {{\n        0 => {{\n            a = core.mul(2.0, {first})\n            yield a\n        }}\n        _ => {{\n            b = core.add(2.0, {second})\n            yield g\n        }}\n    }}\n}}\n"
+        );
+        let low = below(&drawing(&text, &ViewState::default()));
+        let intents = asked_by(&text, |drawing| vec![given(drawing, "g"), on_grid(drawing, (40, low)), port_of(drawing, "a.b", true)]);
+        let routes = names.iter().map(|name| ((*name).to_owned(), vec![(40, low)])).collect();
+        assert!(intents.contains(&wired("g", "a.b", true, routes)), "{intents:?}\n{text}");
+        assert_eq!(left_out(&intents), tips, "{text}");
     }
 }
 
