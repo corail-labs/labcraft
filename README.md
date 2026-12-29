@@ -214,6 +214,7 @@ The order can change; [docs/roadmap.md](docs/roadmap.md) says what each release 
 | [docs/acceptance-0.7.0.md](docs/acceptance-0.7.0.md) | The scenarios that release 0.7.0, several loops, passes, and what they gave on a real bench |
 | [docs/acceptance-0.8.0.md](docs/acceptance-0.8.0.md) | The scenarios that release 0.8.0, drawing with the mouse, passes, and what got in the way |
 | [docs/acceptance-0.9.0.md](docs/acceptance-0.9.0.md) | The scenarios that release 0.9.0, the structure of the IDE, passes, and what is still to try |
+| [docs/acceptance-0.10.0.md](docs/acceptance-0.10.0.md) | The scenarios that release 0.10.0, libraries, is to pass |
 | [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, by subject, with a table of the crates |
 | [docs/ir.md](docs/ir.md) | The dataflow IR that a checked program is lowered to and the runtime runs: regions, one node per line, origins, invariants |
 | [docs/decisions.md](docs/decisions.md) | The project decisions: options, recommendation, status |

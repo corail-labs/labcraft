@@ -1428,6 +1428,93 @@ The fuzz of `edit` (architecture 12.10) runs the commands that edit with the oth
 
 **The settings.** `editor.right_click`, `editor.click_terminal` and `view.constant_names` are in 9.7.
 
+### 9.12 Libraries *(planned)*
+
+Release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md); spec 4.2 to 4.4). These commands join the catalog of 6.7
+when they are built. Each writes a part of a `labcraft.toml` and keeps the rest as written, its comments and its order
+included; `file.write` and the others of 6.2 still refuse that name.
+
+| Command | Parameters | What it does |
+|---|---|---|
+| `library.create` | `path`, *`description`*, *`expected_revision`* | Makes a library: its folder and its manifest, with `name` and `version = "0.1.0"`. A folder that exists is `path.exists`; the name of a shipped library, or of one of `dependencies`, is `name.taken` |
+| `library.set_manifest` | `folder`, *`version`*, *`description`*, *`license`*, *`expected_revision`* | Writes these keys of the manifest; `null` removes one. Makes the manifest when the library has none, with its `name`, but at the root of a project, where a `name` would make a library of it (spec 4): it is never written there. A `version` not of the form `1.2.3` is `params.invalid` |
+| `library.set_private` | `folder`, `name`, `private`, *`expected_revision`* | Puts a function or a type of the library in the list `private`, or takes it out; the key goes with its last name. What calls it from outside is not changed: `check` says so, in the `diagnostics` of the result. A name that the library does not have is `params.invalid`, except to take it out |
+| `library.rename` | `folder`, `name`, *`expected_revision`* | Renames a library of the project: its folder, its `name`, and every `use` and every name written with it in the project, in the same step. A name that `library.create` would refuse is refused as there; one already taken in a file it changes is `name.taken`, as for `function.rename`, and nothing is written. For a root that has a `name`, a library opened alone, the manifest and the files change, and the folder, which is the project open, keeps its name; a root without one is `params.invalid` |
+| `library.move` | `files`, `folder`, *`expected_revision`* | Moves functions and types to another library of the project (`.` for its root), every call and every use following in the same step |
+| `library.add` | `from`, *`mode`* (`"link"`), *`expected_revision`* | Uses a library of another folder. `mode` is `link` or `copy`: it writes its entry in `dependencies` of the manifest of the project, which it makes when there is none, or copies it into the project. The user's alone |
+| `library.copy_into_project` | `names`, *`expected_revision`* | Replaces libraries of `dependencies` by copies in the project, in one step. The user's alone |
+| `library.set_folder` | `name`, `from`, *`expected_revision`* | Writes another path for a library of `dependencies`. The one found there must have the same name. The user's alone |
+| `library.unlink` | `name`, *`expected_revision`* | Removes a library from `dependencies`; the table goes with its last entry, and the manifest when nothing else is left in it. The files that use it are not changed: `check` says which |
+
+`function.rename`, `type.rename`, `file.delete` and `library.move` keep the list `private` right, in the same step.
+All the commands of this table are steps of history, and `commands.batch` refuses them (`params.invalid`), as it does
+the others that make a file or write a manifest: its row names them.
+
+"The user's alone": the command is `agent.not_allowed` for an agent, attached to a window or under `labcraft-cli mcp`,
+since it reads a folder outside the project. `labcraft-cli exec` runs it: whoever types it is the user. An agent can
+make a library, set what its manifest says, and move functions; to use a folder outside, it asks the user.
+
+`functions.list` gives the private functions and types of the libraries of the project alone, each with
+`"private": true`; it has no function to judge from, so the reader does. Those of the other libraries are left out.
+
+**What they reach** outside the project:
+
+- **The files of a library of `dependencies`** are read as `<linked>/NAME/…`, and are never written, as those of
+  `<labcraft>/`: `file.read`, `view.show_function`, `view.show_file`, `functions.list` and the reports take and give
+  this name. An agent reads them too, since the user chose that folder. No other path outside the project is opened by
+  it.
+- **`from`**, in `library.add` and `library.set_folder`, is the one parameter that takes a folder outside the project,
+  absolute or relative to its root; the network and device paths of section 2 stay refused.
+
+**Moving functions.**
+
+`library.move` takes functions and types of one library of the project, at most 256 *(proposed)*, and puts them in
+another.
+
+- **What follows**: every call and every reference in the project gets its new name (`read_volts` becomes
+  `meas.read_volts`, and the other way when it comes home) with the `use` it needs; a `use` that nothing needs any
+  more goes. In the files moved, what stays in the library they leave is named from their new place. The entries of
+  `layout` follow, as for a rename: no block moves.
+- **What refuses it**, before anything is written: a file that calls what stays in a root without a `name`, which
+  nothing can use, or a private function or type that stays in the library it leaves; a cycle between the two
+  libraries; a function or a type of that name there, case aside (`path.exists`); a name that a changed file already
+  gives to a value, or that a library imported there has (`name.taken`). For what stays behind and for a cycle, the
+  error is `library.left_behind`, with in `needs` the files that would have to come too: the window offers to move
+  them all.
+- **`private`**: a private function leaves the list of the library it leaves, and arrives public, which the result
+  says.
+- A project that uses the library from another folder is not open here: its calls do not follow, and its `check` names
+  what is missing.
+
+**A library of another folder.**
+
+- **`library.add`** reads the folder first, and writes nothing when: it holds no library; its name is taken, by a
+  folder of the project, a shipped library or an entry (`name.taken`, with which one). Then it resolves every `use` of
+  the library as `check` would in this project: a library that it does not find is `library.missing`, with its name,
+  and one that it brings in its own `dependencies` under a name that another folder has here is `name.taken`. A folder
+  of the project that a linked library would need is missing to it (cli.md 3): the message proposes the copy. A
+  sub-library that uses the library above it is missing it: the message proposes to add that one. To link, a relative
+  path must exist: a folder of another drive can only be copied. A folder inside the project is `params.invalid`: it
+  is already a library of it.
+- **The name** is the `name` of its manifest, or that of its folder.
+- **A copy** takes the `.lcf`, the `.lct`, the simulation files and the manifest of the library and of its
+  sub-libraries, no hidden file and no link, byte for byte but the manifest, which gets `copied_from` and loses the
+  entries of `dependencies` that were copied. It takes with it the libraries of other folders that it uses: a project
+  never keeps half of what it needs. Each copy is a folder at the root of the project, under its name, and the entry
+  of the project for it goes. When another linked library uses one that would be copied, there would be two of that
+  name: the error is `name.taken`, with that library, and the window offers to copy both, as `names` takes several. A
+  copy whose files the history cannot keep (`--max-file-size`) is refused.
+- **Undo** gives back the link or removes the copy, in one step. It never writes in the original.
+- **A change in an original** is seen as a change of a file of the project is, and checked again; it is no step of the
+  history of the project, since the project did not change.
+- **Since last time.** `.labcraft/libraries.toml`, which git does not see, keeps the SHA-256 of what each library of
+  `dependencies` held when the project was last open on this computer. When it differs at the next opening, the window
+  says so once (ide.md 4). The first opening says nothing.
+
+Two errors join section 3: `library.left_behind` and `library.missing`. The first line of a trace (section 8) gains
+`libraries`: for each library of `dependencies` that the run read, its `name`, its `version` and its `path`; the
+SHA-256 of its files is in `files` already.
+
 ## 10. Left for later
 
 Each can be added without breaking anything above: the other commands of the viewer (zoom, pan), probes and breakpoints (M5),

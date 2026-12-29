@@ -86,7 +86,7 @@ their order and numbers may change.
 
 | Release | Exit criterion | Slice |
 |---|---|---|
-| 0.10.0, libraries | A user makes a library, with its manifest and its private functions, and uses it in another project | M2: user libraries; Libraries: `csv` (#636) |
+| 0.10.0, libraries | A user makes a library, with its manifest and its private functions, and uses it in another project ([acceptance-0.10.0.md](acceptance-0.10.0.md)) | M2: user libraries; Libraries: `csv` (#636) |
 | 0.11.0, the build | Written with its documents | — |
 | Later, the debugger | See the program run and stop it where one wants, the human as well as the agent | M5 |
 

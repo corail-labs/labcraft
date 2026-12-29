@@ -174,6 +174,42 @@ dependency that cannot be read is reported, since it is the cause; so are its ot
 warnings. The limits of the command line do not apply to the libraries built into the tool. A `--lib-path` that
 cannot be listed gets `LC0001` once and is skipped, and a file given there is wrong usage.
 
+**The whole manifest, and the libraries of another folder** *(planned)*, release 0.10.0
+([acceptance-0.10.0.md](acceptance-0.10.0.md)).
+
+The manifest of every library is read whole (spec 4.2). One that cannot be read (not TOML, larger than
+`--max-file-size`) is a warning, `LC0106`, and none of it is read: its private names are public, and its
+`dependencies` are unknown (`LC2004` in the files that use them). In a library that declares a native function, which
+only it may mark `always`, or a function written in LabCraft that receives a resource, which only it may mark
+`atomic`, it is the error `LC0105` instead, as today.
+
+A folder with a manifest and no other file is a library: it checks with no diagnostic, and `use` finds it. The order
+becomes:
+
+1. the primitives of the language, which cannot be replaced;
+2. the name that a manifest above the file gives to its own folder: `use meas.raw` in a file of `meas` (spec 4);
+3. a sub-folder `lib` of the `FOLDER` given to `check`, when that folder has no `name` in its manifest;
+4. the `dependencies` of the library that holds the file, then of each library that holds it, then of `FOLDER` (spec
+   4.3);
+5. `DIR/lib`, for each `--lib-path DIR`, in the order given;
+6. the libraries shipped with LabCraft.
+
+A library shipped with LabCraft follows only rules 1 and 6: a folder or an entry `visa` in a project replaces `visa`
+for that project, but not for `scpi`. A library found by rule 5 follows rules 1, 2, 4 and 5, then 6; one found by rule
+4 does too. Neither sees the folders of the project, so a library that needs one of them must be copied into the
+project. As one found by rule 5, a library of `dependencies` is read for its signatures, types and manifest; its
+bodies are checked when it is itself what is checked, or when a run can reach them (6.1). A path of `dependencies` is
+read where it leads, outside `FOLDER` too; a symbolic link is not followed. In the WASM build, and on the web page, a
+path that leaves the folder cannot be read: `LC0109` says so and proposes to copy the library on the desktop.
+
+**The name of a file of `dependencies`**, in a report, a trace and a command, is `<linked>/meas/read_volts.lcf`, as
+`<labcraft>/visa/open.lcf` is that of a shipped library: one name is one library, so it says which, and it is the same
+on every computer.
+
+A call to a function that a library does not have (`LC2002`) says which library it read, when it is one of
+`dependencies`: `the library meas 1.3.0, at ../bench_a/meas, has no function within`. The new diagnostics join section
+5 when they are built.
+
 **One error, one diagnostic** (scenario 2). A value whose type is unknown because of an error
 upstream takes an error type that matches everything; a call to a function whose file does not parse
 gives no further diagnostic. A file with a syntax error gives at least one diagnostic and is not

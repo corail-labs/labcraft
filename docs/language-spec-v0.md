@@ -441,6 +441,105 @@ fn spectrum(samples: [f64[V]], rate: f64[Hz]) -> (magnitude: [f64[V]], err: erro
 - An external function does not exist in the browser (D-22): error at edit time for the web
   target, except a `rust` function whose crate is built for WebAssembly (the simulator of `visa`).
 
+### 4.2 The manifest of a library *(planned)*
+
+What follows, with 4.3 and 4.4, is planned for release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)). What is
+read of a manifest today is in section 1 and in [cli.md](cli.md) 3.
+
+A folder with a manifest alone is a library too, with nothing in it yet.
+
+`labcraft.toml`, at the head of the folder of the library, is TOML. Every key is optional.
+
+```toml
+name = "meas"
+version = "1.2.0"
+description = "Voltage readings and limits for our benches"
+license = "MIT"
+private = ["to_volts"]
+
+[dependencies]
+dsp = { path = "../../shared/dsp" }
+
+[mask]
+band = "MEAS"
+color = "#2F6F62"
+```
+
+| Key | What it says |
+|---|---|
+| `name` | The name of the library, which is that of its folder. That of a root, or of a library added from another folder, may differ from the name of the folder on the disk |
+| `version` | Three numbers, `1.2.0`, for people: it is shown and reported, never compared |
+| `description` | One sentence, shown on the page of the library and before it is added |
+| `private` | The functions and the types that only the library uses (4.4) |
+| `dependencies` | The libraries of other folders (4.3) |
+| `categories` | The categories of errors of the library (7.1) |
+| `always`, `atomic`, `resources` | 7.2 and 8.1 |
+| `[mask]` | The look of its blocks (11.3) |
+| `copied_from` | Where a copy comes from, `{ path = "../../bench_a/meas", version = "1.2.0" }`, written by the command that copies (4.3). The path is relative to the folder of the copy, as every path of a manifest; without a relative path (another drive), `path` is left out, and so is a `version` that the original does not give. Nothing reads it but the page of the library |
+
+`license`, `authors`, `repository`, `labcraft` (the least version of LabCraft), `[build]` and `[tool.NAME]` are
+reserved: they are read without a warning and change nothing. Any other key is a warning (`LC0110`), so that a typing
+mistake is seen and a manifest written for a newer LabCraft still reads.
+
+A manifest that says nothing of a function or a type changes nothing of it: one without `private` has everything
+public.
+
+- **A library knows its own name.** The `name` of its manifest is a name for its folder in all its files, those of its
+  sub-libraries included, wherever the folder is: in `meas`, whose sub-folder `raw` is a library, the files write
+  `use meas.raw`, whether `meas` is opened alone, is a folder of a project, or is added from another folder. Of
+  several folders above a file whose manifests give the same name, the nearest is meant. The search stops at the
+  folder given to the tool, or at the one that `dependencies` names: a sub-library opened or added without the library
+  that holds it cannot use that library. This name comes before the folders of the project.
+- **The root** has a name only when its manifest gives one: it is then a library opened alone, its sub-libraries are
+  named from it (`meas.raw`, and `use raw` is `LC2004`, whose fix writes `meas.raw`), and a sub-library can use it. A
+  root without a `name` is a project: nothing can use it, and a type shared with a sub-library is declared in that
+  sub-library (`results_log.StepResult`, section 13).
+
+### 4.3 A library of another folder *(planned)*
+
+A project uses a library that is not one of its folders by naming it in the table `dependencies` of its manifest:
+`meas = { path = "../bench_a/meas" }`. The files then write `use meas` and `meas.read_volts`, as for a folder of the
+project.
+
+- **What the table holds.** Only libraries of another folder. Those shipped with LabCraft and the folders of the
+  project need no entry.
+- **The path** is relative to the folder of the manifest that holds it, with `/` on every system. An absolute path, a
+  drive, a `\` or a network name (`//server`) is an error (`LC0108`): the project would open on one computer alone.
+- **The name** is the key. When the manifest of the library gives a `name`, it must be the same one.
+- **A library that is not there** (no folder at its path, or one that holds no library, or that has another name) is
+  an error (`LC0109`), once, on its line of the manifest: the files that use it say nothing more, and only a run that
+  reaches one of them is refused.
+- **It is read only there.** The commands of the project write nothing in it; it is edited where it lives, and a
+  change made there reaches every project that uses it.
+- **A library that uses others.** The manifest of a library can have its own `dependencies`. A `use` looks in the
+  table of the library of the file, then in that of each library that holds it, then in that of the root of the
+  project, entry by entry: a table above adds names, it hides none. So a project can give a library what it lacks. A
+  project does not see the libraries that its libraries add: it names those it uses itself.
+- **One name, one library.** A name of `dependencies` that is also that of a folder of the project, or that two
+  manifests give to two different folders, is an error (`LC2026`); two manifests can name one folder. An entry that
+  has the name of a library shipped with LabCraft takes its place in the project, as a folder does (section 4), with a
+  warning (`LC0112`): the command that adds a library refuses such a name, but a library shipped later must not stop a
+  project that already has one of that name.
+- **A copy** of the library, made into the project, is a folder of the project like any other: it can be edited, and
+  no longer follows the original.
+- **Other sources.** An entry with `git` or `version` and no `path` is reserved for the package manager (D-25): this
+  version refuses it (`LC0108`) and says that it needs a newer LabCraft. It is never ignored.
+
+### 4.4 Private functions and types *(planned)*
+
+`private = ["to_volts"]` in the manifest names functions and types of the library that only the files directly in its
+folder can name. Its sub-libraries are other libraries, and cannot; each has its own list, in its own manifest.
+
+- From anywhere else, a call, a reference (`measure: meas.to_volts`), a type written or a value of it constructed is
+  an error (`LC2027`), in the same project too.
+- A value of a private type can still go along a wire outside, when a public function gives it; only its name cannot
+  be written. A private type in the signature of a public function, or in a public type, is a warning (`LC2028`) in
+  the library.
+- A name of the list that the library does not have is a warning (`LC0111`).
+- **Private is not secret**: the file is there, its diagram can be read, and a run and its trace show it. What it
+  promises is that changing it breaks no one else.
+- A run can start at a private function.
+
 ## 5. Diagram
 
 ### 5.1 Statements
@@ -1505,7 +1604,8 @@ to it.
 | Running external functions (4.1), except `extern rust`, which runs; they are all read and checked | M8 |
 | The containers of the panel (11.5), a property of an element changed by the program, the kinds of a library | M3 |
 | `ref<T>` and its access structure (8.1, Q-19) | M2 |
-| The rest of the manifests of user libraries, versions and their dependencies (1, D-25) | M2 |
+| The rest of the manifests of user libraries (4.2), the libraries of another folder (4.3), private functions and types (4.4) | M2 |
+| A library taken from a git address or a registry, by version, with a lock file (4.3, D-25) | M11 |
 | Maps and sets (6.4) | M2 |
 | Timed loops, cyclic tasks (6.4) | Horizon 2 |
 
