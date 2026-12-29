@@ -84,7 +84,10 @@ pub fn extract(
     let (read_outside, _) = fragment::values_read(&edit, judge, &function, &others, Order::Statements, |name, seen_in| {
         bindings.read(name, seen_in).filter(|id| is_made(*id))
     });
-    let read_outside: HashSet<usize> = read_outside.into_iter().map(|(id, _)| id).collect();
+    // A notch outside reads its value too, whether or not something in its structure does (commands.md 9.11).
+    let notches = crate::notches::readers(&edit, &function).into_iter().filter(|notch| !fragment::holds(&outer, &notch.loc));
+    let entering = notches.filter_map(|notch| bindings.read(notch.name, &notch.loc.body)).filter(|id| is_made(*id));
+    let read_outside: HashSet<usize> = read_outside.into_iter().map(|(id, _)| id).chain(entering).collect();
     let mut outputs: Vec<Crossing> = Vec::new();
     for (id, value) in bindings.values.iter().enumerate().filter(|(id, _)| is_made(*id)) {
         let of_function = frame.is_empty() && function.signature.outputs.iter().any(|output| output.name == value.name);
@@ -189,7 +192,7 @@ pub fn extract(
     edited.texts.insert(path.to_owned(), caller);
     edited.texts.insert(new_file.to_owned(), new_text);
     // A body around the call can be in a cycle too: a unit that the nodes leave behind names a line there now.
-    crate::cycle::refuse(files, edited, limits)
+    crate::cycle::refuse(files, edited, judge, limits)
 }
 
 /// Takes out of `items` the `node` entry of each line that gives an output of the new function a constant or an array: such a line, a node

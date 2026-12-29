@@ -30,6 +30,7 @@ mod blockview;
 mod clip;
 mod edge;
 mod edge_scroll;
+mod entering;
 mod fields;
 mod fonts;
 mod frames;
@@ -268,6 +269,14 @@ pub enum Intent {
     },
     /// A wire left open (notation 2.7): `wire.leave`; one moved, `wire.disconnect` of its old end first, in one step.
     Leave(Leave),
+    /// `wire.enter`: a wire dropped on the left edge of a structure (notation 2.6, "An outer value brought in"), its notch at `y` from the
+    /// origin of the frame, and the points of the wire outside, in units of the frame around the structure.
+    Enter {
+        from: String,
+        structure: String,
+        y: i64,
+        via: Vec<(i64, i64)>,
+    },
     /// Delete on an open wire (notation 2.7): `wire.disconnect` of `value -> ?` at its end.
     RemoveOpen(OpenEnd),
     /// "Remove this branch" in the menu of a wire (notation 2.6): `wire.disconnect` of that wire, with its arm.
@@ -1415,6 +1424,12 @@ impl Canvas {
     /// them, or why it removes nothing. None with no square selected.
     pub fn square_in_focus(&self) -> Option<Result<(String, String), String>> {
         parts::removed_by_its_square(self.drawing.as_ref()?, self.square_focus?)
+    }
+
+    /// The wire to the notch selected, by its square or by one of its terminals, when nothing inside its structure reads the value: what Delete
+    /// removes, as `wire.disconnect` names it (notation 2.6, "An outer value brought in").
+    pub fn unread_in_focus(&self) -> Option<String> {
+        entering::unread_wire(self.drawing.as_ref()?, self.port_focus.or(self.notch_focus).or(self.square_focus)?)
     }
 
     /// Ends a run of presses of Ctrl and an arrow now (notation 2.6: another key ends it): the move it asks for, if any.
@@ -2924,6 +2939,14 @@ impl Canvas {
             }
             return;
         }
+        // The left edge of a structure takes it as a drop there does; one that refuses it says why, and the wire goes on.
+        if let Some(does) = wiring.entry.as_ref().map(|entry| entry.does(rules.alt)) {
+            match does {
+                entering::Does::Refused(refusal) => input.intents.push(Intent::Say(refusal.message.clone())),
+                _ => self.drop_wire(drawing, rules, input, &visible),
+            }
+            return;
+        }
         // An edge that takes it: what `drop_wire` does there (the edges of a structure, its `until`, the frame of the function).
         let reach = (6.0 / zoom).max(4.0);
         // An open wire taken up ends on a terminal: the part that an edge adds has a name that the command gives.
@@ -3014,8 +3037,30 @@ impl Canvas {
             }
             return;
         }
+        if let Some(entry) = &wiring.entry {
+            match entry.does(rules.alt) {
+                entering::Does::Refused(refusal) => input.intents.push(Intent::Say(refusal.message.clone())),
+                // It is in: nothing is written, and its notch shows where.
+                entering::Does::Already(port) => {
+                    if let Some(value) = drawing.ports.get(port).map(|port| port.enters_as().to_owned()) {
+                        input.intents.push(Intent::Say(format!("`{value}` enters there already")));
+                    }
+                    self.focus_square(port, input);
+                }
+                entering::Does::Clause | entering::Does::Notch => {
+                    let Some((intent, left_out)) = wiring.enter(drawing, rules.alt) else { return };
+                    if left_out > 0 {
+                        input.intents.push(Intent::Tip(bends_left_out(left_out)));
+                    }
+                    input.intents.push(intent);
+                    wiring.state = wiring::State::Asked;
+                    self.wiring = Some(wiring);
+                }
+            }
+            return;
+        }
         let Some(over) = wiring.over else {
-            // On the edge of a loop: a `collect` (a `last` with Alt), or a clause of a `for` (notation 2.6).
+            // On the right edge of a loop: a `collect`, or a `last` with Alt (notation 2.6).
             let reach = (6.0 / self.viewport.zoom).max(4.0);
             // From a terminal of a node that holds nothing, on the edge of the frame of the function of its side: an input
             // or an output of the function (notation 2.4).
@@ -3380,7 +3425,7 @@ impl Canvas {
                 (None, true) => takers.first(),
                 (None, false) => takers.last(),
             };
-            (wiring.over, wiring.notch) = (next.copied(), None);
+            (wiring.over, wiring.notch, wiring.entry) = (next.copied(), None, None);
             self.edge_scroll.keys_lead();
             if let Some(port) = wiring.over.and_then(|over| drawing.ports.get(over)) {
                 wiring.at = wiring::centre(port);
@@ -4356,6 +4401,13 @@ impl Canvas {
             painter.rect_filled(Rect::from_min_size(corner, galley.size()).expand(3.0), 3.0, theme.color("canvas.fill").gamma_multiply(0.85));
             painter.galley(corner, galley, ink);
         }
+        // The left edge of a structure under it: the square to come (notation 2.6, "An outer value brought in").
+        if wiring.state != wiring::State::Asked
+            && let Some(entry) = &wiring.entry
+            && let Some(says) = entering::paint(painter, drawing, entry, rules.alt, (theme, zoom), &screen)
+        {
+            paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), says.to_owned(), select);
+        }
         let dropped = wiring.over.and_then(|over| wiring.drop_on(drawing, over, rules));
         // Out of loops, the mark of what each makes, beside the pointer (notation 2.6).
         let passing = match &dropped {
@@ -4372,7 +4424,10 @@ impl Canvas {
         };
         let refused = match dropped {
             Some(wiring::Drop::Refused(refusal)) => Some(refusal),
-            _ => None,
+            _ => match wiring.entry.as_ref().map(|entry| entry.does(rules.alt)) {
+                Some(entering::Does::Refused(refusal)) => Some(refusal.clone()),
+                _ => None,
+            },
         };
         let carried = carried.filter(|_| refused.is_none());
         let Some(start) = drawing.ports.get(wiring.from) else { return };

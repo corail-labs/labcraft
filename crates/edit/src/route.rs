@@ -296,8 +296,16 @@ impl<'a> Wires<'a> {
         if self.resolve(edit, wire).is_some_and(|drawn| !by_one_of(edit, several, wire, drawn)) {
             return Cow::Borrowed(wire);
         }
-        let found = edit.body_function().and_then(|function| crate::wire::find_in_arm(edit, judge, function, wire, arm));
-        found.map_or(Cow::Borrowed(wire), |found| crate::wire::by_its_loop(edit, wire, &found))
+        match edit.body_function().and_then(|function| crate::wire::find_in_arm(edit, judge, function, wire, arm)) {
+            // The drawing names it by the value where it starts, `k -> total.k` for the notch of `m = k`.
+            Ok(crate::wire::Found::Notch(notch)) => {
+                let (start, Some((_, node, _))) = (edit.text(notch.start), parts(wire)) else { return Cow::Borrowed(wire) };
+                let by_input = format!("{start} -> {node}.{start}");
+                Cow::Owned(if self.resolve(edit, &by_input).is_some() { by_input } else { format!("{start} -> {node}") })
+            }
+            Ok(found) => crate::wire::by_its_loop(edit, wire, &found),
+            Err(_) => Cow::Borrowed(wire),
+        }
     }
 
     /// The wire drawn that an entry designates, read as spec 11 reads it: none when it designates none, or several.
@@ -510,11 +518,7 @@ pub(crate) fn route(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Option<
         let loc = refs::node(edit, function, &NodeName::parse(&node), "wire")?;
         let mut labelled = Labelled::default();
         let designation = designate(edit, judge, &loc, &mut labelled)?;
-        for (loc, label) in labelled.given {
-            if let Some(line) = edit.lines.get(&loc) {
-                edited.renamed.push(crate::Renamed { file: edit.path.clone(), from: format!("@{line}"), to: label });
-            }
-        }
+        crate::layout::labels_given(edit, &labelled.given, edited);
         NodeRef { id: edit.id(), is_label: designation.is_label, name: designation.name }
     };
     let from = TerminalRef { id: edit.id(), node: node_ref(edit, &value), terminal: None };

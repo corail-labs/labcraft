@@ -4,7 +4,7 @@
 //! `commands.execute` and `history.*`.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -58,6 +58,7 @@ pub const EDITING: &[&str] = &[
     "wire.connect",
     "wire.disconnect",
     "wire.leave",
+    "wire.enter",
     "node.move",
     "frame.resize",
     "node.resize",
@@ -389,6 +390,11 @@ fn terminal(params: &Params) -> Result<Terminal, CommandError> {
     })
 }
 
+/// `y`: a height on the edge of a frame (commands.md 6.7).
+fn height(params: &Params) -> Result<i64, CommandError> {
+    params.get("y").and_then(Value::as_i64).ok_or_else(|| CommandError::of("params.invalid", "y", "`y` is an integer"))
+}
+
 /// The operation of an editing command, from its parameters.
 fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), CommandError> {
     let target = if id.starts_with("type.") { type_target(session, params.text("file")?)? } else { target(session, params.text("file")?)? };
@@ -416,10 +422,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             at: point(params, "at")?,
             through: through_each(params)?,
         },
-        "terminal.move" => {
-            let y = params.get("y").and_then(Value::as_i64).ok_or_else(|| CommandError::of("params.invalid", "y", "`y` is an integer"))?;
-            Op::TerminalMove { file, terminal: terminal(params)?, y }
-        }
+        "terminal.move" => Op::TerminalMove { file, terminal: terminal(params)?, y: height(params)? },
         "node.set_view" => {
             let view = match params.text("view")? {
                 "standard" => Some(labcraft_graph::View::Standard),
@@ -460,6 +463,13 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             from: params.text("from")?.to_owned(),
             within: within(params, "inside", "arm"),
             at: required_point(params, "at")?,
+            via: points(params, "via")?,
+        },
+        "wire.enter" => Op::WireEnter {
+            file,
+            from: params.text("from")?.to_owned(),
+            structure: params.text("structure")?.to_owned(),
+            y: height(params)?,
             via: points(params, "via")?,
         },
         "input.set_constant" => Op::InputSetConstant {
@@ -1189,6 +1199,11 @@ impl Judge for SessionJudge<'_> {
         let report =
             if self.keeps(file, &files) { self.kept.report.diagnostics().to_vec() } else { self.check_with(&files).report.diagnostics().to_vec() };
         report.into_iter().filter(|diagnostic| diagnostic.severity() == Severity::Error && diagnostic.file == file).collect()
+    }
+
+    fn notches_in_a_cycle(&self, file: &str, text: &str) -> HashSet<labcraft_graph::Id> {
+        let found = |checked: &Checked, _: &Interner, index: usize| checked.files.get(index).map(|found| found.resolved.notches_in_a_cycle().clone());
+        self.with_typed(file, text, found).flatten().unwrap_or_default()
     }
 
     fn template(&self, literal: &str) -> Result<Vec<String>, String> {

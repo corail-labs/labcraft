@@ -49,6 +49,9 @@ pub(crate) fn node(
         Found::Reader { reader: Reader::Source(..), .. } => {
             return Err(EditError::invalid("into", format!("`{into}` is the source of an arm, written in the arm: no node goes into it")));
         }
+        Found::Notch(_) => {
+            return Err(EditError::invalid("into", format!("`{into}` ends at a notch that nothing reads yet: no node goes into it")));
+        }
         Found::Alias(_) | Found::Bound { .. } => Vec::new(),
         Found::NextLine(_) | Found::NextBound { .. } => {
             return Err(EditError::invalid("into", format!("`{into}` sets the `next` of a carry: wire the node to it instead")));
@@ -86,7 +89,7 @@ pub(crate) fn node(
             (before.text(name).to_owned(), end)
         }
         Found::Alias(_) | Found::Bound { .. } => (from, format!("output {}", output_of(&to))),
-        Found::NextLine(_) | Found::NextBound { .. } => return Err(EditError::internal("a `next` refused above")),
+        Found::NextLine(_) | Found::NextBound { .. } | Found::Notch(_) => return Err(EditError::internal("a wire refused above")),
     };
     // `add::node` refuses a call that names nothing, with the nearest names.
     let imported = crate::imports::imported(&before);

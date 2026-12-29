@@ -122,6 +122,8 @@ pub struct Resolved {
     /// What each entry `input total.k at y` of the `layout` section names (spec 11), by the id of the item: the statement of the structure
     /// and what defines the value. None for an entry that names no notch (`LC5004`, `LC5006`).
     notches: HashMap<Id, PlacedNotch>,
+    /// Those of these entries whose value depends on what the structure gives (`LC5006`), in a function with an error too.
+    notches_in_a_cycle: HashSet<Id>,
 }
 
 impl Resolved {
@@ -137,6 +139,7 @@ impl Resolved {
             reads_panel_live: false,
             refused_formats: HashSet::new(),
             refused_wires: HashSet::new(),
+            notches_in_a_cycle: HashSet::new(),
             notches: HashMap::new(),
         }
     }
@@ -201,6 +204,16 @@ impl Resolved {
 
     pub(crate) fn set_notch(&mut self, item: Id, notch: PlacedNotch) {
         self.notches.insert(item, notch);
+    }
+
+    pub(crate) fn set_notch_in_a_cycle(&mut self, item: Id) {
+        self.notches_in_a_cycle.insert(item);
+    }
+
+    /// The entries `input total.k at y`, by the id of the item, that name no notch because `k` depends on what `total` gives (`LC5006`, spec
+    /// 5.2), in a function with an error too, whose entries `check` does not judge.
+    pub fn notches_in_a_cycle(&self) -> &HashSet<Id> {
+        &self.notches_in_a_cycle
     }
 
     /// The structure and the value of each notch that `layout` places, whether or not something inside reads it.

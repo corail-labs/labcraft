@@ -153,8 +153,8 @@ fn a_yield_an_order_and_an_error_are_named_as_disconnect_takes_them() {
         .flat_map(|wire| wire.branches.iter().flatten().cloned())
         .collect();
     let node_of = |name: &str| drawing.placed.iter().find(|placed| placed.name == name).map(|placed| placed.key.clone());
-    let yielded = BranchOf { wire: WireName::in_arm("z -> w", "1"), reader: "w".to_owned(), node: None };
-    let read = BranchOf { wire: WireName::new("z -> n.x"), reader: "n".to_owned(), node: node_of("n") };
+    let yielded = BranchOf { wire: WireName::in_arm("z -> w", "1"), reader: "w".to_owned(), node: None, unread: None };
+    let read = BranchOf { wire: WireName::new("z -> n.x"), reader: "n".to_owned(), node: node_of("n"), unread: None };
     branches.sort_by(|a, b| a.wire.cmp(&b.wire));
     assert_eq!(branches, [read, yielded]);
     let ordered =

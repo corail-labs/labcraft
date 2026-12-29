@@ -654,7 +654,12 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Entry>, Option<Vec<Wir
     // The same text gives the same ids.
     let before = Edit::read(&edit.path, &edit.original, edit.limits())?;
     let (old, new) = (before.body_function()?, edit.body_function()?);
-    if old == new {
+    // A notch that `layout` places brings a wire to its structure, or takes it away, with no line changed.
+    let notches = |edit: &Edit, function: &Function| -> HashSet<(Id, Name)> {
+        crate::notches::readers(edit, function).into_iter().map(|notch| (notch.structure, notch.name)).collect()
+    };
+    let notches_changed = notches(&before, old) != notches(edit, new);
+    if old == new && !notches_changed {
         return Ok((Vec::new(), None));
     }
     let (old_index, new_index) = (fragment::index(old), fragment::index(new));
@@ -678,7 +683,12 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Entry>, Option<Vec<Wir
         };
         let (old_texts, texts) = (texts_of(&before, old_from, old_to), texts_of(edit, from, to));
         // An input that the command wrote, the place of an element that moved up, is as the command wrote it.
-        if old_texts.2 == texts.2 && *changed.entry((old_loc, loc)).or_insert_with(|| scope::statement(old, old_loc) != scope::statement(new, loc)) {
+        if old_texts.2 == texts.2
+            && *changed.entry((old_loc, loc)).or_insert_with(|| {
+                let now = scope::statement(new, loc);
+                scope::statement(old, old_loc) != now || (notches_changed && now.is_some_and(is_structure))
+            })
+        {
             found.push(((id, points), old_texts, texts, old_loc, loc));
         }
     }

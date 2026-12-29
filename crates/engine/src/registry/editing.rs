@@ -480,7 +480,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "wire.disconnect",
             "Disconnect wire",
             "Remove a wire, and its entry of layout",
-            "Removes the wire `value -> node` or `value -> node.input` and its entry in `layout`. Its input goes back to its default, is unwired, or gets a hole `?` where the text cannot leave it out. A value unwired from an output of the function takes back the name of its node, and `renamed` says so. `value -> ?` is an open wire of that value (`wire.leave`): with several, `at` says which, and without it they are `edit.ambiguous`.",
+            "Removes the wire `value -> node` or `value -> node.input` and its entry in `layout`. Its input goes back to its default, is unwired, or gets a hole `?` where the text cannot leave it out. A value unwired from an output of the function takes back the name of its node, and `renamed` says so. `value -> total.value` is also the wire to a notch that nothing inside `total` reads (`wire.enter`): its entry goes. `value -> ?` is an open wire of that value (`wire.leave`): with several, `at` says which, and without it they are `edit.ambiguous`.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -515,6 +515,31 @@ pub(super) fn catalog() -> Vec<Command> {
                 &["file", "from", "at"],
             ),
             EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "wire.enter",
+            "Bring wire into structure",
+            "Bring a value into a structure, read there or not: `input total.value at y`",
+            "Writes `input total.value at y` in `layout` (spec 11): the notch by which the value `from` enters `structure`, at the height `y` of its left edge, whether or not something inside reads it yet. While nothing does, `check` gives the warning `LC5026`, and the function runs; a node inside then reads the value by its name, wired with `wire.connect` as any other. `from` is named as for `wire.connect`, and an output without a name gets one; a label, a constant and a path are `params.invalid`. The entry of a notch that is there is replaced. A value that the frame around the structure does not see, or whose name every body of the structure binds for itself, is `wire.out_of_scope`; one that depends on what the structure gives, `wire.cycle`. A structure that `layout` cannot name gets a label first. `via` is the route outside, as `wire.route` writes it. `names.wire` gives the wire, which `wire.disconnect` removes while nothing inside reads it.",
+            object(
+                &[
+                    ("file", string(FILE)),
+                    ("from", string("The value, as `wire.connect` names it: `gain`, `@12.value`.")),
+                    ("structure", string("The structure, as a node: `total`, `#for_node`, `@12`.")),
+                    (
+                        "y",
+                        json!({ "type": "integer", "description": "The height of the notch, in canvas units from the origin of the frame of the structure." }),
+                    ),
+                    (
+                        "via",
+                        json!({ "type": "array", "description": "The points of the wire outside, `[x, y]` each, in the frame around the structure; without them, its route is automatic.", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }, "maxItems": 256 }),
+                    ),
+                    ("expected_revision", revision()),
+                ],
+                &["file", "from", "structure", "y"],
+            ),
+            WIRE_ERRORS,
             false,
         ),
         Command {

@@ -562,8 +562,8 @@ pub(crate) fn out_edge(drawing: &Drawing, source: &labcraft_diagram::Port, alt: 
 
 /// Where a wire from `source` dropped at `at`, on no terminal, adds a part (notation 2.6): in the corner of the inner right
 /// edge of a `for` above its error register, a wire of a `bool`, its `until`; elsewhere on the inner right edge of a loop
-/// that holds the value, a `collect`, or a `last` with `alt`; on that of an arm shown that holds it, a `yield`; on the
-/// left edge of a `for` that the value comes into from outside, a clause.
+/// that holds the value, a `collect`, or a `last` with `alt`; on that of an arm shown that holds it, a `yield`. What a left edge
+/// takes is in [`crate::entering`].
 pub(crate) fn edge_drop(
     drawing: &Drawing,
     source: &labcraft_diagram::Port,
@@ -578,24 +578,12 @@ pub(crate) fn edge_drop(
     if let Some((structure, _)) = until_corner(drawing, source, at, reach, visible) {
         return Some(crate::Intent::AddUntil { structure, value: Some(source.name.clone()) });
     }
-    let inside = |mut body: usize, outer: usize| {
-        for _ in 0..=drawing.bodies.len() {
-            if body == outer {
-                return true;
-            }
-            let Some(next) = drawing.bodies.get(body).and_then(|found| found.owner).and_then(|owner| drawing.placed.get(owner)) else {
-                return false;
-            };
-            body = next.body;
-        }
-        false
-    };
     let mut best: Option<(f32, crate::Intent)> = None;
     for (index, body) in drawing.bodies.iter().enumerate() {
         let Some(owner) = body.owner.filter(|_| body.looping || !body.arm.is_empty()) else { continue };
         let Some(node) = drawing.placed.get(owner).filter(|node| !node.name.is_empty()) else { continue };
         let (x, y, width, height) = body.frame;
-        let (left, right) = (x as f32 / 100.0, (x + width) as f32 / 100.0);
+        let right = (x + width) as f32 / 100.0;
         // An arm has no box (notation 5.2): its edge is that of its structure, a margin past it.
         let wall = if body.looping { right } else { right.max((node.x + node.width) as f32 / 100.0) };
         let (top, bottom) = (y as f32 / 100.0, (y + height) as f32 / 100.0);
@@ -611,8 +599,6 @@ pub(crate) fn edge_drop(
                 crate::Intent::AddYield { structure: node.name.clone(), arm: body.arm.clone(), value: source.name.clone() }
             };
             Some(((at.x - wall).abs(), intent))
-        } else if body.each && (at.x - left).abs() <= reach && !inside(source.body, index) {
-            Some(((at.x - left).abs(), crate::Intent::AddClause { structure: node.name.clone(), over: Some(source.name.clone()) }))
         } else {
             None
         };

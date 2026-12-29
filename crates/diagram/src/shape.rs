@@ -756,6 +756,9 @@ pub struct BranchOf {
     /// The node it reaches, by [`Placed::key`], a structure too; none for an output or what a body gives its structure.
     #[cfg_attr(feature = "serde", serde(default))]
     pub node: Option<String>,
+    /// For the wire to a notch that nothing in its structure reads (spec 11), which no node goes into: the name by which the value enters there.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unread: Option<String>,
 }
 
 /// The end and the waypoints of an open wire, in hundredths from the top-left corner of the frame of its value (spec 11).
@@ -967,6 +970,14 @@ pub struct Port {
     /// for a type that is not known, for an element parameter and for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
     pub on_panel: String,
+    /// For a notch that an entry of `layout` alone makes (`input total.k at 48`, spec 11), on either side of the edge: nothing inside its
+    /// structure reads its value. False for another terminal.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unread: bool,
+    /// For the input of a structure where an outer value enters, and for the terminal inside when nothing reads it yet: the name that enters
+    /// there, when it is not the one shown: `m` for `m = k`, which shows `k`. Empty otherwise ([`Port::enters_as`]).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub second_name: String,
 }
 
 impl Drawing {

@@ -21,7 +21,7 @@
 )]
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use labcraft_check::MemberPlaces;
 use labcraft_types::{Diagnostic, Limits, WireName};
@@ -199,6 +199,14 @@ pub enum Op {
         /// The body that binds the value `from`, when a name of several bodies is meant.
         within: Within,
         at: Point,
+        via: Vec<Point>,
+    },
+    /// `wire.enter`: the notch by which `from` enters `structure`, at the height `y` of its edge, and the route outside, `via` (spec 11).
+    WireEnter {
+        file: String,
+        from: String,
+        structure: String,
+        y: i64,
         via: Vec<Point>,
     },
     /// `node.resize`: the size of a named constant that is a text or an array; with no size, it goes (commands.md 9.11).
@@ -678,6 +686,7 @@ impl Op {
             | Op::WireConnect { file, .. }
             | Op::WireDisconnect { file, .. }
             | Op::WireLeave { file, .. }
+            | Op::WireEnter { file, .. }
             | Op::NodeResize { file, .. }
             | Op::NodeMove { file, .. }
             | Op::FrameResize { file, .. }
@@ -887,6 +896,13 @@ pub trait Judge {
     /// The errors of `file` when its text is `text`, the rest of the project as it is: what a wire changes in them tells
     /// a wire of the wrong type.
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic>;
+
+    /// The entries of `layout`, by their ids in `text`, whose value depends on the structure that it would enter, in `file` when its text is
+    /// `text`, the rest of the project as it is ([`labcraft_check::Resolved::notches_in_a_cycle`]).
+    fn notches_in_a_cycle(&self, file: &str, text: &str) -> HashSet<labcraft_graph::Id> {
+        let _ = (file, text);
+        HashSet::new()
+    }
 
     /// Where the drawing of `file`, when its text is `text`, places each node, in its frame: what a move by `[dx, dy]`
     /// of a node placed automatically starts from (architecture 12.3). None when the function is not drawn.
@@ -1144,7 +1160,7 @@ pub fn copy(files: &Files, path: &str, nodes: &[String], judge: &dyn Judge, limi
 /// writes a text that does not parse (commands.md 9.1), nor one with the lines of a body in a cycle when every body of the
 /// text before had a canonical order (spec 5.2).
 pub fn apply(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Result<Edited, EditError> {
-    cycle::refuse(files, applied(files, op, judge, limits)?, limits)
+    cycle::refuse(files, applied(files, op, judge, limits)?, judge, limits)
 }
 
 /// What the operation gives, whichever way it goes, before [`apply`] looks for a cycle in it.
@@ -1170,6 +1186,23 @@ fn applied(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Result
             edited.texts.insert(path.to_owned(), new_text);
         }
         return Ok(edited);
+    }
+    if let Op::WireEnter { file, from, structure, y, via } = op
+        && !via.is_empty()
+    {
+        route::check_via(via)?;
+        let notch = Op::WireEnter { file: file.clone(), from: from.clone(), structure: structure.clone(), y: *y, via: Vec::new() };
+        let mut entered = applied(files, &notch, judge, limits)?;
+        // The route is that of the wire drawn to the notch.
+        let wire = entered.names.get("wire").cloned().unwrap_or_default();
+        let route = Op::WireRoute { file: file.clone(), wire, arm: None, at: None, via: via.clone() };
+        let mut between = files.clone();
+        between.insert(path, entered.texts.get(path).map_or(text, String::as_str));
+        let routed = applied(&between, &route, judge, limits)?;
+        entered.names.extend(routed.names);
+        entered.renamed.extend(routed.renamed);
+        entered.texts.extend(routed.texts);
+        return Ok(entered);
     }
     if let Op::SignatureRename { terminal, name, .. } = op {
         return signature::rename_everywhere(files, path, text, terminal, name, judge, limits);
@@ -1209,6 +1242,7 @@ fn applied(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Result
             wire::disconnect(&mut edit, judge, wire, arm.as_deref(), &mut edited)?;
         }
         Op::WireLeave { from, within, at, via, .. } => open::leave(&mut edit, judge, (from, within), *at, via, &mut edited)?,
+        Op::WireEnter { from, structure, y, .. } => notches::enter(&mut edit, judge, (from, structure), *y, &mut edited)?,
         Op::NodeResize { node, size, .. } => layout::resize_node(&mut edit, judge, node, *size, &mut edited)?,
         Op::NodeMove { nodes, by, .. } => layout::move_nodes(&mut edit, judge, nodes, *by, &mut edited)?,
         Op::NodePlace { node, at, .. } => layout::place_node(&mut edit, judge, node, *at, &mut edited)?,

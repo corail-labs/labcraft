@@ -458,7 +458,7 @@ mod tests {
         ("node", "add delete set_template set_unit set_types move place reframe set_view set_label resize"),
         ("constant", "add set"),
         ("value", "rename"),
-        ("wire", "connect disconnect leave route"),
+        ("wire", "connect disconnect enter leave route"),
         ("input", "set_constant clear_constant set_element add_value remove_value"),
         ("layout", "arrange"),
         ("frame", "resize"),

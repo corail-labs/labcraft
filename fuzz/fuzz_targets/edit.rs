@@ -230,7 +230,7 @@ fn edit(input: &mut Input<'_>, memory: &Memory) -> (&'static str, Json) {
         || id.starts_with("signature.")
         || id.starts_with("structure.")
         || id == "node.set_types"
-        || ["wire.leave", "wire.disconnect", "wire.route", "node.resize", "node.move", "constant.set", "layout.arrange"].contains(&id)
+        || ["wire.leave", "wire.enter", "wire.disconnect", "wire.route", "node.resize", "node.move", "constant.set", "layout.arrange"].contains(&id)
         || (id.starts_with("panel.") && id != "panel.add");
     if input.byte() % 4 == 0 && !takes_no_name {
         params["name"] = json!(name(input, &names));
@@ -333,13 +333,23 @@ fn structure(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static s
     }
 }
 
-/// A command on an open wire or the size of a constant (commands.md 9.11), or one that carries them along: a rename, a
+/// A command on an open wire, a notch that `layout` places or the size of a constant (commands.md 9.11), or one that carries them along: a rename, a
 /// move, a new value, an arrangement.
 fn drawn(input: &mut Input<'_>, file: &str, names: &[String]) -> (&'static str, Json) {
     // Few places, so that two open wires of a value share an end now and then.
     let point = |input: &mut Input<'_>| json!([i64::from(input.byte() % 8) * 40 - 80, i64::from(input.byte() % 8) * 40 - 80]);
     let value = name(input, names);
-    match input.byte() % 8 {
+    match input.byte() % 10 {
+        8 => {
+            let via: Vec<Json> = (0..input.byte() % 3).map(|_| point(input)).collect();
+            let structure = name(input, names);
+            ("wire.enter", json!({ "file": file, "from": value, "structure": structure, "y": i64::from(input.byte() % 32) * 8, "via": via }))
+        }
+        9 => {
+            let structure = name(input, names);
+            let end = if input.flag() { structure } else { format!("{structure}.{value}") };
+            ("wire.disconnect", json!({ "file": file, "wire": format!("{value} -> {end}") }))
+        }
         0 | 1 => {
             let via: Vec<Json> = (0..input.byte() % 3).map(|_| point(input)).collect();
             ("wire.leave", json!({ "file": file, "from": value, "at": point(input), "via": via }))

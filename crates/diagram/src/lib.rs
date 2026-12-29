@@ -53,6 +53,7 @@ mod written;
 
 pub use block::PITCH as PLACE_PITCH;
 pub use constant::{LINE, NODE_HEIGHT, below_corner, first_baseline};
+pub use crossing::{CLAUSE_SIGN, terminal_at as crossing_terminal_at};
 pub use graph::{ARRAY, StructureKind};
 pub use labcraft_check::{PathSegment, path_segments};
 pub use labcraft_format::NAMELESS;
@@ -61,7 +62,8 @@ pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
 pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, drawn_area, hole_to_come, written_rgb};
 pub use ports::{
-    FieldFit, Refusal, Verdict, constant_wiring, field_wiring, fields_for, occupied, passage_refusal, refusal_of, takes_field, value_of, wiring,
+    Entrance, FieldFit, Notched, Refusal, Verdict, constant_wiring, entrances, field_wiring, fields_for, occupied, passage_refusal, refusal_of,
+    takes_field, value_of, wiring,
 };
 pub use preview::{PREVIEW_WORK, Preview, preview, square};
 pub use reframing::{Leaving, Reframing, reframing};
@@ -795,6 +797,15 @@ fn shapes(
             let name = terminal.seldom().walks.as_deref().unwrap_or(&terminal.name);
             drawing.hints.push(hint_at((name, terminal), (at.x + dx, at.y + dy), half, placed, within(node.body)));
         }
+        // The terminal inside of a value that no arm reads, which the arms in tabs share.
+        if let Kind::Structure(structure) = &node.kind
+            && titles.tabs.contains(&index)
+        {
+            for (terminal, &(dx, dy)) in structure.unread.iter().filter_map(|&input| node.inputs.get(input).zip(sized.inputs.get(input))) {
+                let at = (at.x + dx + 2 * crossing::terminal_at(), at.y + dy);
+                drawing.hints.push(hint_at((&terminal.name, terminal), at, crossing::terminal_at(), placed, within(node.body)));
+            }
+        }
         // The tooltip of an input says the whole conversion that the pill of its wire shows in part (notation 4.2).
         for terminal in 0..node.inputs.len().min(sized.inputs.len()) {
             if let Some(hint) = drawing.hints.get_mut(first_hint + terminal) {
@@ -863,6 +874,7 @@ fn shapes(
         placement,
         terminals: &terminals,
         shared: &shared,
+        tabs: &titles.tabs,
         placed_of: &placed_of,
         command_names: &command_names,
         function_outputs: &function_outputs,
@@ -1753,6 +1765,9 @@ fn hint_text(name: &str, terminal: &graph::Terminal) -> String {
         text.push_str("\ndefault: ");
         text.push_str(&labcraft_types::cut_text(default));
     }
+    if terminal.seldom().unread {
+        text.push_str("\nnothing inside reads it yet");
+    }
     text
 }
 
@@ -2616,6 +2631,25 @@ fn command_ends<'a>(
     Some((value, end))
 }
 
+/// The two ends of the wire to a notch that nothing reads, as `wire.disconnect` names it (commands.md 9.2): `k -> total.k`, by the name that
+/// enters there, `k -> total.m` for `m = k`. None for another wire.
+fn unread_ends<'a>(graph: &Graph<'_>, wire: &'a graph::Wire, names: &[Option<String>]) -> Option<(&'a str, String)> {
+    let (input, graph::End::Node { node, .. }) = (unread_input(graph, wire)?, wire.to) else { return None };
+    let value = wire.name.split('.').next().filter(|value| !value.is_empty() && !value.starts_with('@'))?;
+    Some((value, format!("{}.{}", names.get(node)?.as_deref()?, entering(input))))
+}
+
+/// The input of a structure that a wire reaches, when it is a notch that nothing inside reads.
+fn unread_input<'a>(graph: &'a Graph<'_>, wire: &graph::Wire) -> Option<&'a graph::Terminal> {
+    let graph::End::Node { node, terminal } = wire.to else { return None };
+    graph.nodes.get(node)?.inputs.get(terminal).filter(|input| input.seldom().unread)
+}
+
+/// The name by which an outer value enters a structure by its input `input`.
+fn entering(input: &graph::Terminal) -> &str {
+    input.seldom().enters_as.as_deref().unwrap_or(&input.name)
+}
+
 /// By reader, the branch that "Remove this branch" takes away (notation 2.6): its wire as `wire.disconnect` names it, and
 /// its reader as the menu names it, the node alone when it reads the value once (decision of the owner, 2026-12-18).
 fn branches_of(
@@ -2645,12 +2679,14 @@ fn branches_of(
         .zip(&reached)
         .map(|((&wire, name), &node)| {
             let found = of.wires.get(wire).filter(|wire| !to_a_source(graph, wire))?;
-            let (_, end) = command_ends(graph, of, body, found, names, function_outputs)?;
+            let read = command_ends(graph, of, body, found, names, function_outputs);
+            let unread = if read.is_some() { None } else { unread_input(graph, found).map(|input| entering(input).to_owned()) };
+            let (_, end) = read.or_else(|| unread_ends(graph, found, names))?;
             let reader = match node.filter(|node| reads.get(node) == Some(&1)).and_then(|node| names.get(node)?.clone()) {
                 Some(node) => node,
                 None => end,
             };
-            Some(BranchOf { wire: name.clone()?, reader, node: stable_of(graph, &found.to) })
+            Some(BranchOf { wire: name.clone()?, reader, node: stable_of(graph, &found.to), unread })
         })
         .collect()
 }
@@ -2663,7 +2699,7 @@ fn stable_of(graph: &Graph<'_>, end: &graph::End) -> Option<String> {
     }
 }
 
-/// A wire as an editing command names it ([`command_wire`]), with its arm when it is a `yield` that the name alone does
+/// A wire as an editing command names it ([`command_wire`], [`unread_ends`]), with its arm when it is a `yield` that the name alone does
 /// not tell apart.
 fn wire_name(
     graph: &Graph<'_>,
@@ -2674,7 +2710,7 @@ fn wire_name(
     function_outputs: &HashSet<&str>,
     twice: &Twice,
 ) -> Option<WireName> {
-    let (value, end) = command_ends(graph, of, body, wire, names, function_outputs)?;
+    let (value, end) = command_ends(graph, of, body, wire, names, function_outputs).or_else(|| unread_ends(graph, wire, names))?;
     if let graph::End::Right(index) = wire.to
         && twice.gathers.contains(&(body, index))
     {

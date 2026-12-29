@@ -35,8 +35,9 @@ pub(super) struct Flow {
     /// The names with something on the way from where their wire starts, by what defines them: second names (`m = s.low`, then `n = m`), and
     /// the outputs of the function that a node gives converted (`n = core.abs(x)`, spec 3.3).
     second_names: HashMap<Id, SecondName>,
-    /// What the line of each second name reads (`s` for `m = s`), by what defines the name: as [`Start::value`].
-    read_by_line: HashMap<Id, (usize, End)>,
+    /// The line of each second name (`m = s`), by what defines the name: the name itself, which names the notch by which it enters a structure
+    /// (spec 11), and what the line reads, as [`Start::value`].
+    read_by_line: HashMap<Id, (Name, (usize, End))>,
     /// The output of the function that a name binds, by the id of that output.
     outputs: HashMap<Id, usize>,
     /// The outputs of the function that a line binds by giving a wire a second name (`n = x`), by their ids.
@@ -606,12 +607,12 @@ impl<'a> Builder<'a> {
                             {
                                 flow.defs.insert(output, def.clone());
                                 flow.second_names.extend(second.clone().map(|second| (output, second)));
-                                flow.read_by_line.insert(output, start.value);
+                                flow.read_by_line.insert(output, (*bound, start.value));
                                 flow.outputs_by_second_name.push(output);
                                 flow.by_output.insert(output);
                             }
                             flow.second_names.extend(second.map(|second| (*id, second)));
-                            flow.read_by_line.insert(*id, start.value);
+                            flow.read_by_line.insert(*id, (*bound, start.value));
                             if by_output {
                                 flow.by_output.insert(*id);
                             }
@@ -695,9 +696,11 @@ impl<'a> Builder<'a> {
             if read {
                 continue;
             }
+            let bound_in = flow.defs.get(&value).map(|(home, ..)| *home);
             if let Some(found) = graph.nodes.get_mut(node) {
                 if let Some(terminal) = found.inputs.get_mut(input) {
-                    terminal.seldom_mut().unread = true;
+                    let seldom = terminal.seldom_mut();
+                    (seldom.unread, seldom.bound_in) = (true, bound_in);
                 }
                 if let (Kind::Structure(structure), true) = (&mut found.kind, in_an_arm) {
                     structure.unread.push(input);
@@ -706,7 +709,9 @@ impl<'a> Builder<'a> {
             if let Some(&notch) = flow.notches.get(&(body, value))
                 && let Some(terminal) = graph.bodies.get_mut(body).and_then(|body| body.left.get_mut(notch))
             {
-                terminal.terminal.seldom_mut().unread = true;
+                let seldom = terminal.terminal.seldom_mut();
+                (seldom.unread, seldom.bound_in) = (true, bound_in);
+                seldom.enters_as = flow.read_by_line.get(&value).map(|&(bound, _)| self.names.resolve(bound).to_owned());
             }
         }
         // The order of the lines does not count these wires, and the columns go by the order of the nodes.
@@ -984,7 +989,10 @@ impl<'a> Builder<'a> {
                     if counts.terminals > max_terminals {
                         return Err(TooLarge(*counts));
                     }
-                    let terminal = self.terminal(value.clone(), ty, None, false);
+                    let mut terminal = self.terminal(value.clone(), ty, None, false);
+                    if let Some(&(bound, _)) = flow.read_by_line.get(&def) {
+                        terminal.seldom_mut().enters_as = Some(self.names.resolve(bound).to_owned());
+                    }
                     let Some(node) = graph.nodes.get_mut(structure) else { return Ok(None) };
                     node.inputs.push(terminal);
                     let input = node.inputs.len() - 1;
@@ -1010,7 +1018,7 @@ impl<'a> Builder<'a> {
                         return Err(TooLarge(*counts));
                     }
                     let mut terminal = self.frame_terminal(value.clone(), ty, Edge::Notch);
-                    terminal.shows = Some(flow.read_by_line.get(&def).copied().unwrap_or((defined, end)));
+                    terminal.shows = Some(flow.read_by_line.get(&def).map_or((defined, end), |&(_, read)| read));
                     let Some(frame) = graph.bodies.get_mut(inner) else { return Ok(None) };
                     frame.left.push(terminal);
                     let notch = frame.left.len() - 1;

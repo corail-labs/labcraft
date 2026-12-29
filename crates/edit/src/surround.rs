@@ -355,10 +355,10 @@ pub(crate) fn surround(
     let elements = elements(edit, &function);
     let mut held_values: HashSet<Name> = HashSet::new();
     let mut wire_reads = WireReads::default();
-    // The wire to a notch that `layout` places goes there whether or not something inside reads its value (spec 11).
+    // The wire to a notch that `layout` places goes there whether or not something inside reads its value (spec 11): the notch reads it.
     let mut entered: HashMap<Loc, Vec<Name>> = HashMap::new();
-    for (loc, name) in if routed { crate::notches::placed(edit, &function) } else { HashSet::new() } {
-        entered.entry(loc).or_default().push(name);
+    for notch in crate::notches::readers(edit, &function) {
+        entered.entry(notch.loc).or_default().push(notch.name);
     }
     let all = scope::all(&function);
     for (place, loc) in all.iter().enumerate() {
@@ -417,7 +417,9 @@ pub(crate) fn surround(
             // The notifier of an arm is read too, unless the source is an element (spec 6.5, R-23). A value bound in a body between the
             // frame and the reader hides the value of the nodes (R-3).
             let sources = crate::delete::sources(statement).into_iter().map(|(_, name)| name).filter(|name| !elements.contains(name));
-            let read = reads.iter().map(|(name, seen_in)| (*name, seen_in.as_slice())).chain(sources.map(|name| (name, loc.body.as_slice())));
+            let notches = entered.get(loc).into_iter().flatten().copied();
+            let read = reads.iter().map(|(name, seen_in)| (*name, seen_in.as_slice()));
+            let read = read.chain(sources.chain(notches).map(|name| (name, loc.body.as_slice())));
             let of_the_frame = |id: usize| values.get(id).is_some_and(|value| value.seen_in == frame);
             let made_there = read.filter(|(name, seen_in)| made.contains(name) && bindings.read(*name, seen_in).is_some_and(of_the_frame));
             read_outside.extend(made_there.map(|(name, _)| name));

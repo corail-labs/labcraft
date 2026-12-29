@@ -42,6 +42,8 @@ enum Place {
     Slot(Slot),
     After,
     Source,
+    /// The notch of a structure, by its entry in `layout` (spec 11, commands.md 9.11).
+    Notch(Id),
 }
 
 /// A place that reads the value `value` by the name `name` before anything moves.
@@ -175,7 +177,7 @@ pub(crate) fn reframe(
     }
     let lines = || locs.iter().filter_map(|loc| scope::statement(&function, loc));
     let near: HashSet<Name> = held.iter().map(|(_, name)| *name).chain(lines().flat_map(deep_reads)).collect();
-    let (reads, waits) = reads_of(edit, judge, &function, &before, &near, &ids);
+    let (mut reads, waits) = reads_of(edit, judge, &function, &before, &near, &ids);
     let moved = Moved {
         ids,
         held: held.iter().map(|(found, _)| *found).collect(),
@@ -273,6 +275,12 @@ pub(crate) fn reframe(
             .of("nodes"));
         }
     }
+
+    // In the structure that now holds the nodes, their value is inside: its notch goes.
+    reads.retain(|read| {
+        let holds_them = |loc: &Loc| to_now.get(loc.body.len()).is_some_and(|step| step.stmt == loc.index) && to_now.starts_with(&loc.body);
+        !(matches!(read.place, Place::Notch(_)) && moved.held.contains(&read.value) && places.get(&read.id).is_some_and(holds_them))
+    });
 
     // Lift what the nodes read and their new frame cannot see; then what they make and is read where it cannot be seen.
     let mut lifts: Vec<(Key, Name, usize)> = Vec::new();
@@ -610,6 +618,11 @@ fn reads_of(
         let notifiers = sources(statement).into_iter().map(|(_, name)| name).filter(|name| !elements.contains(name));
         add(Place::Source, notifiers.collect(), &loc.body);
     }
+    // A notch that `layout` places reads its value, whether or not something in its structure does.
+    for notch in crate::notches::readers(edit, function).into_iter().filter(|notch| near.contains(&notch.name)) {
+        let value = values.read(notch.name, &notch.loc.body);
+        reads.extend(value.map(|value| Read { id: notch.structure, place: Place::Notch(notch.item), arm: None, name: notch.name, value }));
+    }
     (reads, waits)
 }
 
@@ -628,12 +641,15 @@ fn level_in<'l>(levels: &'l [(BodyPath, Name)], body: &[Step]) -> Option<&'l (Bo
 
 /// Each place that read a value lifted reads the name that the value has nearest to that place.
 fn rename_places(edit: &mut Edit, reads: &[Read], places: &HashMap<Id, Loc>, levels_of: &HashMap<Key, Levels>) -> Result<(), EditError> {
-    let function = edit.body_function_mut()?;
     for read in reads {
         let Some(levels) = levels_of.get(&read.value) else { continue };
         let (Some(loc), Some(body)) = (places.get(&read.id), read.body(places)) else { continue };
         let Some((_, to)) = level_in(levels, &body).filter(|(_, to)| *to != read.name) else { continue };
-        let Some(statement) = scope::statement_mut(function, loc) else { continue };
+        if let Place::Notch(item) = read.place {
+            crate::notches::now_reads(edit, item, *to);
+            continue;
+        }
+        let Some(statement) = scope::statement_mut(edit.body_function_mut()?, loc) else { continue };
         match read.place {
             Place::Slot(slot) => {
                 if let Some(found) = operand_mut(statement, slot) {
@@ -646,6 +662,7 @@ fn rename_places(edit: &mut Edit, reads: &[Read], places: &HashMap<Id, Loc>, lev
                 }
             }
             Place::Source => rename_sources(statement, read.name, *to),
+            Place::Notch(_) => {}
         }
     }
     Ok(())

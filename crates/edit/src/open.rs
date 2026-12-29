@@ -223,32 +223,19 @@ fn start(edit: &mut Edit, judge: &dyn Judge, from: &str, edited: &mut Edited) ->
     if from.starts_with('#') && !from.contains('.') {
         return Err(EditError::invalid("from", format!("`{shown}` is a label: an open wire starts at a value (spec 11)")));
     }
-    if let Some((node, output)) = from.split_once('.').filter(|(node, _)| !node.is_empty()) {
+    if let Some((node, _)) = from.split_once('.').filter(|(node, _)| !node.is_empty()) {
         let parsed = NodeName::parse(node);
-        // `p.volts`, where `p` is a value and gives no such output: a path, which the entry cannot write.
-        let is_value = labcraft_format::is_name(output)
-            && parsed.line.is_none()
-            && !parsed.is_label
-            && scope::values(&function).iter().any(|value| edit.text(value.name) == parsed.text);
-        if !is_value && is_constant(edit, from) {
-            return Err(constant(&shown));
-        }
         let found = refs::node(edit, &function, &parsed, "from").and_then(|loc| resolve_start(edit, judge, &function, from, &loc.body, edited));
         return match found {
             Ok(Start::Value(value)) => Ok(value),
             Ok(Start::Label(_)) => Err(EditError::internal("an output that is a label")),
-            Err(error) if error.code == "edit.unknown" && is_value => {
-                Err(EditError::invalid("from", format!("`{shown}` is a path: an open wire starts at a whole value (spec 11)")))
-            }
-            Err(error) => Err(error),
+            Err(error) => Err(no_whole_value(edit, &function, from, "an open wire", error)),
         };
     }
     let named: Vec<Value> = scope::values(&function).into_iter().filter(|value| edit.text(value.name) == from).collect();
     if named.is_empty() {
-        if !labcraft_format::is_name(from) && is_constant(edit, from) {
-            return Err(constant(&shown));
-        }
-        return Err(crate::wire::unknown_value(edit, &function, from));
+        let unknown = crate::wire::unknown_value(edit, &function, from);
+        return Err(no_whole_value(edit, &function, from, "an open wire", unknown));
     }
     let outer = named.iter().find(|value| value.seen_in.is_empty());
     let first = named.first().filter(|first| named.iter().all(|value| value.seen_in == first.seen_in));
@@ -273,8 +260,37 @@ fn is_constant(edit: &mut Edit, text: &str) -> bool {
     crate::add::read_constant(edit, text).is_ok_and(|operand| !matches!(operand, Operand::Hole(_)))
 }
 
-fn constant(shown: &str) -> EditError {
-    EditError::invalid("from", format!("`{shown}` is a constant: an open wire starts at a value (spec 11)"))
+/// What a command says of a `from` that names no value, `error`, when `from` is a path (`p.volts`, where `p` is a value and gives no such
+/// output) or a constant: `wire`, which an entry of `layout` writes, starts at a whole value.
+pub(crate) fn no_whole_value(edit: &mut Edit, function: &Function, from: &str, wire: &str, error: EditError) -> EditError {
+    if error.code != "edit.unknown" {
+        return error;
+    }
+    let shown = crate::cut(from).to_string();
+    let is_a_path = from.split_once('.').is_some_and(|(node, output)| {
+        let parsed = NodeName::parse(node);
+        labcraft_format::is_name(output)
+            && parsed.line.is_none()
+            && !parsed.is_label
+            && scope::values(function).iter().any(|value| edit.text(value.name) == parsed.text)
+    });
+    if is_a_path {
+        EditError::invalid("from", format!("`{shown}` is a path: {wire} starts at a whole value (spec 11)"))
+    } else if !labcraft_format::is_name(from) && is_constant(edit, from) {
+        EditError::invalid("from", format!("`{shown}` is a constant: {wire} starts at a value (spec 11)"))
+    } else {
+        error
+    }
+}
+
+/// `layout` cannot name the output of a node by its value when an input of the function has the name: reading it reads the input (R-2).
+pub(crate) fn refuse_the_output_of_an_input(edit: &Edit, function: &Function, value: &Value) -> Result<(), EditError> {
+    if !scope::binds_the_output_of_an_input(function, value) {
+        return Ok(());
+    }
+    let name = edit.text(value.name);
+    let message = format!("`{name}` names the input of that name, not the output that this node gives (R-2): rename one of them first");
+    Err(EditError::invalid("from", message))
 }
 
 /// The name of `value` once no other body binds it, so that `layout` can name it (spec 11): a value that a structure holds
@@ -283,12 +299,7 @@ fn constant(shown: &str) -> EditError {
 fn name_alone(edit: &mut Edit, judge: &dyn Judge, value: &Value, edited: &mut Edited) -> Result<Name, EditError> {
     let function = edit.body_function()?.clone();
     let name = value.name;
-    if scope::binds_the_output_of_an_input(&function, value) {
-        return Err(EditError::invalid(
-            "from",
-            format!("`{}` names the input of that name, not the output that this node gives (R-2): rename one of them first", edit.text(name)),
-        ));
-    }
+    refuse_the_output_of_an_input(edit, &function, value)?;
     let bodies = bodies(&function, name);
     if bodies.len() < 2 {
         return Ok(name);

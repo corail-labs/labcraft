@@ -5,12 +5,16 @@
 //! `wire.connect`, which judges the wire again (architecture 12.6).
 
 use egui::{Pos2, Vec2};
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_diagram::{
-    Drawing, FieldFit, FieldOf, Holds, Port, Refusal, Verdict, constant_wiring, field_wiring, fields_for, occupied, refusal_of, value_of, wiring,
+    Drawing, Entrance, FieldFit, FieldOf, Holds, Port, Refusal, Verdict, constant_wiring, entrances, field_wiring, fields_for, occupied, refusal_of,
+    value_of, wiring,
 };
+
+use crate::entering::{self, Does, Entry};
 
 /// A terminal within this many units of the pointer takes a wire dropped there *(proposed)*, or 10 points on the screen
 /// when that is more.
@@ -83,6 +87,10 @@ pub(crate) struct Wiring {
     /// For each terminal that refuses the value for its type, the fields of its struct offered there, when one fits
     /// (notation 2.7): worked out once when the wire starts, by the type of each end, not on each frame.
     pub field_fits: Vec<Option<Fits>>,
+    /// The left edge of a structure under the pointer, when no terminal is ([`crate::entering`]).
+    pub entry: Option<Entry>,
+    /// What each structure would do with it there, asked at the first left edge that the pointer meets.
+    pub entrances: OnceCell<Vec<Entrance>>,
 }
 
 /// The fields of a struct offered to a terminal, in the order of their declaration.
@@ -124,6 +132,24 @@ pub(crate) struct Branch {
     /// The point of the wire before the junction, in hundredths: the drawing turns from the junction as from the end of
     /// the trunk that comes there (notation 2.2, #834).
     pub trunk: (i64, i64),
+}
+
+impl Branch {
+    /// Its route to `to`, in hundredths, and its points in units of its frame: down (or across, from a vertical), then to the reader.
+    fn turned_to(&self, to: (i64, i64)) -> Option<(Path, Path)> {
+        let j = self.at;
+        // A junction that the file cannot write where it is, off the grid of units, is left to the drawing.
+        if (j.0 - self.origin.0) % 100 != 0 || (j.1 - self.origin.1) % 100 != 0 {
+            return None;
+        }
+        let units = |(x, y): (i64, i64)| (crate::rerouting::unit(x - self.origin.0), crate::rerouting::unit(y - self.origin.1));
+        if self.vertical {
+            let x = j.0 + if to.0 >= j.0 { ACROSS } else { -ACROSS };
+            Some((labcraft_diagram::simplify(vec![j, (x, j.1), (x, to.1), to]), vec![units(j), units((x, to.1))]))
+        } else {
+            Some((labcraft_diagram::simplify(vec![j, (j.0, to.1), to]), vec![units(j)]))
+        }
+    }
 }
 
 /// Where the open wire `open` starts when it is a branch (notation 2.4): its junction, as the drawing found it (#853).
@@ -353,6 +379,8 @@ impl Wiring {
             bent: false,
             field: None,
             field_fits,
+            entry: None,
+            entrances: OnceCell::new(),
         })
     }
 
@@ -362,6 +390,60 @@ impl Wiring {
     /// settles it. The terminals of the frame are by its edge, and take a drop a little past it: there, the wire stays what
     /// it was. The terminal under the pointer is found again, at the zoom `zoom`.
     pub fn lead(&mut self, drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) {
+        self.led(drawing, at, zoom, visible);
+        self.entry = self.find_entry(drawing, (6.0 / zoom).max(4.0), visible);
+        if let Some(entry) = &self.entry {
+            self.notch = entry.end(drawing);
+        }
+    }
+
+    /// The left edge of a structure under the pointer, within `reach`, that a new wire from an output, or a branch, can go to; not beside a
+    /// terminal, which takes the wire first.
+    fn find_entry(&self, drawing: &Drawing, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Entry> {
+        let source = drawing.ports.get(self.from).filter(|port| !port.input)?;
+        if self.over.is_some() || self.taken != Taken::Nothing || self.open.is_some() || self.field.is_some() {
+            return None;
+        }
+        let entry = entering::under(drawing, self.entrances.get_or_init(|| entrances(drawing, self.from)), source, (self.at, reach), visible)?;
+        // Not the square that it starts from.
+        (entry.end(drawing).is_none() || entry.end(drawing) != self.start).then_some(entry)
+    }
+
+    /// What a drop on the left edge under the pointer asks, and how many bends it leaves out; none on no edge, and where nothing is written.
+    pub fn enter(&self, drawing: &Drawing, alt: bool) -> Option<(crate::Intent, usize)> {
+        let (entry, source) = (self.entry.as_ref()?, drawing.ports.get(self.from)?);
+        let node = drawing.placed.get(entry.entrance.structure)?;
+        let structure = node.name.clone();
+        match entry.does(alt) {
+            // Its element has a name that the command gives: no route names the wire yet.
+            Does::Clause => Some((crate::Intent::AddClause { structure, over: Some(source.name.clone()) }, self.bends.len())),
+            Does::Notch => {
+                // Beside a second name of the value (`m = k`) that enters there too, no entry tells the two wires apart (spec 11).
+                let by_another_name = drawing.ports.iter().any(|port| {
+                    let enters = port.placed == Some(entry.entrance.structure) && port.input && !port.frame && port.name.is_empty();
+                    enters && port.caption == source.name && port.enters_as() != source.name
+                });
+                let (via, left_out) = match self.branch_into(drawing, node.body) {
+                    _ if by_another_name => (Vec::new(), self.bends.len()),
+                    Some((_, via)) => (via, 0),
+                    None => self.via_in(node.body),
+                };
+                Some((crate::Intent::Enter { from: start_name(drawing, source), structure, y: entry.y, via }, left_out))
+            }
+            Does::Already(_) | Does::Refused(_) => None,
+        }
+    }
+
+    /// The route of a branch without bends to the left edge under the pointer, in the frame `body` of its junction, as [`Self::branch_route`]
+    /// gives that to an input.
+    fn branch_into(&self, drawing: &Drawing, body: usize) -> Option<(Path, Path)> {
+        let end = self.entry.as_ref()?.end(drawing)?;
+        let branch = self.branch.filter(|branch| branch.body == body && self.bends.is_empty())?;
+        branch.turned_to(hundredths(end))
+    }
+
+    /// [`Wiring::lead`], but for the left edge of a structure.
+    fn led(&mut self, drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) {
         self.at = at;
         self.find_over(drawing, (10.0 / zoom).max(SNAP), visible);
         let plain = self.taken == Taken::Nothing && self.branch.is_none() && self.open.is_none() && self.field.is_none() && self.start.is_none();
@@ -441,15 +523,22 @@ impl Wiring {
         } else {
             crate::InFrame::default()
         };
-        let mut via: Vec<(i64, i64)> = self.junction_in(start.body).into_iter().collect();
-        via.extend(self.bends.iter().filter(|bend| bend.body == start.body).map(|bend| bend.via));
-        let mut left_out = self.bends.iter().filter(|bend| bend.body != start.body).count();
+        let (via, left_out) = self.via_in(start.body);
+        let moved = self.open.as_ref().map(|open| open.end.clone());
+        Ok((crate::Leave { from: start_name(drawing, start), within, at, via, moved }, left_out))
+    }
+
+    /// The points of the wire in the frame `body`, its junction first, and how many bends are left out: those of the other frames, and those that
+    /// one entry of `layout` cannot hold.
+    fn via_in(&self, body: usize) -> (Path, usize) {
+        let mut via: Path = self.junction_in(body).into_iter().collect();
+        via.extend(self.bends.iter().filter(|bend| bend.body == body).map(|bend| bend.via));
+        let mut left_out = self.bends.iter().filter(|bend| bend.body != body).count();
         if via.len() > MOST_BENDS {
             left_out += via.len() - MOST_BENDS;
             via.truncate(MOST_BENDS);
         }
-        let moved = self.open.as_ref().map(|open| open.end.clone());
-        Ok((crate::Leave { from: start_name(drawing, start), within, at, via, moved }, left_out))
+        (via, left_out)
     }
 
     /// A drag from the pill of the inline constant of the input `from`, whose box is `pill` in units (notation 2.6).
@@ -478,6 +567,8 @@ impl Wiring {
             bent: false,
             field: None,
             field_fits: Vec::new(),
+            entry: None,
+            entrances: OnceCell::new(),
         })
     }
 
@@ -507,6 +598,8 @@ impl Wiring {
                 bent: false,
                 field: None,
                 field_fits: Vec::new(),
+                entry: None,
+                entrances: OnceCell::new(),
             });
         }
         let named = |at: &usize| drawing.ports.get(*at).is_some_and(|reader| !reader.name.is_empty());
@@ -555,6 +648,8 @@ impl Wiring {
             bent: false,
             field: None,
             field_fits: Vec::new(),
+            entry: None,
+            entrances: OnceCell::new(),
         })
     }
 
@@ -636,18 +731,8 @@ impl Wiring {
         // None from an output without a name, which the command names.
         let value = drawing.ports.get(self.from).map(|port| port.value.as_str()).filter(|value| !value.is_empty())?;
         let name = format!("{value} -> {end}");
-        let (j, to) = (branch.at, (input.x, input.y));
-        // A junction that the file cannot write where it is, off the grid of units, is left to the drawing.
-        if (j.0 - branch.origin.0) % 100 != 0 || (j.1 - branch.origin.1) % 100 != 0 {
-            return None;
-        }
-        let units = |(x, y): (i64, i64)| (crate::rerouting::unit(x - branch.origin.0), crate::rerouting::unit(y - branch.origin.1));
-        if branch.vertical {
-            let x = j.0 + if to.0 >= j.0 { ACROSS } else { -ACROSS };
-            Some((name, labcraft_diagram::simplify(vec![j, (x, j.1), (x, to.1), to]), vec![units(j), units((x, to.1))]))
-        } else {
-            Some((name, labcraft_diagram::simplify(vec![j, (j.0, to.1), to]), vec![units(j)]))
-        }
+        let (path, via) = branch.turned_to((input.x, input.y))?;
+        Some((name, path, via))
     }
 
     /// The paths of the wire as it is drawn now, in units: square from its start to the pointer, or to the terminal it
@@ -660,11 +745,16 @@ impl Wiring {
         {
             return vec![path.into_iter().map(unit).collect()];
         }
+        if let Some(branch) = self.branch
+            && let Some((path, _)) = self.branch_into(drawing, branch.body)
+        {
+            return vec![path.into_iter().map(unit).collect()];
+        }
         // A wire by clicks, or with bends: as the drawing will route it (notation 2.2), from its value across then down to
         // the first bend, from a bend to the next by the corner that the drawing takes there (#685, #834), and from the last
         // down to the height of its reader, then across to it. The pointer, on no terminal, is the next bend it would make,
         // so that a click changes nothing of what shows (decisions of the owner, 2026-12-17).
-        let free = self.over.is_none() && self.state == State::Clicks;
+        let free = self.over.is_none() && self.notch.is_none() && self.state == State::Clicks;
         if (free || !self.bends.is_empty())
             && let Some(start) = drawing.ports.get(self.from)
         {

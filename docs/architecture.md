@@ -1863,7 +1863,9 @@ input and their node (`route::Wires`), and costs about the wires that it can nam
 is drawn again for it. The commands of a batch share their last four drawings *(proposed)*, each kept with every text in
 memory that it read, so the text after one command, which is the text before the next, is drawn once. No operation has to say what becomes of the entry of a notch (`input total.k at 48`, spec 11): `Edit::read` keeps the ids
 of the structure and of the value that each entry names, and `Edit::finish` gives the entry the names that they have then, or
-removes it when one is gone (`notches.rs`). An operation never writes a file that does not parse: `apply` reads back each text it gives, and a
+removes it when one is gone (`notches.rs`). A notch is in no body, so the search for a cycle in the text that a command writes
+(`cycle.rs`) asks `check` whether the value of one depends on its structure (`Judge::notches_in_a_cycle`), when the command changed the program or
+its notches. `notches::readers` gives the notches as readers of their values to the commands that move the node that gives one. An operation never writes a file that does not parse: `apply` reads back each text it gives, and a
 text that does not read is `internal`, a bug of `edit`, which the fuzzing looks for (12.10).
 
 ### 12.4 `diagram` (L5)
@@ -2824,6 +2826,11 @@ The contract is in
   `_`, and the window adds the commands of its arms to the batch of the wire, whichever gesture draws it.
 - **The right edge of an arm** is that of its structure: `parts::out_edge` lights it while a wire is drawn from a value of
   the arm, asking `parts::edge_drop` what a drop there makes, so that the two never differ.
+- **The left edge of a structure** under a wire is `editor/entering.rs`: `Wiring::entry` holds the height that the pointer
+  gives, on the grid and clear of the other squares, and `Entry::does` what a drop does there with Alt up or down, which the
+  painting, the drop and the click all ask. Whether the value can come in, and what stands on that edge, is `diagram::entrances`, asked once per wire, as
+  `wire.enter` judges it. `Port::unread` tells the canvas that Delete removes a notch, by the name that the drawing gives its wire
+  (`BranchOf`).
 
 ### 15.5 The uses of a function, a type or an element, and the commands of a type
 

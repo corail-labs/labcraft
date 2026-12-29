@@ -185,7 +185,17 @@ impl<'d> Move<'d> {
 
     /// `made`: the names of the values that the nodes make. The move changes only what the nodes read and what reads one of these names.
     fn judge(&self, made: &HashSet<&str>) -> Reframing {
-        let (inputs, waits) = (inputs(self.drawing), waits(self.drawing, &self.names));
+        let (mut inputs, waits) = (inputs(self.drawing), waits(self.drawing, &self.names));
+        // In the structure that would hold the nodes, their value is inside: its notch goes.
+        let holding: HashSet<usize> = outward(self.drawing, self.into).collect();
+        let notch_goes = |read: &Read<'d>| {
+            let structure = read.port.and_then(|port| self.drawing.ports.get(port)).filter(|port| port.unread).and_then(|port| port.placed);
+            let holds_them =
+                structure.and_then(|at| self.drawing.placed.get(at)).is_some_and(|at| at.holds.iter().any(|body| holding.contains(body)));
+            let moves = |source: Source| matches!(self.stands(source, read.name).1, Some(Point::Node(node)) if self.nodes.contains(&node));
+            holds_them && made.contains(read.name) && self.source(read).is_some_and(moves)
+        };
+        inputs.retain(|read| !notch_goes(read));
         // Each value that leaves loops, by its name, with the read that takes the value out of the most of them, and those loops.
         let mut left: BTreeMap<&str, (Read<'d>, Vec<usize>)> = BTreeMap::new();
         // Each value that leaves structures, by its name, with how many it leaves at most.
@@ -465,7 +475,8 @@ impl<'d> Names<'d> {
     }
 }
 
-/// The reads of values by the ports: one for each value or second name that an input reads. An output of the function that a line gives (`n = a`)
+/// The reads of values by the ports: one for each value or second name that an input reads, and one for each notch that `layout` alone makes
+/// (spec 11), which brings a value into its structure though nothing reads it there yet. An output of the function that a line gives (`n = a`)
 /// has none beside that of the line.
 pub(crate) fn inputs(drawing: &Drawing) -> Vec<Read<'_>> {
     let given_by_a_line = |port: &Port| {
@@ -473,13 +484,18 @@ pub(crate) fn inputs(drawing: &Drawing) -> Vec<Read<'_>> {
         of_the_function && drawing.bodies.get(port.body).is_some_and(|body| body.undrawn_names.contains_key(&port.caption))
     };
     let ports = drawing.ports.iter().enumerate().filter(|(_, port)| port.input && !port.order && port.holds == Holds::Wire && !port.value.is_empty());
+    let unread = drawing.ports.iter().enumerate().filter(|(_, port)| port.unread && port.input && !port.frame);
+    // The name is read in the frame around the structure.
+    let around = |port: &Port| port.placed.and_then(|structure| drawing.placed.get(structure)).map_or(port.body, |structure| structure.body);
+    let notches = unread.map(move |(at, port)| Read { port: Some(at), body: around(port), name: port.enters_as(), whole: true, waits: None });
     ports
-        .filter(|(_, port)| !given_by_a_line(port))
+        .filter(|(_, port)| !given_by_a_line(port) && !port.unread)
         .flat_map(|(at, port)| {
             let value = port.in_parts.is_empty().then_some(&port.value);
             let values = value.into_iter().chain(&port.in_parts);
             values.map(move |name| Read { port: Some(at), body: port.body, name, whole: true, waits: None })
         })
+        .chain(notches)
         .collect()
 }
 

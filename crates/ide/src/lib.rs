@@ -5326,6 +5326,13 @@ impl Ide {
             self.edits.push((function.to_owned(), reply, None));
             return;
         }
+        // A notch that nothing reads goes with its wire (notation 2.6, "An outer value brought in").
+        if selection.is_empty()
+            && let Some(wire) = drawn.canvas.unread_in_focus()
+        {
+            self.send_edit(host, view, function, "wire.disconnect", json!({ "wire": wire }));
+            return;
+        }
         // The square selected: the carry, the clause, the `collect` or the `last` that it is (notation 2.6).
         if selection.is_empty()
             && let Some(removed) = drawn.canvas.square_in_focus()
@@ -8293,6 +8300,12 @@ impl Content<'_> {
                 // A wire dropped on an edge of a loop (notation 2.6): a clause, a `collect` or a `last`, at once.
                 Intent::AddClause { structure, over: Some(over) } => {
                     self.ide.send_edit(self.host, view, function, "structure.add_clause", json!({ "structure": structure, "over": over }));
+                }
+                // A wire dropped on the left edge of a structure (notation 2.6, "An outer value brought in").
+                Intent::Enter { from, structure, y, via } => {
+                    let params = json!({ "from": from, "structure": structure, "y": y });
+                    let params = if via.is_empty() { params } else { insert::with_via(params, &via) };
+                    self.ide.send_edit(self.host, view, function, "wire.enter", params);
                 }
                 Intent::AddCollect { structure, value, last } => {
                     let command = if last { "structure.add_last" } else { "structure.add_collect" };

@@ -6177,6 +6177,8 @@ mod detached;
 mod dialogs;
 #[path = "window/edited_preview.rs"]
 mod edited_preview;
+#[path = "window/entering.rs"]
+mod entering;
 #[path = "window/export.rs"]
 mod export;
 #[path = "window/fields.rs"]

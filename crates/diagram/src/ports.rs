@@ -13,6 +13,7 @@ use crate::place::{Placement, TerminalLabel, crossing_in};
 use crate::reframing::{Names, Source, inputs, waits};
 use crate::shape::{Area, Drawing, FieldOf, FieldPill, Holds, PillOf, Port};
 use crate::size;
+use crate::style;
 
 /// The centres of the terminals of a node in the drawing, in hundredths: its inputs, its outputs, its `after:`.
 #[derive(Clone, Debug, Default)]
@@ -37,6 +38,8 @@ pub(crate) struct Context<'a, 'g> {
     /// By node of the graph.
     pub terminals: &'a [Option<NodeTerminals>],
     pub shared: &'a Shared,
+    /// The structures drawn in tabs, by node of the graph.
+    pub tabs: &'a HashSet<usize>,
     pub placed_of: &'a [Option<usize>],
     pub command_names: &'a [Option<String>],
     pub function_outputs: &'a HashSet<&'a str>,
@@ -59,6 +62,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
     let mut types = PortTypes::default();
     // The `after:` that the calls do not have yet, after every other port (notation 2.7).
     let mut latent: Vec<Port> = Vec::new();
+    let mut inside: Vec<Port> = Vec::new();
     let style = |family: graph::Family, body: usize| {
         let depth = context.placement.frames.get(body).map_or(0, |frame| frame.depth);
         size::wire_style(family, crate::frame_fill(depth))
@@ -236,7 +240,21 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 literal_type: terminal.seldom().literal_type.clone(),
                 no_notch: terminal.seldom().no_notch.clone(),
                 on_panel: String::new(),
+                unread: terminal.seldom().unread,
+                second_name: terminal.seldom().enters_as.clone().unwrap_or_default(),
             };
+            // The arms share the terminal inside of a value that none of them reads: whichever is shown, a wire starts there.
+            if port.unread && of_arms.is_some() && context.tabs.contains(&index) {
+                inside.push(Port {
+                    x: x + 2 * crossing::terminal_at(),
+                    body: terminal.seldom().bound_in.unwrap_or(port.body),
+                    input: false,
+                    frame: true,
+                    notch: true,
+                    name: port.enters_as().to_owned(),
+                    ..port.clone()
+                });
+            }
             // A constant never goes back onto the header of a structure.
             if !structure
                 && let Some(&(goes_back, size)) = context.homes.get(&(index, input))
@@ -305,6 +323,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 literal_type: None,
                 no_notch: None,
                 on_panel: String::new(),
+                unread: false,
+                second_name: String::new(),
             };
             if let Some(body) = loop_body {
                 outside.insert((body, true, rank), ports.len());
@@ -365,6 +385,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 literal_type: None,
                 no_notch: None,
                 on_panel: String::new(),
+                unread: false,
+                second_name: String::new(),
             };
             if is_latent {
                 latent.push(port);
@@ -398,8 +420,9 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     (Edge::Output, true) if body == 0 => (true, format!("output {}", terminal.terminal.name)),
                     // What a body is given: an input of the function, a carry, an `in` clause, a value bound by a pattern,
                     // an outer value read inside.
+                    // One that nothing reads yet goes by the name by which it enters.
                     (Edge::Input | Edge::Register | Edge::In | Edge::Range | Edge::Bound | Edge::Notch, false) => {
-                        (false, terminal.terminal.name.clone())
+                        (false, terminal.terminal.seldom().enters_as.as_ref().unwrap_or(&terminal.terminal.name).clone())
                     }
                     // What a body gives its structure: `next x` of a carry, a `collect`, a `last` and a `yield` by the output they
                     // give, the `until` by the loop alone (commands.md 9.2). A `collect` or a `last` by its line when that output has
@@ -478,7 +501,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     placed,
                     within: (context.within)(body),
                     // An outer value read inside is the value of a body around, the one that binds the name that its notch shows.
-                    body: terminal.shows.map_or(body, |(shown_in, _)| shown_in),
+                    body: terminal.terminal.seldom().bound_in.or(terminal.shows.map(|(shown_in, _)| shown_in)).unwrap_or(body),
                     input,
                     order: false,
                     frame: true,
@@ -552,6 +575,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     literal_type: None,
                     no_notch: None,
                     on_panel: String::new(),
+                    unread: terminal.terminal.seldom().unread,
+                    second_name: terminal.terminal.seldom().enters_as.clone().unwrap_or_default(),
                 };
                 let inside = ports.len();
                 if let Some(other) = port.facing.and_then(|other| ports.get_mut(other)) {
@@ -561,6 +586,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
             }
         }
     }
+    ports.append(&mut inside);
     // A name that two values of one body bear names neither (`edit.ambiguous`): an output of a node is then named after its
     // node, and a terminal of the frame of a structure not at all. Reading a name that is an input of the function and an
     // output reads the input (R-2): the input keeps it, and a node that binds the output is named after its node. A notch is no value
@@ -964,6 +990,111 @@ fn wiring_as(drawing: &Drawing, from: usize, field: Option<&FieldOf>) -> Vec<Opt
         .collect()
 }
 
+/// What a structure would do with a wire dropped on its left edge (notation 2.6, "An outer value brought in").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entrance {
+    /// The structure, by its index in [`Drawing::placed`].
+    pub structure: usize,
+    /// Its left edge under the header and the tabs, in hundredths: across, from the top down to the bottom.
+    pub edge: (i64, i64, i64),
+    /// The heights on that edge of the other squares, and of the values that the arms bind there.
+    pub taken: Vec<i64>,
+    /// The arm in tabs that holds the structure, by its index in [`Drawing::arms`]: it shows only when that arm does.
+    pub within: Option<usize>,
+    /// Why no value comes in there, by a notch nor by a clause: the frame around does not see it, or it depends on what the structure gives.
+    pub refusal: Option<Refusal>,
+    pub notch: Notched,
+}
+
+/// What the value of a wire has on the left edge of a structure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notched {
+    /// No notch yet: `wire.enter` makes one.
+    Not,
+    /// It enters there under this name: the terminal outside of its notch, by its index in [`Drawing::ports`].
+    Already(usize),
+    /// Nothing there could read it: every body of the structure binds the name for itself (R-3), or the wire carries a field, which has no
+    /// name to enter by.
+    Refused(Refusal),
+}
+
+/// What each structure that a command names would do with a wire from the output `from`, as `wire.enter` judges it (commands.md 6.7). Those that
+/// hold the value, or the notch where the wire starts, are left out: it is inside already.
+pub fn entrances(drawing: &Drawing, from: usize) -> Vec<Entrance> {
+    let Some(source) = drawing.ports.get(from).filter(|port| !port.input && !port.order && !port.name.is_empty()) else { return Vec::new() };
+    let refused = |code: &'static str, message: String| Refusal { code, message };
+    let values = Values::of(drawing);
+    let made_by = values.made_by(source, &mut HashMap::new());
+    let ahead = made_by.map(|node| (node, Dependencies::of(drawing).reaching(node)));
+    let read = read_as(source);
+    // What stands on the left edge of each structure.
+    let mut heights: HashMap<usize, Vec<i64>> = HashMap::new();
+    for port in drawing.ports.iter().filter(|port| if port.frame { !port.input } else { port.input && port.square.is_some() }) {
+        if let Some(structure) = port.placed {
+            heights.entry(structure).or_default().push(port.y);
+        }
+    }
+    // The notch of the name on each structure.
+    let mut already: HashMap<usize, usize> = HashMap::new();
+    for (index, port) in drawing.ports.iter().enumerate() {
+        if let Some(structure) = port.placed
+            && port.input
+            && !port.frame
+            && !port.order
+            && port.name.is_empty()
+            && !port.caption.is_empty()
+            && port.enters_as() == source.name
+        {
+            already.entry(structure).or_insert(index);
+        }
+    }
+    let structures = drawing.placed.iter().enumerate().filter(|(_, node)| !node.holds.is_empty() && !node.name.is_empty());
+    // A notch inside a structure is one of its bodies, whatever body binds its value.
+    let entered = source.placed.filter(|_| source.notch && source.frame);
+    let holds_it = |structure: usize, holds: &[usize]| {
+        let start = entered.and_then(|entered| drawing.placed.get(entered)).map_or(source.body, |node| node.body);
+        entered == Some(structure) || holds.iter().any(|&body| drawing.body_within(start, body))
+    };
+    structures
+        .filter(|(structure, node)| !holds_it(*structure, &node.holds))
+        .map(|(structure, node)| {
+            let closes = || {
+                let (made_by, reaching) = ahead.as_ref()?;
+                let body = drawing.placed.get(*made_by).map_or(source.body, |maker| maker.body);
+                let holder = lifted(drawing, structure, body)?;
+                (holder == *made_by || reaching.contains(&holder)).then(closes_a_cycle)
+            };
+            let refusal = match seen_from(&chain(drawing, node.body), &values, source) {
+                Some(seen) => seen.err().or_else(closes),
+                None => Some(of_another_arm(&source.name)),
+            };
+            let notch = match already.get(&structure) {
+                Some(&port) => Notched::Already(port),
+                None if source.notch && source.name.contains('.') => {
+                    Notched::Refused(refused("params.invalid", format!("`{}` is a field: bring `{read}` in, and read its field there", source.name)))
+                }
+                None if node.holds.iter().all(|&body| values.hides(body, read, source)) => Notched::Refused(refused(
+                    "wire.out_of_scope",
+                    format!("`{}` binds `{read}` inside, which hides the value outside (R-3)", node.name),
+                )),
+                None => Notched::Not,
+            };
+            let in_tabs = drawing.arms.iter().any(|arm| arm.structure == node.key);
+            let top = node.y + style::frame_header() + if in_tabs { style::tab_row() } else { 0 };
+            let taken = heights.get(&structure).into_iter().flatten().copied().filter(|&y| y >= top).collect();
+            let edge = (node.x, top, node.y + node.height);
+            Entrance { structure, edge, taken, within: outward(drawing, node.body).find_map(|body| shown_by(drawing, body)), refusal, notch }
+        })
+        .collect()
+}
+
+/// The arm in tabs that `body` is, by its index in [`Drawing::arms`]; none for another body.
+fn shown_by(drawing: &Drawing, body: usize) -> Option<usize> {
+    let owner = drawing.placed.get(drawing.bodies.get(body)?.owner?)?;
+    let rank = owner.holds.iter().position(|&held| held == body)?;
+    drawing.arms.iter().position(|arm| arm.arm == rank && arm.structure == owner.key)
+}
+
 /// What each input would do with a wire drawn from the inline constant of the input `from`, which becomes a named
 /// constant in the body of its node (visual notation 2.6): by its index in [`Drawing::ports`], none for `from` itself and
 /// for what is no input that a command wires. The named constant has no input, so it closes no cycle. Its type is not
@@ -1156,7 +1287,7 @@ fn judge(drawing: &Drawing, values: &Values<'_>, source: &Port, target: &Port, c
         return refused("wire.out_of_scope", format!("`{}` is inside a loop: an order wire does not leave a structure (R-17)", source.name));
     }
     if cycle {
-        return refused("wire.cycle", "it would close a cycle: a value comes back only through a carry (spec 6.2)".to_owned());
+        return Verdict::Refused { refusal: closes_a_cycle(), wrong_type: false };
     }
     let replaces = matches!(target.holds, Holds::Wire | Holds::Constant(_)) && !target.order;
     // Out of loops, the type is that of the passages, which the editor chooses: `passage_refusal` judges it then.
@@ -1239,10 +1370,44 @@ pub fn occupied(port: &Port) -> Refusal {
 }
 
 impl Port {
+    /// For the input of a structure where an outer value enters, the name that enters there, by which `layout` names its notch (spec 11).
+    pub fn enters_as(&self) -> &str {
+        if self.second_name.is_empty() { &self.caption } else { &self.second_name }
+    }
+
+    /// Whether it gives an array, by its family.
+    pub fn is_array(&self) -> bool {
+        dimensions_of(&self.family) > 0
+    }
+
     /// How a message names it: its name in its node, else the name a command gives it.
     pub fn caption_or_name(&self) -> &str {
         if self.caption.is_empty() { &self.name } else { &self.caption }
     }
+}
+
+/// Whether a body sees the value of `source`, of its own body or of one around it, `chain` being the body and those around it. A body between
+/// the two that binds the name for itself hides the value (R-3): a carry, a clause, a pattern, a line. None when the value is in none of them.
+fn seen_from(chain: &[usize], values: &Values<'_>, source: &Port) -> Option<Result<(), Refusal>> {
+    let at = chain.iter().position(|&body| body == source.body)?;
+    let read = read_as(source);
+    let hidden = chain.iter().take(at).any(|&body| values.hides(body, read, source));
+    let refusal =
+        || Refusal { code: "wire.out_of_scope", message: format!("`{read}` cannot be seen from there: a value of the same name hides it (R-3)") };
+    Some(if hidden { Err(refusal()) } else { Ok(()) })
+}
+
+/// The name by which a body reads `source`: a notch shows a path (`step.low`), which is read by its first name; `node.output` is no path.
+fn read_as(source: &Port) -> &str {
+    if source.notch { value_of(&source.name) } else { &source.name }
+}
+
+fn of_another_arm(value: &str) -> Refusal {
+    Refusal { code: "wire.out_of_scope", message: format!("`{value}` cannot be seen from there: it is a value of another arm or structure") }
+}
+
+fn closes_a_cycle() -> Refusal {
+    Refusal { code: "wire.cycle", message: "it would close a cycle: a value comes back only through a carry (spec 6.2)".to_owned() }
 }
 
 /// A value the reader cannot see: of another arm or structure (commands.md 6.7). Otherwise the loops that the wire leaves,
@@ -1251,18 +1416,8 @@ fn out_of_scope(drawing: &Drawing, values: &Values<'_>, source: &Port, target: &
     let chain = |body: usize| chain(drawing, body);
     let value = &source.name;
     let of_target = chain(target.body);
-    if let Some(at) = of_target.iter().position(|&body| body == source.body) {
-        // A body between the two that binds the name for itself hides the value (R-3): a carry, a clause, a pattern, a
-        // line. A notch shows a path (`step.low`), which is read by its first name; `node.output` is no path.
-        let read: &str = if source.notch { value_of(value) } else { value };
-        let hidden = of_target.iter().take(at).any(|&body| values.hides(body, read, source));
-        if hidden {
-            return Err(Refusal {
-                code: "wire.out_of_scope",
-                message: format!("`{read}` cannot be seen from there: a value of the same name hides it (R-3)"),
-            });
-        }
-        return Ok(Vec::new());
+    if let Some(seen) = seen_from(&of_target, values, source) {
+        return seen.map(|()| Vec::new());
     }
     let of_source = chain(source.body);
     // Deeper than the reader, or in a structure beside the one that holds it, through arms only: each structure between
@@ -1288,7 +1443,7 @@ fn out_of_scope(drawing: &Drawing, values: &Values<'_>, source: &Port, target: &
         }
         return Ok(exits);
     }
-    Err(Refusal { code: "wire.out_of_scope", message: format!("`{value}` cannot be seen from there: it is a value of another arm or structure") })
+    Err(of_another_arm(value))
 }
 
 /// A body and those around it, from the inside out, up to the body of the function.

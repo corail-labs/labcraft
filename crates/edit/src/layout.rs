@@ -321,12 +321,17 @@ pub(crate) fn fix(edit: &mut Edit, loc: &Loc, designation: Designation, at: Poin
 fn report(edit: &Edit, locs: &[Loc], labelled: &[(Loc, String)], edited: &mut Edited) -> Result<Vec<String>, EditError> {
     let function = edit.body_function()?;
     let names: Vec<String> = locs.iter().filter_map(|loc| designation(edit, function, loc).map(|found| shown(edit, found))).collect();
+    labels_given(edit, labelled, edited);
+    Ok(names)
+}
+
+/// Each node that got a label, in `renamed`, from its line to its label.
+pub(crate) fn labels_given(edit: &Edit, labelled: &[(Loc, String)], edited: &mut Edited) {
     for (loc, label) in labelled {
         if let Some(line) = edit.lines.get(loc) {
             edited.renamed.push(crate::Renamed { file: edit.path.clone(), from: format!("@{line}"), to: label.clone() });
         }
     }
-    Ok(names)
 }
 
 /// The grid of 8 of a frame, counted from its origin (notation 2.2), in units. Two other places round to it and must
@@ -492,9 +497,7 @@ pub(crate) fn put_size(edit: &mut Edit, node: Option<NodeRef>, size: Point, at: 
 /// the entry that the terminal has, whose comments it keeps. The grid and the room between terminals are rules of the
 /// gesture (notation 2.4), not of the command.
 pub(crate) fn move_terminal(edit: &mut Edit, terminal: &crate::Terminal, y: i64, edited: &mut Edited) -> Result<(), EditError> {
-    if !(-crate::MAX_COORDINATE..=crate::MAX_COORDINATE).contains(&y) {
-        return Err(EditError::invalid("y", format!("a coordinate is between -{0} and {0}", crate::MAX_COORDINATE)));
-    }
+    crate::add::in_range(Point { x: 0, y }, "y")?;
     let at = crate::signature::find(edit, terminal)?;
     let signature = &edit.body_function()?.signature;
     let output = matches!(terminal, crate::Terminal::Output(_));

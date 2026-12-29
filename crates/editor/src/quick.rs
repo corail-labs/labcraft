@@ -422,7 +422,7 @@ pub(crate) struct WireUnder {
 /// an arm, the `next` of a carry and the edge of a structure that an outer value crosses, nor for a `yield` that only its
 /// arm tells apart, which `into` does not take.
 fn into_name(wire: &labcraft_diagram::WireOf, rank: usize) -> Option<&str> {
-    let named = &wire.branches.get(rank)?.as_ref()?.wire;
+    let named = &wire.branches.get(rank)?.as_ref().filter(|branch| branch.unread.is_none())?.wire;
     let (_, end) = named.wire.rsplit_once("->")?;
     (named.arm.is_none() && end.split('.').nth(1) != Some("next")).then_some(named.wire.as_str())
 }

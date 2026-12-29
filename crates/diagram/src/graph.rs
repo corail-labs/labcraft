@@ -107,6 +107,11 @@ pub struct Seldom {
     /// For a notch that an entry of `layout` makes (`input total.k at 48`, spec 11): nothing inside its structure reads its value, so its
     /// terminal inside is hollow (notation 5). On the input of the structure, and on the terminal of the body of a loop.
     pub unread: bool,
+    /// For such a notch, the body that binds the name by which the value enters: that of the line for a second name (`m = k`).
+    pub bound_in: Option<usize>,
+    /// For the input of a structure where an outer value enters, and for the terminal inside of such a notch: the name by which it enters, which names its notch in `layout` (spec 11),
+    /// when that is not the one it shows: `m` for `m = k`, which shows `k`.
+    pub enters_as: Option<String>,
 }
 
 impl labcraft_check::places::Slot for Terminal {
@@ -299,6 +304,8 @@ impl Terminal {
             in_parts: Vec::new(),
             walks: None,
             unread: false,
+            bound_in: None,
+            enters_as: None,
         };
         self.seldom.as_deref().unwrap_or(&NONE)
     }

@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::history::Author;
 use crate::{CommandError, Config, Memory, Session, Shipped, Still, Workspace};
 
+mod entering;
 mod entries;
 mod given_names;
 mod kept_entries;

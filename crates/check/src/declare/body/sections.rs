@@ -107,8 +107,10 @@ pub(super) fn judge_sections<'a>(
         sections.pass.cut_short |= clean && notches_left_out;
         let notches: HashMap<Id, Notch> = notches.into_iter().flatten().collect();
         for (item, notch) in &notches {
-            if let Notch::Found(notch) = *notch {
-                sections.resolved.set_notch(*item, notch);
+            match *notch {
+                Notch::Found(notch) => sections.resolved.set_notch(*item, notch),
+                Notch::Cycle => sections.resolved.set_notch_in_a_cycle(*item),
+                _ => {}
             }
         }
         match function {

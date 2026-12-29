@@ -200,6 +200,10 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   pointer the sign of what it will make (`⇥` for a `last`, `≡` for a `collect`, `↻`, [5.1](visual-notation.md)). With the setting "replace only with Alt", Alt on an
   occupied input both replaces and takes the other one. Otherwise the gesture makes no carry: "Add carry…" (2.6, "The
   parts of a structure") does. These are defaults: Alt, the commands of the parts and the text change them.
+- **Into a structure**: over the left edge of a structure that its value can enter, the edge lights, and the square of the
+  notch shows where the drop would put it (2.6, "An outer value brought in"). For an array on a `for`, the square has the
+  chevrons of a clause and says "Each element. Alt: the whole array"; with Alt, it is full and says "The whole array". A value
+  that cannot enter is refused as over an input.
 
 **What `check` says.** A mark sits on what the diagnostic names (the hole, the wire, the node); each has its tooltip,
 the message of the diagnostic (or, for a required input that a call leaves out, the one below), and its line in the
@@ -310,7 +314,7 @@ structure.
 
 | Gesture | On | Does |
 |---|---|---|
-| Click | a terminal | Selects it, and nothing else; a click on a terminal already selected, by a click or by the keys, starts a wire, from an output or back from an input (2.7, "A wire by clicks"). A double-click is the two clicks, where it opens no constant, list or name (below). While a wire is under way, one click is enough: on a terminal that takes it, it ends it as a drop does, one on a terminal that refuses it says why and the wire goes on, one on the terminal it starts from or Escape gives it up, and a drag gives it up too. A terminal of a node or of a structure takes the focus, so that Delete empties it, giving up the wire under way; one of the frame of the function is selected, by its dot or its name. Backspace takes the last bend away. The setting "click on a terminal" says it: `select_then_wire`, the default; `wire`, where the first click selects it and starts the wire; `select`, where a click only selects it (#741). The `?` of a hole stands for its terminal, for a click, a drag and a drop (#741). So does the notch where a value enters a structure ([5](visual-notation.md), "Outer values") for that value, to start a wire and to end one, for an arm that does not read it yet too; the selector of a `match` or a `handle` that serves as the notch of its value takes none. A notch is selected alone, with the ring of a terminal: neither the structure nor the wire under it is, and Delete has nothing to remove there; on `wire`, the click selects what is under it, and Delete only gives up the wire that it starts. Alt+drag and Ctrl+drag there act on the wire, as elsewhere on it |
+| Click | a terminal | Selects it, and nothing else; a click on a terminal already selected, by a click or by the keys, starts a wire, from an output or back from an input (2.7, "A wire by clicks"). A double-click is the two clicks, where it opens no constant, list or name (below). While a wire is under way, one click is enough: on a terminal that takes it, it ends it as a drop does, one on a terminal that refuses it says why and the wire goes on, one on the terminal it starts from or Escape gives it up, and a drag gives it up too. A terminal of a node or of a structure takes the focus, so that Delete empties it, giving up the wire under way; one of the frame of the function is selected, by its dot or its name. Backspace takes the last bend away. The setting "click on a terminal" says it: `select_then_wire`, the default; `wire`, where the first click selects it and starts the wire; `select`, where a click only selects it (#741). The `?` of a hole stands for its terminal, for a click, a drag and a drop (#741). So does the notch where a value enters a structure ([5](visual-notation.md), "Outer values") for that value, to start a wire and to end one, for an arm that does not read it yet too; the selector of a `match` or a `handle` that serves as the notch of its value takes none. A notch is selected alone, with the ring of a terminal: neither the structure nor the wire under it is. Delete removes it when nothing inside reads it ("An outer value brought in", below), and has nothing to remove there otherwise; on `wire`, the click selects what is under it, and Delete only gives up the wire that it starts. Alt+drag and Ctrl+drag there act on the wire, as elsewhere on it |
 | Click | a square on the edge of a structure ([5](visual-notation.md)) | Selects it, alone, whatever the setting "click on a terminal" says: Delete removes the carry, the clause, the `collect` or the `last` that it is ("Removing a part", below). A terminal starts past the edge of its square, on its side. No wire starts from a square: a second click on it does nothing more, and a drag from it nothing. On the square of a range with a hole and no wire, `0..?`, the part past the edge is its `?`, which a press takes as that of an input: a wire starts and ends there, and it fills the hole, the other bound staying. While a wire is under way, a click on it ends the wire on the terminal that takes it |
 | Click | the empty canvas, a wire started by a click or by W | A bend, on the grid of 8 of the frame under it: a `via` of the wire in that frame (2.7). On a node or a wire, nothing, and the status bar says why; on the tabs of a structure, the arm, so that an input of another arm can be reached; on an edge that takes the wire, what a drop there does |
 | Double-click | the empty canvas, a wire started by a click or by W | From an output, leaves the wire open there, its bends kept, the first click of the two adding none: `wire.leave` (2.7, "An open wire"). Outside the frame of its value it is refused, the status bar says why, and the wire goes on. From an input, opens the list of what gives its value, the bends kept |
@@ -582,6 +586,17 @@ structure selected:
 - **A carry.** "Add carry…", in the context menu of a `loop` or a `for`, opens a field in place at its left edge,
   `name = initial` (`acc = 0 V`), or `name: type = ?` for a carry that starts from a hole: `structure.add_carry`. Its
   `next` is wired as any input. A `for parallel` takes none, and the entry is greyed (spec 6.2).
+- **An outer value brought in** (#787). A wire from an output, or a branch, dropped on the left edge of a `loop`, a `for`, a
+  `match`, a `handle` or an `events` brings its value in before anything there reads it: `wire.enter`, one step. The notch goes
+  on the grid of 8 of the frame, at least 24 from the others of that edge, under the header and the tabs; its terminal inside is
+  hollow, the program runs, and `check` gives a warning until a node reads the value (`LC5026`). A wire then starts from that
+  terminal, or ends on it, as from any output. When the value enters there already under that name, nothing is written and its
+  notch is selected. An array dropped on a `for` is a clause (below), and with Alt held at the drop it enters whole; the Alt that
+  started a branch counts only once pressed again. A terminal or a square under the pointer takes the wire before the edge does.
+  The bends that lie in the frame around the structure are kept. Delete on the square, on its terminals or on its wire outside
+  removes a notch that nothing reads (`wire.disconnect`); one that is read stays. A notch that nothing reads takes its value as
+  a node does: the node that gives the value can go into a function or a structure, which then gives the value, and the wire
+  stays.
 - **An outer value made a carry** (#785). "Make it a carry", in the context menu of the notch where a value enters a
   `loop` or a `for` ([5](visual-notation.md), "Outer values"): `structure.add_carry` with the name of the value, which starts from it. What read
   the value in the body reads the carry, and the wire from outside goes to its initial value, its route kept. Its `next` is
@@ -597,7 +612,8 @@ structure selected:
   (`structure.remove_part`). "Add until" is greyed on a `for parallel` (spec 6.2).
 - **A clause.** "Add clause…", in the context menu of a `for`, opens the list of values of surrounding (above), its
   arrays, and a range typed as the text writes it: `structure.add_clause`, its name from the value (N-14). A wire of an
-  array from outside dropped on the left edge of a `for` adds it at once.
+  array from outside dropped on the left edge of a `for` adds it at once; with Alt, the whole array enters ("An outer value
+  brought in", above).
 - **A `collect` or a `last`.** A wire from inside a loop dropped on its inner right edge: `structure.add_collect`, or
   `structure.add_last` with Alt held. A wire to an input outside the loop takes the value out too ("Out of a loop", in
   "Drawing a wire" above).

@@ -63,7 +63,7 @@ pub(crate) fn sub_of(
     }
 }
 
-fn not_a_structure(parameter: &'static str, shown: &str) -> EditError {
+pub(crate) fn not_a_structure(parameter: &'static str, shown: &str) -> EditError {
     EditError::invalid(parameter, format!("`{shown}` is not a structure: a `match`, a `handle`, an `events`, a `for` or a `loop`"))
 }
 

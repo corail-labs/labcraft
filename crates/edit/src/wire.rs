@@ -936,6 +936,10 @@ pub(crate) fn disconnect(edit: &mut Edit, judge: &dyn Judge, wire: &str, arm: Op
             forget_next(edit, &loc, carry);
             Ok(())
         }
+        Found::Notch(notch) => {
+            crate::notches::leave(edit, judge, &function, &notch);
+            Ok(())
+        }
         Found::Alias(index) => {
             edit.body_function_mut()?.body.statements.remove(index);
             Ok(())
@@ -974,6 +978,8 @@ pub(crate) enum Found {
     NextLine(Loc),
     /// The node at `loc` of a loop body, which binds `next carry` as one of its outputs.
     NextBound { loc: Loc, carry: Name },
+    /// The wire to a notch that nothing in its structure reads, which an entry of `layout` alone makes (spec 11).
+    Notch(crate::notches::Unread),
 }
 
 /// Finds the wire that a name names as the drawing names it, changing nothing: [`find_in_arm`] without an arm.
@@ -1034,8 +1040,16 @@ pub(crate) fn find_to_change(edit: &Edit, judge: &dyn Judge, function: &Function
     find_wire(edit, judge, function, wire, arm, true)
 }
 
-/// What [`find_in_arm`] finds, or [`find_to_change`] when `by_place`.
+/// What [`find_in_arm`] finds, or [`find_to_change`] when `by_place`: a wire that something reads, else that of a notch that nothing reads.
 fn find_wire(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &str, arm: Option<&str>, by_place: bool) -> Result<Found, EditError> {
+    find_read(edit, judge, function, wire, arm, by_place).or_else(|error| {
+        let unread = || crate::notches::unread(edit, judge, function, wire).filter(|_| error.code == "edit.unknown" && arm.is_none());
+        unread().map(Found::Notch).ok_or(error)
+    })
+}
+
+/// The wire of [`find_wire`] that a place of the function reads.
+fn find_read(edit: &Edit, judge: &dyn Judge, function: &Function, wire: &str, arm: Option<&str>, by_place: bool) -> Result<Found, EditError> {
     let (from, to) = split_wire(wire)?;
     let end_name = InputName::parse(&to, "wire")?;
     // An arm names an arm of the structure that the wire reaches, else no wire is named so.

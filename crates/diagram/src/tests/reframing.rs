@@ -3,7 +3,7 @@
 //! spec R-3, R-6 and R-17; the programs are those of the cases of `crates/edit` for `node.reframe` (the sheet of the
 //! owner, 2026-11-25: A, B, C, D), and a few more for the refusals.
 
-use super::{LIMITS, drawing_of, drawing_with};
+use super::{LIMITS, drawing_of, drawing_that_says, drawing_with};
 use crate::{Drawing, Reframing, reframing};
 
 /// The node named `name`, by its index in [`Drawing::placed`].
@@ -1157,5 +1157,24 @@ fn nodes_dragged_together_visit_what_they_read_once() {
         });
         // The nodes, the chain and `a`.
         assert_eq!(visited, [1 + length + 1, 100 + length + 1], "by a line: {by_line}");
+    }
+}
+
+/// A notch that nothing reads yet reads its value as a node does (commands.md 9.11): the value leaves a loop for it, but the structure of the
+/// notch holds the value once the node is in there.
+#[test]
+fn a_notch_takes_the_value_of_a_node_moved_out_of_a_loop() {
+    let of = |layout: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn main(xs: [f64], x: f64) -> (kept: [f64], other: [f64]) {{\n    gain = core.abs(x)\n    kept = for v in xs {{\n        collect v\n    }}\n    other = for v in xs {{\n        collect v\n    }}\n}}\n{layout}"
+        )
+    };
+    let entered = of("\nlayout {\n    input kept.gain at 48\n}\n");
+    for (program, inside, leaves) in [(&entered, "other", true), (&entered, "kept", false), (&of(""), "other", false)] {
+        let drawing = drawing_that_says(&[("main.lcf", program)], &["LC5026"]);
+        let verdict = reframing(&drawing, &[node(&drawing, "gain")], body_of(&drawing, inside, ""));
+        let Reframing::Takes { leaving } = verdict else { panic!("{verdict:?}") };
+        let values: Vec<&str> = leaving.iter().map(|value| value.value.as_str()).collect();
+        assert_eq!(values, if leaves { vec!["gain"] } else { Vec::new() }, "{inside}");
     }
 }

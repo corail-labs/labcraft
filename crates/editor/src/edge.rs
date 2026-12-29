@@ -10,7 +10,7 @@ use crate::moving::GRID;
 use crate::signature::{frame_height, frame_terminal};
 
 /// The room between two terminals of one edge, in units (notation 2.1).
-const PLACE: i64 = 24;
+pub(crate) const PLACE: i64 = 24;
 /// How far a terminal can be looked for a free place, in steps of the grid: past it, it stays where the pointer is.
 const SEARCH: i64 = 4096;
 
@@ -115,6 +115,27 @@ fn nearest_free(y: i64, others: &[i64], toward: i64) -> i64 {
     y
 }
 
+/// The free place on the grid nearest `y` from `low` to `high`, both on the grid; the first one under `high` when none is free there.
+pub(crate) fn nearest_free_within(y: i64, (low, high): (i64, i64), others: &[i64]) -> i64 {
+    let step = GRID as i64;
+    // The two nearest places not tried yet, one on each side of `y`: the frame can hold a great many.
+    let mut above = low + (y.clamp(low, high) - low).div_euclid(step) * step;
+    let mut below = above + step;
+    while above >= low || below <= high {
+        let up = above >= low && (below > high || y - above <= below - y);
+        let place = if up { above } else { below };
+        if is_free(place, others) {
+            return place;
+        }
+        if up {
+            above -= step;
+        } else {
+            below += step;
+        }
+    }
+    next_free(high, others, 1)
+}
+
 /// The first free place on the grid from `y` on, in the direction `toward`.
 fn next_free(y: i64, others: &[i64], toward: i64) -> i64 {
     let step = GRID as i64 * if toward < 0 { -1 } else { 1 };
@@ -144,6 +165,16 @@ mod tests {
         assert_eq!(moving.y, 240);
         moving.set_at(100.0);
         assert!(!moving.changed());
+    }
+
+    /// By hand: half way between two places, the higher one; none free within, the first one under.
+    #[test]
+    fn a_place_is_found_within_an_edge() {
+        assert_eq!(nearest_free_within(53, (40, 120), &[]), 56);
+        assert_eq!(nearest_free_within(10, (40, 120), &[]), 40);
+        assert_eq!(nearest_free_within(300, (40, 120), &[]), 120);
+        assert_eq!(nearest_free_within(80, (40, 120), &[80]), 56);
+        assert_eq!(nearest_free_within(80, (72, 88), &[80]), 104);
     }
 
     #[test]
