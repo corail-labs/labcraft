@@ -68,9 +68,16 @@ fn edge(harness: &Harness<'_, State>, y: f32) -> egui::Pos2 {
     to_screen(harness)(egui::pos2(corner.0 as f32 / 100.0, corner.1 as f32 / 100.0 + y))
 }
 
-/// The middle of the longest level segment of the wire of `gain`, in units.
-fn on_the_wire(drawing: &labcraft_diagram::Drawing) -> egui::Pos2 {
-    let wire = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).find(|wire| wire.value == "gain").unwrap();
+/// How many points of the screen a unit takes.
+fn scale(harness: &Harness<'_, State>) -> f32 {
+    let to = to_screen(harness);
+    to(egui::pos2(1.0, 0.0)).x - to(egui::Pos2::ZERO).x
+}
+
+/// The middle of the longest level segment of the wire that leaves the output `name`, in units.
+fn on_the_wire(drawing: &labcraft_diagram::Drawing, name: &str) -> egui::Pos2 {
+    let output = drawing.ports.iter().find(|port| !port.input && !port.notch && port.name == name).expect("the output");
+    let wire = output.group.and_then(|group| drawing.groups[group].wire.as_ref()).expect("its wire");
     let level = wire.readers[0].1.windows(2).filter(|pair| pair[0].1 == pair[1].1);
     let longest = level.max_by_key(|pair| (pair[1].0 - pair[0].0).abs()).unwrap();
     egui::pos2((longest[0].0 + longest[1].0) as f32 / 200.0, longest[0].1 as f32 / 100.0)
@@ -136,7 +143,7 @@ fn a_wire_enters_each_structure_and_delete_takes_it_away() {
         let ways: [(&str, Place); 3] = [
             ("its square", |harness| square(harness, "gain", false)),
             ("its terminal inside", |harness| terminal(harness, |port| port.notch && port.frame && port.caption == "gain")),
-            ("its wire", |harness| to_screen(harness)(on_the_wire(&drawing(harness)))),
+            ("its wire", |harness| to_screen(harness)(on_the_wire(&drawing(harness), "gain"))),
         ];
         for (way, at) in ways {
             let mut harness = window(&entered);
@@ -191,7 +198,7 @@ fn a_branch_enters_with_its_junction() {
     let before = text(&structure, &entries);
     let mut harness = window(&before);
     let drawing = drawing(&harness);
-    let start = on_the_wire(&drawing);
+    let start = on_the_wire(&drawing, "gain");
     let from = to_screen(&harness)(start);
     let to = edge(&harness, 149.0);
     drag_with_alt(&mut harness, from, to, [true; 3], "entering-branch");
@@ -215,7 +222,7 @@ fn a_branch_enters_beside_a_second_name() {
     let structure = format!("    #low: core.abs(gain)\n    m = gain\n{MATCH}");
     let of_m = placed(&structure, &["input out.m at 104"]);
     let mut harness = window(&of_m);
-    let from = to_screen(&harness)(on_the_wire(&drawing(&harness)));
+    let from = to_screen(&harness)(on_the_wire(&drawing(&harness), "gain"));
     let to = edge(&harness, 149.0);
     drag_with_alt(&mut harness, from, to, [true; 3], "entering-branch-beside");
     assert_eq!(text_of(&harness, PATH), placed(&structure, &["input out.gain at 152", "input out.m at 104"]));
@@ -284,6 +291,81 @@ fn a_node_inside_is_wired_to_the_hollow_terminal() {
             redrawn(&mut harness);
             shot(&mut harness, &format!("entering-inside-{name}-{back}-done"));
         }
+    }
+}
+
+/// From the terminal inside to the inner right edge, the value goes out again, as one made there does: a `collect`, a `last` with Alt, a `yield`
+/// of the arm shown, the other arm yielding a hole. The names are those of N-14, `gain` being taken outside.
+#[test]
+fn a_value_brought_in_goes_out_by_the_right_edge() {
+    let for_out = "    out, gain2 = for v in xs {\n        collect v\n        collect gain\n    }\n";
+    let loop_out = "    out, gain2 = loop {\n        last x\n        last gain\n        until true\n    }\n";
+    let match_out = "    out, gain2 = match on {\n        true => yield (1.0, gain)\n        false => yield (x, ?)\n    }\n";
+    let handle_out = "    out, gain2 = handle e {\n        ok => yield (1.0, gain)\n        _ => yield (x, ?)\n    }\n";
+    let events_out = "    out, gain2 = events {\n        stop => yield (1.0, gain)\n        timeout 1 s => yield (x, ?)\n    }\n";
+    for (name, structure, alt, after) in [
+        ("for", FOR, false, for_out),
+        ("loop", LOOP, true, loop_out),
+        ("match", MATCH, false, match_out),
+        ("handle", HANDLE, false, handle_out),
+        ("events", EVENTS, false, events_out),
+    ] {
+        let entry = ["input out.gain at 152"];
+        let mut harness = window(&placed(structure, &entry));
+        let hollow = terminal(&harness, |port| port.notch && port.frame && port.unread);
+        let right = edge(&harness, 152.0) + (egui::vec2(240.0, 0.0) * scale(&harness));
+        drag_with_alt(&mut harness, hollow, right, [false, alt, alt], &format!("entering-out-{name}"));
+        assert_eq!(text_of(&harness, PATH), placed(after, &entry), "{name}");
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, PATH), placed(structure, &entry), "one step, {name}");
+    }
+}
+
+/// The output of a node that only gives the `next` of a loop has no name yet (commands.md 9.2): its wire enters a structure of the loop, a branch
+/// with its junction, and goes out by the right edge of the loop. The value takes the name of N-14, `sum`.
+#[test]
+fn an_output_that_only_gives_a_next_enters_and_goes_out() {
+    let of = |outputs: &str, lines: &str, entries: &[&str]| {
+        let around = ["frame out size (240, 160)", "frame total size (640, 400)"];
+        let nodes = ["node #acc at (24, 280)", "node gain at (64, 600)", "node out at (240, 40)", "node total at (64, 40)"];
+        let entries: String = around.iter().chain(entries).chain(&nodes).map(|entry| format!("    {entry}\n")).collect();
+        format!(
+            "labcraft 1\n\nuse core\n\nfn main(a: f64, on: bool) -> () {{\n    gain = core.abs(a)\n    {outputs} = for i in 0..5, carry t = 0.0 {{\n        out = match on {{\n            true => yield 1.0\n            false => yield 2.0\n        }}\n{lines}    }}\n}}\n\nlayout {{\n{entries}}}\n"
+        )
+    };
+    let before = of("total", "        #acc: next t = core.add(t, a)\n", &[]);
+    let named = "        #acc: sum = core.add(t, a)\n        next t = sum\n";
+    let start = |harness: &Harness<'_, State>| terminal(harness, |port| !port.input && port.name == "#acc.result");
+
+    let mut harness = window(&before);
+    let (from, to) = (start(&harness), edge(&harness, 101.0));
+    drag_with_alt(&mut harness, from, to, [false; 3], "entering-next");
+    assert_eq!(text_of(&harness, PATH), of("total", named, &["input out.sum at 104"]));
+    undo(&mut harness);
+    assert_eq!(text_of(&harness, PATH), before, "one step");
+    redrawn(&mut harness);
+
+    let from = to_screen(&harness)(on_the_wire(&drawing(&harness), "#acc.result"));
+    drag_with_alt(&mut harness, from, to, [true; 3], "entering-next-branch");
+    let found = text_of(&harness, PATH);
+    let route = found.lines().find(|line| line.starts_with("    wire sum -> out via (")).unwrap_or_else(|| panic!("no route\n{found}"));
+    let rest: String = found.lines().filter(|line| *line != route).map(|line| format!("{line}\n")).collect();
+    assert_eq!(rest, of("total", named, &["input out.sum at 104"]));
+    undo(&mut harness);
+    redrawn(&mut harness);
+
+    let drawn = drawing(&harness);
+    let total = drawn.placed.iter().find(|node| node.name == "total").expect("the loop");
+    let right = egui::pos2((total.x + total.width) as f32 / 100.0, (total.y + total.height / 2) as f32 / 100.0);
+    let right = to_screen(&harness)(right);
+    for (alt, part) in [(false, "collect"), (true, "last")] {
+        let from = start(&harness);
+        drag_with_alt(&mut harness, from, right, [false, alt, alt], &format!("leaving-next-{part}"));
+        let lines = format!("{named}        {part} sum\n");
+        assert_eq!(text_of(&harness, PATH), of("total, sum2", &lines, &[]), "{part}");
+        undo(&mut harness);
+        assert_eq!(text_of(&harness, PATH), before, "one step, {part}");
+        redrawn(&mut harness);
     }
 }
 

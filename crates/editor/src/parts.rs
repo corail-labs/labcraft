@@ -479,6 +479,18 @@ pub(crate) fn plus_tabs(
         .collect()
 }
 
+/// The body where a wire from `source` starts, whose inner right edge takes it out: the one that holds the value, or for a terminal inside the
+/// edge of a structure, where an outer value enters, that of the loop or of the arm shown.
+fn starts_in(drawing: &Drawing, source: &Port, visible: &dyn Fn(Option<usize>) -> bool) -> usize {
+    let entered = source.placed.filter(|_| source.notch && source.frame).and_then(|structure| drawing.placed.get(structure));
+    let Some(node) = entered else { return source.body };
+    let shown = |rank: usize| {
+        let tabbed = drawing.arms.iter().position(|arm| arm.structure == node.key && arm.arm == rank);
+        tabbed.is_none_or(|tabbed| visible(Some(tabbed)))
+    };
+    node.holds.iter().enumerate().find(|(rank, _)| shown(*rank)).map_or(source.body, |(_, &body)| body)
+}
+
 /// How high the corner of the inner right edge of a `for` that takes its `until` is, in units: above its error register,
 /// or the bottom of its frame (decision of the owner, 2026-12-09).
 const UNTIL_CORNER: f32 = 24.0;
@@ -497,7 +509,8 @@ pub(crate) fn until_corner(
     if source.input || source.name.is_empty() || source.ty.and_then(|ty| drawing.types.get(ty)).map(String::as_str) != Some("bool") {
         return None;
     }
-    let body = drawing.bodies.get(source.body).filter(|body| body.each && !body.parallel)?;
+    let from = starts_in(drawing, source, visible);
+    let body = drawing.bodies.get(from).filter(|body| body.each && !body.parallel)?;
     let owner = body.owner?;
     let node = drawing.placed.get(owner).filter(|node| !node.name.is_empty())?;
     let within = drawing.ports.iter().find(|port| port.placed == Some(owner)).and_then(|port| port.within);
@@ -514,7 +527,7 @@ pub(crate) fn until_corner(
     let register = drawing
         .ports
         .iter()
-        .filter(|port| port.body == source.body && port.input && port.name.starts_with(&next))
+        .filter(|port| port.body == from && port.input && port.name.starts_with(&next))
         .filter(|port| port.ty.and_then(|ty| drawing.types.get(ty)).is_some_and(|ty| ty == "error"))
         .map(|port| centre(port).y - 8.0)
         .reduce(f32::max);
@@ -546,7 +559,7 @@ impl OutEdge {
 /// The edge of [`OutEdge`] for a wire from `source`, a value of the body of a loop or of an arm itself, shown: what
 /// [`edge_drop`] makes there, `alt` a `last` in place of a `collect`.
 pub(crate) fn out_edge(drawing: &Drawing, source: &labcraft_diagram::Port, alt: bool, visible: &dyn Fn(Option<usize>) -> bool) -> Option<OutEdge> {
-    let body = drawing.bodies.get(source.body)?;
+    let body = drawing.bodies.get(starts_in(drawing, source, visible))?;
     let (x, y, width, height) = body.frame;
     let units = |value: i64| value as f32 / 100.0;
     let wall = body.owner.and_then(|owner| drawing.placed.get(owner)).map_or(x + width, |node| node.x + node.width);
@@ -562,7 +575,7 @@ pub(crate) fn out_edge(drawing: &Drawing, source: &labcraft_diagram::Port, alt: 
 
 /// Where a wire from `source` dropped at `at`, on no terminal, adds a part (notation 2.6): in the corner of the inner right
 /// edge of a `for` above its error register, a wire of a `bool`, its `until`; elsewhere on the inner right edge of a loop
-/// that holds the value, a `collect`, or a `last` with `alt`; on that of an arm shown that holds it, a `yield`. What a left edge
+/// that holds the value or that it enters, a `collect`, or a `last` with `alt`; on that of an arm shown, a `yield`. What a left edge
 /// takes is in [`crate::entering`].
 pub(crate) fn edge_drop(
     drawing: &Drawing,
@@ -572,12 +585,14 @@ pub(crate) fn edge_drop(
     alt: bool,
     visible: &dyn Fn(Option<usize>) -> bool,
 ) -> Option<crate::Intent> {
-    if source.input || source.name.is_empty() {
+    // An arm yields no path: a field of an outer value (`s.low`) is no value to take out.
+    if source.input || source.name.is_empty() || (source.notch && source.name.contains('.')) {
         return None;
     }
     if let Some((structure, _)) = until_corner(drawing, source, at, reach, visible) {
         return Some(crate::Intent::AddUntil { structure, value: Some(source.name.clone()) });
     }
+    let from = starts_in(drawing, source, visible);
     let mut best: Option<(f32, crate::Intent)> = None;
     for (index, body) in drawing.bodies.iter().enumerate() {
         let Some(owner) = body.owner.filter(|_| body.looping || !body.arm.is_empty()) else { continue };
@@ -591,8 +606,8 @@ pub(crate) fn edge_drop(
             continue;
         }
         // A `collect` reads a value of the loop body itself: one from an arm or an inner loop is taken out by a wire; a
-        // `yield`, a value of the arm itself (#380).
-        let candidate = if (right - reach..=wall + reach).contains(&at.x) && source.body == index {
+        // `yield`, a value of the arm itself (#380). An outer value that enters there is taken out as one of theirs.
+        let candidate = if (right - reach..=wall + reach).contains(&at.x) && from == index {
             let intent = if body.looping {
                 crate::Intent::AddCollect { structure: node.name.clone(), value: source.name.clone(), last: alt }
             } else {

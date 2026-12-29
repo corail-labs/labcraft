@@ -616,8 +616,8 @@ structure selected:
   brought in", above).
 - **A `collect` or a `last`.** A wire from inside a loop dropped on its inner right edge: `structure.add_collect`, or
   `structure.add_last` with Alt held. A wire to an input outside the loop takes the value out too ("Out of a loop", in
-  "Drawing a wire" above).
-- **An output of a `match`, a `handle` or an `events`.** A wire from a value of an arm dropped on the inner right edge of
+  "Drawing a wire" above). A wire from the terminal inside of an outer value does the same.
+- **An output of a `match`, a `handle` or an `events`.** A wire from a value of an arm, or from an outer value that enters there, dropped on the inner right edge of
   that arm, on no terminal, as a loop takes a `collect`: `structure.add_yield`, which adds the output, after the others,
   that arm yielding the value and the other arms a hole (#380). One that gives nothing
   (`_ = match …` without a `yield`) shows no terminal there, and takes it in the same way (2.7). The arm is the

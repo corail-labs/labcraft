@@ -104,6 +104,24 @@ fn a_value_enters_with_its_route() {
     assert_eq!(refuses(&before, "wire.enter", params).0, "params.invalid");
 }
 
+/// An output that only gives the `next` of a loop gets its name first (commands.md 9.2, N-14), and its route names it by that.
+#[test]
+fn an_output_that_only_gives_a_next_enters_by_its_new_name() {
+    let of = |lines: &str| {
+        format!(
+            "labcraft 1\n\nuse core\n\nfn h(a: f64, on: bool) -> (total: f64) {{\n    total = for i in 0..5, carry t = 0.0 {{\n        out = match on {{\n            true => yield 1.0\n            false => yield 2.0\n        }}\n{lines}    }}\n}}\n"
+        )
+    };
+    let before = of("        next t = core.add(t, a)\n");
+    let named = of("        sum = core.add(t, a)\n        next t = sum\n");
+    let (after, result) = makes(&before, "wire.enter", enter("@11.result", "out", 104));
+    assert_eq!(after, format!("{named}{}", layout(&["input out.sum at 104"])));
+    assert_eq!(result["names"], json!({ "output": "sum", "wire": "sum -> out.sum" }));
+    let via = json!({ "from": "@11.result", "structure": "out", "y": 104, "via": [[96, 16], [96, 120]] });
+    let after = makes(&before, "wire.enter", via).0;
+    assert_eq!(after, format!("{named}{}", layout(&["input out.sum at 104", "wire sum -> out via (96, 16) (96, 120)"])));
+}
+
 /// The value has a wire to the structure already, with a route: that one is named by its input then (spec 11), and keeps its points.
 #[test]
 fn the_route_of_another_wire_to_the_structure_stays() {
