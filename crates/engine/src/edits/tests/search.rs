@@ -160,6 +160,11 @@ fn main(n: i32, state: State) -> (y: i32, t: string) {
     let found = search(&mut session, json!({ "text": "\"live\" wire" }));
     assert_eq!(found["results"].as_array().map(Vec::len), Some(1), "{found}");
     assert_eq!((&found["results"][0]["line"], &found["results"][0]["node"]), (&json!(13), &json!("say")));
+    // Each names the arm that says it: `3..=5` is of the first, `State.Off` of the second.
+    let arm = |found: Value| (found["results"][0]["node"].clone(), found["results"][0]["arm"].clone());
+    assert_eq!(arm(search(&mut session, json!({ "text": "0x10" }))), (json!("y"), json!(0)));
+    assert_eq!(arm(search(&mut session, json!({ "text": "State.Off" }))), (json!("t"), json!(1)));
+    assert_eq!(arm(found), (json!("say"), Value::Null), "a node inside has its own line");
     // The variant where the type gives it, then the arm.
     assert_eq!(said(&search(&mut session, json!({ "text": "state.live" }))), ["main.lcf:12 t constant <State.Live>"]);
 }

@@ -216,6 +216,8 @@ pub(crate) struct Use {
     pub select: Option<(Part, String)>,
     /// It is the function whole: its name, or a line of its documentation.
     pub whole: bool,
+    /// The arm of the structure selected that says it, by its rank.
+    pub arm: Option<usize>,
     text: String,
     /// What a search found in its text: where it starts and how long it is, in code points.
     found: Option<(usize, usize)>,
@@ -244,7 +246,8 @@ impl Use {
             None => written,
         };
         let icon = kind.and_then(|kind| KINDS.get(kind)).map_or(Icon::Block, |(.., icon)| *icon);
-        Some(Use { tab, file, line, select, whole, text: written, found: marked, icon })
+        let arm = found.get("arm").and_then(Value::as_u64).and_then(|arm| usize::try_from(arm).ok());
+        Some(Use { tab, file, line, select, whole, arm, text: written, found: marked, icon })
     }
 }
 
@@ -296,7 +299,8 @@ impl Found {
 fn said(groups: &[Group], cut: bool, looked: &Looked) -> String {
     let uses: usize = groups.iter().map(|group| group.uses.len()).sum();
     if uses == 0 {
-        return format!("No {} in the project", looked.noun());
+        let where_too = if matches!(looked, Looked::Text(query) if query.libraries) { " or the shipped libraries" } else { "" };
+        return format!("No {} in the project{where_too}", looked.noun());
     }
     let types = groups.iter().filter(|group| group.is_type()).count();
     let places: Vec<String> = [(groups.len() - types, "function"), (types, "type")]
@@ -341,6 +345,8 @@ struct Coming {
     function: String,
     /// As [`Use::select`], on its diagram.
     select: (Part, String),
+    /// As [`Use::arm`].
+    arm: Option<usize>,
     until: f64,
     /// The arms that hide it were asked to show.
     turned: bool,
@@ -729,7 +735,8 @@ impl Search {
                 tail = found.line.to_string();
                 // Of the results of one node, the one clicked.
                 let on = self.at.and_then(|at| self.use_of(self.held.get(at)?.what)).filter(|on| on.tab == found.tab && on.select == found.select);
-                let shown = is_selected(given.view, found) && on.is_none_or(|on| std::ptr::eq(on, found));
+                // One of the function itself is so once it was clicked: before, nothing selected says nothing of it.
+                let shown = is_selected(given.view, found) && on.map_or(!found.whole, |on| std::ptr::eq(on, found));
                 let line = Line { tail: Some(&tail), tone: Tone::Holder, shown, found: found.found, ..plain(found.icon, &found.text) };
                 (line, Some((&found.file, Some(found))))
             }
@@ -750,7 +757,8 @@ impl Search {
             }
         };
         if !held.place.stop {
-            lines::title(ui, rect, &line);
+            // The name is cut in a narrow area.
+            lines::title(ui, rect, &line).on_hover_text(line.name);
             return false;
         }
         let id = id_of(&held.key);
@@ -777,8 +785,8 @@ impl Search {
     }
 
     /// `select` of `function` was asked to be selected: its drawing is to be centred on it once it is.
-    pub fn comes(&mut self, function: &str, select: (Part, String), now: f64) {
-        self.coming = Some(Coming { function: function.to_owned(), select, until: now + COMING_SECONDS, turned: false });
+    pub fn comes(&mut self, function: &str, select: (Part, String), arm: Option<usize>, now: f64) {
+        self.coming = Some(Coming { function: function.to_owned(), select, arm, until: now + COMING_SECONDS, turned: false });
     }
 
     /// The user does something else, or it is too late.
@@ -796,7 +804,8 @@ impl Search {
         if !matches!(selected.as_slice(), [only] if only == name) {
             return None;
         }
-        let arms = if *part == Part::Node { canvas.arms_around(name) } else { Vec::new() };
+        let mut arms = if *part == Part::Node { canvas.arms_around(name) } else { Vec::new() };
+        arms.extend(coming.arm.and_then(|arm| Some((canvas.structure_in_tabs(name)?, arm))));
         let hidden: Map<String, Value> = arms
             .into_iter()
             .filter(|(structure, arm)| shown.arms.get(structure).copied().unwrap_or(0) != *arm)
@@ -815,8 +824,12 @@ impl Search {
 /// Whether the window of the function of a use has it selected, alone.
 fn is_selected(view: &Published, found: &Use) -> bool {
     let Some(function) = found.tab.function() else { return view.main.type_file.as_deref() == Some(found.file.as_str()) };
-    let (Some(window), Some((part, name))) = (view.window_of(function), &found.select) else { return false };
-    window.selection.function == function && part.is_all_of(&window.selection, name)
+    let Some(window) = view.window_of(function) else { return false };
+    match &found.select {
+        Some((part, name)) => window.selection.function == function && part.is_all_of(&window.selection, name),
+        // The function itself shows with nothing selected.
+        None => found.whole && (window.selection.function != function || window.selection.is_empty()),
+    }
 }
 
 /// What is looked for, and how many uses it has.

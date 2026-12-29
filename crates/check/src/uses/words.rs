@@ -47,6 +47,8 @@ pub struct Word<'a> {
     pub holder: Use,
     /// Where it starts; none for a comment, whose place the model does not keep.
     pub at: Option<Position>,
+    /// The arm that says it, by its rank, when what holds it is the structure of that arm: a value that it yields, its pattern.
+    pub arm: Option<usize>,
 }
 
 impl Checked {
@@ -54,7 +56,8 @@ impl Checked {
     /// node, its label and the function that it calls are one: the first of them that is wanted.
     pub fn words<'a>(&'a self, names: &'a Interner, file: usize, wanted: &mut dyn FnMut(Said<'a>) -> Wanted) -> Vec<Word<'a>> {
         let (Some(found), Ok(index)) = (self.files.get(file), u32::try_from(file)) else { return Vec::new() };
-        let mut walk = Walk { names, index, file: found, line_names: None, wanted, named: HashSet::new(), stopped: false, words: Vec::new() };
+        let mut walk =
+            Walk { names, index, file: found, line_names: None, wanted, named: HashSet::new(), arm: None, stopped: false, words: Vec::new() };
         walk.whole();
         walk.words
     }
@@ -68,6 +71,8 @@ struct Walk<'a, 'w> {
     wanted: &'w mut dyn FnMut(Said<'a>) -> Wanted,
     /// What holds a name taken, and the line of that name.
     named: HashSet<(Id, u32)>,
+    /// The structure of the arm being read, and the rank of that arm.
+    arm: Option<(Id, usize)>,
     stopped: bool,
     words: Vec<Word<'a>>,
 }
@@ -90,8 +95,9 @@ impl<'a> Walk<'a, '_> {
                 if is_name {
                     self.named.insert((holder.id(), line));
                 }
+                let arm = self.arm.filter(|(structure, _)| matches!(holder, Holder::Node(node) if node.id == *structure)).map(|(_, rank)| rank);
                 let holder = use_of(self.names, self.index, self.file, &mut self.line_names, holder);
-                self.words.push(Word { said, holder, at });
+                self.words.push(Word { said, holder, at, arm });
             }
         }
     }
@@ -300,7 +306,9 @@ impl<'a> Walk<'a, '_> {
 
     fn arms(&mut self, arms: &'a [Arm], statement: &'a Statement, whole: Holder<'a>) {
         let holder = Holder::Node(statement);
-        for arm in arms {
+        let around = self.arm;
+        for (rank, arm) in arms.iter().enumerate() {
+            self.arm = Some((statement.id, rank));
             self.attached(&arm.comments, holder, |walk| {
                 for pattern in arm.patterns() {
                     walk.pattern(pattern, holder);
@@ -314,6 +322,7 @@ impl<'a> Walk<'a, '_> {
                 });
             });
         }
+        self.arm = around;
     }
 
     fn pattern(&mut self, pattern: &'a Pattern, holder: Holder<'a>) {

@@ -436,7 +436,7 @@ fn catalog() -> Vec<Command> {
             id: "project.search",
             label: "Search the project",
             summary: "Search the project for a text, in the names, the constants and the documentation",
-            description: "Returns where the programs of the project say `text`: in a name (`name`), a constant as the diagram shows it, such as `240 V` or `\"MEAS:VOLT:DC?\"` (`constant`), a documentation line or a comment (`documentation`). Small and capital letters are the same unless `match_case`. A name is found where it is given, not where it is read: that of a function, a type, a value, a label, an input, an output, an element of a panel, a field or a variant, and, as a name of its node, the function that a node calls or the type that it builds; the names that one line gives to one node are one result. For every use of a function or a type, call `project.uses`. Each result names what holds it as `project.uses` does (`node`, `terminal`, `value` or `element`, and none for the function or the type itself), with its `kind`, its `line`, its `text` and `match`, where the text found starts in `text` and its length, in code points. `unread` lists the programs that do not read, which are not searched. At most `limit` results, then `truncated`; a search too long for its time stops with `timed_out`, and gives what it found. It changes nothing.",
+            description: "Returns where the programs of the project say `text`: in a name (`name`), a constant as the diagram shows it, such as `240 V` or `\"MEAS:VOLT:DC?\"` (`constant`), a documentation line or a comment (`documentation`). Small and capital letters are the same unless `match_case`. A name is found where it is given, not where it is read: that of a function, a type, a value, a label, an input, an output, an element of a panel, a field or a variant, and, as a name of its node, the function that a node calls or the type that it builds; the names that one line gives to one node are one result. For every use of a function or a type, call `project.uses`. Each result names what holds it as `project.uses` does (`node`, `terminal`, `value` or `element`, and none for the function or the type itself), with `arm`, the rank of the arm from 0, when an arm of the structure `node` says it, and its `kind`, its `line`, its `text` and `match`, where the text found starts in `text` and its length, in code points. `unread` lists the programs that do not read, which are not searched. At most `limit` results, then `truncated`; a search too long for its time stops with `timed_out`, and gives what it found. It changes nothing.",
             params: object(
                 &[
                     ("text", string("The text to look for, on one line.")),
@@ -454,7 +454,7 @@ fn catalog() -> Vec<Command> {
                 ],
                 &["text"],
             ),
-            result: "`{ \"results\": [{ \"function\" or \"type\", \"file\", \"node\", \"value\", \"terminal\" or \"element\", \"line\", \"kind\", \"text\", \"match\": [start, length] }], \"unread\": [file], \"truncated\", \"timed_out\" }`",
+            result: "`{ \"results\": [{ \"function\" or \"type\", \"file\", \"node\", \"value\", \"terminal\" or \"element\", \"arm\", \"line\", \"kind\", \"text\", \"match\": [start, length] }], \"unread\": [file], \"truncated\", \"timed_out\" }`",
             errors: &["params.unknown", "params.missing", "params.invalid", "internal"],
             effects: &[],
             long: false,

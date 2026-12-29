@@ -550,6 +550,8 @@ fn the_options_narrow_the_search() {
     assert_eq!(list(&harness), [OF_VOLTS[0], OF_VOLTS[1], "meter  1", OF_VOLTS[5]]);
     choose(&mut harness, "Libraries");
     assert_eq!(asked(&harness)["libraries"], json!(true));
+    type_search(&mut harness, "nowhere to be found");
+    assert!(says(&harness, "No result in the project or the shipped libraries"));
     let sent = searches(&harness).len();
     choose(&mut harness, "Names");
     choose(&mut harness, "Constants");
@@ -597,6 +599,24 @@ fn a_slow_session_is_asked_one_search_at_a_time() {
     assert_eq!(texts, ["volts", "240 V"]);
     release(&mut harness);
     assert_eq!(list(&harness), ["meter  1", "240 V  8"]);
+}
+
+/// In tabs, a value that an arm yields: the click selects the structure and shows that arm.
+#[test]
+fn a_result_in_an_arm_shows_that_arm() {
+    let pick = "labcraft 1\n\nfn pick(n: i64) -> (y: f64) {\n    y = match n {\n        0 => yield 11.5\n        _ => yield 12.5\n    }\n}\n";
+    let mut harness = harness(fake_with(&[("/p/pick.lcf", pick)]));
+    show_function(&mut harness, "pick");
+    run_in_palette(&mut harness, "view.set_state {\"function\": \"pick\", \"state\": {\"tabs\": true}}");
+    type_search(&mut harness, "2.5");
+    let arm = |harness: &Harness<'_, State>| harness.state().host.session.borrow().view().main.arms.values().copied().next().unwrap_or_default();
+    assert_eq!(arm(&harness), 0);
+    for (text, result, rank) in [("12.5", "12.5  6", 1), ("11.5", "11.5  5", 0)] {
+        type_search(&mut harness, text);
+        project_lines::click_line(&mut harness, result);
+        steps(&mut harness, 10);
+        assert_eq!((selection(&harness).nodes, arm(&harness)), (vec!["y".to_owned()], rank), "{text}");
+    }
 }
 
 /// `Find every use` empties the field, and a text typed takes the place of the uses.

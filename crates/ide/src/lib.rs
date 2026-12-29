@@ -5023,7 +5023,7 @@ impl Ide {
         params.insert(part.selected().to_owned(), json!([name]));
         self.run(CommandRef::with_params("view.select", Value::Object(params)), host, view, outward);
         if kind == ViewKind::Diagram {
-            self.search.comes(function, (*part, name.clone()), self.now);
+            self.search.comes(function, (*part, name.clone()), found.arm, self.now);
         }
     }
 

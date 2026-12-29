@@ -148,6 +148,9 @@ impl Search<'_> {
             for (word, said) in words.iter().zip(std::mem::take(&mut self.found)) {
                 let Some(mut written) = place_of(checked, names, &word.holder) else { continue };
                 let Some(Shown { line, text, at }) = shown(session, &file.shown, word, said, &mut texts, &mut comments) else { continue };
+                if let Some(arm) = word.arm {
+                    written.insert("arm".to_owned(), json!(arm));
+                }
                 written.insert("line".to_owned(), json!(line));
                 written.insert("kind".to_owned(), json!(kind_of(word.said)));
                 written.insert("text".to_owned(), json!(text));

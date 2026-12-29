@@ -598,6 +598,11 @@ fn the_arms_around_a_node_are_those_of_its_tabs() {
     for outside in ["y", "nothing", ""] {
         assert!(canvas.arms_around(outside).is_empty(), "{outside}");
     }
+    let structure = tabs.placed.iter().find(|node| node.key == tabs.arms[1].structure).map(|node| node.name.clone()).unwrap_or_default();
+    assert_eq!(canvas.structure_in_tabs(&structure).as_ref(), Some(&tabs.arms[1].structure));
+    for other in ["b", "nothing", ""] {
+        assert_eq!(canvas.structure_in_tabs(other), None, "{other}");
+    }
 }
 
 /// The function whose uses are looked for: that of the one call selected, a primitive too; none with nothing selected; else why.

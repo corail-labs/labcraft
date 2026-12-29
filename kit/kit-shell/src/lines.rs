@@ -190,11 +190,12 @@ pub fn indent(depth: usize) -> f32 {
 }
 
 /// Draws `line` over the whole of `rect` as a title, which takes neither a click nor the keyboard.
-pub fn title(ui: &mut egui::Ui, rect: Rect, line: &Line<'_>) {
+pub fn title(ui: &mut egui::Ui, rect: Rect, line: &Line<'_>) -> Response {
     let response = ui.interact(rect, ui.next_auto_id(), Sense::hover());
     ui.skip_ahead_auto_ids(1);
     paint(ui, rect, line, false, false);
     response.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, line.name));
+    response
 }
 
 /// Draws `line` over the whole of `rect`, as the widget `id`. A click anywhere on it is a click on it, and Space clicks the

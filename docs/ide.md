@@ -766,7 +766,7 @@ not read opens on `Text`.
     found is marked in its text, whose start gives way when the panel is narrow.
   - **A click on a result** is a click on a use, below. A result of the function itself, its name or a line of its
     documentation, shows the function with nothing selected; a line that describes an input or an output selects its terminal, and a comment
-    the node under it. A search that took too long stops, and the first line says so.
+    the node under it. A value that an arm yields, or its pattern, selects the structure and shows that arm. A search that took too long stops, and the first line says so.
   - **`Find every use`** (Shift+F12, `ide.find_uses`) empties the field. It gives what the check resolves (`project.uses`), never a search in the text: not a function
     of the same name in another library, nor a name in a comment. A function passed by its name counts, and so do a type in a
     signature and an element named by `ui.get`, `ui.set` or an argument.

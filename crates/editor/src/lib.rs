@@ -1254,6 +1254,13 @@ impl Canvas {
         arms
     }
 
+    /// The key of the structure that a command names `name`, when its arms are in tabs.
+    pub fn structure_in_tabs(&self, name: &str) -> Option<String> {
+        let drawing = self.drawing.as_ref()?;
+        let structure = drawing.placed.iter().find(|node| !name.is_empty() && node.name == name)?;
+        drawing.arms.iter().any(|arm| arm.structure == structure.key).then(|| structure.key.clone())
+    }
+
     /// Brings the selection to the middle of the view at the next frame, seen already or not; the zoom stays.
     pub fn centre_selection(&mut self) {
         self.revealing = Some(Reveal::Centred);
