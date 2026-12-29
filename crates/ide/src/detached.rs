@@ -11,6 +11,7 @@ use craft_ui_contract::runtime::measure;
 use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
 use kit_shell::palette::Chosen;
 use labcraft_engine::view::{Opened, Published, Shown};
+use serde::{Deserialize, Serialize};
 
 use crate::messages::Kind;
 use crate::{Content, Host, Ide, Outward, Pane, pane, panels, project};
@@ -33,6 +34,14 @@ const STEP: f32 = 32.0;
 
 /// How long a window that nobody asked for may take the focus of the system as it opens, in seconds, and lose it again.
 const TAKES_FOCUS: f64 = 1.0;
+
+/// What the detached window of a function shows beside its canvas: the palette of functions at its left, the inspector at its
+/// right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sides {
+    pub palette: bool,
+    pub inspector: bool,
+}
 
 /// A detached window to bring to the front, with the keyboard or without.
 #[derive(Clone, Debug)]
@@ -58,6 +67,8 @@ pub(crate) struct Opening {
     pub worked: Option<Opened>,
     /// What each window that the session numbers showed at the last frame: one that shows another tab stays where it is.
     showed: HashMap<u64, Opened>,
+    /// The sides of each window, by the number that the session gives it.
+    sides: HashMap<u64, Sides>,
     /// Every function had its window at the last frame.
     in_windows: bool,
     /// The windows that a cascade placed, by the id of their floating window: the next window opens where the user put one,
@@ -277,6 +288,47 @@ impl Ide {
                 *at = Some(tab.clone());
             }
         }
+    }
+
+    /// A window that opens has the sides that it had in its project, else those that the user chose last; one that closed has none.
+    pub(crate) fn follow_sides(&mut self, view: &Published) {
+        self.opening.sides.retain(|window, _| view.detached.iter().any(|shown| shown.window == *window));
+        for shown in &view.detached {
+            let Some(tab) = shown.tab().filter(|tab| tab.function().is_some()) else { continue };
+            let sides = self.reopening.sides(&tab).unwrap_or_else(|| self.last_sides());
+            self.opening.sides.entry(shown.window).or_insert(sides);
+        }
+    }
+
+    fn last_sides(&self) -> Sides {
+        Sides { palette: self.prefs.detached_palette, inspector: self.prefs.detached_inspector }
+    }
+
+    /// The sides of the window `shown`; none for a window that has not opened yet, or that holds a type.
+    pub(crate) fn sides(&self, shown: &Shown) -> Option<Sides> {
+        self.opening.sides.get(&shown.window).copied()
+    }
+
+    /// The sides of the window of `function`.
+    pub(crate) fn sides_of(&self, function: &str, view: &Published) -> Sides {
+        view.window_of(function).and_then(|shown| self.sides(shown)).unwrap_or_else(|| self.last_sides())
+    }
+
+    pub(crate) fn show_palette_in(&mut self, function: &str, on: bool, view: &Published) {
+        self.prefs.detached_palette = on;
+        self.choose_sides(function, Sides { palette: on, ..self.sides_of(function, view) }, view);
+    }
+
+    pub(crate) fn show_inspector_in(&mut self, function: &str, on: bool, view: &Published) {
+        self.prefs.detached_inspector = on;
+        self.choose_sides(function, Sides { inspector: on, ..self.sides_of(function, view) }, view);
+    }
+
+    fn choose_sides(&mut self, function: &str, sides: Sides, view: &Published) {
+        if let Some(shown) = view.window_of(function) {
+            self.opening.sides.insert(shown.window, sides);
+        }
+        self.prefs_changed = true;
     }
 
     /// The start page gives way to a window of its own as to a tab, while every function has one: the window of the project has

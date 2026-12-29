@@ -114,7 +114,7 @@ mod values;
 
 pub use column::LEAST_SIZE;
 pub use console::{Console, RunTab};
-pub use detached::opens_windows;
+pub use detached::{Sides, opens_windows};
 pub use host::{Host, LastStep, Reply, Snapshot, Texts};
 pub use messages::{Lasting, Notice, Offer};
 pub use pane::Pane;
@@ -150,8 +150,9 @@ pub struct Prefs {
     /// Where the operator window was on the desktop: it opens there again (ide.md 9).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operator: Option<Placement>,
-    /// A detached window shows its inspector beside its canvas, and its palette of functions on the other side (decision
-    /// of the owner, 2026-11-16: the inspector shown, the palette hidden, until the user changes them).
+    /// What the user last chose in any detached window, for the next one: its inspector beside its canvas, and its palette of
+    /// functions on the other side (decision of the owner, 2026-11-16: the inspector shown, the palette hidden, until the user
+    /// changes them). Each window then has its own ([`detached::Sides`]).
     pub detached_inspector: bool,
     pub detached_palette: bool,
     /// The `Palette` of the view `Panel` lists the kinds by name, not as a grid of their drawings (ide.md 4).
@@ -2082,7 +2083,7 @@ impl Ide {
 
     /// Whether the user sees the help of the window that has the focus.
     fn help_shown(&self, view: &Published) -> bool {
-        let inspector = if self.focused(view).is_some() { self.prefs.detached_inspector } else { self.view_shown(&Pane::Inspector) };
+        let inspector = self.focused(view).map_or_else(|| self.view_shown(&Pane::Inspector), |function| self.sides_of(&function, view).inspector);
         inspector && !self.prefs.help_folded
     }
 
@@ -2104,7 +2105,9 @@ impl Ide {
                 self.show_window_of(Opened::Function(function.clone()), false, view);
                 window = Some(function);
             }
-            self.prefs.detached_inspector = true;
+            if let Some(function) = &window {
+                self.show_inspector_in(function, true, view);
+            }
         }
         self.prefs.help_folded = false;
         self.prefs_changed = true;
@@ -3076,6 +3079,7 @@ impl Ide {
                 let _ = self.dock_apply(Action::close(Pane::Start));
             }
         }
+        self.follow_sides(view);
         // A tab detached by a command: into a floating window, where the last one was (decision of the owner, 2026-11-16).
         for tab in &detached {
             let pane = Pane::of(tab);
@@ -3178,7 +3182,7 @@ impl Ide {
             (Some(kept), Some((place, tab))) => {
                 let landed = detached::landing(ctx, &kept, rect.size());
                 if landed.position_px != kept.position_px || landed.normal.size != kept.normal.size {
-                    self.reopening.keep_away(reopen::WindowPlace { tab, place });
+                    self.reopening.keep_away(reopen::WindowPlace { tab, place, sides: None });
                 }
                 Some(landed)
             }
@@ -5611,10 +5615,6 @@ impl Ide {
             keys::FUNCTIONS_IN_WINDOWS => {
                 self.set_setting(keyed::FUNCTIONS_IN_WINDOWS, json!(!self.settings.functions_in_windows), host, view, outward);
             }
-            keys::DETACHED_INSPECTOR => {
-                self.prefs.detached_inspector = !self.prefs.detached_inspector;
-                self.prefs_changed = true;
-            }
             keys::DRAG_PANS => self.set_setting(keyed::DRAG_PANS, json!(!self.settings.drag_pans), host, view, outward),
             keys::FIX_EVERY_NODE => self.set_setting(keyed::FIX_EVERY_NODE, json!(!self.settings.fix_every_node), host, view, outward),
             keys::MARK_FIXED => self.set_setting(keyed::MARK_FIXED, json!(!self.settings.mark_fixed), host, view, outward),
@@ -5801,9 +5801,17 @@ impl Ide {
                 let Some(selection) = self.drawn.get(&function).and_then(|drawn| drawn.canvas.step_selection(step, &canvas_shown)) else { return };
                 self.ask_select(host, &function, selection);
             }
-            keys::DETACHED_PALETTE => {
-                self.prefs.detached_palette = !self.prefs.detached_palette;
-                self.prefs_changed = true;
+            keys::DETACHED_PALETTE | keys::DETACHED_INSPECTOR => {
+                let Some(function) = self.working_function(view) else {
+                    self.say(format!("{}: go to the window of a function first", table::name(&id)));
+                    return;
+                };
+                let sides = self.sides_of(&function, view);
+                if id == keys::DETACHED_PALETTE {
+                    self.show_palette_in(&function, !sides.palette, view);
+                } else {
+                    self.show_inspector_in(&function, !sides.inspector, view);
+                }
             }
             // The agents attached are the app's (ide.md 8; #298): the window asks it, as from the pill.
             agents::DISCONNECT => match self.agent_named(params.get("agent").and_then(Value::as_str)) {
@@ -7268,11 +7276,14 @@ impl Content<'_> {
                 }
                 ui.separator();
                 // In the order of the sides that they show.
-                if icon::toggle(ui, Icon::Palette, self.ide.prefs.detached_palette, true, hover_of(keys::DETACHED_PALETTE, None)).clicked() {
-                    asked = Some(panels::Asked::Window(keys::DETACHED_PALETTE));
-                }
-                if icon::toggle(ui, Icon::Inspector, self.ide.prefs.detached_inspector, true, hover_of(keys::DETACHED_INSPECTOR, None)).clicked() {
-                    asked = Some(panels::Asked::Window(keys::DETACHED_INSPECTOR));
+                let sides = self.ide.sides_of(function, self.view);
+                for (side, shown, id) in
+                    [(Icon::Palette, sides.palette, keys::DETACHED_PALETTE), (Icon::Inspector, sides.inspector, keys::DETACHED_INSPECTOR)]
+                {
+                    if icon::toggle(ui, side, shown, true, hover_of(id, None)).clicked() {
+                        self.ide.focus = Some(Opened::Function(function.to_owned()));
+                        asked = Some(panels::Asked::Window(id));
+                    }
                 }
             } else if icon::button(ui, Icon::Detach, true, hover_of("view.detach", None)).clicked() {
                 asked = Some(panels::Asked::Command("view.detach".to_owned(), json!({ "function": function })));
@@ -7490,7 +7501,8 @@ impl Content<'_> {
         let (asked, toggle) = self.toolbar(ui, function, true);
         self.asked.extend(asked);
         let view = self.view;
-        if self.ide.prefs.detached_inspector
+        let sides = self.ide.sides_of(function, view);
+        if sides.inspector
             && let Some(shown) = view.window_of(function)
         {
             egui::Panel::right(("ide-detached-inspector", function)).resizable(true).default_size(260.0).show(ui, |ui| {
@@ -7500,7 +7512,7 @@ impl Content<'_> {
                 });
             });
         }
-        if self.ide.prefs.detached_palette {
+        if sides.palette {
             egui::Panel::left(("ide-detached-palette", function)).resizable(true).default_size(220.0).show(ui, |ui| {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
                     help_on::note(ui, ui.max_rect(), || On::Topic(help_on::Topic::Panel(Pane::Palette)));

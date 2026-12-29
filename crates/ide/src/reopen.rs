@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use labcraft_engine::view::{OpenTabs, Opened, Published, Shown};
+use labcraft_engine::view::{OpenTabs, Opened, Published};
 use serde::{Deserialize, Serialize};
 
-use crate::{Ide, Pane, Place, pane};
+use crate::{Ide, Pane, Place, Sides, pane};
 
 /// What a project has open.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -29,6 +29,9 @@ pub struct WindowPlace {
     pub tab: Opened,
     /// Its rectangle counted from the dock, whose place in the window of the project is not known before a first frame.
     pub place: Place,
+    /// Its palette and its inspector; none for the window of a type, and for one that an earlier LabCraft kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sides: Option<Sides>,
 }
 
 /// What the window puts back of the project it opens, and what it has open.
@@ -36,8 +39,8 @@ pub struct WindowPlace {
 pub(crate) struct Reopening {
     /// Given for the project that opens next, until its first frame.
     next: LeftOpen,
-    /// The detached windows to come back, each with where it was, until the first frame of the project has them.
-    pub windows: Vec<(Opened, Option<Place>)>,
+    /// The detached windows to come back, each with where it was and its sides, until the first frame of the project has them.
+    pub windows: Vec<(Opened, Option<WindowPlace>)>,
     /// What the project has open now. The zoom of a canvas is that given back until the canvas is painted, then its own.
     now: LeftOpen,
     /// The windows that came back somewhere else, their screen gone, each with the place that the project keeps for it until
@@ -53,7 +56,7 @@ impl Reopening {
         let next = std::mem::take(&mut self.next);
         *self = Reopening::default();
         if restore {
-            let place = |tab: &Opened| next.places.iter().find(|kept| kept.tab == *tab).map(|kept| kept.place.clone());
+            let place = |tab: &Opened| next.places.iter().find(|kept| kept.tab == *tab).cloned();
             self.windows = next.open.windows.iter().map(|window| (window.tab.clone(), place(&window.tab))).collect();
             self.now.zooms = next.zooms;
         }
@@ -62,7 +65,12 @@ impl Reopening {
     /// Whether the window of `tab` comes back with its project, and where it was.
     pub fn take_window(&mut self, tab: &Opened) -> Option<Option<Place>> {
         let at = self.windows.iter().position(|(window, _)| window == tab)?;
-        Some(self.windows.swap_remove(at).1)
+        Some(self.windows.swap_remove(at).1.map(|kept| kept.place))
+    }
+
+    /// The sides that the window of `tab`, which comes back with its project, had.
+    pub fn sides(&self, tab: &Opened) -> Option<Sides> {
+        self.windows.iter().find(|(window, _)| window == tab)?.1.as_ref()?.sides
     }
 
     /// The zoom to give the canvas of `function` when it is first drawn.
@@ -118,10 +126,10 @@ impl Ide {
         let places = view
             .detached
             .iter()
-            .filter_map(Shown::tab)
-            .filter_map(|tab| {
+            .filter_map(|shown| {
+                let tab = shown.tab()?;
                 let place = away(&tab).or_else(|| pane::floating_window(self.workspace.layout(), &Pane::of(&tab)).map(Place::of))?;
-                Some(WindowPlace { tab, place })
+                Some(WindowPlace { tab, place, sides: self.sides(shown) })
             })
             .collect();
         self.reopening.now.zooms.retain(|function, _| view.has_tab(&Opened::Function(function.clone())));

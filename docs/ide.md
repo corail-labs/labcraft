@@ -436,7 +436,7 @@ the order reads the first group, then the second; a tab opened goes last of the 
 group when a command moves it. "To the right" and "the next tab" follow this order.
 
 **A project opened again** has what it had open when it was last shown: its tabs, in their order, each with its view and
-its split, the tab shown, its detached windows (section 9) and, for each canvas, the zoom that was chosen for it, by the
+its split, the tab shown, its detached windows, each with its palette and its inspector (section 9), and, for each canvas, the zoom that was chosen for it, by the
 wheel with Ctrl, a pinch, a menu, a key or `view.zoom`: a canvas that fits its drawing keeps none, and fits it again at
 the size it then has. It is a setting of the user, `view.restore_tabs` ([commands.md](commands.md) 9.7), on by default.
 The desktop app keeps them with the settings of the user, as they change, for each of the recent projects (section 10):
@@ -1039,7 +1039,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   on the top bar (section 2). The window, not the dock, draws it: no tab strip, no title row of the dock over it.
 - **A detached window, in use**. It holds one function: a tab dropped on it is
   refused. Its toolbar has the views, `Fit`, `Dock`, and two toggles: the palette of functions, on the left and hidden until
-  the user shows it, and its inspector, on the right and shown until the user hides it. A tab is detached by
+  the user shows it, and its inspector, on the right and shown until the user hides it. Each window has its own: a toggle,
+  its command and F1 change the window that has focus alone, and a new window opens with the last choice made in any of them. A tab is detached by
   `Open in a window` in its toolbar or its menu, by the command palette, or by dragging it out of the window, and docked again by
   `Dock`, in its toolbar or in the menu of its line in `Project`, all of them by `View > Appearance > Dock all windows` or by `view.reset_layout` (on the web, by dragging it back too); closing the window closes the tab. A detached
   window opens where the last one was, at its size, maximized when it was, a second screen included; when a window is there
@@ -1049,7 +1050,7 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   that window, and stay on its function when a click in it leads to them, until the user presses anywhere else in the
   window of the project, starts a run, or goes back to a detached window; the inspector of the window of the project stays on its function. Each window shows the values of the last run of its function.
 - **With their project** (section 3), the detached windows come back where they were, at their size, maximized when they
-  were, and in front of the window of the project; one whose screen is no longer there comes to a screen that is,
+  were, each with its palette and its inspector, and in front of the window of the project; one whose screen is no longer there comes to a screen that is,
   whole, and the project keeps its place on the screen that is gone until the user moves it or changes its size. None takes the keyboard, which goes to the tab shown; while every function has its window, the last one takes it.
 - **The status bar of a detached window** of the system has the middle of that of the window of the project (section 2,
   "The messages"), so that a refusal is said where the user works; then, on its right, the line and the column of the cursor

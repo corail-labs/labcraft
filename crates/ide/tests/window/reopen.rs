@@ -223,7 +223,8 @@ mod windows_of_the_system {
     use egui::{ViewportCommand, ViewportId};
     use labcraft_ide::WindowPlace;
 
-    use super::super::detached::{ASKED, CHILDREN, FOCUSED, PLACES, open_windows, tell, told};
+    use super::super::detached::{ASKED, CHILDREN, FOCUSED, PLACES, focus, open_windows, tell, told};
+    use super::super::sides::{ask, sides_of, two_windows};
     use super::*;
 
     /// The window of `helper` was on a second screen, at the left of the only one there is now: it opens on that one, its
@@ -240,7 +241,7 @@ mod windows_of_the_system {
         on_the_left.normal.pos = [-1500.0, 100.0];
         on_the_left.monitor = Some(MonitorKey::new("left", [1920, 1080]));
         let place = Place { rect: [-1500.0, 100.0, 900.0, 600.0], placement: Some(on_the_left) };
-        kept.places = vec![WindowPlace { tab: function("helper"), place: place.clone() }];
+        kept.places = vec![WindowPlace { tab: function("helper"), place: place.clone(), sides: kept.places[0].sides }];
 
         SCREENS.set(vec![Monitor::new(MonitorKey::new("primary", [1920, 1080]), [0, 0], [1920, 1080], 1.0)]);
         // Where the system opens a window asked there: moved right to the edge of the screen, at the same height.
@@ -262,6 +263,30 @@ mod windows_of_the_system {
         }
         let now = &left(&harness).places[0].place;
         assert_eq!(now.placement.as_ref().and_then(|at| at.position_px), Some([300, 200]));
+    }
+
+    /// Two windows with different sides each come back with their own; one kept without them, by an earlier LabCraft, takes what
+    /// the user chose last, in any window.
+    #[test]
+    fn each_window_comes_back_with_its_palette_and_its_inspector() {
+        let mut harness = two_windows();
+        focus(&mut harness, Some("helper"));
+        ask(&mut harness, "ide.detached_palette");
+        focus(&mut harness, Some("main"));
+        ask(&mut harness, "ide.detached_inspector");
+        let (kept, prefs) = (left(&harness), harness.state().ide.prefs().clone());
+        let again = |kept: &LeftOpen, prefs: &Prefs| {
+            CHILDREN.with_borrow_mut(std::collections::BTreeMap::clear);
+            let mut harness = built_again(kept, prefs.clone(), |_| {}, None, open_windows);
+            steps(&mut harness, 6);
+            (sides_of("helper"), sides_of("main"))
+        };
+        assert_eq!(again(&kept, &prefs), ((true, true), (false, false)));
+        let mut earlier = serde_json::to_value(&kept).unwrap();
+        for place in earlier["places"].as_array_mut().unwrap() {
+            assert!(place.as_object_mut().unwrap().remove("sides").is_some());
+        }
+        assert_eq!(again(&serde_json::from_value(earlier).unwrap(), &prefs), ((true, false), (true, false)));
     }
 
     /// The window that comes back takes the focus as the system opens it: the focus goes back to the window of the

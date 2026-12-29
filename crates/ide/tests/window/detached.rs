@@ -22,7 +22,7 @@ pub(super) struct Element {
     /// It has the keyboard.
     keyed: bool,
     /// Where it is in its window.
-    rect: Rect,
+    pub(super) rect: Rect,
 }
 
 /// The elements of a pass, each where its parents move it (the canvas has a view of its own).
@@ -73,6 +73,10 @@ thread_local! {
     /// Whether the windows of the system are minimized.
     pub(super) static MINIMIZED: Cell<bool> = const { Cell::new(false) };
 }
+
+/// The two toggles of the toolbar of a detached window.
+pub(super) const PALETTE: &str = "Palette in this window";
+pub(super) const INSPECTOR: &str = "Inspector in this window";
 
 const SIZE: egui::Vec2 = egui::vec2(900.0, 600.0);
 
@@ -177,7 +181,7 @@ pub(super) fn focus(harness: &mut Harness<'_, State>, function: Option<&str>) {
 }
 
 /// `event` in the window of `function`, and a frame.
-fn send(harness: &mut Harness<'_, State>, function: &str, event: Event) {
+pub(super) fn send(harness: &mut Harness<'_, State>, function: &str, event: Event) {
     CHILDREN.with_borrow_mut(|children| children.get_mut(function).unwrap().events.push(event));
     steps(harness, 1);
 }
@@ -186,7 +190,7 @@ fn press(harness: &mut Harness<'_, State>, function: &str, at: Pos2, pressed: bo
     send(harness, function, Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
 }
 
-fn click_in(harness: &mut Harness<'_, State>, function: &str, at: Pos2) {
+pub(super) fn click_in(harness: &mut Harness<'_, State>, function: &str, at: Pos2) {
     send(harness, function, Event::PointerMoved(at));
     press(harness, function, at, true);
     press(harness, function, at, false);
@@ -207,7 +211,7 @@ pub(super) fn place_in(function: &str, text: &str) -> Pos2 {
 }
 
 /// `main` and `helper`, each with a `string` and an `f64`, the tab of `helper` in a window of its own, which has the focus.
-fn detached() -> Harness<'static, State> {
+pub(super) fn detached() -> Harness<'static, State> {
     let mixed = |name: &str| {
         format!(
             "labcraft 1\n\nuse core\n\nfn {name}(x: f64 = 2.0, s: string = \"a\") -> (y: f64, t: string) {{\n    y = core.add(x, 1.0)\n    t = s\n}}\n"
@@ -335,7 +339,7 @@ fn the_bar_of_a_detached_window_leads_back_to_the_project() {
     press(&mut harness, "helper", back, true);
     press(&mut harness, "helper", back, false);
     assert!(to_the_front(&mut harness));
-    let (palette, inspector) = (place_in("helper", "Palette in detached windows"), place_in("helper", "Inspector in detached windows"));
+    let (palette, inspector) = (place_in("helper", PALETTE), place_in("helper", INSPECTOR));
     assert!(palette.x < inspector.x && palette.y == inspector.y);
 }
 

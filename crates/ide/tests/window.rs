@@ -6017,6 +6017,9 @@ mod right_click_node;
 mod save;
 #[path = "window/search.rs"]
 mod search;
+#[cfg(feature = "native-windows")]
+#[path = "window/sides.rs"]
+mod sides;
 #[path = "window/start_page.rs"]
 mod start_page;
 #[path = "window/structures.rs"]

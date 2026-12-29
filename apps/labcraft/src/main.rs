@@ -170,7 +170,7 @@ mod tests {
         Location, MAX_RECENT, PANICKED, Prefs, SettingsStore, bug_said, comes_back, ended, keyed, lost_at_opening, not_kept, read_left_open,
     };
     use labcraft_engine::view::{OpenTab, OpenTabs, Opened, ViewKind};
-    use labcraft_ide::{LeftOpen, Place, WindowPlace};
+    use labcraft_ide::{LeftOpen, Place, Sides, WindowPlace};
     use serde_json::{Map, json};
     use std::process::ExitCode;
 
@@ -221,9 +221,10 @@ mod tests {
         let tab = Opened::Function(name.to_owned());
         let how = OpenTab { tab: tab.clone(), view: Some(ViewKind::Diagram), split: Some(ViewKind::Text), divider: Some(0.3) };
         let window = OpenTab { tab: Opened::Type("Volts.lct".to_owned()), view: Some(ViewKind::Text), split: None, divider: None };
+        let sides = Some(Sides { palette: true, inspector: false });
         LeftOpen {
             open: OpenTabs { tabs: vec![how], windows: vec![window.clone()], shown: Some(tab) },
-            places: vec![WindowPlace { tab: window.tab, place: Place { rect: [10.0, 20.0, 500.0, 400.0], placement: None } }],
+            places: vec![WindowPlace { tab: window.tab, place: Place { rect: [10.0, 20.0, 500.0, 400.0], placement: None }, sides }],
             zooms: [(name.to_owned(), 0.8)].into_iter().collect(),
         }
     }

@@ -211,8 +211,8 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(FIT, "Fit", "Show the whole diagram in the view").keyed(&["Cmd+0"]),
         // In a browser, Ctrl+1 shows its first tab: the menu of the zoom gives 100 %.
         row(ZOOM_ACTUAL, "Actual size", "Zoom the diagram to 100 %").keyed_on_desktop(&["Cmd+1"]),
-        row(DETACHED_INSPECTOR, "Inspector in detached windows", "Show the Inspector beside the canvas of each detached window"),
-        row(DETACHED_PALETTE, "Palette in detached windows", "Show the Palette beside the canvas of each detached window"),
+        row(DETACHED_INSPECTOR, "Inspector in this window", "Show the Inspector beside the canvas of this detached window, or hide it"),
+        row(DETACHED_PALETTE, "Palette in this window", "Show the Palette beside the canvas of this detached window, or hide it"),
         // The settings that a command turns on and off.
         setting(VALUES, keyed::VALUES_SHOWN),
         setting(COLOR_BY_TYPE, keyed::COLOR_BY_TYPE),
