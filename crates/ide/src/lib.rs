@@ -3400,7 +3400,7 @@ impl Ide {
                 keys::BACK => item_state(offers.back, None),
                 keys::FORWARD => item_state(offers.forward, None),
                 // The tab of a type shown closes too.
-                "view.close_function" => item_state(offers.tab_shown, None),
+                "view.close_function" => item_state(offers.tab_shown || self.start_in_front(view), None),
                 // On the tabs of the window of the project (ide.md 3).
                 "view.close_others" | "view.close_to_the_right" => item_state(view.main.tab().is_some(), None),
                 "view.close_all" => item_state(!view.opened.is_empty() || self.workspace.layout().contains(&Pane::Start), None),
@@ -3991,6 +3991,12 @@ impl Ide {
     fn standing(&self, view: &Published) -> Option<Opened> {
         let working = || self.opening.worked.clone().filter(|tab| view.is_tab_detached(tab));
         self.messages.here.clone().or_else(|| self.target(view).tab()).or_else(working)
+    }
+
+    /// Whether the user is on the start page: it is in front of the tabs beside it, and no detached window has the focus.
+    fn start_in_front(&self, view: &Published) -> bool {
+        let in_a_window = self.working().is_some_and(|tab| view.is_tab_detached(tab));
+        !in_a_window && pane::groups(self.workspace.layout()).iter().any(|(_, shown)| *shown == Some(Pane::Start))
     }
 
     /// The parameters that show a tab, a jump from where the user is.
@@ -5999,6 +6005,20 @@ impl Ide {
                 // The start page is a tab of the window alone: the session closes the others.
                 if id == "view.close_all" {
                     let _ = self.dock_apply(Action::close(Pane::Start));
+                }
+                if id == "view.close_function" && unnamed {
+                    if self.start_in_front(view) {
+                        let _ = self.dock_apply(Action::close(Pane::Start));
+                        // The session still shows the tab that it covered.
+                        if let Some(tab) = view.main.tab() {
+                            let _ = self.dock_apply(Action::activate(Pane::of(&tab)));
+                        }
+                        return;
+                    }
+                    if self.target(view).tab().is_none() {
+                        self.say("There is no tab to close");
+                        return;
+                    }
                 }
                 // The operator window of the function shown (commands.md 9.9).
                 if id == "view.operator_window"

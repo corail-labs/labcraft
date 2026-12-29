@@ -433,7 +433,8 @@ all `view.close_all` ([commands.md](commands.md) 6.7). Back is `view.back` and F
 part of the breadcrumbs is added to 6.7 as a command when it is built.
 
 **The × of a tab** (#278): a tab of a function or of a type has a × that closes it, as Ctrl+W does; a middle click on
-its title closes it too. So does that of the start page. A view of an area has none: `View` folds its area (section 2).
+its title closes it too. So does that of the start page, which Ctrl+W closes while it is in front. A view of an area
+has none: `View` folds its area (section 2).
 
 **The order of the tabs** is the order the user sees: a tab opened goes last, a preview takes the place of the
 preview before it, and a tab dragged along the strip moves there (`view.move_tab`). With the tabs split in two groups,
