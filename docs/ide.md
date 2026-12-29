@@ -235,7 +235,7 @@ View
 - **`Go`**, between `View` and `Run`: `Back` and `Forward` (section 3), and `Go to definition` (F12), of the call selected on the canvas (notation 2.6) or of the name
   at the cursor of the view `Text` (section 7), of the one that had the keyboard last when the tab shows both; then `Find every use` (Shift+F12), listed in `Search` (section 4).
 - **`Edit`** groups what is not for everything: `Select ▸` (`Select all`, and upstream and downstream), `Surround with ▸`
-  (the five structures) and `Structure ▸` (`Add arm…`, `Add carry…`, `Add clause…`, `Continue on error`, `Parallel`).
+  (the five structures) and `Structure ▸` (`Add arm…`, `Add carry…`, `Add clause…`, `Continue on error`, `Parallel`). `Find…` (section 3) comes before `Format file`.
 - **`Run`** has `Run` and `Abort`, what a run does (`Record values`, `Real time`), the traces, `Real hardware`, and `Build`,
   which shows the panel `Build` (section 6) and never folds it.
 - **`Help`** has the three help pages of the start page first (section 10), which open in the browser, then
@@ -251,10 +251,11 @@ View
 | Ctrl+Alt+B | Shows or folds the right area |
 | Ctrl+Shift+E | Shows `Project` |
 | Ctrl+Shift+M | Shows `Problems` |
+| Ctrl+F | `Find…`: a text in the function shown, on its diagram or in its text (section 3) |
 | Ctrl+Shift+F | Shows `Search` (section 4) and gives its field the keyboard, with what it holds selected |
 | F1 | Shows the help of what is selected, or of what the pointer is on in a panel, with the keyboard, or gives the keyboard back (section 4) |
 
-On the web, a key that the browser keeps for itself leaves the icon, the toggle and the menu.
+On the web, a key that the browser keeps for itself leaves the icon, the toggle and the menu: Ctrl+F there is the search of the browser.
 
 Where the window shows a key, each of its keys has its own cap (`Ctrl` + `Shift` + `P`): in the field of the command
 palette, the status bar, the hovers and the panels. The menus and the context menus keep it as a text.
@@ -425,6 +426,19 @@ function has its window (section 9).
   - With nowhere to go, the arrow and the entry are greyed, and the hover of the arrow says why; else it names where it goes.
   - What an agent shows is no jump, and an agent does not go back or forward (section 8).
   - A field in place that is open when the user goes enters its text, as on a click elsewhere (notation 2.6).
+- **`Find…`** (Ctrl+F, `ide.find`, the menu `Edit`) opens a field at the top right of the view, which finds a text in the function shown.
+  It holds the text, `Match case` and `Whole word`, off at first, where the user is (`2 of 5`), the arrows to the previous and the next
+  result, and a cross. The search is made as the text is typed, a moment after the last letter, and goes to a first result at once.
+  - **On the diagram**, it looks where `Search` does (section 4), in this function alone, with every kind. Each node and each terminal
+    found, counted once, has a yellow halo; the current one is selected. The canvas moves only when that one is not seen, and the arm
+    that hides it is shown. The nodes of an arm that is hidden are counted, and have their halo once it shows.
+  - **In the view `Text`**, of a function or of a type, it looks in the text as it is typed, whatever it is: every place counts, a read as
+    well as a name given. Each is marked in yellow, but the current one, which is selected.
+  - **Enter** goes to the next result and Shift+Enter to the previous one, round again after the last; in a text, from the cursor. Escape closes the field: the view
+    has the keyboard again, and what was found last stays selected.
+  - After a change, the search is made again, and moves nothing. A file that does not read is not searched, and the field says so.
+  - There is one field: asked in another view or another tab, it goes there with its text and its options. In a window of its own (section 9),
+    a function has it too. The views `Panel`, `Block` and `Type` have none; the status bar says so.
 - **Keys are shown for the platform**: ⇧⌘P on macOS, Ctrl+Shift+P elsewhere, in the menus, the command palette and
   the tooltips, from the one description of the keys (`craft-keymap`; notation 2.6, Cmd for Ctrl and Option for Alt).
 
@@ -764,6 +778,8 @@ not read opens on `Text`.
     Under it, what to look in: `Names`, `Constants` and `Documentation`, on at first, and `Libraries`, off at first: the shipped ones, but those of primitives (`core`), which have no diagram.
     Enter searches at once and goes to the first result, and the down arrow goes to the list. Each result has the icon of its kind, and what was
     found is marked in its text, whose start gives way when the panel is narrow.
+  - **On the diagram**, while the view shows, the nodes and the terminals of the results listed have a yellow halo, in every function shown, and the result
+    clicked is selected too. The field of `Find…` (section 3), once it holds a text, marks its own in its function instead. Uses are not marked.
   - **A click on a result** is a click on a use, below. A result of the function itself, its name or a line of its
     documentation, shows the function with nothing selected; a line that describes an input or an output selects its terminal, and a comment
     the node under it. A value that an arm yields, or its pattern, selects the structure and shows that arm. A search that took too long stops, and the first line says so.
@@ -957,14 +973,14 @@ hover and in `Problems`; completion of names (functions, values, types, keywords
 opened by typing or by Ctrl+Space, taken with Enter or Tab; the name under the pointer at rest (the signature of a
 function, the type of a value) on hover; "Go to definition" (F12, or Ctrl+click, Cmd+click on a Mac), to the line that binds a
 value or to the tab of a function or of a type of the project; "Find every use" (Shift+F12) of the function or of the type at the cursor, listed in
-`Search` (section 4); "Format file" (Shift+Alt+F,
+`Search` (section 4); "Find…" (Ctrl+F), a text in it (section 3); "Format file" (Shift+Alt+F,
 Cmd+Option+L on a Mac, `file.format`) once the text typed is written; one
 cursor; the keys of a text field (notation 2.6). Between two checks, the diagnostics underlined follow what is typed,
 and the error of a text that does not parse is underlined and in `Problems` too.
 A right click has `Cut`, `Copy`, `Paste` and `Select all`, then `Go to definition`, then `Format file`, each as its key does it. It
 puts the cursor where it is, unless it is on the selection, which it keeps. In a text that is read only, `Cut`, `Paste` and `Format
 file` are greyed and say why.
-Multiple cursors, folding and search come later.
+Multiple cursors and folding come later.
 
 It is a component of its own (section 11): a core with no egui (the text, the selection, the undo of the field,
 and two traits, one that colours a line and one, the language service, that gives diagnostics, completions, hover and
@@ -1247,6 +1263,6 @@ field or in a view `Text`, is not written yet. The address names the folder and 
 - Trusting a project before a run that touches the world (#444).
 - A view `Hardware`, the instruments and the ports of the project (resources, not targets).
 - Keymap profiles (VS Code, JetBrains), a local history of the saves, a list of the features with their state.
-- Multiple cursors, folding and search in the text; a language server for the editors of others, built on the same
+- Multiple cursors and folding in the text; a language server for the editors of others, built on the same
   language service.
 - Named layouts.

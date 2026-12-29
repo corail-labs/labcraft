@@ -18,6 +18,10 @@ pub enum Icon {
     Back,
     /// An arrow pointing right: to where Back left.
     Forward,
+    /// An arrow pointing up: the one before, of what a search found.
+    Previous,
+    /// An arrow pointing down: the next one.
+    Next,
     Undo,
     Redo,
     Close,
@@ -254,8 +258,10 @@ pub fn leading(ui: &mut egui::Ui, icon: Icon, colour: Color32) {
 const LUCIDE: &[(&str, &[u8])] = &[
     ("activity", include_bytes!("../../../assets/icons/lucide/activity.svg")),
     ("app-window", include_bytes!("../../../assets/icons/lucide/app-window.svg")),
+    ("arrow-down", include_bytes!("../../../assets/icons/lucide/arrow-down.svg")),
     ("arrow-left", include_bytes!("../../../assets/icons/lucide/arrow-left.svg")),
     ("arrow-right", include_bytes!("../../../assets/icons/lucide/arrow-right.svg")),
+    ("arrow-up", include_bytes!("../../../assets/icons/lucide/arrow-up.svg")),
     ("bot", include_bytes!("../../../assets/icons/lucide/bot.svg")),
     ("box", include_bytes!("../../../assets/icons/lucide/box.svg")),
     ("bug", include_bytes!("../../../assets/icons/lucide/bug.svg")),
@@ -323,6 +329,8 @@ impl Icon {
             Icon::Home => "house",
             Icon::Back => "arrow-left",
             Icon::Forward => "arrow-right",
+            Icon::Previous => "arrow-up",
+            Icon::Next => "arrow-down",
             Icon::Undo => "undo-2",
             Icon::Redo => "redo-2",
             Icon::Close => "x",

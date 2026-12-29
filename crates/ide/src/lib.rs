@@ -77,6 +77,7 @@ mod detached;
 mod dispatch;
 mod export;
 mod field_list;
+mod find;
 mod grid;
 mod help;
 mod help_on;
@@ -577,6 +578,8 @@ pub struct Ide {
     project_tree: project::Tree,
     /// The uses that `Search` lists.
     search: search::Search,
+    /// The field of `Find…`, over a view.
+    find: Option<find::Find>,
     creating: Option<Reply>,
     /// The field of "Rename" in `Project`, and the answer it waits for (ide.md 4).
     renaming: panels::Renaming,
@@ -846,6 +849,7 @@ impl Ide {
             new_function: panels::NewFunction::default(),
             project_tree: project::Tree::default(),
             search: search::Search::default(),
+            find: None,
             renaming: panels::Renaming::default(),
             renamed: None,
             deleting: Vec::new(),
@@ -1665,6 +1669,7 @@ impl Ide {
             if self.search.follow(host, view.checks, self.now) {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
             }
+            self.follow_find(host, &view, ui.ctx());
             self.follow_save(&view);
             self.follow_texts(host, &view, ui.ctx());
             self.take_clips(ui.ctx(), host, &view);
@@ -2206,6 +2211,7 @@ impl Ide {
         self.deleting.clear();
         self.project_tree.new_project();
         self.search = search::Search::default();
+        self.find = None;
         self.problems.new_project();
     }
 
@@ -3430,6 +3436,7 @@ impl Ide {
                 // On the canvas too, the call selected.
                 keys::DEFINITION => item_state(shown.is_some() || self.text_file(view).is_some(), None),
                 keys::FORMAT => item_state(self.text_file(view).is_some(), None),
+                keys::FIND => item_state(!matches!(self.last_view(view), LastView::Canvas(None)), None),
                 _ => item_state(project, None),
             }
         });
@@ -5023,8 +5030,46 @@ impl Ide {
         params.insert(part.selected().to_owned(), json!([name]));
         self.run(CommandRef::with_params("view.select", Value::Object(params)), host, view, outward);
         if kind == ViewKind::Diagram {
-            self.search.comes(function, (*part, name.clone()), found.arm, self.now);
+            self.search.comes(function, ((*part, name.clone()), found.arm), true, self.now);
         }
+    }
+
+    /// The field of `Find…` over a canvas, once a frame, shown or not: its tab closed takes it away.
+    fn follow_find(&mut self, host: &dyn Host, view: &Published, ctx: &egui::Context) {
+        self.find.take_if(|find| !view.has_tab(&find.tab));
+        let Some(find) = &mut self.find else { return };
+        let (to, waits) = find.follow(host, view.checks, self.now);
+        if waits {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        if let Some(stop) = to {
+            self.find_goes(stop);
+        }
+    }
+
+    /// Selects a node or a terminal that `Find…` found, and shows it if it does not.
+    fn find_goes(&mut self, stop: find::Stop) {
+        let Some(function) = self.find.as_ref().and_then(|find| find.tab.function()).map(str::to_owned) else { return };
+        let (part, name) = &stop.select;
+        self.asked.push(CommandRef::with_params("view.select", json!({ "function": function, part.selected(): [name] })));
+        self.search.comes(&function, (stop.select, stop.arm), false, self.now);
+    }
+
+    /// What is marked as found on the canvas of `function`: by the field of `Find…` over it, once it holds a text, else by the text of
+    /// `Search`, while that view shows.
+    fn marks_of(&self, view: &Published, function: &str, colour: egui::Color32) -> labcraft_editor::Marks {
+        let mut marks = labcraft_editor::Marks { colour, ..Default::default() };
+        let mut mark = |(part, name): &(search::Part, String)| match part {
+            search::Part::Node => marks.nodes.push(name.clone()),
+            search::Part::Terminal => marks.terminals.push(name.clone()),
+            search::Part::Element => {}
+        };
+        match self.find.as_ref().filter(|find| find.is_over(function)) {
+            Some(find) => find.stops().iter().for_each(|stop| mark(&stop.select)),
+            None if self.view_shown(&Pane::Search) => self.search.marks(function, view.checks).for_each(mark),
+            None => {}
+        }
+        marks
     }
 
     /// What `Find every use` looks for with no name given, or why nothing: the element selected on the panel that has the keyboard;
@@ -5740,6 +5785,19 @@ impl Ide {
                         self.show_view(&Pane::Search);
                     }
                     Err(why) => self.say(why),
+                }
+            }
+            keys::FIND => {
+                let place = match self.last_view(view) {
+                    LastView::Text(file) => view.tab_of_file(&file).map(|tab| (tab, file, true)),
+                    LastView::Canvas(function) => function.and_then(|function| {
+                        let file = file_of_tab(view, &function)?.to_owned();
+                        Some((Opened::Function(function), file, false))
+                    }),
+                };
+                match place {
+                    Some((tab, file, in_text)) => self.find = Some(find::Find::open(self.find.take(), tab, file, in_text)),
+                    None => self.say("Find: it looks in a diagram or in a text: show the view Diagram or Text"),
                 }
             }
             keys::BACK => self.jump(Way::Back, host, view),
@@ -7660,6 +7718,7 @@ impl Content<'_> {
         // Its text does not parse: the diagram shows the file, and cannot be edited (commands.md 9.1).
         let file = file_of(view, function);
         let locked = file.as_ref().and_then(|file| self.ide.texts.get(file)).is_some_and(text::Editing::locks_diagram);
+        let marks = Arc::new(self.ide.marks_of(view, function, kit_shell::theme::Tokens::of(ui.ctx()).found_edge));
         let Some(drawn) = self.ide.drawn.get_mut(function) else {
             ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
             return KeysAt::awaited(coming);
@@ -7677,6 +7736,7 @@ impl Content<'_> {
         shown.words = self.ide.menu_words.clone();
         shown.catalog = self.ide.callables.catalog.clone();
         shown.read_only = shipped.then_some(SHIPPED_READ_ONLY);
+        shown.marks = marks;
         if let Some((count, _)) = view.jumps.landed.as_ref().filter(|(_, landed)| landed == function)
             && self.ide.landed.replace(*count) != Some(*count)
         {
@@ -7707,6 +7767,22 @@ impl Content<'_> {
             craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.response.id, keys::canvas_keys());
         }
         let at = if disabled { KeysAt::Nowhere } else { KeysAt::View(response.response.id) };
+        if let Some(find) = self.ide.find.as_mut().filter(|find| !find.in_text && find.tab.function() == Some(function)) {
+            let asked = find.show(ui, response.response.rect, if kept { BAND } else { 0.0 }, self.ide.now);
+            match asked {
+                Some(find::Asked::Close) => {
+                    self.ide.find = None;
+                    // The selection stays on the last one found.
+                    response.response.request_focus();
+                }
+                Some(asked) => {
+                    if let Some(stop) = find.go(asked) {
+                        self.ide.find_goes(stop);
+                    }
+                }
+                None => {}
+            }
+        }
         if let Some(gesture) = response.gesture {
             self.ide.canvas_gesture = Some(engine_gesture(gesture));
         }
@@ -8283,7 +8359,31 @@ impl Content<'_> {
         let drawing =
             function.and_then(|function| self.ide.drawn.get(function)).and_then(|drawn| drawn.canvas.drawing()).map(|drawing| drawing.as_ref());
         let known = text::Known { callables: &self.ide.callables.list, functions: &self.view.functions, types: &self.view.types, drawing };
-        let said = editing.show(ui, (dark, select), &tints, &known, &self.ide.keymap);
+        let mut find = self.ide.find.as_mut().filter(|find| find.in_text && find.file == file);
+        let to = find.as_mut().filter(|_| !editing.loading()).and_then(|find| find.follow_text(&editing.code.field, self.ide.now));
+        let select_place = |place: std::ops::Range<usize>| kit_text::Action::Select(kit_text::Selection { anchor: place.start, head: place.end });
+        editing.act = to.map(select_place).or(editing.act.take());
+        let places = find.as_ref().map_or(&[][..], |find| find.places());
+        let said = editing.show(ui, (dark, select), (&tints, places), &known, &self.ide.keymap);
+        if let (Some(find), Some(area)) = (find, editing.area) {
+            match find.show(ui, area, 0.0, self.ide.now) {
+                Some(find::Asked::Close) => {
+                    self.ide.find = None;
+                    if let Some(id) = editing.field_id {
+                        ui.memory_mut(|memory| memory.request_focus(id));
+                    }
+                }
+                Some(asked) => {
+                    let selected = editing.code.field.selection().range();
+                    let from = if asked == find::Asked::Next { selected.end } else { selected.start };
+                    if let Some(place) = find.go_in_text(asked, from) {
+                        editing.act = Some(select_place(place));
+                    }
+                    ui.ctx().request_repaint();
+                }
+                None => {}
+            }
+        }
         // No field while the text is being read, and none when it could not be.
         let at = match editing.field_id {
             _ if editing.failure.is_some() => KeysAt::Nowhere,

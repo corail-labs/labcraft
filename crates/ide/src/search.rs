@@ -19,13 +19,13 @@ use crate::structures::library_of;
 use crate::{keys, table};
 
 /// The most uses or results that the window asks for: the most that the commands give.
-const MOST: u64 = 1000;
+pub(crate) const MOST: u64 = 1000;
 /// The most files that do not read that the command lists.
 const MOST_UNREAD: usize = 200;
 /// How long a use clicked waits for its drawing to be centred on it *(proposed)*.
 const COMING_SECONDS: f64 = 10.0;
 /// How long after the last letter typed the search is asked *(proposed)*.
-const TYPING_SECONDS: f64 = 0.15;
+pub(crate) const TYPING_SECONDS: f64 = 0.15;
 /// The kinds of what is found: as `project.search` names them, as the view does, and their icon.
 const KINDS: [(&str, &str, Icon); 3] =
     [("name", "Names", Icon::Name), ("constant", "Constants", Icon::Constant), ("documentation", "Documentation", Icon::Documentation)];
@@ -173,7 +173,7 @@ pub(crate) fn entry(ui: &mut egui::Ui, keymap: &Keymap) -> bool {
 }
 
 /// What the drawing or the panel selects of a use.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Part {
     Node,
     Terminal,
@@ -225,7 +225,7 @@ pub(crate) struct Use {
 }
 
 impl Use {
-    fn read(found: &Value) -> Option<Use> {
+    pub fn read(found: &Value) -> Option<Use> {
         let text = |key: &str| found.get(key).and_then(Value::as_str).map(str::to_owned);
         let file = text("file")?;
         let tab = text("function").map_or_else(|| Opened::Type(file.clone()), Opened::Function);
@@ -350,6 +350,8 @@ struct Coming {
     until: f64,
     /// The arms that hide it were asked to show.
     turned: bool,
+    /// In the middle of the view, seen already or not; else only when it is not seen.
+    centred: bool,
 }
 
 /// Whether the list takes the keyboard once it is there.
@@ -487,19 +489,9 @@ impl Search {
                                 *on = !*on;
                             }
                         }
-                        let height = ui.spacing().interact_size.y;
-                        let text = egui::TextEdit::singleline(&mut self.query.text).id(id).frame(egui::Frame::NONE).hint_text("Text to find");
-                        let mut output =
-                            text.desired_width(f32::INFINITY).min_size(egui::vec2(0.0, height)).align(egui::Align2::LEFT_CENTER).show(ui);
-                        if std::mem::take(&mut self.takes_field) {
-                            output.response.request_focus();
-                            // What it holds is selected: another text typed takes its place.
-                            let whole = egui::text::CCursorRange::select_all(&output.galley);
-                            output.state.cursor.set_char_range(Some(whole));
-                            output.state.store(ui.ctx(), id);
-                        }
+                        let response = line(ui, id, &mut self.query.text, "Text to find", std::mem::take(&mut self.takes_field));
                         // Taken: the line that it goes to does not open.
-                        output.response.lost_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Enter))
+                        response.lost_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Enter))
                     })
                     .inner
                 })
@@ -784,9 +776,20 @@ impl Search {
         turned
     }
 
-    /// `select` of `function` was asked to be selected: its drawing is to be centred on it once it is.
-    pub fn comes(&mut self, function: &str, select: (Part, String), arm: Option<usize>, now: f64) {
-        self.coming = Some(Coming { function: function.to_owned(), select, arm, until: now + COMING_SECONDS, turned: false });
+    /// `select` of `function` was asked to be selected: its drawing is to be `centred` on it once it is, or brought to it if it does not
+    /// show.
+    pub fn comes(&mut self, function: &str, (select, arm): ((Part, String), Option<usize>), centred: bool, now: f64) {
+        self.coming = Some(Coming { function: function.to_owned(), select, arm, until: now + COMING_SECONDS, turned: false, centred });
+    }
+
+    /// The nodes and the terminals of `function` that the text of the list was found in, by their names: those of the lines listed.
+    pub fn marks(&self, function: &str, checks: u64) -> impl Iterator<Item = &(Part, String)> {
+        let of_a_text = matches!(self.looked, Some(Looked::Text(_)));
+        let groups = self.found.iter().flatten().filter(move |_| of_a_text).flat_map(|found| &found.groups);
+        let found = groups.flat_map(|group| &group.uses).filter(move |found| found.tab.function() == Some(function));
+        // `@8` is the line 8 of what the search read: another node can be there now.
+        let known = self.is_of(checks);
+        found.filter_map(|found| found.select.as_ref()).filter(move |(_, name)| known || !name.starts_with('@'))
     }
 
     /// The user does something else, or it is too late.
@@ -812,13 +815,31 @@ impl Search {
             .map(|(structure, arm)| (structure, json!(arm)))
             .collect();
         if hidden.is_empty() {
-            canvas.centre_selection();
+            if coming.centred {
+                canvas.centre_selection();
+            } else {
+                canvas.reveal_selection();
+            }
             self.coming = None;
             return None;
         }
         (!std::mem::replace(&mut coming.turned, true))
             .then(|| Asked::Command("view.set_state".to_owned(), json!({ "function": function, "state": { "arms": hidden } })))
     }
+}
+
+/// The text of a field that finds, in the room left. `takes_keys`: it takes the keyboard, with what it holds selected, so that
+/// another text typed takes its place.
+pub(crate) fn line(ui: &mut egui::Ui, id: Id, text: &mut String, hint: &str, takes_keys: bool) -> egui::Response {
+    let height = ui.spacing().interact_size.y;
+    let edit = egui::TextEdit::singleline(text).id(id).frame(egui::Frame::NONE).hint_text(hint);
+    let mut output = edit.desired_width(f32::INFINITY).min_size(egui::vec2(0.0, height)).align(egui::Align2::LEFT_CENTER).show(ui);
+    if takes_keys {
+        output.response.request_focus();
+        output.state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all(&output.galley)));
+        output.state.store(ui.ctx(), id);
+    }
+    output.response.response
 }
 
 /// Whether the window of the function of a use has it selected, alone.

@@ -75,6 +75,8 @@ pub struct Tokens {
     pub found: Color32,
     /// Text on it.
     pub on_found: Color32,
+    /// Around what a search found in a drawing.
+    pub found_edge: Color32,
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -105,6 +107,7 @@ impl Tokens {
                 on_warn: rgb(0x241600),
                 found: rgb(0x7a5b00),
                 on_found: rgb(0xfff3cf),
+                found_edge: rgb(0xd9a300),
             },
             (Look::Studio, false) => Tokens {
                 dark,
@@ -126,6 +129,7 @@ impl Tokens {
                 on_warn: rgb(0xffffff),
                 found: rgb(0xffd866),
                 on_found: rgb(0x1c1d22),
+                found_edge: rgb(0xf2b705),
             },
             (Look::Lab, true) => Tokens {
                 dark,
@@ -147,6 +151,7 @@ impl Tokens {
                 on_warn: rgb(0x241600),
                 found: rgb(0x7a5b00),
                 on_found: rgb(0xfff3cf),
+                found_edge: rgb(0xd9a300),
             },
             (Look::Lab, false) => Tokens {
                 dark,
@@ -168,6 +173,7 @@ impl Tokens {
                 on_warn: rgb(0xffffff),
                 found: rgb(0xffd866),
                 on_found: rgb(0x1c1d22),
+                found_edge: rgb(0xf2b705),
             },
             (Look::LabCraft, true) => Tokens {
                 dark,
@@ -189,6 +195,7 @@ impl Tokens {
                 on_warn: rgb(0x241000),
                 found: rgb(0x8a6600),
                 on_found: rgb(0xfff3cf),
+                found_edge: rgb(0xd9a300),
             },
             (Look::LabCraft, false) => Tokens {
                 dark,
@@ -210,6 +217,7 @@ impl Tokens {
                 on_warn: rgb(0xffffff),
                 found: rgb(0xf7b500),
                 on_found: rgb(0x1c1c1c),
+                found_edge: rgb(0xf2b705),
             },
         }
     }

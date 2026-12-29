@@ -183,6 +183,7 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(CONTINUE_ON_ERROR, "Continue on error", "Let the loop selected go on after an error, or stop at it"),
         row(PARALLEL, "Parallel", "Run the iterations of the for selected at the same time, or one after the other"),
         row(EXTRACT_FUNCTION, "Make a function…", "Move the nodes selected into a new function, and call it in their place"),
+        row(FIND, "Find…", "Find a text in the function shown, on its diagram or in its text").keyed_on_desktop(&["Cmd+F"]),
         // Shift+Option+F types a character on macOS, and the field keeps it (notation 2.6); Cmd+Shift+F shows `Search`.
         row(FORMAT, "Format file", "Write the text of the file in its canonical form").in_text(&["Shift+Alt+F"]).on_mac(&["Cmd+Alt+L"]),
         // Alt+Left and Alt+Right move by a word in a text of a Mac, and are the browser's on the web.

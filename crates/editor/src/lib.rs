@@ -39,6 +39,7 @@ mod hints;
 pub mod insertion;
 mod lifting;
 mod lit;
+mod marked;
 mod menu;
 pub(crate) mod moving;
 mod named;
@@ -68,6 +69,7 @@ pub use frames::{InFrame, Seen};
 pub use framing::{NewStructure, paint_structure_mark};
 pub use ghost::{call_size, paint_call, primitive_size};
 pub use hints::{ALT, CTRL};
+pub use marked::Marks;
 pub use menu::{Entry, NO_CALL, NOT_FIXED, NOTHING_GOES_INTO, Word, Words};
 pub use named::NamedCall;
 pub use open::{Leave, OpenEnd};
@@ -119,6 +121,8 @@ pub struct Shown {
     pub arms: HashMap<String, usize>,
     /// The selection of the window (`view.select`), as the host holds it.
     pub selection: Selection,
+    /// What a search found, marked.
+    pub marks: Arc<Marks>,
     /// The setting "drag on the empty canvas pans" (notation 2.6): a drag on the empty canvas pans, and Shift with it
     /// selects. Off by default: a drag selects with a rectangle.
     pub drag_pans: bool,
@@ -777,6 +781,7 @@ pub struct Canvas {
     queued: Vec<Intent>,
     /// What an edit of an agent touched, highlighted for a moment (ide.md 8).
     highlight: Option<touched::Highlight>,
+    marked: marked::Marked,
 }
 
 /// The readers of the branch that a click at `at` takes alone, within `reach`, both in units (notation 2.5).
@@ -1025,6 +1030,7 @@ impl Canvas {
             framing: None,
             queued: Vec::new(),
             highlight: None,
+            marked: marked::Marked::default(),
         }
     }
 
@@ -1489,6 +1495,7 @@ impl Canvas {
                 if named { self.found.groups.contains(group) } else { self.found.is_empty() }
             });
         }
+        self.marked.follow(&drawing, &self.index, self.generation, &shown.marks);
         self.rules = rules_of(shown, false);
         let mut input = Input::default();
         let frame = self.begin(ui, &response, (rect, theme), drawing, shown, &mut input);
@@ -3615,6 +3622,8 @@ impl Canvas {
                 }
             }
         }
+        // What a search found (ide.md 3), under the selection.
+        self.marked.paint(&painter, zoom, &|placed| self.grid.shown(placed, &visible), &|placed| frame.offset_of(Some(placed)), &to_screen);
         // The selection (notation 2.5): the halo of each wire, the outline of each node, a ring around each terminal.
         let selected_nodes: Vec<usize> = self.found.nodes.iter().copied().filter(|&placed| self.grid.shown(placed, &visible)).collect();
         if frame.offsets.is_none() {

@@ -107,6 +107,8 @@ pub const DEFINITION: &str = "ide.go_to_definition";
 /// Shift+F12 (ide.md 4, `Search`): every use of the function, the type or the element that its parameters name, as those of
 /// `project.uses`; with none, of what the keyboard is on.
 pub const USES: &str = "ide.find_uses";
+/// Ctrl+F (ide.md 3): a text in the function shown, on its canvas or in its view `Text`.
+pub const FIND: &str = "ide.find";
 /// Back and Forward (ide.md 3).
 pub const BACK: &str = "view.back";
 pub const FORWARD: &str = "view.forward";
@@ -476,6 +478,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
             submenu("Structure", vec![entries(&[ADD_ARM, ADD_CARRY, ADD_CLAUSE]), entries(&[CONTINUE_ON_ERROR, PARALLEL])]),
             entry(EXTRACT_FUNCTION),
         ],
+        entries(&[FIND]),
         entries(&[FORMAT]),
     ];
     let in_windows = match entry(FUNCTIONS_IN_WINDOWS) {

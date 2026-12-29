@@ -450,6 +450,12 @@ fn catalog() -> Vec<Command> {
                         "libraries",
                         boolean("Look in the shipped libraries too, but those of primitives (`core`, `array`), which have no diagram.", false),
                     ),
+                    (
+                        "file",
+                        string(
+                            "Look in this program alone (`main.lcf`), or in one of a shipped library (`<labcraft>/visa/open.lcf`), whatever `libraries` says.",
+                        ),
+                    ),
                     ("limit", integer("The most results to return.", 1, crate::edits::MOST_USES, Some(crate::edits::MAX_USES as u64))),
                 ],
                 &["text"],

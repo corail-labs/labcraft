@@ -208,18 +208,13 @@ pub(crate) fn make(drawing: &Drawing, at: usize) -> Option<Intent> {
 /// and its box, in units. None when the drawing cuts the name (`…`): the field would write it cut.
 fn title_box(drawing: &Drawing) -> Option<(String, egui::Rect)> {
     drawing.loose.iter().find_map(|shape| {
-        let Shape::Text { x, y, size, width, runs, .. } = shape else { return None };
+        let Shape::Text { runs, .. } = shape else { return None };
         let text: String = runs.iter().map(|run| run.text.as_str()).collect();
         let name = own_name(text.strip_prefix("fn ")?);
         if name.is_empty() || name.ends_with('…') {
             return None;
         }
-        let size = *size as f32 / 100.0;
-        let (left, baseline) = (*x as f32 / 100.0, *y as f32 / 100.0);
-        Some((
-            name.to_owned(),
-            egui::Rect::from_min_max(Pos2::new(left, baseline - size), Pos2::new(left + *width as f32 / 100.0, baseline + size * 0.3)),
-        ))
+        Some((name.to_owned(), text_box(shape)?))
     })
 }
 
@@ -260,6 +255,14 @@ pub(crate) fn terminal_by_name(drawing: &Drawing, unit: Pos2) -> Option<usize> {
     label_under(drawing, unit).filter(|(_, part, _)| matches!(part, LabelPart::Name)).map(|(port, ..)| port)
 }
 
+/// The box of a text of the drawing, in units; none for another shape.
+pub(crate) fn text_box(shape: &Shape) -> Option<egui::Rect> {
+    let Shape::Text { x, y, size, width, .. } = shape else { return None };
+    let size = *size as f32 / 100.0;
+    let (left, baseline) = (*x as f32 / 100.0, *y as f32 / 100.0);
+    Some(egui::Rect::from_min_max(Pos2::new(left, baseline - size), Pos2::new(left + *width as f32 / 100.0, baseline + size * 0.3)))
+}
+
 /// What of the label of a terminal of the frame of the function is under the pointer.
 enum LabelPart {
     Name,
@@ -277,34 +280,35 @@ fn label_under(drawing: &Drawing, unit: Pos2) -> Option<(usize, LabelPart, egui:
     if default.is_some() {
         return default;
     }
-    for group in drawing.groups.iter().filter(|group| group.terminals.is_some() && group.placed.is_none()) {
-        for shape in &group.shapes {
-            let Shape::Text { x, y, size, width, runs, .. } = shape else { continue };
-            let size = *size as f32 / 100.0;
-            let (left, baseline) = (*x as f32 / 100.0, *y as f32 / 100.0);
-            let rect = egui::Rect::from_min_max(Pos2::new(left, baseline - size), Pos2::new(left + *width as f32 / 100.0, baseline + size * 0.3));
-            if !rect.expand(2.0).contains(unit) {
-                continue;
-            }
-            let text: String = runs.iter().map(|run| run.text.as_str()).collect();
-            // The terminal of that line: the nearest of the frame of the function.
-            // An input and an output may share a row: the nearest on both axes.
-            let point = |port: &Port| Pos2::new(port.x as f32, port.y as f32) / 100.0;
-            let (index, port) = drawing
-                .ports
-                .iter()
-                .enumerate()
-                .filter(|(_, port)| frame_terminal(port).is_some())
-                .min_by(|(_, a), (_, b)| rect.distance_to_pos(point(a)).total_cmp(&rect.distance_to_pos(point(b))))?;
-            if (port.y as f32 / 100.0 - rect.center().y).abs() > 12.0 {
-                continue;
-            }
-            if text == port.caption {
-                return Some((index, LabelPart::Name, rect));
-            }
+    for (text, rect) in frame_texts(drawing).filter(|(_, rect)| rect.expand(2.0).contains(unit)) {
+        // The terminal of that line: the nearest of the frame of the function.
+        // An input and an output may share a row: the nearest on both axes.
+        let point = |port: &Port| Pos2::new(port.x as f32, port.y as f32) / 100.0;
+        let (index, port) = drawing
+            .ports
+            .iter()
+            .enumerate()
+            .filter(|(_, port)| frame_terminal(port).is_some())
+            .min_by(|(_, a), (_, b)| rect.distance_to_pos(point(a)).total_cmp(&rect.distance_to_pos(point(b))))?;
+        if is_on_row(rect, point(port)) && text == port.caption {
+            return Some((index, LabelPart::Name, rect));
         }
     }
     None
+}
+
+/// The texts at the edges of the frame of the function, the names of its terminals among them, each with its box, in units.
+pub(crate) fn frame_texts(drawing: &Drawing) -> impl Iterator<Item = (String, egui::Rect)> {
+    let shapes = drawing.groups.iter().filter(|group| group.terminals.is_some() && group.placed.is_none()).flat_map(|group| &group.shapes);
+    shapes.filter_map(|shape| match shape {
+        Shape::Text { runs, .. } => Some((runs.iter().map(|run| run.text.as_str()).collect(), text_box(shape)?)),
+        _ => None,
+    })
+}
+
+/// Whether a text of [`frame_texts`] is on the row of the terminal at `point`.
+pub(crate) fn is_on_row(text: egui::Rect, point: Pos2) -> bool {
+    (point.y - text.center().y).abs() <= 12.0
 }
 
 /// The default of an input of the function as the file writes it, whole, whatever its box shows of it; `…` for one that is

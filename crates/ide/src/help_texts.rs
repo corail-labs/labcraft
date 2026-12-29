@@ -235,8 +235,9 @@ pub(crate) fn panel(pane: &Pane) -> Option<Text> {
              canvas, searches the same list."
         }
         Pane::Search => {
-            "Every use of a function, a type or an element of a front panel. {key:ide.find_uses} lists those of the call selected, or of what \
-             the tab shows; so does `Find every use` in the menu of a right click. Click a line to go to its node."
+            "Where the project says a text: in a name, a constant or the documentation. Or every use of a function, a type or an element of a \
+             front panel: {key:ide.find_uses} lists those of the call selected, or of what the tab shows. Click a line to go to its node. \
+             {key:ide.find} finds a text in the function shown alone."
         }
         Pane::Inspector => {
             "What is selected, and the fields that change it. With nothing selected, it is the function itself: add its inputs and its \

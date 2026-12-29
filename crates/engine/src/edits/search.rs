@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::ops::Range;
 
 use labcraft_check::{Checked, Said, User, Wanted, Word, read_escapes};
 use labcraft_format::{Keyword, Lexer, TokenKind, is_name_char, write_operand, write_pattern};
@@ -51,8 +52,16 @@ pub(crate) fn project_search(session: &mut Session, params: &Params) -> Result<V
         .ok_or_else(|| CommandError::of("params.invalid", "text", "`text` is empty: give what to look for"))?;
     let limit = params.u64("limit").and_then(|limit| usize::try_from(limit).ok()).unwrap_or(MAX_USES);
     let kinds: Vec<&str> = params.get("kinds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let only = params.str("file").map(str::to_owned);
+    let wanted = |file: &str| only.as_deref().is_none_or(|only| only == file);
+    let shipped = match only.as_deref().filter(|file| crate::shipped::is_shipped_file(file)) {
+        None => None,
+        Some(file) => Some(session.config.shipped.library_of_file(file).map(|library| library.name).ok_or_else(|| no_file(file))?),
+    };
     let root = session.root.clone();
-    session.checked(&root)?;
+    if shipped.is_none() {
+        session.checked(&root)?;
+    }
     let clock = std::sync::Arc::clone(&session.config.clock);
     let mut search = Search {
         sought,
@@ -65,16 +74,29 @@ pub(crate) fn project_search(session: &mut Session, params: &Params) -> Result<V
         found: Vec::new(),
         stopped: None,
     };
-    let (unread, cut) = {
+    let (unread, cut) = if shipped.is_some() {
+        (Vec::new(), false)
+    } else {
         let session = &*session;
         let kept = session.kept_root().and_then(|kept| kept.checked.checked.first());
-        if let Some((checked, names)) = kept {
-            search.files(session, checked, names, |_| true);
+        let mut unread = members::unread(session, kept.map(|(checked, _)| checked));
+        if let Some(only) = &only {
+            unread.retain(|file| file == only);
+            let known = kept.is_some_and(|(checked, _)| checked.files.iter().any(|file| file.shown == *only));
+            if !known && unread.is_empty() {
+                return Err(no_file(only));
+            }
         }
-        listed(members::unread(session, kept.map(|(checked, _)| checked)))
+        if let Some((checked, names)) = kept {
+            search.files(session, checked, names, wanted);
+        }
+        listed(unread)
     };
-    if params.bool("libraries") {
-        let libraries: Vec<&'static str> = session.config.shipped.libraries().iter().map(|library| library.name).collect();
+    if shipped.is_some() || (params.bool("libraries") && only.is_none()) {
+        let libraries: Vec<&'static str> = match shipped {
+            Some(library) => vec![library],
+            None => session.config.shipped.libraries().iter().map(|library| library.name).collect(),
+        };
         for library in libraries {
             if search.is_over() {
                 break;
@@ -85,13 +107,42 @@ pub(crate) fn project_search(session: &mut Session, params: &Params) -> Result<V
             search.until = search.until.saturating_add(clock.real_ns().saturating_sub(before));
             // Those of the library alone: the check holds the files of each one that it uses.
             let own = |file: &str| loaded.functions.iter().any(|function| function.shown == file) || loaded.type_files.iter().any(|of| of == file);
+            if let Some(file) = only.as_deref().filter(|file| !own(file)) {
+                return Err(no_file(file));
+            }
             if let Some(checked) = &loaded.checked {
-                search.files(session, checked, &loaded.names, own);
+                search.files(session, checked, &loaded.names, |file| wanted(file) && own(file));
             }
         }
     }
     let (results, stopped) = (search.results, search.stopped);
     Ok(json!({ "results": results, "unread": unread, "truncated": cut || stopped == Some(Stop::Full), "timed_out": stopped == Some(Stop::Late) }))
+}
+
+fn no_file(file: &str) -> CommandError {
+    CommandError::of("params.invalid", "file", format!("no program `{file}` in the project or the shipped libraries"))
+}
+
+/// Where `text` says `sought`, compared as `project.search` compares, line by line and in code points from its start: the first `most`,
+/// none over another.
+pub fn places(text: &str, sought: &str, match_case: bool, whole_word: bool, most: usize) -> Vec<Range<usize>> {
+    let mut places: Vec<Range<usize>> = Vec::new();
+    let Some(sought) = Sought::new(sought, match_case, whole_word) else { return places };
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        if places.len() >= most {
+            break;
+        }
+        sought.each(line, &mut |(at, length)| {
+            let at = start + at;
+            if places.last().is_none_or(|last| last.end <= at) {
+                places.push(at..at + length);
+            }
+            places.len() >= most
+        });
+        start += line.chars().count();
+    }
+    places
 }
 
 /// Why a search stopped before its end.
@@ -277,7 +328,7 @@ fn cut_around(text: &str, (start, length): (usize, usize)) -> (String, (usize, u
 struct Sought {
     /// Its letters, small when their case does not matter.
     letters: Vec<char>,
-    /// For each of its starts, by its length less one, the length of the longest other start that ends it ([`Sought::first`]).
+    /// For each of its starts, by its length less one, the length of the longest other start that ends it ([`Sought::walk`]).
     back: Vec<usize>,
     ascii: bool,
     match_case: bool,
@@ -318,14 +369,25 @@ impl Sought {
 
     /// Where this is first in `text`, and how long it is there, in code points.
     fn find(&self, text: &str) -> Option<(usize, usize)> {
+        let mut first = None;
+        self.each(text, &mut |at| {
+            first = Some(at);
+            true
+        });
+        first
+    }
+
+    /// Gives `take` each place of this in `text`, as [`Sought::find`] gives the first, until it says that it has enough. Two can overlap.
+    fn each(&self, text: &str, take: &mut dyn FnMut((usize, usize)) -> bool) {
         if text.is_ascii() {
             if !self.ascii {
-                return None;
+                return;
             }
             let (bytes, count) = (text.as_bytes(), self.letters.len());
             let letter = |at: Option<usize>| at.and_then(|at| bytes.get(at)).map(|byte| char::from(*byte));
             let alone = |start: usize| self.is_alone(letter(start.checked_sub(1)), letter(Some(start + count)));
-            return self.first(bytes.iter().map(|byte| char::from(self.small(*byte))), alone).map(|start| (start, count));
+            self.walk(bytes.iter().map(|byte| char::from(self.small(*byte))), |start| alone(start) && take((start, count)));
+            return;
         }
         // A letter can have several small ones: each is kept with the place of its own.
         let letters: Vec<char> = text.chars().collect();
@@ -341,28 +403,25 @@ impl Sought {
             let ((_, first), (_, last)) = (small.get(start)?, small.get(start + self.letters.len() - 1)?);
             Some((*first, last + 1 - first))
         };
-        let alone = |start: usize| {
-            place(start).is_some_and(|(start, length)| {
-                self.is_alone(start.checked_sub(1).and_then(|at| letters.get(at)).copied(), letters.get(start + length).copied())
-            })
+        let alone = |(start, length): (usize, usize)| {
+            self.is_alone(start.checked_sub(1).and_then(|at| letters.get(at)).copied(), letters.get(start + length).copied())
         };
-        self.first(small.iter().map(|(letter, _)| *letter), alone).and_then(place)
+        self.walk(small.iter().map(|(letter, _)| *letter), |start| place(start).is_some_and(|at| alone(at) && take(at)));
     }
 
-    /// Where these letters are first in `text` and `fits` says yes. Each letter of the text is read once, whatever this repeats: after
-    /// a part that matches, `back` says how much of it can start another one (Knuth, Morris and Pratt).
-    fn first(&self, text: impl Iterator<Item = char>, fits: impl Fn(usize) -> bool) -> Option<usize> {
+    /// Gives `stops` each start of these letters in `text`, until it says yes. Each letter of the text is read once, whatever this
+    /// repeats: after a part that matches, `back` says how much of it can start another one (Knuth, Morris and Pratt).
+    fn walk(&self, text: impl Iterator<Item = char>, mut stops: impl FnMut(usize) -> bool) {
         let mut same = 0;
         for (at, letter) in text.enumerate() {
             same = longer(&self.letters, &self.back, same, letter);
             if same == self.letters.len() {
-                if fits(at + 1 - same) {
-                    return Some(at + 1 - same);
+                if stops(at + 1 - same) {
+                    return;
                 }
                 same = self.back.get(same - 1).copied().unwrap_or(0);
             }
         }
-        None
     }
 
     fn small(&self, byte: u8) -> u8 {
@@ -469,6 +528,17 @@ mod tests {
         ] {
             assert_eq!(find(sought, false, true, text), expected, "{sought} in {text}");
         }
+    }
+
+    /// Counted by hand, in code points: `\u{e9}` is one, and so is the end of a line.
+    #[test]
+    fn every_place_of_a_text_is_found_line_by_line() {
+        let text = "volt = 1\n// Volt \u{e9}\u{e9} volt\nvoltage\n";
+        assert_eq!(places(text, "volt", false, false, 9), [0..4, 12..16, 20..24, 25..29]);
+        assert_eq!(places(text, "volt", true, true, 9), [0..4, 20..24]);
+        assert_eq!(places(text, "volt", false, false, 2), [0..4, 12..16]);
+        assert_eq!(places("aaaaa", "aa", false, false, 9), [0..2, 2..4], "none over another");
+        assert_eq!(places(text, "", false, false, 9), []);
     }
 
     #[test]

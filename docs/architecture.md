@@ -2226,6 +2226,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   the arms that hide it are shown (`Canvas::arms_around`, `view.set_state`). Its lines are drawn and named as those of `Project`.
   The text of the field is a `Query`: a letter typed sets when it is to be asked (`due`), and `Search::follow` asks it, one search at a
   time. An answer to a text that has changed since is dropped, so a slow session is never sent a search for each letter.
+- **The field of `Find…`** is the module `find` of `ide`: one `Find`, over one view of one tab. Over a canvas, it asks `project.search` with
+  the `file` of the function, as `Search` asks; over a text, `Find::follow_text` looks in the field itself, whose text may not be written
+  yet, with `labcraft_engine::places`, which compares as the command does. `Ide::marks_of` says what is marked on a canvas, from
+  the field or from the list of `Search`, and the canvas draws it (`Marks`, `Shown::marks`), below its selection.
 - **The keyboard.** The pane that has it is the one that drew the widget with the focus (`stops_in` of the Craft runtime),
   and `Content::keyboard_of` draws the line under its header: the rule that the dock has for its current group does not
   follow a widget of egui, and the headers of the left and the right area are the window's. `Asked::Enter` opens a tab,
@@ -2824,7 +2828,7 @@ The contract is in
 - **The words of a file** are `check/src/uses/words.rs`: `Checked::words` goes through a file in the order of its text and gives each
   name, constant, pattern and comment (`Said`) that its caller wants, with what holds it as a use is held. `engine/src/edits/search.rs`
   answers `project.search` with them: `Sought` compares, and the clock of the session says when to stop. A shipped library is searched in a check
-  of its own, kept for the next letter (`Session::searched`).
+  of its own, kept for the next letter (`Session::checked_shipped`).
 - **The commands of a type** are `edit/src/members.rs`. `type.rename_member` asks `Judge::places_of_member`, reads each
   file that has some, and renames there: the same text gives the same ids, and a place that is not there is `file.stale`.
   `File::members_mut` (`graph/src/paths.rs`) goes through the paths and the fields, those of the panel included.

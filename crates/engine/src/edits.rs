@@ -26,6 +26,7 @@ mod uses;
 pub(crate) use mask::set_mask;
 pub(crate) use members::MAX_USES;
 pub(crate) use members::uses;
+pub use search::places;
 pub(crate) use search::{KINDS, project_search};
 pub(crate) use uses::{MOST_USES, project_uses};
 

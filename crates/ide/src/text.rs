@@ -129,13 +129,14 @@ impl Highlighter for Lexed {
 }
 
 /// The look of the field in a theme: the waves of the diagnostics in the colours of `Problems`.
-pub fn style(dark: bool, select: Color32, visuals: &egui::Visuals) -> kit_text_egui::Style {
+pub fn style(dark: bool, select: Color32, found: Color32, visuals: &egui::Visuals) -> kit_text_egui::Style {
     let text = colour(Class::Plain, dark);
     kit_text_egui::Style {
         font: FontId::new(13.0, egui::FontFamily::Monospace),
         text,
         classes: CLASSES.iter().map(|class| colour(*class, dark)).collect(),
         selection: select.gamma_multiply(0.35),
+        found,
         cursor: text,
         current_line: text.gamma_multiply(0.05),
         gutter: colour(Class::Comment, dark),
@@ -284,6 +285,8 @@ pub struct Editing {
     pub go_to_definition: bool,
     /// What its menu does to the field, at the next frame of the view, as the key does it.
     pub act: Option<Action>,
+    /// Where the field is, under the banners, once drawn.
+    pub area: Option<egui::Rect>,
 }
 
 struct Base {
@@ -348,6 +351,7 @@ impl Editing {
             format_asked: false,
             go_to_definition: false,
             act: None,
+            area: None,
         }
     }
 
@@ -726,11 +730,12 @@ impl Editing {
         &mut self,
         ui: &mut egui::Ui,
         (dark, select): (bool, Color32),
-        tints: &[(usize, Color32)],
+        (tints, found): (&[(usize, Color32)], &[std::ops::Range<usize>]),
         known: &Known<'_>,
         keymap: &Keymap,
     ) -> Said {
         let mut asked = None;
+        self.area = None;
         if let Some(failure) = &self.failure {
             ui.label(RichText::new(failure).color(ui.visuals().warn_fg_color));
             self.go_to_definition = false;
@@ -779,12 +784,14 @@ impl Editing {
         if let Some(why) = self.why_read_only() {
             ui.label(RichText::new(why).weak());
         }
-        let style = style(dark, select, ui.visuals());
+        let style = style(dark, select, kit_shell::theme::Tokens::of(ui.ctx()).found, ui.visuals());
         let label = format!("Text of {}", self.file);
         if let Some(line) = self.line_asked.take() {
             self.reveal = Some(self.place_of(line, 1));
         }
-        let shown = kit_text_egui::Shown { read_only: self.read_only(), tints, reveal: self.reveal.take(), act: self.act.take(), label: &label };
+        let shown =
+            kit_text_egui::Shown { read_only: self.read_only(), tints, found, reveal: self.reveal.take(), act: self.act.take(), label: &label };
+        self.area = Some(ui.available_rect_before_wrap());
         let mut service = Service { file: &self.file, known, published: &mut self.published, scanned: &mut self.scanned };
         let output = kit_text_egui::show(ui, ("ide-text", &self.file), &mut self.code, &mut service, &style, &shown);
         // Ctrl+click there, or F12 at the cursor.

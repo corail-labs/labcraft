@@ -6025,6 +6025,8 @@ mod edited_preview;
 mod export;
 #[path = "window/fields.rs"]
 mod fields;
+#[path = "window/find.rs"]
+mod find;
 #[path = "window/help.rs"]
 mod help;
 #[path = "window/help_pages.rs"]

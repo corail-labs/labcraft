@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 use std::hash::Hash;
+use std::ops::Range;
 
 use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{Color32, Event, EventFilter, FontId, Galley, ImeEvent, Key, Modifiers, Pos2, Rect, Response, Sense, Ui, Vec2};
@@ -37,6 +38,8 @@ pub struct Style {
     /// The colour of each class of the highlighter; a class past the end is plain.
     pub classes: Vec<Color32>,
     pub selection: Color32,
+    /// Behind what a search found.
+    pub found: Color32,
     pub cursor: Color32,
     /// Under the line of the cursor, while the field has the focus.
     pub current_line: Color32,
@@ -66,6 +69,8 @@ pub struct Shown<'a> {
     pub read_only: bool,
     /// Lines tinted under their text (from 0), with their colour.
     pub tints: &'a [(usize, Color32)],
+    /// What a search found, marked: in the order of the text, none over another.
+    pub found: &'a [Range<usize>],
     /// Show the cursor at this position, scrolled into view, once.
     pub reveal: Option<usize>,
     /// An action that the menu of the host asks, done once, as its key does it.
@@ -278,6 +283,12 @@ pub fn show<H: Highlighter>(
                 let galley = galley_of(ui, field, colours, style, line);
                 let start = field.position(line, 0);
                 let len = field.line_len(line);
+                // What a search found on this line, which it does not leave; the one selected is seen as such.
+                let from = shown.found.partition_point(|found| found.end <= start);
+                for found in shown.found.iter().skip(from).take_while(|found| found.start < start + len).filter(|found| **found != range) {
+                    let x = |at: usize| layout.left + galley.pos_from_cursor(CCursor::new(at.saturating_sub(start).min(len))).min.x;
+                    painter.rect_filled(Rect::from_min_max(Pos2::new(x(found.start), top), Pos2::new(x(found.end), top + row)), 2.0, style.found);
+                }
                 // The selection on this line, its line ending as a space.
                 if !range.is_empty() && range.start <= start + len && range.end > start {
                     let from = range.start.saturating_sub(start).min(len);

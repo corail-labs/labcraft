@@ -464,6 +464,7 @@ there ([ide.md](ide.md) 3 and 4).
 | Shift+Alt+F | Arrange (2.4): the selection, or the whole function when nothing is selected, as Format Document in VS Code |
 | F12 | `Go to definition`: opens the function that the call selected calls, or that of the terminal in focus, as a double-click on its body; the status bar says why when nothing opens |
 | Shift+F12 | `Find every use`: lists in `Search` the uses of the function that the call selected calls, or of the function shown when nothing is selected ([ide.md](ide.md) 4) |
+| Ctrl+F | `Find…`: a text in the function shown, the nodes and the terminals found marked; Enter and Shift+Enter go through them ([ide.md](ide.md) 3) |
 | Shift+Alt+Left, Shift+Alt+Right | Adds to the selection what feeds it (upstream) or what it feeds (downstream), one level per press; with Ctrl too, every level. An exception to the rule above, so that Alt+Left and Alt+Right are Back and Forward, as in the IDEs its users know (#445) |
 | Alt+Left, Alt+Right; on macOS, Ctrl+- and Ctrl+Shift+- | Back and Forward: to the function where the last jump started, with its selection, and to where Back left ([ide.md](ide.md) 3) |
 | Ctrl+P | The palette of the project: functions, types and files; `>` commands, `@` nodes, `:` a line ([ide.md](ide.md) 5) *(planned)* |

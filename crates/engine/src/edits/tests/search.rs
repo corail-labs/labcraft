@@ -278,6 +278,24 @@ fn the_shipped_libraries_are_searched_when_asked() {
     let found = search(&mut session, json!({ "text": "volts", "libraries": true }));
     assert_eq!(said(&found), ["<labcraft>/meter/scale.lcf:3 - documentation In <volts>."]);
     assert_eq!(found["results"][0]["function"], json!("meter.scale"));
+    // The file of a library named is searched with no option.
+    let found = search(&mut session, json!({ "text": "volts", "file": "<labcraft>/meter/scale.lcf" }));
+    assert_eq!(said(&found), ["<labcraft>/meter/scale.lcf:3 - documentation In <volts>."]);
+    let gone = json!({ "text": "volts", "file": "<labcraft>/meter/gone.lcf" });
+    let error = refused(&mut session, &Author::User, "project.search", gone);
+    assert_eq!((error.code, error.parameter.as_deref()), ("params.invalid", Some("file")));
+}
+
+/// `volt` is in four files of the project: the one named alone answers, and says whether it reads.
+#[test]
+fn one_file_is_searched_when_it_is_named() {
+    let (mut session, _) =
+        project(&[("read.lcf", READ), ("lab/measure.lcf", MEASURE), ("lab/log.lcf", LOG), ("State.lct", STATE), ("broken.lcf", BROKEN)]);
+    let found = search(&mut session, json!({ "text": "volt", "file": "State.lct" }));
+    assert_eq!(said(&found), ["State.lct:5 - documentation Under <volt>s."]);
+    assert_eq!(found["unread"], json!([]), "the other file that does not read is not asked for");
+    let found = search(&mut session, json!({ "text": "volt", "file": "broken.lcf", "libraries": true }));
+    assert_eq!((said(&found).len(), &found["unread"]), (0, &json!(["broken.lcf"])));
 }
 
 #[test]
@@ -289,6 +307,8 @@ fn what_cannot_be_looked_for_is_refused() {
         (json!({ "text": "a".repeat(1001) }), "params.invalid", "text"),
         (json!({ "text": "a", "kinds": ["names"] }), "params.invalid", "kinds[0]"),
         (json!({ "text": "a", "limit": 1001 }), "params.invalid", "limit"),
+        (json!({ "text": "a", "file": "nowhere.lcf" }), "params.invalid", "file"),
+        (json!({ "text": "a", "file": "<labcraft>/nowhere/f.lcf" }), "params.invalid", "file"),
     ] {
         let error = refused(&mut session, &Author::User, "project.search", params);
         assert_eq!((error.code, error.parameter.as_deref()), (code, Some(parameter)));
