@@ -950,7 +950,8 @@ file and calls a command uses one vocabulary.
     list of wires (`view.select`, `layout.arrange`), an item is the name, or `{ "wire": "got -> kept", "arm": "voltage(v)" }`
     when the name alone does not tell it apart: two arms yield the same value to the same output, or the selector reads it
     too (the name alone, like `x -> m.0`, is then the selector). A `collect` or a `last` whose
-    output is also an output of the function is named by it no more: that name names the output. A command that writes an
+    output is also an output of the function is named by it no more: that name names the output, and the drawing names the
+    `collect` or the `last`, and the wire into it, by its line. A command that writes an
     input also takes a `collect` or a `last` by its own line, `@9`, as it takes a node. Where another loop gives the name, or
     another node bears it and takes a wire by it alone (the selector of a `match`), the name is `edit.ambiguous` for such a
     command, and `expected` gives the line of each (`@4`, `@9`). A wire that is there is named by the output still, and the value

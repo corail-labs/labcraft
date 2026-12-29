@@ -222,8 +222,9 @@ fn alt_and_a_drag_on_the_dot_of_an_output_of_the_frame_move_it() {
 }
 
 /// The menu of a structure opened by a right-click on the terminal of each of its parts has that part to remove (notation
-/// 2.6, "Removing a part"), on either edge for a carry, and knows whether the body reads it; so has that of the terminal of the
-/// structure on the other side of the square, which names no part (#741). Away from a terminal, it has none.
+/// 2.6, "Removing a part"), on either edge for a carry, and knows whether the body reads it; so have that of the terminal of the
+/// structure on the other side of the square, which names no part (#741), and that of the square between them. Away from a terminal,
+/// it has none.
 #[test]
 fn a_right_click_on_the_terminal_of_a_part_offers_to_remove_it() {
     let text = "labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> (n: i32, all: [f64], top: f64) {\n    n, m, all, top = for v in xs, k in 0..3, carry n = 0, carry m = 0.0 {\n        w = core.abs(v)\n        next m = w\n        next n = core.add(n, 1)\n        collect w\n        last w\n    }\n}\n";
@@ -231,7 +232,7 @@ fn a_right_click_on_the_terminal_of_a_part_offers_to_remove_it() {
     let of_the_frame: Vec<&labcraft_diagram::Port> = drawn.ports.iter().filter(|port| port.frame && port.placed.is_some()).collect();
     let menu_at = |at: Pos2| {
         let (placed, port) = match menus::right_clicked(&drawn, at).0 {
-            Target::Port(port) => (drawn.ports[port].placed.unwrap(), Some(port)),
+            Target::Port(port) | Target::Square(port) => (drawn.ports[port].placed.unwrap(), Some(port)),
             Target::Node { placed, arm: None } => (placed, None),
             other => panic!("{other:?}"),
         };
@@ -584,20 +585,20 @@ fn a_wire_from_a_notch_keeps_its_start_in_a_new_drawing() {
     assert!(canvas.wiring.is_none(), "the second click gives it up");
 }
 
-/// The whole square of a notch is its start (notation 5): a second click gives the wire up on its middle, 8 right of the
-/// terminal outside, as on that terminal; on the canvas beside it, it does not. So it is for an arm, and for a loop.
+/// The whole square of a notch is the start of the wire that leaves its terminal outside (notation 5): a second click gives the wire up
+/// on its middle, 8 right of that terminal, as on it; on the canvas beside it, it does not. So it is for an arm, and for a loop.
 #[test]
 fn a_second_click_on_the_square_of_a_notch_gives_the_wire_up() {
     let of_a_loop = "labcraft 1\n\nuse core\n\nfn main(x: f64, xs: [f64]) -> (y: f64) {\n    y = for v in xs {\n        a = core.add(v, x)\n        last a\n    }\n}\n";
     for text in [READ_IN_AN_ARM, of_a_loop] {
         let drawn = drawing(text, &ViewState::default());
         let notch = notch_of(&drawn, "y", "x");
-        for (first, second, gone) in [((0.0, 0.0), (8.0, 0.0), true), ((8.0, 0.0), (8.0, 4.0), true), ((8.0, 0.0), (-12.0, 14.0), false)] {
+        for (second, gone) in [((8.0, 0.0), true), ((8.0, 4.0), true), ((-12.0, 14.0), false)] {
             let (ctx, mut canvas) = canvas_of(&drawn);
-            click_with(&ctx, &mut canvas, notch + Vec2::from(first), 0.2, egui::Modifiers::NONE, &on_wire());
-            assert!(canvas.wiring.is_some(), "{first:?}");
+            click_with(&ctx, &mut canvas, notch, 0.2, egui::Modifiers::NONE, &on_wire());
+            assert!(canvas.wiring.is_some());
             click_with(&ctx, &mut canvas, notch + Vec2::from(second), 1.0, egui::Modifiers::NONE, &on_wire());
-            assert_eq!(canvas.wiring.is_none(), gone, "{first:?} then {second:?}\n{text}");
+            assert_eq!(canvas.wiring.is_none(), gone, "then {second:?}\n{text}");
         }
     }
 }

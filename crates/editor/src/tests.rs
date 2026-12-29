@@ -33,6 +33,7 @@ mod quick;
 mod reframing;
 mod scrolling;
 mod small_zoom;
+mod squares;
 mod struct_fields;
 mod structure_constants;
 mod to_outputs;

@@ -2076,7 +2076,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   click (notation 2.5), the tooltip describes it, and the hint of the status bar reads it for what the click does; what a drag does
   there is the hint's own. The terminal that a press takes there is that of one function, `port_pressed`, which the drag,
   the double-click, the right click and the hint ask too, so that the reach that a small zoom takes back inside a node
-  (2.6) is said once; a wire under way has the whole reach.
+  (2.6) is said once; a wire under way has the whole reach. On the square of a value on the edge of a structure it gives none:
+  `wiring::square_at` gives the square, by one of its terminals, which the same gestures ask.
 - **The keys** of notation 2.6 come through `craft-keymap`, from the keys the host gives, so that the user changes
   them.
 - **Selecting.** One intent, `Intent::Select(Selection)`: a click, Shift or Ctrl with a click, a rectangle

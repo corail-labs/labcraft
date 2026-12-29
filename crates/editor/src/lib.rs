@@ -744,6 +744,9 @@ pub struct Canvas {
     /// The notch selected by a click (notation 2.6), by its index in [`Drawing::ports`]: no command names one, so the canvas
     /// holds it. Delete has nothing to remove there.
     notch_focus: Option<usize>,
+    /// The square on the edge of a structure selected (notation 2.6), by the terminal that stands for it
+    /// ([`wiring::square_at`]): Delete removes the part of the loop that it is.
+    square_focus: Option<usize>,
     /// When the tooltip of a terminal last showed: the others wait their delay after it (notation 2.5).
     told_at: Option<f64>,
     /// The lines of the wire lit, kept while it is.
@@ -1014,6 +1017,7 @@ impl Canvas {
             focus_after: None,
             open_focus: None,
             notch_focus: None,
+            square_focus: None,
             told_at: None,
             lit_lines: None,
             rules: Rules::default(),
@@ -1128,7 +1132,7 @@ impl Canvas {
                 let old = self.drawing.as_ref()?.ports.get(wiring.from)?;
                 // A carry gives its name to its value in the loop and to the output of the loop: that of the same side, of
                 // the same structure first. A value that a structure gives its body is that of no other one.
-                let same = |port: &labcraft_diagram::Port| port.input == old.input && port.name == old.name && port.frame == old.frame;
+                let same = |port: &labcraft_diagram::Port| port.input == old.input && wiring::named_as(old, port) && port.frame == old.frame;
                 let key = |drawing: &Drawing, port: &labcraft_diagram::Port| {
                     port.placed.and_then(|placed| drawing.placed.get(placed)).map(|placed| placed.key.clone())
                 };
@@ -1159,6 +1163,7 @@ impl Canvas {
         self.open_focus = self.open_focus.take().and_then(|found| open::again(&drawing, &found));
         // As a terminal clicked, which is of no node selected.
         self.notch_focus = None;
+        self.square_focus = None;
         self.focus_after = None;
         // The terminal of the focus, found again by its name and its node.
         self.port_focus = self.port_focus.and_then(|at| {
@@ -1171,7 +1176,7 @@ impl Canvas {
             drawing
                 .ports
                 .iter()
-                .position(|port| same_node(&port) && !old.name.is_empty() && port.name == old.name)
+                .position(|port| same_node(&port) && wiring::named_as(old, port))
                 .or_else(|| drawing.ports.iter().position(|port| same_node(&port) && port.caption == old.caption))
         });
         self.grid = Grid::of(&drawing);
@@ -1328,14 +1333,17 @@ impl Canvas {
         self.retract = None;
     }
 
-    /// W on the terminal that has the focus starts a wire from it (notation 2.6): Tab then goes through the terminals that
-    /// would take it, Enter wires it, Escape cancels. Nothing without a terminal in focus.
+    /// W on the terminal that has the focus, or on the notch selected, starts a wire from it (notation 2.6): Tab then goes through
+    /// the terminals that would take it, Enter wires it, Escape cancels. Nothing without either.
     pub fn start_wire(&mut self, shown: &Shown) -> bool {
-        let (Some(drawing), Some(from)) = (self.drawing.clone(), self.port_focus) else { return false };
-        let Some(port) = drawing.ports.get(from) else { return false };
-        let Some(mut wiring) = Wiring::new(&drawing, from, wiring::centre(port), wiring::State::Clicks) else { return false };
+        let (Some(drawing), Some(focus)) = (self.drawing.clone(), self.port_focus.or(self.notch_focus)) else { return false };
+        let Some(at) = drawing.ports.get(focus).map(wiring::centre) else { return false };
         let arms = arms_shown(&drawing, shown);
         let visible = |within: Option<usize>| within.is_none_or(|arm| arms.get(arm).copied().unwrap_or(false));
+        let from = wiring::start_of(&drawing, focus, &visible);
+        let Some(mut wiring) = from.and_then(|from| Wiring::new(&drawing, from, at, wiring::State::Clicks)) else { return false };
+        // From a notch, it shows from there.
+        wiring.start = (from != Some(focus)).then_some(at);
         wiring.over = wiring.takers(&drawing, rules_of(shown, false), &visible).first().copied();
         self.wiring = Some(wiring);
         true
@@ -1398,9 +1406,15 @@ impl Canvas {
         Some((port.name.clone(), port.input))
     }
 
-    /// The same terminal, by its node.
+    /// The same terminal, or the notch or the square selected, by its node.
     pub fn terminal_in_focus(&self) -> Option<OfNode> {
-        OfNode::of(self.drawing.as_ref()?, self.port_focus?)
+        OfNode::of(self.drawing.as_ref()?, self.port_focus.or(self.notch_focus).or(self.square_focus)?)
+    }
+
+    /// What Delete on the square selected removes (notation 2.6): the structure and its part, as `structure.remove_part` names
+    /// them, or why it removes nothing. None with no square selected.
+    pub fn square_in_focus(&self) -> Option<Result<(String, String), String>> {
+        parts::removed_by_its_square(self.drawing.as_ref()?, self.square_focus?)
     }
 
     /// Ends a run of presses of Ctrl and an arrow now (notation 2.6: another key ends it): the move it asks for, if any.
@@ -1484,10 +1498,13 @@ impl Canvas {
             self.port_focus = self
                 .port_focus
                 .filter(|&at| drawing.ports.get(at).and_then(|port| port.placed).is_some_and(|placed| self.found.nodes.contains(&placed)));
-            // The open wire selected goes with any other selection: a rectangle, Ctrl+A, a selection of an agent.
-            if !self.found.is_empty() {
+            // The open wire selected goes with any other selection: a rectangle, Ctrl+A, a selection of an agent. Not with the late answer
+            // to a click before, while the empty selection that came with it is still asked for.
+            let emptied = self.asked_found.as_ref().is_some_and(Found::is_empty);
+            if !self.found.is_empty() && !emptied {
                 self.open_focus = None;
                 self.notch_focus = None;
+                self.square_focus = None;
             }
             // A constant clicked while something else was selected: its terminal, once nothing is.
             if let Some(port) = self.focus_after.take().filter(|_| self.found.is_empty()) {
@@ -1512,6 +1529,7 @@ impl Canvas {
         let shows = |at: &usize| frame.drawing.ports.get(*at).is_some_and(|port| visible(port.within));
         self.port_focus = self.port_focus.filter(shows);
         self.notch_focus = self.notch_focus.filter(shows);
+        self.square_focus = self.square_focus.filter(shows);
         // The keyboard comes back to the canvas when a field closes (notation 2.6).
         if std::mem::take(&mut self.refocus) {
             response.request_focus();
@@ -2196,6 +2214,7 @@ impl Canvas {
         // A drag gives a wire by clicks up: it is a gesture of its own.
         if response.drag_started_by(PointerButton::Primary) {
             self.notch_focus = None;
+            self.square_focus = None;
             if self.wiring_by_clicks() {
                 self.wiring = None;
             }
@@ -2246,6 +2265,12 @@ impl Canvas {
                     self.drag = Some(Drag::Held);
                     return;
                 }
+            }
+            // The square of a value on the edge of a structure is none of its terminals: no wire starts there (notation 2.6).
+            if from.is_some_and(|from| wiring::square_at(drawing, from, &visible).is_some()) {
+                self.port_focus = None;
+                self.drag = Some(Drag::Held);
+                return;
             }
             // A drag of the end of an open wire moves it, or wires it on a terminal that takes it (notation 2.7; decision of
             // the owner, 2026-12-17). A terminal there goes first.
@@ -2643,6 +2668,7 @@ impl Canvas {
         self.focus_after = None;
         let open_before = self.open_focus.take();
         let notch_before = self.notch_focus.take();
+        self.square_focus = None;
         // Alt and a click on a wire start a branch, as Alt and a drag do (notation 2.7).
         if shown.alt_routes(modifiers)
             && frame.offsets.is_none()
@@ -2726,6 +2752,11 @@ impl Canvas {
                 }
                 self.selects_at(frame, at)
             }
+            // The square of a value on the edge of a structure, alone too, whatever a click on a terminal does.
+            Some(Clicked::Square(square)) => {
+                self.focus_square(square, input);
+                return;
+            }
             Some(Clicked::Selects(hit, branch)) => Some((hit, branch)),
             Some(Clicked::Control) => self.selects_at(frame, at),
             None => None,
@@ -2800,6 +2831,19 @@ impl Canvas {
         self.port_focus = None;
         self.open_focus = Some(found);
         self.unselect(input);
+    }
+
+    /// The square that the terminal `port` stands for is selected (notation 2.6): what was selected goes, as for a terminal in
+    /// focus.
+    fn focus_square(&mut self, port: usize, input: &mut Input) {
+        self.forget_focus();
+        self.square_focus = Some(port);
+        self.unselect(input);
+    }
+
+    /// What the canvas alone holds selected goes: a terminal, an open wire, a notch, a square.
+    fn forget_focus(&mut self) {
+        (self.port_focus, self.open_focus, self.notch_focus, self.square_focus) = (None, None, None, None);
     }
 
     /// Nothing that the host holds is selected: what was goes.
@@ -3173,8 +3217,9 @@ impl Canvas {
             })
         };
         // What the canvas holds selected, which the host does not know.
-        if (self.notch_focus.is_some() || self.open_focus.is_some()) && self.drag.is_none() && pressed(egui::Key::Escape, egui::Modifiers::NONE) {
-            (self.notch_focus, self.open_focus) = (None, None);
+        let held = self.notch_focus.is_some() || self.square_focus.is_some() || self.open_focus.is_some();
+        if held && self.drag.is_none() && pressed(egui::Key::Escape, egui::Modifiers::NONE) {
+            self.forget_focus();
             return;
         }
         if pressed(egui::Key::Escape, egui::Modifiers::NONE) {
@@ -3897,6 +3942,9 @@ impl Canvas {
         if pill.is_some() {
             return Some(hints::Over::of(hints::Target::Pill));
         }
+        if let Some(&Clicked::Square(_)) = taken {
+            return Some(hints::Over::of(hints::Target::Square));
+        }
         // A notch, as the press takes it: the value that enters there.
         if !held.alt
             && let Some(&Clicked::Notch(notch)) = taken
@@ -4254,6 +4302,9 @@ impl Canvas {
         if let Some(focus) = focus.filter(|_| self.wiring.is_none()) {
             painter.circle_stroke(screen(wiring::centre(focus)), 6.0 * zoom, ring);
         }
+        if let Some((area, radius)) = self.square_focus.and_then(|square| lit::around_a_square(drawing, square)) {
+            painter.rect_stroke(Rect::from_min_max(screen(area.min), screen(area.max)), radius * zoom, ring, egui::StrokeKind::Middle);
+        }
         if let Some(rerouting) = &self.rerouting {
             // The route it will have, in the colour of what is being placed; the old one stays until the drawing comes.
             let stroke = egui::Stroke::new((2.0 * zoom).max(1.5), select);
@@ -4501,6 +4552,8 @@ fn describe_port(drawing: &Drawing, port: &labcraft_diagram::Port, node: &str) -
         name.push_str(ty);
     }
     let holds = match &port.holds {
+        // Where an outer value enters a structure, its caption is that value.
+        _ if wiring::is_notch(drawing, port) => format!("wired from {}", port.caption),
         Holds::Wire if port.input => format!("wired from {}", port.value),
         Holds::Constant(constant) => format!("constant {constant}"),
         Holds::Default(default) => format!("default {default}"),
@@ -4524,7 +4577,7 @@ fn rules_of(shown: &Shown, alt: bool) -> Rules {
     Rules { replace_with_alt: shown.replace_with_alt, accept_mismatch: shown.accept_mismatch, alt }
 }
 
-/// The edge or the header of a frame under `at`, in units, at `zoom` (notation 2.6): none where a press takes a terminal or
+/// The edge or the header of a frame under `at`, in units, at `zoom` (notation 2.6): none where a press takes a terminal, a square or
 /// a wire instead, so that the pointer shows what the press does.
 fn grip_under(
     drawing: &Drawing,
@@ -4534,7 +4587,8 @@ fn grip_under(
     zoom: f32,
     visible: &dyn Fn(Option<usize>) -> bool,
 ) -> Option<(sizing::Target, Grip)> {
-    if port_pressed(drawing, index, at, zoom, visible).is_some()
+    if wiring::square_at(drawing, at, visible).is_some()
+        || port_pressed(drawing, index, at, zoom, visible).is_some()
         || select::wire_at(drawing, groups, at, (5.0 / zoom).max(WIRE_REACH), visible).is_some()
     {
         return None;
@@ -4624,11 +4678,11 @@ fn terminal_pressed(drawing: &Drawing, index: &Index, at: Pos2, zoom: f32, visib
     port_pressed(drawing, index, at, zoom, visible).or_else(|| signature::terminal_by_name(drawing, at))
 }
 
-/// The terminal that a press at `at` takes, within [`reach_on_a_node`].
+/// The terminal that a press at `at` takes, within [`reach_on_a_node`]; none on a square, which a press takes itself.
 fn port_pressed(drawing: &Drawing, index: &Index, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
     let elsewhere = port_reach(zoom);
     // The nodes are looked through only with a terminal near.
-    port_at(drawing, at, elsewhere, visible)?;
+    port_at(drawing, at, elsewhere, visible).filter(|_| wiring::square_at(drawing, at, visible).is_none())?;
     port_at(drawing, at, reach_on_a_node(drawing, index, at, zoom, visible, elsewhere)?, visible)
 }
 
@@ -4655,7 +4709,7 @@ fn in_a_node(drawing: &Drawing, index: &Index, at: Pos2, visible: &dyn Fn(Option
 }
 
 /// The terminal nearest `at` within `reach` units, shown, that a command wires: for one inside of the square of a loop that
-/// no command names, a `collect` whose output has the name of an output of the function, the one outside.
+/// no command names, a `collect` whose output is `_`, the one outside.
 fn port_at(drawing: &Drawing, at: Pos2, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
     drawing
         .real_ports()

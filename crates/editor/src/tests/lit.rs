@@ -152,6 +152,12 @@ impl Look {
                 && held.is_some_and(|area| near(seen.boxes[0].min, area.min) && area.expand(4.0).contains(at));
             return (!on_its_box && !ring(&[port])).then(|| format!("the terminal `{}`", port.name));
         }
+        // A square, an outline 2 around its 12.
+        if let Some(square) = self.canvas.square_focus {
+            let area = self.drawn.ports[square].square.map(fields::units).unwrap().expand(2.0);
+            let same = seen.things() == 1 && matches!(seen.boxes.as_slice(), [found] if near(found.min, area.min) && near(found.max, area.max));
+            return (!same).then(|| format!("the square of `{}`", self.drawn.ports[square].caption));
+        }
         if let Some(open) = &self.canvas.open_focus {
             return self.wrong_wire(seen, open.group, None);
         }
@@ -237,7 +243,7 @@ fn what_is_lit_is_what_a_click_selects() {
         }
     }
     assert!(wrong.is_empty(), "{} of {points} points:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
-    assert_eq!(kinds.len(), 4, "a terminal, a node or a constant, a wire, nothing: {kinds:?}");
+    assert_eq!(kinds.len(), 4, "a terminal, a node, a constant or a square, a wire, nothing: {kinds:?}");
 }
 
 /// Whether the lines lit reach the terminal `name`.

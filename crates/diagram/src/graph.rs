@@ -100,6 +100,9 @@ pub struct Seldom {
     /// For an input that takes a range or an array written there: the values that the bounds or the elements read, each once, in the order of the
     /// text, for [`crate::Port::in_parts`].
     pub in_parts: Vec<String>,
+    /// For the input of a loop that an `in` clause walks: the array or the range, as the text writes it, the terminal having the name of the
+    /// element.
+    pub walks: Option<String>,
 }
 
 impl labcraft_check::places::Slot for Terminal {
@@ -267,6 +270,12 @@ impl Graph<'_> {
 }
 
 impl Terminal {
+    /// Whether it enters a loop by a range whose end alone is a hole, `0..?`, and no bound a wire: what goes there fills that hole.
+    pub fn ends_with_a_hole(&self) -> bool {
+        let start = self.seldom().walks.as_deref().and_then(|walked| walked.strip_suffix("..?"));
+        self.reads.is_empty() && start.is_some_and(|start| start != "?")
+    }
+
     pub fn seldom(&self) -> &Seldom {
         static NONE: Seldom = Seldom {
             literal: None,
@@ -279,6 +288,7 @@ impl Terminal {
             literal_type: None,
             no_notch: None,
             in_parts: Vec::new(),
+            walks: None,
         };
         self.seldom.as_deref().unwrap_or(&NONE)
     }

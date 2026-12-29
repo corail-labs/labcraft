@@ -171,6 +171,12 @@ pub(crate) fn named_of_its_square(drawing: &Drawing, port: usize) -> Option<usiz
     Some(port).filter(named).or_else(|| drawing.ports.get(port)?.facing.filter(named))
 }
 
+/// Whether `new`, on another drawing, is named as the terminal `old` was: by its name, or for a `collect` or a `last` that its line
+/// names, which another line can have since, by its part.
+pub(crate) fn named_as(old: &Port, new: &Port) -> bool {
+    if old.name.starts_with('@') && !old.part.is_empty() { new.part == old.part } else { !old.name.is_empty() && new.name == old.name }
+}
+
 /// Whether the terminals `a` and `b` are the two of one square of a loop, or are the same one.
 pub(crate) fn at_one_point(drawing: &Drawing, a: usize, b: usize) -> bool {
     a == b || facing(drawing, a) == Some(b)
@@ -1083,6 +1089,21 @@ pub(crate) fn distance(port: &Port, at: Pos2) -> f32 {
     if on_it { 0.0 } else { centre(port).distance(at) }
 }
 
+/// The square on the edge of a structure under `at`, in units (notation 5), by one of its terminals, which stands for it: that of
+/// the part of a loop, the one outside on another structure, whatever arm shows. A press there takes the square, not one of its
+/// terminals (notation 2.6). None on the `?` of a range written whole, `0..?`: that bound has no terminal outside of the square,
+/// whose part past the edge stands for it.
+pub(crate) fn square_at(drawing: &Drawing, at: Pos2, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
+    let under = |port: &Port| port.square.is_some_and(|area| crate::fields::units(area).contains(at)) && visible(port.within);
+    let ports = || drawing.real_ports().iter().enumerate().filter(|(_, port)| under(port));
+    let (square, _) = ports().min_by_key(|(_, port)| (port.part.is_empty(), port.frame))?;
+    let on_a_hole = |port: &Port| {
+        let on_the_edge = port.square.is_some_and(|area| crate::fields::units(area).contains(centre(port)));
+        on_the_edge && at.x <= centre(port).x && matches!(port.holds, Holds::Hole | Holds::Missing)
+    };
+    (!ports().any(|(_, port)| on_a_hole(port))).then_some(square)
+}
+
 /// Which of two terminals is nearer `at`: by [`distance`], then, on the square that they share, by their centres, the one inside of
 /// the structure first on its middle.
 pub(crate) fn nearer(a: &Port, b: &Port, at: Pos2) -> std::cmp::Ordering {
@@ -1116,6 +1137,15 @@ pub(crate) fn notch_near<'d>(drawing: &'d Drawing, at: Pos2, reach: f32, visible
     let notch = notches(drawing).filter(|port| visible(port.within) && distance(port, at) <= reach).min_by(|a, b| nearer(a, b, at))?;
     // The value of that name in the body that binds it, which the notch says.
     Some((bound(drawing, notch.body, &notch.caption)?, notch))
+}
+
+/// The terminal that a wire from `port` starts at: for a notch, that of the value that enters there; else itself.
+pub(crate) fn start_of(drawing: &Drawing, port: usize, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
+    let found = drawing.ports.get(port)?;
+    if !is_notch(drawing, found) {
+        return Some(port);
+    }
+    notch_near(drawing, centre(found), 1.0, visible).map(|(value, _)| value)
 }
 
 /// The terminal that gives the value `name` seen from `body`, in the body around it that binds it; of an input and an output

@@ -516,7 +516,8 @@ fn a_right_click_takes_what_a_click_takes() {
         let mut intents = frame_shown(&ctx, &mut canvas, now + 0.05, vec![egui::Event::PointerMoved(at), button(true)], &shown).2;
         intents.extend(frame_shown(&ctx, &mut canvas, now + 0.1, vec![button(false)], &shown).2);
         let selected = intents.into_iter().rev().find_map(|intent| if let Intent::Select(selection) = intent { Some(selection) } else { None });
-        format!("{:?} port {:?} open {:?} notch {:?}", selected.unwrap_or_default(), canvas.port_focus, canvas.open_focus, canvas.notch_focus)
+        let of_the_canvas = (canvas.port_focus, canvas.open_focus, canvas.notch_focus, canvas.square_focus);
+        format!("{:?} terminal, open wire, notch, square {of_the_canvas:?}", selected.unwrap_or_default())
     };
     let (x, y, width, height) = drawn.bodies[0].frame;
     let steps = |from: i64, length: i64, step: usize| (from / 100 - 20..(from + length) / 100 + 20).step_by(step);
@@ -539,7 +540,7 @@ fn a_right_click_takes_what_a_click_takes() {
 }
 
 /// The keys shown are those that do what the entry does: the terminal right-clicked has the focus, so in the submenu of its
-/// node only F2 does. A notch takes no focus, so its "Start a wire" shows none.
+/// node only F2 does. A notch right-clicked is selected, and W and Space act on it as on a terminal (#1098).
 #[test]
 fn the_submenu_of_a_node_shows_only_the_key_that_acts_on_it() {
     let drawn = drawing(THREE, &ViewState::default());
@@ -555,7 +556,7 @@ fn the_submenu_of_a_node_shows_only_the_key_that_acts_on_it() {
     let drawn = drawing(text, &ViewState::default());
     let notch = drawn.ports.iter().find(|port| crate::wiring::is_notch(&drawn, port) && port.caption == "k").unwrap();
     let (_, menu) = right_clicked(&drawn, crate::wiring::centre(notch));
-    assert_eq!(line_of(&menu, Entry::StartWire).key, None);
+    assert_eq!((line_of(&menu, Entry::StartWire).key, line_of(&menu, Entry::AddNode).key), (Some(Entry::StartWire), Some(Entry::AddNode)));
 }
 
 /// Nodes of two frames are not copied together (commands.md 6.7): the entries say so. `Delete` takes them.

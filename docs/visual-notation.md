@@ -1048,8 +1048,8 @@ chain crosses the frame in a straight line (2.1).
 
   A terminal without a square is that of a value that stops at the edge: the selector of a `match` or a `handle`, a notifier
   or a duration that an `events` waits on (5.3), an `until`. An output of a loop bound to `_` has its terminal outside
-  hollow, as that of a node (3.1). The whole square stands for its two terminals: a click, a double-click or a wire
-  dropped on it reaches the nearer one that takes it. The name of a terminal of a loop starts 16 from the edge, past the square, 4 further for
+  hollow, as that of a node (3.1). A click on the square selects it, and one beside it the terminal of that side
+  ([2.6](diagram-editing.md)); a double-click or a wire dropped on it reaches the nearer of its two terminals that takes it. The name of a terminal of a loop starts 16 from the edge, past the square, 4 further for
   each dimension of an array.
 - **Outer values** used inside (spec 6): the wire crosses the edge by its square, its **notch**. A value that is also the selector of a `match` or a `handle` enters by the
   selector, which serves as its notch: one wire outside, not two side by side. The developer can still

@@ -1770,10 +1770,16 @@ fn keep_keys(selection: &mut window::Selection, before: impl Fn(&str) -> Option<
     selection.wires.retain(|wire| lines_of(&wire.wire).all(stays));
 }
 
-/// The key of the node that starts on line N of a drawing, `@N`, whatever its name there.
+/// The key of the node that starts on line N of a drawing, `@N`, whatever its name there; for the line of a `collect` or a `last`
+/// (commands.md 9.2), that of its loop and its part.
 fn key_of_line(drawing: Option<&Drawing>, name: &str) -> Option<String> {
     let line = name.strip_prefix('@')?.parse::<u32>().ok()?;
-    drawing?.placed.iter().find(|placed| placed.line == line).map(|placed| placed.key.clone())
+    let drawing = drawing?;
+    if let Some(node) = drawing.placed.iter().find(|placed| placed.line == line) {
+        return Some(node.key.clone());
+    }
+    let part = drawing.ports.iter().find(|port| port.input && port.name == name && !port.part.is_empty())?;
+    Some(format!("{} {}", drawing.placed.get(part.placed?)?.key, part.part))
 }
 
 /// The nodes that the name of a wire names by their lines.

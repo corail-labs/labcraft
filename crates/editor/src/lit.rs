@@ -29,6 +29,8 @@ pub(crate) enum Clicked {
     Terminal(usize),
     /// A notch, likewise.
     Notch(usize),
+    /// A square on the edge of a structure, by the terminal that stands for it ([`wiring::square_at`]).
+    Square(usize),
     /// What the selection of the host holds; for a wire, the readers of the one branch that the click is on (notation 2.5).
     Selects(Hit, Option<BTreeSet<usize>>),
 }
@@ -63,6 +65,8 @@ const LEAST_RING: f32 = 5.0;
 const LEAST_LINE: f32 = 1.5;
 /// The radius of that ring, as that of a terminal selected, and the width of the line along a wire, in units.
 const RING: f32 = 6.0;
+/// How far the outline of a square is from it, in units: past its line, between the centres of its terminals.
+const AROUND: f32 = 2.0;
 const WIRE: f32 = 3.0;
 
 impl Canvas {
@@ -97,9 +101,9 @@ impl Canvas {
     }
 
     /// The wire at `at`, in units, that a click with Alt starts a branch of, and that branch (notation 2.7);
-    /// none on a tab or another control, which goes first.
+    /// none on a tab, a square or another control, which goes first.
     pub(crate) fn branch_from(&self, frame: &Frame, at: Pos2) -> Option<(Clicked, wiring::Wiring)> {
-        if self.on_a_control(frame, at) {
+        if self.on_a_control(frame, at) || wiring::square_at(&frame.drawing, at, &|within| frame.visible(within)).is_some() {
             return None;
         }
         let (hit, readers) = self.selects_at(frame, at)?;
@@ -139,6 +143,9 @@ impl Canvas {
         }
         if let Some(pill) = paths::pill_under(drawing, at, &visible) {
             return Some(Clicked::FieldPill(pill));
+        }
+        if let Some(square) = wiring::square_at(drawing, at, &visible) {
+            return Some(Clicked::Square(square));
         }
         if let Some(port) = crate::terminal_pressed(drawing, &self.index, at, zoom, &visible) {
             return Some(Clicked::Terminal(port));
@@ -221,8 +228,14 @@ pub(crate) fn paint_wire(painter: &egui::Painter, lines: &[Vec<(i64, i64)>], the
     }
 }
 
+/// The outline around the square that the terminal `port` stands for, lit or selected, in units: its area and its corners.
+pub(crate) fn around_a_square(drawing: &Drawing, port: usize) -> Option<(Rect, f32)> {
+    let area = fields::units(drawing.ports.get(port)?.square?);
+    Some((area.expand(AROUND), style::radius() as f32 / 100.0))
+}
+
 /// Paints what is lit but a wire ([`paint_wire`]), in `select.stroke`, thinner than a selection (notation 2.5): an outline
-/// around a node or the box of a constant, a ring around a terminal. The line and the ring keep a least size on the screen.
+/// around a node, a square or the box of a constant, a ring around a terminal. The line and the ring keep a least size on the screen.
 pub(crate) fn paint(painter: &egui::Painter, drawing: &Drawing, taken: &Clicked, theme: Theme, zoom: f32, to_screen: &dyn Fn(Vec2) -> Pos2) {
     let thin = egui::Stroke::new((style::mark_width() as f32 / 200.0 * zoom).max(LEAST_LINE), theme.color("select.stroke"));
     let screen = |area: Rect| Rect::from_min_max(to_screen(area.min.to_vec2()), to_screen(area.max.to_vec2()));
@@ -233,6 +246,11 @@ pub(crate) fn paint(painter: &egui::Painter, drawing: &Drawing, taken: &Clicked,
     match taken {
         Clicked::Constant(_, area) => {
             painter.rect_stroke(screen(*area), style::radius() as f32 / 100.0 * zoom, thin, egui::StrokeKind::Outside);
+        }
+        Clicked::Square(port) => {
+            if let Some((area, radius)) = around_a_square(drawing, *port) {
+                painter.rect_stroke(screen(area), radius * zoom, thin, egui::StrokeKind::Middle);
+            }
         }
         Clicked::Selects(Hit::Node(placed), _) => {
             // On the outline of a selection, corners included: the two are one when both show.
@@ -250,6 +268,7 @@ pub(crate) fn paint(painter: &egui::Painter, drawing: &Drawing, taken: &Clicked,
 pub(crate) fn terminal_hint(drawing: &Drawing, taken: &Clicked, visible: &dyn Fn(Option<usize>) -> bool) -> Option<String> {
     let port = match taken {
         Clicked::Selects(Hit::Terminal(hint), _) => return drawing.hints.get(*hint).map(|hint| hint.text.clone()),
+        Clicked::Square(port) => return crate::parts::square_says(drawing, *port),
         Clicked::Terminal(port) | Clicked::Notch(port) | Clicked::Constant(port, _) => drawing.ports.get(*port)?,
         Clicked::Open(open, true) => return hints_at(drawing, open::end_on_canvas(drawing, open), visible).next_back().map(|hint| hint.text.clone()),
         _ => return None,

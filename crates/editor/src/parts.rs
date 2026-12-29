@@ -72,6 +72,51 @@ fn terminal_of_a_part(drawing: &Drawing, placed: usize, port: usize) -> Option<&
     Some(found).filter(|found| !found.part.is_empty()).or_else(|| drawing.ports.get(found.facing?).filter(|other| !other.part.is_empty()))
 }
 
+/// Why the only clause of a `for` stays.
+const ONLY_CLAUSE: &str = "It is the only clause of the `for`: delete the `for` instead";
+
+/// What Delete on the square that the terminal `port` stands for removes (notation 2.6), as "Remove …" of its menu does: the
+/// structure and its part, as `structure.remove_part` names them; else why it removes nothing. A value that passes as it is is no
+/// part.
+pub(crate) fn removed_by_its_square(drawing: &Drawing, port: usize) -> Option<Result<(String, String), String>> {
+    let found = drawing.ports.get(port)?;
+    let Some(menu) = PartsMenu::of(drawing, found.placed?, None, Some(port), &|_| true) else {
+        return Some(Err("No command names this structure: give it a label first".to_owned()));
+    };
+    let name = &found.caption;
+    Some(match menu.part {
+        Some(_) if menu.only_clause => Err(ONLY_CLAUSE.to_owned()),
+        Some(part) => Ok((menu.structure, part)),
+        None if is_of_a_loop(drawing, found) && gives_an_output(drawing, found) => Err("This output has no name: name it in `Text` first".to_owned()),
+        None if gives_an_output(drawing, found) => Err(format!("`{name}` is an output: Delete does not remove it")),
+        None => Err(format!("`{name}` enters as it is: Delete removes nothing")),
+    })
+}
+
+/// Whether the structure of `port` is a loop.
+fn is_of_a_loop(drawing: &Drawing, port: &Port) -> bool {
+    let body = || drawing.bodies.get(*drawing.placed.get(port.placed?)?.holds.first()?);
+    body().is_some_and(|body| body.looping)
+}
+
+/// Whether the square of `port`, which stands for no part, is that of an output: of a `match`, a `handle` or an `events`, or one without
+/// a name of a loop, `_`, whose `collect` or `last` no command names.
+fn gives_an_output(drawing: &Drawing, port: &Port) -> bool {
+    !port.frame && !crate::wiring::is_notch(drawing, port)
+}
+
+/// What the tooltip of a square says, by the terminal `port` that stands for it: what the structure does with the value.
+pub(crate) fn square_says(drawing: &Drawing, port: usize) -> Option<String> {
+    let found = drawing.ports.get(port)?;
+    let part = found.placed.and_then(|placed| terminal_of_a_part(drawing, placed, port)).map(|found| found.part.as_str());
+    Some(match part.and_then(|part| part.split_once(' ')) {
+        Some(("in", name)) => format!("clause {name}"),
+        Some((kind, name)) => format!("{kind} {name}"),
+        None if gives_an_output(drawing, found) => format!("output {}", found.caption),
+        None => format!("outer value {}", found.caption),
+    })
+}
+
 /// The input of a loop where the carry whose terminal on the left edge is `left` starts: its initial value, outside
 /// of the same square.
 fn initial_of<'d>(drawing: &'d Drawing, left: &Port) -> Option<&'d Port> {
@@ -259,7 +304,7 @@ impl PartsMenu {
                 Some((_, name)) => (Entry::RemoveLast, name),
                 None => (Entry::RemoveUntil, ""),
             };
-            let why = self.only_clause.then_some("It is the only clause of the `for`: delete the `for` instead");
+            let why = self.only_clause.then_some(ONLY_CLAUSE);
             items.push(Item::new(entry, remove).of(name).greyed(why));
         }
         items

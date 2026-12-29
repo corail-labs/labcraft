@@ -163,7 +163,7 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   holds (its wire, its constant, its default value).
 - **What a click would take lights up**: while the pointer is over it, in `select.stroke`, thinner than a selection. One
   thing at a time, the one that a click there takes (2.6), whatever the zoom: a ring around a terminal, an outline
-  around a node or around the box of a constant, a line 3 wide along a wire, under the names and the nodes. The ring keeps a radius of 5 on
+  around a node, around the square of a value on the edge of a structure or around the box of a constant, a line 3 wide along a wire, under the names and the nodes. The ring keeps a radius of 5 on
   the screen and the lines a width of 1.5, so that they show at a small zoom. On a branch of a wire, that branch alone lights;
   once it is selected alone, the whole value does, since the next click takes it. It is the same during a run.
   - Nothing lights where the click selects nothing: a tab, a `+`, the pill of a field, the iteration selector of a loop. Nor with
@@ -311,6 +311,7 @@ structure.
 | Gesture | On | Does |
 |---|---|---|
 | Click | a terminal | Selects it, and nothing else; a click on a terminal already selected, by a click or by the keys, starts a wire, from an output or back from an input (2.7, "A wire by clicks"). A double-click is the two clicks, where it opens no constant, list or name (below). While a wire is under way, one click is enough: on a terminal that takes it, it ends it as a drop does, one on a terminal that refuses it says why and the wire goes on, one on the terminal it starts from or Escape gives it up, and a drag gives it up too. A terminal of a node or of a structure takes the focus, so that Delete empties it, giving up the wire under way; one of the frame of the function is selected, by its dot or its name. Backspace takes the last bend away. The setting "click on a terminal" says it: `select_then_wire`, the default; `wire`, where the first click selects it and starts the wire; `select`, where a click only selects it (#741). The `?` of a hole stands for its terminal, for a click, a drag and a drop (#741). So does the notch where a value enters a structure ([5](visual-notation.md), "Outer values") for that value, to start a wire and to end one, for an arm that does not read it yet too; the selector of a `match` or a `handle` that serves as the notch of its value takes none. A notch is selected alone, with the ring of a terminal: neither the structure nor the wire under it is, and Delete has nothing to remove there; on `wire`, the click selects what is under it, and Delete only gives up the wire that it starts. Alt+drag and Ctrl+drag there act on the wire, as elsewhere on it |
+| Click | a square on the edge of a structure ([5](visual-notation.md)) | Selects it, alone, whatever the setting "click on a terminal" says: Delete removes the carry, the clause, the `collect` or the `last` that it is ("Removing a part", below). A terminal starts past the edge of its square, on its side. No wire starts from a square: a second click on it does nothing more, and a drag from it nothing. On the square of a range with a hole and no wire, `0..?`, the part past the edge is its `?`, which a press takes as that of an input: a wire starts and ends there, and it fills the hole, the other bound staying. While a wire is under way, a click on it ends the wire on the terminal that takes it |
 | Click | the empty canvas, a wire started by a click or by W | A bend, on the grid of 8 of the frame under it: a `via` of the wire in that frame (2.7). On a node or a wire, nothing, and the status bar says why; on the tabs of a structure, the arm, so that an input of another arm can be reached; on an edge that takes the wire, what a drop there does |
 | Double-click | the empty canvas, a wire started by a click or by W | From an output, leaves the wire open there, its bends kept, the first click of the two adding none: `wire.leave` (2.7, "An open wire"). Outside the frame of its value it is refused, the status bar says why, and the wire goes on. From an input, opens the list of what gives its value, the bends kept |
 | Click | the end of an open wire | Selects it, as a click on its line does; a click on it once selected takes it up again, its bends kept, as a wire by clicks: a terminal that takes it wires it, `wire.disconnect` of `value -> ?`, `wire.connect` and `wire.route` in one step; a double-click leaves it open elsewhere; Escape leaves it as it was; Delete removes it. While it is taken up, its drawing hides. The setting "click on a terminal" holds here too: on `wire` the first click takes it up, on `select` none does |
@@ -417,6 +418,7 @@ there ([ide.md](ide.md) 3 and 4).
 | On | Its own group, in this order |
 |---|---|
 | a terminal of a node, its constant | `Add a node…` (Space); `Constant…` (Enter), or `Element…`; `Start a wire` (W); `Remove the constant`, `Remove value` or `Remove the element` (Delete); `Detach the constant`; `Take a field ▸`; `Make an input of the function` or `Make an output of the function`; on a terminal of a structure, what its part has ("The parts of a structure", below): `Make it a …`, `Type…`, `Remove …` |
+| a square on the edge of a structure | what its part has ("The parts of a structure", below): `Make it a …`, `Type…`, `Remove …` (Delete) |
 | a wire | `Insert a node…` (Space), `Branch to a new node…`; `Arrange this wire`; `Take a field ▸`; `Remove this branch`, when the whole wire was selected already, or `Remove the branch to` each reader |
 | a node | `Rename…` (F2), when it has a name; `Label…`, which shows F2 when it has none; `Unit…`, `Type…`, `Remove the types`; `Attach to its input`; `Unfold` or `Fold`, on a construction whose fields are all constants ([3.1](visual-notation.md)); `Arrange` (Shift+Alt+F), greyed when nothing of the node is fixed; `Remove the fixed size`, on a structure; `Reset the terminals of this block`; `Surround with ▸`; `Make a function…` |
 | a structure, by its header, its edges or a tab | What it has first (`Add arm…`, `Edit patterns of …`, `With its value`, `Remove arm …`; `Add carry…`, `Add clause…`, `Add until`); `Continue on error`, `Parallel`; then as a node |
@@ -455,7 +457,7 @@ there ([ide.md](ide.md) 3 and 4).
 | Space | Quick insertion (below) |
 | Ctrl+Shift+P | The command palette |
 | F1 | The help of what is selected, with the keyboard; again, the keyboard back on the canvas ([ide.md](ide.md) 4) |
-| Delete, Backspace | Deletes the selection: `node.delete` for nodes, `wire.disconnect` for wires, `input.clear_constant` for a constant on its terminal, one step. On a terminal, it removes what the terminal holds (its wires, those of its value in the structures that it enters too, its constant; the element that the argument of an element parameter names, which leaves the hole `?`, `input.set_element`, #525); on a value of a variadic parameter or an element of an array (but the only one) in focus, the value itself, with its wire or its constant (`input.remove_value`, #419); an input or an output of the function itself is removed only by `Delete` in its context menu (`signature.remove`) |
+| Delete, Backspace | Deletes the selection: `node.delete` for nodes, `wire.disconnect` for wires, `input.clear_constant` for a constant on its terminal, one step. On a terminal, it removes what the terminal holds (its wires, those of its value in the structures that it enters too, its constant; the element that the argument of an element parameter names, which leaves the hole `?`, `input.set_element`, #525); on a square on the edge of a loop, the part that it is (`structure.remove_part`), and on that of a value that passes as it is, or of a `collect` or a `last` whose output is `_`, nothing, and the status bar says why; on a value of a variadic parameter or an element of an array (but the only one) in focus, the value itself, with its wire or its constant (`input.remove_value`, #419); an input or an output of the function itself is removed only by `Delete` in its context menu (`signature.remove`) |
 | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D | Copy, cut, paste, duplicate (below) |
 | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo; redo ([commands.md](commands.md), 9.1) |
 | Ctrl+S | `Save`: every change is written as it is made, so it writes nothing, and the status bar says so for a few seconds *(proposed)*; a field in place that is open is entered first, as on Enter; in the view `Text`, it writes the text typed at once, without waiting for the pause ([ide.md](ide.md) 2) |
@@ -504,7 +506,7 @@ bear the name of a value. While the command of a field is on its way, no other f
   to it. Setting: "autopatch from the keyboard", on by default; off, Space works as on the empty canvas;
 - **Space with a wire selected**: the node goes into the wire (`node.add` with `into`), into a branch selected when only some
   are, its ghost shown where it will fall (2.5);
-- **Space with a terminal in focus**: as a wire drawn from it and dropped on the empty canvas, the node falling beside the
+- **Space with a terminal in focus, or a notch selected**: as a wire drawn from it and dropped on the empty canvas, the node falling beside the
   terminal, in a frame that sees its value. With several nodes selected, Space works as on the empty canvas;
 - **`Add a node…`, `Insert a node…` and `Branch to a new node…`**, in the menu of a terminal or of a wire ("The context menus",
   above).
@@ -606,8 +608,8 @@ structure selected:
   one shown in tabs, or, unfolded, the one whose edge it is; an arm has no box, so its edge is that of its structure. A
   wire from that output then takes it further.
 - **Removing a part.** "Remove carry `x`", "Remove clause `x`", "Remove collect `y`", "Remove last `y`", in the context menu of its
-  terminal, a carry on either edge: `structure.remove_part`. Delete on the terminal still removes only what it holds (its
-  wires, its constant). The only clause of a `for` stays, and its entry is greyed.
+  terminal or of its square, a carry on either edge: `structure.remove_part`. Delete on the square does the same; on the
+  terminal, it removes only what it holds (its wires, its constant). The only clause of a `for` stays, and its entry is greyed.
 - **Changing how a loop takes a value out.** The context menu of the terminal of a carry on the right edge, where its
   `next` comes, of a `collect` or of a `last` ([5.1](visual-notation.md)) offers the other two: "Make it a carry", "Make it a
   collect", "Make it a last" (`structure.set_passage`); that of a carry on the left edge, where its initial value enters,
@@ -702,7 +704,7 @@ the canvas shows.
   list for a boolean, which Enter does not change. On an input of a node that holds nothing, Enter opens the same field,
   empty, or the same list ("Constant…", 2.6). It does the same on the
   inputs of a structure that take a constant from the menu (2.6, #741).
-- **Wiring.** W on a terminal starts a wire. Tab and Shift+Tab go through the terminals that would take it, in the order
+- **Wiring.** W on a terminal, or on a notch selected, starts a wire. Tab and Shift+Tab go through the terminals that would take it, in the order
   of the text, each drawn with its ring and the wire snapped to it (2.5). The filter is the predicate of
   `wire.connect`. Enter wires it, replacing as a drop does (2.4), and Escape cancels. Space opens quick insertion,
   filtered, as a wire dropped on the empty canvas does; the node falls to the right of the start of the wire.

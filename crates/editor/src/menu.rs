@@ -375,6 +375,8 @@ pub(crate) enum Target {
     Terminal(usize),
     /// A terminal of a node or of a structure, its constant, a notch, likewise.
     Port(usize),
+    /// A square on the edge of a structure, by the terminal that stands for it ([`wiring::square_at`]).
+    Square(usize),
     /// A node or a structure, and the arm whose tab it was on.
     Node {
         placed: usize,
@@ -389,6 +391,8 @@ pub(crate) enum Target {
 pub(crate) enum On {
     /// Its name, its arm, and whether it is an input.
     Terminal(String, String, bool),
+    /// The square of a structure, by its key: the part, the name and the side of the terminal that stands for it.
+    Square(String, String, String, bool),
     /// The value it carries.
     Wire(String),
     Node(String),
@@ -399,13 +403,19 @@ impl On {
         let on = match target {
             Target::Port(port) | Target::Terminal(port) => {
                 let port = drawing.ports.get(*port)?;
-                On::Terminal(port.name.clone(), port.arm.clone(), port.input)
+                // A `collect` or a `last` that its line names is known by its part: another one can have that line since.
+                let name = if port.name.starts_with('@') && !port.part.is_empty() { &port.part } else { &port.name };
+                On::Terminal(name.clone(), port.arm.clone(), port.input)
+            }
+            Target::Square(port) => {
+                let port = drawing.ports.get(*port)?;
+                On::Square(drawing.placed.get(port.placed?)?.key.clone(), port.part.clone(), port.caption.clone(), port.input)
             }
             Target::Wire { group, .. } => On::Wire(drawing.groups.get(*group)?.wire.as_ref()?.value.clone()),
             Target::Node { placed, arm: None } => On::Node(drawing.placed.get(*placed)?.name.clone()),
             _ => return None,
         };
-        let (On::Terminal(name, ..) | On::Wire(name) | On::Node(name)) = &on;
+        let (On::Terminal(name, ..) | On::Square(name, ..) | On::Wire(name) | On::Node(name)) = &on;
         (!name.is_empty()).then_some(on)
     }
 
@@ -416,13 +426,14 @@ impl On {
             if framed { Target::Terminal(port) } else { Target::Port(port) }
         };
         let count = match self {
-            On::Terminal(..) => drawing.ports.len(),
+            On::Terminal(..) | On::Square(..) => drawing.ports.len(),
             On::Wire(_) => drawing.groups.len(),
             On::Node(_) => drawing.placed.len(),
         };
         let mut same = (0..count)
             .map(|at| match self {
                 On::Terminal(..) => target(at),
+                On::Square(..) => Target::Square(at),
                 On::Wire(_) => Target::Wire { group: at, whole: false },
                 On::Node(_) => Target::Node { placed: at, arm: None },
             })
@@ -660,9 +671,7 @@ impl Around<'_> {
         // No wire goes to the template of a `string.format`, nor to an element.
         let of_a_notch = self.notch_of_a_value(at);
         if (!port.name.is_empty() && port.never.is_empty()) || of_a_notch {
-            // The key starts a wire from the terminal in focus, which a notch never is.
-            let key = if of_a_notch { Keyed::Nothing } else { Keyed::Own };
-            items.push(Item::new(Entry::StartWire, Does::StartWire(at)).keyed(key));
+            items.push(Item::new(Entry::StartWire, Does::StartWire(at)));
         }
         if let Some((name, label)) = values::remove_one(self.drawing, at) {
             let remove = Intent::Values { to: String::new(), add: 0, remove: vec![name], label };
@@ -704,13 +713,28 @@ impl Around<'_> {
     /// would act on the node while the key Delete acts on the terminal.
     fn port_menu(&self, at: usize) -> Vec<Vec<Item>> {
         let Some((port, placed)) = self.drawing.ports.get(at).and_then(|port| Some((port, port.placed?))) else { return Vec::new() };
+        self.with_its_node(at, placed, self.of_a_port(at, port, placed))
+    }
+
+    /// The menu of the square that the terminal `at` stands for: what its part can become, "Remove …", which Delete does, then its
+    /// structure, as the menu of a terminal.
+    fn square_menu(&self, at: usize) -> Vec<Vec<Item>> {
+        let Some(placed) = self.drawing.ports.get(at).and_then(|port| port.placed) else { return Vec::new() };
+        let mut own = PartsMenu::of(self.drawing, placed, None, Some(at), &|_| true).map(|parts| parts.of_the_part()).unwrap_or_default();
+        let removes = [Entry::RemoveCarry, Entry::RemoveClause, Entry::RemoveCollect, Entry::RemoveLast];
+        own.iter_mut().filter(|item| removes.contains(&item.entry)).for_each(|item| item.key = Keyed::Of(Entry::Delete));
+        self.with_its_node(at, placed, own)
+    }
+
+    /// The groups of a menu on a part of the node `placed`, where its terminal `at` is: `own`, then the node in a submenu.
+    fn with_its_node(&self, at: usize, placed: usize, own: Vec<Item>) -> Vec<Vec<Item>> {
         let Some(node) = self.drawing.placed.get(placed) else { return Vec::new() };
         let mut groups = vec![self.of_a_node(placed, None), self.common_of_a_node(placed, &self.node_of(at))];
         // The keys act on the terminal, which has the focus, or on the whole function; F2 alone acts on its node.
         let other = groups.iter_mut().flatten().filter(|item| !matches!(item.entry, Entry::Rename | Entry::Label));
         other.for_each(|item| item.key = Keyed::Nothing);
         let of_node = Item::submenu(Entry::OfNode, groups);
-        vec![self.of_a_port(at, port, placed), vec![of_node.of(node.what.clone())], self.definition(placed)]
+        vec![own, vec![of_node.of(node.what.clone())], self.definition(placed)]
     }
 
     /// The entries of the wire of `group`; `whole`, the whole wire is selected: a branch under the pointer can go alone
@@ -808,19 +832,22 @@ impl Around<'_> {
                 vec![self.of_a_terminal(*at), self.common(&Selection::default(), remove)]
             }
             Target::Port(at) => self.port_menu(*at),
+            Target::Square(at) => self.square_menu(*at),
             Target::Node { placed, arm } => vec![self.of_a_node(*placed, *arm), self.common_of_a_node(*placed, selection), self.definition(*placed)],
             Target::Nodes => vec![self.on_nodes(&selection.nodes, Vec::new()), common()],
         };
         let about = match target {
             Target::OpenWire(_) => Helped::OpenWire,
             // The click selects no node: the help is that of the node all the same, its terminal marked.
-            Target::Port(at) => OfNode::of(self.drawing, *at).map_or_else(|| Helped::Selection(self.node_of(*at)), Helped::Terminal),
+            Target::Port(at) | Target::Square(at) => {
+                OfNode::of(self.drawing, *at).map_or_else(|| Helped::Selection(self.node_of(*at)), Helped::Terminal)
+            }
             _ => Helped::Selection(selection.clone()),
         };
         let help = Item::intent(Entry::Help, Intent::Help(about));
         match groups.last_mut() {
             // Last in the group of what leads elsewhere.
-            Some(last) if matches!(target, Target::Port(_) | Target::Node { .. }) => last.push(help),
+            Some(last) if matches!(target, Target::Port(_) | Target::Square(_) | Target::Node { .. }) => last.push(help),
             _ => groups.push(vec![help]),
         }
         groups
@@ -902,22 +929,24 @@ impl Canvas {
         // What a click there selects, unless it is selected already.
         let (target, found) = match target {
             Target::Empty | Target::Edge => {
-                (self.port_focus, self.open_focus, self.notch_focus) = (None, None, None);
+                self.forget_focus();
                 self.unselect(input);
                 (target, None)
             }
             Target::OpenWire(end) => {
                 if let Some((found, _)) = self.open_under(frame, at) {
-                    self.notch_focus = None;
+                    self.forget_focus();
                     self.focus_open(found, input);
                 }
                 (Target::OpenWire(end), None)
             }
+            Target::Square(port) => {
+                self.focus_square(port, input);
+                (Target::Square(port), None)
+            }
             Target::Port(port) => {
-                self.open_focus = None;
-                self.notch_focus = None;
+                self.forget_focus();
                 if drawing.ports.get(port).is_some_and(|found| wiring::is_notch(drawing, found)) {
-                    self.port_focus = None;
                     self.notch_focus = Some(port);
                     self.unselect(input);
                 } else {
@@ -949,7 +978,7 @@ impl Canvas {
         };
         let selection = match found {
             Some(found) => {
-                (self.port_focus, self.open_focus, self.notch_focus) = (None, None, None);
+                self.forget_focus();
                 let selection = self.index.name(drawing, &found);
                 if self.asked_found.as_ref().unwrap_or(&self.found) != &found {
                     self.pinned = None;
@@ -1001,8 +1030,8 @@ impl Canvas {
             Target::Port(port) | Target::Terminal(port) => {
                 let Some(quick) = self.quick_from(drawing, &visible, *port) else { return Vec::new() };
                 let gives = matches!(&quick.source, Source::Terminal { wanted, .. } if !wanted.from_output);
-                // Space there opens the same list, but on a notch and on a terminal of the frame, which never have the focus.
-                let key = if self.port_focus == Some(*port) { Keyed::Own } else { Keyed::Nothing };
+                // Space there opens the same list, but on a terminal of the frame, which never has the focus.
+                let key = if self.port_focus.or(self.notch_focus) == Some(*port) { Keyed::Own } else { Keyed::Nothing };
                 vec![item(Entry::AddNode, Some(quick), if gives { NOTHING_GIVES } else { NOTHING_TAKES }).keyed(key)]
             }
             // An order wire carries no value.
@@ -1024,6 +1053,7 @@ impl Canvas {
         match target {
             Target::Empty | Target::Edge | Target::Nodes => None,
             Target::OpenWire(_) => self.open_under(frame, at).map(|(open, end)| Clicked::Open(open, end)),
+            Target::Square(port) => Some(Clicked::Square(*port)),
             // As a click there would take it: by the box of its constant, or by its dot.
             Target::Terminal(port) | Target::Port(port) => match self.click_takes(frame, at, false) {
                 Some(taken @ Clicked::Constant(found, _)) if found == *port => Some(taken),
@@ -1052,6 +1082,11 @@ impl Canvas {
             // The box of a constant, or of a hole; just around it, the terminal goes first.
             let boxed = fields::box_under(drawing, at, &visible);
             let inside = boxed.filter(|(_, capsule)| capsule.contains(at));
+            if inside.is_none()
+                && let Some(square) = wiring::square_at(drawing, at, &visible)
+            {
+                return Target::Square(square);
+            }
             let near = || crate::terminal_pressed(drawing, &self.index, at, zoom, &visible);
             let around = boxed.filter(|_| Detail::Name.shown_at(zoom) || !crate::in_a_node(drawing, &self.index, at, &visible));
             if let Some(port) = inside.map(|(port, _)| port).or_else(near).or(around.map(|(port, _)| port)) {

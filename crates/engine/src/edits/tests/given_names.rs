@@ -526,3 +526,36 @@ fn a_wire_drawn_with_a_bend_into_a_last_beside_a_node_of_its_name_has_its_route(
     let after = text(&memory, "/p/main.lcf");
     assert!(after.contains("                last k\n") && after.contains("    wire k -> #v via (24, 40)\n"), "{after}");
 }
+
+/// A `collect` whose output is an output of the function too, which the bare name names (commands.md 9.2): the drawing names it, and its
+/// wire, by its line, 8 by hand, which wires it, selects it, routes it and disconnects it (#1098).
+#[test]
+fn a_collect_of_an_output_of_the_function_goes_by_its_line() {
+    let program = |collected: &str| {
+        format!(
+            "use core\n\nfn main(xs: [f64]) -> (all: [f64]) {{\n    all = for x in xs {{\n        w = core.neg(x)\n        collect {collected}\n    }}\n}}\n"
+        )
+    };
+    let main = program("w");
+    let (mut session, memory) = project(&main, &[]);
+    session.with_window();
+    let drawing = drawn(&mut session, "main.lcf", &format!("labcraft 1\n\n{main}"));
+    let inside = drawing.ports.iter().find(|port| port.input && port.frame && port.part == "collect all").unwrap();
+    assert_eq!(inside.name, "@8");
+    let named: Vec<String> =
+        drawing.groups.iter().filter_map(|group| group.wire.as_ref()).flat_map(|wire| &wire.named).map(ToString::to_string).collect();
+    assert_eq!(named.iter().filter(|wire| *wire == "w -> @8").count(), 1, "{named:?}");
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    ok(&mut session, "view.show_function", json!({ "function": "main" }));
+    assert_eq!(ok(&mut session, "view.select", json!({ "function": "main", "wires": ["w -> @8"] })), json!({ "selected": 1 }));
+    let route = json!({ "file": "main.lcf", "wire": "w -> @8", "via": [[80, 40]] });
+    ok(&mut session, "commands.batch", json!({ "commands": [{ "id": "wire.route", "params": route }] }));
+    let routed = text(&memory, "/p/main.lcf");
+    assert!(routed.contains("    wire w -> all via (80, 40)\n"), "{routed}");
+    ok(&mut session, "layout.arrange", json!({ "file": "main.lcf", "wires": ["w -> @8"] }));
+    assert_eq!(text(&memory, "/p/main.lcf"), format!("labcraft 1\n\n{main}"));
+    ok(&mut session, "wire.connect", json!({ "file": "main.lcf", "from": "x", "to": "@8", "replace": true }));
+    assert_eq!(text(&memory, "/p/main.lcf"), format!("labcraft 1\n\n{}", program("x")));
+    ok(&mut session, "wire.disconnect", json!({ "file": "main.lcf", "wire": "x -> @8" }));
+    assert_eq!(text(&memory, "/p/main.lcf"), format!("labcraft 1\n\n{}", program("?")));
+}

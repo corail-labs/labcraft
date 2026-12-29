@@ -48,6 +48,8 @@ pub(crate) enum Target {
     OpenEnd,
     /// The line of an open wire.
     OpenWire,
+    /// A square on the edge of a structure (notation 5).
+    Square,
 }
 
 /// What the target is, beyond its kind, for the rows that hold only for some.
@@ -177,6 +179,7 @@ const ROWS: &[Row] = &[
     Row { needs: Needs::NoBranch, ..row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS) },
     Row { needs: Needs::Branch, ..row(&[Target::Wire], Keys::None, false, "select this branch", BRANCH) },
     Row { needs: Needs::BranchSelected, ..row(&[Target::Wire], Keys::None, false, "select the whole wire", BRANCH) },
+    row(&[Target::Square], Keys::None, false, "select", ("Click", "a square on the edge of a structure")),
     row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
     row(&[Target::FieldPill], Keys::None, false, "change the field", ("Click", "the pill of a field")),
     row(&[Target::Node, Target::Wire], Keys::Shift, false, "add", ADDS),

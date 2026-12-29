@@ -5151,6 +5151,18 @@ impl Ide {
             self.edits.push((function.to_owned(), reply, None));
             return;
         }
+        // The square selected: the carry, the clause, the `collect` or the `last` that it is (notation 2.6).
+        if selection.is_empty()
+            && let Some(removed) = drawn.canvas.square_in_focus()
+        {
+            match removed {
+                Ok((structure, part)) => {
+                    self.send_edit(host, view, function, "structure.remove_part", json!({ "structure": structure, "part": part }));
+                }
+                Err(why) => self.say(&why),
+            }
+            return;
+        }
         // A value of a variadic parameter or an element of an array in focus goes, with its wire or its constant, and the
         // values after it move up (notation 2.6).
         if selection.is_empty()
@@ -5682,7 +5694,7 @@ impl Ide {
                 let canvas_shown = view.window_of(&function).map(|window| canvas_shown(window, &self.settings)).unwrap_or_default();
                 let started = self.drawn.get_mut(&function).is_some_and(|drawn| drawn.canvas.start_wire(&canvas_shown));
                 if !started {
-                    self.say("W starts a wire from the terminal in focus: select a node, then Enter goes to its terminals");
+                    self.say("W starts a wire from the terminal in focus or the notch selected: select a node, then Enter goes to its terminals");
                 }
             }
             keys::AUTOPATCH => self.set_setting(keyed::AUTOPATCH, json!(!self.settings.autopatch), host, view, outward),

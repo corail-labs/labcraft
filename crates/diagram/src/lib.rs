@@ -782,7 +782,9 @@ fn shapes(
         for (terminal, &(dx, dy)) in node.inputs.iter().zip(&sized.inputs).chain(node.outputs.iter().zip(&sized.outputs)) {
             // Of a square, up to the edge, where the area of the terminal inside starts (`frame_hints`).
             let half = if dx < 0 || dx > width { half.max(crossing::terminal_at()) } else { half };
-            drawing.hints.push(hint_at(terminal, (at.x + dx, at.y + dy), half, placed, within(node.body)));
+            // Outside of a clause is the array or the range that the loop goes through, not the element of its name.
+            let name = terminal.seldom().walks.as_deref().unwrap_or(&terminal.name);
+            drawing.hints.push(hint_at((name, terminal), (at.x + dx, at.y + dy), half, placed, within(node.body)));
         }
         // The tooltip of an input says the whole conversion that the pill of its wire shows in part (notation 4.2).
         for terminal in 0..node.inputs.len().min(sized.inputs.len()) {
@@ -1708,8 +1710,8 @@ fn source_type(graph: &Graph<'_>, of: &graph::BodyOf, from: &graph::End) -> Stri
 
 /// What the tooltip of a terminal says (notation 3.2, 4.1): `timeout: duration`, and `default: 2 s` on a second line for
 /// an input that no argument wires; each part cut at 200 code points (cli.md 7.2).
-fn hint_text(terminal: &graph::Terminal) -> String {
-    let mut text = labcraft_types::cut_text(&terminal.name).into_owned();
+fn hint_text(name: &str, terminal: &graph::Terminal) -> String {
+    let mut text = labcraft_types::cut_text(name).into_owned();
     if !terminal.ty_text.is_empty() {
         text.push_str(": ");
         text.push_str(&terminal.ty_text);
@@ -1726,10 +1728,10 @@ fn family_of(node: &graph::Node<'_>) -> graph::Family {
     node.outputs.first().map_or(graph::Family { base: Base::Unknown, dimensions: 0 }, |output| output.family)
 }
 
-/// A tooltip around a terminal at (`x`, `y`): at least 8 across, so that a small terminal is easy to reach.
-fn hint_at(terminal: &graph::Terminal, (x, y): (i64, i64), half: i64, placed: Option<usize>, within: Option<usize>) -> Hint {
+/// A tooltip around a terminal at (`x`, `y`), under the name given: at least 8 across, so that a small terminal is easy to reach.
+fn hint_at((name, terminal): (&str, &graph::Terminal), (x, y): (i64, i64), half: i64, placed: Option<usize>, within: Option<usize>) -> Hint {
     let half = half.max(400);
-    Hint { x: x - half, y: y - half, width: 2 * half, height: 2 * half, text: hint_text(terminal), placed, within, selects: None }
+    Hint { x: x - half, y: y - half, width: 2 * half, height: 2 * half, text: hint_text(name, terminal), placed, within, selects: None }
 }
 
 /// Each node as an editing command names it (commands.md 9.2), by its index in the graph: its label or the name of its
@@ -1788,7 +1790,7 @@ fn frame_hints(
             let at = shared.unwrap_or_else(|| terminal.stands((x, frame.y + height), side));
             // Of a square, up to the edge, where the area of the terminal outside starts.
             let half = if shared.is_some() || terminal.crosses() { crossing::terminal_at() } else { edge_reach(terminal, Some(side)).max(700) };
-            let mut hint = hint_at(&terminal.terminal, at, half, placed, within);
+            let mut hint = hint_at((&terminal.terminal.name, &terminal.terminal), at, half, placed, within);
             if side {
                 say_converted(&mut hint.text, converted.get(&graph::End::Right(index)));
             }
@@ -2544,11 +2546,8 @@ fn command_ends<'a>(
                 graph::Edge::Until => format!("{name}.until"),
                 graph::Edge::Collect | graph::Edge::Last | graph::Edge::Yield => {
                     let output = &terminal.terminal.name;
-                    let function_output = graph.bodies.first().is_some_and(|function| {
-                        function.right.iter().any(|found| found.edge == graph::Edge::Output && &found.terminal.name == output)
-                    });
                     let named = !output.is_empty() && output != "_" && !output.contains(['.', ' ', '[']);
-                    (named && !(function_output && terminal.edge != graph::Edge::Yield)).then(|| output.clone())?
+                    named.then(|| output.clone())?
                 }
                 _ => return None,
             }
@@ -2610,8 +2609,8 @@ fn wire_name(graph: &Graph<'_>, of: &graph::BodyOf, body: usize, wire: &graph::W
     let (value, end) = command_ends(graph, of, body, wire, names)?;
     if let graph::End::Right(index) = wire.to
         && twice.gathers.contains(&(body, index))
-        && let Some(line) = of.right.get(index).map(|terminal| terminal.line).filter(|line| *line > 0)
     {
+        let line = of.right.get(index).map(|terminal| terminal.line).filter(|line| *line > 0)?;
         return Some(WireName::new(format!("{value} -> @{line}")));
     }
     let name = format!("{value} -> {end}");
@@ -2630,7 +2629,8 @@ struct Twice {
 }
 
 /// The `collect` and `last` terminals, by their body and their place on its right, whose wire has the name of another one: the same value
-/// goes to a node of that name, or to the `yield`, the `collect` or the `last` that gives an output of that name.
+/// goes to a node of that name, or to the `yield`, the `collect` or the `last` that gives an output of that name. Those whose output has the
+/// name of an output of the function too, which that name names.
 fn gathers_named_twice(graph: &Graph<'_>) -> HashSet<(usize, usize)> {
     /// The nodes that a value enters under one name, and the gathers among them.
     type Entered = (HashSet<usize>, Vec<(usize, usize)>);
@@ -2659,7 +2659,19 @@ fn gathers_named_twice(graph: &Graph<'_>) -> HashSet<(usize, usize)> {
             }
         }
     }
-    entered.into_values().filter(|(nodes, _)| nodes.len() > 1).flat_map(|(_, gathers)| gathers).collect()
+    let outputs: HashSet<&str> = graph
+        .bodies
+        .first()
+        .into_iter()
+        .flat_map(|function| &function.right)
+        .filter(|terminal| terminal.edge == graph::Edge::Output)
+        .map(|terminal| terminal.terminal.name.as_str())
+        .collect();
+    let named_by_a_line = |((_, name), (nodes, gathers)): ((&str, &str), Entered)| {
+        let gathers = if nodes.len() > 1 || outputs.contains(name) { gathers } else { Vec::new() };
+        gathers.into_iter()
+    };
+    entered.into_iter().flat_map(named_by_a_line).collect()
 }
 
 /// Whether a wire goes to the `yield` of its arm.

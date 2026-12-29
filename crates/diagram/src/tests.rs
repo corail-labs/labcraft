@@ -3110,10 +3110,12 @@ fn the_terminals_of_a_for_show_what_crosses_the_edge() {
         .collect();
     assert!(texts.iter().any(|text| text == "0..\u{B7}"), "{texts:?}");
     assert!(!texts.iter().any(|text| text == "0"), "{texts:?}");
-    // The tooltips of `i`: one for each terminal of its square, 8 on each side of its centre, up to the edge or over the square.
-    let sizes: Vec<(i64, i64)> = drawing.hints.iter().filter(|hint| hint.text.starts_with("i: ")).map(|hint| (hint.width, hint.height)).collect();
-    assert_eq!(sizes.len(), 2);
-    assert_eq!(sizes, [(1600, 1600); 2]);
+    // The tooltips of its square: one for each terminal, 8 on each side of its centre, up to the edge or over the square. Inside is
+    // `i`; outside, the range as the text writes it.
+    let sizes = |text: &str| -> Vec<(i64, i64)> {
+        drawing.hints.iter().filter(|hint| hint.text == text && hint.selects.is_none()).map(|hint| (hint.width, hint.height)).collect()
+    };
+    assert_eq!((sizes("i: i32"), sizes("0..n: i32")), (vec![(1600, 1600)], vec![(1600, 1600)]));
 }
 
 /// Notation 4.2: the whole conversion is in the tooltip of what it reaches, an output of the function as an input of a

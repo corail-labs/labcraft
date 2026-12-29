@@ -187,7 +187,7 @@ impl Canvas {
     pub(crate) fn quick_from(&self, drawing: &Drawing, visible: &dyn Fn(Option<usize>) -> bool, port: usize) -> Option<Quick> {
         let clicked = drawing.ports.get(port)?;
         let start = wiring::centre(clicked);
-        let from = if wiring::is_notch(drawing, clicked) { wiring::notch_near(drawing, start, 1.0, visible)?.0 } else { port };
+        let from = wiring::start_of(drawing, port, visible)?;
         let source = Source::of_port(drawing, from)?;
         let port = drawing.ports.get(from)?;
         let unit = beside(port, start);
@@ -271,13 +271,18 @@ impl Canvas {
         let visible = |within: Option<usize>| within.is_none_or(|arm| arms.get(arm).copied().unwrap_or(false));
         let to_screen = |unit: Pos2| rect.min + (unit.to_vec2() - self.viewport.origin) * self.viewport.zoom;
         let unit_of = |at: Pos2| (self.viewport.origin + (at - rect.min) / self.viewport.zoom).to_pos2();
+        // The notch selected: the value that enters there.
+        if let Some(notch) = self.notch_focus.filter(|_| self.wiring.is_none() && self.port_focus.is_none()) {
+            return self.quick_from(&drawing, &visible, notch);
+        }
         // A wire drawn by clicks or from the keyboard, or the terminal in focus.
         let from = self.wiring.as_ref().map(|wiring| wiring.from).or(self.port_focus);
         if let Some((index, port)) = from.and_then(|at| drawing.ports.get(at).map(|port| (at, port))) {
             // A terminal whose type is not known keeps the wire being drawn.
             let source = Source::of_port(&drawing, index)?;
             let Some(wiring) = self.wiring.take() else { return self.quick_from(&drawing, &visible, index) };
-            let centre = wiring::centre(port);
+            // From a notch, from there.
+            let centre = wiring.start.unwrap_or_else(|| wiring::centre(port));
             // At the pointer once it has left the terminal, as a wire by clicks has it, in the frame under it; else beside the
             // terminal, in a frame that sees its value.
             let led = Some(wiring.at).filter(|at| wiring.pointer && at.distance(centre) > wiring::SNAP);

@@ -248,6 +248,7 @@ impl<'a> Builder<'a> {
                                 None => text(&clause.source),
                             };
                             walked.push(format!("{} in {source}", self.text(clause.name)));
+                            terminal.seldom_mut().walks = Some(source);
                             inputs.push(terminal);
                         }
                     }
