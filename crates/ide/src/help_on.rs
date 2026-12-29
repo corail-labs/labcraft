@@ -159,16 +159,16 @@ pub struct Follow {
     clicked: Option<Topic>,
     /// What the keys of this frame made it forget.
     forgot: Option<Topic>,
-    /// A line of `Project` has the keyboard.
-    pub on_line: bool,
+    /// The list, `Project` or `Problems`, of which a line has the keyboard.
+    pub on_line: Option<Pane>,
     wanted: Option<Wanted>,
     pin: Option<Pin>,
 }
 
 impl Follow {
-    /// Reads what the user did in the viewport of `ctx`, before its keys run. `on_line`: a line of `Project` has the keyboard there;
+    /// Reads what the user did in the viewport of `ctx`, before its keys run. `on_line`: the list of which a line has the keyboard there;
     /// `palette`: the command palette takes the keys.
-    pub fn follow(&mut self, ctx: &Context, on_line: bool, palette: bool) {
+    pub fn follow(&mut self, ctx: &Context, on_line: Option<Pane>, palette: bool) {
         // The press of the last frame, whose panels said what it was on.
         if let Some(note) = last_note(ctx).filter(|note| note.pressed) {
             self.clicked = match &note.on {

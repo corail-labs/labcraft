@@ -61,10 +61,11 @@ fn project() -> Harness<'static, State> {
     harness(fake_with(&FILES))
 }
 
-/// The lines of the list, from the top: `Search` is in the area of `Project`, which it hides.
+/// The lines of the list, from the top: `Search` is in the area of `Project`, which it hides, and those of `Problems` are on its right.
 fn list(harness: &Harness<'_, State>) -> Vec<String> {
-    let mut found: Vec<(f32, String)> =
-        harness.query_all_by_role(Role::TreeItem).filter_map(|node| Some((node.rect().top(), node.accesskit_node().label()?))).collect();
+    let right = header(harness, "Search").expect("the panel").rect().right();
+    let lines = harness.query_all_by_role(Role::TreeItem).filter(|node| node.rect().left() < right);
+    let mut found: Vec<(f32, String)> = lines.filter_map(|node| Some((node.rect().top(), node.accesskit_node().label()?))).collect();
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
     found.into_iter().map(|(_, label)| label).collect()
 }

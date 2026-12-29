@@ -206,7 +206,7 @@ fn a_function_deleted_leaves_its_callers_in_problems_and_undo_repairs_them() {
         assert!(!there(&harness, "/p/psu/level.lcf") && line(&harness, "level").is_none());
         assert!(announced(&harness).iter().any(|said| said == "Deleted psu/level.lcf. Ctrl+Z puts it back"), "{:?}", announced(&harness));
         assert!(caller(&harness).is_some_and(|errors| errors > 0));
-        assert!(texts(&harness).iter().any(|text| text == "caller.lcf"), "the caller is in Problems");
+        assert!(problem_lines::line(&harness, "caller.lcf").is_some(), "the caller is in Problems");
         assert!(!harness.state().host.snapshot().view.opened.contains(&Opened::Function("psu.level".to_owned())), "its tab is closed");
         assert_eq!(keyed(&harness).as_deref(), Some("set_voltage"), "the line after it");
         shot(&mut harness, "project-deleted");

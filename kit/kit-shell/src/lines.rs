@@ -1,5 +1,5 @@
-//! A line of a list or of a tree, lit over the whole width of its panel (ide.md 4): its chevron, its icon, its name and a
-//! note after it; and what the arrows do from one. The host keeps the lines, says which are open, and draws those that
+//! A line of a list or of a tree, lit over the whole width of its panel (ide.md 4): its chevron, its icon, its name and what
+//! is around it; and what the arrows do from one. The host keeps the lines, says which are open, and draws those that
 //! show ([`room`]).
 //!
 //! The look of a line and [`step`] are adapted from the tree of `CodeCraft` (`crates/codecraft/src/tree.rs`), copyright (c)
@@ -35,6 +35,9 @@ pub enum Tone {
     Weak,
     /// In the colour of a warning.
     Warn,
+    /// The text plain, the icon in the colour of an error, or of a warning.
+    ErrorIcon,
+    WarningIcon,
 }
 
 /// What a line shows.
@@ -43,10 +46,15 @@ pub struct Line<'a> {
     /// How many lines hold it.
     pub depth: usize,
     pub icon: Icon,
+    /// Before the name, weak and in the font of code: in a list whose codes are as long as each other, the names start at one
+    /// place.
+    pub code: Option<&'a str>,
     /// Cut with "…" where the room ends.
     pub name: &'a str,
     /// After the name, never cut.
     pub note: Option<&'a str>,
+    /// Weak, after them, and cut before the name is.
+    pub aside: Option<&'a str>,
     pub tone: Tone,
     pub strong: bool,
     /// Whether it is open, for a line that holds others.
@@ -57,12 +65,28 @@ pub struct Line<'a> {
     pub mark: Option<(Icon, &'a str)>,
     /// A short weak text at the end of the line, never cut: a count, or the number of a line.
     pub tail: Option<&'a str>,
+    /// What a reader of the screen says of it, for a line whose texts do not say it all.
+    pub says: Option<&'a str>,
 }
 
 impl<'a> Line<'a> {
     /// A plain line that nothing holds.
     pub const fn new(icon: Icon, name: &'a str) -> Line<'a> {
-        Line { depth: 0, icon, name, note: None, tone: Tone::Plain, strong: false, open: None, shown: false, mark: None, tail: None }
+        Line {
+            depth: 0,
+            icon,
+            code: None,
+            name,
+            note: None,
+            aside: None,
+            tone: Tone::Plain,
+            strong: false,
+            open: None,
+            shown: false,
+            mark: None,
+            tail: None,
+            says: None,
+        }
     }
 }
 
@@ -180,8 +204,8 @@ pub fn show(ui: &mut egui::Ui, id: Id, rect: Rect, line: &Line<'_>) -> Response 
         paint(ui, rect, line, response.hovered() || response.context_menu_opened(), response.has_focus());
     }
     response.widget_info(|| {
-        let name = [line.note, line.tail].into_iter().flatten().fold(line.name.to_owned(), |name, more| format!("{name}  {more}"));
-        egui::WidgetInfo::labeled(Role::TreeItem, true, name)
+        let texts = || [line.note, line.aside, line.tail].into_iter().flatten().fold(line.name.to_owned(), |name, more| format!("{name}  {more}"));
+        egui::WidgetInfo::labeled(Role::TreeItem, true, line.says.map_or_else(texts, str::to_owned))
     });
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_level(line.depth + 1);
@@ -231,6 +255,8 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
         Tone::Holder => (tokens.text, tokens.text_weak),
         Tone::Weak => (tokens.text_weak, tokens.text_weak),
         Tone::Warn => (tokens.warn, tokens.warn),
+        Tone::ErrorIcon => (tokens.text, tokens.danger),
+        Tone::WarningIcon => (tokens.text, tokens.warn),
     };
     let y = rect.center().y;
     let left = rect.left() + indent(line.depth) - CHEVRON;
@@ -239,8 +265,15 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
     }
     let left = left + CHEVRON;
     icon::paint(ui, Rect::from_center_size(egui::pos2(left + 7.0, y), Vec2::splat(14.0)), line.icon, icon_ink);
-    let left = left + ICON;
-    let layout = |text: &str, width: f32| {
+    let mut left = left + ICON;
+    if let Some(code) = line.code {
+        let code = egui::WidgetText::from(egui::RichText::new(code).color(tokens.text_weak).monospace());
+        let code = code.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Monospace);
+        let width = code.size().x;
+        painter.galley(egui::pos2(left, y - code.size().y / 2.0), code, tokens.text_weak);
+        left += width + MARGIN;
+    }
+    let layout = |text: &str, ink: egui::Color32, width: f32| {
         let mut rich = egui::RichText::new(text).color(ink);
         if line.strong {
             rich = rich.strong();
@@ -259,13 +292,20 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
         painter.galley(egui::pos2(end, y - tail.size().y / 2.0), tail, tokens.text_weak);
         end -= MARGIN;
     }
-    let note = line.note.map(|note| layout(note, f32::INFINITY));
+    let note = line.note.map(|note| layout(note, ink, f32::INFINITY));
     let kept = note.as_ref().map_or(0.0, |note| note.size().x + MARGIN);
-    let name = layout(line.name, (end - left - kept).max(0.0));
-    let after = left + name.size().x + MARGIN;
+    let name = layout(line.name, ink, (end - left - kept).max(0.0));
+    let mut after = left + name.size().x + MARGIN;
     painter.galley(egui::pos2(left, y - name.size().y / 2.0), name, ink);
     if let Some(note) = note {
+        let width = note.size().x;
         painter.galley(egui::pos2(after, y - note.size().y / 2.0), note, ink);
+        after += width + MARGIN;
+    }
+    // Not a lone "…" once the name took the room.
+    if let Some(aside) = line.aside.filter(|_| end - after > ICON) {
+        let aside = layout(aside, tokens.text_weak, end - after);
+        painter.galley(egui::pos2(after, y - aside.size().y / 2.0), aside, tokens.text_weak);
     }
 }
 
@@ -364,6 +404,41 @@ mod tests {
         }
         harness.run();
         assert_eq!(harness.state(), &[2]);
+    }
+
+    /// A code and a long text in a narrow list: the text and what is after it are each on one row and inside the line, the end whole,
+    /// and the texts of two lines start at one place.
+    #[test]
+    fn a_long_text_is_cut_before_the_end_of_its_line() {
+        let long = "a message that is much longer than the line has room for, and that would take several rows";
+        let mut harness = Harness::builder().with_size(Vec2::new(320.0, 80.0)).allow_missing_glyphs().build_ui(|ui| {
+            let (room, _) = room(ui, 2);
+            for (nth, name) in [long, "short"].into_iter().enumerate() {
+                let line = Line { code: Some("LC2001"), aside: Some("folder"), tail: Some("12:34"), ..Line::new(Icon::Problems, name) };
+                show(ui, Id::unique(nth), place(room, nth), &line);
+            }
+        });
+        harness.run();
+        let texts: Vec<(String, Rect, usize)> = harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    Some((text.galley.text().to_owned(), Rect::from_min_size(text.pos, text.galley.size()), text.galley.rows.len()))
+                }
+                _ => None,
+            })
+            // An image has no loader here: a sign stands for the icon.
+            .filter(|(text, _, _)| !text.starts_with('⚠'))
+            .collect();
+        let names: Vec<&str> = texts.iter().map(|(text, _, _)| text.as_str()).collect();
+        assert_eq!(names, ["LC2001", "12:34", long, "LC2001", "12:34", "short", "folder"]);
+        let rects: Vec<Rect> = texts.iter().map(|(_, rect, _)| *rect).collect();
+        let [_, place, cut, _, _, short, _] = rects[..] else { panic!("{rects:?}") };
+        assert!(texts.iter().all(|(_, _, rows)| *rows == 1), "{texts:?}");
+        assert!(cut.right() <= place.left() && place.right() <= 320.0, "{cut:?} {place:?}");
+        assert_eq!(cut.left(), short.left());
     }
 
     /// A reader of the screen has the name of a line with its note, how deep it is and whether a folder is open, and opens it.

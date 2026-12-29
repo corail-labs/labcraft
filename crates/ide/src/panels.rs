@@ -1,5 +1,5 @@
-//! The panels of the window (ide.md 4), as 1a has them, but the tree of `Project` (`project.rs`): its fields; `Palette`, the functions
-//! the project can call, searched; `Problems`, the diagnostics by file, error first; `Run`, the trace of the function shown.
+//! The panels of the window (ide.md 4), as 1a has them, but the tree of `Project` (`project.rs`) and `Problems` (`problems.rs`): the
+//! fields of `Project`; `Palette`, the functions the project can call, searched; `Run`, the trace of the function shown.
 //! Each shows the window it is given, the one that has focus. `Inspector` is in `inspect.rs`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -16,20 +16,17 @@ use labcraft_editor::insertion::{self, Catalog, EntryKind};
 use labcraft_editor::sources::in_front;
 use labcraft_engine::drawings::TracePart;
 use labcraft_engine::settings::Stores;
-use labcraft_engine::view::{Opened, Published, Shown};
+use labcraft_engine::view::{Opened, Shown};
 use labcraft_types::listing::Typed;
-use labcraft_types::printed::{diagnostic_line, printable_line};
-use labcraft_types::{Diagnostic, Severity};
 use serde_json::{Value, json};
 
 use crate::console::{Console, RunTab};
-use crate::context::{line_clicked, line_from, line_menu, menu_of_clicked, named, right_clicked};
+use crate::context::{line_clicked, line_menu, menu_of_clicked, named, right_clicked};
 use crate::grid;
-use crate::help_on::{self, On, Said, Topic};
+use crate::help_on::{self, On, Topic};
 use crate::host::{Host, Reply};
-use crate::messages::{Notice, Offer};
 use crate::running::RunOn;
-use crate::search::{self, Sought, of_callable};
+use crate::search::{self, of_callable};
 use crate::{keys, table};
 
 /// What a panel asks the window for.
@@ -908,21 +905,6 @@ fn dragged(ui: &egui::Ui, response: egui::Response, callable: &Callable, catalog
     response.on_hover_text(hover);
 }
 
-/// What `Problems` filters.
-#[derive(Clone, Debug, Default)]
-pub struct ProblemsFilter {
-    pub errors_only: bool,
-    pub shown_only: bool,
-}
-
-/// The error of a text typed in the view `Text` that does not parse, which the file does not have: its file, its message
-/// and its line.
-pub struct Unparsed<'a> {
-    pub file: &'a str,
-    pub message: &'a str,
-    pub line: Option<u32>,
-}
-
 /// The badge of `Problems` (ide.md 2): the errors of the project and the problems of LabCraft, in the warning colour when
 /// there is no error; none when there is nothing to count.
 pub fn badge(errors: u64, lasting: usize) -> Option<Badge> {
@@ -934,146 +916,6 @@ pub fn badge(errors: u64, lasting: usize) -> Option<Badge> {
         _ => format!("{}, {}", counted(errors, "error"), counted(lasting, "LabCraft problem")),
     };
     Some(Badge { count: errors.saturating_add(lasting), warn: errors == 0, said })
-}
-
-/// The problems of LabCraft itself, at the top of `Problems` whatever its filters (ide.md 4): each with what it offers.
-fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], clicked: &mut Option<(String, Option<Topic>)>) -> Option<Asked> {
-    let mut asked = None;
-    ui.label(RichText::new("LabCraft").strong().small());
-    for notice in lasting {
-        let top = ui.cursor().top();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(&notice.text).color(ui.visuals().warn_fg_color));
-            match &notice.offer {
-                Some(Offer::OpenFile(path)) if ui.button("Open the file").on_hover_text(path.display().to_string()).clicked() => {
-                    asked = Some(Asked::OpenFile(path.clone()));
-                }
-                Some(Offer::ShowText(file)) if ui.button("Show the text").clicked() => asked = Some(Asked::ShowText { file: file.clone() }),
-                _ => {}
-            }
-        });
-        let about = || Topic::said(Said::LabCraft, &notice.text);
-        help_on::note(ui, line_from(ui, top), || On::Topic(about()));
-        if line_clicked(ui, top) {
-            *clicked = Some((notice.to_copy(), Some(about())));
-        }
-    }
-    asked
-}
-
-/// The function that a problem of the manifest of a library names, one of that library.
-fn of_manifest(diagnostic: &Diagnostic, published: &Published) -> Option<String> {
-    match search::named(diagnostic.function.as_deref()?, &diagnostic.file, published, &[])? {
-        Sought::Function(function) => Some(function),
-        _ => None,
-    }
-}
-
-/// `Problems`: the problems of LabCraft that last, then the diagnostics of the project, by file, error first, with the
-/// error of a text typed that does not parse before those of its file; a click shows the function, and in its view `Text`
-/// the place. `help`: the key of `Help`, which the menu of a line shows.
-pub fn problems(
-    ui: &mut egui::Ui,
-    published: &Published,
-    shown: &Shown,
-    filter: &mut ProblemsFilter,
-    lasting: &[Notice],
-    unparsed: &[Unparsed<'_>],
-    help: Option<&str>,
-) -> Option<Asked> {
-    let mut asked = None;
-    // On two lines in a narrow window.
-    ui.horizontal_wrapped(|ui| {
-        let (errors, warnings) = (counted(published.errors, "error"), counted(published.warnings, "warning"));
-        let count = match lasting.len() {
-            0 => format!("{errors}, {warnings}"),
-            lasting => format!("{errors}, {warnings}, {}", counted(lasting as u64, "LabCraft problem")),
-        };
-        ui.label(RichText::new(count).strong());
-        ui.checkbox(&mut filter.errors_only, "Errors only");
-        ui.checkbox(&mut filter.shown_only, "Function shown only");
-    });
-    if shown.kept {
-        ui.label(RichText::new("This function does not draw now: its last drawing stays, with the diagnostics of its file.").weak());
-    }
-    let shown_file = shown
-        .function
-        .as_ref()
-        .and_then(|function| published.functions.iter().find(|listed| listed.function == *function))
-        .map(|listed| listed.file.as_str());
-    let function_of = |file: &str| published.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone());
-    let diagnostics: &[Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
-    let mut clicked = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        if !lasting.is_empty() {
-            asked = of_labcraft(ui, lasting, &mut clicked);
-        }
-        let mut by_file: BTreeMap<&str, Vec<&Diagnostic>> = BTreeMap::new();
-        let typed: Vec<&Unparsed<'_>> = unparsed.iter().filter(|text| !filter.shown_only || shown_file == Some(text.file)).collect();
-        for text in &typed {
-            by_file.entry(text.file).or_default();
-        }
-        for diagnostic in diagnostics {
-            if filter.errors_only && diagnostic.severity() != Severity::Error {
-                continue;
-            }
-            if filter.shown_only && shown_file != Some(diagnostic.file.as_str()) {
-                continue;
-            }
-            by_file.entry(diagnostic.file.as_str()).or_default().push(diagnostic);
-        }
-        for (file, mut diagnostics) in by_file {
-            diagnostics.sort_by_key(|diagnostic| diagnostic.severity() != Severity::Error);
-            ui.label(RichText::new(if file.is_empty() { "(the project)" } else { file }).strong().small());
-            for text in typed.iter().filter(|text| text.file == file) {
-                let at = text.line.map(|line| format!(":{line}")).unwrap_or_default();
-                let top = ui.cursor().top();
-                let message = format!("The text typed does not read: {}", text.message);
-                let said = format!("error, not written{at}  {message}");
-                let response = ui.add(egui::Label::new(RichText::new(said).color(ui.visuals().error_fg_color)).sense(egui::Sense::click()).wrap());
-                if response.clicked()
-                    && let Some(function) = function_of(file)
-                {
-                    asked = Some(Asked::ShowAt { function, file: file.to_owned(), line: text.line.unwrap_or(1), column: 1 });
-                }
-                let about = || Topic::said(Said::Unwritten, text.message);
-                help_on::note(ui, line_from(ui, top), || On::Topic(about()));
-                if line_clicked(ui, top) {
-                    clicked = Some((printable_line(&format!("{file}{at}: error: {message}")), Some(about())));
-                }
-            }
-            for diagnostic in diagnostics {
-                let colour = if diagnostic.severity() == Severity::Error { ui.visuals().error_fg_color } else { ui.visuals().warn_fg_color };
-                let at = diagnostic.span.map(|span| format!(":{}:{}", span.start.line, span.start.column)).unwrap_or_default();
-                let text = RichText::new(format!("{} {}{at}  {}", diagnostic.severity().as_str(), diagnostic.code().as_str(), diagnostic.message))
-                    .color(colour);
-                let top = ui.cursor().top();
-                let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()).wrap());
-                if response.clicked() {
-                    // By its file: `Diagnostic::function` is a short name, which another function can have.
-                    let function = function_of(&diagnostic.file).or_else(|| of_manifest(diagnostic, published));
-                    if let Some(function) = function {
-                        asked = Some(match diagnostic.span {
-                            Some(span) => Asked::ShowAt { function, file: diagnostic.file.clone(), line: span.start.line, column: span.start.column },
-                            None => Asked::Show { function, preview: false },
-                        });
-                    } else if published.types.iter().any(|listed| listed.file == diagnostic.file) {
-                        // A problem of a type: its tab, at its place.
-                        let at = diagnostic.span.map(|span| (span.start.line, span.start.column));
-                        asked = Some(Asked::ShowTypeAt { file: diagnostic.file.clone(), at });
-                    }
-                }
-                help_on::note(ui, line_from(ui, top), || On::Topic(Topic::diagnostic(diagnostic)));
-                if line_clicked(ui, top) {
-                    clicked = Some((diagnostic_line(diagnostic), Some(Topic::diagnostic(diagnostic))));
-                }
-            }
-        }
-        if diagnostics.is_empty() && typed.is_empty() && lasting.is_empty() {
-            ui.label(RichText::new("No problem").weak());
-        }
-    });
-    line_menu(ui, "problems", clicked, help).map(|about| Asked::Help(Box::new(about))).or(asked)
 }
 
 /// What the `Run` panel says of the run of a function that the window started.

@@ -6001,6 +6001,8 @@ mod messages;
 mod open;
 #[path = "window/planned.rs"]
 mod planned;
+#[path = "window/problem_lines.rs"]
+mod problem_lines;
 #[path = "window/project_lines.rs"]
 mod project_lines;
 #[path = "window/project_menu.rs"]

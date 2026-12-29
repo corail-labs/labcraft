@@ -813,8 +813,8 @@ not read opens on `Text`.
   - **What it speaks of** follows the selection of the canvas, as the `Inspector`. With a terminal of a node selected, it
     stays on the node, and marks that terminal where it names it: on the block, and in the list, whose line comes into view. F1 makes it speak of what the user touched
     last, until the selection changes: what is under the pointer in a panel, when the pointer moved since the last key and the
-    last click; else what the last click was on in a panel, when no key came since, or the line of `Project` that has the
-    keyboard; else the selection. So a
+    last click; else what the last click was on in a panel, when no key came since, or the line of `Project` or of `Problems`
+    that has the keyboard; else the selection. So a
     pointer left over a panel takes nothing from who works with the keys. Over the `Inspector`, it is on what is selected.
     `Help` in a context menu is on what the menu is on.
   - **F1**, and `Help > Help for this panel`, show it and give it the keyboard: the arrows, Page Up, Page Down, Home and End
@@ -839,8 +839,11 @@ not read opens on `Text`.
   A link at its end opens the page on the same subject, in the documents of LabCraft on GitHub as they were at the
   version that runs; the help of a function of the project has none. The text comes with LabCraft: without a network, the
   page behind the link alone is missing.
-- **`Problems`**: the diagnostics of the project, by file, error first; a click opens the function and selects the
-  node, or the line in the `Text` view. A filter by severity, and one for the function shown. The problems of
+- **`Problems`**: the diagnostics of the project, a line for each file with its folder and the number of its problems, and under it a
+  line for each problem, errors first: an icon in the colour of its severity, its code, its message, cut where the line ends, then
+  its place in the file. The whole message is on hover. A click opens the function and selects the node, or the line in the `Text`
+  view; one on a file folds or unfolds it. The keys go through the lines as in `Project`: the arrows, Home, End, Page Up and Page
+  Down, and Enter, which does what a click does. A filter by severity, and one for the function shown. The problems of
   LabCraft itself come first (section 2, "The messages"), whatever the filters, and the header counts them. A
   right click on a line has `Help` (F1), and `Copy`, which copies its place, its code and its message on one line, as `labcraft-cli check` writes them
   ([cli.md](cli.md) 4.1); a text not written yet and a problem of LabCraft have no code: their file, if they have one, with the line of an error of the text, and their message.

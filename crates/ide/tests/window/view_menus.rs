@@ -686,7 +686,6 @@ fn copy_is_on_the_blank_end_of_a_line_and_not_under_the_last() {
     steps(&mut harness, 4);
     let line = harness.query_all_by_label_contains("LC2001").next().expect("its line").rect();
     let blank = egui::pos2(900.0, line.bottom() - 4.0);
-    assert!(!line.contains(blank), "{line:?}");
     right_click(&mut harness, blank);
     assert!(choose(&mut harness, "Copy", "").0.is_some_and(|text| text.starts_with("broken.lcf:6:18: error[LC2001]: ")));
     right_click(&mut harness, egui::pos2(900.0, line.bottom() + 20.0));
@@ -709,7 +708,7 @@ fn copy_of_a_text_that_does_not_read_gives_its_file_and_message() {
     harness.get_by_label("Text of main.lcf").type_text("fn (");
     steps(&mut harness, 5);
     let said = "The text typed does not read: ";
-    let line = harness.query_all_by_label_contains(said).find_map(|node| node.accesskit_node().value()).expect("its line");
+    let line = harness.query_all_by_label_contains(said).find_map(|node| node.accesskit_node().label()).expect("its line");
     let (_, message) = line.split_once(said).unwrap();
     assert!(!message.is_empty());
     let expected = format!("main.lcf:9: error: {said}{message}");

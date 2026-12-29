@@ -51,6 +51,8 @@ pub enum Icon {
     Runs,
     /// An exclamation mark in a circle: the panel of the problems.
     Problems,
+    /// An exclamation mark in a triangle: a warning.
+    Warning,
     /// A window with a column on its left, a strip at its bottom, a column on its right: the areas beside the canvas.
     AreaLeft,
     AreaBottom,
@@ -270,6 +272,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("sun", include_bytes!("../../../assets/icons/lucide/sun.svg")),
     ("table-properties", include_bytes!("../../../assets/icons/lucide/table-properties.svg")),
     ("text", include_bytes!("../../../assets/icons/lucide/text.svg")),
+    ("triangle-alert", include_bytes!("../../../assets/icons/lucide/triangle-alert.svg")),
     ("undo-2", include_bytes!("../../../assets/icons/lucide/undo-2.svg")),
     ("workflow", include_bytes!("../../../assets/icons/lucide/workflow.svg")),
     ("x", include_bytes!("../../../assets/icons/lucide/x.svg")),
@@ -311,6 +314,7 @@ impl Icon {
             Icon::Palette => "layout-grid",
             Icon::Runs => "circle-play",
             Icon::Problems => "circle-alert",
+            Icon::Warning => "triangle-alert",
             Icon::AreaLeft => "panel-left",
             Icon::AreaBottom => "panel-bottom",
             Icon::AreaRight => "panel-right",

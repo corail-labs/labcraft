@@ -553,15 +553,13 @@ impl Tree {
         let detached = tab.as_ref().is_some_and(|tab| view.is_tab_detached(tab));
         let line = Line {
             depth: held.place.depth,
-            icon: held.icon,
-            name: &held.name,
             note: held.note.as_deref(),
             tone: held.tone,
             strong: held.strong,
             open: held.place.open,
             shown,
             mark: detached.then_some((Icon::DetachedMode, IN_ITS_WINDOW)),
-            tail: None,
+            ..Line::new(held.icon, &held.name)
         };
         if !held.place.stop {
             lines::title(ui, rect, &line);

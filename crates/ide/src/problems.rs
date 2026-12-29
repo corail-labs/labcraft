@@ -1,0 +1,412 @@
+//! `Problems` (ide.md 4): the problems of LabCraft that last, then those of the project, a line for each file and under it a line
+//! for each of its problems (`kit_shell::lines`). Only the lines that show are drawn: a project can have thousands of problems.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::{Id, Key, RichText};
+use kit_shell::icon::Icon;
+use kit_shell::lines::{self, Line, Place, Step, Tone};
+use labcraft_engine::view::{Published, Shown};
+use labcraft_types::printed::{diagnostic_line, printable_line};
+use labcraft_types::{Diagnostic, Severity};
+
+use crate::context::{line_clicked, line_from, line_menu, right_clicked};
+use crate::help_on::{self, On, Said, Topic};
+use crate::messages::{Notice, Offer};
+use crate::pane::Pane;
+use crate::panels::{Asked, counted};
+use crate::search::{self, Sought};
+
+/// As wide as a code in the font of code: the messages of a file start at one place.
+const NO_CODE: &str = "      ";
+
+/// The error of a text typed in the view `Text` that does not parse, which the file does not have: its file, its message
+/// and its line.
+pub struct Unparsed<'a> {
+    pub file: &'a str,
+    pub message: &'a str,
+    pub line: Option<u32>,
+}
+
+/// What a line is.
+#[derive(Clone, Copy)]
+enum What<'a> {
+    /// A file, with so many problems.
+    File(usize),
+    Typed(&'a Unparsed<'a>),
+    Found(&'a Diagnostic),
+}
+
+/// A line of the list.
+#[derive(Clone, Copy)]
+struct Held<'a> {
+    file: &'a str,
+    /// Its place under its file; none for the file itself.
+    nth: Option<usize>,
+    what: What<'a>,
+}
+
+/// The files that have problems to list, each with them, errors first.
+type Files<'a> = BTreeMap<&'a str, Vec<What<'a>>>;
+
+/// The list: its filters, the files folded, and the line that has the keyboard or had it last.
+#[derive(Default)]
+pub struct Problems {
+    errors_only: bool,
+    shown_only: bool,
+    folded: BTreeSet<String>,
+    /// By its file and its place there: once a problem is solved, the keyboard is on the one after it.
+    at: Option<(String, Option<usize>)>,
+    /// What the help says of that line.
+    about: Option<Topic>,
+}
+
+fn id_of(file: &str, nth: Option<usize>) -> Id {
+    Id::unique(("problem-line", file, nth))
+}
+
+/// The function that `file` holds first.
+fn function_of(published: &Published, file: &str) -> Option<String> {
+    published.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone())
+}
+
+/// The function that a problem of the manifest of a library names, one of that library.
+fn of_manifest(diagnostic: &Diagnostic, published: &Published) -> Option<String> {
+    match search::named(diagnostic.function.as_deref()?, &diagnostic.file, published, &[])? {
+        Sought::Function(function) => Some(function),
+        _ => None,
+    }
+}
+
+impl<'a> Held<'a> {
+    fn id(&self) -> Id {
+        id_of(self.file, self.nth)
+    }
+
+    /// Where a click or Enter on it goes.
+    fn leads(&self, published: &Published) -> Option<Asked> {
+        match self.what {
+            What::File(_) => None,
+            What::Typed(text) => {
+                let function = function_of(published, self.file)?;
+                Some(Asked::ShowAt { function, file: self.file.to_owned(), line: text.line.unwrap_or(1), column: 1 })
+            }
+            What::Found(diagnostic) => {
+                // By its file: `Diagnostic::function` is a short name, which another function can have.
+                let function = function_of(published, self.file).or_else(|| of_manifest(diagnostic, published));
+                if let Some(function) = function {
+                    return Some(match diagnostic.span {
+                        Some(span) => Asked::ShowAt { function, file: self.file.to_owned(), line: span.start.line, column: span.start.column },
+                        None => Asked::Show { function, preview: false },
+                    });
+                }
+                // A problem of a type: its tab, at its place.
+                let at = diagnostic.span.map(|span| (span.start.line, span.start.column));
+                published.types.iter().any(|listed| listed.file == self.file).then(|| Asked::ShowTypeAt { file: self.file.to_owned(), at })
+            }
+        }
+    }
+
+    /// Its place in its file; for a file, how many problems it has.
+    fn tail(&self) -> Option<String> {
+        match self.what {
+            What::File(count) => Some(count.to_string()),
+            What::Typed(text) => text.line.map(|line| line.to_string()),
+            What::Found(diagnostic) => diagnostic.span.map(|span| format!("{}:{}", span.start.line, span.start.column)),
+        }
+    }
+
+    fn message(&self) -> String {
+        match self.what {
+            What::File(_) if self.file.is_empty() => "(the project)".to_owned(),
+            What::File(_) => self.file.rsplit_once('/').map_or(self.file, |(_, own)| own).to_owned(),
+            What::Typed(text) => format!("The text typed does not read: {}", text.message),
+            What::Found(diagnostic) => diagnostic.message.clone(),
+        }
+    }
+
+    /// The whole of it on one line, which its hover says and `Copy` takes; for a file, its path.
+    fn whole(&self) -> String {
+        match self.what {
+            What::File(_) => self.file.to_owned(),
+            What::Typed(text) => {
+                let at = text.line.map(|line| format!(":{line}")).unwrap_or_default();
+                printable_line(&format!("{}{at}: error: {}", self.file, self.message()))
+            }
+            What::Found(diagnostic) => diagnostic_line(diagnostic),
+        }
+    }
+
+    fn topic(&self) -> Topic {
+        match self.what {
+            What::File(_) => Topic::Panel(Pane::Problems),
+            What::Typed(text) => Topic::said(Said::Unwritten, text.message),
+            What::Found(diagnostic) => Topic::diagnostic(diagnostic),
+        }
+    }
+}
+
+impl Problems {
+    /// Whether a line has the keyboard: it takes no text, and leaves the window its keys.
+    pub fn has_keyboard(&self, ctx: &egui::Context) -> bool {
+        self.at.as_ref().is_some_and(|(file, nth)| ctx.memory(|memory| memory.has_focus(id_of(file, *nth))))
+    }
+
+    /// What the help says of the line that has the keyboard, or had it last.
+    pub fn topic(&self) -> Option<Topic> {
+        self.about.clone()
+    }
+
+    /// Another project is open: its files are others.
+    pub fn new_project(&mut self) {
+        self.folded.clear();
+        self.at = None;
+        self.about = None;
+    }
+
+    /// The panel. `help`: the key of `Help`, which the menu of a line shows.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        published: &Published,
+        shown: &Shown,
+        lasting: &[Notice],
+        unparsed: &[Unparsed<'_>],
+        help: Option<&str>,
+    ) -> Option<Asked> {
+        // On two lines in a narrow window.
+        ui.horizontal_wrapped(|ui| {
+            let (errors, warnings) = (counted(published.errors, "error"), counted(published.warnings, "warning"));
+            let count = match lasting.len() {
+                0 => format!("{errors}, {warnings}"),
+                lasting => format!("{errors}, {warnings}, {}", counted(lasting as u64, "LabCraft problem")),
+            };
+            ui.label(RichText::new(count).strong());
+            ui.checkbox(&mut self.errors_only, "Errors only");
+            ui.checkbox(&mut self.shown_only, "Function shown only");
+        });
+        if shown.kept {
+            ui.label(RichText::new("This function does not draw now: its last drawing stays, with the diagnostics of its file.").weak());
+        }
+        let diagnostics: &[Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
+        let files = self.files(published, shown, diagnostics, unparsed);
+        let mut asked = None;
+        let mut clicked = None;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if !lasting.is_empty() {
+                asked = of_labcraft(ui, lasting, &mut clicked);
+            }
+            if diagnostics.is_empty() && files.is_empty() && lasting.is_empty() {
+                ui.label(RichText::new("No problem").weak());
+            }
+            let mut held = self.lines(&files);
+            let mut reveal = self.follow(ui, &held);
+            reveal |= self.keys(ui, published, &files, &mut held, &mut asked);
+            let (room, seen) = lines::room(ui, held.len());
+            let at = held.iter().position(|line| self.is_at(line));
+            if let Some(nth) = at.filter(|_| reveal) {
+                ui.scroll_to_rect(lines::place(room, nth), None);
+            }
+            // The one that has the keyboard is drawn out of sight too, or it loses it.
+            let out_of_sight = at.filter(|nth| !seen.contains(nth) && self.has_keyboard(ui.ctx()));
+            for nth in seen.chain(out_of_sight) {
+                let Some(line) = held.get(nth) else { continue };
+                let rect = lines::place(room, nth);
+                if self.one(ui, rect, line)
+                    && let Some(to) = line.leads(published)
+                {
+                    asked = Some(to);
+                }
+                if line.nth.is_some() && right_clicked(ui, rect) {
+                    clicked = Some((line.whole(), Some(line.topic())));
+                }
+            }
+        });
+        line_menu(ui, "problems", clicked, help).map(|about| Asked::Help(Box::new(about))).or(asked)
+    }
+
+    /// What the filters let through: under each file the error of the text typed, then its errors, then its warnings.
+    fn files<'a>(&self, published: &'a Published, shown: &Shown, diagnostics: &'a [Diagnostic], unparsed: &'a [Unparsed<'a>]) -> Files<'a> {
+        let shown_file = shown
+            .function
+            .as_ref()
+            .and_then(|function| published.functions.iter().find(|listed| listed.function == *function))
+            .map(|listed| listed.file.as_str());
+        let listed = |file: &str| !self.shown_only || shown_file == Some(file);
+        let mut files = Files::new();
+        for text in unparsed.iter().filter(|text| listed(text.file)) {
+            files.entry(text.file).or_default().push(What::Typed(text));
+        }
+        let (errors, warnings): (Vec<&Diagnostic>, Vec<&Diagnostic>) =
+            diagnostics.iter().filter(|diagnostic| listed(&diagnostic.file)).partition(|diagnostic| diagnostic.severity() == Severity::Error);
+        let warnings = warnings.into_iter().filter(|_| !self.errors_only);
+        for diagnostic in errors.into_iter().chain(warnings) {
+            files.entry(diagnostic.file.as_str()).or_default().push(What::Found(diagnostic));
+        }
+        files
+    }
+
+    /// The lines of `files`, without those of a file folded.
+    fn lines<'a>(&self, files: &Files<'a>) -> Vec<Held<'a>> {
+        let mut lines = Vec::new();
+        for (&file, problems) in files {
+            lines.push(Held { file, nth: None, what: What::File(problems.len()) });
+            if !self.folded.contains(file) {
+                lines.extend(problems.iter().enumerate().map(|(nth, what)| Held { file, nth: Some(nth), what: *what }));
+            }
+        }
+        lines
+    }
+
+    fn is_at(&self, line: &Held<'_>) -> bool {
+        self.at.as_ref().is_some_and(|(file, nth)| file == line.file && *nth == line.nth)
+    }
+
+    /// The keyboard is on `line` from now on.
+    fn go(&mut self, line: &Held<'_>) {
+        self.at = Some((line.file.to_owned(), line.nth));
+        self.about = Some(line.topic());
+    }
+
+    /// When the line that had the keyboard is gone: the last one of its file, else the next file, else the last line. `true`: it
+    /// still had it, and the new one is scrolled to.
+    fn follow(&mut self, ui: &egui::Ui, lines: &[Held<'_>]) -> bool {
+        let Some((file, _)) = self.at.as_ref().filter(|_| !lines.iter().any(|line| self.is_at(line))) else { return false };
+        let had = self.has_keyboard(ui.ctx());
+        let of_file = lines.iter().rfind(|line| line.file == file);
+        let next = of_file.or_else(|| lines.iter().find(|line| line.file > file.as_str())).or(lines.last());
+        self.at = None;
+        self.about = None;
+        let Some(next) = next else { return false };
+        self.go(next);
+        if had {
+            lines::focus(ui, next.id());
+        }
+        had
+    }
+
+    fn turn(&mut self, file: &str) {
+        if !self.folded.remove(file) {
+            self.folded.insert(file.to_owned());
+        }
+    }
+
+    /// The keys, while a line has the keyboard. `true`: that line changed, and is scrolled to.
+    fn keys<'a>(&mut self, ui: &egui::Ui, published: &Published, files: &Files<'a>, held: &mut Vec<Held<'a>>, asked: &mut Option<Asked>) -> bool {
+        let Some(mut at) = held.iter().position(|line| self.is_at(line)) else { return false };
+        // Nor behind a dialog.
+        if !self.has_keyboard(ui.ctx()) || !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
+            return false;
+        }
+        let page = (ui.clip_rect().height() / lines::HEIGHT) as usize;
+        let mut reveal = false;
+        while let Some((key, _, _)) = lines::next_key(ui, &[Key::Enter]) {
+            let Some(line) = held.get(at).copied() else { break };
+            let step = match key {
+                Key::Enter if line.nth.is_none() => Some(Step::Turn),
+                Key::Enter => {
+                    *asked = line.leads(published).or(asked.take());
+                    None
+                }
+                _ => {
+                    let places: Vec<Place> = held.iter().map(|line| self.place(line)).collect();
+                    lines::step(&places, at, key, page.saturating_sub(1))
+                }
+            };
+            match step {
+                Some(Step::Go(to)) => {
+                    if let Some(line) = held.get(to) {
+                        lines::focus(ui, line.id());
+                        self.go(line);
+                        at = to;
+                    }
+                    reveal = true;
+                }
+                Some(Step::Turn) => {
+                    self.turn(line.file);
+                    *held = self.lines(files);
+                }
+                None => {}
+            }
+        }
+        reveal
+    }
+
+    fn place(&self, line: &Held<'_>) -> Place {
+        let holds = line.nth.is_none();
+        Place { depth: usize::from(!holds), open: holds.then(|| !self.folded.contains(line.file)), stop: true }
+    }
+
+    /// Draws a line. Whether it is a problem that was clicked: a file folds or unfolds.
+    fn one(&mut self, ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>) -> bool {
+        let (message, tail) = (held.message(), held.tail());
+        let place = self.place(held);
+        let at = tail.as_ref().map(|at| format!(":{at}")).unwrap_or_default();
+        let line = Line { depth: place.depth, open: place.open, tail: tail.as_deref(), ..Line::new(Icon::Problems, &message) };
+        let says;
+        let line = match held.what {
+            What::File(count) => {
+                let folder = held.file.rsplit_once('/').map(|(folder, _)| folder);
+                let of = folder.map(|folder| format!("  {folder}")).unwrap_or_default();
+                says = format!("{message}{of}  ({})", counted(count as u64, "problem"));
+                Line { icon: Icon::File, aside: folder, tone: Tone::Holder, says: Some(&says), ..line }
+            }
+            What::Typed(_) => {
+                says = format!("error, not written{at}  {message}");
+                Line { code: Some(NO_CODE), tone: Tone::ErrorIcon, says: Some(&says), ..line }
+            }
+            What::Found(diagnostic) => {
+                let (severity, code) = (diagnostic.severity(), diagnostic.code().as_str());
+                says = format!("{} {code}{at}  {message}", severity.as_str());
+                let (icon, tone) = if severity == Severity::Error { (Icon::Problems, Tone::ErrorIcon) } else { (Icon::Warning, Tone::WarningIcon) };
+                Line { icon, code: Some(code), tone, says: Some(&says), ..line }
+            }
+        };
+        let id = held.id();
+        let mut response = lines::show(ui, id, rect, &line);
+        if held.nth.is_some() {
+            help_on::note(ui, rect, || On::Topic(held.topic()));
+        }
+        if response.hovered() {
+            response = response.on_hover_text(held.whole());
+        }
+        // The keyboard stays on the line, for the arrows to go on from it.
+        if response.clicked() {
+            lines::focus(ui, id);
+        }
+        if response.has_focus() {
+            self.go(held);
+        }
+        if response.clicked() && held.nth.is_none() {
+            self.turn(held.file);
+            ui.ctx().request_repaint();
+            return false;
+        }
+        response.clicked()
+    }
+}
+
+/// The problems of LabCraft itself, at the top of `Problems` whatever its filters (ide.md 4): each with what it offers.
+fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], clicked: &mut Option<(String, Option<Topic>)>) -> Option<Asked> {
+    let mut asked = None;
+    ui.label(RichText::new("LabCraft").strong().small());
+    for notice in lasting {
+        let top = ui.cursor().top();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(&notice.text).color(ui.visuals().warn_fg_color));
+            match &notice.offer {
+                Some(Offer::OpenFile(path)) if ui.button("Open the file").on_hover_text(path.display().to_string()).clicked() => {
+                    asked = Some(Asked::OpenFile(path.clone()));
+                }
+                Some(Offer::ShowText(file)) if ui.button("Show the text").clicked() => asked = Some(Asked::ShowText { file: file.clone() }),
+                _ => {}
+            }
+        });
+        let about = || Topic::said(Said::LabCraft, &notice.text);
+        help_on::note(ui, line_from(ui, top), || On::Topic(about()));
+        if line_clicked(ui, top) {
+            *clicked = Some((notice.to_copy(), Some(about())));
+        }
+    }
+    asked
+}

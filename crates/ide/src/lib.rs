@@ -93,6 +93,7 @@ mod panels;
 mod picks;
 mod pill;
 mod planned;
+mod problems;
 mod project;
 mod queue_depths;
 mod reopen;
@@ -554,7 +555,7 @@ pub struct Ide {
     help: foot::Keyboard,
     /// What F1 is on, and what it made the help speak of.
     help_on: help_on::Follow,
-    problems: panels::ProblemsFilter,
+    problems: problems::Problems,
     /// The field of "New function" in `Project`, and the answer it waits for (ide.md 4).
     new_function: panels::NewFunction,
     /// The lines of `Project`.
@@ -827,7 +828,7 @@ impl Ide {
             inspected: HashMap::new(),
             help: foot::Keyboard::default(),
             help_on: help_on::Follow::default(),
-            problems: panels::ProblemsFilter::default(),
+            problems: problems::Problems::default(),
             new_function: panels::NewFunction::default(),
             project_tree: project::Tree::default(),
             search: search::Search::default(),
@@ -1440,9 +1441,9 @@ impl Ide {
         if self.panel_focus.as_ref().is_some_and(|(_, id)| !ctx.memory(|memory| memory.has_focus(*id))) {
             self.panel_focus = None;
         }
-        // Neither a line of `Project` or of the form of a type nor the toggle of a view takes text.
+        // Neither a line of `Project`, of `Problems` or of the form of a type nor the toggle of a view takes text.
         self.keys_on = self.keys_on.filter(|id| ctx.memory(|memory| memory.has_focus(*id)));
-        self.help_on.follow(ctx, self.project_tree.has_keyboard(ctx), self.palette.is_open());
+        self.help_on.follow(ctx, self.list_with_keyboard(ctx), self.palette.is_open());
         let typing = self.typing(ctx);
         self.text_focus = self.text_in_focus(ctx).map(str::to_owned);
         self.text_last = self.text_focus.is_some() || (self.text_last && self.canvas_focus.is_none());
@@ -1512,10 +1513,16 @@ impl Ide {
         let no_text = self.canvas_focus.is_some()
             || self.panel_focus.is_some()
             || self.keys_on.is_some()
-            || self.project_tree.has_keyboard(ctx)
+            || self.list_with_keyboard(ctx).is_some()
             || self.search.has_keyboard(ctx)
             || self.form_has_keyboard(ctx);
         ctx.egui_wants_keyboard_input() && !no_text
+    }
+
+    /// The list of which a line has the keyboard.
+    fn list_with_keyboard(&self, ctx: &egui::Context) -> Option<Pane> {
+        let of_problems = || self.problems.has_keyboard(ctx).then_some(Pane::Problems);
+        self.project_tree.has_keyboard(ctx).then_some(Pane::Project).or_else(of_problems)
     }
 
     /// Whether a line of the form of a type has the keyboard.
@@ -2070,9 +2077,10 @@ impl Ide {
         Some(window)
     }
 
-    /// What the help says of the line of `Project` that has the keyboard.
+    /// What the help says of the line of `Project` or of `Problems` that has the keyboard.
     fn line_on(&self, view: &Published) -> Option<help_on::Topic> {
-        self.help_on.on_line.then(|| self.project_tree.topic(view, &self.callables)).flatten()
+        let list = self.help_on.on_line.as_ref()?;
+        if *list == Pane::Problems { self.problems.topic() } else { self.project_tree.topic(view, &self.callables) }
     }
 
     /// The terminal of a node in focus on the canvas of the window `shown`, when nothing is selected there: the canvas alone holds it.
@@ -2159,6 +2167,7 @@ impl Ide {
         self.deleting.clear();
         self.project_tree.new_project();
         self.search = search::Search::default();
+        self.problems.new_project();
     }
 
     /// The texts of the views `Text`, shown or not: their replies, a read after a check, a write after a pause of the keys
@@ -7031,14 +7040,14 @@ impl Content<'_> {
                 None
             }
             Pane::Problems => {
-                let unparsed: Vec<panels::Unparsed<'_>> = self
+                let unparsed: Vec<problems::Unparsed<'_>> = self
                     .ide
                     .texts
                     .values()
-                    .filter_map(|editing| editing.unparsed().map(|(message, line)| panels::Unparsed { file: &editing.file, message, line }))
+                    .filter_map(|editing| editing.unparsed().map(|(message, line)| problems::Unparsed { file: &editing.file, message, line }))
                     .collect();
                 let help = keys::key_of(&self.ide.keymap, &CommandRef::new(keys::HELP));
-                panels::problems(ui, view, focused, &mut self.ide.problems, &self.ide.lasting, &unparsed, help.as_deref())
+                self.ide.problems.show(ui, view, focused, &self.ide.lasting, &unparsed, help.as_deref())
             }
             Pane::Run => {
                 let said = self.ide.run_said(focused.function.as_deref(), ui.input(|input| input.time));
