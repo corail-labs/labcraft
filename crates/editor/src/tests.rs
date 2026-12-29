@@ -4247,4 +4247,3 @@ fn a_redraw_that_removes_a_body_keeps_the_wire_and_the_focus_on_its_terminal() {
     let focus = canvas.port_focus.and_then(|at| after.ports.get(at));
     assert!(focus.is_some_and(|port| port.name == "t" && Some(port.body) == body), "the focus on t was dropped or moved");
 }
->
