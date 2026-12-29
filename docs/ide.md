@@ -823,6 +823,9 @@ not read opens on `Text`.
     type of the default (notation 2.6); the type of a terminal is chosen from that list too;
   - several: how many, and `Placement` of the nodes among them.
 
+  What leaves the drawing is selected no more, whether it is deleted, undone or taken out of the file by another program: the `Inspector` then
+  shows what is left of the selection, or the function.
+
   `Placement` has the position as a choice, `Automatic` or `Fixed`: `Fixed` fixes the thing where it is drawn (`node.place`,
   `terminal.move`, `panel.move`), and `Automatic` gives it back to the automatic placement, which can move it at once (`layout.arrange`).
   A place typed fixes it too. For several nodes, neither is lit when some are fixed and others not, and a click is for

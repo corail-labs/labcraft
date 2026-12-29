@@ -645,6 +645,8 @@ pub struct Ide {
     /// The selections asked of the session (`view.select`), with what they asked: one refused for a name by its line is
     /// asked again without them (`@N`, commands.md 9.2, names nothing in a file that canonical form would reorder).
     selecting: Vec<(Selection, String, Reply)>,
+    /// The generation of the view in which the last of `selecting` was answered: that view can still hold the selection before it.
+    selected_in: Option<u64>,
     /// The function whose canvas had the keyboard, and the widget of that canvas: the keys of the canvas act on it while
     /// egui still gives it the focus (notation 2.6).
     canvas_focus: Option<(String, egui::Id)>,
@@ -912,6 +914,7 @@ impl Ide {
             types: None,
             untyped: None,
             selecting: Vec::new(),
+            selected_in: None,
             running: None,
             panel_values: None,
             operator: operator::OperatorWindow::default(),
@@ -2543,9 +2546,13 @@ impl Ide {
             self.ask_select(host, &function, asked);
         }
         let mut again = Vec::new();
+        let selected_in = &mut self.selected_in;
         self.selecting.retain(|(selection, function, reply)| match reply.take() {
             None => true,
-            Some(Ok(_)) => false,
+            Some(Ok(_)) => {
+                *selected_in = Some(view.generation);
+                false
+            }
             Some(Err(error)) => {
                 let without = without_lines(selection);
                 if without != *selection {
@@ -4948,6 +4955,15 @@ impl Ide {
         if let Some(left_out) = quick.bends.as_ref().map(|bends| bends.left_out).filter(|left_out| *left_out > 0) {
             self.messages.say(Kind::Tip, labcraft_editor::bends_left_out(left_out));
         }
+    }
+
+    /// Whether an edit of `function`, or the selection asked for after one, has no answer yet, or one that `view` can be older than.
+    fn edit_waits(&self, view: &Published, function: &str) -> bool {
+        self.edits.iter().any(|(of, ..)| of == function)
+            || self.field_edits.iter().any(|(of, ..)| of == function)
+            || self.inspector_renames.iter().any(|(of, ..)| of == function)
+            || self.selecting.iter().any(|(_, of, _)| of == function)
+            || self.selected_in == Some(view.generation)
     }
 
     /// What the session holds selected on the canvas of `function`, none when no window shows it.
@@ -7477,6 +7493,11 @@ impl Content<'_> {
     fn inspector_and_help(&mut self, ui: &mut egui::Ui, shown: &WindowShown, editable_panel: bool, detached: Option<&str>) {
         let view = self.view;
         let ide = &mut *self.ide;
+        // Not while an edit waits: what it renames is found by its old name until the answer gives the new one.
+        let settled = shown.function.as_deref().filter(|function| !ide.edit_waits(view, function));
+        let left = settled.and_then(|_| inspect::still_drawn(&shown.selection, shown.drawing.as_deref()?));
+        let left = left.map(|selection| WindowShown { selection, ..shown.clone() });
+        let shown = left.as_ref().unwrap_or(shown);
         let terminal = ide.terminal_on(shown);
         let topic = ide.help_on.pinned(detached, shown, terminal.as_ref()).or_else(|| terminal.map(Arc::new));
         let subject = help::Subject::of(topic.as_deref(), view, shown, &ide.callables);

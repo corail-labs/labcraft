@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use kit_shell::inspector::{self, Field, Page, Section};
 use labcraft_diagram::{Drawing, Overlay, Placed};
 use labcraft_engine::view::{Listed, Published, Selection, Shown};
+use labcraft_types::WireName;
 use labcraft_types::listing::Slot;
 use serde_json::{Value, json};
 
@@ -87,6 +88,22 @@ impl<'a> Selected<'a> {
             (nodes, _, terminals) => Selected::Several(nodes.len(), values.len(), terminals.len()),
         }
     }
+}
+
+/// What is left of `selection` once `drawing` has lost some of what it names: what is deleted, or goes by an undo or a change of the file, is
+/// selected no more (ide.md 4). None when all of it is there.
+pub(crate) fn still_drawn(selection: &Selection, drawing: &Drawing) -> Option<Selection> {
+    let node = |name: &String| drawing.placed.iter().any(|placed| placed.name == *name);
+    let wire = |name: &WireName| drawing.groups.iter().any(|group| group.wire.as_ref().is_some_and(|wire| wire.named.contains(name)));
+    let terminal = |name: &String| drawing.hints.iter().any(|hint| hint.selects.as_ref() == Some(name));
+    if selection.nodes.iter().all(node) && selection.wires.iter().all(wire) && selection.terminals.iter().all(terminal) {
+        return None;
+    }
+    let mut left = selection.clone();
+    left.nodes.retain(node);
+    left.wires.retain(wire);
+    left.terminals.retain(terminal);
+    Some(left)
 }
 
 /// [`inspector`], whose fields edit when the page is enabled.
