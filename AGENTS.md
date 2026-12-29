@@ -72,7 +72,8 @@ English (D-21).
 4. **Prove it.** Run `cargo xtask ci` (`cargo xtask setup` installs what it needs, except Node.js), and give in the pull
    request the commands you ran and their output, or a picture for a change that shows: the template asks for each. When `ci`
    does not fit your machine (too little memory or time), run at least `cargo xtask lint`, which builds the whole
-   workspace with clippy, and `cargo test -p CRATE` for each crate you changed; say in the pull request what you did
+   workspace with clippy, and the tests of the crates you changed, all in one command: `cargo test -p CRATE_A -p CRATE_B`.
+   One command for each crate would compile many of the same dependencies again. Say in the pull request what you did
    not run. A branch that changes only prose may run `cargo xtask ci --changed`: it asks
    `.github/scripts/code-changed.sh`, and when the branch changes only prose it runs the lint of the documents alone
    and says what it skipped.
