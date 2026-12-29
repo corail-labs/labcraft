@@ -152,28 +152,28 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="1733" y="514" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-error); stroke-width: 1.5"/>
 <rect x="176" y="469" width="6" height="6" style="fill: var(--wire-resource)"/>
 <rect x="192" y="469" width="6" height="6" style="fill: var(--wire-resource)"/>
-<text x="184.29" y="475.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="183.09" y="475.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="179" cy="496" r="3" style="fill: var(--wire-data)"/>
 <circle cx="195" cy="496" r="3" style="fill: var(--wire-data)"/>
-<text x="184.29" y="499.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="183.09" y="499.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="176,573 182,576 176,579 178,576" style="fill: var(--wire-error)"/>
 <polygon points="192,573 198,576 192,579 194,576" style="fill: var(--wire-error)"/>
-<text x="184.29" y="579.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="183.09" y="579.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="176,517 182,520 176,523 178,520" style="fill: var(--wire-error)"/>
 <polygon points="192,517 198,520 192,523 194,520" style="fill: var(--wire-error)"/>
-<text x="184.29" y="523.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="183.09" y="523.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="1744" y="469" width="6" height="6" style="fill: var(--wire-resource)"/>
 <rect x="1728" y="469" width="6" height="6" style="fill: var(--wire-resource)"/>
-<text x="1736.29" y="475.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1735.09" y="475.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="1747" cy="496" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="1731" cy="496" r="3" style="fill: var(--wire-data)"/>
-<text x="1736.29" y="499.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1735.09" y="499.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="1744,573 1750,576 1744,579 1746,576" style="fill: var(--wire-error)"/>
 <polygon points="1728,573 1734,576 1728,579 1730,576" style="fill: var(--wire-error)"/>
-<text x="1736.29" y="579.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1735.09" y="579.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="1744,517 1750,520 1744,523 1746,520" style="fill: var(--wire-error)"/>
 <polygon points="1728,517 1734,520 1728,523 1730,520" style="fill: var(--wire-error)"/>
-<text x="1736.29" y="523.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1735.09" y="523.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="199" y="466.18" width="50.14" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="203" y="475.65" font-size="10" style="fill: var(--node-title)">current</text>
 <rect x="199" y="490.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>

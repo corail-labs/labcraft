@@ -226,10 +226,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="1069" y="306" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-error); stroke-width: 1.5"/>
 <circle cx="267" cy="120" r="3" style="fill: var(--wire-data)"/>
 <circle cx="283" cy="120" r="3" style="fill: var(--wire-data)"/>
-<text x="272.29" y="123.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="271.09" y="123.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="264,309 270,312 264,315 266,312" style="fill: var(--wire-error)"/>
 <polygon points="280,309 286,312 280,315 282,312" style="fill: var(--wire-error)"/>
-<text x="272.29" y="315.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="271.09" y="315.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="267" cy="240" r="3" style="fill: var(--wire-data)"/>
 <circle cx="283" cy="240" r="3" style="fill: var(--wire-data)"/>
 <circle cx="267" cy="192" r="3" style="fill: var(--wire-data)"/>
@@ -244,10 +244,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="283" cy="216" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1083" cy="120" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1067" cy="120" r="3" style="fill: var(--wire-data)"/>
-<text x="1072.29" y="123.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1071.09" y="123.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="1080,309 1086,312 1080,315 1082,312" style="fill: var(--wire-error)"/>
 <polygon points="1064,309 1070,312 1064,315 1066,312" style="fill: var(--wire-error)"/>
-<text x="1072.29" y="315.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1071.09" y="315.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="287" y="114.18" width="34.28" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="291" y="123.65" font-size="10" style="fill: var(--node-title)">v</text>
 <text x="301.02" y="123.28" font-size="9" style="fill: var(--ink-muted)">[V]</text>

@@ -69,6 +69,18 @@ fn a_square_has_a_terminal_on_each_side_and_is_full_for_a_passage_alone() {
     assert!(Crossing::of(&in_an_arm).is_none() && in_an_arm.bare());
 }
 
+/// The arrow of a carry is in the middle of its square, as large as the other signs: at 13, 1017/2048 of it high from the baseline (read
+/// in Hack), 6.46, so that the baseline is 3.23 under the middle; its cell of 1233/2048, 7.83, starts 3.91 before it.
+#[test]
+fn the_arrow_of_a_carry_is_in_the_middle_of_its_square() {
+    let of = terminal(Edge::Register, 0, None);
+    let drawn = Crossing::of(&of).unwrap().drawn((0, 0), false);
+    let arrow = drawn.fine.iter().find_map(|shape| if let Shape::Text { x, y, size, .. } = shape { Some((*x, *y, *size)) } else { None });
+    let (x, y, size) = arrow.expect("the arrow");
+    assert_eq!(size, 1300);
+    assert!((x + 391).abs() <= 2 && (y - 323).abs() <= 2, "{x}, {y}");
+}
+
 /// The array that a `for` takes apart is outside, that of a `collect` too, each with one bracket, on the side of its wire.
 #[test]
 fn an_array_has_its_bracket_on_the_side_of_its_wire() {

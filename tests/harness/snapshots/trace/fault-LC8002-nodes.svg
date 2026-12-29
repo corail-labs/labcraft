@@ -57,10 +57,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="346" y="130" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="72" cy="136" r="3" style="fill: var(--wire-data)"/>
 <circle cx="88" cy="136" r="3" style="fill: var(--wire-data)"/>
-<text x="77.29" y="139.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="76.09" y="139.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="360" cy="136" r="3" style="fill: var(--wire-data)"/>
 <circle cx="344" cy="136" r="3" style="fill: var(--wire-data)"/>
-<text x="349.29" y="139.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="348.09" y="139.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="92" y="130.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="96" y="139.65" font-size="10" style="fill: var(--node-title)">i</text>
 <rect x="295.88" y="130.18" width="44.12" height="11.64" style="fill: var(--frame-fill-1)"/>

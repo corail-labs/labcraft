@@ -138,10 +138,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="957" y="602" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="363" cy="504" r="3" style="fill: var(--wire-data)"/>
 <circle cx="379" cy="504" r="3" style="fill: var(--wire-data)"/>
-<text x="368.29" y="507.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="367.09" y="507.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="363" cy="608" r="3" style="fill: var(--wire-data)"/>
 <circle cx="379" cy="608" r="3" style="fill: var(--wire-data)"/>
-<text x="368.29" y="611.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="367.09" y="611.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="363" cy="656" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <circle cx="379" cy="656" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <circle cx="363" cy="680" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
@@ -150,10 +150,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="379" cy="632" r="3" style="fill: var(--wire-data)"/>
 <circle cx="971" cy="504" r="3" style="fill: var(--wire-data)"/>
 <circle cx="955" cy="504" r="3" style="fill: var(--wire-data)"/>
-<text x="960.29" y="507.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="959.09" y="507.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="971" cy="608" r="3" style="fill: var(--wire-data)"/>
 <circle cx="955" cy="608" r="3" style="fill: var(--wire-data)"/>
-<text x="960.29" y="611.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="959.09" y="611.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="383" y="498.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="387" y="507.65" font-size="10" style="fill: var(--node-title)">n</text>
 <rect x="383" y="602.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
@@ -208,14 +208,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="941" y="1266" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-error); stroke-width: 1.5"/>
 <polygon points="360,1269 366,1272 360,1275 362,1272" style="fill: var(--wire-error)"/>
 <polygon points="376,1269 382,1272 376,1275 378,1272" style="fill: var(--wire-error)"/>
-<text x="368.29" y="1275.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="367.09" y="1275.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="363" cy="944" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <circle cx="379" cy="944" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <circle cx="363" cy="1096" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <circle cx="379" cy="1096" r="3" style="fill: var(--node-fill); stroke: var(--wire-channel); stroke-width: 1.5"/>
 <polygon points="952,1269 958,1272 952,1275 954,1272" style="fill: var(--wire-error)"/>
 <polygon points="936,1269 942,1272 936,1275 938,1272" style="fill: var(--wire-error)"/>
-<text x="944.29" y="1275.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="943.09" y="1275.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="383" y="1266.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="387" y="1275.65" font-size="10" style="fill: var(--node-title)">e</text>
 <rect x="383" y="938.18" width="56.16" height="11.64" style="fill: var(--frame-fill-1)"/>

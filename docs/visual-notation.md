@@ -1040,7 +1040,7 @@ chain crosses the frame in a straight line (2.1).
   | Square | What crosses |
   |---|---|
   | full | the value as it is: an outer value read inside, an output of a `match`, a `handle` or an `events` |
-  | hollow, `↻` | a carry, on both edges (5.1) |
+  | hollow, `↻`, at 13, its arrow in the middle of the square | a carry, on both edges (5.1) |
   | hollow, two chevrons `››` | the array that a `for` goes through, one element at a time |
   | hollow, the bounds `0..10` | the range that a `for` goes through |
   | hollow, a pile of three lines | a `collect` |

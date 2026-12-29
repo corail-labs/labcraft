@@ -54,12 +54,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="533" y="170" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="115" cy="176" r="3" style="fill: var(--wire-data)"/>
 <circle cx="131" cy="176" r="3" style="fill: var(--wire-data)"/>
-<text x="120.29" y="179.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="119.09" y="179.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="115" cy="200" r="3" style="fill: var(--wire-data)"/>
 <circle cx="131" cy="200" r="3" style="fill: var(--wire-data)"/>
 <circle cx="547" cy="176" r="3" style="fill: var(--wire-data)"/>
 <circle cx="531" cy="176" r="3" style="fill: var(--wire-data)"/>
-<text x="536.29" y="179.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="535.09" y="179.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="135" y="170.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="139" y="179.65" font-size="10" style="fill: var(--node-title)">c</text>
 <rect x="135" y="194.18" width="38.1" height="11.64" style="fill: var(--frame-fill-1)"/>

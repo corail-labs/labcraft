@@ -315,22 +315,22 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="2597" y="738" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="451" cy="440" r="3" style="fill: var(--wire-data)"/>
 <circle cx="467" cy="440" r="3" style="fill: var(--wire-data)"/>
-<text x="456.29" y="443.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="455.09" y="443.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="451" cy="520" r="3" style="fill: var(--wire-data)"/>
 <circle cx="467" cy="520" r="3" style="fill: var(--wire-data)"/>
-<text x="456.29" y="523.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="455.09" y="523.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="451" cy="624" r="3" style="fill: var(--wire-data)"/>
 <circle cx="467" cy="624" r="3" style="fill: var(--wire-data)"/>
-<text x="456.29" y="627.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="455.09" y="627.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="451" cy="648" r="3" style="fill: var(--wire-data)"/>
 <circle cx="467" cy="648" r="3" style="fill: var(--wire-data)"/>
-<text x="456.29" y="651.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="455.09" y="651.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="451" cy="672" r="3" style="fill: var(--wire-data)"/>
 <circle cx="467" cy="672" r="3" style="fill: var(--wire-data)"/>
-<text x="456.29" y="675.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="455.09" y="675.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="451" cy="696" r="3" style="fill: var(--wire-data)"/>
 <circle cx="467" cy="696" r="3" style="fill: var(--wire-data)"/>
-<text x="456.29" y="699.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="455.09" y="699.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="451" cy="792" r="3" style="fill: var(--wire-data)"/>
 <circle cx="467" cy="792" r="3" style="fill: var(--wire-data)"/>
 <circle cx="451" cy="768" r="3" style="fill: var(--wire-data)"/>
@@ -339,22 +339,22 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="467" cy="816" r="3" style="fill: var(--wire-data)"/>
 <circle cx="2611" cy="440" r="3" style="fill: var(--wire-data)"/>
 <circle cx="2595" cy="440" r="3" style="fill: var(--wire-data)"/>
-<text x="2600.29" y="443.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2599.09" y="443.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="2611" cy="520" r="3" style="fill: var(--wire-data)"/>
 <circle cx="2595" cy="520" r="3" style="fill: var(--wire-data)"/>
-<text x="2600.29" y="523.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2599.09" y="523.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="2611" cy="624" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="2595" cy="624" r="3" style="fill: var(--wire-data)"/>
-<text x="2600.29" y="627.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2599.09" y="627.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="2611" cy="648" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="2595" cy="648" r="3" style="fill: var(--wire-data)"/>
-<text x="2600.29" y="651.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2599.09" y="651.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="2611" cy="672" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="2595" cy="672" r="3" style="fill: var(--wire-data)"/>
-<text x="2600.29" y="675.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2599.09" y="675.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="2611" cy="696" r="3" style="fill: var(--wire-data)"/>
 <circle cx="2595" cy="696" r="3" style="fill: var(--wire-data)"/>
-<text x="2600.29" y="699.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2599.09" y="699.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="2611" cy="720" r="3" style="fill: var(--wire-data)"/>
 <polyline points="2614.5,717 2616.5,717 2616.5,723 2614.5,723" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="2595" cy="720" r="3" style="fill: var(--wire-data)"/>

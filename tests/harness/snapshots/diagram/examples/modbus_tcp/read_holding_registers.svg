@@ -821,12 +821,12 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="3000.33" y="475.28" font-size="9" style="fill: var(--node-title)">0..·</text>
 <polygon points="3008,541 3014,544 3008,547 3010,544" style="fill: var(--wire-error)"/>
 <polygon points="3024,541 3030,544 3024,547 3026,544" style="fill: var(--wire-error)"/>
-<text x="3016.29" y="547.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="3015.09" y="547.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="3008" y="517.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <rect x="3024" y="517.9" width="6" height="4.2" style="fill: var(--wire-data)"/>
 <polygon points="3384,541 3390,544 3384,547 3386,544" style="fill: var(--wire-error)"/>
 <polygon points="3368,541 3374,544 3368,547 3370,544" style="fill: var(--wire-error)"/>
-<text x="3376.29" y="547.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="3375.09" y="547.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="3387" cy="496" r="3" style="fill: var(--wire-data)"/>
 <polyline points="3390.5,493 3392.5,493 3392.5,499 3390.5,499" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="3371" cy="496" r="3" style="fill: var(--wire-data)"/>

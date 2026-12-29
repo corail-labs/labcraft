@@ -43,10 +43,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="410" y="338" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <polygon points="72,317 75,320 72,323 69,320" style="fill: var(--wire-data)"/>
 <polygon points="88,317 91,320 88,323 85,320" style="fill: var(--wire-data)"/>
-<text x="77.29" y="323.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="76.09" y="323.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="424,317 427,320 424,323 421,320" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <polygon points="408,317 411,320 408,323 405,320" style="fill: var(--wire-data)"/>
-<text x="413.29" y="323.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="412.09" y="323.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="424" cy="344" r="3" style="fill: var(--wire-data)"/>
 <polyline points="427.5,341 429.5,341 429.5,347 427.5,347" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="408" cy="344" r="3" style="fill: var(--wire-data)"/>

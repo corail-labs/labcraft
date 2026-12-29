@@ -75,10 +75,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="266" y="234" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="64" cy="216" r="3" style="fill: var(--wire-data)"/>
 <circle cx="80" cy="216" r="3" style="fill: var(--wire-data)"/>
-<text x="69.29" y="219.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="68.09" y="219.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="280" cy="216" r="3" style="fill: var(--wire-data)"/>
 <circle cx="264" cy="216" r="3" style="fill: var(--wire-data)"/>
-<text x="269.29" y="219.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="268.09" y="219.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="280" cy="240" r="3" style="fill: var(--wire-data)"/>
 <circle cx="264" cy="240" r="3" style="fill: var(--wire-data)"/>
 <polyline points="268.4,240 273.9,240" style="fill: none; stroke: var(--node-title); stroke-width: 1.2"/>

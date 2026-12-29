@@ -10,6 +10,10 @@ use crate::{extent, style};
 /// The corners of a square, in hundredths.
 const RADIUS: i64 = 240;
 
+/// The size of the `↻` of a carry, as high as the other signs, and how high its arrow stands on the baseline then, in Hack: 1017 of 2048.
+const CARRY: u32 = 1300;
+const CARRY_HEIGHT: i64 = CARRY as i64 * 1017 / 2048;
+
 /// From the middle of the square of a value that crosses an edge to the centre of each of its terminals (notation 5): the
 /// next line of the grid with the default values.
 pub fn terminal_at() -> i64 {
@@ -155,7 +159,8 @@ impl<'t> Crossing<'t> {
             paint: Paint::stroke(INK, 120),
         };
         match self.edge {
-            Edge::Register => vec![Text::new("\u{21BB}", 1, size::small()).centred(x, y, INK)],
+            // The arrow stands on the baseline and is lower than a capital: centred as one, it would hang low in the square.
+            Edge::Register => vec![Text::new("\u{21BB}", 1, CARRY).centred(x, y + CARRY_HEIGHT / 2 - size::half_cap(CARRY), INK)],
             Edge::Collect => [-270, 0, 270].map(|dy| line(&[(-320, dy), (320, dy)])).to_vec(),
             Edge::Last => vec![line(&[(-360, 0), (190, 0)]), line(&[(-20, -220), (200, 0), (-20, 220)]), line(&[(340, -300), (340, 300)])],
             Edge::In => [-260, 60].map(|dx| line(&[(dx, -260), (dx + 260, 0), (dx, 260)])).to_vec(),

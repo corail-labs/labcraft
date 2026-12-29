@@ -96,10 +96,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="262.1,157.4 264.7,160 262.1,162.6" style="fill: none; stroke: var(--node-title); stroke-width: 1.2"/>
 <polygon points="250.5,229 256.5,232 250.5,235 252.5,232" style="fill: var(--wire-error)"/>
 <polygon points="266.5,229 272.5,232 266.5,235 268.5,232" style="fill: var(--wire-error)"/>
-<text x="258.79" y="235.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="257.59" y="235.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="610.5,229 616.5,232 610.5,235 612.5,232" style="fill: var(--wire-error)"/>
 <polygon points="594.5,229 600.5,232 594.5,235 596.5,232" style="fill: var(--wire-error)"/>
-<text x="602.79" y="235.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="601.59" y="235.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="613.5" cy="184" r="3" style="fill: var(--wire-data)"/>
 <polyline points="617,181 619,181 619,187 617,187" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="597.5" cy="184" r="3" style="fill: var(--wire-data)"/>

@@ -167,14 +167,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="237.33" y="475.28" font-size="9" style="fill: var(--node-title)">0..2</text>
 <polygon points="245,541 251,544 245,547 247,544" style="fill: var(--wire-error)"/>
 <polygon points="261,541 267,544 261,547 263,544" style="fill: var(--wire-error)"/>
-<text x="253.29" y="547.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="252.09" y="547.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="245" y="517" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="249" y="517" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="261" y="517" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="265" y="517" width="2" height="6" style="fill: var(--wire-channel)"/>
 <polygon points="437,541 443,544 437,547 439,544" style="fill: var(--wire-error)"/>
 <polygon points="421,541 427,544 421,547 423,544" style="fill: var(--wire-error)"/>
-<text x="429.29" y="547.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="428.09" y="547.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="440" cy="496" r="3" style="fill: var(--wire-data)"/>
 <polyline points="443.5,493 445.5,493 445.5,499 443.5,499" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="424" cy="496" r="3" style="fill: var(--wire-data)"/>
@@ -227,14 +227,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <text x="237.33" y="291.28" font-size="9" style="fill: var(--node-title)">0..2</text>
 <polygon points="245,357 251,360 245,363 247,360" style="fill: var(--wire-error)"/>
 <polygon points="261,357 267,360 261,363 263,360" style="fill: var(--wire-error)"/>
-<text x="253.29" y="363.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="252.09" y="363.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="245" y="333" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="249" y="333" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="261" y="333" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="265" y="333" width="2" height="6" style="fill: var(--wire-channel)"/>
 <polygon points="437,357 443,360 437,363 439,360" style="fill: var(--wire-error)"/>
 <polygon points="421,357 427,360 421,363 423,360" style="fill: var(--wire-error)"/>
-<text x="429.29" y="363.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="428.09" y="363.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="440" cy="312" r="3" style="fill: var(--wire-data)"/>
 <polyline points="443.5,309 445.5,309 445.5,315 443.5,315" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="424" cy="312" r="3" style="fill: var(--wire-data)"/>
@@ -302,14 +302,14 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="256.6,125.4 259.2,128 256.6,130.6" style="fill: none; stroke: var(--node-title); stroke-width: 1.2"/>
 <polygon points="245,173 251,176 245,179 247,176" style="fill: var(--wire-error)"/>
 <polygon points="261,173 267,176 261,179 263,176" style="fill: var(--wire-error)"/>
-<text x="253.29" y="179.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="252.09" y="179.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="245" y="149" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="249" y="149" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="261" y="149" width="2" height="6" style="fill: var(--wire-channel)"/>
 <rect x="265" y="149" width="2" height="6" style="fill: var(--wire-channel)"/>
 <polygon points="557,173 563,176 557,179 559,176" style="fill: var(--wire-error)"/>
 <polygon points="541,173 547,176 541,179 543,176" style="fill: var(--wire-error)"/>
-<text x="549.29" y="179.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="548.09" y="179.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="268" y="122.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="272" y="131.65" font-size="10" style="fill: var(--node-title)">v</text>
 <rect x="268" y="170.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>

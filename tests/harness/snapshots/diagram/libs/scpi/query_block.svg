@@ -701,22 +701,22 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="1827.6,621.4 1830.2,624 1827.6,626.6" style="fill: none; stroke: var(--node-title); stroke-width: 1.2"/>
 <circle cx="1819" cy="680" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1835" cy="680" r="3" style="fill: var(--wire-data)"/>
-<text x="1824.29" y="683.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1823.09" y="683.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="1819,701 1822,704 1819,707 1816,704" style="fill: var(--wire-data)"/>
 <polygon points="1835,701 1838,704 1835,707 1832,704" style="fill: var(--wire-data)"/>
-<text x="1824.29" y="707.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1823.09" y="707.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="1819,725 1822,728 1819,731 1816,728" style="fill: var(--wire-data)"/>
 <polygon points="1835,725 1838,728 1835,731 1832,728" style="fill: var(--wire-data)"/>
-<text x="1824.29" y="731.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1823.09" y="731.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="2395" cy="680" r="3" style="fill: var(--wire-data)"/>
 <circle cx="2379" cy="680" r="3" style="fill: var(--wire-data)"/>
-<text x="2384.29" y="683.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2383.09" y="683.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="2395,701 2398,704 2395,707 2392,704" style="fill: var(--wire-data)"/>
 <polygon points="2379,701 2382,704 2379,707 2376,704" style="fill: var(--wire-data)"/>
-<text x="2384.29" y="707.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2383.09" y="707.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="2395,725 2398,728 2395,731 2392,728" style="fill: var(--wire-data)"/>
 <polygon points="2379,725 2382,728 2379,731 2376,728" style="fill: var(--wire-data)"/>
-<text x="2384.29" y="731.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="2383.09" y="731.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="1839" y="618.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="1843" y="627.65" font-size="10" style="fill: var(--node-title)">v</text>
 <rect x="1839" y="674.18" width="38.1" height="11.64" style="fill: var(--frame-fill-1)"/>

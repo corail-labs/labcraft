@@ -173,23 +173,23 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="1679.5" y="1466" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-error); stroke-width: 1.5"/>
 <polygon points="362.5,105 368.5,108 362.5,111" style="fill: var(--wire-data)"/>
 <polygon points="378.5,105 384.5,108 378.5,111" style="fill: var(--wire-data)"/>
-<text x="370.79" y="111.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="369.59" y="111.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="365.5" cy="1280" r="3" style="fill: var(--wire-data)"/>
 <circle cx="381.5" cy="1280" r="3" style="fill: var(--wire-data)"/>
-<text x="370.79" y="1283.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="369.59" y="1283.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="365.5" cy="1304" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="365.5" cy="1304" r="1.5" style="fill: var(--wire-data)"/>
 <polyline points="362,1301 360,1301 360,1307 362,1307" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="381.5" cy="1304" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="381.5" cy="1304" r="1.5" style="fill: var(--wire-data)"/>
 <polyline points="385,1301 387,1301 387,1307 385,1307" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
-<text x="370.79" y="1307.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="369.59" y="1307.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="365.5" cy="1328" r="3" style="fill: var(--wire-data)"/>
 <circle cx="381.5" cy="1328" r="3" style="fill: var(--wire-data)"/>
-<text x="370.79" y="1331.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="369.59" y="1331.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="362.5,1469 368.5,1472 362.5,1475 364.5,1472" style="fill: var(--wire-error)"/>
 <polygon points="378.5,1469 384.5,1472 378.5,1475 380.5,1472" style="fill: var(--wire-error)"/>
-<text x="370.79" y="1475.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="369.59" y="1475.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="362.5" y="1349" width="6" height="6" style="fill: var(--wire-resource)"/>
 <rect x="378.5" y="1349" width="6" height="6" style="fill: var(--wire-resource)"/>
 <circle cx="365.5" cy="1376" r="3" style="fill: var(--wire-data)"/>
@@ -204,23 +204,23 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="381.5" cy="1424" r="3" style="fill: var(--wire-data)"/>
 <polygon points="1690.5,105 1696.5,108 1690.5,111" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <polygon points="1674.5,105 1680.5,108 1674.5,111" style="fill: var(--wire-data)"/>
-<text x="1682.79" y="111.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1681.59" y="111.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="1693.5" cy="1280" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="1677.5" cy="1280" r="3" style="fill: var(--wire-data)"/>
-<text x="1682.79" y="1283.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1681.59" y="1283.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="1693.5" cy="1304" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="1693.5" cy="1304" r="1.5" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <polyline points="1697,1301 1699,1301 1699,1307 1697,1307" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="1677.5" cy="1304" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <circle cx="1677.5" cy="1304" r="1.5" style="fill: var(--wire-data)"/>
 <polyline points="1674,1301 1672,1301 1672,1307 1674,1307" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
-<text x="1682.79" y="1307.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1681.59" y="1307.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="1693.5" cy="1328" r="3" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="1677.5" cy="1328" r="3" style="fill: var(--wire-data)"/>
-<text x="1682.79" y="1331.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1681.59" y="1331.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="1690.5,1469 1696.5,1472 1690.5,1475 1692.5,1472" style="fill: var(--wire-error)"/>
 <polygon points="1674.5,1469 1680.5,1472 1674.5,1475 1676.5,1472" style="fill: var(--wire-error)"/>
-<text x="1682.79" y="1475.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1681.59" y="1475.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="385.5" y="102.18" width="38.1" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="389.5" y="111.65" font-size="10" style="fill: var(--node-title)">state</text>
 <rect x="385.5" y="1274.18" width="38.1" height="11.64" style="fill: var(--frame-fill-1)"/>

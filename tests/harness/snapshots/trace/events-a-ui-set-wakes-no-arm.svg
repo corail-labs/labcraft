@@ -87,10 +87,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="206.1,493.4 208.7,496 206.1,498.6" style="fill: none; stroke: var(--node-title); stroke-width: 1.2"/>
 <polygon points="194.5,565 200.5,568 194.5,571 196.5,568" style="fill: var(--wire-error)"/>
 <polygon points="210.5,565 216.5,568 210.5,571 212.5,568" style="fill: var(--wire-error)"/>
-<text x="202.79" y="571.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="201.59" y="571.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="498.5,565 504.5,568 498.5,571 500.5,568" style="fill: var(--wire-error)"/>
 <polygon points="482.5,565 488.5,568 482.5,571 484.5,568" style="fill: var(--wire-error)"/>
-<text x="490.79" y="571.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="489.59" y="571.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="217.5" y="490.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="221.5" y="499.65" font-size="10" style="fill: var(--node-title)">v</text>
 <rect x="217.5" y="562.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
@@ -123,10 +123,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="599.5" y="338" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.5"/>
 <polygon points="197.5,317 200.5,320 197.5,323 194.5,320" style="fill: var(--wire-data)"/>
 <polygon points="213.5,317 216.5,320 213.5,323 210.5,320" style="fill: var(--wire-data)"/>
-<text x="202.79" y="323.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="201.59" y="323.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="613.5,317 616.5,320 613.5,323 610.5,320" style="fill: var(--node-fill); stroke: var(--wire-data); stroke-width: 1.2"/>
 <polygon points="597.5,317 600.5,320 597.5,323 594.5,320" style="fill: var(--wire-data)"/>
-<text x="602.79" y="323.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="601.59" y="323.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="613.5" cy="344" r="3" style="fill: var(--wire-data)"/>
 <polyline points="617,341 619,341 619,347 617,347" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="597.5" cy="344" r="3" style="fill: var(--wire-data)"/>

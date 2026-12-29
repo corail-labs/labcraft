@@ -208,10 +208,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <rect x="1237" y="306" width="12" height="12" rx="2.4" style="fill: var(--node-fill); stroke: var(--wire-error); stroke-width: 1.5"/>
 <polygon points="235,181 238,184 235,187 232,184" style="fill: var(--wire-data)"/>
 <polygon points="251,181 254,184 251,187 248,184" style="fill: var(--wire-data)"/>
-<text x="240.29" y="187.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="239.09" y="187.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="232,309 238,312 232,315 234,312" style="fill: var(--wire-error)"/>
 <polygon points="248,309 254,312 248,315 250,312" style="fill: var(--wire-error)"/>
-<text x="240.29" y="315.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="239.09" y="315.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="232" y="213" width="6" height="6" style="fill: var(--wire-resource)"/>
 <rect x="248" y="213" width="6" height="6" style="fill: var(--wire-resource)"/>
 <circle cx="235" cy="240" r="3" style="fill: var(--wire-data)"/>
@@ -220,10 +220,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <circle cx="251" cy="264" r="3" style="fill: var(--wire-data)"/>
 <polygon points="1251,181 1254,184 1251,187 1248,184" style="fill: var(--wire-data)"/>
 <polygon points="1235,181 1238,184 1235,187 1232,184" style="fill: var(--wire-data)"/>
-<text x="1240.29" y="187.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1239.09" y="187.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <polygon points="1248,309 1254,312 1248,315 1250,312" style="fill: var(--wire-error)"/>
 <polygon points="1232,309 1238,312 1232,315 1234,312" style="fill: var(--wire-error)"/>
-<text x="1240.29" y="315.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="1239.09" y="315.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <rect x="255" y="178.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>
 <text x="259" y="187.65" font-size="10" style="fill: var(--node-title)">p</text>
 <rect x="255" y="306.18" width="14.02" height="11.64" style="fill: var(--frame-fill-1)"/>

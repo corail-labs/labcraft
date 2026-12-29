@@ -112,10 +112,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <polyline points="262.1,149.4 264.7,152 262.1,154.6" style="fill: none; stroke: var(--node-title); stroke-width: 1.2"/>
 <circle cx="253.5" cy="176" r="3" style="fill: var(--wire-data)"/>
 <circle cx="269.5" cy="176" r="3" style="fill: var(--wire-data)"/>
-<text x="258.79" y="179.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="257.59" y="179.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="557.5" cy="176" r="3" style="fill: var(--wire-data)"/>
 <circle cx="541.5" cy="176" r="3" style="fill: var(--wire-data)"/>
-<text x="546.79" y="179.28" font-size="9" style="fill: var(--node-title)">↻</text>
+<text x="545.59" y="179.22" font-size="13" style="fill: var(--node-title)">↻</text>
 <circle cx="557.5" cy="200" r="3" style="fill: var(--wire-data)"/>
 <polyline points="561,197 563,197 563,203 561,203" style="fill: none; stroke: var(--wire-data); stroke-width: 1.2"/>
 <circle cx="541.5" cy="200" r="3" style="fill: var(--wire-data)"/>
