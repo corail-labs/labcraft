@@ -375,3 +375,108 @@ fn a_line_under_its_header_says_which_view_has_the_keyboard() {
         shot(&mut harness, &format!("lines-centre-{theme}"));
     }
 }
+
+/// Runs a command of `Project` by its icon in the header, by the menu ⋮, or from the command palette.
+fn run_by(harness: &mut Harness<'_, State>, way: &str, id: &str, name: &str) {
+    let at = header(harness, "Project").expect("the header").rect().center();
+    harness.hover_at(at);
+    steps(harness, 2);
+    match way {
+        "icon" => click_role(harness, name, Role::Button),
+        "menu" => {
+            click_role(harness, "Menu of Project", Role::Button);
+            // Under the icon of the same name.
+            let row = harness.query_all_by_label(name).map(|node| node.rect()).max_by(|a, b| a.top().total_cmp(&b.top()));
+            click_at(harness, row.expect("the row").center(), Modifiers::NONE);
+        }
+        _ => run_in_palette(harness, id),
+    }
+    steps(harness, 4);
+}
+
+const WAYS: [&str; 3] = ["icon", "menu", "palette"];
+
+/// `Collapse all` folds the folders of the project alone: the root line and the shipped libraries stay as they are.
+#[test]
+fn collapse_all_folds_every_folder_of_the_project() {
+    for way in WAYS {
+        let mut harness = harness(fake_shipped(&FOLDERS));
+        click_line(&mut harness, "Shipped libraries");
+        click_line(&mut harness, "read_dc_volts");
+        run_by(&mut harness, way, "view.collapse_project", "Collapse all");
+        let open = ["p", "dmm_driver", "psu", "Shipped libraries"].map(|name| unfolded(&harness, name));
+        assert_eq!(open, [Some(true), Some(false), Some(false), Some(true)], "{way}");
+        assert!(line(&harness, "main").is_some() && line(&harness, "read_dc_volts").is_none() && line(&harness, "type Session").is_none(), "{way}");
+    }
+}
+
+/// `Show the current function` opens what holds the line of the tab shown, gives it the keyboard and scrolls to it.
+#[test]
+fn the_current_function_is_found_in_its_folders() {
+    let many: Vec<(String, String)> =
+        (0..60).map(|nth| (format!("/p/f{nth:02}.lcf"), READ.replace("read_dc_volts", &format!("f{nth:02}")))).collect();
+    let mut files: Vec<(&str, &str)> = many.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    files.push(("/p/psu/rails/wait_until_the_output_is_stable.lcf", WAIT));
+    files.push(("/p/psu/rails/Session.lct", SESSION));
+    for way in WAYS {
+        let mut harness = harness(fake_with(&files));
+        for (shows, name) in [
+            ("view.show_function {\"function\": \"psu.rails.wait_until_the_output_is_stable\"}", "wait_until_the_output_is_stable"),
+            ("view.show_file {\"file\": \"psu/rails/Session.lct\"}", "type Session"),
+        ] {
+            run_in_palette(&mut harness, shows);
+            run_by(&mut harness, way, "view.collapse_project", "Collapse all");
+            // In its middle: so many lines have a scroll bar at their right end.
+            let root = line(&harness, "p").expect("the root line").center();
+            click_at(&mut harness, root, Modifiers::NONE);
+            steps(&mut harness, 4);
+            assert_eq!((unfolded(&harness, "p"), line(&harness, "psu/rails")), (Some(false), None), "{way}: {name}");
+            run_by(&mut harness, way, "view.show_in_project", "Show the current function");
+            // The root line is open again, and far above what is in view.
+            assert_eq!(keyed(&harness).as_deref(), Some(name), "{way}");
+            let (found, top) = (line(&harness, name).unwrap(), header(&harness, "Project").unwrap().rect().bottom());
+            assert!(found.top() >= top && found.bottom() < 780.0, "{way}: {found:?} is in view");
+            // Back to the root line, for the next one.
+            press(&mut harness, Key::Home);
+        }
+    }
+}
+
+/// With no tab shown there is nothing to find: greyed in the header, with the reason on hover, and the command says it.
+#[test]
+fn without_a_tab_there_is_no_current_function() {
+    let mut harness = harness(fake_with(&FOLDERS));
+    run_in_palette(&mut harness, "view.close_all");
+    let at = header(&harness, "Project").unwrap().rect().center();
+    harness.hover_at(at);
+    steps(&mut harness, 2);
+    let icon = with_role(&harness, "Show the current function", Role::Button).expect("the icon");
+    assert!(icon.accesskit_node().is_disabled());
+    let at = icon.rect().center();
+    harness.hover_at(at);
+    steps(&mut harness, 60);
+    assert!(harness.query_by_label("Open a function or a type first").is_some(), "on hover");
+    assert_eq!(keyed(&harness), None);
+}
+
+/// The icons of the header show while the pointer is on the panel, and `Fold` folds its area; for the picture, in both themes.
+#[test]
+fn the_icons_of_the_header_show_under_the_pointer() {
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake_with(&FOLDERS), prefs_with("appearance.theme", json!(theme)));
+        let icons = |harness: &Harness<'_, State>| {
+            ["Show the current function", "Collapse all", "Fold Project"].map(|name| with_role(harness, name, Role::Button).is_some())
+        };
+        harness.hover_at(egui::pos2(620.0, 300.0));
+        steps(&mut harness, 4);
+        assert_eq!(icons(&harness), [false; 3]);
+        shot(&mut harness, &format!("header-at-rest-{theme}"));
+        let at = header(&harness, "Project").unwrap().rect().center() + egui::vec2(0.0, 200.0);
+        harness.hover_at(at);
+        steps(&mut harness, 4);
+        assert_eq!(icons(&harness), [true; 3]);
+        shot(&mut harness, &format!("header-under-the-pointer-{theme}"));
+        click_role(&mut harness, "Fold Project", Role::Button);
+        assert_eq!(folded(&harness), [labcraft_ide::areas::Area::Left]);
+    }
+}

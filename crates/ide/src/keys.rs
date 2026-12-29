@@ -45,6 +45,9 @@ pub const HELP_PANEL: &str = "ide.help_panel";
 pub const HELP: &str = "ide.help";
 /// Shows the help under the `Inspector`, or folds it.
 pub const TOGGLE_HELP: &str = "view.toggle_help";
+/// The commands of the lines of `Project` (ide.md 4).
+pub const COLLAPSE_PROJECT: &str = "view.collapse_project";
+pub const SHOW_IN_PROJECT: &str = "view.show_in_project";
 /// `Connect an AI agent` (ide.md 8): the entry of the MCP server in the MCP clients found, as `labcraft-cli mcp setup`.
 pub const CONNECT_AGENT: &str = "ide.connect_agent";
 /// `Help > Check for updates` (ide.md 2): asks GitHub for a newer release at once, and always answers; the desktop only.

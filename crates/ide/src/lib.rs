@@ -5871,7 +5871,14 @@ impl Ide {
             }
             // With no project the window is the start page, with no area nor bar: nothing would show what changes. The layout of
             // ide.md 2 is known without seeing it: `view.reset_layout` runs there too, the way out of a layout gone wrong.
-            "view.toggle_panel" | "view.move_panel" | "view.toggle_area" | "view.toggle_icon" | "view.reset_bar" | keys::TOGGLE_HELP
+            "view.toggle_panel"
+            | "view.move_panel"
+            | "view.toggle_area"
+            | "view.toggle_icon"
+            | "view.reset_bar"
+            | keys::TOGGLE_HELP
+            | keys::COLLAPSE_PROJECT
+            | keys::SHOW_IN_PROJECT
                 if host.is_none() =>
             {
                 self.say(format!("{id}: open a project first"));
@@ -5889,6 +5896,17 @@ impl Ide {
                 let on = params.get("on").and_then(Value::as_bool);
                 self.prefs_changed |= self.areas.set_shown(Arc::make_mut(&mut self.workspace), &pane, on);
             }
+            keys::COLLAPSE_PROJECT => {
+                self.project_tree.collapse();
+                self.show_view(&Pane::Project);
+            }
+            keys::SHOW_IN_PROJECT => match self.target(view).tab() {
+                Some(tab) => {
+                    self.project_tree.find(tab);
+                    self.show_view(&Pane::Project);
+                }
+                None => self.say(format!("{}: {}", table::name(keys::SHOW_IN_PROJECT), catalog::NO_TAB)),
+            },
             keys::TOGGLE_HELP => {
                 if params.get("on").and_then(Value::as_bool).unwrap_or(!self.help_shown(view)) {
                     self.show_help(view);
@@ -6699,11 +6717,13 @@ impl DockPanels<Pane> for Content<'_> {
             self.ide.areas.drew(view, ui.max_rect(), 0.0);
             if let Some(area) = area {
                 let published = self.view;
+                let makes = *view == Pane::Project && published.folder.is_some();
+                let own = if makes { bars::of_project(self.ide.target(published).tab().is_some()) } else { Vec::new() };
+                let keyed = self.ide.keyboard.as_ref() == Some(view);
                 let (tree, new) = (&self.ide.project_tree, &mut self.ide.new_function);
                 let mut rows = |ui: &mut egui::Ui| project::new_menu(ui, &tree.folder(), new);
-                let makes = *view == Pane::Project && published.folder.is_some();
                 let add = makes.then_some(kit_shell::panel_header::Add { hover: "New function or type", rows: &mut rows });
-                let body = bars::header(ui, view, area, &self.ide.areas, add, &mut self.commands);
+                let body = bars::header(ui, view, area, &self.ide.areas, bars::Head { keyed, add, own }, &mut self.commands);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(body));
                 inside.shrink_clip_rect(body);
                 self.body_with_margin(&mut inside, view);

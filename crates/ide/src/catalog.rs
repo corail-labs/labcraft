@@ -215,6 +215,9 @@ pub const NO_WINDOWS: &str = "Every function in its window: not here, on a web p
 /// Why a window is not docked while every function has its window (ide.md 9).
 pub const DOCKED_BY_THE_MODE: &str = "Every function has its window: turn that off, and each is a tab again";
 
+/// Why a command that takes the tab shown does not run without one.
+pub const NO_TAB: &str = "Open a function or a type first";
+
 /// The commands of the command palette: every command of the registry, and the rows of the table (`crate::table`) that are
 /// not one of them, each with its name, its key and its sentence. Without a project, only what opens one can run. Those that
 /// the window does not have are left out ([`Offers::has`]), and so are the commands about the agents where it connects none
@@ -255,7 +258,7 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
         } else if let Some(why) = offers.no_export.filter(|_| id == keys::EXPORT_DIAGRAM) {
             State::Disabled(why.to_owned())
         } else if id == "view.set_view" && !offers.tab_shown {
-            State::Disabled("Open a function or a type first".to_owned())
+            State::Disabled(NO_TAB.to_owned())
         } else if let Some(why) = labcraft_engine::runs::not_enabled_here().filter(|_| matches!(id, keys::RUN | keys::STOP)) {
             State::Disabled(why.to_owned())
         } else {
@@ -271,6 +274,8 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             State::Disabled(NO_PROJECT.to_owned())
         } else if offers.in_windows && matches!(command.id, "view.dock" | "view.dock_all") {
             State::Disabled(DOCKED_BY_THE_MODE.to_owned())
+        } else if command.id == keys::SHOW_IN_PROJECT && !offers.tab_shown {
+            State::Disabled(NO_TAB.to_owned())
         } else if command.id == keys::BACK && !offers.back {
             State::Disabled(Way::Back.nowhere().to_owned())
         } else if command.id == keys::FORWARD && !offers.forward {

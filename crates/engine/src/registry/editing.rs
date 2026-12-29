@@ -2246,6 +2246,22 @@ pub(super) fn catalog() -> Vec<Command> {
             WINDOW_ERRORS,
         ),
         window(
+            "view.collapse_project",
+            "Collapse all",
+            "Fold every folder of the project in the panel Project",
+            "Folds every folder under the root line of the panel `Project`, which shows, in front of the other panels of its area.",
+            object(&[], &[]),
+            WINDOW_ERRORS,
+        ),
+        window(
+            "view.show_in_project",
+            "Show the current function",
+            "Find in the panel Project the function or the type of the tab shown",
+            "Selects the function or the type of the tab shown in the panel `Project`, which shows: the folders above its line open, and the panel scrolls to it.",
+            object(&[], &[]),
+            WINDOW_ERRORS,
+        ),
+        window(
             "view.toggle_help",
             "Help",
             "Show the help under the Inspector, or fold it",

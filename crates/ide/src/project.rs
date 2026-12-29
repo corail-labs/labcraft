@@ -23,6 +23,9 @@ use crate::{keys, table};
 /// What the mark at the end of a line means.
 const IN_ITS_WINDOW: &str = "Open in a window of its own";
 
+/// The key of the line **Shipped libraries**, which starts those of the lines that it holds.
+const SHIPPED: &str = "<shipped>";
+
 /// What a line is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum What {
@@ -61,6 +64,14 @@ struct Made {
     project: Option<String>,
 }
 
+/// What a command asks of the lines, done when they are drawn next.
+enum Wanted {
+    /// Every folder of the project folded.
+    Folded,
+    /// The line of what this tab shows, with the keyboard.
+    Line(Opened),
+}
+
 /// The lines of `Project`, which are open, and the one that has the keyboard or had it last.
 #[derive(Default)]
 pub struct Tree {
@@ -75,6 +86,7 @@ pub struct Tree {
     renamed: Option<(String, String)>,
     /// The line whose file was asked to be deleted: once it is gone, the keyboard goes to the one after it.
     deleted: Option<String>,
+    wanted: Option<Wanted>,
 }
 
 /// Whether something can be done now to a function or a file, or why not.
@@ -140,6 +152,11 @@ fn split_file(file: &str) -> (&str, &str) {
 /// The names of a folder, one for each level.
 fn parts(folder: &str) -> Vec<&str> {
     folder.split('/').filter(|part| !part.is_empty()).collect()
+}
+
+/// The key of the line of a folder, in the project whose root line has the key `root`.
+fn key_of_folder(root: &str, folder: &str) -> String {
+    format!("{root}/{folder}/")
 }
 
 fn id_of(key: &str) -> Id {
@@ -245,7 +262,7 @@ impl Tree {
             } else {
                 let joined = folders.join("/");
                 let held =
-                    Held { tone: Tone::Holder, ..Held::new(What::Folder(joined.clone()), format!("{path}/{joined}/"), 1, Icon::Folder, joined) };
+                    Held { tone: Tone::Holder, ..Held::new(What::Folder(joined.clone()), key_of_folder(&path, &joined), 1, Icon::Folder, joined) };
                 if !self.hold(held, true) {
                     continue;
                 }
@@ -296,12 +313,12 @@ impl Tree {
         if libraries.is_empty() {
             return;
         }
-        let group = Held { tone: Tone::Holder, strong: true, ..Held::new(What::Other, "<shipped>".to_owned(), 0, Icon::Folder, "Shipped libraries") };
+        let group = Held { tone: Tone::Holder, strong: true, ..Held::new(What::Other, SHIPPED.to_owned(), 0, Icon::Folder, "Shipped libraries") };
         if !self.hold(group, false) {
             return;
         }
         for (library, mut callables) in libraries {
-            let held = Held { tone: Tone::Holder, ..Held::new(What::Other, format!("<shipped>/{library}"), 1, Icon::Folder, library) };
+            let held = Held { tone: Tone::Holder, ..Held::new(What::Other, format!("{SHIPPED}/{library}"), 1, Icon::Folder, library) };
             if !self.hold(held, false) {
                 continue;
             }
@@ -310,7 +327,7 @@ impl Tree {
             for (at, callable) in callables {
                 let name = own_name(&callable.name);
                 let (icon, name) = if callable.kind == "type" { (Icon::File, format!("type {name}")) } else { (Icon::Diagram, name.to_owned()) };
-                let mut held = Held::new(What::Callable(at), format!("<shipped>/{}", callable.name), 2, icon, name);
+                let mut held = Held::new(What::Callable(at), format!("{SHIPPED}/{}", callable.name), 2, icon, name);
                 // A primitive has nothing to open.
                 if callable.file.is_none() {
                     held.tone = Tone::Holder;
@@ -327,6 +344,71 @@ impl Tree {
             self.turned.insert(held.key.clone());
         }
         self.made = None;
+    }
+
+    /// `view.collapse_project`: folds every folder under the root line.
+    pub fn collapse(&mut self) {
+        self.wanted = Some(Wanted::Folded);
+    }
+
+    /// `view.show_in_project`: opens the folders above the line of `tab`, and gives it the keyboard.
+    pub fn find(&mut self, tab: Opened) {
+        self.wanted = Some(Wanted::Line(tab));
+    }
+
+    /// Does what a command asked. `had`: a line had the keyboard. `true`: the line chosen has it now, and is scrolled to.
+    fn answer(&mut self, ui: &egui::Ui, given: &Given<'_>, folder: &str, had: bool) -> bool {
+        // In the frame after the palette, which is still in front, no line can take the keyboard.
+        if matches!(self.wanted, Some(Wanted::Line(_))) && !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
+            ui.ctx().request_repaint();
+            return false;
+        }
+        let Some(wanted) = self.wanted.take() else { return false };
+        let view = given.view;
+        let root = root_of(given.project, folder).1;
+        let to = match wanted {
+            Wanted::Folded => {
+                let files = view.functions.iter().map(|listed| &listed.file).chain(view.types.iter().map(|listed| &listed.file));
+                self.turned
+                    .extend(files.map(|file| split_file(file).0).filter(|folder| !folder.is_empty()).map(|folder| key_of_folder(&root, folder)));
+                // A line that goes gives way to its folder.
+                let above = self.chosen().and_then(Held::file).map(|file| split_file(file).0).filter(|folder| !folder.is_empty());
+                let above = above.map(|folder| key_of_folder(&root, folder));
+                self.made = None;
+                self.follow(given, folder);
+                let Some(at) = above.and_then(|key| self.held.iter().position(|held| held.key == key)) else { return false };
+                self.at = Some(at);
+                if !had {
+                    return false;
+                }
+                at
+            }
+            Wanted::Line(tab) => {
+                let file = match &tab {
+                    Opened::Function(function) => view.functions.iter().find(|listed| listed.function == *function).map(|listed| &listed.file),
+                    Opened::Type(file) => view.types.iter().find(|listed| listed.file == *file).map(|listed| &listed.file),
+                };
+                if let Some(file) = file {
+                    self.turned.remove(&root);
+                    self.turned.remove(&key_of_folder(&root, split_file(file).0));
+                } else {
+                    let of_tab =
+                        |(at, callable): &(usize, &Callable)| callable.shipped() && tab_of(&What::Callable(*at), given).as_ref() == Some(&tab);
+                    let Some((_, callable)) = given.callables.list.iter().enumerate().find(of_tab) else { return false };
+                    self.turned.extend([SHIPPED.to_owned(), format!("{SHIPPED}/{}", callable.library)]);
+                }
+                self.made = None;
+                self.follow(given, folder);
+                let Some(at) = self.held.iter().position(|held| tab_of(&held.what, given).as_ref() == Some(&tab)) else { return false };
+                at
+            }
+        };
+        if let Some(held) = self.held.get(to) {
+            lines::focus(ui, id_of(&held.key));
+        }
+        self.at = Some(to);
+        self.moved = true;
+        true
     }
 
     /// Opens the folder that the field of a new function or type is in, or that field would be hidden in it.
@@ -477,6 +559,7 @@ impl Tree {
         };
         let had = self.has_keyboard(ui.ctx());
         let moved = self.follow(&given, folder) && had;
+        let found = self.answer(ui, &given, folder, had);
         // Each thing asked: a click on a line can enter the name typed in the field of another.
         let mut asked = Vec::new();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -485,7 +568,7 @@ impl Tree {
                 lines::focus(ui, id_of(&held.key));
                 back = true;
             }
-            let reveal = self.keys(ui, &mut given, &mut asked) || back;
+            let reveal = self.keys(ui, &mut given, &mut asked) || back || found;
             self.open_for(given.new);
             self.follow(&given, folder);
             let gap = std::mem::take(&mut ui.spacing_mut().item_spacing.y);

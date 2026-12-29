@@ -95,6 +95,12 @@ pub enum Icon {
     File,
     /// A plus sign: what a view can make.
     Add,
+    /// A line at the height of the middle: fold the area of a view.
+    Fold,
+    /// Two chevrons that point at each other: fold every folder of a tree.
+    CollapseAll,
+    /// A target: find in a tree what the window shows.
+    Locate,
 }
 
 /// A button showing an icon that can be on, as one of a group (the views of a tab): its hover text names it; the one on
@@ -243,6 +249,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("bot", include_bytes!("../../../assets/icons/lucide/bot.svg")),
     ("box", include_bytes!("../../../assets/icons/lucide/box.svg")),
     ("bug", include_bytes!("../../../assets/icons/lucide/bug.svg")),
+    ("chevrons-down-up", include_bytes!("../../../assets/icons/lucide/chevrons-down-up.svg")),
     ("circle-alert", include_bytes!("../../../assets/icons/lucide/circle-alert.svg")),
     ("circle-play", include_bytes!("../../../assets/icons/lucide/circle-play.svg")),
     ("clock", include_bytes!("../../../assets/icons/lucide/clock.svg")),
@@ -256,6 +263,8 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("grip-vertical", include_bytes!("../../../assets/icons/lucide/grip-vertical.svg")),
     ("house", include_bytes!("../../../assets/icons/lucide/house.svg")),
     ("layout-grid", include_bytes!("../../../assets/icons/lucide/layout-grid.svg")),
+    ("locate-fixed", include_bytes!("../../../assets/icons/lucide/locate-fixed.svg")),
+    ("minus", include_bytes!("../../../assets/icons/lucide/minus.svg")),
     ("moon", include_bytes!("../../../assets/icons/lucide/moon.svg")),
     ("panel-bottom", include_bytes!("../../../assets/icons/lucide/panel-bottom.svg")),
     ("panel-left", include_bytes!("../../../assets/icons/lucide/panel-left.svg")),
@@ -340,6 +349,9 @@ impl Icon {
             Icon::Folder => "folder",
             Icon::File => "file-code",
             Icon::Add => "plus",
+            Icon::Fold => "minus",
+            Icon::CollapseAll => "chevrons-down-up",
+            Icon::Locate => "locate-fixed",
         }
     }
 }

@@ -125,7 +125,9 @@ now, since its last drawing is not the file, and on the web page, which writes n
 - **A thin line in the accent colour says where the keys go**: it is under the header of the view that has the keyboard,
   or under the tabs of the centre and of the bottom area.
 - **The left and the right area show one view**, under a header: its name, and a menu ⋮ of its own actions, which a right
-  click opens too: `Move to ▸` and `Fold`. The bottom area keeps its tabs, whose menu has the same.
+  click opens too: `Move to ▸` and `Fold`, after those of the view (section 4). The bottom area keeps its tabs, whose menu has
+  `Move to ▸` and `Fold`. The actions that one click does have an icon in the header, before `+` and ⋮, while the pointer is on
+  the panel or the panel has the keyboard. Their room is kept, so that nothing moves when they appear: a long name is cut before it.
 - **An area folds**, and keeps its views, its size and the view it showed, for the next start too. In `View`, a view that
   the user does not see is shown, in front of the others, and its area unfolds; a view on the screen folds its area
   (`view.toggle_panel`). The toggles of the top bar do it for an area, whatever it shows (`view.toggle_area`); that of an
@@ -723,6 +725,10 @@ not read opens on `Text`.
     typed that does not read yet stays in the recovery folder ([commands.md](commands.md) 9.1);
   - a `+` in the header of the panel, in the left or the right area, has `New function…` and `New type ▸`, in the folder of the
     line that has the keyboard or had it last, else at the root;
+  - the header and its menu have `Show the current function` too, which opens the folders above the function or the type of the tab
+    shown, gives the keyboard to its line and scrolls to it (`view.show_in_project`), greyed when no tab is shown, with the reason on
+    hover; and `Collapse all`, which folds every folder under the root line (`view.collapse_project`). The command palette has both,
+    and shows the panel;
   - a function or a type open in a window of its own has a mark at the end of its line, the icon of a window. A click takes
     the line and leaves that window where it is; a double click, or Enter, brings it to the front (section 9). While
     every function has its window, a click brings it to the front too, and the keyboard stays on the line, unless the setting

@@ -483,6 +483,8 @@ mod tests {
         "view.move_panel",
         "view.toggle_icon",
         "view.reset_bar",
+        keys::COLLAPSE_PROJECT,
+        keys::SHOW_IN_PROJECT,
         "function.create",
         keys::NEW_STRUCT,
         keys::NEW_ENUM,

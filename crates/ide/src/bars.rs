@@ -12,14 +12,15 @@ use craft_ui_panels::docking::PanelDrag;
 use egui::Rect;
 use kit_shell::icon::Icon;
 use kit_shell::icon_bar::{self, Item};
-use kit_shell::panel_header;
+use kit_shell::key::Hover;
+use kit_shell::panel_header::{self, Action};
 use kit_shell::theme::Tokens;
 use kit_shell::top_bar::AreaToggle;
 use labcraft_engine::view::Published;
 
 use crate::areas::{self, AREAS, Area, Areas, ViewDrag, Zones};
 use crate::pane::Pane;
-use crate::{Ide, keys, panels, table};
+use crate::{Ide, catalog, context, keys, panels, table};
 
 pub(crate) fn icon_of(view: &Pane) -> Icon {
     match view {
@@ -182,29 +183,57 @@ pub(crate) fn menu_of(view: &str, area: Area, areas: &Areas) -> (Vec<(&'static s
     (others.map(|(_, to, label)| (*label, keys::move_panel(view, to))).collect(), fold)
 }
 
+/// A command of a view itself: its icon in the header, and why it cannot run now.
+pub(crate) type Own = (Icon, CommandRef, Result<(), &'static str>);
+
+/// What the header of a view has besides its name and the commands of its area.
+pub(crate) struct Head<'a> {
+    /// The view has the keyboard.
+    pub keyed: bool,
+    /// The `+` of a view that makes something.
+    pub add: Option<panel_header::Add<'a>>,
+    pub own: Vec<Own>,
+}
+
+/// The commands of `Project` itself. `tab_shown`: the window shows a function or a type, to be found in the tree.
+pub(crate) fn of_project(tab_shown: bool) -> Vec<Own> {
+    let can = if tab_shown { Ok(()) } else { Err(catalog::NO_TAB) };
+    vec![(Icon::Locate, CommandRef::new(keys::SHOW_IN_PROJECT), can), (Icon::CollapseAll, CommandRef::new(keys::COLLAPSE_PROJECT), Ok(()))]
+}
+
 /// Draws the ground and the header of a view of the left or the right area in the whole of `ui`; the header drags the view.
-/// `add`: the `+` of a view that makes something. Gives the room under it.
-pub(crate) fn header(
-    ui: &mut egui::Ui,
-    view: &Pane,
-    area: Area,
-    areas: &Areas,
-    add: Option<panel_header::Add<'_>>,
-    commands: &mut Vec<CommandRef>,
-) -> Rect {
+/// Gives the room under it.
+pub(crate) fn header(ui: &mut egui::Ui, view: &Pane, area: Area, areas: &Areas, head: Head<'_>, commands: &mut Vec<CommandRef>) -> Rect {
+    let Head { keyed, add, own } = head;
     let (moves, fold) = menu_of(view.panel_name().unwrap_or_default(), area, areas);
-    let mut row = |ui: &mut egui::Ui, label: &str, command: &CommandRef| {
-        if ui.button(label).clicked() {
+    let title = view.title();
+    let folds = format!("Fold {title}");
+    let mut actions: Vec<Action<'_>> = own
+        .iter()
+        .map(|(icon, command, can)| {
+            let (name, says) = table::said(command);
+            let hover = can.map_or_else(Hover::from, |()| Hover::new(name, None).says(says));
+            Action { icon: *icon, name, hover, enabled: can.is_ok() }
+        })
+        .collect();
+    actions.extend(fold.as_ref().map(|_| Action { icon: Icon::Fold, name: &folds, hover: "Fold".into(), enabled: true }));
+    let mut row = |ui: &mut egui::Ui, label: &str, can: Result<(), &str>, command: &CommandRef| {
+        if context::named(ui, label, None, can.map_err(str::to_owned)) {
             commands.push(command.clone());
-            ui.close();
         }
     };
-    let shown = panel_header::show(ui, &view.title(), add, |ui| {
-        ui.menu_button("Move to", |ui| moves.iter().for_each(|(label, command)| row(ui, label, command)));
+    let shown = panel_header::show(ui, &title, keyed, &actions, add, |ui| {
+        own.iter().for_each(|(_, command, can)| row(ui, table::said(command).0, *can, command));
+        if !own.is_empty() {
+            ui.separator();
+        }
+        ui.menu_button("Move to", |ui| moves.iter().for_each(|(label, command)| row(ui, label, Ok(()), command)));
         if let Some(fold) = &fold {
-            row(ui, "Fold", fold);
+            row(ui, "Fold", Ok(()), fold);
         }
     });
+    // The fold is after the commands of the view.
+    commands.extend(shown.chosen.and_then(|at| own.get(at).map(|(_, command, _)| command.clone()).or(fold)));
     if let Some(source) = shown.dragged {
         drag_view(ui, source, view);
     }
