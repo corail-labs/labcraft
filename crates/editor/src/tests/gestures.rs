@@ -585,14 +585,14 @@ fn a_wire_from_a_notch_keeps_its_start_in_a_new_drawing() {
 }
 
 /// The whole square of a notch is its start (notation 5): a second click gives the wire up on its middle, 8 right of the
-/// terminal outside, as on that terminal; 16 above the square, it does not. So it is for an arm, and for a loop.
+/// terminal outside, as on that terminal; on the canvas beside it, it does not. So it is for an arm, and for a loop.
 #[test]
 fn a_second_click_on_the_square_of_a_notch_gives_the_wire_up() {
     let of_a_loop = "labcraft 1\n\nuse core\n\nfn main(x: f64, xs: [f64]) -> (y: f64) {\n    y = for v in xs {\n        a = core.add(v, x)\n        last a\n    }\n}\n";
     for text in [READ_IN_AN_ARM, of_a_loop] {
         let drawn = drawing(text, &ViewState::default());
         let notch = notch_of(&drawn, "y", "x");
-        for (first, second, gone) in [((0.0, 0.0), (8.0, 0.0), true), ((8.0, 0.0), (8.0, 4.0), true), ((8.0, 0.0), (8.0, -22.0), false)] {
+        for (first, second, gone) in [((0.0, 0.0), (8.0, 0.0), true), ((8.0, 0.0), (8.0, 4.0), true), ((8.0, 0.0), (-12.0, 14.0), false)] {
             let (ctx, mut canvas) = canvas_of(&drawn);
             click_with(&ctx, &mut canvas, notch + Vec2::from(first), 0.2, egui::Modifiers::NONE, &on_wire());
             assert!(canvas.wiring.is_some(), "{first:?}");

@@ -4227,7 +4227,7 @@ fn around_b(before: &str, head: &labcraft_diagram::Head, over: &str) -> AroundB 
     memory.put("/p/said.lcf", "labcraft 1\n\nfn said(e: error) -> (y: f64) {\n    y = 0.0\n}\n");
     for (name, ty) in [("take1", "[f64]"), ("take2", "[f64; 2]"), ("take3", "[f64; 3]")] {
         let taken = format!("labcraft 1\n\nfn {name}(a: {ty}) -> (y: f64) {{\n    y = 0.0\n}}\n");
-        memory.put(&format!("/p/{name}.lcf"), taken.as_str());
+        memory.put(format!("/p/{name}.lcf"), taken.as_str());
     }
     memory.put("/p/h.lcf", before);
     let report = ok(&mut session, "library.check", json!({}));
