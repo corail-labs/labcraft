@@ -13,8 +13,8 @@
 # Results in target/long/: TARGET.log, one line for each part, TARGET.N.out, the output of part N, and
 # TARGET.N.<artifact>.out, the output of a timeout run again alone. A later sitting goes on with the next N.
 # Exit 0 when HOURS hours are done, 1 on a failure, 2 after too many parts run again or clock jumps.
-# LONG_PART=60 makes each part last 60 s instead of an hour, to try the script. The hours still count the time fuzzed, so
-# `long.sh edit 1` takes an hour whatever the part: with 60 s parts, it runs 60 of them.
+# LONG_PART=60 makes each part last 60 s instead of an hour, to try the script. A 60 s part counts 60 s, not an hour, so
+# `long.sh edit 1` takes an hour whatever the part size: with 60 s parts, it runs 60 of them.
 set -uo pipefail
 
 usage="usage: long.sh TARGET HOURS"
