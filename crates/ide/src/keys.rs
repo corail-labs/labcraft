@@ -111,7 +111,7 @@ pub const USES: &str = "ide.find_uses";
 pub const BACK: &str = "view.back";
 pub const FORWARD: &str = "view.forward";
 /// Shift+Alt+F in the view `Text`: "Format file", `file.format` of its file (decision of the owner, 2026-11-21).
-/// Cmd+Shift+F on macOS.
+/// Cmd+Option+L on macOS.
 pub const FORMAT: &str = "ide.format_file";
 /// Ctrl+S (ide.md 2): every change is written as it is made, so the status bar says that nothing is left to write, once the
 /// field in place that is open is entered; in the view `Text`, a text that waits for its pause is written at once.
@@ -374,18 +374,6 @@ pub(crate) fn show_view_keys(bar: &mut MenuBar, keymap: &Keymap) {
     }
 }
 
-/// Takes the key of `Format file` off its entry, for the menu of macOS: the system runs the entry on a key that it shows, wherever
-/// the keyboard is, and out of the view `Text` the same key shows `Search`.
-pub(crate) fn hide_the_format_key(bar: &mut MenuBar) {
-    for node in bar.menus.iter_mut().flat_map(|menu| &mut menu.children) {
-        if let Node::Item(item) = node
-            && item.command.id == FORMAT
-        {
-            item.shortcut = None;
-        }
-    }
-}
-
 /// What this window has to offer, which decides what its menus and its command palette hold.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offers {
@@ -543,7 +531,6 @@ pub fn menus(offers: &Offers) -> MenuBar {
 
 #[cfg(test)]
 mod tests {
-    use craft_ui_contract::contract::Tracked;
 
     use super::*;
 
@@ -638,7 +625,7 @@ mod tests {
             &["Shift+Alt+Left", "Shift+Alt+Right", "Cmd+Shift+Alt+Left", "Cmd+Shift+Alt+Right"],
             &["W", "Space", "Delete", "Backspace", "Shift+Alt+F", "F12"],
             &["Cmd+C", "Cmd+X", "Cmd+V", "Cmd+D"],
-            &["Cmd+Shift+F"],
+            &["Cmd+Shift+F", "Cmd+Alt+L"],
             &["Cmd+B", "Cmd+J", "Cmd+Alt+B", "Cmd+Shift+E", "Cmd+Shift+M"],
         ] {
             for key in keys {
@@ -647,32 +634,26 @@ mod tests {
         }
     }
 
-    /// "Format file" has one key on each platform: with Cmd on macOS, where Shift+Option+F types `Ï` (notation 2.6).
+    /// "Format file" has one key on each platform: with Cmd on macOS, where Shift+Option+F types `Ï` (notation 2.6). Cmd+Shift+F
+    /// shows `Search` wherever the keyboard is, the view `Text` included.
     #[test]
-    fn format_file_is_cmd_shift_f_on_macos_and_shift_alt_f_elsewhere() {
+    fn format_file_is_cmd_option_l_on_macos_and_shift_alt_f_elsewhere() {
         let chord = |text: &str| craft_keymap::Chord::parse(text).unwrap();
         let format = CommandRef::new(FORMAT);
         let chords = |keymap: &Keymap| -> Vec<_> { keymap.bindings(&format).iter().filter_map(|binding| binding.trigger.chord()).collect() };
         let mac = keymap(Platform::Mac);
-        assert_eq!(chords(&mac), [chord("Cmd+Shift+F")]);
-        // The glyphs in the order of Apple, Shift then Command, as ⇧⌘P in ide.md 3.
-        assert_eq!(key_of(&mac, &format).as_deref(), Some("⇧⌘F"));
-        // The view `Text` that has the keyboard formats; anywhere else, the same keys show `Search`.
-        let run =
-            |panel: Option<&'static str>| mac.lookup(&chord("Cmd+Shift+F"), false, &craft_keymap::Active { panel, contexts: &[], typing: false });
-        assert_eq!(run(Some(TEXT_SCOPE)), craft_keymap::Lookup::Run(CommandRef::new(FORMAT)));
-        for elsewhere in [None, Some(DIAGRAM_SCOPE)] {
-            assert_eq!(run(elsewhere), craft_keymap::Lookup::Run(show_panel("search")), "{elsewhere:?}");
-        }
-        // The menu of the system would run its entry on the key that it shows, wherever the keyboard is.
-        let mut bar = Tracked::new(menus(&DESKTOP));
-        craft_menu::apply_keymap(&mut bar, &mac);
-        let shown = |bar: &Tracked<MenuBar>| bar.items().into_iter().find(|item| item.command.id == FORMAT).expect("its entry").shortcut;
-        assert_eq!(shown(&bar), Some(chord("Cmd+Shift+F")));
-        bar.edit(hide_the_format_key);
-        assert_eq!(shown(&bar), None);
+        assert_eq!(chords(&mac), [chord("Cmd+Alt+L")]);
+        // The glyphs in the order of Apple, Option then Command.
+        assert_eq!(key_of(&mac, &format).as_deref(), Some("⌥⌘L"));
         for platform in [Platform::Windows, Platform::Linux] {
             assert_eq!(chords(&keymap(platform)), [chord("Shift+Alt+F")], "{platform:?}");
+        }
+        for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
+            for panel in [None, Some(TEXT_SCOPE), Some(DIAGRAM_SCOPE)] {
+                let active = craft_keymap::Active { panel, contexts: &[], typing: panel == Some(TEXT_SCOPE) };
+                let run = keymap(platform).lookup(&chord("Cmd+Shift+F"), false, &active);
+                assert_eq!(run, craft_keymap::Lookup::Run(show_panel("search")), "{platform:?}, {panel:?}");
+            }
         }
     }
 

@@ -101,6 +101,16 @@ pub enum Icon {
     CollapseAll,
     /// A target: find in a tree what the window shows.
     Locate,
+    /// Two small letters: a name, among the results of a search.
+    Name,
+    /// Quotation marks: a constant.
+    Constant,
+    /// The mark of a paragraph: a line of documentation.
+    Documentation,
+    /// A capital and a small letter: a search that tells them apart.
+    MatchCase,
+    /// Two letters over a bracket: a search of whole words.
+    WholeWord,
 }
 
 /// A button showing an icon that can be on, as one of a group (the views of a tab): its hover text names it; the one on
@@ -249,6 +259,8 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("bot", include_bytes!("../../../assets/icons/lucide/bot.svg")),
     ("box", include_bytes!("../../../assets/icons/lucide/box.svg")),
     ("bug", include_bytes!("../../../assets/icons/lucide/bug.svg")),
+    ("case-lower", include_bytes!("../../../assets/icons/lucide/case-lower.svg")),
+    ("case-sensitive", include_bytes!("../../../assets/icons/lucide/case-sensitive.svg")),
     ("chevrons-down-up", include_bytes!("../../../assets/icons/lucide/chevrons-down-up.svg")),
     ("circle-alert", include_bytes!("../../../assets/icons/lucide/circle-alert.svg")),
     ("circle-play", include_bytes!("../../../assets/icons/lucide/circle-play.svg")),
@@ -269,8 +281,10 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("panel-bottom", include_bytes!("../../../assets/icons/lucide/panel-bottom.svg")),
     ("panel-left", include_bytes!("../../../assets/icons/lucide/panel-left.svg")),
     ("panel-right", include_bytes!("../../../assets/icons/lucide/panel-right.svg")),
+    ("pilcrow", include_bytes!("../../../assets/icons/lucide/pilcrow.svg")),
     ("play", include_bytes!("../../../assets/icons/lucide/play.svg")),
     ("plus", include_bytes!("../../../assets/icons/lucide/plus.svg")),
+    ("quote", include_bytes!("../../../assets/icons/lucide/quote.svg")),
     ("redo-2", include_bytes!("../../../assets/icons/lucide/redo-2.svg")),
     ("scan", include_bytes!("../../../assets/icons/lucide/scan.svg")),
     ("search", include_bytes!("../../../assets/icons/lucide/search.svg")),
@@ -286,6 +300,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("text", include_bytes!("../../../assets/icons/lucide/text.svg")),
     ("triangle-alert", include_bytes!("../../../assets/icons/lucide/triangle-alert.svg")),
     ("undo-2", include_bytes!("../../../assets/icons/lucide/undo-2.svg")),
+    ("whole-word", include_bytes!("../../../assets/icons/lucide/whole-word.svg")),
     ("workflow", include_bytes!("../../../assets/icons/lucide/workflow.svg")),
     ("x", include_bytes!("../../../assets/icons/lucide/x.svg")),
 ];
@@ -352,6 +367,11 @@ impl Icon {
             Icon::Fold => "minus",
             Icon::CollapseAll => "chevrons-down-up",
             Icon::Locate => "locate-fixed",
+            Icon::Name => "case-lower",
+            Icon::Constant => "quote",
+            Icon::Documentation => "pilcrow",
+            Icon::MatchCase => "case-sensitive",
+            Icon::WholeWord => "whole-word",
         }
     }
 }

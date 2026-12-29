@@ -17,6 +17,7 @@ mod given_names;
 mod kept_entries;
 mod members;
 mod notches;
+mod search;
 mod uses;
 
 const START: &str = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n";

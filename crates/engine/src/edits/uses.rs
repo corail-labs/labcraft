@@ -3,7 +3,7 @@
 
 use labcraft_check::{Checked, TypeName, Use, User, Uses};
 use labcraft_graph::Decl;
-use labcraft_types::{Interner, Span, TyId, cut_text, normalize};
+use labcraft_types::{Interner, Position, Span, TyId, cut_text, normalize};
 use serde_json::{Map, Value, json};
 
 use super::members::{self, MAX_USES};
@@ -111,7 +111,7 @@ fn of_dependency(session: &Session, ty: &str, of: TypeName, limit: usize) -> Res
 }
 
 /// As many of the programs that do not read as an answer lists, and whether there are more.
-fn listed(mut unread: Vec<String>) -> (Vec<String>, bool) {
+pub(super) fn listed(mut unread: Vec<String>) -> (Vec<String>, bool) {
     let cut = unread.len() > MAX_USES;
     unread.truncate(MAX_USES);
     (unread, cut)
@@ -188,24 +188,7 @@ pub(super) fn written(session: &Session, checked: &Checked, names: &Interner, us
     let mut texts = Texts::default();
     let one = |found: Use| {
         let file = checked.files.get(found.file as usize)?;
-        let library = checked.libraries.get(file.library as usize)?;
-        let (kind, name) = match &file.file.decl {
-            Decl::Function(function) => ("function", function.name),
-            Decl::Extern(function) => ("function", function.name),
-            Decl::Type(declared) => ("type", declared.name),
-        };
-        let mut written = Map::new();
-        written.insert(kind.to_owned(), json!(joined(&library.name, names.resolve(name))));
-        written.insert("file".to_owned(), json!(file.shown));
-        match found.user {
-            User::Value(name) => written.insert("value".to_owned(), json!(names.resolve(name))),
-            User::Node(node) => written.insert("node".to_owned(), json!(node)),
-            User::Input(name) => written.insert("terminal".to_owned(), json!(format!("input {}", names.resolve(name)))),
-            User::Output(name) => written.insert("terminal".to_owned(), json!(format!("output {}", names.resolve(name)))),
-            User::Element(name) => written.insert("element".to_owned(), json!(names.resolve(name))),
-            User::Type => None,
-        };
-        written.insert("line".to_owned(), json!(found.line));
+        let mut written = place_of(checked, names, &found)?;
         if let Some(span) = found.span.filter(|_| with_text)
             && let Some(text) = texts.first_line(session, &file.shown, span)
         {
@@ -216,10 +199,34 @@ pub(super) fn written(session: &Session, checked: &Checked, names: &Interner, us
     uses.into_iter().filter_map(one).collect()
 }
 
+/// What uses it, as [`written`] writes it, without its text.
+pub(super) fn place_of(checked: &Checked, names: &Interner, found: &Use) -> Option<Map<String, Value>> {
+    let file = checked.files.get(found.file as usize)?;
+    let library = checked.libraries.get(file.library as usize)?;
+    let (kind, name) = match &file.file.decl {
+        Decl::Function(function) => ("function", function.name),
+        Decl::Extern(function) => ("function", function.name),
+        Decl::Type(declared) => ("type", declared.name),
+    };
+    let mut written = Map::new();
+    written.insert(kind.to_owned(), json!(joined(&library.name, names.resolve(name))));
+    written.insert("file".to_owned(), json!(file.shown));
+    match &found.user {
+        User::Value(name) => written.insert("value".to_owned(), json!(names.resolve(*name))),
+        User::Node(node) => written.insert("node".to_owned(), json!(node)),
+        User::Input(name) => written.insert("terminal".to_owned(), json!(format!("input {}", names.resolve(*name)))),
+        User::Output(name) => written.insert("terminal".to_owned(), json!(format!("output {}", names.resolve(*name)))),
+        User::Element(name) => written.insert("element".to_owned(), json!(names.resolve(*name))),
+        User::Type | User::Function => None,
+    };
+    written.insert("line".to_owned(), json!(found.line));
+    Some(written)
+}
+
 /// The text of the file of the last use, for those after it in the same file, and how far into a line the last one was: a
 /// line can hold a thousand inputs.
 #[derive(Default)]
-struct Texts {
+pub(super) struct Texts {
     file: String,
     text: String,
     /// Where each line starts.
@@ -231,6 +238,17 @@ struct Texts {
 impl Texts {
     /// The first line of what `span` covers in this file, cut as a message is; `None` for a file that no longer reads.
     fn first_line(&mut self, session: &Session, shown: &str, span: Span) -> Option<String> {
+        let length = if span.end.line == span.start.line { span.end.column.saturating_sub(span.start.column) as usize } else { usize::MAX };
+        Some(cut_line(self.from(session, shown, span.start)?, length))
+    }
+
+    /// The whole text of this file.
+    pub fn whole(&mut self, session: &Session, shown: &str) -> Option<&str> {
+        self.read(session, shown)?;
+        Some(&self.text)
+    }
+
+    fn read(&mut self, session: &Session, shown: &str) -> Option<()> {
         if self.file != shown {
             let place = paths::judge(&*session.ws, &session.root, shown, "file", Wanted::File, true).ok()?;
             let (bytes, _) = bytes_of(session, &place, "file").ok()?;
@@ -239,7 +257,13 @@ impl Texts {
             self.lines = std::iter::once(0).chain(self.text.match_indices('\n').map(|(at, _)| at + 1)).collect();
             self.at = (0, 0, 0);
         }
-        let (line, column) = (span.start.line, span.start.column);
+        Some(())
+    }
+
+    /// The text of this file from `start` on.
+    pub fn from(&mut self, session: &Session, shown: &str, start: Position) -> Option<&str> {
+        self.read(session, shown)?;
+        let (line, column) = (start.line, start.column);
         let (from, start) = match self.at {
             (last, passed, at) if last == line && passed <= column => (passed, at),
             _ => (1, *self.lines.get(usize::try_from(line).ok()?.checked_sub(1)?)?),
@@ -247,10 +271,13 @@ impl Texts {
         let rest = self.text.get(start..)?;
         let skipped: usize = rest.chars().take(column.saturating_sub(from) as usize).map(char::len_utf8).sum();
         self.at = (line, column, start + skipped);
-        let rest = rest.get(skipped..)?;
-        let length = if span.end.line == line { span.end.column.saturating_sub(column) as usize } else { usize::MAX };
-        // One more than a cut keeps, so that it is seen as cut.
-        let shown: String = rest.chars().take_while(|letter| *letter != '\n').take(length.min(labcraft_types::MAX_TEXT + 1)).collect();
-        Some(cut_text(shown.trim_end()).into_owned())
+        rest.get(skipped..)
     }
+}
+
+/// At most `length` letters of the first line of `text`, cut as a message is.
+fn cut_line(text: &str, length: usize) -> String {
+    // One more than a cut keeps, so that it is seen as cut.
+    let shown: String = text.chars().take_while(|letter| *letter != '\n').take(length.min(labcraft_types::MAX_TEXT + 1)).collect();
+    cut_text(shown.trim_end()).into_owned()
 }

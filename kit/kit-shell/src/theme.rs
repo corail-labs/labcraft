@@ -71,6 +71,10 @@ pub struct Tokens {
     pub warn: Color32,
     /// Text on the warning colour.
     pub on_warn: Color32,
+    /// Behind what a search found in a text.
+    pub found: Color32,
+    /// Text on it.
+    pub on_found: Color32,
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -99,6 +103,8 @@ impl Tokens {
                 on_danger: rgb(0x2a0705),
                 warn: rgb(0xe0a23a),
                 on_warn: rgb(0x241600),
+                found: rgb(0x7a5b00),
+                on_found: rgb(0xfff3cf),
             },
             (Look::Studio, false) => Tokens {
                 dark,
@@ -118,6 +124,8 @@ impl Tokens {
                 on_danger: rgb(0xffffff),
                 warn: rgb(0x7d4e00),
                 on_warn: rgb(0xffffff),
+                found: rgb(0xffd866),
+                on_found: rgb(0x1c1d22),
             },
             (Look::Lab, true) => Tokens {
                 dark,
@@ -137,6 +145,8 @@ impl Tokens {
                 on_danger: rgb(0x2a0705),
                 warn: rgb(0xe0a23a),
                 on_warn: rgb(0x241600),
+                found: rgb(0x7a5b00),
+                on_found: rgb(0xfff3cf),
             },
             (Look::Lab, false) => Tokens {
                 dark,
@@ -156,6 +166,8 @@ impl Tokens {
                 on_danger: rgb(0xffffff),
                 warn: rgb(0x7d4e00),
                 on_warn: rgb(0xffffff),
+                found: rgb(0xffd866),
+                on_found: rgb(0x1c1d22),
             },
             (Look::LabCraft, true) => Tokens {
                 dark,
@@ -175,6 +187,8 @@ impl Tokens {
                 on_danger: rgb(0x2a0705),
                 warn: rgb(0xf0954f),
                 on_warn: rgb(0x241000),
+                found: rgb(0x8a6600),
+                on_found: rgb(0xfff3cf),
             },
             (Look::LabCraft, false) => Tokens {
                 dark,
@@ -194,6 +208,8 @@ impl Tokens {
                 on_danger: rgb(0xffffff),
                 warn: rgb(0x9c4400),
                 on_warn: rgb(0xffffff),
+                found: rgb(0xf7b500),
+                on_found: rgb(0x1c1c1c),
             },
         }
     }
@@ -689,6 +705,7 @@ mod tests {
                     (t.on_accent, t.accent),
                     (t.on_danger, t.danger),
                     (t.on_warn, t.warn),
+                    (t.on_found, t.found),
                 ] {
                     assert!(contrast(fg, bg) >= 4.5, "{fg:?} on {bg:?}: {look:?}, dark {dark}");
                 }

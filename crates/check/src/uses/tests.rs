@@ -73,6 +73,7 @@ fn said(checked: &Checked, names: &Interner, uses: Vec<crate::Use>) -> Vec<Strin
             User::Output(name) => format!("output {}", names.resolve(name)),
             User::Element(name) => format!("element {}", names.resolve(name)),
             User::Type => "type".to_owned(),
+            User::Function => "function".to_owned(),
         };
         format!("{}:{} {user}", checked.files[found.file as usize].shown, found.line)
     };

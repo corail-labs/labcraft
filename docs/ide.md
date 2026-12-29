@@ -67,8 +67,8 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
   draws the frame: on Windows the IDE, as the other Craft apps and VS Code do (its buttons at the right end of the
   bar, its edges resize the window); on macOS the system, its title bar see-through over the top bar; elsewhere
   `craft-window` decides. `LABCRAFT_TITLEBAR=system` keeps the frame of the system, `=app` asks for the IDE's.
-- **Left: what the user takes.** `Project` (the tree of the folder), `Palette` (the functions to place), `Search` (the uses
-  of a function, section 4), and `Build`, which is to come (section 6), one shown at a time.
+- **Left: what the user takes.** `Project` (the tree of the folder), `Palette` (the functions to place), `Search` (a text
+  in the project, or the uses of a function, section 4), and `Build`, which is to come (section 6), one shown at a time.
 - **Centre: the tabs of the functions**, each with its views (section 3).
 - **Right: what is selected.** `Inspector` (section 4), and `Agent`, which is to come.
 - **Bottom: what happens.** `Problems`, `Run`, `Console`, and `Debug`, which is to come, four tabs.
@@ -251,7 +251,7 @@ View
 | Ctrl+Alt+B | Shows or folds the right area |
 | Ctrl+Shift+E | Shows `Project` |
 | Ctrl+Shift+M | Shows `Problems` |
-| Ctrl+Shift+F | Shows `Search` (section 4); on macOS, where the view `Text` that has the keyboard formats its file with it and the menu shows no key for `Format file`, everywhere else |
+| Ctrl+Shift+F | Shows `Search` (section 4) and gives its field the keyboard, with what it holds selected |
 | F1 | Shows the help of what is selected, or of what the pointer is on in a panel, with the keyboard, or gives the keyboard back (section 4) |
 
 On the web, a key that the browser keeps for itself leaves the icon, the toggle and the menu.
@@ -756,10 +756,20 @@ not read opens on `Text`.
   it at its default size (notation 2.7). *(planned)* The group `Constants` follows it: four tiles, `number`, `text`,
   `true / false` and `array`; one dragged onto the canvas is a named constant there, its field open
   (`constant.add`).
-- **`Search`**: every use of a function, of a type or of an element of a front panel in the project, from `Find every use`
-  (Shift+F12, `ide.find_uses`). It gives what the check resolves (`project.uses`), never a search in the text: not a function
-  of the same name in another library, nor a name in a comment. A function passed by its name counts, and so do a type in a
-  signature and an element named by `ui.get`, `ui.set` or an argument.
+- **`Search`**: where the project says a text, from the field at its top, or every use of a function, of a type or of an
+  element of a front panel, from `Find every use`. One list shows the last of the two that was asked.
+  - **The field** looks for its text in the names, in the constants as the diagram shows them (`240 V`) and in the
+    documentation and the comments ([commands.md](commands.md) 6.2, `project.search`). The search is made as the text is typed, a moment after the last
+    letter, and the list keeps its lines until those of the new text come. Two toggles in the field: `Match case` and `Whole word`, off at first.
+    Under it, what to look in: `Names`, `Constants` and `Documentation`, on at first, and `Libraries`, off at first: the shipped ones, but those of primitives (`core`), which have no diagram.
+    Enter searches at once and goes to the first result, and the down arrow goes to the list. Each result has the icon of its kind, and what was
+    found is marked in its text, whose start gives way when the panel is narrow.
+  - **A click on a result** is a click on a use, below. A result of the function itself, its name or a line of its
+    documentation, shows the function with nothing selected; a line that describes an input or an output selects its terminal, and a comment
+    the node under it. A search that took too long stops, and the first line says so.
+  - **`Find every use`** (Shift+F12, `ide.find_uses`) empties the field. It gives what the check resolves (`project.uses`), never a search in the text: not a function
+    of the same name in another library, nor a name in a comment. A function passed by its name counts, and so do a type in a
+    signature and an element named by `ui.get`, `ui.set` or an argument.
   - **Where it is asked.** The entry is in the menu of a right click: on a function or a type in `Project`, those of a shipped
     library and a primitive included, whose uses are those of the project; on a function or a type in `Palette`; on the title of a tab; on
     a node that calls a function; on the header of a type in the view `Type`; on an element in the view `Panel`. The key takes the
@@ -768,8 +778,8 @@ not read opens on `Text`.
     that the tab shows. With something else selected on the canvas, or several elements on the panel, the status bar says why nothing is looked for.
   - **The list** starts with what is looked for, how many uses it has and in how many functions and types. Then a line for each
     function or type that has some, with their number, which folds; under it a line for each node, with the first line of its
-    text and the number of that line. A type or an output of the signature, and what draws no node, have a line too. 1000 uses at most are
-    listed, and the first line says when there are more. The files that do not read are listed at the end: their uses are missing.
+    text and the number of that line. A type or an output of the signature, and what draws no node, have a line too. 1000 uses or results at most are
+    listed, and the first line says when there are more. The files that do not read are listed at the end: their uses, or their results, are missing.
   - **A click on a use** shows its function in preview (section 3), selects the node alone and puts it in the middle of the
     canvas, once the arm that hides it is shown. A tab that shows the diagram, the panel or the text keeps its view, and `Text`
     goes to the line; one that shows neither what is selected nor the text goes to `Diagram`, or to `Panel` for an element. A double click, or Enter, keeps the
@@ -777,8 +787,7 @@ not read opens on `Text`.
   - **After a change of the project**, the list stays as it was found, and says so, with `Search again`: it never moves
     under the pointer by itself. A click on a node with no name, which the list knows by its line, then shows its function
     alone, since another node can be on that line; the status bar says so.
-  - Before any search, the panel says how to make one. *(planned)* It finds a name, a constant or a word of the
-    documentation in the whole project (#1039).
+  - Before any search, the panel says how to make one.
 - **`Git`** *(proposed)* (#445): the branch, the files changed and the commit, its icon in
   the bar on the left (section 2). Later, the diff of a function drawn: its two diagrams, what changed marked, which the
   text of a `.lcf` makes possible; its own issue when it comes. A folder that is not in a repository shows a line that
@@ -949,7 +958,7 @@ opened by typing or by Ctrl+Space, taken with Enter or Tab; the name under the p
 function, the type of a value) on hover; "Go to definition" (F12, or Ctrl+click, Cmd+click on a Mac), to the line that binds a
 value or to the tab of a function or of a type of the project; "Find every use" (Shift+F12) of the function or of the type at the cursor, listed in
 `Search` (section 4); "Format file" (Shift+Alt+F,
-Cmd+Shift+F on a Mac, `file.format`) once the text typed is written; one
+Cmd+Option+L on a Mac, `file.format`) once the text typed is written; one
 cursor; the keys of a text field (notation 2.6). Between two checks, the diagnostics underlined follow what is typed,
 and the error of a text that does not parse is underlined and in `Problems` too.
 A right click has `Cut`, `Copy`, `Paste` and `Select all`, then `Go to definition`, then `Format file`, each as its key does it. It

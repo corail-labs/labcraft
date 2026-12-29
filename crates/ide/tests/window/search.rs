@@ -1,4 +1,4 @@
-//! `Find every use` and the list of `Search` (ide.md 4). What is expected is written by hand from ide.md 3, 4 and 7, notation 2.6
+//! `Search` (ide.md 4): `Find every use`, the field that finds a text, and their list. What is expected is written by hand from ide.md 3, 4 and 7, notation 2.6
 //! and commands.md 6.2: each use is counted in the texts below, their lines from 1.
 
 use egui::accesskit::Role;
@@ -424,8 +424,8 @@ fn before_any_search_the_panel_says_how_to_make_one() {
         let mut harness = harness_with(fake_with(&FILES), prefs_with("appearance.theme", json!(theme)));
         bars::press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::F);
         assert!(header(&harness, "Search").is_some());
-        assert!(says(&harness, "Find every use of a function, a type or an element of the front panel."));
-        assert!(says(&harness, "Searching for a text comes later."));
+        assert!(says(&harness, "Or find every use of a function, a type or an element of the front panel."));
+        assert!(says(&harness, "Type a text to find it in the names, the constants and the documentation of the project."));
         assert!(harness.query_by_label("Planned").is_none());
         shot(&mut harness, &format!("search-empty-{theme}"));
         // Cut on two lines, its middle is on neither.
@@ -448,4 +448,229 @@ fn the_entry_is_greyed_where_it_names_nothing() {
     let at = element_rect(&harness, "shown").center();
     right_click(&mut harness, at);
     assert!(greyed(&harness, "Find every use"));
+}
+
+/// `volts` is in its documentation, in a comment and in the name of a node, given on 9 and read on 10.
+const METER: &str = "labcraft 1
+
+use core
+
+/// Reads the volts of a meter.
+fn meter(x: f64[V]) -> (y: f64[V]) {
+    // The volts now.
+    limit = core.min(x, 240 V)
+    volts = core.min(limit, 1 V)
+    y = core.max(volts, limit)
+}
+";
+const SCALE_VOLTS: &str = "labcraft 1\n\nfn scale_volts(x: f64) -> (y: f64) {\n    y = x\n}\n";
+/// The results for `volts`, by function, then by line.
+const OF_VOLTS: [&str; 6] = [
+    "bench.scale_volts  1",
+    "fn scale_volts(x: f64) -> (y: f64) {  3",
+    "meter  3",
+    "Reads the volts of a meter.  5",
+    "The volts now.  7",
+    "volts = core.min(limit, 1 V)  9",
+];
+
+const METERS: [(&str, &str); 2] = [("/p/meter.lcf", METER), ("/p/bench/scale_volts.lcf", SCALE_VOLTS)];
+
+fn meters() -> Harness<'static, State> {
+    harness(fake_with(&METERS))
+}
+
+/// Its key gives the keyboard to the field, with what it holds selected: `text` takes its place.
+fn type_search(harness: &mut Harness<'_, State>, text: &str) {
+    bars::press(harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::F);
+    steps(harness, 2);
+    harness.input_mut().events.push(egui::Event::Text(text.to_owned()));
+    // Longer than the wait after the last letter.
+    steps(harness, 20);
+}
+
+/// What each `project.search` sent asks for, without its limit.
+fn searches(harness: &Harness<'_, State>) -> Vec<Value> {
+    let sent = harness.state().host.sent.borrow();
+    let mut found: Vec<Value> = sent.iter().filter(|(id, _)| id == "project.search").map(|(_, params)| params.clone()).collect();
+    for params in &mut found {
+        params.as_object_mut().map(|params| params.remove("limit"));
+    }
+    found
+}
+
+fn choose(harness: &mut Harness<'_, State>, option: &str) {
+    harness.query_all_by_label(option).find(|node| node.rect().left() < 400.0).expect("the option").click();
+    steps(harness, 8);
+}
+
+/// The field finds a text wherever the project says it; a click shows the function and selects what holds the result.
+#[test]
+fn a_text_typed_is_found_in_the_project() {
+    for theme in ["light", "dark"] {
+        let mut harness = harness_with(fake_with(&METERS), prefs_with("appearance.theme", json!(theme)));
+        type_search(&mut harness, "volts");
+        assert!(says(&harness, "4 results in 2 functions"));
+        assert_eq!(list(&harness), OF_VOLTS);
+        for (result, nodes) in [(OF_VOLTS[4], &["limit"][..]), (OF_VOLTS[5], &["volts"]), (OF_VOLTS[3], &[])] {
+            project_lines::click_line(&mut harness, result);
+            steps(&mut harness, 6);
+            assert_eq!(shown(&harness).0.as_deref(), Some("meter"));
+            assert_eq!(selection(&harness).nodes, nodes, "{result}");
+            assert!(!says(&harness, "draws no node"));
+        }
+        project_lines::click_line(&mut harness, OF_VOLTS[5]);
+        steps(&mut harness, 6);
+        shot(&mut harness, &format!("search-text-{theme}"));
+        // A constant, as the diagram shows it.
+        type_search(&mut harness, "240 v");
+        assert_eq!(list(&harness), ["meter  1", "240 V  8"]);
+        project_lines::click_line(&mut harness, "240 V  8");
+        assert_eq!(selection(&harness).nodes, ["limit"]);
+    }
+}
+
+/// The case, the whole words, the kinds and the shipped libraries, each asked as soon as it is clicked.
+#[test]
+fn the_options_narrow_the_search() {
+    let mut harness = meters();
+    type_search(&mut harness, "volt");
+    let all = json!(["name", "constant", "documentation"]);
+    let asked = |harness: &Harness<'_, State>| searches(harness).pop().unwrap_or_default();
+    assert_eq!(asked(&harness), json!({ "text": "volt", "match_case": false, "whole_word": false, "kinds": all, "libraries": false }));
+    assert_eq!(list(&harness), OF_VOLTS);
+    choose(&mut harness, "Whole word");
+    assert_eq!(asked(&harness)["whole_word"], json!(true));
+    assert!(says(&harness, "No result in the project") && list(&harness).is_empty());
+    choose(&mut harness, "Whole word");
+    choose(&mut harness, "Match case");
+    assert_eq!((&asked(&harness)["match_case"], &asked(&harness)["whole_word"]), (&json!(true), &json!(false)));
+    choose(&mut harness, "Documentation");
+    assert_eq!(asked(&harness)["kinds"], json!(["name", "constant"]));
+    assert_eq!(list(&harness), [OF_VOLTS[0], OF_VOLTS[1], "meter  1", OF_VOLTS[5]]);
+    choose(&mut harness, "Libraries");
+    assert_eq!(asked(&harness)["libraries"], json!(true));
+    let sent = searches(&harness).len();
+    choose(&mut harness, "Names");
+    choose(&mut harness, "Constants");
+    assert_eq!(searches(&harness).len(), sent + 1, "nothing to look in is not asked");
+    assert!(says(&harness, "Choose what to look in") && list(&harness).is_empty());
+}
+
+/// Enter goes to the first result, and the down arrow too; the key of the view goes back to the field, whose text a new one replaces.
+#[test]
+fn the_keyboard_goes_from_the_field_to_the_list() {
+    let mut harness = meters();
+    type_search(&mut harness, "volts");
+    assert_eq!(keyed(&harness), None, "still in the field");
+    press(&mut harness, Key::Enter);
+    steps(&mut harness, 3);
+    assert_eq!(keyed(&harness).as_deref(), Some(OF_VOLTS[1]));
+    type_search(&mut harness, "limit");
+    assert_eq!(searches(&harness).pop().unwrap_or_default()["text"], json!("limit"));
+    press(&mut harness, Key::ArrowDown);
+    steps(&mut harness, 2);
+    assert_eq!(keyed(&harness).as_deref(), Some("meter  1"));
+}
+
+/// While the session is slow, a single search waits for it; the answer to a text that is no longer that of the field is not shown.
+#[test]
+fn a_slow_session_is_asked_one_search_at_a_time() {
+    let mut harness = meters();
+    *harness.state().host.hold.borrow_mut() = Some("project.search");
+    type_search(&mut harness, "volts");
+    assert!(says(&harness, "Searching…"));
+    for text in ["240", "240 V"] {
+        type_search(&mut harness, text);
+    }
+    assert_eq!(searches(&harness).len(), 1);
+    let release = |harness: &mut Harness<'_, State>| {
+        let held = std::mem::take(&mut *harness.state().host.held.borrow_mut());
+        for (sender, answer) in held {
+            let _ = sender.send(answer);
+        }
+        steps(harness, 3);
+    };
+    release(&mut harness);
+    assert!(list(&harness).is_empty(), "the answer to `volts`");
+    let texts: Vec<Value> = searches(&harness).iter().map(|params| params["text"].clone()).collect();
+    assert_eq!(texts, ["volts", "240 V"]);
+    release(&mut harness);
+    assert_eq!(list(&harness), ["meter  1", "240 V  8"]);
+}
+
+/// `Find every use` empties the field, and a text typed takes the place of the uses.
+#[test]
+fn the_uses_and_the_text_take_the_place_of_each_other() {
+    let mut harness = project();
+    type_search(&mut harness, "settle");
+    let field = |harness: &Harness<'_, State>| {
+        let right = header(harness, "Search").expect("the panel").rect().right();
+        harness
+            .query_all_by_role(Role::TextInput)
+            .find(|node| node.rect().right() < right)
+            .and_then(|node| node.accesskit_node().value())
+            .unwrap_or_default()
+    };
+    assert_eq!(field(&harness), "settle");
+    find(&mut harness);
+    assert_eq!((field(&harness).as_str(), list(&harness)), ("", OF_SETTLE.map(str::to_owned).to_vec()));
+    // An option of a search that is not there leaves them, and so does a space.
+    choose(&mut harness, "Match case");
+    type_search(&mut harness, " ");
+    assert_eq!(list(&harness), OF_SETTLE);
+    // The comment alone: a call is no text.
+    type_search(&mut harness, "settle(x)");
+    assert_eq!(list(&harness), ["main  1", "bench.settle(x)  7"]);
+}
+
+/// A letter typed then erased before the uses come: they still show.
+#[test]
+fn the_uses_come_after_a_text_typed_and_erased() {
+    let mut harness = project();
+    *harness.state().host.hold.borrow_mut() = Some("project.uses");
+    find(&mut harness);
+    bars::press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::F);
+    steps(&mut harness, 2);
+    // The time stands still until the text is erased: it is not looked for yet.
+    let now = harness.ctx.input(|input| input.time);
+    harness.input_mut().time = Some(now);
+    harness.input_mut().events.push(egui::Event::Text("a".to_owned()));
+    steps(&mut harness, 1);
+    for (sender, answer) in std::mem::take(&mut *harness.state().host.held.borrow_mut()) {
+        let _ = sender.send(answer);
+    }
+    steps(&mut harness, 1);
+    harness.key_press(Key::Backspace);
+    steps(&mut harness, 2);
+    harness.input_mut().time = None;
+    steps(&mut harness, 20);
+    assert!(searches(&harness).is_empty());
+    assert_eq!(list(&harness), OF_SETTLE);
+}
+
+/// A file that does not read is not searched, and the list says so.
+#[test]
+fn a_file_that_does_not_read_is_missing_from_the_results() {
+    let torn = "labcraft 1\n\nfn torn(volts: f64) -> (y: f64) {\n    y = (volts\n}\n";
+    let mut harness = harness(fake_with(&[&METERS[..], &[("/p/torn.lcf", torn)]].concat()));
+    type_search(&mut harness, "volts");
+    assert!(says(&harness, "1 file does not read: its results are missing"));
+    assert_eq!(list(&harness), [&OF_VOLTS[..], &["torn.lcf"]].concat());
+}
+
+/// On macOS, the key of `Search` shows it from the view `Text` too, where it writes nothing.
+#[test]
+fn cmd_shift_f_on_macos_searches_from_the_text() {
+    let mut harness = harness_framed(fake_with(&METERS), Prefs::default(), None);
+    harness.ctx.set_os(egui::os::OperatingSystem::Mac);
+    show_function(&mut harness, "meter");
+    run_in_palette(&mut harness, "view.set_view {\"function\": \"meter\", \"view\": \"text\"}");
+    steps(&mut harness, 4);
+    harness.get_by_label("Text of meter.lcf").click();
+    steps(&mut harness, 2);
+    harness.key_press_modifiers(Modifiers::SHIFT | Modifiers::MAC_CMD | Modifiers::COMMAND, Key::F);
+    steps(&mut harness, 3);
+    assert!(header(&harness, "Search").is_some());
+    assert!(!harness.state().host.sent.borrow().iter().any(|(id, _)| id == "file.format" || id == "file.write"));
 }

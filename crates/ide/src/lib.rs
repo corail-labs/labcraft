@@ -1662,7 +1662,7 @@ impl Ide {
             self.take_replies(host, &view);
             self.follow_type_views(host, &view, ui.ctx());
             self.search.stays(ui.ctx(), self.now);
-            if self.search.follow() {
+            if self.search.follow(host, view.checks, self.now) {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
             }
             self.follow_save(&view);
@@ -3339,9 +3339,6 @@ impl Ide {
         }
         let mut bar = Tracked::new(craft_menu::layout(&menus, Target::current(), &LayoutOptions::new("LabCraft")).bar);
         craft_menu::apply_keymap(&mut bar, &self.keymap);
-        if Target::current() == Target::Mac {
-            bar.edit(keys::hide_the_format_key);
-        }
         let shown = self.target(view).function.as_deref();
         let type_shown = self.target(view).type_file.as_deref().filter(|_| offers.type_shown);
         let tab = shown.map(|function| tab_of(view, function)).unwrap_or_default();
@@ -5005,7 +5002,9 @@ impl Ide {
         self.panel_asked(panels::Asked::show(&found.tab, !keep && self.settings.preview_tabs), host, view, outward);
         let Some(function) = found.tab.function() else { return };
         let Some((part, name)) = &found.select else {
-            if !in_text {
+            if found.whole {
+                self.run(CommandRef::with_params("view.select", json!({ "function": function })), host, view, outward);
+            } else if !in_text {
                 self.tell(format!("Line {} of {} draws no node: the view Text shows it", found.line, found.file));
             }
             return;
@@ -5902,6 +5901,12 @@ impl Ide {
                     return;
                 }
                 let on = params.get("on").and_then(Value::as_bool);
+                // The key: its field takes the keyboard, in the window of the project.
+                if pane == Pane::Search && on == Some(true) {
+                    self.search.takes_field = true;
+                    self.show_view(&pane);
+                    return;
+                }
                 self.prefs_changed |= self.areas.set_shown(Arc::make_mut(&mut self.workspace), &pane, on);
             }
             keys::COLLAPSE_PROJECT => {
@@ -7164,7 +7169,7 @@ impl Content<'_> {
                 None
             }
             Pane::Search => {
-                let given = search::Given { view, keymap: &self.ide.keymap, host: self.host };
+                let given = search::Given { view, keymap: &self.ide.keymap, host: self.host, now: self.ide.now };
                 let asked = self.ide.search.show(ui, &given);
                 // Another line is on: the tab opened before is no more where the keyboard goes.
                 if std::mem::take(&mut self.ide.search.moved) || !asked.is_empty() {

@@ -432,6 +432,38 @@ fn catalog() -> Vec<Command> {
             direct: false,
             window: false,
         },
+        Command {
+            id: "project.search",
+            label: "Search the project",
+            summary: "Search the project for a text, in the names, the constants and the documentation",
+            description: "Returns where the programs of the project say `text`: in a name (`name`), a constant as the diagram shows it, such as `240 V` or `\"MEAS:VOLT:DC?\"` (`constant`), a documentation line or a comment (`documentation`). Small and capital letters are the same unless `match_case`. A name is found where it is given, not where it is read: that of a function, a type, a value, a label, an input, an output, an element of a panel, a field or a variant, and, as a name of its node, the function that a node calls or the type that it builds; the names that one line gives to one node are one result. For every use of a function or a type, call `project.uses`. Each result names what holds it as `project.uses` does (`node`, `terminal`, `value` or `element`, and none for the function or the type itself), with its `kind`, its `line`, its `text` and `match`, where the text found starts in `text` and its length, in code points. `unread` lists the programs that do not read, which are not searched. At most `limit` results, then `truncated`; a search too long for its time stops with `timed_out`, and gives what it found. It changes nothing.",
+            params: object(
+                &[
+                    ("text", string("The text to look for, on one line.")),
+                    ("match_case", boolean("Tell small and capital letters apart.", false)),
+                    ("whole_word", boolean("Leave out what is a part of a longer name.", false)),
+                    (
+                        "kinds",
+                        json!({ "type": "array", "description": "The kinds to look in; every one by default.", "items": { "type": "string", "enum": crate::edits::KINDS } }),
+                    ),
+                    (
+                        "libraries",
+                        boolean("Look in the shipped libraries too, but those of primitives (`core`, `array`), which have no diagram.", false),
+                    ),
+                    ("limit", integer("The most results to return.", 1, crate::edits::MOST_USES, Some(crate::edits::MAX_USES as u64))),
+                ],
+                &["text"],
+            ),
+            result: "`{ \"results\": [{ \"function\" or \"type\", \"file\", \"node\", \"value\", \"terminal\" or \"element\", \"line\", \"kind\", \"text\", \"match\": [start, length] }], \"unread\": [file], \"truncated\", \"timed_out\" }`",
+            errors: &["params.unknown", "params.missing", "params.invalid", "internal"],
+            effects: &[],
+            long: false,
+            planned: None,
+            undoable: false,
+            at_once: false,
+            direct: false,
+            window: false,
+        },
         // 6.3 Instruments
         Command {
             id: "simulation.describe",

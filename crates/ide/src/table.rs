@@ -124,7 +124,7 @@ fn view_says(name: &str) -> &'static str {
     match name {
         "project" => "Show the functions and the types of the project",
         "palette" => "Show the functions and the structures to place",
-        "search" => "Show where a function, a type or an element of a panel is used in the project",
+        "search" => "Search the names, the constants and the documentation of the project",
         "build" => "Planned: make a program that starts without LabCraft",
         "debug" => "Planned: stop a run at a node, then go on step by step",
         "agent" => "Planned: talk with an AI agent here, in the window",
@@ -183,8 +183,8 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(CONTINUE_ON_ERROR, "Continue on error", "Let the loop selected go on after an error, or stop at it"),
         row(PARALLEL, "Parallel", "Run the iterations of the for selected at the same time, or one after the other"),
         row(EXTRACT_FUNCTION, "Make a function…", "Move the nodes selected into a new function, and call it in their place"),
-        // Shift+Option+F types a character on macOS, and the field keeps it (notation 2.6).
-        row(FORMAT, "Format file", "Write the text of the file in its canonical form").in_text(&["Shift+Alt+F"]).on_mac(&["Cmd+Shift+F"]),
+        // Shift+Option+F types a character on macOS, and the field keeps it (notation 2.6); Cmd+Shift+F shows `Search`.
+        row(FORMAT, "Format file", "Write the text of the file in its canonical form").in_text(&["Shift+Alt+F"]).on_mac(&["Cmd+Alt+L"]),
         // Alt+Left and Alt+Right move by a word in a text of a Mac, and are the browser's on the web.
         session(BACK).keyed_on_desktop(&["Alt+Left"]).on_mac(&["Ctrl+-"]),
         session(FORWARD).keyed_on_desktop(&["Alt+Right"]).on_mac(&["Ctrl+Shift+-"]),
@@ -256,7 +256,6 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         table.push(match *name {
             "project" => shows.keyed(&["Cmd+Shift+E"]),
             "problems" => shows.keyed(&["Cmd+Shift+M"]),
-            // On macOS, `Format file` has it in the view `Text`.
             "search" => shows.keyed(&["Cmd+Shift+F"]),
             _ => shows,
         });
@@ -445,7 +444,7 @@ mod tests {
         ("ide", "save detached_inspector detached_palette"),
         ("guide", "read"),
         ("functions", "list block"),
-        ("project", "describe uses"),
+        ("project", "describe uses search"),
         ("file", "read write rename delete format"),
         ("library", "check set_mask"),
         ("simulation", "describe"),

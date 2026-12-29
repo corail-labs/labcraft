@@ -2219,11 +2219,13 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   What a line can do now is asked of the window (`Given::can_run`, `Given::can_delete`), and the key of `Run` on a line is
   read by the window with its other keys. A file deleted keeps its line until the session has checked the folder again
   (`Ide::deleting`): the keyboard then goes to the line after it, and until then the key asks for nothing more.
-- **The list of `Search`** is the module `search` of `ide`: the answer of `project.uses`, kept until it is asked again, with the
+- **The list of `Search`** is the module `search` of `ide`: the answer of `project.uses` or of `project.search`, kept until it is asked again, with the
   number of the check it was asked at, which says when it is of an earlier state. What is looked for is a `Sought`, which every menu makes and
   `ide.find_uses` takes as its parameters; with none, `Ide::sought` says what it is. A use clicked is `view.show_function` then
   `view.select`; the canvas centres on it once it draws that selection (`Search::land`, `Canvas::centre_selection`), after
   the arms that hide it are shown (`Canvas::arms_around`, `view.set_state`). Its lines are drawn and named as those of `Project`.
+  The text of the field is a `Query`: a letter typed sets when it is to be asked (`due`), and `Search::follow` asks it, one search at a
+  time. An answer to a text that has changed since is dropped, so a slow session is never sent a search for each letter.
 - **The keyboard.** The pane that has it is the one that drew the widget with the focus (`stops_in` of the Craft runtime),
   and `Content::keyboard_of` draws the line under its header: the rule that the dock has for its current group does not
   follow a widget of egui, and the headers of the left and the right area are the window's. `Asked::Enter` opens a tab,
@@ -2819,6 +2821,10 @@ The contract is in
   has no type (pass 2): `Checked::knows_members_of` says when, and `Checked::fault_of_type` in which file.
 - **The uses of a function and of an element** come from the same walk (`Checked::uses_of_function`, `Checked::uses_of_element`).
   `engine/src/edits/uses.rs` answers `project.uses` and `type.uses` with them, written once (`written`).
+- **The words of a file** are `check/src/uses/words.rs`: `Checked::words` goes through a file in the order of its text and gives each
+  name, constant, pattern and comment (`Said`) that its caller wants, with what holds it as a use is held. `engine/src/edits/search.rs`
+  answers `project.search` with them: `Sought` compares, and the clock of the session says when to stop. A shipped library is searched in a check
+  of its own, kept for the next letter (`Session::searched`).
 - **The commands of a type** are `edit/src/members.rs`. `type.rename_member` asks `Judge::places_of_member`, reads each
   file that has some, and renames there: the same text gives the same ids, and a place that is not there is `file.stale`.
   `File::members_mut` (`graph/src/paths.rs`) goes through the paths and the fields, those of the panel included.

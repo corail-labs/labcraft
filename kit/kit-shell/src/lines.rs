@@ -6,6 +6,7 @@
 //! 2026 `DexWasTaken`, MIT: `kit/kit-shell/LICENSE-CodeCraft.txt`.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use egui::accesskit::Action;
 use egui::{EventFilter, Id, Key, Modifiers, Rect, Response, Role, Sense, Stroke, Vec2};
@@ -51,6 +52,8 @@ pub struct Line<'a> {
     pub code: Option<&'a str>,
     /// Cut with "…" where the room ends.
     pub name: &'a str,
+    /// What a search found in the name: where it starts and how long it is, in code points. It is marked, and shows whatever the room.
+    pub found: Option<(usize, usize)>,
     /// After the name, never cut.
     pub note: Option<&'a str>,
     /// Weak, after them, and cut before the name is.
@@ -77,6 +80,7 @@ impl<'a> Line<'a> {
             icon,
             code: None,
             name,
+            found: None,
             note: None,
             aside: None,
             tone: Tone::Plain,
@@ -294,7 +298,9 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
     }
     let note = line.note.map(|note| layout(note, ink, f32::INFINITY));
     let kept = note.as_ref().map_or(0.0, |note| note.size().x + MARGIN);
-    let name = layout(line.name, ink, (end - left - kept).max(0.0));
+    let room = (end - left - kept).max(0.0);
+    let name =
+        line.found.map_or_else(|| layout(line.name, ink, room), |found| marked(ui, line.name, found, (ink, tokens.found, tokens.on_found), room));
     let mut after = left + name.size().x + MARGIN;
     painter.galley(egui::pos2(left, y - name.size().y / 2.0), name, ink);
     if let Some(note) = note {
@@ -307,6 +313,31 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
         let aside = layout(aside, tokens.text_weak, end - after);
         painter.galley(egui::pos2(after, y - aside.size().y / 2.0), aside, tokens.text_weak);
     }
+}
+
+/// `text` in `room`, with what was `found` in it on `ground`: when the room ends before it does, the start of the text gives way.
+fn marked(ui: &egui::Ui, text: &str, found: (usize, usize), inks: (egui::Color32, egui::Color32, egui::Color32), room: f32) -> Arc<egui::Galley> {
+    use egui::text::{LayoutJob, TextFormat, TextWrapping};
+    const CUT: char = '\u{2026}';
+    let (ink, ground, on_ground) = inks;
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let (start, end) = (found.0, found.0 + found.1);
+    let whole = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), ink);
+    let glyphs = whole.rows.first().map(|row| row.glyphs.as_slice()).unwrap_or_default();
+    let left_of = |at: usize| glyphs.get(at).map_or(whole.size().x, |glyph| glyph.pos.x);
+    // The cut in front, and the one that can follow.
+    let cuts = 2.0 * ui.painter().layout_no_wrap(CUT.to_string(), font.clone(), ink).size().x;
+    let skipped = if left_of(end) + cuts <= room { 0 } else { (0..start).find(|at| left_of(end) - left_of(*at) + cuts <= room).unwrap_or(start) };
+    let mut job = LayoutJob { wrap: TextWrapping::truncate_at_width(room), ..LayoutJob::default() };
+    let plain = TextFormat::simple(font, ink);
+    let part = |from: usize, to: usize| text.chars().skip(from).take(to.saturating_sub(from)).collect::<String>();
+    if skipped > 0 {
+        job.append(CUT.encode_utf8(&mut [0; 4]), 0.0, plain.clone());
+    }
+    job.append(&part(skipped, start), 0.0, plain.clone());
+    job.append(&part(start, end), 0.0, TextFormat { color: on_ground, background: ground, ..plain.clone() });
+    job.append(&part(end, usize::MAX), 0.0, plain);
+    ui.painter().layout_job(job)
 }
 
 #[cfg(test)]
@@ -404,6 +435,34 @@ mod tests {
         }
         harness.run();
         assert_eq!(harness.state(), &[2]);
+    }
+
+    /// What a search found shows whatever the room: far in a long text, its start gives way; near its start, the end does.
+    #[test]
+    fn what_was_found_shows_in_a_long_text() {
+        let long = "a message that is much longer than the line has room for, and that would take several rows";
+        // `several`, then `message`: where they start is counted by hand.
+        for (found, word, cut_in_front) in [((78, 7), "several", true), ((2, 7), "message", false)] {
+            let mut harness = Harness::builder().with_size(Vec2::new(200.0, 40.0)).allow_missing_glyphs().build_ui(|ui| {
+                let (room, _) = room(ui, 1);
+                show(ui, Id::unique("line"), place(room, 0), &Line { found: Some(found), ..Line::new(Icon::Problems, long) });
+            });
+            harness.run();
+            let drawn: Vec<String> = harness
+                .output()
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => {
+                        assert!(text.pos.x + text.galley.size().x <= 200.0);
+                        Some(text.galley.rows.iter().flat_map(|row| row.glyphs.iter().map(|glyph| glyph.chr)).collect())
+                    }
+                    _ => None,
+                })
+                .collect();
+            let name = drawn.iter().find(|text| text.contains(word)).unwrap_or_else(|| panic!("{drawn:?}"));
+            assert_eq!((name.starts_with('\u{2026}'), name.ends_with('\u{2026}')), (cut_in_front, true), "{name}");
+        }
     }
 
     /// A code and a long text in a narrow list: the text and what is after it are each on one row and inside the line, the end whole,

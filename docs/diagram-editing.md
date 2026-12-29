@@ -293,7 +293,7 @@ in progress writes nothing (2.4).
 - **The focus decides.** A text field (a name, a constant, a template, the `Text` panel) keeps its keys: Ctrl+Z,
   Ctrl+C, Delete and the arrows act in the field ([commands.md](commands.md), 9.1). While it types, off macOS, a press
   with the left Alt held that runs a command of the keymap runs it, and its text is dropped; AltGr (the right Alt)
-  types, and so does Option on macOS: this is why "Format file", Shift+Alt+F in the `Text` panel, is Cmd+Shift+F there.
+  types, and so does Option on macOS: this is why "Format file", Shift+Alt+F in the `Text` panel, is Cmd+Option+L there.
   The keys below act when the canvas has the focus.
 
 **What a press takes on a node.** A terminal, and the free end of an open wire, takes what is within 6 points of the screen of its centre, 5 units at

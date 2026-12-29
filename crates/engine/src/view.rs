@@ -830,6 +830,22 @@ fn using_for(
     checked.libraries.iter().any(|declared| declared.name == library).then_some((checked, names))
 }
 
+/// The shipped library `library`, checked once for the session; none when it is no shipped library, or does not check. The
+/// window lists nothing of it: [`open_shipped`] does.
+pub(crate) fn check_shipped(session: &mut Session, library: &str) -> Option<Arc<Loaded>> {
+    if let Some(loaded) = session.checked_shipped.get(library) {
+        return Some(Arc::clone(loaded));
+    }
+    let folder = session.config.shipped.find(library).map(crate::shipped::ShippedLibrary::shown)?;
+    // Each file keeps the first diagnostics of its picture, as for the folder (`drawings::load`).
+    let mut limits = session.config.limits.clone();
+    limits.keep_per_file = labcraft_diagram::MAX_LINES;
+    let (checked, names) = using_for(session, library, true, &limits)?;
+    let loaded = Arc::new(drawings::shipped_loaded(checked, names, &folder, &limits));
+    session.checked_shipped.insert(library.to_owned(), Arc::clone(&loaded));
+    Some(loaded)
+}
+
 /// The shipped library of `file` (`<labcraft>/visa/open.lcf`), checked once for the session, as the window that shows it
 /// draws it; none when the file declares no function of it.
 pub(crate) fn shipped_of(session: &mut Session, file: &str) -> Option<Arc<Loaded>> {
@@ -860,19 +876,14 @@ fn open_shipped(session: &mut Session, library: &str) {
     if session.view.shipped.contains_key(library) {
         return;
     }
-    let Some(folder) = session.config.shipped.find(library).map(crate::shipped::ShippedLibrary::shown) else { return };
-    // Each file keeps the first diagnostics of its picture, as for the folder (`drawings::load`).
-    let mut limits = session.config.limits.clone();
-    limits.keep_per_file = labcraft_diagram::MAX_LINES;
-    let Some((checked, names)) = using_for(session, library, true, &limits) else { return };
-    let loaded = drawings::shipped_loaded(checked, names, &folder, &limits);
+    let Some(loaded) = check_shipped(session, library) else { return };
     let view = &mut session.view;
     view.now.shipped.extend(listed(&loaded));
     // A type named by its library, as `functions.list` names it (`visa.Address`).
     view.now
         .shipped_types
         .extend(listed_types(&loaded).into_iter().map(|listed| ListedType { name: format!("{library}.{}", listed.name), ..listed }));
-    view.shipped.insert(library.to_owned(), Arc::new(loaded));
+    view.shipped.insert(library.to_owned(), loaded);
     view.publish();
 }
 

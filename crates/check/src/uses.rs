@@ -20,8 +20,10 @@ use crate::primitives::{PrimitiveLibrary, primitive};
 use crate::{Checked, CheckedFile, DeclaredLibrary, Meaning, Resolved};
 
 mod values;
+mod words;
 
 use values::{Held, Types, Values};
+pub use words::{Said, Wanted, Word};
 
 /// A type that a library of the check declares: its library, by its index in [`Checked::libraries`], and its name there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +70,8 @@ pub enum User {
     Element(Name),
     /// A type that names it.
     Type,
+    /// The function whole: for a word alone ([`Checked::words`]), such as one of its documentation.
+    Function,
 }
 
 /// One use: its file, by its index in [`Checked::files`], and the line where what uses it starts, from 1.
@@ -261,6 +265,7 @@ enum Builds {
 #[derive(Clone, Copy)]
 enum Holder<'a> {
     Type(Id),
+    Function(Id),
     Input(Id, Name),
     Output(Id, Name),
     Element(Id, Name),
@@ -271,9 +276,60 @@ enum Holder<'a> {
 impl Holder<'_> {
     fn id(self) -> Id {
         match self {
-            Holder::Type(id) | Holder::Input(id, _) | Holder::Output(id, _) | Holder::Element(id, _) | Holder::Value(id, _) => id,
+            Holder::Type(id)
+            | Holder::Function(id)
+            | Holder::Input(id, _)
+            | Holder::Output(id, _)
+            | Holder::Element(id, _)
+            | Holder::Value(id, _) => id,
             Holder::Node(statement) => statement.id,
         }
+    }
+}
+
+/// What a holder of this file is to a caller. `line_names`: how many lines of its function have each name, once one was asked.
+fn use_of(names: &Interner, index: u32, file: &CheckedFile, line_names: &mut Option<LineNames>, holder: Holder<'_>) -> Use {
+    let span = file.source_map.span(holder.id());
+    let line = span.map_or(0, |span| span.start.line);
+    let user = match holder {
+        Holder::Type(_) => User::Type,
+        Holder::Function(_) => User::Function,
+        Holder::Input(_, name) => User::Input(name),
+        Holder::Output(_, name) => User::Output(name),
+        Holder::Element(_, name) => User::Element(name),
+        Holder::Value(_, name) => User::Value(name),
+        Holder::Node(statement) => User::Node(node_name(names, file, line_names, statement, line)),
+    };
+    Use { file: index, user, line, span }
+}
+
+/// How the drawing names a node to the commands (`command_names` of `labcraft-diagram`, commands.md 9.2): the name of
+/// its line, else its label, and `@N` when several lines of the function have that name.
+fn node_name(names: &Interner, file: &CheckedFile, line_names: &mut Option<LineNames>, statement: &Statement, line: u32) -> String {
+    if line_names.is_none()
+        && let Decl::Function(function) = &file.file.decl
+    {
+        *line_names = Some(LineNames::of(&function.body));
+    }
+    match line_names.as_ref().and_then(|lines| lines.alone(statement)) {
+        Some((name, true)) => format!("#{}", names.resolve(name)),
+        Some((name, false)) => names.resolve(name).to_owned(),
+        None => format!("@{line}"),
+    }
+}
+
+/// What reads the operand of a line that draws no node (spec 5.1, 11): the output that it gives, the value that it
+/// names, or the loop whose `next` it gives.
+fn holder_of_line<'a>(file: &CheckedFile, targets: &[Target], operand: &Operand, node: Holder<'a>, outer: Holder<'a>) -> Holder<'a> {
+    match (targets, operand) {
+        ([Target::Next(..)], _) => outer,
+        // A line that binds an output has the id of that output (R-2). An array of wires is a node of its own there.
+        ([Target::Name(id, name)], Operand::Path(path)) => match (file.resolved.of(*id), file.resolved.of(path.id)) {
+            (Meaning::Value(output), _) => Holder::Output(output, *name),
+            (_, Meaning::Value(_)) => Holder::Value(*id, *name),
+            _ => node,
+        },
+        _ => node,
     }
 }
 
@@ -441,7 +497,9 @@ impl<'a> Search<'a> {
                     match value {
                         Rhs::Call(call) => self.call(call, node),
                         Rhs::Struct(literal) => self.construction(literal, node),
-                        Rhs::Operand(operand) => self.operand(operand, self.holder_of_line(targets, operand, node, outer)),
+                        Rhs::Operand(operand) => {
+                            self.operand(operand, self.file.map_or(node, |file| holder_of_line(file, targets, operand, node, outer)))
+                        }
                         Rhs::Match(branching) | Rhs::Handle(branching) => {
                             self.operand(&branching.selector, node);
                             self.arms(&branching.arms, statement);
@@ -458,22 +516,6 @@ impl<'a> Search<'a> {
                     }
                 }
             }
-        }
-    }
-
-    /// What reads the operand of a line that draws no node (spec 5.1, 11): the output that it gives, the value that it
-    /// names, or the loop whose `next` it gives.
-    fn holder_of_line(&self, targets: &[Target], operand: &Operand, node: Holder<'a>, outer: Holder<'a>) -> Holder<'a> {
-        let Some(file) = self.file else { return node };
-        match (targets, operand) {
-            ([Target::Next(..)], _) => outer,
-            // A line that binds an output has the id of that output (R-2). An array of wires is a node of its own there.
-            ([Target::Name(id, name)], Operand::Path(path)) => match (file.resolved.of(*id), file.resolved.of(path.id)) {
-                (Meaning::Value(output), _) => Holder::Output(output, *name),
-                (_, Meaning::Value(_)) => Holder::Value(*id, *name),
-                _ => node,
-            },
-            _ => node,
         }
     }
 
@@ -744,37 +786,12 @@ impl<'a> Search<'a> {
             self.full = true;
             return;
         }
-        let span = self.file.and_then(|file| file.source_map.span(holder.id()));
-        let line = span.map_or(0, |span| span.start.line);
-        let user = match holder {
-            Holder::Type(_) => User::Type,
-            Holder::Input(_, name) => User::Input(name),
-            Holder::Output(_, name) => User::Output(name),
-            Holder::Element(_, name) => User::Element(name),
-            Holder::Value(_, name) => User::Value(name),
-            Holder::Node(statement) => User::Node(self.name_of(statement, line)),
-        };
-        self.uses.push(Use { file: self.index, user, line, span });
+        let Some(file) = self.file else { return };
+        self.uses.push(use_of(self.names, self.index, file, &mut self.line_names, holder));
     }
 
     fn line(&self, id: Id) -> u32 {
         self.file.and_then(|file| file.source_map.span(id)).map_or(0, |span| span.start.line)
-    }
-
-    /// How the drawing names a node to the commands (`command_names` of `labcraft-diagram`, commands.md 9.2): the name of
-    /// its line, else its label, and `@N` when several lines of the function have that name.
-    fn name_of(&mut self, statement: &Statement, line: u32) -> String {
-        if self.line_names.is_none()
-            && let Some(file) = self.file
-            && let Decl::Function(function) = &file.file.decl
-        {
-            self.line_names = Some(LineNames::of(&function.body));
-        }
-        match self.line_names.as_ref().and_then(|names| names.alone(statement)) {
-            Some((name, true)) => format!("#{}", self.names.resolve(name)),
-            Some((name, false)) => self.names.resolve(name).to_owned(),
-            None => format!("@{line}"),
-        }
     }
 
     fn constructed(&mut self, statement: &Statement, literal: &StructLit) {

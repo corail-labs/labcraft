@@ -57,6 +57,8 @@ pub struct Session {
     runs: Runs,
     /// The state of the viewer, which the `view.*` commands change (`view`).
     pub(crate) view: crate::view::View,
+    /// The shipped libraries that a tab showed or that a search looked in, by their name, each checked once (`view::check_shipped`).
+    pub(crate) checked_shipped: std::collections::HashMap<String, Arc<crate::drawings::Loaded>>,
     /// The first check of the root, made in the background when the session starts.
     #[cfg(not(target_arch = "wasm32"))]
     first: Option<std::thread::JoinHandle<Option<Kept>>>,
@@ -103,6 +105,7 @@ impl Session {
             kept: Vec::new(),
             runs,
             view: crate::view::View::default(),
+            checked_shipped: std::collections::HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
             first: None,
             history: crate::history::History::default(),
@@ -501,6 +504,7 @@ impl Session {
             "type.create" => crate::edits::create_type(self, author, command, params),
             "type.uses" => crate::edits::uses(self, params),
             "project.uses" => crate::edits::project_uses(self, params),
+            "project.search" => crate::edits::project_search(self, params),
             "library.set_mask" => crate::edits::set_mask(self, author, command, params),
             "function.rename" | "type.rename" => crate::edits::rename_declaration(self, author, command, params),
             "fragment.copy" => crate::edits::copy(self, params),
