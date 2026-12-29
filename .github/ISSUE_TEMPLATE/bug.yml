@@ -1,0 +1,32 @@
+name: Bug
+description: Something does not do what the documents say, or crashes
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        LabCraft fills this form from `Help > Report a bug…`. Read it before you submit it: an issue is public. Keep it
+        generic, with no details of a real or client project.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `labcraft-cli version`, or the commit you built from, and your operating system.
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: |
+        What you did (the command, or the steps in the window), what happened, and what you expected; where the documents
+        say so, if you know (for example `docs/cli.md`, section 5).
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: More
+      description: |
+        The smallest program that shows the problem (paste the `.lcf` text in a block of code), a picture, the output, and
+        how to answer you if it is not here.
