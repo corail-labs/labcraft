@@ -9,7 +9,9 @@ use std::ffi::OsString;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use labcraft_check::{Checked, Content, DependencyReport, Found as FoundLibrary, Libraries, LibrarySource, Origin, SourceFile, check, check_for_run};
+use labcraft_check::{
+    Checked, Content, DependencyReport, Found as FoundLibrary, Holder, Libraries, LibrarySource, Linked, Origin, SourceFile, check, check_for_run,
+};
 use labcraft_types::{CheckCounts, Code, Diagnostic, Interner, Limits, Report, Severity, normalize};
 
 use crate::kept::Seen;
@@ -116,11 +118,8 @@ fn check_roots(
     // What a walk could not read, a dependency in the same place cannot either, and it is said once.
     let mut reported: HashSet<String> =
         walked.report.diagnostics().iter().filter(|diagnostic| diagnostic.code() == Code::Lc0001).map(|diagnostic| diagnostic.file.clone()).collect();
-    let in_the_walk: HashSet<PathBuf> = if lib_paths.is_empty() {
-        HashSet::new()
-    } else {
-        walked.files.iter().map(|found| found.path.clone()).chain(walked.refused.iter().map(|refused| refused.path.clone())).collect()
-    };
+    // Only a library of a `--lib-path` or of `dependencies` is compared with it.
+    let in_the_walk: HashSet<PathBuf> = if lib_paths.is_empty() && walked.manifests.is_empty() { HashSet::new() } else { walked.reached().collect() };
     let mut report = std::mem::replace(&mut walked.report, Report::for_limits(limits));
     let roots = roots(ws, folders, current);
     let lib_paths = readable_lib_paths(ws, folders, lib_paths, current, &mut report);
@@ -143,8 +142,10 @@ fn check_roots(
         }
         report.merge(folder_report);
         counts += folder_counts;
-        for DependencyReport { shown, report: dependency } in dependencies {
-            if reported.insert(shown) {
+        for DependencyReport { shown, linked, report: dependency } in dependencies {
+            // `<linked>/meas` is one library in each folder given, and maybe not the same one: told apart by what it says.
+            let place = if linked { format!("{shown}\n{}", said(&dependency)) } else { shown };
+            if reported.insert(place) {
                 report.merge(dependency);
             }
         }
@@ -157,7 +158,13 @@ fn check_roots(
     Checks { report, counts, checked: kept, seen: seen.into_inner(), hashes }
 }
 
-/// What a run hashes of the libraries found under `lib_paths`: each library once, however often it is looked up.
+/// What a report says, in one text, to know it again.
+fn said(report: &Report) -> String {
+    let lines = report.diagnostics().iter().map(|found| format!("{} {} {:?} {}", found.code().as_str(), found.file, found.span, found.message));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// What a run hashes of the libraries found under `lib_paths` and by `dependencies`: each library once, however often it is looked up.
 #[derive(Default)]
 pub struct Hashed {
     files: Vec<(String, String)>,
@@ -254,7 +261,10 @@ pub fn library_of(
     let (refused, others): (Vec<Refused>, Vec<Refused>) =
         std::mem::take(&mut walked.refused).into_iter().partition(|refused| refused.path.starts_with(real));
     walked.refused = others;
-    if mine.is_empty() && refused.is_empty() {
+    let (manifests, others): (Vec<PathBuf>, Vec<PathBuf>) =
+        std::mem::take(&mut walked.manifests).into_iter().partition(|folder| folder.starts_with(real));
+    walked.manifests = others;
+    if mine.is_empty() && refused.is_empty() && manifests.is_empty() {
         return None;
     }
     let mut tree = Tree::default();
@@ -281,6 +291,9 @@ pub fn library_of(
     for refused in refused {
         tree.insert(refused.path.strip_prefix(real).ok(), SourceFile { shown: refused.shown, content: Content::Unread });
     }
+    for folder in manifests {
+        tree.at(folder.strip_prefix(real).ok()).has_a_manifest = true;
+    }
     let mut stamps = Vec::new();
     let mut manifests = Manifests { ws, limits, stamps: seen.map(|_| &mut stamps) };
     let mut source = tree.into_source(String::new(), shown, real, &mut manifests);
@@ -291,7 +304,7 @@ pub fn library_of(
     Some(source)
 }
 
-/// Reads the manifest of each folder of a library that has files of its own, as a session reads it again (`kept`).
+/// Reads the manifest of each folder that has files of its own or a manifest, as a session reads it again (`kept`).
 struct Manifests<'a, 'b> {
     ws: &'a dyn Workspace,
     limits: &'a Limits,
@@ -310,26 +323,28 @@ impl Manifests<'_, '_> {
 #[derive(Default)]
 struct Tree {
     files: Vec<SourceFile>,
+    has_a_manifest: bool,
     folders: BTreeMap<OsString, Tree>,
 }
 
 impl Tree {
     /// `relative` is the path of the file under this folder: a walk finds nothing else.
     fn insert(&mut self, relative: Option<&Path>, file: SourceFile) {
-        let mut folder = self;
-        let parts: Vec<OsString> = relative
-            .and_then(Path::parent)
-            .map(|parent| parent.components().map(|part| part.as_os_str().to_os_string()).collect())
-            .unwrap_or_default();
-        for part in parts {
-            folder = folder.folders.entry(part).or_default();
-        }
-        folder.files.push(file);
+        self.at(relative.and_then(Path::parent)).files.push(file);
     }
 
-    /// `real` is the folder on disk. A folder without files of its own is no library: its manifest is not read.
+    /// The folder at this path under this one.
+    fn at(&mut self, relative: Option<&Path>) -> &mut Tree {
+        let mut folder = self;
+        for part in relative.into_iter().flat_map(Path::components) {
+            folder = folder.folders.entry(part.as_os_str().to_os_string()).or_default();
+        }
+        folder
+    }
+
+    /// `real` is the folder on disk. A folder with neither a file of its own nor a manifest is no library.
     fn into_source(self, name: String, shown: &str, real: &Path, manifests: &mut Manifests<'_, '_>) -> LibrarySource {
-        let manifest = if self.files.is_empty() { None } else { manifests.read(real) };
+        let manifest = if self.files.is_empty() && !self.has_a_manifest { None } else { manifests.read(real) };
         let sub_libraries = self
             .folders
             .into_iter()
@@ -340,7 +355,13 @@ impl Tree {
                 tree.into_source(sub, &sub_shown, &sub_real, manifests)
             })
             .collect();
-        LibrarySource { files: self.files, manifest, sub_libraries, ..LibrarySource::new(name, shown.to_owned(), Origin::Project) }
+        LibrarySource {
+            files: self.files,
+            manifest,
+            sub_libraries,
+            place: real.to_path_buf(),
+            ..LibrarySource::new(name, shown.to_owned(), Origin::Project)
+        }
     }
 }
 
@@ -364,7 +385,7 @@ fn check_folder(source: LibrarySource, host: &Host<'_>, limits: &Limits, shown: 
     })
 }
 
-/// Rules 3 and 4 of `docs/cli.md`, section 3.
+/// Rules 4 to 6 of `docs/cli.md`, section 3, and the name that a library gives itself.
 pub struct Host<'a> {
     pub ws: &'a dyn Workspace,
     pub shipped: &'a Shipped,
@@ -373,9 +394,9 @@ pub struct Host<'a> {
     pub in_the_walk: &'a HashSet<PathBuf>,
     pub current: Option<&'a Path>,
     pub limits: &'a Limits,
-    /// What the check looks for under `lib_paths` and reads, for a session that keeps it.
+    /// What the check looks for under `lib_paths` and by `dependencies`, and reads, for a session that keeps it.
     pub seen: Option<&'a RefCell<Seen>>,
-    /// For a run: where the hashes of the files and manifests of the libraries found under `lib_paths` are noted.
+    /// For a run: where the hashes of the files and manifests of the libraries found outside the folder are noted.
     pub hashes: Option<&'a RefCell<Hashed>>,
 }
 
@@ -398,7 +419,42 @@ impl Libraries for Host<'_> {
                 }
             }
         }
-        self.shipped.source(name).map_or(FoundLibrary::NotFound, FoundLibrary::Library)
+        self.shipped.source(name).map_or(FoundLibrary::NotFound, |source| FoundLibrary::Library(Box::new(source)))
+    }
+
+    fn under(&self, place: &Path, rest: &[&str], shown: &str) -> FoundLibrary {
+        let key = Under { place: place.to_path_buf(), rest: rest.join("."), shown: shown.to_owned() };
+        if let Some(seen) = self.seen {
+            let missing = !seen.borrow().under.contains_key(&key);
+            if missing {
+                let (found, stamps) = crate::kept::look_under(self.ws, &key, self.limits);
+                let mut seen = seen.borrow_mut();
+                seen.under.insert(key.clone(), found);
+                seen.contents.extend(stamps);
+            }
+        }
+        let folder = match key.folder(self.ws) {
+            Ok(Some(folder)) => folder,
+            Ok(None) => return FoundLibrary::NotFound,
+            Err(diagnostic) => return FoundLibrary::Unreadable(diagnostic),
+        };
+        let shown_at = |at: &Path| key.shown_at(at);
+        let walked = walk::walk_as(self.ws, &folder, &shown_at(&folder), self.limits);
+        self.library_in(&folder, rest.len(), walked, &shown_at)
+    }
+
+    fn linked(&self, place: &Path, path: &str) -> Linked {
+        let found = linked_folder(self.ws, place, path, self.current);
+        if let Some(seen) = self.seen {
+            seen.borrow_mut().links.insert((place.to_path_buf(), path.to_owned()), found.clone());
+        }
+        match found {
+            Ok(folder) => {
+                let leads_to = format!("`{}`", plain(&folder));
+                Linked::Folder { place: folder, leads_to }
+            }
+            Err(why) => Linked::Nowhere(why),
+        }
     }
 
     fn last_panic(&self) -> Option<String> {
@@ -451,6 +507,109 @@ fn collect_known_libraries(ws: &dyn Workspace, folder: &Path, prefix: String, de
     }
 }
 
+/// A library looked for down from a folder outside the one given ([`Libraries::under`]).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Under {
+    pub place: PathBuf,
+    /// The names of the folders down from `place`, separated by `.`; empty for `place` itself.
+    pub rest: String,
+    /// How reports name `place`.
+    pub shown: String,
+}
+
+impl Under {
+    /// Its folder, `None` when there is none; or why it cannot be told, on a path that reports can show.
+    pub fn folder(&self, ws: &dyn Workspace) -> Result<Option<PathBuf>, Box<Diagnostic>> {
+        if self.rest.is_empty() {
+            return Ok(Some(self.place.clone()));
+        }
+        locate(ws, &self.place, &self.rest).map_err(|mut diagnostic| {
+            diagnostic.file.clone_from(&self.shown);
+            diagnostic
+        })
+    }
+
+    /// How reports name a folder below `place`.
+    pub fn shown_at(&self, folder: &Path) -> String {
+        match folder.strip_prefix(&self.place) {
+            Ok(below) if !below.as_os_str().is_empty() => match self.shown.as_str() {
+                "." => slashed(below),
+                shown => format!("{}/{}", shown.trim_end_matches('/'), slashed(below)),
+            },
+            _ => self.shown.clone(),
+        }
+    }
+}
+
+/// The folder where the `path` of an entry of `dependencies` leads from `place`, a folder without links (spec 4.3), or why
+/// there is none. Names are compared as [`locate`] compares them, and a link is not followed. In the WASM build, nothing is read
+/// outside `current`, the project.
+pub fn linked_folder(ws: &dyn Workspace, place: &Path, path: &str, current: Option<&Path>) -> Result<PathBuf, String> {
+    let page = current.filter(|_| cfg!(target_arch = "wasm32")).and_then(|current| ws.canonicalize(current).ok());
+    linked_within(ws, place, path, page.as_deref())
+}
+
+/// [`linked_folder`], with the only folder that can be read, if there is one.
+fn linked_within(ws: &dyn Workspace, place: &Path, path: &str, page: Option<&Path>) -> Result<PathBuf, String> {
+    // Where the whole path leads, for the message, whatever is there.
+    let mut leads_to = place.to_path_buf();
+    for part in path.split('/').filter(|part| !matches!(*part, "" | ".")) {
+        if part != ".." {
+            leads_to.push(part);
+        } else if !leads_to.pop() {
+            return Err("it goes above the top of the disk".to_owned());
+        }
+        if page.is_some_and(|page| !leads_to.starts_with(page)) {
+            return Err(
+                "nothing outside the project can be read here, as on the web page: in the desktop app, copy the library into the project".to_owned()
+            );
+        }
+    }
+    let leads_to = plain(&leads_to);
+    let mut folder = place.to_path_buf();
+    for part in path.split('/').filter(|part| !matches!(*part, "" | ".")) {
+        if part == ".." {
+            folder.pop();
+            continue;
+        }
+        folder = match named_in(ws, &folder, &normalize(part)) {
+            Err(error) => return Err(format!("it leads to `{leads_to}`, and `{}` cannot be read: {}", plain(&folder), io_text(&error))),
+            Ok(Some((next, Kind::Folder))) => next,
+            Ok(Some((link, Kind::Link))) => {
+                return Err(format!("it leads to `{leads_to}`, and `{}` is a symbolic link, which is not followed", plain(&link)));
+            }
+            Ok(_) => return Err(format!("it leads to `{leads_to}`, and there is no folder there")),
+        };
+    }
+    Ok(folder)
+}
+
+/// A path as a person writes it: with `/`, and without the mark of a long path of Windows.
+fn plain(path: &Path) -> String {
+    slashed(&labcraft_runtime::io::plain(path))
+}
+
+/// The text of a manifest, or why it cannot be read ([`LibrarySource::manifest`]).
+type ManifestText = Result<String, Box<str>>;
+
+/// The manifests of the folders between a library, `segments` names down from where it was looked for, and that place: the
+/// nearest first, as [`Manifests`] reads them.
+pub fn holders(
+    ws: &dyn Workspace,
+    real: &Path,
+    segments: usize,
+    limits: &Limits,
+    mut stamps: Option<&mut Vec<(PathBuf, ContentStamp)>>,
+) -> Vec<(PathBuf, Option<ManifestText>)> {
+    let between = real.ancestors().skip(1).take(segments.saturating_sub(1));
+    between
+        .map(|folder| {
+            let read = read_manifest(ws, folder, limits, stamps.as_deref_mut()).transpose().map(|read| read.map_err(Box::from));
+            (folder.to_path_buf(), read)
+        })
+        .collect()
+}
+
 impl Host<'_> {
     fn in_a_lib_path(&self, lib_path: &Path, name: &str) -> FoundLibrary {
         let folder = match locate(self.ws, lib_path, name) {
@@ -470,10 +629,16 @@ impl Host<'_> {
                 )));
             }
         };
-        let shown = shown_of(self.ws, &folder, Some(&real), current.as_deref());
-        let mut walked = walk::walk_alone(self.ws, &folder, self.current, self.limits);
-        let checked_elsewhere = !walked.files.is_empty() && walked.files.iter().all(|found| self.in_the_walk.contains(&found.path));
-        let Some(mut source) = library_of(self.ws, &real, &shown, &mut walked, self.limits, self.seen) else {
+        let walked = walk::walk_alone(self.ws, &folder, self.current, self.limits);
+        self.library_in(&real, name.split('.').count(), walked, &|at| shown_of(self.ws, at, Some(at), current.as_deref()))
+    }
+
+    /// The library that `walked` reached in `real`, a folder without links, `segments` names down from where it was looked for.
+    fn library_in(&self, real: &Path, segments: usize, mut walked: Walked, shown_at: &dyn Fn(&Path) -> String) -> FoundLibrary {
+        let shown = shown_at(real);
+        let reached: Vec<PathBuf> = walked.reached().collect();
+        let checked_elsewhere = !reached.is_empty() && reached.iter().all(|path| self.in_the_walk.contains(path));
+        let Some(mut source) = library_of(self.ws, real, &shown, &mut walked, self.limits, self.seen) else {
             // Nothing to read: not this library, unless the folder would not say what it holds. The list can be cut,
             // and this diagnostic is what makes the error count.
             let failure = walked.report.diagnostics().iter().find(|diagnostic| diagnostic.severity() == Severity::Error);
@@ -491,7 +656,11 @@ impl Host<'_> {
         }
         source.report.merge(walked.report);
         source.checked_elsewhere = checked_elsewhere;
-        FoundLibrary::Library(source)
+        source.holders = holders(self.ws, real, segments, self.limits, None)
+            .into_iter()
+            .map(|(place, manifest)| Holder { shown: shown_at(&place), place, manifest })
+            .collect();
+        FoundLibrary::Library(Box::new(source))
     }
 }
 
@@ -504,33 +673,42 @@ fn unreadable_folder(shown: &str) -> Diagnostic {
 pub fn locate(ws: &dyn Workspace, lib_path: &Path, name: &str) -> Result<Option<PathBuf>, Box<Diagnostic>> {
     let mut folder = lib_path.to_path_buf();
     for segment in name.split('.') {
-        let mut found = Vec::new();
-        let mut failed = None;
-        let listed = ws.read_dir(&folder, &mut |entry| match entry {
-            Ok(entry) => {
-                let is_a_folder = entry.kind.is_ok_and(|kind| kind == Kind::Folder);
-                if is_a_folder && normalize(&entry.name.to_string_lossy()) == segment {
-                    found.push(folder.join(&entry.name));
-                }
-            }
-            Err(error) => {
-                failed.get_or_insert(error);
-            }
-        });
-        match listed {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        folder = match named_in(ws, &folder, segment) {
             Err(error) => return Err(unreadable(&folder, &error)),
-            Ok(()) => {}
-        }
-        if let Some(error) = failed {
-            return Err(unreadable(&folder, &error));
-        }
-        // Two spellings of one name on a file system that keeps both: the same one on every machine.
-        found.sort();
-        let Some(first) = found.into_iter().next() else { return Ok(None) };
-        folder = first;
+            Ok(Some((next, Kind::Folder))) => next,
+            Ok(_) => return Ok(None),
+        };
     }
     Ok(Some(folder))
+}
+
+/// The folder of `folder` that this name names, normalized, or the link when no folder does; none when neither does, or when
+/// `folder` is not there.
+fn named_in(ws: &dyn Workspace, folder: &Path, name: &str) -> std::io::Result<Option<(PathBuf, Kind)>> {
+    let mut found = Vec::new();
+    let mut failed = None;
+    let listed = ws.read_dir(folder, &mut |entry| match entry {
+        Ok(entry) => {
+            if let Ok(kind @ (Kind::Folder | Kind::Link)) = entry.kind
+                && normalize(&entry.name.to_string_lossy()) == name
+            {
+                found.push((kind == Kind::Link, folder.join(&entry.name), kind));
+            }
+        }
+        Err(error) => {
+            failed.get_or_insert(error);
+        }
+    });
+    match listed {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        listed => listed?,
+    }
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    // Two spellings of one name on a file system that keeps both: the same one on every machine.
+    let first = found.into_iter().min_by(|(a_link, a, _), (b_link, b, _)| (a_link, a).cmp(&(b_link, b)));
+    Ok(first.map(|(_, path, kind)| (path, kind)))
 }
 
 fn unreadable(path: &Path, error: &std::io::Error) -> Box<Diagnostic> {
@@ -584,6 +762,45 @@ mod tests {
         fn remove_file(&self, path: &Path) -> io::Result<()> {
             self.0.remove_file(path)
         }
+    }
+
+    #[test]
+    fn a_path_of_dependencies_leads_where_it_says_or_says_why_not() {
+        let memory = Memory::new();
+        memory.put("/w/a/meas/f.lcf", "");
+        memory.put("/w/b/labcraft.toml", "");
+        memory.put("/w/file", "");
+        let place = Path::new("/w/b");
+        let leads = |path: &str| linked_within(&memory, place, path, None);
+        assert_eq!(leads("../a/meas"), Ok(PathBuf::from("/w/a/meas")));
+        assert_eq!(leads("./../b/..//a/./meas/"), Ok(PathBuf::from("/w/a/meas")));
+        assert_eq!(leads("."), Ok(PathBuf::from("/w/b")));
+        assert_eq!(leads("../nowhere/.."), Err("it leads to `/w`, and there is no folder there".to_owned()), "each name on the way is there");
+        assert_eq!(leads("../a/dsp"), Err("it leads to `/w/a/dsp`, and there is no folder there".to_owned()));
+        assert_eq!(leads("../file"), Err("it leads to `/w/file`, and there is no folder there".to_owned()));
+        assert!(leads("../../../../x").is_err_and(|why| why.contains("above the top")));
+        // Of the WASM build: the project alone.
+        let on_the_page = |path: &str| linked_within(&memory, place, path, Some(place));
+        assert!(on_the_page("../a/meas").is_err_and(|why| why.contains("web page") && why.contains("copy the library")));
+        assert!(on_the_page("../b").is_err(), "even one that comes back");
+        assert_eq!(on_the_page("."), Ok(PathBuf::from("/w/b")));
+    }
+
+    /// Two folders given, each with its own `meas`: `<linked>/meas` is not one library there.
+    #[test]
+    fn the_libraries_of_two_projects_that_bear_one_name_each_say_their_errors() {
+        let memory = Memory::new();
+        for (project, library) in [("p", "one"), ("q", "two"), ("r", "two")] {
+            memory.put(format!("/w/{project}/f.lcf"), "labcraft 1\n\nuse meas\n\nfn f() -> () {}\n");
+            memory.put(format!("/w/{project}/labcraft.toml"), format!("[dependencies]\nmeas = {{ path = \"../{library}/meas\" }}\n"));
+        }
+        memory.put("/w/one/meas/a.lcf", "labcraft 1\n\nfn a( {\n");
+        memory.put("/w/two/meas/b.lcf", "labcraft 1\n\nfn b( {\n");
+        let (roots, limits) = (["/w/p", "/w/q", "/w/r"].map(PathBuf::from), Limits::default());
+        let folders = Folders { folders: &roots, lib_paths: &[], current: Some(PathBuf::from("/w")), limits: &limits };
+        let (report, _) = check_folders(&memory, &Shipped::default(), &folders);
+        let files: Vec<&str> = report.diagnostics().iter().map(|diagnostic| diagnostic.file.as_str()).collect();
+        assert_eq!(files, ["<linked>/meas/a.lcf", "<linked>/meas/b.lcf"]);
     }
 
     fn unreadable(report: &Report) -> Vec<String> {

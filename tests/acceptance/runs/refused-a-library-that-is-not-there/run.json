@@ -1,0 +1,7 @@
+{
+  "function": "check_supply",
+  "folder": "tests/acceptance/runs/refused-a-library-that-is-not-there",
+  "args": {
+    "nominal": "5 V"
+  }
+}

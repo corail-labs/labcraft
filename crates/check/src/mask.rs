@@ -3,6 +3,8 @@
 //! manifest, and the field keeps its default; the items of its `outline` are judged as those of a section, each warning
 //! on its line of the manifest.
 
+use std::cell::Cell;
+
 use labcraft_format::block::Colours;
 use labcraft_graph::{BandPlace, ColourRole, Id, Outline, Rgb, SourceMap};
 use labcraft_types::{Code, Interner, Position, Span, cut_text};
@@ -202,25 +204,34 @@ fn shown(value: &DeValue<'_>) -> String {
 }
 
 /// Where each line of a text starts, to turn a byte offset into a line and a column of code points.
-struct Lines<'t> {
+pub(crate) struct Lines<'t> {
     text: &'t str,
     starts: Vec<usize>,
+    /// The last place asked for, by its line, its offset and the code points before it: the next one is most often after it on
+    /// that line, and a line can be as long as the text.
+    last: Cell<(usize, usize, usize)>,
 }
 
 impl<'t> Lines<'t> {
-    fn of(text: &'t str) -> Lines<'t> {
+    pub(crate) fn of(text: &'t str) -> Lines<'t> {
         let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect();
-        Lines { text, starts }
+        Lines { text, starts, last: Cell::default() }
     }
 
     fn position(&self, offset: usize) -> Position {
         let line = self.starts.partition_point(|start| *start <= offset).max(1);
         let start = self.starts.get(line - 1).copied().unwrap_or(0);
-        let column = self.text.get(start..offset.min(self.text.len())).map_or(0, |before| before.chars().count());
+        let offset = offset.min(self.text.len());
+        let (from, counted) = match self.last.get() {
+            (last, at, counted) if last == line && at <= offset => (at, counted),
+            _ => (start, 0),
+        };
+        let column = counted + self.text.get(from..offset).map_or(0, |before| before.chars().count());
+        self.last.set((line, offset, column));
         Position { line: u32::try_from(line).unwrap_or(u32::MAX), column: u32::try_from(column + 1).unwrap_or(u32::MAX) }
     }
 
-    fn span(&self, range: std::ops::Range<usize>) -> Span {
+    pub(crate) fn span(&self, range: std::ops::Range<usize>) -> Span {
         Span { start: self.position(range.start), end: self.position(range.end) }
     }
 }
@@ -232,6 +243,22 @@ mod tests {
     fn read(source: &str) -> (Mask, Vec<(Code, u32, u32)>) {
         let (mask, problems) = Mask::read(source, &mut Interner::new());
         (mask, problems.into_iter().map(|(code, _, span)| (code, span.map_or(0, |s| s.start.line), span.map_or(0, |s| s.start.column))).collect())
+    }
+
+    #[test]
+    fn a_place_is_the_same_whatever_was_asked_before() {
+        let text = "\u{E9}a\n\u{E9}\u{E9}bc\nd";
+        let offsets: Vec<usize> = (0..=text.len()).filter(|at| text.is_char_boundary(*at)).collect();
+        let lines = Lines::of(text);
+        for first in &offsets {
+            for second in &offsets {
+                lines.position(*first);
+                let found = lines.position(*second);
+                assert_eq!((found.line, found.column), (Lines::of(text).position(*second).line, Lines::of(text).position(*second).column));
+            }
+        }
+        // `b`: after the 4 bytes of the first line and the 2 letters of the second, of 2 bytes each.
+        assert_eq!((lines.position(8).line, lines.position(8).column), (2, 3));
     }
 
     #[test]

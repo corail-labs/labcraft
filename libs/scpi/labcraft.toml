@@ -3,7 +3,6 @@
 name = "scpi"
 version = "0.1.0"
 description = "Queries and the error queue of SCPI instruments"
-dependencies = ["visa"]
 always = []
 atomic = [
     "check_errors",

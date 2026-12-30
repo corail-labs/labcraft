@@ -1,0 +1,8 @@
+labcraft 1
+
+use core
+
+/// The power of a load.
+fn load_power(volts: f64[V], amps: f64[A]) -> (power: f64[W]) {
+    power = core.mul(volts, amps)
+}

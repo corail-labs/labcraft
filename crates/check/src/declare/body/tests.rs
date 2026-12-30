@@ -539,7 +539,7 @@ fn what_a_path_names_does_not_depend_on_another_file() {
     struct Dep;
     impl Libraries for Dep {
         fn find(&self, name: &str, _: Origin) -> Found {
-            if name == "dep" { Found::Library(source("dep", &[("<dep>/g.lcf", "fn g() -> () {}")])) } else { Found::NotFound }
+            if name == "dep" { Found::Library(Box::new(source("dep", &[("<dep>/g.lcf", "fn g() -> () {}")]))) } else { Found::NotFound }
         }
     }
     let run_with = |files: &[(&str, &str)]| {
@@ -780,7 +780,7 @@ fn a_dependency_is_read_for_what_it_declares() {
     impl Libraries for One {
         fn find(&self, name: &str, _: Origin) -> Found {
             if name == "lib" {
-                Found::Library(source("lib", &[("<lib>/g.lcf", "fn g() -> (x: i32) {\n    x = nowhere\n}")]))
+                Found::Library(Box::new(source("lib", &[("<lib>/g.lcf", "fn g() -> (x: i32) {\n    x = nowhere\n}")])))
             } else {
                 Found::NotFound
             }

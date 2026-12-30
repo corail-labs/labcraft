@@ -35,8 +35,20 @@ mod tests;
 /// What a library declares, as the passes above read it.
 #[derive(Debug)]
 pub struct DeclaredLibrary {
-    /// With its segments separated by `.`: empty for the folder given.
+    /// By the folders from the one given, separated by `.`, which is empty: what a run and a diagram name it.
     pub name: String,
+    /// What a `use` in a file of the folder given names it: its `name`, but in a folder whose manifest gives a name, whose
+    /// sub-library `raw` is `meas.raw` (spec 4.2). Empty for the folder given.
+    pub called: String,
+    /// The name that the manifest of the folder given gives it, for the files of its sub-libraries (spec 4.2): `None` for any other.
+    pub own_name: Option<String>,
+    /// What each `use` of its files names, by its index in `Checked::libraries`: a name depends on the library that writes it
+    /// (`docs/cli.md`, section 3), and is the same in all its files. Without the primitives.
+    pub imports: HashMap<String, u32>,
+    /// `false` for a library that only the manifest of another of `dependencies` names: the project does not see it (spec 4.3).
+    pub seen: bool,
+    /// For a library of `dependencies` (spec 4.3), the path written, and its version.
+    pub linked: Option<LinkedFrom>,
     pub id: LibraryId,
     pub types: HashMap<Name, DeclaredType>,
     pub functions: HashMap<Name, DeclaredFunction>,
@@ -64,6 +76,13 @@ pub struct DeclaredLibrary {
     pub broken: bool,
     /// What its files that did not read may declare: each the name it bears (R-22).
     pub broken_names: Broken,
+}
+
+/// Where a library of another folder comes from, for a message that says which one was read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkedFrom {
+    pub path: String,
+    pub version: Option<String>,
 }
 
 impl DeclaredLibrary {
@@ -351,7 +370,7 @@ pub(crate) fn declare(
 ) -> Declared {
     // Each library has its own limit, so the table only keeps the ceiling that a stack is sized from.
     let mut table = TypeTable::new(MAX_NESTING);
-    let ids: Vec<LibraryId> = loaded.iter().map(|library| table.add_library(names.intern(&library.name))).collect();
+    let ids: Vec<LibraryId> = loaded.iter().map(|library| table.add_library(names.intern(library.names_itself()))).collect();
     let primitives = Primitives::new(names);
     let mut pass = Pass {
         loaded: &*loaded,
@@ -1159,6 +1178,11 @@ impl<'a> Pass<'a> {
         let resources = normalized(&source.manifest.resources);
         DeclaredLibrary {
             name: source.name.clone(),
+            called: source.called.clone(),
+            own_name: source.own_name.clone(),
+            imports: source.imports(),
+            seen: source.seen,
+            linked: source.linked.clone(),
             id,
             types,
             functions,

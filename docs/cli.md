@@ -61,7 +61,7 @@ under it. Files of the libraries built into the tool are shown as `<labcraft>/vi
 folders whose name starts with `.`. A symbolic link is not followed and gives the warning `LC0009`.
 At most 32 levels of folders and 100,000 files (the limits of `gridcraft-cli check`), and
 1 GiB in a library; what is left out gives the error `LC0010`. A path where nothing is found gives the error `LC0002`,
-unless reading it gave an error of its own:
+unless reading it gave an error of its own, or it holds a manifest, which makes it a library (spec 4.2):
 a typo in CI must not look like a success. A file named explicitly on the command line must have
 one of the two extensions, written in lower case; so must what it points to, if it is a link.
 
@@ -127,20 +127,25 @@ Checks the libraries given as folders, without running anything: names, signatur
 dataflow rules, panel, layout, icon. It writes nothing and does not care whether a file is canonical.
 
 **A library is a folder.** Its files are the `.lcf` and `.lct` files directly in it; each sub-folder
-that holds such files is a sub-library, and is checked as well. Until M2, a manifest is read whole only for
-the libraries shipped with LabCraft (spec, section 9). Of any other `labcraft.toml`, `check` reads only `name`,
-`always`, `atomic` and `resources`, so that a function marked `always` runs, and one marked `atomic` holds
-its resources (spec 8.1), whichever rule found its library (#138), and its `[mask]` table, which `check`
-judges and `diagram` reads to draw the blocks of its functions (spec 11.3); its other keys are ignored. Such a manifest
-that cannot be read (not TOML, larger than `--max-file-size`) is a warning, `LC0106`, and none of it is read; in a
+that holds such files, or a manifest, is a sub-library, and is checked as well. A folder with a manifest and no other file
+is a library: it checks with no diagnostic, and `use` finds it.
+
+**Its manifest**, `labcraft.toml`, is read whole (spec 4.2), whichever rule below found the library: a function marked
+`always` runs, one marked `atomic` holds its resources (spec 8.1), and `diagram` draws the blocks of its functions
+by its `[mask]` (spec 11.3). `private` is read and changes nothing yet (spec 4.4). A manifest
+that cannot be read (not TOML, larger than `--max-file-size`) is a warning, `LC0106`, and none of it is read: its
+`dependencies` are unknown (`LC2004` in the files that use them). In a
 library that declares a native function, which only it may mark `always`, or a function written in
 LabCraft that receives a resource, which only it may mark `atomic`, it is the error
 `LC0105` instead, so that a run that reaches that library never goes on without its `always` or its `atomic` and
 without a word, even as a dependency. One that reads and says something wrong of `name`, `always`, `atomic` or
-`resources` is `LC0105`, as for a library shipped with LabCraft; what its `[mask]` cannot say is the warning `LC0107`,
-and the blocks keep that field's default. Its `name` is that of its folder, whatever the path
+`resources` is `LC0105`; a key that a manifest does not have, or that is of the wrong kind, is the warning `LC0110`; what
+its `[mask]` cannot say is the warning `LC0107`,
+and the blocks keep that field's default. In a library shipped with LabCraft, each of these is `LC0105`, as is a manifest
+without a `name` or a `version`, or with `dependencies`. Its `name` is that of its folder, whatever the path
 that finds it (`visa` for `libs/visa`, which the folder given names `libs.visa`); it may be left out (a manifest that
-holds a mask alone has none), and that of the folder given to `check` is not compared, since no `use` can name it. A
+holds a mask alone has none), and that of the folder given to `check`, or of a library of `dependencies`, is not compared
+with its folder (`meas-main` can hold `meas`). A
 file bears the name of what it declares, and the names of files and folders are names that every system can hold (spec, R-22:
 `LC2023`, `LC2024`, `LC2025`). A folder given inside another one given
 is one of its sub-libraries, even one that a walk of the outer folder would not reach, such as `.hidden`: each
@@ -149,67 +154,48 @@ file is checked once, under the outermost folder given.
 **Resolving `use lib`**, first match wins:
 
 1. the primitives of the language (`core`, `string`, `array`, `errors`, `time`, `ui`), which cannot
-   be replaced. A primitive library added later ranks with rule 4 instead, after the folders of the
+   be replaced. A primitive library added later ranks with rule 6 instead, after the folders of the
    project (spec, 14.1, new words);
-2. a sub-folder `lib` of the `FOLDER` given to `check` (`use a.b`: the folder `a/b`);
-3. `DIR/lib`, for each `--lib-path DIR`, in the order given;
-4. the libraries shipped with LabCraft (`visa`, `scpi`, `net`, `serial`, `file`, `console`, and the primitives
+2. the name that a manifest above the file gives to its own folder: `use meas.raw` in a file of `meas` (spec 4.2);
+3. a sub-folder `lib` of the `FOLDER` given to `check` (`use a.b`: the folder `a/b`), when that folder has no `name` in its
+   manifest;
+4. the `dependencies` of the library that holds the file, then of each library that holds it, then of `FOLDER` (spec
+   4.3);
+5. `DIR/lib`, for each `--lib-path DIR`, in the order given;
+6. the libraries shipped with LabCraft (`visa`, `scpi`, `net`, `serial`, `file`, `console`, and the primitives
    `bytes`, `queue` and `notifier`, added after M0: rule 1), whose declarations are built into the tool, so that `check` works in any folder
    and in the WASM build.
 
-A library shipped with LabCraft follows only rules 1 and 4: a folder `visa` in a project replaces
-`visa` for that project, but not for `scpi`. A library found by rule 3 follows rules 1, 3 and 4, so it says the
-same whichever folder reads it, and its errors are reported once. A `--lib-path` gives a name to what it
+A library shipped with LabCraft follows only rules 1 and 6: a folder or an entry `visa` in a project replaces
+`visa` for that project, but not for `scpi`. A library found by rule 4 or 5 follows the others but rule 3: it does not see the
+folders of the project, so a library that needs one of them must be copied into the project. Its errors are reported once. A `--lib-path` gives a name to what it
 holds, even to a folder given: `check p --lib-path .` reads `p` again as a dependency when a `use p` asks for it,
 and if `p` itself says `use p`, that is a cycle (`LC2021`). A dependency whose files a folder given has all
-reached says nothing more, apart from a cycle. Names are compared exactly, even on a file system that
+reached says nothing more, apart from a cycle, and, for one of `dependencies`, the libraries that it does not find. Names are compared exactly, even on a file system that
 ignores case: `use VISA` does not find `visa`.
 
 Names of files and folders are compared with those of the program after normalization (R-20), so
-that `use é` finds a folder whose name the file system decomposes. A folder with no file of its own is no
+that `use é` finds a folder whose name the file system decomposes. A folder with neither a file of its own nor a manifest is no
 library, though its sub-folders can be: `use a` does not find it, and `use a.b` still finds `a/b`. A symbolic
-link is not followed. A dependency found by rules 3
-and 4 is read for its signatures, types and manifest only: its bodies are checked when it is itself
+link is not followed. A dependency found by rules 4
+to 6 is read for its signatures, types and manifest only: its bodies are checked when it is itself
 the library being checked, and so are its sub-folders, which nothing reads until a `use` names them. A
 dependency that cannot be read is reported, since it is the cause; so are its other errors, and not its
 warnings. The limits of the command line do not apply to the libraries built into the tool. A `--lib-path` that
 cannot be listed gets `LC0001` once and is skipped, and a file given there is wrong usage.
 
-**The whole manifest, and the libraries of another folder** *(planned)*, release 0.10.0
-([acceptance-0.10.0.md](acceptance-0.10.0.md)).
-
-The manifest of every library is read whole (spec 4.2). One that cannot be read (not TOML, larger than
-`--max-file-size`) is a warning, `LC0106`, and none of it is read: its private names are public, and its
-`dependencies` are unknown (`LC2004` in the files that use them). In a library that declares a native function, which
-only it may mark `always`, or a function written in LabCraft that receives a resource, which only it may mark
-`atomic`, it is the error `LC0105` instead, as today.
-
-A folder with a manifest and no other file is a library: it checks with no diagnostic, and `use` finds it. The order
-becomes:
-
-1. the primitives of the language, which cannot be replaced;
-2. the name that a manifest above the file gives to its own folder: `use meas.raw` in a file of `meas` (spec 4);
-3. a sub-folder `lib` of the `FOLDER` given to `check`, when that folder has no `name` in its manifest;
-4. the `dependencies` of the library that holds the file, then of each library that holds it, then of `FOLDER` (spec
-   4.3);
-5. `DIR/lib`, for each `--lib-path DIR`, in the order given;
-6. the libraries shipped with LabCraft.
-
-A library shipped with LabCraft follows only rules 1 and 6: a folder or an entry `visa` in a project replaces `visa`
-for that project, but not for `scpi`. A library found by rule 5 follows rules 1, 2, 4 and 5, then 6; one found by rule
-4 does too. Neither sees the folders of the project, so a library that needs one of them must be copied into the
-project. As one found by rule 5, a library of `dependencies` is read for its signatures, types and manifest; its
-bodies are checked when it is itself what is checked, or when a run can reach them (6.1). A path of `dependencies` is
-read where it leads, outside `FOLDER` too; a symbolic link is not followed. In the WASM build, and on the web page, a
-path that leaves the folder cannot be read: `LC0109` says so and proposes to copy the library on the desktop.
+**The libraries of another folder** (`dependencies`, spec 4.3). The bodies of one are checked when it is itself what is
+checked, or when a run can reach them (6.1). Its path is
+read where it leads, outside `FOLDER` too; a symbolic link is not followed. A check reads at most 256 of them and 1024
+entries *(proposed)*, and of the files of all of them together at most what it reads of one library (`LC0010`). In the WASM build, and on the web page, a
+path that leaves the project cannot be read: `LC0109` says so and proposes to copy the library on the desktop.
 
 **The name of a file of `dependencies`**, in a report, a trace and a command, is `<linked>/meas/read_volts.lcf`, as
 `<labcraft>/visa/open.lcf` is that of a shipped library: one name is one library, so it says which, and it is the same
 on every computer.
 
 A call to a function that a library does not have (`LC2002`) says which library it read, when it is one of
-`dependencies`: `the library meas 1.3.0, at ../bench_a/meas, has no function within`. The new diagnostics join section
-5 when they are built.
+`dependencies`: ``the library `meas` 1.3.0, at `../bench_a/meas`, has no function `within` ``.
 
 **One error, one diagnostic** (scenario 2). A value whose type is unknown because of an error
 upstream takes an error type that matches everything; a call to a function whose file does not parse
@@ -402,7 +388,7 @@ section 3), not a diagnostic.
 | Code | Severity | Problem | Spec |
 |---|---|---|---|
 | `LC0001` | error | Path missing or unreadable, or not a regular file | scenario 4 |
-| `LC0002` | error | Nothing to check: no `.lcf` or `.lct` file under this path | 1 |
+| `LC0002` | error | Nothing to check: no `.lcf` or `.lct` file and no manifest under this path | 1 |
 | `LC0003` | error | Not valid UTF-8 | 2 |
 | `LC0004` | error | Forbidden character: a control character (Unicode category Cc) other than tab and line feed, a CR not followed by a line feed | 2 |
 | `LC0005` | warning | Bidirectional control character (U+202A to U+202E, U+2066 to U+2069) in a string or a comment, once for each of them: the text does not read as it runs. In a name it is a syntax error | 2 |
@@ -416,9 +402,13 @@ section 3), not a diagnostic.
 | `LC0102` | error | Format version not supported: any integer other than the exact text `1`, such as a newer one (`labcraft 99999`), `0` or `01` | 2, 14.2 |
 | `LC0103` | error | Declaration in the wrong kind of file: a `fn` in a `.lct`, a `type` in a `.lcf` | 2 |
 | `LC0104` | error | `panel`, `layout`, `icon`, `terminals` or `outline` section in a type file | R-19 |
-| `LC0105` | error | Manifest of a shipped library, or of a library that declares a native function or a function written in LabCraft that receives a resource, that cannot be read; manifest of any library that names another library than its folder, gives `name`, `always`, `atomic` or `resources` of the wrong kind (`name = 1`, `always = "close"`, `atomic = "query"`), an `always` on something other than a native function of the library, an `atomic` on something other than a function of the library written in LabCraft that receives a resource (spec 8.1), or a resource that is not an opaque type of it | 1, 7.2, 8.1 |
+| `LC0105` | error | Manifest of a shipped library that is wrong in any way, or that lacks its `name` or its `version`, or that has `dependencies`; manifest of a library that declares a native function or a function written in LabCraft that receives a resource, that cannot be read; manifest of any library that names another library than its folder, gives `name`, `always`, `atomic` or `resources` of the wrong kind (`name = 1`, `always = "close"`, `atomic = "query"`), an `always` on something other than a native function of the library, an `atomic` on something other than a function of the library written in LabCraft that receives a resource (spec 8.1), or a resource that is not an opaque type of it | 1, 7.2, 8.1 |
 | `LC0106` | warning | Manifest of a user library without a native function, and without a function that receives a resource, that cannot be read (not TOML, not UTF-8, larger than `--max-file-size`, a symbolic link, an error of the system): none of it is read, neither `always`, nor `atomic`, nor `resources`, nor `[mask]` | 1, 7.2, 8.1, 11.3 |
 | `LC0107` | warning | Table `[mask]` of a manifest that cannot say something: `mask` that is not a table, a field that the mask does not know, a value that it refuses (a colour that is not `#RRGGBB`, a `band_place` other than `inside`, `above` or `hidden`, a `band` empty, of more than 64 characters, or holding a line break or another control character, an `outline` that does not read or that is an error as a section, `LC5016`); the field keeps its default | 11.3 |
+| `LC0108` | error | Entry of `dependencies` with no path that every computer can read: an absolute path, a drive, a `\`, a network name (`//server`), an empty path, or one of more than 4096 bytes or 64 names *(proposed)*, no `path` (`git` and `version` need a newer LabCraft), or a name that no `use` can write. On the name of the entry, in the manifest | 4.3 |
+| `LC0109` | error | Library of `dependencies` that is not there: no folder at its path, or a symbolic link on the way, or a folder that holds no library or one of another name; on the web page, any path that leaves the project. The message says where the path leads. On the name of the entry, once: the files that use it say nothing, and only a run that reaches one of them is refused | 4.3 |
+| `LC0110` | warning | Key that a manifest does not have, a value of the wrong kind (`version = "1.2"`, a list `dependencies = ["visa"]`), or a key of an entry of `dependencies` beside its `path`: it is not read. On the key, or on the name of the entry. The keys reserved by spec 4.2 say nothing | 4.2, 4.3 |
+| `LC0112` | warning | Entry of `dependencies` that takes the place of a library shipped with LabCraft in the project. On the name of the entry | 4.3 |
 
 ### Syntax: `LC10`
 
@@ -438,7 +428,7 @@ section 3), not a diagnostic.
 | `LC2001` | error | Unknown value, also a path `foo.bar` whose `foo` is known neither as a value nor as a library being checked or a primitive, a type where a value is expected, or an element parameter used as a value; fix: the nearest value in scope when one is uniquely near | 5.2 |
 | `LC2002` | error | Unknown function; for a function of `core` written without the prefix, the fix qualifies it first, and when a function of the library named (or of the library checked) is uniquely near, a fix names it | 4 |
 | `LC2003` | error | Unknown type; fix: the nearest type that can be named there when one is uniquely near | 3 |
-| `LC2004` | error | Unknown library in `use`; fix: the nearest known library when one is uniquely near | 4 |
+| `LC2004` | error | Unknown library in `use`. When it is a library named without the name of the one that holds it (`raw` in a file of `meas`), the fix writes its whole name, `meas.raw`, in the file; else the fix is the nearest name that a `use` can write there, when one is uniquely near | 4, 4.2 |
 | `LC2005` | error | Library used without `use`, once per library in a file; the fix adds it. In a call any unknown prefix counts as a library, and elsewhere only a primitive or a library being checked | 4 |
 | `LC2006` | error | Unknown field | 3.2 |
 | `LC2007` | error | Unknown variant, also a pattern written without its type or with an unknown one | 3.2 |
@@ -460,6 +450,7 @@ section 3), not a diagnostic.
 | `LC2023` | error | File whose name is not that of what it declares, case included (`gain.lcf` holding `fn scale`). The fixes rename the function or the type as the file, when the name of the file is a name, or the file as the declaration, each only when that name is free in the library, case aside: neither leads to `LC2013`, `LC2014`, `LC2022`, `LC2024` or `LC2025`. With neither, the fix says to give them a name of their own, or to delete a copy. A copy of a declaration in a file of another name has this code alone, not `LC2013`, and a call binds to the one in its own file | R-22 |
 | `LC2024` | error | Two functions, or two types, of one library, or two folders side by side, whose names differ only by their case or their spelling (`Scale` and `scale`). Once, on the last one in the order of the paths, with the others in `related` | R-22 |
 | `LC2025` | error | Function, type or folder with a name that Windows keeps for a device: `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, whatever their case and their extension: Git for Windows refuses such a file. Such a declaration has no `LC2023` | R-22 |
+| `LC2026` | error | Name of `dependencies` that is also that of the project, or of a folder of it that is a library or holds some, or that two manifests give to two folders: one name is one library. On the name of the entry, with the first one in `related` | 4.3 |
 
 ### Calls: `LC21`
 
@@ -569,7 +560,7 @@ section 3), not a diagnostic.
 |---|---|---|---|
 | `LC7001` | error | `FUNCTION` is not a function of `FOLDER`; fix: the nearest names | section 7.6 |
 | `LC7002` | error | The function is too large to draw: more nodes than `--max-diagram-nodes`, every level counted, structures included, or more than five times as many terminals, an unwired input included, missing or optional. Gives the counts | section 7.6 |
-| `LC7003` | error | `FOLDER` holds no function to draw, only types | section 7.6 |
+| `LC7003` | error | `FOLDER` holds no function to draw: only types, or a manifest alone | section 7.6 |
 | `LC7004` | error | An SVG cannot be written, with the message of the system; the other functions are still written | section 7.6 |
 | `LC7005` | warning | Two nodes that the `layout` section places, in one body, whose blocks overlap, the frame that a structure grows upward included. Both stay where the file puts them. Going from the left, then from the top, each node that overlaps one met before it gets one warning, at its entry, naming the nearest above it of those. Touching edges are not an overlap. Judged in the view drawn (the export of `diagram`, or the view of the viewer), whose sizes it uses; a node is compared with the 64 placed nodes nearest above it at most, so that thousands in one column stay linear | notation 2.1 |
 | `LC7006` | warning | A node that the `layout` section does not place, whose block a node that it places covers, in one body, the frame that a structure grows upward included: a node of the error chain that goes right, out of the way of a placed node or after what feeds it, stops the narrowest channel before the next node of the chain that the section places, so that the chain never runs backward, and can stay under a placed node. Each such node gets one warning, at the entry of the placed node over it. Touching edges are not an overlap. Judged in the view drawn, as `LC7005`; a node is compared with the 64 nodes nearest above it at most | notation 2.1 |
@@ -600,14 +591,14 @@ current folder, as for `check`.
 
 1. **Checks** `FOLDER`, as `check` would with the same options, and also the bodies of every function
    the run can reach, in every library: what the function calls, what those call, and the functions
-   named as references (spec 4), including those of a dependency found by `--lib-path`, whose bodies
+   named as references (spec 4), including those of a dependency found by `--lib-path` or by `dependencies`, whose bodies
    `check` alone does not read (section 3). A run executes them, so they are judged first. An error in
    what the run can reach, its types included, or under `--deny-warnings` a warning in a file of `FOLDER`
    that the run can reach, refuses the run: status `refused`, exit 1, and nothing reaches an instrument
    (scenario 2). An error
    elsewhere in `FOLDER` does not refuse the run: it is counted in the summary of the report, as
    everything `check` found, and the exit code follows the run, not that error. A warning in a shipped
-   library or a dependency of `--lib-path` never refuses a run, as `check` reports none (section 3):
+   library, or in a library of `--lib-path` or of `dependencies`, never refuses a run, as `check` reports none (section 3):
    the user cannot fix it there.
 2. **Reads the arguments and the panel settings** against the signature and the panel of the
    function (6.3, 6.4), and the simulation file. This is done even when step 1 refuses, as long as the
@@ -1158,7 +1149,7 @@ family `LC70` is for drawing, `LC71` for reading a trace.
 |---|---|---|
 | `LC7001` | error | `FUNCTION` is not a function of `FOLDER`; fix: the nearest names |
 | `LC7002` | error | The function is too large to draw: more nodes than `--max-diagram-nodes`, every level counted, structures included, or more than five times as many terminals, an unwired input included, missing or optional. Default 20,000, at most 100,000; above the default, the bounds of scenario 4 are not promised. Gives the nodes, or the nodes built when the terminals passed the limit |
-| `LC7003` | error | `FOLDER` holds no function to draw, only types |
+| `LC7003` | error | `FOLDER` holds no function to draw: only types, or a manifest alone |
 | `LC7004` | error | An SVG cannot be written, with the message of the system; the other functions are still written |
 | `LC7005` | warning | Two nodes that the `layout` section places, in one body, whose blocks overlap, the frame that a structure grows upward included. Both stay where the file puts them. Going from the left, then from the top, each node that overlaps one met before it gets one warning, at its entry, naming the nearest above it of those. Touching edges are not an overlap. Judged in the view drawn (the export of `diagram`, or the view of the viewer), whose sizes it uses; a node is compared with the 64 placed nodes nearest above it at most, so that thousands in one column stay linear |
 | `LC7006` | warning | A node that the `layout` section does not place, whose block a node that it places covers, in one body, the frame that a structure grows upward included: a node of the error chain that goes right, out of the way of a placed node or after what feeds it, stops the narrowest channel before the next node of the chain that the section places, so that the chain never runs backward, and can stay under a placed node. Each such node gets one warning, at the entry of the placed node over it. Touching edges are not an overlap. Judged in the view drawn, as `LC7005`; a node is compared with the 64 nodes nearest above it at most |

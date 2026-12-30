@@ -3,7 +3,6 @@
 name = "serial"
 version = "0.1.0"
 description = "Serial ports in raw bytes; a simulation file gives devices by their exchanges"
-dependencies = []
 always = ["close"]
 resources = ["port"]
 categories = [

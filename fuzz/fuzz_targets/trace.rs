@@ -19,7 +19,7 @@ struct Shipped;
 
 impl Libraries for Shipped {
     fn find(&self, name: &str, _: Origin) -> Found {
-        labcraft_libs::source(name).map_or(Found::NotFound, Found::Library)
+        labcraft_libs::source(name).map_or(Found::NotFound, |source| Found::Library(Box::new(source)))
     }
 }
 

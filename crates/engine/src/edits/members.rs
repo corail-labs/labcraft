@@ -151,6 +151,6 @@ fn shipped_type(checked: &Checked, names: &Interner, shown: &str) -> Option<Type
     let (folder, file) = shown.strip_prefix(crate::shipped::PREFIX)?.rsplit_once('/')?;
     let name = names.find(file.strip_suffix(".lct")?)?;
     let library = folder.replace('/', ".");
-    let index = checked.libraries.iter().position(|found| !found.checked && found.name == library && found.types.contains_key(&name))?;
+    let index = checked.libraries.iter().position(|found| found.shipped && found.name == library && found.types.contains_key(&name))?;
     Some(TypeName { library: u32::try_from(index).ok()?, name })
 }

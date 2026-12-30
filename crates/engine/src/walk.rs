@@ -41,7 +41,17 @@ pub struct Walked {
     pub files: Vec<Found>,
     /// Files that will not be read, whose diagnostics are in `report`.
     pub refused: Vec<Refused>,
+    /// The folders, without links, that hold a [`MANIFEST`]: each is a library, whatever else it holds (spec 4.2).
+    pub manifests: Vec<PathBuf>,
     pub report: Report,
+}
+
+impl Walked {
+    /// Every file it reached, those it refused and the manifests included.
+    pub fn reached(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        let programs = self.files.iter().map(|found| &found.path).chain(self.refused.iter().map(|refused| &refused.path));
+        programs.cloned().chain(self.manifests.iter().map(|folder| folder.join(MANIFEST)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +151,16 @@ pub fn walk_alone(ws: &dyn Workspace, folder: &Path, current: Option<&Path>, lim
     walk_within(ws, std::slice::from_ref(&folder.to_path_buf()), current, limits, Bounds { alone: true, ..BOUNDS })
 }
 
+/// As [`walk_alone`], of a folder known without links, its files shown under `shown`: for a library of another folder, which
+/// reports name by the name that a `use` gives it (`docs/cli.md`, 3).
+pub fn walk_as(ws: &dyn Workspace, folder: &Path, shown: &str, limits: &Limits) -> Walked {
+    let mut walked = Walked { files: Vec::new(), refused: Vec::new(), manifests: Vec::new(), report: Report::for_limits(limits) };
+    let mut said = Said { paths: HashSet::new(), in_walks: false };
+    let given = Given { path: folder, shown, current: None, through_a_link: false };
+    walk_root(ws, &given, limits, Bounds { alone: true, ..BOUNDS }, &mut said, &mut walked);
+    walked
+}
+
 /// An error of the operating system, in English and without a path: the text of the system follows its language,
 /// and `craft-atomic` puts a whole path before the cause, which the limit on a message would then cut off.
 pub fn io_text(error: &io::Error) -> String {
@@ -228,7 +248,7 @@ pub fn walk_within(ws: &dyn Workspace, paths: &[PathBuf], current: Option<&Path>
     });
     let mut said = Said { paths: HashSet::new(), in_walks };
     let mut folders = HashSet::new();
-    let mut walked = Walked { files: Vec::new(), refused: Vec::new(), report: Report::for_limits(limits) };
+    let mut walked = Walked { files: Vec::new(), refused: Vec::new(), manifests: Vec::new(), report: Report::for_limits(limits) };
     for Named { given, shown, real } in named {
         let (real, metadata) = match real.and_then(|real| ws.metadata(&real).map(|metadata| (real, metadata))) {
             Ok(found) => found,
@@ -262,6 +282,8 @@ pub fn walk_within(ws: &dyn Workspace, paths: &[PathBuf], current: Option<&Path>
     walked.files.sort_by(|a, b| (&a.path, a.through_a_link, &a.shown).cmp(&(&b.path, b.through_a_link, &b.shown)));
     walked.files.dedup_by(|later, first| later.path == first.path);
     walked.files.sort();
+    walked.manifests.sort();
+    walked.manifests.dedup();
     walked
 }
 
@@ -304,6 +326,8 @@ struct Root<'a> {
     said: &'a mut Said,
     report: &'a mut Report,
     entries: Vec<Entry>,
+    /// The folders that hold a manifest, no more than the folders walked.
+    manifests: Vec<PathBuf>,
     folders: usize,
     too_many_files: bool,
     too_many_folders: bool,
@@ -321,6 +345,7 @@ fn walk_root(ws: &dyn Workspace, given: &Given<'_>, limits: &Limits, bounds: Bou
         said,
         report: &mut walked.report,
         entries: Vec::new(),
+        manifests: Vec::new(),
         folders: 0,
         too_many_files: false,
         too_many_folders: false,
@@ -328,6 +353,7 @@ fn walk_root(ws: &dyn Workspace, given: &Given<'_>, limits: &Limits, bounds: Bou
         failed: false,
     };
     root.folder(given.path, given.shown, 1);
+    walked.manifests.extend_from_slice(&root.manifests);
     root.finish(given.shown, &mut walked.files, &mut walked.refused);
 }
 
@@ -398,6 +424,8 @@ impl Root<'_> {
                         let entry_path = path.join(&entry.name);
                         let entry_shown = self.shown_in(shown, &name, &entry_path);
                         self.file(entry_path, entry_shown, kind == Kind::File);
+                    } else if entry.name == MANIFEST {
+                        self.manifests.push(path.to_path_buf());
                     }
                 }
             }
@@ -449,8 +477,8 @@ impl Root<'_> {
                 error_at(self.report, Code::Lc0010, shown, message);
             }
         }
-        if self.entries.is_empty() && !self.failed && !self.bounds.alone {
-            error_at(self.report, Code::Lc0002, shown, "nothing to check: no `.lcf` or `.lct` file under this path".to_owned());
+        if self.entries.is_empty() && self.manifests.is_empty() && !self.failed && !self.bounds.alone {
+            error_at(self.report, Code::Lc0002, shown, "nothing to check: no `.lcf` or `.lct` file and no manifest under this path".to_owned());
         }
         for entry in self.entries.drain(..) {
             match entry.refused {

@@ -209,10 +209,14 @@ pub fn format(bytes: &[u8], names: &mut Interner, limits: &Limits) -> Formatted;
 ```rust
 pub trait Libraries {                       // how `use` finds a library: the caller decides
     fn find(&self, name: &str, by: Origin) -> Found;
+    fn linked(&self, place: &Path, path: &str) -> Linked;    // where a `path` of `dependencies` leads (spec 4.3)
+    fn under(&self, place: &Path, rest: &[&str], shown: &str) -> Found;  // a library there, or below it
     fn last_panic(&self) -> Option<String>;  // where a panic happened, which only a panic hook can see
 }
 pub enum Found { Library(LibrarySource), NotFound, Unreadable(Box<Diagnostic>) }  // LC2004, or LC0001
 pub struct LibrarySource { name: String, shown: String, files: Vec<SourceFile>,
+                           place: PathBuf,          // where its host found it, which gets it back in `linked` and `under`
+                           holders: Vec<Holder>,    // the folders above it with their manifests, for one of a `--lib-path`
                            manifest: Option<Result<String, Box<str>>>,  // `labcraft.toml`, or why it did not read
                            sub_libraries: Vec<LibrarySource>, origin: Origin,
                            report: Report,          // what its host met while gathering the files
@@ -226,7 +230,7 @@ pub struct Checked { report: Report, dependencies: Vec<DependencyReport>, counts
                       block_files: Vec<String> }                   // left out as blocks of primitives (spec A.1, A.2)
 pub struct CheckedFile { shown: String, file: File, source_map: SourceMap, resolved: Resolved,
                          library: u32, orders: Option<BodyOrders>, counts: FileCounts }
-pub struct DependencyReport { shown: String, report: Report }      // merged once per `shown`
+pub struct DependencyReport { shown: String, linked: bool, report: Report }  // merged once per `shown`, a linked one per what it says
 ```
 
 `Checked` is what the layers above read, so that they never resolve again: the viewer draws wires with
@@ -1078,7 +1082,7 @@ As in the Craft apps: a **session** and a **registry** of commands (D-18).
 - **The kept check** (commands.md 6.2): the session keeps the last report of each
   folder it checked, at most 8, with what that check saw, noted while it ran: the files that the walk of the folder
   found or refused and what it said, the folders of `--lib-path` that could be listed, for each library looked for the
-  folder found under each and its files, and for each file read the SHA-256 of its bytes (or the size that refused it,
+  folder found under each and its files, where each path of `dependencies` leads and the files there, and for each file read the SHA-256 of its bytes (or the size that refused it,
   or the error of the system). A command that reports a check looks again the same way, reading every file but parsing
   none, and compares: equal, the report is given at once; different, the whole folder is checked again, so that the
   answer is always the one a full check gives. Size and time of change are not enough: a file rewritten with the same size within one tick of NTFS keeps both. A command that writes also drops what is
@@ -1685,7 +1689,7 @@ not hosted.
   not: only the page knows what trapped and what it shows. The state of the view that the file does not hold (the
   tab of a `match`) starts again.
 - **A folder dropped or chosen** (the dialog of the browser, which gives the path of each file) is not judged by the
-  page: it gives the session the tree that a walk of `engine` sees, its folders and its program files, and that walk
+  page: it gives the session the tree that a walk of `engine` sees, its folders, its program files and its manifests, and that walk
   judges it with its bounds and its diagnostics (`LC0010`), as on the desktop; a test compares the two on a tree that
   passes every bound. The page only bounds what it lists and what it reads (`folder::plan`): no hidden folder; a
   folder deeper than the walk goes, given empty, so that the walk says it left it out; the first 100,001 program files

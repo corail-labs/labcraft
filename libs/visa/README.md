@@ -56,8 +56,7 @@ type visa.Address = struct { host: string, port: u16 }
 - **`close` is written in LabCraft**, so its body runs even after an error (spec 7.2), and the close of each transport
   is `always`: a session is closed after a failed measurement, as before. Like an `always` function, `close` gives the
   error it receives on its `err`, not its own, when it receives one (spec 7.2). The manifest of `visa` therefore marks no
-  function `always` and declares no resource; those of `net`, `serial` and `visa.sim` do. The manifest of `visa` lists
-  `net`, `serial` and `visa.sim` in its `dependencies`, and that of `visa.sim` lists `serial`, for `serial.Parity`.
+  function `always` and declares no resource; those of `net`, `serial` and `visa.sim` do.
 
 ## Where a name goes
 

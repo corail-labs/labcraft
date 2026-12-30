@@ -1,5 +1,6 @@
 //! A folder dropped on the page, or chosen, read once (`docs/architecture.md`, 11.5). The page does not judge it: it
-//! gives the session the tree that a walk of `engine` would see, its folders and its program files, and the walk of
+//! gives the session the tree that a walk of `engine` would see, its folders, its program files and the manifests of its
+//! libraries, and the walk of
 //! `engine` judges it, with its bounds and its diagnostics (`LC0010`), as on the desktop; and the settings of the
 //! project, its `.labcraft/config.toml`, [`MAX_CONFIG`] at most. The page only bounds what it lists and what it reads:
 //! no more than that walk can reach, and [`MAX_READ`] in all; and it refuses a folder that a zip could not hold
@@ -7,7 +8,7 @@
 
 use std::path::Path;
 
-use labcraft_engine::walk::{BOUNDS, has_program_extension};
+use labcraft_engine::walk::{BOUNDS, MANIFEST, has_program_extension};
 use labcraft_types::Limits;
 
 /// What the page reads of program files in all *(proposed)*: the page keeps them for a restart and holds them about
@@ -45,7 +46,7 @@ pub struct Plan {
     pub config: Option<usize>,
 }
 
-/// Of the files and folders listed, paths relative to the folder given with `/`: the program files that a walk of
+/// Of the files and folders listed, paths relative to the folder given with `/`: the program files and the manifests that a walk of
 /// `engine` reaches, the first in the order of their paths and one more, so that the walk says it left some out; and the
 /// folders, a folder deeper than the walk goes given empty at the first depth it does not enter, and a file deeper than
 /// that only by its folder at that depth, so that the walk says it left it out.
@@ -53,16 +54,19 @@ pub fn plan(files: &[String], folders: &[String]) -> Plan {
     // The folders above a file, or a folder and those above it: a walk of `engine` goes into none that is hidden, and
     // reads the files of the folders less than `BOUNDS.levels` deep.
     let reached = |folders: &[&str]| !folders.iter().any(|name| hidden(name));
-    let mut read: Vec<usize> = (0..files.len())
-        .filter(|&index| {
-            files.get(index).is_some_and(|path| {
-                let folders = above(path);
-                reached(&folders) && folders.len() < BOUNDS.levels && has_program_extension(Path::new(path))
-            })
-        })
-        .collect();
-    read.sort_by(|a, b| files.get(*a).cmp(&files.get(*b)));
-    read.truncate(BOUNDS.files + 1);
+    let first = |wanted: fn(&str) -> bool| {
+        let in_reach = |path: &String| {
+            let folders = above(path);
+            reached(&folders) && folders.len() < BOUNDS.levels && wanted(path)
+        };
+        let mut found: Vec<usize> = (0..files.len()).filter(|&index| files.get(index).is_some_and(in_reach)).collect();
+        found.sort_by(|a, b| files.get(*a).cmp(&files.get(*b)));
+        found.truncate(BOUNDS.files + 1);
+        found
+    };
+    // Apart, so that no manifest takes the place of the program file that makes the walk say it left some out.
+    let mut read = first(|path| has_program_extension(Path::new(path)));
+    read.extend(first(is_a_manifest));
     let deepest = |path: &str| path.split('/').take(BOUNDS.levels).collect::<Vec<_>>().join("/");
     let mut given: Vec<String> =
         folders.iter().filter(|folder| reached(&folder.split('/').collect::<Vec<_>>())).map(|folder| deepest(folder)).collect();
@@ -150,6 +154,11 @@ impl Budget {
     }
 }
 
+/// The manifest of a library (spec 4.2), which a walk of `engine` reads beside its program files.
+fn is_a_manifest(path: &str) -> bool {
+    path.rsplit('/').next() == Some(MANIFEST)
+}
+
 /// The folders above a file, from the folder given.
 fn above(path: &str) -> Vec<&str> {
     let mut parts: Vec<&str> = path.split('/').collect();
@@ -181,6 +190,13 @@ mod tests {
         assert_eq!(plan.read, [6, 0, 4, 5]);
         assert_eq!(plan.folders, ["empty", "sub"]);
         assert!(!enters(".git") && !enters("sub/.cache") && enters("sub"));
+    }
+
+    /// The manifest of each library goes with its files: a check reads its `dependencies` and its name.
+    #[test]
+    fn the_manifests_of_the_libraries_are_read() {
+        let files = paths(&["labcraft.toml", "meas/labcraft.toml", "meas/f.lcf", "meas/Labcraft.toml", ".git/labcraft.toml", "empty/labcraft.toml"]);
+        assert_eq!(plan(&files, &[]).read, [2, 5, 0, 1]);
     }
 
     /// The settings of the project are read, those of a folder inside it are not; `.labcraft` is listed for them.

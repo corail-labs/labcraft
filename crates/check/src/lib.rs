@@ -16,6 +16,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use labcraft_format::{BodyOrders, canonical_orders};
@@ -41,12 +42,12 @@ mod resolved;
 mod terminals;
 mod uses;
 
-pub use declare::{Align, DeclaredFunction, DeclaredLibrary, DeclaredOutput, DeclaredParam, DeclaredType, Format as FieldFormat, Piece};
+pub use declare::{Align, DeclaredFunction, DeclaredLibrary, DeclaredOutput, DeclaredParam, DeclaredType, Format as FieldFormat, LinkedFrom, Piece};
 pub use declare::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments};
 pub use fields::{FIELD_DEPTH, Field, Fields, MOST_FIELDS};
 pub use file_name::{case_key, kept_by_windows, stem};
 pub use literal::{NoNotch, carry_is_no_notch, carry_keeps_its_type, literal_type};
-pub use load::read_shipped;
+pub use load::{LINKED, read_shipped};
 pub use passed_in::{MAX_PASSED_IN, PassedIn, passed_in};
 pub use reach::{Reach, Refusal, Unresolved};
 pub use resolved::{Coercion, Meaning, PlacedNotch, PrimitiveLibrary, Resolved, ResolvedCall, Terminal};
@@ -68,6 +69,18 @@ pub trait Libraries {
     /// since `use a.b` asks for `a.b` by name.
     fn find(&self, name: &str, by: Origin) -> Found;
 
+    /// The library at `rest`, the names of the folders down from `place`, itself when there is none: `place` is that of a
+    /// library that this host gave ([`LibrarySource::place`]). Its files are shown under `shown`, the name of `place` in
+    /// reports. For the name that a library gives itself (spec 4.2), and for the libraries of `dependencies` (4.3).
+    fn under(&self, _place: &Path, _rest: &[&str], _shown: &str) -> Found {
+        Found::NotFound
+    }
+
+    /// Where the `path` of an entry of `dependencies` leads from `place`, the folder of its manifest (spec 4.3).
+    fn linked(&self, _place: &Path, _path: &str) -> Linked {
+        Linked::Nowhere("this host reads no other folder".to_owned())
+    }
+
     /// What a host knows of the panic that was just caught, such as where it happened, which only a panic hook can see.
     fn last_panic(&self) -> Option<String> {
         None
@@ -82,10 +95,27 @@ pub trait Libraries {
 
 #[derive(Debug)]
 pub enum Found {
-    Library(LibrarySource),
+    Library(Box<LibrarySource>),
     NotFound,
     /// The `LC0001` to report.
     Unreadable(Box<Diagnostic>),
+}
+
+/// What a path of `dependencies` leads to.
+#[derive(Debug)]
+pub enum Linked {
+    /// This folder, whatever it holds, and how to say where it is.
+    Folder { place: PathBuf, leads_to: String },
+    /// No folder that this host can read: why, in one line, with where it leads.
+    Nowhere(String),
+}
+
+/// A folder above a library found outside the folder given, for what its manifest says to the files below it.
+#[derive(Debug)]
+pub struct Holder {
+    pub place: PathBuf,
+    pub shown: String,
+    pub manifest: Option<Result<String, Box<str>>>,
 }
 
 /// A library as its host found it, with the files of its folder and no others.
@@ -95,9 +125,15 @@ pub struct LibrarySource {
     pub name: String,
     /// The folder as reports show it.
     pub shown: String,
+    /// Where it is for its host, which gets it back in [`Libraries::under`] and [`Libraries::linked`]; empty for a library
+    /// shipped with LabCraft.
+    pub place: PathBuf,
+    /// The folders that hold it, the nearest first, up to where its host stopped looking: none for a sub-library of the folder
+    /// given, whose holders are there.
+    pub holders: Vec<Holder>,
     pub files: Vec<SourceFile>,
-    /// The text of `labcraft.toml`, read whole for a shipped library, and for its `name`, `always` and `resources` for
-    /// any other (`docs/cli.md`, section 3). `Err` says in one line why the host could not read it (not UTF-8, over
+    /// The text of `labcraft.toml` (`docs/cli.md`, section 3). A folder that has one is a library, whatever else it holds.
+    /// `Err` says in one line why the host could not read it (not UTF-8, over
     /// `--max-file-size`, an error of the system), and `check` says it, `LC0105` or `LC0106` by what the library declares.
     pub manifest: Option<Result<String, Box<str>>>,
     pub sub_libraries: Vec<LibrarySource>,
@@ -115,6 +151,8 @@ impl LibrarySource {
         LibrarySource {
             name,
             shown,
+            place: PathBuf::new(),
+            holders: Vec::new(),
             files: Vec::new(),
             manifest: None,
             sub_libraries: Vec::new(),
@@ -206,8 +244,11 @@ pub struct Checked {
 
 #[derive(Debug)]
 pub struct DependencyReport {
-    /// The folder of the dependency, as reports show it.
+    /// The folder of the dependency, as reports show it; for what an entry of `dependencies` says, its manifest and the name
+    /// of the entry. Two folders given can have two libraries of one name: a [`linked`](DependencyReport::linked) one is
+    /// told apart by what it says too.
     pub shown: String,
+    pub linked: bool,
     pub report: Report,
 }
 
@@ -445,7 +486,13 @@ impl Checked {
     /// Whether a library this check read replaces the primitive library `library`: only one that gives way can be
     /// replaced, by a library of its name (`docs/cli.md`, section 3, rule 1).
     pub fn replaces(&self, library: PrimitiveLibrary) -> bool {
-        library.gives_way() && self.libraries.iter().any(|found| found.name == library.as_str())
+        library.gives_way() && self.libraries.iter().any(|found| found.seen && found.called == library.as_str())
+    }
+
+    /// [`Checked::replaces`], for a file of the library `from`.
+    pub fn replaces_in(&self, from: u32, library: PrimitiveLibrary) -> bool {
+        let imported = self.libraries.get(from as usize).is_some_and(|from| from.imports.contains_key(library.as_str()));
+        library.gives_way() && (imported || self.replaces(library))
     }
 
     /// [`CheckedFile::counts`] of the file at this index of `files`.

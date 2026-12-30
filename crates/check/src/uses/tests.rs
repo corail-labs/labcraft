@@ -296,6 +296,25 @@ fn a_library_that_the_file_does_not_import_is_known_by_its_name() {
     assert_eq!(told(&checked, &names, "lab/Verdict.lct", "Fail"), (vec!["f.lcf:5".to_owned()], Vec::new()));
 }
 
+/// In a folder whose manifest gives `name = "meas"`, a file writes `meas.lab.Verdict`, though the folder is `lab`.
+#[test]
+fn a_library_is_known_by_the_name_that_a_file_writes() {
+    let verdict = "labcraft 1\n\ntype Verdict = enum { Pass, Fail(f64) }\n";
+    let text = "labcraft 1\n\nfn f(x: f64) -> (r: bool) {\n    a = meas.lab.Verdict.Pass\n    r = true\n}\n";
+    let mut root = LibrarySource {
+        files: vec![file("f.lcf", text)],
+        manifest: Some(Ok("name = \"meas\"\n".to_owned())),
+        ..LibrarySource::new(String::new(), String::new(), Origin::Project)
+    };
+    root.sub_libraries.push(LibrarySource {
+        files: vec![file("lab/Verdict.lct", verdict)],
+        ..LibrarySource::new("lab".to_owned(), "lab".to_owned(), Origin::Project)
+    });
+    let mut names = Interner::new();
+    let checked = check(root, &Nothing, &mut names, &Limits::default());
+    assert_eq!(told(&checked, &names, "lab/Verdict.lct", "Pass"), (vec!["f.lcf:4".to_owned()], Vec::new()));
+}
+
 #[test]
 fn a_line_that_reads_a_field_is_its_value_and_no_node() {
     // `k = s.low` draws no node (spec 11). A command finds two lines by the name `k` all the same, so the node is `@12`

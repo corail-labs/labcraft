@@ -4,14 +4,17 @@
 //! declares is never misnamed (`LC2023`).
 //!
 //! The input is a library of up to 32 files, separated by two NUL bytes, which no file can hold since `LC0005` stops at the
-//! first one; each file is named as [`files_of`] says. The shipped libraries are there, as for the program. The work runs on the stack of a host
+//! first one; each file is named as [`files_of`] says. The first that looks like a `labcraft.toml` ([`is_a_manifest`]) is the
+//! manifest of the folder, and each path of its `dependencies` leads to a library of the same files ([`Host`]). The shipped libraries are there, as for the program. The work runs on the stack of a host
 //! (`format::STACK_SIZE`), as the program does.
 #![no_main]
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-use labcraft_check::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
+use labcraft_check::{Content, Found, Libraries, LibrarySource, Linked, Origin, SourceFile, check};
 use labcraft_format::{STACK_SIZE, format, read};
 use labcraft_graph::Decl;
 use labcraft_types::{Code, Interner, Limits, Report};
@@ -20,12 +23,61 @@ use libfuzzer_sys::fuzz_target;
 const SEPARATOR: &[u8] = b"\0\0";
 const FILES: usize = 32;
 
-struct Shipped;
+/// At most this many libraries found outside the folder, so that an input of many entries does not read its files over and over.
+const OUTSIDE: usize = 8;
 
-impl Libraries for Shipped {
+/// The shipped libraries, and, wherever a path of `dependencies` leads, one of the files of the folder: with its manifest too when
+/// the path has an even length, so that a library links others, and itself.
+struct Host<'a> {
+    files: &'a [(String, Vec<u8>)],
+    manifest: Option<&'a str>,
+    given: Cell<usize>,
+}
+
+impl Libraries for Host<'_> {
     fn find(&self, name: &str, _: Origin) -> Found {
-        labcraft_libs::source(name).map_or(Found::NotFound, Found::Library)
+        labcraft_libs::source(name).map_or(Found::NotFound, |source| Found::Library(Box::new(source)))
     }
+
+    fn under(&self, place: &Path, rest: &[&str], shown: &str) -> Found {
+        if rest.len() > 1 || self.given.get() >= OUTSIDE {
+            return Found::NotFound;
+        }
+        self.given.set(self.given.get() + 1);
+        let (place, shown) = match rest {
+            [below] => (place.join(below), format!("{shown}/{below}")),
+            _ => (place.to_path_buf(), shown.to_owned()),
+        };
+        let mut library = LibrarySource::new(String::new(), shown.clone(), Origin::Project);
+        library.files = sources(self.files, &format!("{shown}/"));
+        library.manifest = self.manifest.filter(|_| place.as_os_str().len() % 2 == 0).map(|text| Ok(text.to_owned()));
+        library.place = place;
+        Found::Library(Box::new(library))
+    }
+
+    fn linked(&self, place: &Path, path: &str) -> Linked {
+        let mut folder: PathBuf = place.to_path_buf();
+        for part in path.split('/') {
+            match part {
+                "" | "." => {}
+                ".." if !folder.pop() => return Linked::Nowhere("above the top".to_owned()),
+                ".." => {}
+                part => folder.push(part),
+            }
+        }
+        Linked::Folder { place: folder, leads_to: "there".to_owned() }
+    }
+}
+
+fn sources(files: &[(String, Vec<u8>)], before: &str) -> Vec<SourceFile> {
+    files.iter().map(|(shown, bytes)| SourceFile { shown: format!("{before}{shown}"), content: Content::Bytes(Cow::Owned(bytes.clone())) }).collect()
+}
+
+/// Whether a part of the input is a `labcraft.toml`: its first line is a comment, a table or a key, as those of `libs/` that seed
+/// the corpus.
+fn is_a_manifest(part: &[u8]) -> bool {
+    let first = part.split(|byte| *byte == b'\n').next().unwrap_or_default();
+    matches!(first.first(), Some(b'#' | b'[')) || first.contains(&b'=')
 }
 
 /// The files of a library, as a host that walks a folder would find them, and the names of those named after what they declare.
@@ -36,8 +88,9 @@ impl Libraries for Shipped {
 /// - one length in four, the name of what it declares with the other extension (`LC0103`).
 ///
 /// A file that does not read, or whose name a file before it took, is `f<N>` (`_f<N>` if that is taken too).
-fn files_of(bytes: &[u8]) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+fn files_of(bytes: &[u8]) -> (Vec<(String, Vec<u8>)>, Vec<String>, Option<String>) {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut manifest = None;
     let mut named = Vec::new();
     let mut rest = bytes;
     while files.len() < FILES {
@@ -45,6 +98,17 @@ fn files_of(bytes: &[u8]) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
             Some(at) if files.len() + 1 < FILES => (&rest[..at], Some(&rest[at + SEPARATOR.len()..])),
             _ => (rest, None),
         };
+        if manifest.is_none()
+            && is_a_manifest(file)
+            && let Ok(text) = std::str::from_utf8(file)
+        {
+            manifest = Some(text.to_owned());
+            match next {
+                Some(next) => rest = next,
+                None => break,
+            }
+            continue;
+        }
         let mut names = Interner::new();
         let (stem, kind) = match read(file, &mut names, &Limits::default()).file.map(|file| file.decl) {
             Some(Decl::Type(ty)) => (names.resolve(ty.name).to_owned(), "lct"),
@@ -74,14 +138,19 @@ fn files_of(bytes: &[u8]) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
             None => break,
         }
     }
-    (files, named)
+    (files, named, manifest)
 }
 
 /// The report, and whether a budget or a limit made `check` say less.
-fn checked(files: &[(String, Vec<u8>)], limits: &Limits) -> (Report, bool) {
-    let files = files.iter().map(|(shown, bytes)| SourceFile { shown: shown.clone(), content: Content::Bytes(Cow::Owned(bytes.clone())) }).collect();
-    let root = LibrarySource { files, ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
-    let checked = check(root, &Shipped, &mut Interner::new(), limits);
+fn checked(files: &[(String, Vec<u8>)], manifest: Option<&str>, limits: &Limits) -> (Report, bool) {
+    let mut root = LibrarySource { files: sources(files, ""), ..LibrarySource::new(String::new(), String::new(), Origin::Project) };
+    root.manifest = manifest.map(|text| Ok(text.to_owned()));
+    let host = Host { files, manifest, given: Cell::new(0) };
+    let checked = check(root, &host, &mut Interner::new(), limits);
+    for dependency in &checked.dependencies {
+        let bug = dependency.report.diagnostics().iter().find(|diagnostic| diagnostic.code() == Code::Lc0099);
+        assert!(bug.is_none(), "{bug:?}");
+    }
     let mut report = checked.report;
     report.finish();
     (report, checked.cut_short)
@@ -100,15 +169,17 @@ fn judge(bytes: &[u8]) {
     // A report that cuts nothing, since the codes are compared.
     let mut limits = Limits::default();
     limits.max_report = usize::MAX;
-    let (files, named) = files_of(bytes);
-    let (report, cut_short) = checked(&files, &limits);
+    let (files, named, manifest) = files_of(bytes);
+    let manifest = manifest.as_deref();
+    let (report, cut_short) = checked(&files, manifest, &limits);
     let diagnostics = report.diagnostics();
     assert!(!diagnostics.iter().any(|diagnostic| diagnostic.code() == Code::Lc0099), "{diagnostics:?}");
     for diagnostic in diagnostics {
         // A file of the library, a shipped one, or the folder itself.
         let file = &diagnostic.file;
         assert!(diagnostic.code() != Code::Lc2023 || !named.contains(file), "{diagnostic:?}");
-        assert!(file.is_empty() || file.starts_with("<labcraft>/") || files.iter().any(|(shown, _)| shown == file), "{diagnostic:?}");
+        let elsewhere = file.is_empty() || file.starts_with("<labcraft>/") || (manifest.is_some() && file == "labcraft.toml");
+        assert!(elsewhere || files.iter().any(|(shown, _)| shown == file), "{diagnostic:?}");
         if let Some(span) = diagnostic.span {
             assert!(span.start.line >= 1 && span.start.column >= 1 && span.start <= span.end, "{diagnostic:?}");
         }
@@ -121,7 +192,7 @@ fn judge(bytes: &[u8]) {
     }
     // The order in which a host hands the files changes nothing.
     let reversed: Vec<_> = files.iter().rev().cloned().collect();
-    let (again, _) = checked(&reversed, &limits);
+    let (again, _) = checked(&reversed, manifest, &limits);
     assert!(again == report, "in order: {:?}\nreversed: {:?}", report.diagnostics(), again.diagnostics());
     let mut formatted = Vec::with_capacity(files.len());
     for (shown, bytes) in &files {
@@ -134,7 +205,7 @@ fn judge(bytes: &[u8]) {
             None => return,
         }
     }
-    let (after, after_cut_short) = checked(&formatted, &limits);
+    let (after, after_cut_short) = checked(&formatted, manifest, &limits);
     if after_cut_short {
         return;
     }

@@ -89,7 +89,7 @@ fn named_type(session: &Session, ty: &str) -> Result<Named, CommandError> {
         return Ok(Named::Of(shipped));
     }
     let of_library = |found: &labcraft_check::DeclaredLibrary, names: &Interner| -> Vec<String> {
-        found.types.keys().map(|name| joined(&found.name, names.resolve(*name))).collect()
+        found.types.keys().map(|name| joined(&found.called, names.resolve(*name))).collect()
     };
     let known = checked.map(|(checked, names)| checked.libraries.iter().flat_map(|found| of_library(found, names)).collect()).unwrap_or_default();
     Err(unknown("type", ty, known))
@@ -168,7 +168,7 @@ fn joined(library: &str, name: &str) -> String {
 }
 
 fn functions(checked: &Checked, names: &Interner) -> Vec<String> {
-    checked.libraries.iter().flat_map(|found| found.functions.keys().map(|name| joined(&found.name, names.resolve(*name)))).collect()
+    checked.libraries.iter().flat_map(|found| found.functions.keys().map(|name| joined(&found.called, names.resolve(*name)))).collect()
 }
 
 fn unknown(what: &str, name: &str, mut known: Vec<String>) -> CommandError {

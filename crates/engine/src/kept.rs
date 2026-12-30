@@ -5,8 +5,9 @@
 //!
 //! What a check saw is noted while it runs, so that a file changed while the check reads it is seen next time: the files
 //! the walk of the folder found or refused, and what it said; the folders of `--lib-path` that could be listed; for each
-//! library looked for under them, the folder found under each, and the files there; the `labcraft.toml` of each folder
-//! that holds a file, there or not (`docs/cli.md`, section 3); and for each file read, the SHA-256
+//! library looked for under them, the folder found under each, and the files there; where each path of `dependencies` leads,
+//! and each library read there; the `labcraft.toml` of each folder
+//! that holds a file, there or not (`docs/cli.md`, section 3), and of those that hold a library found elsewhere; and for each file read, the SHA-256
 //! of its bytes, the size that refused it, or the error of the system. A command that reports a check looks again the
 //! same way, reading every file, and compares. Size and time of change would be cheaper, but a file rewritten with the
 //! same size within one tick of the clock of the file system keeps both, and the report would be wrong.
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use labcraft_types::{Code, Limits, Report};
 
-use crate::folders::{FoldersChecked, locate, readable_lib_paths};
+use crate::folders::{FoldersChecked, Under, holders, linked_folder, locate, readable_lib_paths};
 use crate::walk::{self, ContentStamp, Walked, read_program_stamped};
 use crate::workspace::Workspace;
 
@@ -34,6 +35,10 @@ pub struct Seen {
     pub lib_paths: Vec<PathBuf>,
     /// Each library looked for, and what is under each folder of `lib_paths` by its name.
     pub libraries: BTreeMap<String, Vec<Located>>,
+    /// Where each path of `dependencies` leads, by the folder of its manifest: its folder, or why there is none.
+    pub links: BTreeMap<(PathBuf, String), Result<PathBuf, String>>,
+    /// Each library looked for down from a folder outside the one checked.
+    pub under: BTreeMap<Under, Located>,
     /// What each read saw.
     pub contents: BTreeMap<PathBuf, ContentStamp>,
 }
@@ -67,52 +72,83 @@ pub fn look_for(
                 Err(diagnostic) => return Err(diagnostic.message),
             };
             let walked = walk::walk_alone(ws, &folder, current, limits);
-            read.extend(walked.files.iter().map(|found| (found.path.clone(), read_program_stamped(ws, &found.path, limits).1)));
-            if !walked.files.is_empty() || !walked.refused.is_empty() {
-                let real = ws.canonicalize(&folder).unwrap_or_else(|_| folder.clone());
-                let _ = walk::read_manifest(ws, &real, limits, Some(&mut read));
-            }
-            let said = walked.report.diagnostics().iter().map(|diagnostic| (diagnostic.code(), diagnostic.file.clone())).collect();
-            let mut listing: Vec<PathBuf> =
-                walked.files.into_iter().map(|found| found.path).chain(walked.refused.into_iter().map(|refused| refused.path)).collect();
-            listing.sort();
-            Ok(Some((folder, listing, said)))
+            let real = ws.canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+            Ok(Some(seen_there(ws, folder, &real, name.split('.').count(), walked, limits, &mut read)))
         })
         .collect();
     (located, read)
 }
 
-/// Looks again as the check of `folder` did, reading every file it would read.
-fn look_again(
+/// As [`look_for`], for a library looked for down from a folder outside the one checked.
+pub fn look_under(ws: &dyn Workspace, under: &Under, limits: &Limits) -> (Located, Vec<(PathBuf, ContentStamp)>) {
+    let mut read = Vec::new();
+    let located = match under.folder(ws) {
+        Ok(Some(folder)) => {
+            let segments = if under.rest.is_empty() { 0 } else { under.rest.split('.').count() };
+            let walked = walk::walk_as(ws, &folder, &under.shown_at(&folder), limits);
+            Ok(Some(seen_there(ws, folder.clone(), &folder, segments, walked, limits, &mut read)))
+        }
+        Ok(None) => Ok(None),
+        Err(diagnostic) => Err(diagnostic.message),
+    };
+    (located, read)
+}
+
+/// What a walk of `folder`, `real` without links, found, with what a read of each file there and of each manifest sees.
+fn seen_there(
     ws: &dyn Workspace,
-    folder: &Path,
-    lib_paths: &[PathBuf],
-    names: impl Iterator<Item = String>,
-    current: Option<&Path>,
+    folder: PathBuf,
+    real: &Path,
+    segments: usize,
+    walked: Walked,
     limits: &Limits,
-) -> Seen {
+    read: &mut Vec<(PathBuf, ContentStamp)>,
+) -> (PathBuf, Vec<PathBuf>, Vec<(Code, String)>) {
+    read.extend(walked.files.iter().map(|found| (found.path.clone(), read_program_stamped(ws, &found.path, limits).1)));
+    let mut listing: Vec<PathBuf> = walked.reached().collect();
+    if !listing.is_empty() {
+        let _ = walk::read_manifest(ws, real, limits, Some(&mut *read));
+        let _ = holders(ws, real, segments, limits, Some(read));
+    }
+    let said = walked.report.diagnostics().iter().map(|diagnostic| (diagnostic.code(), diagnostic.file.clone())).collect();
+    listing.sort();
+    (folder, listing, said)
+}
+
+/// Looks again as the check of `folder` did, reading every file it would read.
+fn look_again(ws: &dyn Workspace, folder: &Path, lib_paths: &[PathBuf], before: &Seen, current: Option<&Path>, limits: &Limits) -> Seen {
     let walked = walk::walk(ws, std::slice::from_ref(&folder.to_path_buf()), current, limits);
     let mut seen = Seen::of_walk(&walked);
-    // The manifest of each folder that holds a file, as `folders::library_of` reads it.
-    let holders: BTreeSet<PathBuf> = walked
+    // The manifest of each folder that holds a file or a manifest, as `folders::library_of` reads it.
+    let folders: BTreeSet<PathBuf> = walked
         .files
         .iter()
         .map(|found| &found.path)
         .chain(walked.refused.iter().map(|refused| &refused.path))
         .filter_map(|path| path.parent().map(Path::to_path_buf))
+        .chain(walked.manifests.iter().cloned())
         .collect();
     let mut stamps = Vec::new();
-    for holder in holders {
-        let _ = walk::read_manifest(ws, &holder, limits, Some(&mut stamps));
+    for folder in folders {
+        let _ = walk::read_manifest(ws, &folder, limits, Some(&mut stamps));
     }
     seen.contents.extend(stamps);
     let read: Vec<PathBuf> = walked.files.into_iter().map(|found| found.path).collect();
     let mut scratch = Report::for_limits(limits);
     seen.lib_paths = readable_lib_paths(ws, std::slice::from_ref(&folder.to_path_buf()), lib_paths, current, &mut scratch);
-    for name in names {
-        let (found, stamps) = look_for(ws, &seen.lib_paths, &name, current, limits);
+    for name in before.libraries.keys() {
+        let (found, stamps) = look_for(ws, &seen.lib_paths, name, current, limits);
         seen.contents.extend(stamps);
-        seen.libraries.insert(name, found);
+        seen.libraries.insert(name.clone(), found);
+    }
+
+    for (place, path) in before.links.keys() {
+        seen.links.insert((place.clone(), path.clone()), linked_folder(ws, place, path, current));
+    }
+    for under in before.under.keys() {
+        let (found, stamps) = look_under(ws, under, limits);
+        seen.contents.extend(stamps);
+        seen.under.insert(under.clone(), found);
     }
     for path in read {
         let stamp = read_program_stamped(ws, &path, limits).1;
@@ -134,6 +170,6 @@ impl Kept {
     /// Whether it still says what a check of the files would say now: what it saw is what one would see.
     pub fn holds(&self, ws: &dyn Workspace, folder: &Path, lib_paths: &[PathBuf], current: Option<&Path>, limits: &Limits) -> bool {
         let seen = &self.checked.seen;
-        look_again(ws, folder, lib_paths, seen.libraries.keys().cloned(), current, limits) == *seen
+        look_again(ws, folder, lib_paths, seen, current, limits) == *seen
     }
 }

@@ -118,8 +118,9 @@ fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<Librar
         Ty::Enum(variants) => {
             let Some((library, type_name)) = named else { return ValueType { kind: TypeKind::Other, shown } };
             let other = (Some(library) != viewer).then(|| checked.libraries.iter().find(|found| found.id == library)).flatten();
+            let other = other.map(|found| viewer.and_then(|viewer| checked.name_from(viewer, found.id)).unwrap_or(&found.called));
             let prefix = match other {
-                Some(found) => format!("{}.{}", found.name, names.resolve(type_name)),
+                Some(library) => format!("{library}.{}", names.resolve(type_name)),
                 None => names.resolve(type_name).to_owned(),
             };
             let variants = variants
@@ -129,7 +130,7 @@ fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<Librar
                     values: variant.values.iter().map(|value| base_of(checked, names, *value)).collect(),
                 })
                 .collect();
-            TypeKind::Enum { library: other.map(|found| found.name.clone()), variants }
+            TypeKind::Enum { library: other.map(str::to_owned), variants }
         }
         _ => TypeKind::Other,
     };

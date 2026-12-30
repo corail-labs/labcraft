@@ -34,10 +34,13 @@ impl<'a> Types<'a> {
     pub fn new(checked: &'a Checked, names: &'a Interner) -> Self {
         let mut by_name = HashMap::new();
         for (index, library) in checked.libraries.iter().enumerate() {
+            if !library.seen {
+                continue;
+            }
             if library.checked {
-                by_name.insert(library.name.as_str(), index);
+                by_name.insert(library.called.as_str(), index);
             } else {
-                by_name.entry(library.name.as_str()).or_insert(index);
+                by_name.entry(library.called.as_str()).or_insert(index);
             }
         }
         let by_id = checked.libraries.iter().enumerate().map(|(index, library)| (library.id, index)).collect();
@@ -71,7 +74,9 @@ impl<'a> Types<'a> {
                     prefix.push('.');
                     prefix.push_str(self.names.resolve(*part));
                 }
-                (*self.by_name.get(prefix.as_str())?, *name)
+                let imported = self.checked.libraries.get(library as usize).and_then(|from| from.imports.get(&prefix));
+                let index = imported.map(|index| *index as usize).or_else(|| self.by_name.get(prefix.as_str()).copied());
+                (index?, *name)
             }
         };
         self.checked.libraries.get(index)?.types.get(&name)?;

@@ -5,7 +5,6 @@
 name = "visa"
 version = "0.1.0"
 description = "Sessions on instruments over TCP, serial ports and the simulated instruments of a simulation file"
-dependencies = ["net", "serial", "visa.sim"]
 always = []
 atomic = ["query"]
 resources = []

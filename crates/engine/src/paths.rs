@@ -195,6 +195,10 @@ pub fn judge(ws: &dyn Workspace, root: &Path, given: &str, parameter: &str, want
             name => parts.push(name),
         }
     }
+    // How reports name the files of a library of `dependencies` (cli.md 3), which no command of the project writes.
+    if parts.first().is_some_and(|first| labcraft_check::LINKED.strip_suffix('/') == Some(*first)) {
+        return Err(outside(parameter, "a library of another folder is never written here: edit it where it is"));
+    }
     let shown_lexical = parts.join("/");
     let mut path = root.to_path_buf();
     path.extend(&parts);
@@ -381,6 +385,13 @@ mod tests {
         assert_eq!(error.code, "path.outside_project");
         assert_eq!(code("<labcraft>/visa/../x.lcf"), "path.invalid");
         assert_eq!(judged("<labcraft>/visa/open.lcf", Wanted::Simulation).unwrap_err().code, "path.invalid");
+    }
+
+    #[test]
+    fn a_file_of_a_library_of_another_folder_is_out_of_reach() {
+        for path in ["<linked>/meas/f.lcf", "./<linked>/meas/f.lcf", "<linked>\\meas\\f.lcf", "sub/../<linked>/meas/f.lcf"] {
+            assert_eq!(code(path), "path.outside_project", "{path}");
+        }
     }
 
     #[test]

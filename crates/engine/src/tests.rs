@@ -192,8 +192,12 @@ impl crate::Clock for Later {
 }
 
 fn session_on(ws: Arc<dyn Workspace>) -> Session {
+    session_at(ws, "/p")
+}
+
+fn session_at(ws: Arc<dyn Workspace>, root: &str) -> Session {
     let config = Config {
-        root: PathBuf::from("/p"),
+        root: PathBuf::from(root),
         lib_paths: Vec::new(),
         limits: Limits::default(),
         shipped: Shipped::default(),
@@ -924,16 +928,15 @@ fn functions_list_gives_the_file_of_each_entry() {
 }
 
 /// A node of a function of a shipped library is copied, though nothing there is edited: the `use` that it needs comes with
-/// it, and its input wired from outside is a hole. Worked out by hand from commands.md 6.7.
+/// it, and its last argument, wired from outside, is left out (9.1). Worked out by hand from commands.md 6.7.
 #[test]
 fn a_node_of_a_shipped_library_is_copied_and_not_deleted() {
     let mut session = session_with_tool();
     let params = |node: &str| json!({ "file": "<labcraft>/tool/f.lcf", "nodes": [node] });
     let copied = ok(&mut session, "fragment.copy", params("y"));
-    let fragment = "labcraft 1\n\nuse tool.sub\n\nfn clipboard() -> () {\n    y = tool.sub.h(?)\n}\n\nlayout {\n    node y at (0, 0)\n}\n";
+    let fragment = "labcraft 1\n\nuse tool.sub\n\nfn clipboard() -> () {\n    y = tool.sub.h()\n}\n\nlayout {\n    node y at (0, 0)\n}\n";
     assert_eq!(copied, json!({ "text": fragment }));
-    // What the library declares is named bare in its files, and by the library elsewhere. The last argument, wired from
-    // outside, is left out (9.1).
+    // What the library declares is named bare in its files, and by the library elsewhere.
     let copied = ok(&mut session, "fragment.copy", params("z"));
     let fragment = "labcraft 1\n\nuse tool\n\nfn clipboard() -> () {\n    z = tool.g()\n}\n\nlayout {\n    node z at (0, 0)\n}\n";
     assert_eq!(copied, json!({ "text": fragment }));
@@ -3081,4 +3084,81 @@ fn an_agent_neither_reads_nor_writes_the_settings_of_the_updates() {
     assert!(keys.iter().all(|key| !key.starts_with("updates.") && !key.starts_with("ai.")), "{keys:?}");
     // The user sets them.
     assert_eq!(ok(&mut session, "settings.set", json!({ "key": "updates.check", "value": false, "scope": "user" }))["scope"], "user");
+}
+
+/// A library of another folder is read there at each check: what changes in it, or where it is, is seen by the next one.
+#[test]
+fn a_library_of_dependencies_that_changes_is_seen_by_the_next_check() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/w/p/labcraft.toml", "[dependencies]\nmeas = { path = \"../a/meas\" }\n");
+    memory.put("/w/p/f.lcf", "labcraft 1\n\nuse meas\n\nfn f(x: f64) -> (y: f64) {\n    y = meas.double(x)\n}\n");
+    let mut session = session_at(memory.clone(), "/w/p");
+    let mut codes = || {
+        let report = ok(&mut session, "library.check", json!({}));
+        report["diagnostics"].as_array().unwrap().iter().map(|found| found["code"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(codes(), ["LC0109"], "not there");
+    memory.put("/w/a/meas/double.lcf", MAIN);
+    assert_eq!(codes(), Vec::<String>::new(), "there");
+    memory.put("/w/a/meas/labcraft.toml", "name = \"dsp\"\n");
+    assert_eq!(codes(), ["LC0109"], "its manifest gives another name");
+    memory.put("/w/a/meas/labcraft.toml", "name = \"meas\"\n\n[dependencies]\ndsp = { path = \"../dsp\" }\n");
+    assert_eq!(codes(), ["LC0109"], "its own library is not there");
+    memory.put("/w/a/dsp/labcraft.toml", "");
+    assert_eq!(codes(), Vec::<String>::new());
+    memory.put("/w/a/meas/double.lcf", MAIN.replace("(x: f64)", "(x: bool)"));
+    assert_eq!(codes(), ["LC3001"], "one of its files");
+}
+
+/// What the commands write stays in the project: a library of another folder is read only (spec 4.3).
+#[test]
+fn no_command_writes_a_library_of_dependencies() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/w/p/labcraft.toml", "[dependencies]\nmeas = { path = \"../a/meas\" }\n");
+    memory.put("/w/p/f.lcf", "labcraft 1\n\nuse meas\n\nfn f() -> () {}\n");
+    memory.put("/w/a/meas/double.lcf", MAIN);
+    let mut session = session_at(memory.clone(), "/w/p");
+    for path in ["<linked>/meas/double.lcf", "../a/meas/double.lcf"] {
+        assert!(session.execute("file.write", &json!({ "path": path, "text": VERDICT })).is_err(), "{path}");
+    }
+    assert_eq!(memory.get("/w/a/meas/double.lcf").as_deref(), Some(MAIN.as_bytes()));
+}
+
+/// A file is read by the names that it writes: those of a folder whose manifest gives it a name (spec 4.2).
+#[test]
+fn commands_follow_the_name_that_a_library_gives_itself() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/w/p/labcraft.toml", "name = \"meas\"\n");
+    memory.put("/w/p/double.lcf", MAIN);
+    memory.put("/w/p/raw/g.lcf", "labcraft 1\n\nuse meas\n\nfn g(x: f64) -> (y: f64) {\n    y = meas.double(x)\n}\n");
+    memory.put("/w/p/top.lcf", "labcraft 1\n\nfn top(x: f64) -> (y: f64) {\n    y = x\n}\n");
+    let mut session = session_at(memory.clone(), "/w/p");
+    let text = |path: &str| String::from_utf8(memory.get(path).unwrap().to_vec()).unwrap();
+    // A sub-library of the project, by its whole name, in a file that does not use it yet.
+    ok(&mut session, "node.add", json!({ "file": "top.lcf", "call": "meas.raw.g" }));
+    assert!(text("/w/p/top.lcf").contains("use meas.raw\n") && text("/w/p/top.lcf").contains("meas.raw.g("), "{}", text("/w/p/top.lcf"));
+    // The folder itself, named by a file of its sub-library.
+    ok(&mut session, "function.rename", json!({ "file": "double.lcf", "name": "twice" }));
+    assert!(text("/w/p/raw/g.lcf").contains("y = meas.twice(x)"), "{}", text("/w/p/raw/g.lcf"));
+    let report = ok(&mut session, "library.check", json!({}));
+    let codes: Vec<&str> = report["diagnostics"].as_array().unwrap().iter().map(|found| found["code"].as_str().unwrap()).collect();
+    assert!(codes.iter().all(|code| *code != "LC2004" && *code != "LC2002"), "{codes:?}");
+}
+
+/// A project does not see the libraries that its libraries add (spec 4.3): `queue` stays the primitive in its files.
+#[test]
+fn a_library_that_only_a_dependency_names_replaces_nothing_in_the_project() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/w/p/labcraft.toml", "[dependencies]\nmeas = { path = \"../a/meas\" }\n");
+    memory.put("/w/p/f.lcf", "labcraft 1\n\nuse meas\n\nfn f(x: f64) -> (y: f64) {\n    y = meas.double(x)\n}\n");
+    memory.put("/w/a/meas/labcraft.toml", "[dependencies]\nqueue = { path = \"../queue\" }\n");
+    memory.put("/w/a/meas/double.lcf", MAIN);
+    memory.put("/w/a/queue/turn.lcf", "labcraft 1\n\nfn turn(x: f64) -> (y: f64) {\n    y = x\n}\n");
+    let mut session = session_at(memory.clone(), "/w/p");
+    let list = |session: &mut Session| ok(session, "functions.list", json!({ "library": "queue" })).to_string();
+    assert!(list(&mut session).contains("queue.new"), "{}", list(&mut session));
+    // The project names it too: it takes the place of the primitive.
+    let both = "[dependencies]\nmeas = { path = \"../a/meas\" }\nqueue = { path = \"../a/queue\" }\n";
+    memory.put("/w/p/labcraft.toml", both);
+    assert!(!list(&mut session).contains("queue.new"), "{}", list(&mut session));
 }

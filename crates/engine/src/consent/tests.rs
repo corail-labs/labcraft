@@ -383,7 +383,7 @@ fn paths_are_compared_in_one_form() {
 /// A shipped library `ask` for the runs of these tests: `ask.touch(path)` reaches a path as `file` would (io.md 5), with
 /// the right of io.md 4.
 const TOUCH: &str = "labcraft 1\n\nextern rust(crate: \"test\", function: \"touch\")\nfn touch(path: string, err: error = none) -> (err: error)\n";
-const MANIFEST: &str = "name = \"ask\"\nversion = \"0.1.0\"\ndescription = \"test\"\ndependencies = []\ncategories = [\"io.not_allowed\"]\n";
+const MANIFEST: &str = "name = \"ask\"\nversion = \"0.1.0\"\ndescription = \"test\"\ncategories = [\"io.not_allowed\"]\n";
 
 struct Touch;
 

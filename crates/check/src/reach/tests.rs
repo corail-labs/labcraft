@@ -30,7 +30,7 @@ impl Libraries for Dependency {
         if name != "dep" {
             return Found::NotFound;
         }
-        Found::Library(folder("dep", self.0.iter().map(|(shown, text)| file(shown, text)).collect()))
+        Found::Library(Box::new(folder("dep", self.0.iter().map(|(shown, text)| file(shown, text)).collect())))
     }
 }
 

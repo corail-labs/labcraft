@@ -13,12 +13,7 @@ reserved for what follows (timed loops, PLC mode).
 ## 1. Model
 
 - A **project** contains **libraries**. A library is a folder with a `labcraft.toml` manifest (name,
-  version, dependencies: the basis of the package, D-25). The libraries shipped with
-  LabCraft have one (section 9), with the fields `name`, `version`, `description`, `dependencies`,
-  `always` (native functions, 7.2), `resources` (opaque types, 8.1) and `categories` (of errors,
-  7.1), and `atomic` (functions written in LabCraft, 8.1); see `libs/visa`. The table `[mask]`
-  gives the band, the colours and the outline of the blocks of its functions (11.3). `check` also reads
-  `name`, `always`, `atomic` and `resources` in the manifest of a user library, and its `[mask]` (cli.md 3).
+  version, dependencies: the basis of the package, D-25), read whole (4.2); see `libs/visa`.
 - A library contains **functions** and **types**, **one per file** (D-07).
 - A **function** = a signature (inputs, outputs) + a **diagram**. A **panel** can be attached to it
   (D-06).
@@ -441,10 +436,11 @@ fn spectrum(samples: [f64[V]], rate: f64[Hz]) -> (magnitude: [f64[V]], err: erro
 - An external function does not exist in the browser (D-22): error at edit time for the web
   target, except a `rust` function whose crate is built for WebAssembly (the simulator of `visa`).
 
-### 4.2 The manifest of a library *(planned)*
+### 4.2 The manifest of a library
 
-What follows, with 4.3 and 4.4, is planned for release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)). What is
-read of a manifest today is in section 1 and in [cli.md](cli.md) 3.
+`check` reads what follows ([cli.md](cli.md) 3), but for `private` (4.4), which changes nothing yet: it is planned for release
+0.10.0, with the commands and the pages of the window that write a manifest
+([acceptance-0.10.0.md](acceptance-0.10.0.md)).
 
 A folder with a manifest alone is a library too, with nothing in it yet.
 
@@ -495,7 +491,7 @@ public.
   root without a `name` is a project: nothing can use it, and a type shared with a sub-library is declared in that
   sub-library (`results_log.StepResult`, section 13).
 
-### 4.3 A library of another folder *(planned)*
+### 4.3 A library of another folder
 
 A project uses a library that is not one of its folders by naming it in the table `dependencies` of its manifest:
 `meas = { path = "../bench_a/meas" }`. The files then write `use meas` and `meas.read_volts`, as for a folder of the
@@ -1604,7 +1600,7 @@ to it.
 | Running external functions (4.1), except `extern rust`, which runs; they are all read and checked | M8 |
 | The containers of the panel (11.5), a property of an element changed by the program, the kinds of a library | M3 |
 | `ref<T>` and its access structure (8.1, Q-19) | M2 |
-| The rest of the manifests of user libraries (4.2), the libraries of another folder (4.3), private functions and types (4.4) | M2 |
+| Private functions and types (4.4), the commands that write a manifest (4.2, 4.3) | M2 |
 | A library taken from a git address or a registry, by version, with a lock file (4.3, D-25) | M11 |
 | Maps and sets (6.4) | M2 |
 | Timed loops, cyclic tasks (6.4) | Horizon 2 |
@@ -2233,8 +2229,7 @@ terminals {
 ### 11.3 Library mask (`[mask]` of the manifest)
 
 A library says once how the blocks of its functions look, in its manifest (section 1), so that two of its functions
-in a row look alike. The table is read for every library, as are the `always` and `atomic` functions and resources of
-a user library; the rest of its manifest comes in M2 (section 9):
+in a row look alike. The table is read for every library, as the rest of its manifest (4.2):
 
 ```toml
 [mask]
@@ -2278,8 +2273,7 @@ right terminal { path (0, -4) (-4, 0) (0, 4) }
   as an error), is a warning (`LC0107`) on its line of the manifest, and the field keeps its default. A manifest that is not
   TOML, or larger than `--max-file-size`, gives a warning (`LC0106`), or the error `LC0105` for a library that cli.md 3
   names, and no mask. A library without a manifest gets one, holding
-  the table alone, from `library.set_mask` ([commands.md](commands.md), 9.4); what else the manifest of a user library
-  holds, beyond `always`, `atomic` and `resources`, comes with M2. Like a `terminals` section, the mask says nothing about running.
+  the table alone, from `library.set_mask` ([commands.md](commands.md), 9.4). Like a `terminals` section, the mask says nothing about running.
 
 ### 11.4 Outline of the block (`outline` section)
 
@@ -3371,7 +3365,7 @@ type Address = struct { host: string, port: u16 }
 
 **`visa` is written in LabCraft**, over `net`, `serial` and its
 sub-library `visa.sim`, the native simulator of the instruments of a simulation file
-([libs/visa](../libs/visa/README.md)); its manifest has `dependencies = ["net", "serial", "visa.sim"]`. Only `visa.resolve` is
+([libs/visa](../libs/visa/README.md)). Only `visa.resolve` is
 native: it says where a name goes in the run (io.md 3), by the code that `--allow-hardware` reduces a name with. A
 session is the enumeration `visa.Session`, not an opaque type, so that each function of `visa` chooses the transport of
 its session with a `match`; `Closed`, its default value, is a session never opened, on which every call but `close` fails with

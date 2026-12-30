@@ -215,7 +215,7 @@ pub struct Report {
     /// The counts of each file, which stay complete when the list is cut: a run is refused for an error in a file that it
     /// reaches (`docs/cli.md`, 6.1), whatever the list keeps. Keyed by the file of each diagnostic, empty until named. Boxed,
     /// and made at the first diagnostic: a report is part of what a host hands over for each library.
-    #[expect(clippy::box_collection, reason = "one pointer in each report until a diagnostic comes: `Found::Library` holds one")]
+    #[expect(clippy::box_collection, reason = "one pointer in each report until a diagnostic comes: a `LibrarySource` holds one")]
     by_file: Option<Box<HashMap<Box<str>, FileCounts>>>,
     /// What a drawing needs of each file, kept apart from the list: one pointer in each report until it is needed.
     apart: Option<Box<Apart>>,

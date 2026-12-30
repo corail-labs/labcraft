@@ -617,9 +617,12 @@ const OPEN_0_8_0: [&str; 1] = ["a-wire-left-open"];
 /// The notch that `layout` makes and that nothing reads: `LC5026`.
 const NOTCHES: [&str; 1] = ["a-notch-that-nothing-reads"];
 
+/// The case of scenario 8 of 0.10.0, a library of `dependencies` that is not there: `LC0109`.
+const LINKED_0_10_0: [&str; 1] = ["a-library-that-is-not-there"];
+
 /// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`); the other cases are those of the kinds
 /// of the panel, one per code too, those of the element parameters, several for one code (scenario 5 of 0.6.0), those of
-/// scenarios 4, 6 and 7 of 0.7.0, that of scenario 5 of 0.8.0, and that of a notch.
+/// scenarios 4, 6 and 7 of 0.7.0, that of scenario 5 of 0.8.0, that of a notch, and that of scenario 8 of 0.10.0.
 #[test]
 fn each_code_marked_s2_has_one_case() {
     let root = repository();
@@ -635,7 +638,8 @@ fn each_code_marked_s2_has_one_case() {
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             // Those of the element parameters (0.6.0), of `events` (scenario 4 of 0.7.0), of the queues and notifiers
             // (scenario 5 of 0.7.0), of the loops (scenario 6 of 0.7.0), of `atomic` (scenario 7 of 0.7.0), of the open wire
-            // (scenario 5 of 0.8.0) and of a notch, which are not of scenario 2.
+            // (scenario 5 of 0.8.0), of a notch and of the library that is not there (scenario 8 of 0.10.0), which are not of
+            // scenario 2.
             if name.starts_with("an-element-")
                 || name == "a-function-with-an-element-parameter-as-a-value"
                 || name.starts_with("queue-")
@@ -644,6 +648,7 @@ fn each_code_marked_s2_has_one_case() {
                 || EVENTS_0_7_0.contains(&name.as_str())
                 || OPEN_0_8_0.contains(&name.as_str())
                 || NOTCHES.contains(&name.as_str())
+                || LINKED_0_10_0.contains(&name.as_str())
             {
                 continue;
             }

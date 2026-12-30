@@ -865,16 +865,20 @@ struct SessionJudge<'a> {
     with_use_known: std::cell::RefCell<BTreeMap<String, Option<FoldersChecked>>>,
 }
 
-/// The library of the check that `name` names, `a.b` for a sub-library (spec 4), and its place; the root, whose name is
-/// empty, is never named.
-fn library_named<'c>(checked: &'c Checked, name: &str) -> Option<(usize, &'c DeclaredLibrary)> {
-    checked.libraries.iter().enumerate().find(|(_, library)| !library.name.is_empty() && library.name == name)
+/// The library of the check that `name` names in `file`, `a.b` for a sub-library (spec 4), and its place; the root is named by its
+/// manifest alone.
+fn library_named<'c>(checked: &'c Checked, file: &str, name: &str) -> Option<(usize, &'c DeclaredLibrary)> {
+    let from = checked.files.iter().find(|found| found.shown == file).and_then(|found| checked.libraries.get(found.library as usize));
+    let imported = from.and_then(|from| from.imports.get(name)).map(|index| *index as usize);
+    let imported = imported.and_then(|index| Some((index, checked.libraries.get(index)?)));
+    let called = || checked.libraries.iter().enumerate().find(|(_, library)| library.seen && !library.called.is_empty() && library.called == name);
+    imported.or_else(called)
 }
 
 /// Whether `path` names something that the library `library` of the check holds, after its name: a function or a type
 /// (`visa.read`), or a variant of an enumeration (`serial.StopBits.Two`).
-fn holds(checked: &Checked, names: &Interner, library: &str, path: &str) -> bool {
-    let Some((_, declared)) = library_named(checked, library) else { return false };
+fn holds(checked: &Checked, names: &Interner, file: &str, library: &str, path: &str) -> bool {
+    let Some((_, declared)) = library_named(checked, file, library) else { return false };
     let Some(rest) = path.strip_prefix(library).and_then(|rest| rest.strip_prefix('.')) else { return false };
     match rest.split_once('.') {
         None => names.find(rest).is_some_and(|name| declared.functions.contains_key(&name) || declared.types.contains_key(&name)),
@@ -903,8 +907,9 @@ impl SessionJudge<'_> {
     /// `use`, as for `node.add`: only a name that one of them bears is worth that check, made once per command, its answer
     /// kept whatever it is.
     fn library_holds(&self, file: &str, library: &str, path: &str, of_a_value: bool) -> Option<bool> {
-        let answer =
-            |(checked, names): (&Checked, &Interner)| library_named(checked, library).map(|_| !of_a_value || holds(checked, names, library, path));
+        let answer = |(checked, names): (&Checked, &Interner)| {
+            library_named(checked, file, library).map(|_| !of_a_value || holds(checked, names, file, library, path))
+        };
         if let Some(found) = self.checked().and_then(answer) {
             return Some(found);
         }
@@ -917,7 +922,16 @@ impl SessionJudge<'_> {
             let config = &self.session.config;
             let ws = &self.session.ws;
             let folder = library.replace('.', "/");
+            // An entry of `dependencies`, or the name of the project itself (spec 4.2, 4.3).
+            let first = library.split('.').next().unwrap_or_default();
+            let of_a_manifest = |(checked, _): (&Checked, &Interner)| {
+                checked
+                    .libraries
+                    .iter()
+                    .any(|found| found.own_name.as_deref() == Some(first) || found.linked.is_some() && found.called.split('.').next() == Some(first))
+            };
             let may_be = config.shipped.find(library).is_some()
+                || self.checked().is_some_and(of_a_manifest)
                 || config
                     .lib_paths
                     .iter()
@@ -1079,12 +1093,13 @@ impl Judge for SessionJudge<'_> {
             return Lookup::Found(found);
         }
         // A library that no file uses yet: the check finds it once the file uses it, as `node.add` will write.
-        if let [library, _, ..] = segments.as_slice()
-            && let Some(found) = self
-                .with_use(file, library)
-                .and_then(|kept| kept.checked.first().and_then(|(checked, names)| find_in(checked, names, file, &segments)))
-        {
-            return Lookup::Found(found);
+        // `a.b.f`: a function of the library `a.b`, or a variant of a type of `a`.
+        for used in (1..segments.len()).rev().take(2) {
+            let library = segments.get(..used).unwrap_or_default().join(".");
+            let kept = self.with_use(file, &library);
+            if let Some(found) = kept.and_then(|kept| kept.checked.first().and_then(|(checked, names)| find_in(checked, names, file, &segments))) {
+                return Lookup::Found(found);
+            }
         }
         Lookup::Unknown(self.nearest(call))
     }
@@ -1106,7 +1121,7 @@ impl Judge for SessionJudge<'_> {
             // `lib.f`, `a.b.f` of a sub-library (spec 4).
             [prefix @ .., _] => {
                 let named = prefix.join(".");
-                library_named(checked, &named)?.1
+                library_named(checked, file, &named)?.1
             }
             [] => return None,
         };
@@ -1126,7 +1141,7 @@ impl Judge for SessionJudge<'_> {
             [_] => checked.files.iter().find(|candidate| candidate.shown == file).map(|found| found.library)?,
             [prefix @ .., _] => {
                 let named = prefix.join(".");
-                u32::try_from(library_named(checked, &named)?.0).ok()?
+                u32::try_from(library_named(checked, file, &named)?.0).ok()?
             }
             [] => return None,
         };
@@ -1289,7 +1304,7 @@ impl Judge for SessionJudge<'_> {
 /// What `call` names in the check, seen from `file`.
 fn find_in(checked: &Checked, names: &Interner, file: &str, segments: &[&str]) -> Option<Callable> {
     let local = checked.files.iter().find(|candidate| candidate.shown == file).and_then(|found| checked.libraries.get(found.library as usize));
-    let library_named = |name: &str| library_named(checked, name).map(|(_, library)| library);
+    let library_named = |name: &str| library_named(checked, file, name).map(|(_, library)| library);
     fn function_in<'l>(library: &'l DeclaredLibrary, names: &Interner, name: &str) -> Option<&'l DeclaredFunction> {
         names.find(name).and_then(|name| library.functions.get(&name))
     }
@@ -1305,10 +1320,18 @@ fn find_in(checked: &Checked, names: &Interner, file: &str, segments: &[&str]) -
                 .or_else(|| type_callable(checked, names, library, second, None, Some(first))),
             None => local.and_then(|library| type_callable(checked, names, library, first, Some(second), None)),
         },
-        [first, type_name, variant] => {
-            library_named(first).and_then(|library| type_callable(checked, names, library, type_name, Some(variant), Some(first)))
+        // `a.b.f`: a function or a struct of the library `a.b`, or a variant of a type of `a`.
+        [libraries @ .., type_name, name] => {
+            let (holder, whole) = (libraries.join("."), format!("{}.{type_name}", libraries.join(".")));
+            let of_the_whole = library_named(&whole).and_then(|library| {
+                function_in(library, names, name)
+                    .map(|function| function_of(function, names, Some(&whole)))
+                    .or_else(|| type_callable(checked, names, library, name, None, Some(&whole)))
+            });
+            of_the_whole
+                .or_else(|| library_named(&holder).and_then(|library| type_callable(checked, names, library, type_name, Some(name), Some(&holder))))
         }
-        _ => None,
+        [] => None,
     }
 }
 
@@ -1385,7 +1408,7 @@ impl SessionJudge<'_> {
     /// A check of the root where `file` also uses `library`, when the file reads and the library is not used yet.
     fn with_use(&self, file: &str, library: &str) -> Option<FoldersChecked> {
         if !library.split('.').all(labcraft_format::is_name)
-            || self.checked().is_some_and(|(checked, _)| checked.libraries.iter().any(|found| found.name == library))
+            || self.checked().is_some_and(|(checked, _)| checked.libraries.iter().any(|found| found.seen && found.called == library))
         {
             return None;
         }
@@ -1411,10 +1434,10 @@ impl SessionJudge<'_> {
             .map(|found| format!("{}.{}", found.library.as_str(), found.name))
             .collect();
         if let Some((checked, names)) = self.checked() {
-            for library in &checked.libraries {
+            for library in checked.libraries.iter().filter(|library| library.seen) {
                 for name in library.functions.keys().chain(library.types.keys()) {
                     let name = names.resolve(*name);
-                    known.push(if library.name.is_empty() { name.to_owned() } else { format!("{}.{name}", library.name) });
+                    known.push(if library.called.is_empty() { name.to_owned() } else { format!("{}.{name}", library.called) });
                 }
             }
         }

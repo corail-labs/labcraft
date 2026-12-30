@@ -132,7 +132,7 @@ mod tests {
 
     impl Libraries for Shipped {
         fn find(&self, name: &str, _: Origin) -> Found {
-            labcraft_libs::source(name).map_or(Found::NotFound, Found::Library)
+            labcraft_libs::source(name).map_or(Found::NotFound, |source| Found::Library(Box::new(source)))
         }
     }
 
@@ -215,7 +215,7 @@ mod tests {
             .map_or_else(Vec::new, |list| list.iter().map(|item| serde_json::json!({ "file": item["file"], "span": item["span"] })).collect())
     }
 
-    /// Scenario 2, scenarios 4 and 5 of 0.6.0, 4 to 7 of 0.7.0, 5 of 0.8.0, and a notch: each program gives its one diagnostic, as the program does, here with no
+    /// Scenario 2, scenarios 4 and 5 of 0.6.0, 4 to 7 of 0.7.0, 5 of 0.8.0, a notch, and 8 of 0.10.0: each program gives its one diagnostic, as the program does, here with no
     /// command line.
     #[test]
     fn the_programs_of_scenario_2_give_their_one_diagnostic() {

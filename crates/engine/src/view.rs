@@ -774,10 +774,11 @@ pub fn function_block(session: &mut Session, params: &Params) -> Result<Value, C
     };
     // The check of each library that the folder does not use, made once for all the names of that library.
     let mut used: HashMap<String, Option<(labcraft_check::Checked, labcraft_types::Interner)>> = HashMap::new();
+    let own = checked.files.get(index).map(|file| file.library);
     let mut drawn = |name: &str, whole: bool| {
         let library = name.rsplit_once('.').map_or("", |(library, _)| library);
         let known = library.is_empty()
-            || checked.libraries.iter().any(|declared| declared.name == library)
+            || own.map_or_else(|| checked.library_called(library), |own| checked.library_from(own, library)).is_some()
             || labcraft_check::PrimitiveLibrary::from_name(library).is_some();
         if known {
             return call_drawn(checked, index, &loaded.names, name, (&state, &style), whole);
@@ -838,7 +839,7 @@ fn using_for(
         if for_run { labcraft_check::check_for_run(root, &host, &mut names, limits) } else { labcraft_check::check(root, &host, &mut names, limits) }
     };
     let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()?;
-    checked.libraries.iter().any(|declared| declared.name == library).then_some((checked, names))
+    checked.libraries.iter().any(|declared| declared.called == library).then_some((checked, names))
 }
 
 /// The shipped library `library`, checked once for the session; none when it is no shipped library, or does not check. The

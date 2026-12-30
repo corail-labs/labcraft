@@ -103,7 +103,7 @@ impl<'a> Pass<'a> {
         let shown = |position: usize| -> String {
             functions.get(position).map_or_else(String::new, |other| {
                 let name = cut_text(names.resolve(other.name));
-                let library = self.loaded.get(other.library).map_or("", |library| library.name.as_str());
+                let library = self.loaded.get(other.library).map_or("", crate::load::Library::names_itself);
                 if other.library == function.library || library.is_empty() { format!("`{name}`") } else { format!("`{}.{name}`", cut_text(library)) }
             })
         };

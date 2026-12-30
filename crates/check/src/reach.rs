@@ -85,7 +85,8 @@ impl Reach {
 
 impl Checked {
     /// The file of the function that a run names from the root of the project (`docs/cli.md`, 6): `check_voltage`,
-    /// `dmm_driver.measure`. Only a function of the folder given or of one of its sub-libraries.
+    /// `dmm_driver.measure`, or `meas.dmm_driver.measure` as a file of a folder whose manifest names it `meas` does (spec 4.2).
+    /// Only a function of the folder given or of one of its sub-libraries.
     pub fn function_named(&self, path: &str, names: &Interner) -> Option<usize> {
         let segments: Vec<std::borrow::Cow<'_, str>> = path.split('.').map(normalize).collect();
         if segments.iter().any(|segment| segment.is_empty()) {
@@ -94,7 +95,8 @@ impl Checked {
         let (function, library) = segments.split_last()?;
         let library = library.join(".");
         let function = names.find(function)?;
-        let library = self.libraries.iter().find(|declared| declared.checked && declared.name == library)?;
+        let project = || self.libraries.iter().filter(|declared| declared.checked);
+        let library = project().find(|declared| declared.name == library).or_else(|| project().find(|declared| declared.called == library))?;
         library.functions.get(&function)?.file.map(|file| file as usize)
     }
 

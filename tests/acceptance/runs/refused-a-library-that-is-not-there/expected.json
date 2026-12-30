@@ -1,0 +1,36 @@
+{
+  "how": "The manifest of the project names `meas` at `../bench_a/meas`, where there is no folder: the error `LC0109`, once, on the name of the entry (spec 4.3; cli.md 5), line 5, columns 1 to 5 exclusive (cli.md 4.2), and `check_supply.lcf`, which uses `meas`, says nothing more. Its file is a path from the root of the project, the repository (commands.md 2). `check_supply` calls `meas.read_volts`, so the run reaches that library and is refused, and nothing runs (spec 4.3; cli.md 6.1, point 1; commands.md 7). `5 V` reads as the `f64[V]` of `nominal` (cli.md 6.3), so `LC0109` is the only diagnostic.",
+  "status": "refused",
+  "outputs": [],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "diagnostics": [
+      {
+        "code": "LC0109",
+        "severity": "error",
+        "file": "tests/acceptance/runs/refused-a-library-that-is-not-there/labcraft.toml",
+        "span": {
+          "start": {
+            "line": 5,
+            "column": 1
+          },
+          "end": {
+            "line": 5,
+            "column": 5
+          }
+        }
+      }
+    ]
+  }
+}

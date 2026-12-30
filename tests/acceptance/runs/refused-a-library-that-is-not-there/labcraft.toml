@@ -1,0 +1,5 @@
+name = "bench_b"
+version = "0.1.0"
+
+[dependencies]
+meas = { path = "../bench_a/meas" }

@@ -60,7 +60,7 @@ impl Gate {
     }
 }
 
-const MANIFEST: &str = "name = \"bench\"\nversion = \"0.1.0\"\ndescription = \"test\"\ndependencies = []\nalways = [\"close\"]\nresources = [\"port\"]\ncategories = [\"bench.not_found\", \"io.needs_real_time\", \"io.not_allowed\"]\n";
+const MANIFEST: &str = "name = \"bench\"\nversion = \"0.1.0\"\ndescription = \"test\"\nalways = [\"close\"]\nresources = [\"port\"]\ncategories = [\"bench.not_found\", \"io.needs_real_time\", \"io.not_allowed\"]\n";
 
 struct Shipped;
 
@@ -73,11 +73,11 @@ impl Libraries for Shipped {
             .iter()
             .map(|(file, text)| SourceFile { shown: format!("<labcraft>/bench/{file}"), content: Content::Bytes(Cow::Borrowed(text.as_bytes())) })
             .collect();
-        Found::Library(LibrarySource {
+        Found::Library(Box::new(LibrarySource {
             files,
             manifest: Some(Ok(MANIFEST.to_owned())),
             ..LibrarySource::new("bench".to_owned(), "<labcraft>/bench".to_owned(), Origin::Shipped)
-        })
+        }))
     }
 }
 

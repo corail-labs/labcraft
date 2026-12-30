@@ -282,11 +282,11 @@ pub(crate) fn call(
     // A primitive is not always written in the files checked: its name is interned for this drawing alone.
     let mut names = names.clone();
     let name = names.intern(short);
-    let callee = match PrimitiveLibrary::from_name(library).filter(|primitive| !checked.replaces(*primitive)) {
+    let callee = match PrimitiveLibrary::from_name(library).filter(|primitive| !checked.replaces_in(file.library, *primitive)) {
         Some(primitive) => Meaning::Primitive { library: primitive, name },
         None => {
-            let index = checked.libraries.iter().position(|declared| declared.name == library)?;
-            Meaning::Function { library: u32::try_from(index).ok()?, name }
+            let (index, _) = checked.library_from(file.library, library)?;
+            Meaning::Function { library: index, name }
         }
     };
     let (mut graph, wires, params) = Builder::new(checked, file, &names).appearing(&view.appearance).call_alone(callee, statement)?;

@@ -1,0 +1,10 @@
+labcraft 1
+
+use core
+use meas
+
+/// Whether the supply gives at least its nominal voltage.
+fn check_supply(nominal: f64[V]) -> (good: bool) {
+    volts = meas.read_volts(nominal)
+    good = core.ge(volts, nominal)
+}

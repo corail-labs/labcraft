@@ -605,7 +605,7 @@ impl Libraries for ShippedDeep {
         }
         let mut library = source("deep", &[("deep/A.lct", "type A = [[f64]]"), ("deep/B.lct", "type B = [A]")]);
         library.origin = Origin::Shipped;
-        Found::Library(library)
+        Found::Library(Box::new(library))
     }
 }
 
@@ -779,7 +779,7 @@ impl Libraries for OneDependency<'_> {
         }
         let mut library = source("dep", &[("dep/T.lct", self.0)]);
         library.checked_elsewhere = self.1;
-        Found::Library(library)
+        Found::Library(Box::new(library))
     }
 }
 

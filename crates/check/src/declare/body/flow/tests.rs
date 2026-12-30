@@ -40,7 +40,7 @@ impl Libraries for Shipped {
                 "extern rust(crate: \"c\", function: \"r\")\nfn renamed(s: Session, err: error = none) -> (other: Session, err: error)",
             ),
         ];
-        Found::Library(source)
+        Found::Library(Box::new(source))
     }
 }
 

@@ -1605,3 +1605,19 @@ fn the_values_a_trace_sets_are_bounded_by_the_size_of_a_file() {
 mod from_panel;
 mod panel;
 mod queues;
+
+/// The files of a library of `dependencies` are named by the name of its entry, whatever the computer (`docs/cli.md`, 3).
+#[test]
+fn a_trace_names_the_files_of_a_library_of_dependencies_by_its_name() {
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/main.lcf", CALLS_LIB);
+    memory.put("/p/labcraft.toml", "[dependencies]\nlib = { path = \"../elsewhere/lib-main\" }\n");
+    memory.put("/elsewhere/lib-main/f.lcf", LIB_F);
+    memory.put("/elsewhere/lib-main/labcraft.toml", LIB_MANIFEST);
+    run_main(&memory, Shipped::default());
+    let files = traced_files(&memory);
+    let names: Vec<&str> = files.iter().map(|(file, _)| file.as_str()).collect();
+    assert_eq!(names, ["main.lcf", "<linked>/lib/f.lcf", "labcraft.toml", "<linked>/lib/labcraft.toml"], "{files:?}");
+    // Of `LIB_MANIFEST`, as above.
+    assert_eq!(files[3].1, "02833595532258503cb7522b57d28604aea00fc087122fc6a3e0c2538955af9e");
+}

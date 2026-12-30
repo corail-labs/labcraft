@@ -1,0 +1,8 @@
+{
+  "function": "load_power",
+  "folder": "tests/acceptance/runs/a-library-that-is-not-there-and-not-used",
+  "args": {
+    "volts": "5 V",
+    "amps": "2 A"
+  }
+}

@@ -2,7 +2,6 @@
 name = "net"
 version = "0.1.0"
 description = "TCP connections and UDP sockets in raw bytes; a simulation file gives devices by their exchanges"
-dependencies = []
 always = ["close", "close_udp"]
 resources = ["connection", "udp_socket"]
 categories = [

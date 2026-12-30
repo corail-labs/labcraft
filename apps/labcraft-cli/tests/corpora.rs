@@ -48,7 +48,8 @@ fn codes() -> BTreeMap<String, (String, bool)> {
 
 /// The cases of scenario 2 are those of its codes; the others are those of scenarios 4 and 5 of 0.6.0, the kinds of the panel
 /// and the element parameters, which has several cases of one code, of scenario 4 of 0.7.0, `events`, of scenario 6 of 0.7.0, a
-/// `for` that stops early, of scenario 7 of 0.7.0, the promise of `atomic`, and of scenario 5 of 0.8.0, a wire with an open end.
+/// `for` that stops early, of scenario 7 of 0.7.0, the promise of `atomic`, of scenario 5 of 0.8.0, a wire with an open end, and of scenario 8 of 0.10.0, a
+/// library that is not there.
 #[test]
 fn each_code_of_scenario_2_has_one_case() {
     let s2: BTreeSet<String> = codes().into_iter().filter(|(_, (_, s2))| *s2).map(|(code, _)| code).collect();
@@ -71,8 +72,20 @@ fn each_code_of_scenario_2_has_one_case() {
     let open = ["LC5025"].map(str::to_owned);
     // A notch that `layout` makes and that nothing reads.
     let notches = ["LC5026"].map(str::to_owned);
-    let mut wanted: Vec<String> =
-        s2.into_iter().chain(panel).chain(elements).chain(channels).chain(loops).chain(atomic).chain(events).chain(open).chain(notches).collect();
+    // Scenario 8 of 0.10.0: a library of `dependencies` that is not there.
+    let linked = ["LC0109"].map(str::to_owned);
+    let mut wanted: Vec<String> = s2
+        .into_iter()
+        .chain(panel)
+        .chain(elements)
+        .chain(channels)
+        .chain(loops)
+        .chain(atomic)
+        .chain(events)
+        .chain(open)
+        .chain(notches)
+        .chain(linked)
+        .collect();
     wanted.sort();
     assert_eq!(found, wanted);
 }
@@ -83,6 +96,7 @@ fn the_span_points_at_the_fault() {
     let want = [
         ("a-function-with-an-element-parameter-as-a-value", "wait_for"),
         ("a-led-as-a-control", "control enabled: led"),
+        ("a-library-that-is-not-there", "meas"),
         ("a-mode-that-is-no-mode", "mode: pressed"),
         ("a-notch-that-nothing-reads", "input sum.offset at 80"),
         ("a-wire-left-open", "wire gap -> ? via (320, 128) at (400, 200)"),

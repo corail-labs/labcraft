@@ -14,7 +14,7 @@ use labcraft_graph::{
     Arg, Arm, Body, Call, Clause, ClauseKind, Constant, Decl, Id, LayoutKind, Operand, OrderRef, Path, Pattern, Rhs, Signature, Statement,
     StatementKind, StructLit, Target, TypeExpr,
 };
-use labcraft_types::{Interner, Name, Span, Ty, TyId};
+use labcraft_types::{Interner, LibraryId, Name, Span, Ty, TyId};
 
 use crate::primitives::{PrimitiveLibrary, primitive};
 use crate::{Checked, CheckedFile, DeclaredLibrary, Meaning, Resolved};
@@ -206,11 +206,30 @@ impl Checked {
     }
 
     /// The library that a file of the root names `library`: one of the project takes the name of a dependency, and of a primitive
-    /// library that gives way (`docs/cli.md`, section 3).
+    /// library that gives way (`docs/cli.md`, section 3). Then the one that a run and a diagram name so, by its folders: `raw`,
+    /// which the files of `meas` opened alone name `meas.raw` (spec 4.2).
     pub fn library_called(&self, library: &str) -> Option<(u32, &DeclaredLibrary)> {
-        let named = || self.libraries.iter().enumerate().filter(|(_, found)| found.name == library);
-        let (index, found) = named().find(|(_, found)| found.checked).or_else(|| named().next())?;
+        let named = || self.libraries.iter().enumerate().filter(|(_, found)| found.seen && found.called == library);
+        let by_its_folders = || self.libraries.iter().enumerate().find(|(_, found)| found.checked && found.name == library);
+        let (index, found) = named().find(|(_, found)| found.checked).or_else(|| named().next()).or_else(by_its_folders)?;
         Some((u32::try_from(index).ok()?, found))
+    }
+
+    /// The library that a file of the library `from` names `library`: what a `use` of it found, or, when it has none, what a file
+    /// of the root would.
+    pub fn library_from(&self, from: u32, library: &str) -> Option<(u32, &DeclaredLibrary)> {
+        let imported = self.libraries.get(from as usize).and_then(|from| from.imports.get(library)).copied();
+        let imported = imported.and_then(|index| Some((index, self.libraries.get(index as usize)?)));
+        imported.or_else(|| self.library_called(library))
+    }
+
+    /// The name that a file of the library `from` gives to the library `of`: that of its `use`, or what a file of the root writes.
+    /// The folder given has none, but that of its manifest.
+    pub fn name_from(&self, from: LibraryId, of: LibraryId) -> Option<&str> {
+        let (index, found) = self.libraries.iter().enumerate().find(|(_, found)| found.id == of)?;
+        let from = self.libraries.iter().find(|found| found.id == from);
+        let imported = from.and_then(|from| from.imports.iter().filter(|(_, to)| **to as usize == index).map(|(name, _)| name.as_str()).min());
+        Some(imported.unwrap_or_else(|| found.own_name.as_deref().unwrap_or(&found.called)))
     }
 
     /// What calls this function or passes it by its name, at most `limit`: `function` is a [`Meaning::Function`] or a
@@ -219,7 +238,7 @@ impl Checked {
         let mut search = Search::new(self, names, Asked::Users, limit);
         search.meant = Some(function);
         let declared = match function {
-            Meaning::Function { library, name } => self.libraries.get(library as usize).map(|found| (library, name, found.name.as_str())),
+            Meaning::Function { library, name } => self.libraries.get(library as usize).map(|found| (library, name, found.called.as_str())),
             Meaning::Primitive { library, name } => Some((u32::MAX, name, library.as_str())),
             _ => None,
         };
@@ -389,7 +408,7 @@ impl<'a> Search<'a> {
             is_struct: library
                 .and_then(|library| library.types.get(&of.name))
                 .is_some_and(|declared| matches!(checked.types.get(declared.definition), Ty::Struct(_))),
-            prefix: segments(library.map_or("", |library| library.name.as_str())),
+            prefix: segments(library.map_or("", |library| library.called.as_str())),
             ..Search::new(checked, names, asked, limit)
         }
     }

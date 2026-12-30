@@ -477,6 +477,20 @@ mod tests {
         assert!(problem.code.starts_with("LC") && problem.file == "broken.lcf" && problem.span.is_some(), "{problem:?}");
     }
 
+    /// Scenario 8 of 0.10.0, point 3: the page reads nothing outside the project, and says what to do.
+    #[cfg(target_arch = "wasm32")]
+    #[test]
+    fn a_library_outside_the_project_says_that_the_page_cannot_read_it() {
+        let files = vec![
+            File { path: "labcraft.toml".to_owned(), bytes: b"[dependencies]\nmeas = { path = \"../bench_a/meas\" }\n".to_vec() },
+            File { path: "double.lcf".to_owned(), bytes: DOUBLE.as_bytes().to_vec() },
+        ];
+        let listing = Host::new(None).handle(open(Arc::new(Folder { name: "f".to_owned(), files, folders: Vec::new() }))).listing.unwrap();
+        let problem = listing.problems.first().unwrap();
+        assert_eq!((problem.code.as_str(), problem.file.as_str()), ("LC0109", "labcraft.toml"));
+        assert!(problem.message.contains("web page") && problem.message.contains("copy the library into the project"), "{problem:?}");
+    }
+
     /// What the walk of `engine` finds in a whole tree, and in what the page gives of it (`folder::plan`): the same.
     #[test]
     fn the_session_judges_what_the_page_gives_as_it_judges_the_whole_folder() {
@@ -488,6 +502,7 @@ mod tests {
             ("notes.txt", b"not a program".to_vec()),
             (".git/hidden.lcf", function("hidden")),
             ("sub/.hidden_file.lcf", function("hidden_file")),
+            ("sub/labcraft.toml", b"lisence = 1\n".to_vec()),
             (at(BOUNDS.levels - 1, "deep.lcf").as_str(), function("deep")),
             (at(BOUNDS.levels, "deeper.lcf").as_str(), function("deeper")),
             (at(BOUNDS.levels + 4, "deepest.lcf").as_str(), function("deepest")),
@@ -507,6 +522,7 @@ mod tests {
         let (whole, given) = (listing(whole), listing(given));
         assert_eq!(given, whole);
         assert!(whole.problems.iter().any(|problem| problem.code == "LC0010"), "{:?}", whole.problems);
+        assert!(whole.problems.iter().any(|problem| problem.code == "LC0110"), "its manifest: {:?}", whole.problems);
         // A function is named by its folders (cli.md 7): the deepest that is read, the hidden file, the top one.
         let names: Vec<&str> = whole.functions.iter().map(|listed| listed.function.rsplit('.').next().unwrap_or_default()).collect();
         assert_eq!(names, ["deep", "hidden_file", "top"]);

@@ -3,7 +3,6 @@
 name = "file"
 version = "0.1.0"
 description = "Files and folders, as text or as bytes: read, write, append, list, create, rename and delete"
-dependencies = []
 always = []
 resources = []
 categories = [

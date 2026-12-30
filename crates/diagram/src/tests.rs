@@ -754,7 +754,7 @@ impl Libraries for Dev {
         }
         let mut library = LibrarySource::new("dev".to_owned(), "dev".to_owned(), Origin::Project);
         library.files.extend(self.0.iter().map(|(shown, text)| source(shown, text)));
-        Found::Library(library)
+        Found::Library(Box::new(library))
     }
 }
 
@@ -7736,7 +7736,7 @@ fn a_call_knows_what_it_calls_and_what_it_opens() {
             };
             let mut library = LibrarySource::new(name.to_owned(), format!("<{name}>"), origin);
             library.files.push(source("own.lcf", "labcraft 1\n\nfn own(x: f64) -> (y: f64) {\n    y = x\n}\n"));
-            Found::Library(library)
+            Found::Library(Box::new(library))
         }
     }
     let main = "labcraft 1\n\nuse bench\nuse core\nuse visa\n\nfn main(x: f64) -> (y: f64) {\n    a = visa.own(x)\n    b = bench.own(a)\n    c = core.add(b, 1.0)\n    y = half(c)\n}\n";

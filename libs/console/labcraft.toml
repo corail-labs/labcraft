@@ -3,7 +3,6 @@
 name = "console"
 version = "0.1.0"
 description = "Lines of text that a program writes, to follow what it does while it runs"
-dependencies = []
 always = []
 resources = []
 categories = []

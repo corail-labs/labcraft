@@ -67,8 +67,7 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
     let mut walked = walk::walk(ws, &folders, current, limits);
     let mut report = std::mem::replace(&mut walked.report, Report::for_limits(limits));
     let lib_paths = readable_lib_paths(ws, &folders, lib_paths, current, &mut report);
-    let in_the_walk: HashSet<PathBuf> =
-        walked.files.iter().map(|found| found.path.clone()).chain(walked.refused.iter().map(|refused| refused.path.clone())).collect();
+    let in_the_walk: HashSet<PathBuf> = walked.reached().collect();
     let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: None, hashes: None };
     let mut names = shipped.names();
     let Some(root) = roots(ws, &folders, current).into_iter().next() else {
@@ -112,8 +111,10 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
         }
         None => None,
     };
-    if functions.is_empty() && has_types {
-        report.push(Diagnostic::new(Code::Lc7003, "no function to draw here, only types", root.shown.as_str()));
+    // Its manifest alone makes a folder a library (spec 4.2), with nothing to draw; a program that does not read has its error.
+    if functions.is_empty() && (has_types || report.errors() == 0) {
+        let message = if has_types { "no function to draw here, only types" } else { "no function to draw here" };
+        report.push(Diagnostic::new(Code::Lc7003, message, root.shown.as_str()));
     }
     Loaded { report, counts, checked, names, functions, type_files, root: Some(root.shown), hashes }
 }

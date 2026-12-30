@@ -4,7 +4,6 @@
 name = "sim"
 version = "0.1.0"
 description = "The simulated instruments of a simulation file, by their resource name, one command per write"
-dependencies = ["serial"]
 always = ["close"]
 resources = ["instrument"]
 categories = [

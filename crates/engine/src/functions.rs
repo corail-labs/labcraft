@@ -525,13 +525,13 @@ pub(crate) fn shipped_entries(shipped: &Shipped) -> Vec<Entry> {
     for (library, read) in libraries {
         let shown: Vec<String> = library.files.iter().map(|file| library.shown_file(file.name)).collect();
         let files: Vec<(&File, &str)> = read.iter().zip(&shown).filter_map(|(file, shown)| Some((file.file()?, shown.as_str()))).collect();
-        let manifest = Manifest::parse(library.manifest).ok();
+        let manifest = Manifest::read(library.manifest).ok().map(|(manifest, _)| manifest);
         entries.extend(entries_of(library.name, &files, &mut names, manifest.as_ref()));
     }
     entries
 }
 
-/// The project's own, from the check of the root: each library of the folder and its sub-libraries; and the primitive
+/// The project's own, from the check of the root: each library of the folder and its sub-libraries, as a `use` names them; and the primitive
 /// libraries that a library of the check replaces (`docs/cli.md`, section 3, rule 1).
 fn project_entries(session: &mut Session) -> Result<(Vec<Entry>, Vec<PrimitiveLibrary>), CommandError> {
     let root = session.root.clone();
@@ -547,7 +547,7 @@ fn project_entries(session: &mut Session) -> Result<(Vec<Entry>, Vec<PrimitiveLi
             }
             let files: Vec<(&File, &str)> =
                 checked.files.iter().filter(|file| file.library as usize == index).map(|file| (&file.file, file.shown.as_str())).collect();
-            entries.extend(entries_of(&library.name, &files, &mut names, None));
+            entries.extend(entries_of(&library.called, &files, &mut names, None));
         }
     }
     Ok((entries, replaced))
