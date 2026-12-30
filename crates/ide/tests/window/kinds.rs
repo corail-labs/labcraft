@@ -72,6 +72,15 @@ fn undo_of_the_band(harness: &Harness<'_, State>) -> egui::Pos2 {
     harness.query_all_by_label("Undo").find(on_the_band).expect("Undo in the band").rect().center()
 }
 
+/// The error that the band names, whose text holds `part`.
+fn in_the_band(harness: &Harness<'_, State>, part: &str) -> String {
+    let row = harness.get_by_label("Not drawn since the last change").rect().y_range();
+    let on_the_row = |node: &egui_kittest::Node<'_>| row.contains(node.rect().center().y);
+    let said = harness.query_all_by_label_contains(part).find(on_the_row).unwrap_or_else(|| panic!("{part} in the band"));
+    let said = said.accesskit_node();
+    said.label().or_else(|| said.value()).expect("a text")
+}
+
 fn field(harness: &Harness<'_, State>, name: &str) -> (egui::Rect, Option<String>) {
     let node = with_role(harness, name, Role::TextInput).unwrap_or_else(|| panic!("the field {name}"));
     (node.rect(), node.accesskit_node().value())
@@ -94,7 +103,8 @@ fn the_band_of_an_input_made_an_element_undoes_it_or_reads_it_through_one_node()
     assert!(kept(&harness));
     assert_eq!(main_text(&harness), element());
     // The first reader: line 6, column 21 of the text above.
-    assert!(harness.query_by_label_contains("LC2001  main.lcf 6:21  ·  `reading` is an element parameter").is_some());
+    let said = in_the_band(&harness, "  ·  LC2001  6:21");
+    assert!(said.starts_with("`reading` is an element parameter"), "the message first: {said}");
     shot(&mut harness, "kept-element");
     let back = undo_of_the_band(&harness);
     assert!(!harness.get_by_label("Not drawn since the last change").rect().contains(back), "the text leaves the button free");
@@ -118,7 +128,8 @@ fn the_band_of_an_element_made_a_value_takes_its_nodes_out() {
     let mut harness = on(&through_a_node(), "input reading");
     press(&mut harness, "Value");
     assert!(kept(&harness));
-    assert!(harness.query_by_label_contains("LC2010  main.lcf").is_some());
+    // Line 7, column 26 of `through_a_node`.
+    assert_eq!(in_the_band(&harness, "LC2010"), "`reading` is an input that is a value, not an element: read it without `ui.get`  ·  LC2010  7:26");
     assert!(harness.query_by_label(BY_A_NODE).is_none());
     press(&mut harness, BY_WIRES);
     assert_eq!(main_text(&harness), LIMITS.replace("use core\n", "use core\nuse ui\n"));
@@ -131,6 +142,8 @@ fn the_kind_the_type_and_the_default_of_an_input_are_edited_while_the_drawing_is
     let refused = "This function does not draw now: its drawing is not the file, see Problems";
     let mut harness = on(LIMITS, "input reading");
     press(&mut harness, "Element");
+    assert!(kept(&harness));
+    assert!(with_role(&harness, "Type: f64[V]", Role::Button).is_some(), "`Kind` says that it is an element");
     press(&mut harness, "Remove this input");
     assert_eq!(main_text(&harness), element());
     assert!(harness.query_by_label(refused).is_some());
@@ -163,5 +176,5 @@ fn the_band_names_the_error_that_stops_the_drawing() {
     press(&mut harness, "Element");
     assert_eq!(main_text(&harness), holed(&element()));
     assert!(of_main(&harness).first().is_some_and(|code| !code.starts_with("LC2001")), "the hole is before: {:?}", of_main(&harness));
-    assert!(harness.query_by_label_contains("LC2001  main.lcf 7:21  ·  ").is_some(), "line 7, column 21 of the text above");
+    in_the_band(&harness, "  ·  LC2001  7:21");
 }

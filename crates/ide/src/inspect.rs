@@ -163,7 +163,7 @@ fn inspector_of(
                 _ => labcraft_editor::frame_default(drawing, terminal),
             };
             let had_default = !default.is_empty();
-            let ty = slot.filter(|_| now.is_some()).map(|slot| slot.ty.as_str());
+            let ty = slot.filter(|_| now.is_some()).map(|slot| element_type(&slot.ty).unwrap_or(&slot.ty));
             let answers = in_turn(of_terminal(ui, page, drawing, (terminal, number, height), slot, (ty, default)));
             let (at, slot) = ((terminal, height.map(|height| height.y)), slot.map(|slot| slot.ty.as_str()));
             answers.into_iter().filter_map(|answer| terminal_asked(answer, &file, at, slot, had_default)).collect()

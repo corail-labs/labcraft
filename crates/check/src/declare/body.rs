@@ -2095,9 +2095,13 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         match self.elements.get(&path.first).copied().filter(|_| path.rest.is_empty()) {
             Some(element) => self.resolved.set(path.id, Meaning::Element(element)),
             None => {
-                self.value_read_as_an_element(path);
                 let text = path_text(path, self.names());
-                self.say(Code::Lc2010, format!("unknown panel element `{text}`: the `panel` section of this function does not declare it"), path.id);
+                let message = if self.value_read_as_an_element(path) {
+                    format!("`{text}` is an input that is a value, not an element: read it without `ui.get`")
+                } else {
+                    format!("unknown panel element `{text}`: the `panel` section of this function does not declare it")
+                };
+                self.say(Code::Lc2010, message, path.id);
             }
         }
     }

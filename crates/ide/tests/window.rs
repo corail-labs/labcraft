@@ -1716,8 +1716,9 @@ fn a_function_that_no_longer_draws_keeps_its_drawing_under_a_band_until_it_draws
     steps(&mut harness, 4);
     assert!(harness.state().host.session.borrow().view().main.kept);
     assert!(harness.query_by_label(band).is_some(), "the band");
-    // Its first error: the code and the place of `nowhere`, line 6, column 18 of the text written above.
-    assert!(harness.query_by_label_contains("LC2001  main.lcf 6:18  ·  unknown value `nowhere`").is_some(), "the first error");
+    // Its first error: the message, then the code and the place of `nowhere`, line 6, column 18 of the text written above.
+    let first = "unknown value `nowhere`: nothing in this body, its signature or its library has this name  ·  LC2001  6:18";
+    assert!(harness.query_by_label(first).is_some(), "the first error");
     // "Show in Problems" brings `Problems` forward, from behind `Run`, and back once its area is folded.
     click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
     assert!(harness.query_by_label("Errors only").is_none());

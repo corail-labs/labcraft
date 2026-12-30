@@ -6824,9 +6824,9 @@ fn kept_band(
     let text = |ui: &mut egui::Ui| {
         ui.label(RichText::new("Not drawn since the last change").color(colour).strong());
         if let Some(error) = error {
-            // The place before the message, which the band may cut.
-            let at = error.span.map(|span| format!("{} {}:{}  ·  ", error.file, span.start.line, span.start.column)).unwrap_or_default();
-            let said = format!("{}  {at}{}", error.code().as_str(), error.message);
+            // The message first: the band may cut what comes after it.
+            let at = error.span.map(|span| format!("  {}:{}", span.start.line, span.start.column)).unwrap_or_default();
+            let said = format!("{}  ·  {}{at}", error.message, error.code().as_str());
             ui.add_space(12.0);
             ui.add(egui::Label::new(RichText::new(said).monospace()).truncate());
         }

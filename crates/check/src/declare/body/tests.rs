@@ -1012,6 +1012,20 @@ fn the_fix_of_an_element_read_as_a_value_gives_a_program_that_reads() {
     }
 }
 
+/// Spec 10.1: `ui.get` of an input that is a value says so, since the function may never have had a panel; any other name that is no
+/// element is looked for in the panel.
+#[test]
+fn an_input_that_is_a_value_read_by_ui_get_is_said_to_be_one() {
+    let said = |line: &str| {
+        let found = diagnostics(&[("f.lcf", &format!("use ui\n\nfn f(level: f64) -> (y: f64) {{\n    a = 1.0\n    {line}\n}}"))]);
+        found.into_iter().find(|diagnostic| diagnostic.code() == Code::Lc2010).unwrap_or_else(|| panic!("{line}")).message
+    };
+    assert_eq!(said("y = ui.get(level)"), "`level` is an input that is a value, not an element: read it without `ui.get`");
+    for (line, name) in [("y = ui.get(nope)", "nope"), ("y = ui.get(a)", "a"), ("_ = ui.set(level, a)", "level")] {
+        assert_eq!(said(line), format!("unknown panel element `{name}`: the `panel` section of this function does not declare it"));
+    }
+}
+
 fn check_with(root: LibrarySource, libraries: &dyn Libraries) -> Vec<Diagnostic> {
     let mut names = Interner::new();
     let mut report = check(root, libraries, &mut names, &Limits::default()).report;

@@ -53,17 +53,19 @@ impl<'a> Walker<'_, '_, 'a> {
         vec![Edit { span: Span { start: place, end: place }, text }, Edit { span, text: read }]
     }
 
-    /// `ui.get(x)`, where `x` is an input that is a value.
-    pub(super) fn value_read_as_an_element(&mut self, path: &Path) {
+    /// Whether this is `ui.get(x)`, where `x` is an input that is a value.
+    pub(super) fn value_read_as_an_element(&mut self, path: &Path) -> bool {
         let input = self.values.get(&path.first).filter(|value| value.body == SIGNATURE_BODY && self.outputs.get(&path.first) != Some(&value.id));
         let call = match self.statement.map(|line| &line.kind) {
             Some(StatementKind::Call(call) | StatementKind::Binding { value: Rhs::Call(call), .. }) => call,
-            _ => return,
+            _ => return false,
         };
         let gets = self.text(call.callee.first) == "ui" && matches!(call.callee.rest.as_ref(), [last] if self.text(*last) == "get");
-        if input.is_some() && gets && path.rest.is_empty() {
+        let misread = input.is_some() && gets && path.rest.is_empty();
+        if misread {
             self.resolved.misread(path.first, false);
         }
+        misread
     }
 
     /// The free name of the value read from the element parameter `element`, whose text is `name`: the same at each of its readers.

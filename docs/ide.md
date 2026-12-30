@@ -556,12 +556,14 @@ that the drawing cannot get past (a value that nothing names, a name that a libr
 its last drawing ([architecture.md](architecture.md), the window), dimmed and read only, as the diagram of a text that
 does not parse ([commands.md](commands.md) 9.1): it is no longer the file, so what acts on it does not edit the function,
 neither a gesture on the canvas nor a command of a menu, a key or the inspector on what it shows. The kind, the type and the
-default of an input are in its signature, not in the drawing, so the `Inspector` still edits them, and shows those of the file (#1377); a command that names the
-file, typed in the command palette or sent by an agent, still edits it, as any file with errors ([commands.md](commands.md)
-9.2). A band across the top of the canvas, over the
+default of an input are in its signature, not in the drawing, so the `Inspector` still edits them, and shows those of the
+file (#1377), but only of the input selected before: while the drawing is kept, no other can be selected on it. A command
+that names the file, typed in the command palette or sent by an agent, still edits it, as any file with errors
+([commands.md](commands.md) 9.2). A band across the top of the canvas, over the
 drawing, tinted with the colour of errors and a line of that colour under it, says "Not drawn since the last change",
-then the code, the place and the message of the error that stops the drawing, the first of them in the order of `Problems`: an error
-that is drawn, as a hole is, is not named while another one stops it. At its end are the ways out (#1377): "Undo" (`history.undo`), greyed when there is no
+then the message of the error that stops the drawing, its code and its place, the first of them in the order of
+`Problems`: an error that is drawn, as a hole is, is not named while another one stops it. A text too long for the band is
+cut at its end, and is whole on hover. At the end of the band are the ways out (#1377): "Undo" (`history.undo`), greyed when there is no
 step to undo, which takes back the last step of the project; when the body reads an input as what it is not, since its kind changed,
 the button that finishes the change, one step (`signature.update_readers`, [commands.md](commands.md) 6.7), "Read it with ui.get" for
 an input made an element and "Read it without ui.get" for one made a value; and "Show in Problems", which brings the panel
