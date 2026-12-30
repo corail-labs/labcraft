@@ -6,16 +6,16 @@ use super::dialogs::says;
 use super::structures::redrawn;
 use super::*;
 
-const PATH: &str = "/p/main.lcf";
+pub(super) const PATH: &str = "/p/main.lcf";
 const LAYOUT: [&str; 3] = ["frame out size (240, 200)", "node gain at (64, 160)", "node out at (200, 40)"];
-const FOR: &str = "    out = for v in xs {\n        collect v\n    }\n";
-const LOOP: &str = "    out = loop {\n        last x\n        until true\n    }\n";
-const MATCH: &str = "    out = match on {\n        true => yield 1.0\n        false => yield x\n    }\n";
-const HANDLE: &str = "    out = handle e {\n        ok => yield 1.0\n        _ => yield x\n    }\n";
-const EVENTS: &str = "    out = events {\n        stop => yield 1.0\n        timeout 1 s => yield x\n    }\n";
+pub(super) const FOR: &str = "    out = for v in xs {\n        collect v\n    }\n";
+pub(super) const LOOP: &str = "    out = loop {\n        last x\n        until true\n    }\n";
+pub(super) const MATCH: &str = "    out = match on {\n        true => yield 1.0\n        false => yield x\n    }\n";
+pub(super) const HANDLE: &str = "    out = handle e {\n        ok => yield 1.0\n        _ => yield x\n    }\n";
+pub(super) const EVENTS: &str = "    out = events {\n        stop => yield 1.0\n        timeout 1 s => yield x\n    }\n";
 
 /// `gain`, given by a node, beside the structure `out`, with these entries of `layout` in canonical order.
-fn text(structure: &str, entries: &[&str]) -> String {
+pub(super) fn text(structure: &str, entries: &[&str]) -> String {
     let entries: String = entries.iter().map(|entry| format!("    {entry}\n")).collect();
     format!(
         "labcraft 1\n\nuse core\n\nfn main(xs: [f64], x: f64, on: bool, e: error, stop: notifier<bool>) -> () {{\n    gain = core.abs(x)\n{structure}}}\n\nlayout {{\n{entries}}}\n"
@@ -27,7 +27,7 @@ fn with(more: &[&str]) -> Vec<String> {
     LAYOUT.iter().take(1).chain(more).chain(LAYOUT.iter().skip(1)).map(|entry| (*entry).to_owned()).collect()
 }
 
-fn placed(structure: &str, more: &[&str]) -> String {
+pub(super) fn placed(structure: &str, more: &[&str]) -> String {
     let entries = with(more);
     text(structure, &entries.iter().map(String::as_str).collect::<Vec<_>>())
 }
@@ -35,17 +35,17 @@ fn placed(structure: &str, more: &[&str]) -> String {
 /// Where a gesture goes, on the screen.
 type Place = fn(&Harness<'_, State>) -> egui::Pos2;
 
-fn window(text: &str) -> Harness<'static, State> {
+pub(super) fn window(text: &str) -> Harness<'static, State> {
     let mut harness = harness(fake_with(&[(PATH, text)]));
     steps(&mut harness, 4);
     harness
 }
 
-fn drawing(harness: &Harness<'_, State>) -> std::sync::Arc<labcraft_diagram::Drawing> {
+pub(super) fn drawing(harness: &Harness<'_, State>) -> std::sync::Arc<labcraft_diagram::Drawing> {
     harness.state().host.session.borrow().view().main.drawing.clone().unwrap()
 }
 
-fn to_screen(harness: &Harness<'_, State>) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
+pub(super) fn to_screen(harness: &Harness<'_, State>) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
     screen_of(harness, "gain", "gain, core.abs")
 }
 
@@ -61,7 +61,7 @@ fn output(harness: &Harness<'_, State>, name: &str) -> egui::Pos2 {
 }
 
 /// A point of the left edge of `out`, `y` from the origin of its frame.
-fn edge(harness: &Harness<'_, State>, y: f32) -> egui::Pos2 {
+pub(super) fn edge(harness: &Harness<'_, State>, y: f32) -> egui::Pos2 {
     let drawing = drawing(harness);
     let out = drawing.placed.iter().find(|node| node.name == "out").expect("the structure");
     let corner = out.corner();
@@ -84,7 +84,7 @@ fn on_the_wire(drawing: &labcraft_diagram::Drawing, name: &str) -> egui::Pos2 {
 }
 
 /// The middle of the square of the notch of `value` on `out`.
-fn square(harness: &Harness<'_, State>, value: &str, second: bool) -> egui::Pos2 {
+pub(super) fn square(harness: &Harness<'_, State>, value: &str, second: bool) -> egui::Pos2 {
     let drawing = drawing(harness);
     let found = drawing.ports.iter().filter(|port| port.input && !port.frame && port.name.is_empty() && port.caption == value);
     let port = found.clone().find(|port| port.second_name.is_empty() != second).expect("the notch");
@@ -93,7 +93,7 @@ fn square(harness: &Harness<'_, State>, value: &str, second: bool) -> egui::Pos2
 }
 
 /// A drag from `from` to `to`; the Alt of each step: at the press, on the way, at the drop.
-fn drag_with_alt(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2, alt: [bool; 3], shown: &str) {
+pub(super) fn drag_with_alt(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2, alt: [bool; 3], shown: &str) {
     let held = |alt: bool| if alt { Modifiers::ALT } else { Modifiers::NONE };
     let button = |at, pressed, alt| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: held(alt) };
     let [first, way, last] = alt;

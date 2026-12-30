@@ -82,6 +82,81 @@ fn arrange_keeps_a_notch_that_nothing_reads() {
     assert!(edited.texts.is_empty(), "{:?}", edited.texts);
 }
 
+fn move_to(notch: &str, y: i64) -> Op {
+    Op::TerminalMove { file: FILE.to_owned(), terminal: Terminal::Input(notch.to_owned()), y }
+}
+
+fn free(notch: &str) -> Op {
+    Op::LayoutArrange { file: FILE.to_owned(), nodes: None, wires: Vec::new(), terminals: vec![format!("input {notch}")], within: Default::default() }
+}
+
+/// `terminal.move` of `input scaled.gain`: the entry is written, or takes the place of the one there with its comment, as given, off the grid.
+#[test]
+fn a_notch_moves_whether_or_not_something_reads_it() {
+    let edited = gives(&scale(true, ""), move_to("scaled.gain", 48), &scale(true, &layout("input scaled.gain at 48")));
+    assert_eq!(edited.names.get("terminal").map(String::as_str), Some("input scaled.gain"));
+    let commented = |y: i64| layout(&format!("// by hand\n    input scaled.gain at {y}"));
+    for reads in [true, false] {
+        gives(&scale(reads, &commented(48)), move_to("scaled.gain", 77), &scale(reads, &commented(77)));
+    }
+}
+
+/// Only a notch that is there moves: not a value that does not enter, nor one that a clause binds, nor one of a node that is no structure.
+#[test]
+fn a_move_names_a_notch_that_is_there() {
+    for (reads, notch) in [(false, "scaled.gain"), (true, "scaled.x"), (true, "scaled.r"), (true, "scaled.nothing"), (true, "nothing.gain")] {
+        let error = refused(&scale(reads, ""), move_to(notch, 48), "edit.unknown");
+        assert_eq!(error.parameter, Some("terminal"), "{notch}");
+    }
+    refused(&scale(true, ""), move_to("gain.x", 48), "params.invalid");
+    assert_eq!(refused(&scale(true, ""), move_to("scaled.gain", 1_000_001), "params.invalid").parameter, Some("y"));
+}
+
+/// A value that a structure reads on its header enters there, by no square: only `input y.c` written already gives it one (spec 11).
+#[test]
+fn a_value_that_enters_by_the_header_has_no_notch_to_move() {
+    let signature = "use core\nuse errors\n\nfn f(c: bool, e: error, quit: notifier<bool>, wait: f64[s]) -> (y: bool)";
+    let with = |structure: &str, layout: &str| format!("{signature} {{\n    y = {structure}\n}}\n{layout}");
+    let choose = "match c {\n        true => yield c\n        false => yield true\n    }";
+    let handle =
+        "handle e {\n        ok => yield true\n        _ => {\n            both = errors.merge(e, e)\n            yield false\n        }\n    }";
+    let events = "events {\n        quit => yield true\n        timeout wait => {\n            long = core.gt(wait, 1 s)\n            yield long\n        }\n    }";
+    for (structure, value) in [(choose, "c"), (handle, "e"), (events, "wait")] {
+        for op in [move_to(&format!("y.{value}"), 80), free(&format!("y.{value}"))] {
+            let error = run(&text(&with(structure, "")), op).expect_err(value);
+            assert_eq!(error.code, "edit.unknown", "{value}: {error:?}");
+        }
+    }
+    gives(&with(choose, &layout("input y.c at 48")), move_to("y.c", 80), &with(choose, &layout("input y.c at 80")));
+}
+
+/// A structure that `layout` cannot name gets a label, as one that is moved does (commands.md 9.2).
+#[test]
+fn a_structure_without_a_name_gets_a_label() {
+    let program = |label: &str, layout: &str| {
+        format!(
+            "use core\n\nfn f(readings: [f64], gain: f64) -> () {{\n    {label}_ = for r in readings {{\n        y = core.mul(r, gain)\n        collect y\n    }}\n}}\n{layout}"
+        )
+    };
+    // Its line, that of `text`, which adds the version of the format and a blank line before.
+    let line = text(&program("", "")).lines().position(|line| line.contains("for r in")).expect("the loop") + 1;
+    let edited = run(&text(&program("", "")), move_to(&format!("@{line}.gain"), 48)).expect("the notch moves");
+    let given = edited.names.get("terminal").and_then(|name| name.strip_prefix("input ")?.strip_suffix(".gain")).expect("its name").to_owned();
+    assert!(given.starts_with('#'), "{given}");
+    assert_eq!(edited.texts[FILE], text(&program(&format!("{given}: "), &layout(&format!("input {given}.gain at 48")))));
+}
+
+/// "Remove the fixed position" of a notch: `layout.arrange` with it alone. The entry of one that nothing reads stays: it keeps the wire.
+#[test]
+fn arrange_gives_back_the_height_of_the_notch_it_names() {
+    let both = |entries: &str| scale(true, &layout(entries)).replace("collect y", "collect y\n        last x");
+    let before = both("input scaled.gain at 48\n    input scaled.x at 72\n    node gain at (40, 40)");
+    gives(&before, free("scaled.gain"), &both("input scaled.x at 72\n    node gain at (40, 40)"));
+    let unread = scale(false, &layout("input scaled.gain at 48"));
+    assert!(run(&text(&unread), free("scaled.gain")).expect("nothing to arrange").texts.is_empty());
+    assert_eq!(refused(&scale(false, ""), free("scaled.gain"), "edit.unknown").parameter, Some("terminals"));
+}
+
 /// `carry gain = gain` hides the value, which can no longer enter by a notch of its own (R-3).
 #[test]
 fn an_entry_whose_value_a_carry_hides_goes() {

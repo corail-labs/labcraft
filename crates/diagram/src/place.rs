@@ -24,7 +24,8 @@ use crate::constant::{self, Constant, ConstantBox};
 use crate::crossing::{self, Crossing};
 use crate::graph::{BodyOf, Edge, End, Family, FrameTerminal, Graph, Kind, Node, StructureKind, Terminal, Within};
 use crate::route::{self, At, Routed, Side};
-use crate::routing::{Anchor, Routing, Standing};
+use crate::routing::{Anchor, Columns, Routing, Standing};
+use crate::shape::WireStyle;
 use crate::size::{self, Sized, Text};
 use crate::style;
 /// Sweeps of barycentres, each one way then the other.
@@ -653,10 +654,25 @@ fn size_structure(
             let (body_right, frame_width) = arms_across(&mut block, offsets, placed_at, (left_gap, width, right_gap), &outer_outputs);
             for (input, ((outer, arms_at), slot)) in entering.iter().zip(&left_slots).enumerate() {
                 let from = (margin_start(structure, input), *outer);
-                left_margin_wire(family_of(&found.inputs, input), from, arms_at, margins.left.vertical(*slot), left_gap, &mut block.shapes);
+                left_margin_wire(
+                    margin_style(family_of(&found.inputs, input)),
+                    from,
+                    arms_at,
+                    margins.left.vertical(*slot),
+                    left_gap,
+                    &mut block.shapes,
+                );
             }
             for (output, ((outer, arms_at), slot)) in leaving.iter().zip(&right_slots).enumerate() {
-                right_margin_wire(family_of(&found.outputs, output), *outer, arms_at, *slot, body_right, frame_width, &mut block.shapes);
+                right_margin_wire(
+                    margin_style(family_of(&found.outputs, output)),
+                    *outer,
+                    arms_at,
+                    *slot,
+                    body_right,
+                    frame_width,
+                    &mut block.shapes,
+                );
             }
             block
         }
@@ -801,10 +817,10 @@ fn tabs_block(
         let inputs = slot_of.get(arm).map_or(&[][..], Vec::as_slice);
         for ((&input, (outer, arms_at)), slot) in inputs.iter().zip(lists).zip(slots) {
             let from = (margin_start(structure, input), *outer);
-            left_margin_wire(family_of(&found.inputs, input), from, arms_at, margins.left.vertical(*slot), left_gap, &mut shapes);
+            left_margin_wire(margin_style(family_of(&found.inputs, input)), from, arms_at, margins.left.vertical(*slot), left_gap, &mut shapes);
         }
         for (output, ((outer, arms_at), slot)) in out_lists.iter().zip(out_slots).enumerate() {
-            right_margin_wire(family_of(&found.outputs, output), *outer, arms_at, *slot, body_right, frame_width, &mut shapes);
+            right_margin_wire(margin_style(family_of(&found.outputs, output)), *outer, arms_at, *slot, body_right, frame_width, &mut shapes);
         }
         if let Some(slot) = block.arms.get_mut(arm) {
             *slot = shapes;
@@ -1109,18 +1125,23 @@ fn margin_start(structure: &crate::graph::Structure, input: usize) -> i64 {
     if input < structure.header_inputs() { 0 } else { crossing::terminal_at() }
 }
 
+/// How a wire of a margin is drawn, on the fill of the frame.
+fn margin_style(family: crate::graph::Family) -> WireStyle {
+    size::wire_style(family, "frame.fill.1")
+}
+
 /// The wire of a value that enters a frame at `from`, to its names in the arms at the heights `arms_at`, by the vertical `x`
 /// of the margin on the left, `left_gap` wide.
-fn left_margin_wire(family: crate::graph::Family, from: (i64, i64), arms_at: &[i64], x: i64, left_gap: i64, shapes: &mut Vec<crate::shape::Shape>) {
+pub(crate) fn left_margin_wire(style: WireStyle, from: (i64, i64), arms_at: &[i64], x: i64, left_gap: i64, shapes: &mut Vec<crate::shape::Shape>) {
     let branches: Vec<Vec<(i64, i64)>> =
         arms_at.iter().map(|&arm_y| route::simplify(vec![from, (x, from.1), (x, arm_y), (left_gap, arm_y)])).collect();
-    gap_shapes(&branches, family, "frame.fill.1", shapes);
+    gap_shapes(&branches, style, shapes);
 }
 
 /// The wire of what the arms yield at `arms_at` to the output of a frame at `outer`, by the vertical `slot` of the margin
 /// on the right, which begins at `body_right`: it ends at the terminal inside of the square of that output (notation 5).
 fn right_margin_wire(
-    family: crate::graph::Family,
+    style: WireStyle,
     outer: i64,
     arms_at: &[i64],
     slot: Option<u32>,
@@ -1132,7 +1153,7 @@ fn right_margin_wire(
     let end = frame_width - crossing::terminal_at();
     let branches: Vec<Vec<(i64, i64)>> =
         arms_at.iter().map(|&arm_y| route::simplify(vec![(body_right, arm_y), (x, arm_y), (x, outer), (end, outer)])).collect();
-    gap_shapes(&branches, family, "frame.fill.1", shapes);
+    gap_shapes(&branches, style, shapes);
 }
 
 /// The order of the verticals in the left margin of an arm in tabs, from the edge, each wire given as the height of its
@@ -1205,8 +1226,7 @@ fn gap_slots(lists: &[(i64, Vec<i64>)], rank: impl Fn(usize) -> usize, margin: M
 }
 
 /// The wires of a margin of a `match`, with their junction points.
-fn gap_shapes(branches: &[Vec<(i64, i64)>], family: crate::graph::Family, core: crate::shape::Token, shapes: &mut Vec<crate::shape::Shape>) {
-    let style = size::wire_style(family, core);
+fn gap_shapes(branches: &[Vec<(i64, i64)>], style: WireStyle, shapes: &mut Vec<crate::shape::Shape>) {
     shapes.extend(branches.iter().map(|points| crate::shape::Shape::Wire { points: points.clone(), style }));
     shapes.extend(route::junctions(branches).into_iter().map(|(x, y)| crate::shape::Shape::Circle {
         x,
@@ -1634,6 +1654,7 @@ fn layout_body(
         width,
         bodies: graph.bodies.len(),
         drawn: Vec::new(),
+        columns: None,
     };
     // A node that the file places is, for the routes, in the column where it stands: its wires take the channels beside
     // it and go round it there, not where the automatic placement had put it (the owner's trial, 2026-11-17). Then the
@@ -1649,6 +1670,7 @@ fn layout_body(
     } else {
         // Its frame may still grow to the left, for a waypoint or with another arm: its wires keep their routes.
         let (plan, routes) = routing.routes_in(&columns, column_count, &channel_at, &[]);
+        routing.columns = Some(Columns { of: columns, count: column_count, channel_at });
         (plan, routing.drawn_to_the_left_edge(routes))
     };
     if let Some(track) = plan.highest {

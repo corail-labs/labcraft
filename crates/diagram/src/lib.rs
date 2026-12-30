@@ -62,10 +62,10 @@ pub use labcraft_trace::Trace;
 pub use marks::{MAX_LINES, mark, undrawn};
 pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, drawn_area, hole_to_come, written_rgb};
 pub use ports::{
-    Entrance, FieldFit, Notched, Refusal, Verdict, constant_wiring, entrances, field_wiring, fields_for, occupied, passage_refusal, refusal_of,
-    takes_field, value_of, wiring,
+    Entrance, FieldFit, Notched, Refusal, Verdict, beside_a_notch, constant_wiring, entrances, field_wiring, fields_for, occupied, passage_refusal,
+    refusal_of, takes_field, takes_heights, value_of, wiring,
 };
-pub use preview::{PREVIEW_WORK, Preview, preview, square};
+pub use preview::{PREVIEW_WORK, Preview, preview, preview_notch, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{Walls, leaving, on_segment, prefix_to, simplify, simplify_keeping, through_points, turns};
 pub use routing::Routing;

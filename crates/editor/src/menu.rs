@@ -29,6 +29,7 @@ pub const NOT_FIXED: &str = "Nothing here is fixed: the automatic placement alre
 const AUTOMATIC_ROUTE: &str = "Its route is automatic already";
 const AUTOMATIC_SIZE: &str = "Its size is automatic already";
 const AUTOMATIC_PLACE: &str = "Its place is automatic already";
+const KEEPS_THE_NOTCH: &str = "Nothing inside reads it: its entry of `layout` is what keeps it";
 const NO_DEFAULT: &str = "It has no default: a call has to give it already";
 const NO_TYPES: &str = "It writes no type";
 const NO_NAME: &str = "No command names this node: its line does not read";
@@ -723,6 +724,11 @@ impl Around<'_> {
         let mut own = PartsMenu::of(self.drawing, placed, None, Some(at), &|_| true).map(|parts| parts.of_the_part()).unwrap_or_default();
         let removes = [Entry::RemoveCarry, Entry::RemoveClause, Entry::RemoveCollect, Entry::RemoveLast];
         own.iter_mut().filter(|item| removes.contains(&item.entry)).for_each(|item| item.key = Keyed::Of(Entry::Delete));
+        if let (Ok(notch), Some(port)) = (crate::edge::notch_named(self.drawing, at), self.drawing.ports.get(at)) {
+            let why = if port.unread { KEEPS_THE_NOTCH } else { AUTOMATIC_PLACE };
+            let free = Intent::Arrange(Selection { terminals: vec![notch], ..Selection::default() });
+            own.push(Item::intent(Entry::RemovePlace, free).greyed((port.unread || !port.fixed).then_some(why)));
+        }
         self.with_its_node(at, placed, own)
     }
 

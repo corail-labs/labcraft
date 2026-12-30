@@ -1055,12 +1055,12 @@ pub(super) fn catalog() -> Vec<Command> {
         editing(
             "terminal.move",
             "Move terminal",
-            "Write `input x at y` or `output x at y`",
-            "Writes `input x at y` or `output x at y` (spec 11), with `y` as given, in place of the entry that the terminal has: the grid of 8 and the 24 units between two terminals are rules of the gesture, and a file that places them closer draws them as written. `layout.arrange` with the terminal removes the entry (\"Remove the fixed position\"); `names.terminal` gives the terminal.",
+            "Write `input x at y`, `output x at y` or `input total.k at y`",
+            "Writes `input x at y` or `output x at y` (spec 11), with `y` as given, in place of the entry that the terminal has: the grid of 8 and the 24 units between two terminals are rules of the gesture, and a file that places them closer draws them as written. `input total.k` is the notch by which the outer value `k` enters the structure `total`, `y` from the origin of its frame: a value that does not enter is `edit.unknown`, and `wire.enter` brings one in. `layout.arrange` with the terminal removes the entry (\"Remove the fixed position\"); `names.terminal` gives the terminal.",
             object(
                 &[
                     ("file", string(FILE)),
-                    ("terminal", string("The terminal: `input x` or `output x`.")),
+                    ("terminal", string("The terminal: `input x` or `output x`, or a notch, `input total.k`.")),
                     ("y", json!({ "type": "integer", "description": "Its position, in canvas units." })),
                     ("expected_revision", revision()),
                 ],

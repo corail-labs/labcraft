@@ -11,7 +11,7 @@ use egui::epaint::{
 };
 use egui::{Color32, FontId, Galley, Pos2, Rect, Vec2};
 use labcraft_diagram::{
-    Corner, Detail, Drawing, IconDrawing, IconDrawn, IconShape, Overlay, Paint, PathSegment, Pattern, Run, Shape, WireStyle, chevrons, corners,
+    Corner, Detail, Drawing, Group, IconDrawing, IconDrawn, IconShape, Overlay, Paint, PathSegment, Pattern, Run, Shape, WireStyle, chevrons, corners,
 };
 
 use crate::Theme;
@@ -118,14 +118,7 @@ impl Painter {
     pub fn group(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, theme: Theme, step: f32) -> Option<Arc<Painted>> {
         let group = drawing.groups.get(index)?;
         let coarse = self.key.is_some_and(|key| key.coarse);
-        let painted = || match group.terminals.as_ref().map(|of| of.fine).filter(|(from, to)| coarse && from < to) {
-            None => Painted::of(ctx, drawing, &group.shapes, theme, step),
-            Some((from, to)) => {
-                let kept: Vec<Shape> =
-                    group.shapes.iter().enumerate().filter(|(at, _)| !(from..to).contains(at)).map(|(_, shape)| shape.clone()).collect();
-                Painted::of(ctx, drawing, &kept, theme, step)
-            }
-        };
+        let painted = || Painted::of_group(ctx, drawing, (group, &group.shapes), coarse, theme, step);
         Some(self.groups.entry(index).or_insert_with(|| Arc::new(painted())).clone())
     }
 
@@ -214,6 +207,22 @@ pub struct Painted {
 }
 
 impl Painted {
+    /// The shapes that `group` draws, or those that stand for them, in the same order: a small zoom, `coarse`, leaves out the fine ones.
+    pub(crate) fn of_group(
+        ctx: &egui::Context,
+        drawing: &Drawing,
+        (group, shapes): (&Group, &[Shape]),
+        coarse: bool,
+        theme: Theme,
+        step: f32,
+    ) -> Painted {
+        let Some((from, to)) = group.terminals.as_ref().map(|of| of.fine).filter(|(from, to)| coarse && from < to) else {
+            return Painted::of(ctx, drawing, shapes, theme, step);
+        };
+        let kept: Vec<Shape> = shapes.iter().enumerate().filter(|(at, _)| !(from..to).contains(at)).map(|(_, shape)| shape.clone()).collect();
+        Painted::of(ctx, drawing, &kept, theme, step)
+    }
+
     pub(crate) fn of(ctx: &egui::Context, drawing: &Drawing, shapes: &[Shape], theme: Theme, step: f32) -> Painted {
         let size = ctx.fonts(|fonts| fonts.font_image_size());
         let discs = Vec::new();

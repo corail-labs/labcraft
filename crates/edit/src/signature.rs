@@ -46,6 +46,15 @@ impl Terminal {
         }
     }
 
+    /// The notch that `input total.k` names (spec 11): its structure, as a node is named, and the value that enters there. No terminal of the
+    /// frame of the function has a name with a `.`.
+    pub(crate) fn notch(&self) -> Option<(&str, &str)> {
+        match self {
+            Terminal::Input(name) => name.rsplit_once('.'),
+            Terminal::Output(_) => None,
+        }
+    }
+
     fn side(&self) -> &'static str {
         match self {
             Terminal::Input(_) => "input",

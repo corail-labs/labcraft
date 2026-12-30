@@ -228,7 +228,7 @@ pub enum Op {
         inside: Option<String>,
         size: Option<Point>,
     },
-    /// `terminal.move`: `input x at y` or `output x at y`.
+    /// `terminal.move`: `input x at y`, `output x at y`, or `input total.k at y` for a notch.
     TerminalMove {
         file: String,
         terminal: Terminal,
@@ -1247,7 +1247,10 @@ fn applied(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Result
         Op::NodeMove { nodes, by, .. } => layout::move_nodes(&mut edit, judge, nodes, *by, &mut edited)?,
         Op::NodePlace { node, at, .. } => layout::place_node(&mut edit, judge, node, *at, &mut edited)?,
         Op::NodeReframe { nodes, within, at, through, .. } => reframe::reframe(&mut edit, judge, nodes, within, *at, through, &mut edited)?,
-        Op::TerminalMove { terminal, y, .. } => layout::move_terminal(&mut edit, terminal, *y, &mut edited)?,
+        Op::TerminalMove { terminal, y, .. } => match terminal.notch() {
+            Some(notch) => notches::place(&mut edit, judge, notch, *y, &mut edited)?,
+            None => layout::move_terminal(&mut edit, terminal, *y, &mut edited)?,
+        },
         Op::FrameResize { inside, size, .. } => layout::resize(&mut edit, judge, inside.as_deref(), size.as_ref().copied(), &mut edited)?,
         Op::NodeSetView { nodes, view, .. } => layout::set_view(&mut edit, judge, nodes, *view, &mut edited)?,
         Op::LayoutArrange { nodes, wires, terminals, within, .. } => {

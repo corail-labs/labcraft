@@ -703,9 +703,15 @@ pub(crate) fn arrange(
 ) -> Result<(), EditError> {
     let whole = nodes.is_none() && wires.is_empty() && terminals.is_empty() && branch.is_none();
     let function = edit.body_function()?;
-    for name in terminals {
-        crate::select::terminal(edit, function, name)?;
+    let parsed: Vec<Option<crate::Terminal>> = terminals.iter().map(|name| crate::Terminal::parse(name)).collect();
+    let mut of_notches = Vec::new();
+    for (name, terminal) in terminals.iter().zip(&parsed) {
+        match terminal.as_ref().and_then(crate::Terminal::notch) {
+            Some(notch) => of_notches.push(notch),
+            None => crate::select::terminal(edit, function, name)?,
+        }
     }
+    let asked_notches = crate::notches::asked(edit, judge, &of_notches)?;
     let (open, wires): (Vec<&labcraft_types::WireName>, Vec<&labcraft_types::WireName>) =
         wires.iter().partition(|wire| crate::open::is_open(&wire.wire));
     let mut straight: HashSet<Name> = HashSet::new();
@@ -772,8 +778,8 @@ pub(crate) fn arrange(
         scope::Bound::Head(..) if branch.is_some_and(|branch| value.seen_in.starts_with(branch)) => Some(name),
         _ => None,
     }));
-    // The notches of a structure arranged go back to their automatic heights.
-    let notches = crate::notches::arranged(edit, judge, function, &|loc| whole || locs.contains(loc));
+    // The notches of a structure arranged go back to their automatic heights, and those named.
+    let notches = crate::notches::arranged(edit, judge, function, &|loc, notch| whole || locs.contains(loc) || asked_notches.contains(notch));
     let Some(mut layout) = edit.file.layout.take() else { return Ok(()) };
     let mut items = std::mem::take(&mut layout.items);
     // A wire that goes to an output is not between two nodes, whatever node has the name of that output (spec 11).
@@ -816,11 +822,8 @@ pub(crate) fn arrange(
     items.retain(|item| match &item.kind {
         LayoutKind::Terminal { output, name, .. } => {
             // `input  x` names `input x`, as `select::terminal` reads it.
-            let named = |terminal: &String| {
-                crate::Terminal::parse(terminal)
-                    .is_some_and(|found| found.name() == edit.text(*name) && matches!(found, crate::Terminal::Output(_)) == *output)
-            };
-            !(whole || terminals.iter().any(named))
+            let named = |found: &crate::Terminal| found.name() == edit.text(*name) && matches!(found, crate::Terminal::Output(_)) == *output;
+            !(whole || parsed.iter().flatten().any(named))
         }
         LayoutKind::Notch { .. } => !notches.contains(&item.id),
         LayoutKind::Node { .. }

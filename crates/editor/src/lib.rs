@@ -551,7 +551,8 @@ pub enum Intent {
         control: bool,
     },
     /// `terminal.move`: a terminal of the frame of the function (`input x`) to the height `y`, in units from the origin of
-    /// the frame (spec 11), by a drag along its edge or a run of Ctrl and an arrow (notation 2.4). The canvas shows it there
+    /// the frame (spec 11), by a drag along its edge or a run of Ctrl and an arrow (notation 2.4), or a notch (`input total.k`), from the
+    /// origin of the frame of its structure, by a drag. The canvas shows it there
     /// until the next drawing, or until the host calls [`Canvas::cancel_move`].
     MoveTerminal {
         terminal: String,
@@ -2285,7 +2286,12 @@ impl Canvas {
                 }
             }
             // The square of a value on the edge of a structure is none of its terminals: no wire starts there (notation 2.6).
-            if from.is_some_and(|from| wiring::square_at(drawing, from, &visible).is_some()) {
+            // That of an outer value slides along its edge (notation 2.4).
+            if let Some((from, square)) = from.and_then(|from| Some((from, wiring::square_at(drawing, from, &visible)?))) {
+                match edge::Sliding::notch(drawing, square, from.y) {
+                    Ok(sliding) => self.sliding = Some(sliding),
+                    Err(why) => input.intents.push(Intent::Say(why)),
+                }
                 self.port_focus = None;
                 self.drag = Some(Drag::Held);
                 return;
@@ -2434,7 +2440,7 @@ impl Canvas {
         }
         if let Some(sliding) = self.sliding.as_mut().filter(|sliding| sliding.state == edge::State::Dragging) {
             if let Some(at) = response.interact_pointer_pos() {
-                sliding.set_at(unit_of(at).y);
+                sliding.set_at(drawing, unit_of(at).y);
                 ctx.request_repaint();
             }
             if response.drag_stopped_by(PointerButton::Primary) {
@@ -3592,6 +3598,13 @@ impl Canvas {
             if !visible(group.within) || taken_up == Some(index) {
                 continue;
             }
+            // What a notch that slides draws otherwise (architecture 12.4).
+            if let Some(notch) = self.sliding.as_mut().and_then(|sliding| sliding.notch.as_mut())
+                && let Some(painted) = notch.painted(index, key, |shapes| Painted::of_group(ctx, drawing, (group, shapes), coarse, theme, step))
+            {
+                put(painted, Vec2::ZERO);
+                continue;
+            }
             let mut offset = frame.offset_of(group.placed);
             if let Some(wire) = &group.wire
                 && frame.offsets.is_some()
@@ -3980,6 +3993,7 @@ impl Canvas {
             let target = if found.input { hints::Target::Input } else { hints::Target::Output };
             return Some(hints::Over {
                 target,
+                slides: false,
                 wired: Wiring::taking(drawing, index, at).is_some(),
                 block: blockdrag::BlockDrag::new(drawing, index, at).is_ok(),
                 frame: found.frame && found.placed.is_none(),
@@ -3991,8 +4005,9 @@ impl Canvas {
         if pill.is_some() {
             return Some(hints::Over::of(hints::Target::Pill));
         }
-        if let Some(&Clicked::Square(_)) = taken {
-            return Some(hints::Over::of(hints::Target::Square));
+        if let Some(&Clicked::Square(port)) = taken {
+            let slides = edge::notch_named(drawing, port).is_ok();
+            return Some(hints::Over { slides, ..hints::Over::of(hints::Target::Square) });
         }
         // A notch, as the press takes it: the value that enters there.
         if !held.alt
@@ -4133,9 +4148,17 @@ impl Canvas {
         // Where a terminal of the frame goes, while it moves: a mark across its edge, its place on the grid.
         if let Some(sliding) = &self.sliding {
             let at = to_screen(sliding.at().to_vec2());
-            let reach = 8.0 * zoom;
-            painter.line_segment([at - Vec2::new(reach, 0.0), at + Vec2::new(reach, 0.0)], egui::Stroke::new(2.0, select));
-            painter.circle(at, (3.0 * zoom).max(3.0), select.gamma_multiply(0.25), egui::Stroke::new(1.5, select));
+            if sliding.notch.is_some() {
+                // The square itself moves, outlined as one that is selected.
+                if let Some((area, radius)) = lit::around_a_square(drawing, sliding.port) {
+                    let stroke = egui::Stroke::new((style::mark_width() as f32 / 100.0 * zoom).max(1.0), select);
+                    painter.rect_stroke(Rect::from_center_size(at, area.size() * zoom), radius * zoom, stroke, egui::StrokeKind::Middle);
+                }
+            } else {
+                let reach = 8.0 * zoom;
+                painter.line_segment([at - Vec2::new(reach, 0.0), at + Vec2::new(reach, 0.0)], egui::Stroke::new(2.0, select));
+                painter.circle(at, (3.0 * zoom).max(3.0), select.gamma_multiply(0.25), egui::Stroke::new(1.5, select));
+            }
             if sliding.state == edge::State::Dragging {
                 frame.ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
             }

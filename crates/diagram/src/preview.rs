@@ -11,8 +11,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::graph::End;
 use crate::route::{self, Routed};
 use crate::routing::{Anchor, Routing, WireDrawn};
-use crate::shape::{Drawing, Shape};
-use crate::{stubbed_net_shapes, to_frame_terminals};
+use crate::shape::{BodyDrawn, Drawing, Group, Placed, Port, Shape, WireStyle};
+use crate::{crossing, extent, moved, place, size, stubbed_net_shapes, style, to_frame_terminals};
 
 /// What a drag moves, and the wires it routes again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -92,42 +92,20 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
         if !from_moves && !wire.to_nodes.iter().any(|key| keys.contains(key.as_str())) {
             continue;
         }
-        let rerouted = routed.entry(wire.body).or_insert_with(|| Rerouted::of(drawing, wire.body, &preview.carried, by, &mut spent));
+        let rerouted = routed.entry(wire.body).or_insert_with(|| Rerouted::with_nodes_moved(drawing, wire.body, &preview.carried, by, &mut spent));
         if let Some(shapes) = rerouted.as_ref().and_then(|rerouted| rerouted.shapes(index)) {
             preview.wires.push((index, shapes));
             continue;
         }
-        let Some(style) = group.shapes.iter().find_map(|shape| match shape {
-            Shape::Wire { style, .. } => Some(*style),
-            _ => None,
-        }) else {
-            continue;
-        };
-        let shapes = wire
-            .readers
-            .iter()
-            .filter_map(|(_, points)| {
-                let (&start, &end) = (points.first()?, points.last()?);
-                let shift = |(x, y): (i64, i64), moves: bool| if moves { (x + by.0, y + by.1) } else { (x, y) };
-                let end_moves = at_a_moved_node(end);
-                let points = if from_moves && end_moves {
-                    points.iter().map(|&point| shift(point, true)).collect()
-                } else if !from_moves && !end_moves {
-                    // A reader that the drag does not reach keeps its route.
-                    points.clone()
-                } else {
-                    square(shift(start, from_moves), shift(end, end_moves))
-                };
-                Some(Shape::Wire { points, style })
-            })
-            .collect();
-        preview.wires.push((index, shapes));
+        let shift = |moves: bool| if moves { by } else { (0, 0) };
+        let shapes = squared(group, |points| (shift(from_moves), shift(points.last().is_some_and(|&end| at_a_moved_node(end)))));
+        preview.wires.extend(shapes.map(|shapes| (index, shapes)));
     }
     // The bodies where a node dragged stands are routed again even when no wire reaches it: the drop routes the other
     // wires of the body around it. After those of the wires, which keep the budget they had.
     for placed in moved.iter().filter_map(|&at| drawing.placed.get(at)) {
         if !preview.bodies.contains(&placed.body) {
-            routed.entry(placed.body).or_insert_with(|| Rerouted::of(drawing, placed.body, &preview.carried, by, &mut spent));
+            routed.entry(placed.body).or_insert_with(|| Rerouted::with_nodes_moved(drawing, placed.body, &preview.carried, by, &mut spent));
         }
     }
     // The other wires of those bodies, drawn on the route the drop gives them when it is not the one the drawing draws:
@@ -139,20 +117,123 @@ pub fn preview(drawing: &Drawing, moved: &[usize], by: (i64, i64)) -> Preview {
         if touched.contains(&index) {
             continue;
         }
-        let Some(mut shapes) = rerouted.shapes(index) else { continue };
-        // What the drawing draws of its routes: the shapes of `stubbed_net_shapes`, which come first, before its pills and
-        // its names.
-        let routes = group.shapes.iter().take_while(|shape| matches!(shape, Shape::Wire { .. } | Shape::Circle { .. })).count();
-        if shapes.as_slice() != group.shapes.get(..routes).unwrap_or_default() {
-            shapes.extend(group.shapes.iter().skip(routes).cloned());
-            preview.others.push((index, shapes));
-        }
+        preview.others.extend(rerouted.differs(index, group).map(|shapes| (index, shapes)));
     }
     preview
 }
 
+/// The preview of the notch whose terminal outside is `notch`, by its index in [`Drawing::ports`], moved by `by` along the edge of its
+/// structure, in hundredths, as `terminal.move` moves it: every group that the drop draws otherwise, by its index, with its shapes. They are
+/// the wires that reach the notch and those that leave it, the other wires of the two bodies whose route the router changes, and what the
+/// structure draws of the notch itself, its square, its name and in tabs its wire to the arms. The nodes stay, so a body that the file does
+/// not place keeps its columns. Past [`PREVIEW_WORK`], the wires of the notch go square, through the middle, and the others stay.
+pub fn preview_notch(drawing: &Drawing, notch: usize, by: i64) -> Vec<(usize, Vec<Shape>)> {
+    let mut drawn = Vec::new();
+    let Some(port) = drawing.ports.get(notch).filter(|_| by != 0) else { return drawn };
+    let Some((structure, node)) = port.placed.and_then(|at| Some((at, drawing.placed.get(at)?))) else { return drawn };
+    let inside = (port.x + 2 * crossing::terminal_at(), port.y);
+    // The arms keep their heights: only the wires in the margin of each follow the notch.
+    let looping = |body: &usize| drawing.bodies.get(*body).is_some_and(|body| body.looping);
+    let of_the_loop = node.holds.first().copied().filter(looping).map(|body| (body, None));
+    let mut spent = 0;
+    for (body, reached) in std::iter::once((node.body, Some(structure))).chain(of_the_loop) {
+        let rerouted =
+            Rerouted::of(drawing, body, &mut spent, |routing, body| routing.notch_moved(reached, port.y - body.origin.1, by).routes_again());
+        let at = if reached.is_some() { (port.x, port.y) } else { inside };
+        for (index, group) in drawing.groups.iter().enumerate() {
+            let Some(wire) = group.wire.as_ref().filter(|wire| wire.body == body) else { continue };
+            let is_there = |point: Option<&(i64, i64)>| point.is_some_and(|&(x, y)| y == at.1 && (x - at.0).abs() <= AT_THE_NODE);
+            // How far the start of a branch goes, and its end: the notch is the one or the other.
+            let shift = |point: Option<&(i64, i64)>, is_notch: bool| if is_notch && is_there(point) { (0, by) } else { (0, 0) };
+            let shifts = |points: &[(i64, i64)]| (shift(points.first(), reached.is_none()), shift(points.last(), reached.is_some()));
+            let follows = wire.readers.iter().any(|(_, points)| shifts(points) != ((0, 0), (0, 0)));
+            let routed = rerouted.as_ref().and_then(|rerouted| if follows { rerouted.shapes(index) } else { rerouted.differs(index, group) });
+            let shapes = routed.or_else(|| if follows { squared(group, shifts) } else { None });
+            drawn.extend(shapes.map(|shapes| (index, shapes)));
+        }
+    }
+    for (index, group) in drawing.groups.iter().enumerate().filter(|(_, group)| group.placed == Some(structure) && group.wire.is_none()) {
+        let of_an_arm = group.arm.is_some() || group.terminals.as_ref().is_some_and(|of| of.arm.is_some());
+        let shapes = if of_an_arm { to_the_arm(group, inside, by) } else { with_its_square(group, (port, node), by) };
+        drawn.extend(shapes.map(|shapes| (index, shapes)));
+    }
+    drawn
+}
+
+/// The routes of `group` without the router: `shifts` gives how far the start and the end of a branch go. One whose two ends go as far keeps its
+/// shape; another goes square.
+fn squared(group: &Group, shifts: impl Fn(&[(i64, i64)]) -> ((i64, i64), (i64, i64))) -> Option<Vec<Shape>> {
+    let style = group.shapes.iter().find_map(wire_style)?;
+    let shifted = |(x, y): (i64, i64), by: (i64, i64)| (x + by.0, y + by.1);
+    let route = |points: &Vec<(i64, i64)>| {
+        let (start, end) = shifts(points);
+        Some(match start == end {
+            true => points.iter().map(|&point| shifted(point, start)).collect(),
+            false => square(shifted(*points.first()?, start), shifted(*points.last()?, end)),
+        })
+    };
+    let readers = &group.wire.as_ref()?.readers;
+    Some(readers.iter().filter_map(|(_, points)| Some(Shape::Wire { points: route(points)?, style })).collect())
+}
+
+fn wire_style(shape: &Shape) -> Option<WireStyle> {
+    match shape {
+        Shape::Wire { style, .. } => Some(*style),
+        _ => None,
+    }
+}
+
+/// The shapes of `group`, of the structure `node`, with the square of the notch `port`, its terminals and its name moved by `by`; none when
+/// it draws none of them.
+fn with_its_square(group: &Group, (port, node): (&Port, &Placed), by: i64) -> Option<Vec<Shape>> {
+    let slot = style::slot();
+    let middle = node.x + node.width / 2;
+    // All that is of a square is centred on its height, within 4 of it: the file can write another one near. What crosses the frame, its edge, a divider, is longer. A name on the right of the frame
+    // starts after the room of those on the left.
+    let is_there = |shape: &Shape| {
+        let (left, top, right, bottom) = extent(shape);
+        let is_text = matches!(shape, Shape::Text { .. });
+        left < port.x + 2 * slot && (is_text || right < middle) && bottom - top <= slot + slot / 2 && ((top + bottom) / 2 - port.y).abs() <= slot / 6
+    };
+    // A name goes with its unit, wherever that one starts.
+    let names = group.terminals.iter().flat_map(|of| of.over_wires.iter().copied());
+    let units: Vec<(usize, usize)> = names.filter(|&(from, _)| group.shapes.get(from).is_some_and(is_there)).collect();
+    let after_its_name = |at: usize| match at.checked_sub(1).and_then(|before| group.shapes.get(before)) {
+        Some(name @ Shape::Text { .. }) if group.terminals.is_none() => is_there(name) && matches!(group.shapes.get(at), Some(Shape::Text { .. })),
+        _ => units.iter().any(|&(from, to)| (from..to).contains(&at)),
+    };
+    let moves: Vec<bool> = group.shapes.iter().enumerate().map(|(at, shape)| is_there(shape) || after_its_name(at)).collect();
+    let shapes = group.shapes.iter().zip(&moves).map(|(shape, moves)| if *moves { moved(shape.clone(), 0, by) } else { shape.clone() });
+    moves.contains(&true).then(|| shapes.collect())
+}
+
+/// The shapes of `group`, those of an arm in tabs, with the wire that goes from the notch, whose terminal inside is at `from`, to its names in
+/// the arm, starting `by` lower: by the vertical that it has, else by the first one that a wire of that margin takes. None when the arm does not
+/// read the value.
+fn to_the_arm(group: &Group, from: (i64, i64), by: i64) -> Option<Vec<Shape>> {
+    let its = |shape: &Shape| matches!(shape, Shape::Wire { points, .. } if points.first() == Some(&from));
+    let style = group.shapes.iter().find(|shape| its(shape)).and_then(wire_style)?;
+    let of_the_margin = group.shapes.iter().filter_map(|shape| match shape {
+        Shape::Wire { points, .. } if points.first().is_some_and(|&(x, _)| x == from.0) => Some(points),
+        _ => None,
+    });
+    let vertical = |points: &Vec<(i64, i64)>| points.get(1).filter(|_| points.len() > 2).map(|&(x, _)| x);
+    let old: Vec<Vec<(i64, i64)>> = of_the_margin.clone().filter(|points| points.first() == Some(&from)).cloned().collect();
+    let first = || of_the_margin.filter_map(vertical).min();
+    let least = || from.0 - crossing::terminal_at() + size::up(crossing::terminal_at() + style::terminal() / 2);
+    let &(end, _) = old.first()?.last()?;
+    let x = old.iter().find_map(vertical).or_else(first).unwrap_or_else(least).min(end);
+    let junctions = route::junctions(&old);
+    let is_a_junction = |shape: &Shape| matches!(shape, Shape::Circle { x, y, .. } if junctions.contains(&(*x, *y)));
+    let mut shapes: Vec<Shape> = group.shapes.iter().filter(|shape| !its(shape) && !is_a_junction(shape)).cloned().collect();
+    let arms_at: Vec<i64> = old.iter().filter_map(|points| points.last().map(|&(_, y)| y)).collect();
+    place::left_margin_wire(style, (from.0, from.1 + by), &arms_at, x, end, &mut shapes);
+    Some(shapes)
+}
+
 /// A body routed again with the nodes dragged moved, its routes where the drawing draws them.
 struct Rerouted<'d> {
+    /// What it was routed from: a notch that moves changes nothing here but where its wires leave or arrive, which the routes hold.
     routing: &'d Routing,
     routes: Vec<Routed>,
     /// By wire of the body: its route, by its net and its branch in it.
@@ -164,14 +245,19 @@ struct Rerouted<'d> {
 }
 
 impl<'d> Rerouted<'d> {
-    /// Body `body` of `drawing` routed again with its nodes among `carried` moved by `by`, when what the bodies routed
-    /// again read, `spent` with this one, stays within [`PREVIEW_WORK`]; none otherwise.
-    fn of(drawing: &'d Drawing, body: usize, carried: &BTreeSet<usize>, by: (i64, i64), spent: &mut usize) -> Option<Rerouted<'d>> {
+    /// Body `body` of `drawing` routed again with its nodes among `carried` moved by `by`, as [`Rerouted::of`] says.
+    fn with_nodes_moved(drawing: &'d Drawing, body: usize, carried: &BTreeSet<usize>, by: (i64, i64), spent: &mut usize) -> Option<Rerouted<'d>> {
+        Rerouted::of(drawing, body, spent, |routing, _| routing.routes_where_they_stand(&routing.nodes_moved(carried, by), None).1)
+    }
+
+    /// Body `body` of `drawing` with the routes that `route` makes of what it was routed from, when what the bodies routed again read,
+    /// `spent` with this one, stays within [`PREVIEW_WORK`]; none otherwise.
+    fn of(drawing: &'d Drawing, body: usize, spent: &mut usize, route: impl FnOnce(&Routing, &BodyDrawn) -> Vec<Routed>) -> Option<Rerouted<'d>> {
         // A body past the budget keeps no routing in the drawing: nothing to route again.
         let routing = drawing.routing.get(body).filter(|routing| routing.work() > 0 && *spent + routing.work() <= PREVIEW_WORK)?;
         *spent += routing.work();
         let drawn = drawing.bodies.get(body)?;
-        let (_, routes, _) = routing.routes_where_they_stand(&routing.nodes_moved(carried, by), None);
+        let routes = route(routing, drawn);
         // The frame may be drawn wider than its routes reach: the branches that end on its right edge go on to it.
         let stretch = drawn.frame.0 + drawn.frame.2 - drawn.origin.0 - routing.width;
         let routes: Vec<Routed> = routes.into_iter().map(|routed| routed.stretched(stretch).moved(drawn.origin.0, drawn.origin.1)).collect();
@@ -187,6 +273,20 @@ impl<'d> Rerouted<'d> {
             }
         }
         Some(Rerouted { routing, routes, of_wire, of_group, frame: (drawn.frame.0, drawn.frame.0 + drawn.frame.2) })
+    }
+
+    /// The shapes of group `index` of the drawing, `group`, on its new routes, its pills and its names after them; none when it keeps its
+    /// routes, or is of no wire of the body.
+    fn differs(&self, index: usize, group: &Group) -> Option<Vec<Shape>> {
+        let mut shapes = self.shapes(index)?;
+        // What the drawing draws of its routes: the shapes of `stubbed_net_shapes`, which come first, before its pills and
+        // its names.
+        let routes = group.shapes.iter().take_while(|shape| matches!(shape, Shape::Wire { .. } | Shape::Circle { .. })).count();
+        if shapes.as_slice() == group.shapes.get(..routes).unwrap_or_default() {
+            return None;
+        }
+        shapes.extend(group.shapes.iter().skip(routes).cloned());
+        Some(shapes)
     }
 
     /// The wires of group `group` of the drawing, routed again and drawn as the drawing draws them (`stubbed_net_shapes`);

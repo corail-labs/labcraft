@@ -62,6 +62,8 @@ pub(crate) struct Over {
     pub block: bool,
     /// A terminal of the frame of the function, which `Alt+drag` slides along its edge.
     pub frame: bool,
+    /// The square of an outer value, which a drag slides along its edge.
+    pub slides: bool,
     /// A node that has a name: a drag moves only that (a press on one without a name selects it, and moves nothing).
     pub named: bool,
     /// A wire where one branch of several runs, which a click selects alone (notation 2.5).
@@ -73,7 +75,7 @@ pub(crate) struct Over {
 
 impl Over {
     pub(crate) fn of(target: Target) -> Over {
-        Over { target, wired: false, block: false, frame: false, named: false, branch: false, selected: false }
+        Over { target, wired: false, block: false, frame: false, slides: false, named: false, branch: false, selected: false }
     }
 }
 
@@ -94,6 +96,7 @@ enum Needs {
     Wired,
     Block,
     Frame,
+    Slides,
     Named,
     /// The next click starts a wire, by the setting "click on a terminal" and what is selected (notation 2.6).
     ClickWires,
@@ -179,6 +182,10 @@ const ROWS: &[Row] = &[
     Row { needs: Needs::NoBranch, ..row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS) },
     Row { needs: Needs::Branch, ..row(&[Target::Wire], Keys::None, false, "select this branch", BRANCH) },
     Row { needs: Needs::BranchSelected, ..row(&[Target::Wire], Keys::None, false, "select the whole wire", BRANCH) },
+    Row {
+        needs: Needs::Slides,
+        ..row(&[Target::Square], Keys::None, true, "slide along its edge", ("Drag", "the square of an outer value on the left edge of a structure"))
+    },
     row(&[Target::Square], Keys::None, false, "select", ("Click", "a square on the edge of a structure")),
     row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
     row(&[Target::FieldPill], Keys::None, false, "change the field", ("Click", "the pill of a field")),
@@ -270,6 +277,7 @@ pub(crate) fn hint(over: Over, held: Modifiers, shown: &Shown) -> Option<Hint> {
             Needs::Wired => over.wired,
             Needs::Block => over.block,
             Needs::Frame => over.frame,
+            Needs::Slides => over.slides,
             Needs::Named => over.named,
             Needs::ClickWires => click_wires,
             Needs::ClickSelects => !click_wires,

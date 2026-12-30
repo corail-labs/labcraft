@@ -1082,7 +1082,8 @@ chain crosses the frame in a straight line (2.1).
   from it. On a `loop` or a `for`, the two squares of a carry stay at one height; the error on the axis stays there, unless
   the entry is its own. The frame grows to hold the notch, up as well as down. When nothing inside reads the value, the
   square and the wire outside are drawn as those of any notch, and the terminal inside is hollow, as that of an output that
-  nothing reads (3.1), with its name and no triangle.
+  nothing reads (3.1), with its name and no triangle. A drag slides the square along its edge
+  ([diagram-editing.md](diagram-editing.md) 2.4).
 - **Nesting**: frames contain each other; the background darkens by one step per level (token
   `frame.fill.n`). The frame of the function is drawn, with no fill: its title and its terminals are on it, on the
   canvas (`canvas.fill`), and a structure in its body is the first level, `frame.fill.1`; from the fifth level on, the

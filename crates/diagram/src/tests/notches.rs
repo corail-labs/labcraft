@@ -3,7 +3,7 @@
 //! place (24) from another one, by the rule of notation 5.
 
 use super::drawing_seen;
-use crate::{Drawing, Port, Shape, ViewState};
+use crate::{Drawing, Port, Shape, ViewState, beside_a_notch, entrances, preview_notch};
 
 /// A loop that reads `limit` and not `step`; what follows `layout {` is of each test.
 const RAMP: &str = "labcraft 1
@@ -210,4 +210,179 @@ fn the_order_of_the_entries_moves_nothing() {
         let other = drawn(&program, "input volts.zero at 240\n    input volts.gain at 200", tabs);
         assert_eq!(["gain", "zero"].map(|value| height(&one, value)), ["gain", "zero"].map(|value| height(&other, value)));
     }
+}
+
+/// A loop beside a chain of nodes, one placed by the file: `gain` enters it to two readers, and `lift` goes past it.
+const BESIDE: &str = "labcraft 1
+
+use core
+
+fn main(xs: [f64], x: f64) -> (all: [f64], low: f64) {
+    gain = core.abs(x)
+    lift = core.neg(gain)
+    all = for v in xs {
+        a = core.mul(v, gain)
+        b = core.add(a, gain)
+        c = core.sub(b, lift)
+        collect c
+    }
+    low = core.add(gain, lift)
+}
+";
+
+/// Slides the notch of `value` by `by`: what the preview draws is what the drawing after the drop draws, the entry written by hand, when the
+/// drop moves nothing else (checked). Of a wire its routes, and of the structure every shape, in any order. The groups drawn otherwise.
+fn holds_after_the_drop(program: &str, value: &str, by: i64) -> usize {
+    let before = drawn(program, "", true);
+    let at = structure(&before);
+    let notch = before.ports.iter().position(|port| std::ptr::eq(port, entries(&before, value)[0])).unwrap();
+    let name = &before.placed[at].name;
+    let to = height(&before, value) / 100 + by;
+    let entry = format!("input {name}.{value} at {to}");
+    let (head, layout) = program.split_once("\nlayout {\n    ").map_or((program, String::new()), |(head, rest)| {
+        let rest = rest.trim_end().trim_end_matches('}').trim_end();
+        (head, format!("\n    {rest}"))
+    });
+    let after = drawn(head, &format!("{entry}{layout}"), true);
+    let places = |drawing: &Drawing| drawing.placed.iter().map(|placed| (placed.x, placed.y, placed.width, placed.height)).collect::<Vec<_>>();
+    assert_eq!(places(&before), places(&after), "{value} by {by}: the drop moved a node");
+    let square = before.ports[notch].square;
+    let stays = |(was, now): (&Port, &Port)| was.square == square || (was.x, was.y) == (now.x, now.y);
+    assert!(before.ports.iter().zip(&after.ports).all(stays), "{value} by {by}: the drop moved another square");
+    let preview = preview_notch(&before, notch, by * 100);
+    assert_eq!(before.groups.len(), after.groups.len());
+    for (index, (was, now)) in before.groups.iter().zip(&after.groups).enumerate() {
+        let previewed = preview.iter().find(|(group, _)| *group == index).map_or(&was.shapes, |(_, shapes)| shapes);
+        let compared = |shapes: &[Shape]| {
+            let route = |shape: &&Shape| was.wire.is_none() || matches!(shape, Shape::Wire { .. } | Shape::Circle { radius: 300, .. });
+            let mut shapes: Vec<String> = shapes.iter().filter(route).map(|shape| format!("{shape:?}")).collect();
+            shapes.sort();
+            shapes
+        };
+        let what = was.wire.as_ref().map_or("the structure", |wire| wire.value.as_str());
+        assert_eq!(compared(previewed), compared(&now.shapes), "{value} by {by}: {what}, group {index}");
+    }
+    preview.len()
+}
+
+/// The routes, the square, its name and in tabs its wires to the arms: nothing changes shape at the drop. A body that the file places a node in
+/// routes otherwise than one that it does not. The terminals of the function, which go to the height of what they feed, are placed.
+#[test]
+fn a_notch_that_slides_is_drawn_as_after_the_drop() {
+    let with = |program: &str, layout: &str| format!("{program}\nlayout {{\n    {layout}\n}}\n");
+    let ramp = with(RAMP, "input limit at 120\n    input step at 200");
+    let choose = with(CHOOSE, "input high at 40\n    input level at 120\n    input gain at 200");
+    let around = with(BESIDE, "node low at (400, 320)");
+    let inside = with(BESIDE, "node a at (120, 96)\n    node low at (400, 320)");
+    for (program, value, moves) in [
+        (ramp.as_str(), "limit", vec![8, 16, 24]),
+        (BESIDE, "gain", vec![-24, -16, -8]),
+        (BESIDE, "lift", vec![-48]),
+        (around.as_str(), "gain", vec![-24, -16, -8]),
+        (inside.as_str(), "gain", vec![-24, -16, -8]),
+        (choose.as_str(), "level", vec![-24, -8, 8, 16]),
+    ] {
+        for by in moves {
+            // At least the wire outside, the square, and the wire inside or the margins of an arm.
+            assert!(holds_after_the_drop(program, value, by) >= 3, "{value} by {by}");
+        }
+    }
+    let drawing = drawn(BESIDE, "", true);
+    let notch = drawing.ports.iter().position(|port| std::ptr::eq(port, entries(&drawing, "gain")[0])).unwrap();
+    assert!(preview_notch(&drawing, notch, 0).is_empty(), "a move by nothing draws nothing otherwise");
+}
+
+/// A body past the budget of the preview keeps no routing: the wires of the notch go square to where it is, and the square follows.
+#[test]
+fn past_the_budget_the_wires_of_the_notch_go_square() {
+    let mut drawing = drawn(BESIDE, "", true);
+    drawing.routing.iter_mut().for_each(|routing| *routing = Default::default());
+    let port = entries(&drawing, "gain")[0].clone();
+    let notch = drawing.ports.iter().position(|found| *found == port).unwrap();
+    let preview = preview_notch(&drawing, notch, 2_400);
+    let ends = |at: (i64, i64)| {
+        let shapes = preview.iter().flat_map(|(_, shapes)| shapes);
+        shapes.filter(|shape| matches!(shape, Shape::Wire { points, .. } if points.first() == Some(&at) || points.last() == Some(&at))).count()
+    };
+    assert_eq!((ends((port.x, port.y + 2_400)), ends((port.x + 1_600, port.y + 2_400))), (1, 2));
+    assert_eq!((ends((port.x, port.y)), ends((port.x + 1_600, port.y))), (0, 0));
+}
+
+/// The terminal outside of a notch says whether an entry gives its height, and where the others of its edge are: here the clause and `lift`.
+#[test]
+fn a_notch_knows_its_entry_and_its_neighbours() {
+    let fixed = |drawing: &Drawing| drawing.ports.iter().filter(|port| port.fixed).map(|port| port.caption.clone()).collect::<Vec<_>>();
+    assert!(fixed(&drawn(BESIDE, "", true)).is_empty());
+    let drawing = drawn(BESIDE, "input all.gain at 200", true);
+    assert_eq!(fixed(&drawing), ["gain"]);
+    let notch = drawing.ports.iter().position(|port| port.fixed).unwrap();
+    let node = &drawing.placed[structure(&drawing)];
+    let (edge, mut others) = beside_a_notch(&drawing, notch).unwrap();
+    others.sort_unstable();
+    others.dedup();
+    let mut expected = vec![entries(&drawing, "lift")[0].y, entries(&drawing, "v")[0].y];
+    expected.sort_unstable();
+    assert_eq!((edge.0, edge.2, others), (node.x, node.y + node.height, expected));
+    // Unfolded, the entry gives no height (notation 5.2).
+    assert!(fixed(&drawn(CHOOSE, "input volts.level at 120", false)).is_empty());
+    assert_eq!(fixed(&drawn(CHOOSE, "input volts.level at 120", true)), ["level"]);
+}
+
+/// Two squares that the file writes at one height are two: each is beside the other.
+#[test]
+fn two_notches_at_one_height_are_beside_each_other() {
+    let drawing = drawn(BESIDE, "input all.gain at 200\n    input all.lift at 200", true);
+    for value in ["gain", "lift"] {
+        let port = entries(&drawing, value)[0];
+        let notch = drawing.ports.iter().position(|found| std::ptr::eq(found, port)).unwrap();
+        assert!(beside_a_notch(&drawing, notch).unwrap().1.contains(&port.y), "{value}");
+    }
+}
+
+/// The terminals of an `events` go down from the middle of its header, a place apart (notation 5.3): the third, 60 from the top, is under the
+/// tabs, whose edge starts at 48, and takes its height there, for a notch that slides as for a value brought in.
+#[test]
+fn a_source_under_the_tabs_takes_its_height() {
+    let program = "labcraft 1
+
+use core
+
+fn main(a: notifier<bool>, b: notifier<bool>, c: notifier<bool>, x: f64) -> (y: f64) {
+    gain = core.abs(x)
+    y = events {
+        a => yield 1.0
+        b => yield 2.0
+        c => yield gain
+    }
+}
+";
+    let drawing = drawn(program, "", true);
+    let node = &drawing.placed[structure(&drawing)];
+    let third = entries(&drawing, "c")[0].y;
+    assert_eq!(third - node.y, 6_000);
+    let notch = drawing.ports.iter().position(|port| std::ptr::eq(port, entries(&drawing, "gain")[0])).unwrap();
+    assert!(beside_a_notch(&drawing, notch).unwrap().1.contains(&third));
+    let source = drawing.ports.iter().position(|port| !port.input && port.name == "x" && port.frame).unwrap();
+    let found = entrances(&drawing, source).into_iter().next().expect("the structure");
+    assert!(found.taken.contains(&third), "{:?}", found.taken);
+}
+
+/// The file can write two squares 8 apart: the one that slides leaves the other, its square and its name, where it is.
+#[test]
+fn a_square_near_another_slides_alone() {
+    let drawing = drawn(BESIDE, "input all.gain at 200\n    input all.lift at 208", true);
+    let of = |value: &str| entries(&drawing, value)[0];
+    let notch = drawing.ports.iter().position(|port| std::ptr::eq(port, of("gain"))).unwrap();
+    let preview = preview_notch(&drawing, notch, -4_800);
+    let name = |shapes: &[Shape], value: &str| {
+        let mut texts = shapes.iter().filter_map(|shape| match shape {
+            Shape::Text { y, runs, .. } if format!("{runs:?}").contains(&format!("\"{value}\"")) => Some(*y),
+            _ => None,
+        });
+        texts.next()
+    };
+    let (index, shapes) = preview.iter().find(|(_, shapes)| name(shapes, "gain").is_some() && name(shapes, "lift").is_some()).expect("the squares");
+    let before = &drawing.groups[*index].shapes;
+    assert_eq!(name(shapes, "gain"), name(before, "gain").map(|y| y - 4_800));
+    assert_eq!(name(shapes, "lift"), name(before, "lift"));
 }

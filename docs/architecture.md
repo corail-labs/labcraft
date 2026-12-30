@@ -1943,6 +1943,11 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   node of each example 16 units across and 40 down, and counts, among the drags that put the node where it was dropped
   and after which nothing else moved, those that the drop draws as the preview did, and the wires that the preview left
   where they were whose route changed at the drop.
+- **The preview of a notch that slides** (`diagram::preview_notch`) goes by the same router and the same budget: the body around the
+  structure, and that of a loop, are routed again with the height of the notch changed in `Routing::ends`. The nodes stay, so
+  a body that the file does not place keeps the columns that the placement gave it (`Routing::columns`). It gives
+  every group that the drop draws otherwise, those of the structure itself included: the square with its name, and in tabs the
+  wires from the square to the arms, whose vertical can still change at the drop when several values enter.
 - **The ports.** The drawing lists its terminals as ports (`Drawing::ports`, `Port`), not in the SVG:
   where a wire meets each, the node or the frame it belongs to, its body, whether it takes a wire, its name as
   `wire.connect` names it (commands.md 9.2: `sq.b`, `msg.parts.2`, `n.after`, `output y` for an end, a value or

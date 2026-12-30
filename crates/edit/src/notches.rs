@@ -4,14 +4,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use labcraft_graph::{Attached, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Operand, Rhs, StatementKind};
+use labcraft_graph::{Attached, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Operand, Pattern, Rhs, Statement, StatementKind};
 use labcraft_types::Name;
 
 use crate::add::{coordinate, in_range};
 use crate::bindings::{Bindings, statement_reads_of};
 use crate::fragment::{self, designated, entry_index, index, named_by};
-use crate::layout::{Labelled, designate, designate_new, drop_empty, labels_given, shown};
+use crate::layout::{Designation, Labelled, designate, designate_new, drop_empty, labels_given, shown};
 use crate::model::Edit;
+use crate::places::{self, Slot};
 use crate::reframe::locs_by_id;
 use crate::refs::{self, NodeName};
 use crate::scope::{self, Bound, Loc, Step, Value, subs};
@@ -215,20 +216,85 @@ pub(crate) fn enter(edit: &mut Edit, judge: &dyn Judge, (from, structure): (&str
         let message = format!("`{into}` binds `{}` inside, which hides the value outside (R-3)", edit.text(value.name));
         return Err(EditError::new("wire.out_of_scope", message).of("from"));
     }
-    let statement = scope::statement(&function, &loc).map(|statement| statement.id);
+    let designation = write(edit, judge, &loc, value.name, y, edited)?;
+    edited.names.insert("wire", format!("{} -> {}.{}", edit.text(value.name), shown(edit, designation), edit.text(value.name)));
+    Ok(())
+}
+
+/// `terminal.move` of `input total.k` (commands.md 6.7): the height of the notch by which `value` enters `structure`, one that is there: something
+/// inside reads the value, or an entry of `layout` keeps its wire.
+pub(crate) fn place(edit: &mut Edit, judge: &dyn Judge, (structure, value): (&str, &str), y: i64, edited: &mut Edited) -> Result<(), EditError> {
+    in_range(Point { x: 0, y }, "y")?;
+    let (loc, notch) = there(edit, judge, structure, value).map_err(|error| error.of("terminal"))?;
+    let designation = write(edit, judge, &loc, notch.name, y, edited)?;
+    edited.names.insert("terminal", format!("input {}.{}", shown(edit, designation), edit.text(notch.name)));
+    Ok(())
+}
+
+/// The notch that `input structure.value` names, and where its structure is.
+fn there(edit: &Edit, judge: &dyn Judge, structure: &str, value: &str) -> Result<(Loc, NotchOf), EditError> {
+    let function = edit.body_function()?;
+    let node = NodeName::parse(structure);
+    let loc = refs::node(edit, function, &node, "terminal")?;
+    let Some(statement) = scope::statement(function, &loc).filter(|statement| !subs(statement).is_empty()) else {
+        return Err(crate::frame::not_a_structure("terminal", &node.shown()));
+    };
+    let (ids, values): (Vec<Id>, Vec<Value>) = scope::values_by_id(function).into_iter().unzip();
+    let bindings = Bindings::of(values);
+    let notch = edit.names.find(value).and_then(|name| {
+        let at = bindings.read(name, &loc.body).filter(|&at| enters(function, &bindings, &loc, name, at))?;
+        Some(NotchOf { structure: statement.id, value: *ids.get(at)?, name })
+    });
+    let is_there = |notch: &NotchOf| {
+        let read = || read_there(edit, judge, function, [notch]).contains(&(loc.clone(), notch.value));
+        edit.notches.values().any(|found| found == notch) || (!enters_by_the_header(statement, &loc, notch.name) && read())
+    };
+    match notch.filter(is_there) {
+        Some(notch) => Ok((loc, notch)),
+        None => {
+            let message = format!("no outer value `{}` enters `{}`: `wire.enter` brings one in", crate::cut(value), node.shown());
+            Err(EditError::new("edit.unknown", message))
+        }
+    }
+}
+
+/// Whether an input on the header of `statement`, at `loc`, reads the value `name` whole: the selector of a `match` or a `handle`, a notifier or a
+/// duration of an `events`. It serves as the notch of the value, which has one of its own by an entry alone (spec 11).
+fn enters_by_the_header(statement: &Statement, loc: &Loc, name: Name) -> bool {
+    let whole = |path: &labcraft_graph::Path| path.first == name && path.rest.is_empty();
+    let slots = places::slots(statement, loc).into_iter().filter(|(slot, _)| matches!(slot, Slot::Selector | Slot::Duration(_)));
+    let mut read = slots.filter_map(|(slot, _)| places::operand(statement, slot));
+    let arms = match &statement.kind {
+        StatementKind::Binding { value, .. } => value.arms(),
+        _ => &[],
+    };
+    read.any(|operand| matches!(operand, Operand::Path(path) if whole(path)))
+        || arms.iter().any(|arm| matches!(&arm.pattern, Pattern::Source { source, .. } if whole(source)))
+}
+
+/// The notches that `terminals` names for `layout.arrange`, `input total.k`.
+pub(crate) fn asked(edit: &Edit, judge: &dyn Judge, terminals: &[(&str, &str)]) -> Result<HashSet<NotchOf>, EditError> {
+    let found = terminals.iter().map(|&(structure, value)| there(edit, judge, structure, value).map(|(_, notch)| notch));
+    found.collect::<Result<_, _>>().map_err(|error| error.of("terminals"))
+}
+
+/// Writes `input total.k at y` for the value `name` that enters the structure at `loc`, in place of the entry that its notch has, whose
+/// comments it keeps. A structure that `layout` cannot name gets a label. Gives how `layout` names it.
+fn write(edit: &mut Edit, judge: &dyn Judge, loc: &Loc, name: Name, y: i64, edited: &mut Edited) -> Result<Designation, EditError> {
+    let statement = scope::statement(edit.body_function()?, loc).map(|statement| statement.id);
     let mut labelled = Labelled::default();
-    let designation = designate(edit, judge, &loc, &mut labelled)?;
+    let designation = designate(edit, judge, loc, &mut labelled)?;
     labels_given(edit, &labelled.given, edited);
     let same: HashSet<Id> = named(edit, edit.body_function()?)
         .into_iter()
-        .filter(|(_, notch)| Some(notch.structure) == statement && notch.name == value.name)
+        .filter(|(_, notch)| Some(notch.structure) == statement && notch.name == name)
         .map(|(item, _)| item)
         .collect();
     let height = coordinate(edit, y);
     let kind = LayoutKind::Notch {
         id: edit.id(),
         node: NodeRef { id: edit.id(), is_label: designation.is_label, name: designation.name },
-        value: value.name,
+        value: name,
         y: height,
     };
     let (layout_id, item_id) = (edit.id(), edit.id());
@@ -240,8 +306,7 @@ pub(crate) fn enter(edit: &mut Edit, judge: &dyn Judge, (from, structure): (&str
         Some(item) => item.kind = kind,
         None => layout.items.push(LayoutItem { id: item_id, comments: Attached::default(), kind }),
     }
-    edited.names.insert("wire", format!("{} -> {}.{}", edit.text(value.name), shown(edit, designation), edit.text(value.name)));
-    Ok(())
+    Ok(designation)
 }
 
 /// A notch that nothing in its structure reads, which its entry alone keeps.
@@ -316,15 +381,16 @@ fn names_of(function: &Function, name: Name, body: &[Step]) -> Vec<Name> {
     names
 }
 
-/// The entries of the notches of these structures whose value something inside reads: those whose height Arrange takes away. That of a
+/// The entries of the notches that `asked` takes, by where their structure is, and whose value something inside reads: those whose height Arrange takes away. That of a
 /// notch that nothing reads is what keeps it, as the end of an open wire keeps that (commands.md 9.11).
-pub(crate) fn arranged(edit: &Edit, judge: &dyn Judge, function: &Function, structures: &dyn Fn(&Loc) -> bool) -> HashSet<Id> {
+pub(crate) fn arranged(edit: &Edit, judge: &dyn Judge, function: &Function, asked: &dyn Fn(&Loc, &NotchOf) -> bool) -> HashSet<Id> {
     if edit.notches.is_empty() {
         return HashSet::new();
     }
     let lines = locs_by_id(function);
     let read = read_there(edit, judge, function, edit.notches.values());
-    let is_arranged = |notch: &NotchOf| lines.get(&notch.structure).is_some_and(|loc| structures(loc) && read.contains(&(loc.clone(), notch.value)));
+    let is_arranged =
+        |notch: &NotchOf| lines.get(&notch.structure).is_some_and(|loc| asked(loc, notch) && read.contains(&(loc.clone(), notch.value)));
     edit.notches.iter().filter(|(_, notch)| is_arranged(notch)).map(|(item, _)| *item).collect()
 }
 

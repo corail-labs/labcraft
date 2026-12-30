@@ -6224,6 +6224,8 @@ mod search;
 #[cfg(feature = "native-windows")]
 #[path = "window/sides.rs"]
 mod sides;
+#[path = "window/sliding_notch.rs"]
+mod sliding_notch;
 #[path = "window/start_page.rs"]
 mod start_page;
 #[path = "window/structures.rs"]

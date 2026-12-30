@@ -62,7 +62,7 @@ fn middle(drawn: &Drawing, caption: &str) -> Pos2 {
 }
 
 /// A click on a square selects it alone, whatever a click on a terminal does, and a second click or a drag starts no wire and moves
-/// nothing, neither the structure nor its edge.
+/// neither the structure nor its edge.
 #[test]
 fn a_press_on_a_square_takes_the_square_alone() {
     for (text, count, view) in
@@ -86,7 +86,15 @@ fn a_press_on_a_square_takes_the_square_alone() {
             for held in [egui::Modifiers::NONE, egui::Modifiers::COMMAND, egui::Modifiers::ALT] {
                 let (ctx, mut canvas) = canvas_of(&drawn);
                 let intents = drag_holding(&ctx, &mut canvas, (at, at + Vec2::new(40.0, 48.0)), 1.0, held, &Shown::default());
-                assert_eq!(intents, Vec::new(), "a drag from {at:?}, {held:?}");
+                // That of `k`, the one outer value, slides; another says why it stays. The arms unfolded give it no height (spec 11).
+                let slides = text == LOOP || view.tabs;
+                let of_k = drawn.ports.iter().any(|port| port.caption == "k" && port.square.is_some_and(|area| fields::units(area).center() == at));
+                match intents.as_slice() {
+                    [Intent::MoveTerminal { terminal, .. }] => assert!(of_k && slides && terminal.ends_with(".k"), "{at:?}, {held:?}: {terminal}"),
+                    [Intent::Say(why)] if of_k => assert!(!slides && why.contains("tabs"), "{at:?}, {held:?}: {why}"),
+                    [Intent::Say(why)] => assert!(why.starts_with("Only the square of an outer value slides"), "{at:?}, {held:?}: {why}"),
+                    other => panic!("a drag from {at:?}, {held:?}: {other:?}"),
+                }
             }
         }
     }
@@ -354,5 +362,57 @@ fn a_gather_of_an_output_of_the_function_takes_its_declared_type() {
         };
         assert_eq!((said("a", "all"), said("b", "all")), (Some("`[u8]` where `[u16]` is expected".to_owned()), None), "{collected}");
         assert_eq!((said("a", "top"), said("b", "top")), (None, None), "{collected}");
+    }
+}
+
+/// The menu of the square of an outer value gives its height back to the placement: greyed without an entry, and on one that nothing reads,
+/// which its entry alone keeps. Its tooltip says the entry.
+#[test]
+fn the_square_of_an_outer_value_says_its_entry() {
+    let unread = LOOP.replace("core.mul(v, k)", "core.mul(v, 2.0)");
+    for (text, entry, offered) in [(LOOP, "", false), (LOOP, "input n.k at 200", true), (unread.as_str(), "input n.k at 200", false)] {
+        // The loop has four outputs: a label names it.
+        let text = text.replace("    n, m, all, top = for", "    #sum: n, m, all, top = for");
+        let entry = entry.replace("n.k", "#sum.k");
+        let layout = if entry.is_empty() { String::new() } else { format!("\nlayout {{\n    {entry}\n}}\n") };
+        let drawn = drawing(&format!("{text}{layout}"), &ViewState::default());
+        let at = middle(&drawn, "k");
+        let (_, menu) = menus::right_clicked(&drawn, at);
+        let free = menu[0].iter().find(|line| line.entry == Entry::RemovePlace).expect("the entry");
+        assert_eq!(free.why.is_none(), offered, "{entry}: {:?}", free.why);
+        let square = wiring::square_at(&drawn, at, &|_| true).expect("the square");
+        let said = crate::parts::square_says(&drawn, square).expect("its tooltip");
+        let fixed = if entry.is_empty() { String::new() } else { format!("\nHeight fixed (`{entry}` in `layout`)") };
+        assert_eq!(said, format!("outer value k{fixed}"));
+    }
+}
+
+/// A new drawing that comes during the drag has the notch elsewhere, 56 lower: the drag goes on from the press, so a drop where it was pressed
+/// writes that height, 96, and one where the drawing now has it writes nothing.
+#[test]
+fn a_notch_dragged_goes_on_over_a_new_drawing() {
+    let at = |y: i64| {
+        let text = format!(
+            "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (out: [f64]) {{\n    out = for v in xs {{\n        w = core.mul(v, k)\n        collect w\n    }}\n}}\n\nlayout {{\n    frame out size (240, 240)\n    input out.k at {y}\n    node out at (120, 40)\n}}\n"
+        );
+        drawing(&text, &ViewState::default())
+    };
+    for (by, asked) in [(0.0, Some(96)), (56.0, None), (72.0, Some(168))] {
+        let drawn = at(96);
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let shown = Shown::default();
+        let from = middle(&drawn, "k");
+        let button =
+            |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        frame_shown(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(from), button(from, true)], &shown);
+        let moved = |by: f32| egui::Event::PointerMoved(from + Vec2::new(0.0, by));
+        frame_shown(&ctx, &mut canvas, 1.1, vec![moved(16.0)], &shown);
+        frame_shown(&ctx, &mut canvas, 1.2, vec![moved(32.0)], &shown);
+        canvas.set_drawing(at(152), false);
+        // The canvas follows what the new drawing shifts: here nothing.
+        frame_shown(&ctx, &mut canvas, 1.3, vec![moved(by)], &shown);
+        let (_, _, intents) = frame_shown(&ctx, &mut canvas, 1.4, vec![moved(by), button(from + Vec2::new(0.0, by), false)], &shown);
+        let expected: Vec<Intent> = asked.map(|y| Intent::MoveTerminal { terminal: "input out.k".to_owned(), y }).into_iter().collect();
+        assert_eq!(intents, expected, "a drop {by} below the press");
     }
 }

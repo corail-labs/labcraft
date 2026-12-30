@@ -72,6 +72,8 @@ pub(crate) fn terminal_of_a_part(drawing: &Drawing, placed: usize, port: usize) 
     Some(found).filter(|found| !found.part.is_empty()).or_else(|| drawing.ports.get(found.facing?).filter(|other| !other.part.is_empty()))
 }
 
+pub(crate) const NO_COMMAND_NAMES_IT: &str = "No command names this structure: give it a label first";
+
 /// Why the only clause of a `for` stays.
 const ONLY_CLAUSE: &str = "It is the only clause of the `for`: delete the `for` instead";
 
@@ -81,7 +83,7 @@ const ONLY_CLAUSE: &str = "It is the only clause of the `for`: delete the `for` 
 pub(crate) fn removed_by_its_square(drawing: &Drawing, port: usize) -> Option<Result<(String, String), String>> {
     let found = drawing.ports.get(port)?;
     let Some(menu) = PartsMenu::of(drawing, found.placed?, None, Some(port), &|_| true) else {
-        return Some(Err("No command names this structure: give it a label first".to_owned()));
+        return Some(Err(NO_COMMAND_NAMES_IT.to_owned()));
     };
     let name = &found.caption;
     Some(match menu.part {
@@ -105,8 +107,24 @@ fn gives_an_output(drawing: &Drawing, port: &Port) -> bool {
     !port.frame && !crate::wiring::is_notch(drawing, port)
 }
 
-/// What the tooltip of a square says, by the terminal `port` that stands for it: what the structure does with the value.
+/// What the tooltip of a square says, by the terminal `port` that stands for it: what the structure does with the value, and the entry of
+/// `layout` that fixes its height.
 pub(crate) fn square_says(drawing: &Drawing, port: usize) -> Option<String> {
+    let kind = square_kind(drawing, port)?;
+    let found = drawing.ports.get(port)?;
+    if !found.fixed {
+        return Some(kind);
+    }
+    let entry = crate::edge::notch_named(drawing, port).ok();
+    let origin = found.placed.and_then(|placed| drawing.placed.get(placed)).map(|node| node.corner().1);
+    Some(match entry.zip(origin) {
+        Some((entry, origin)) => format!("{kind}\nHeight fixed (`{entry} at {}` in `layout`)", crate::rerouting::unit(found.y - origin)),
+        None => kind,
+    })
+}
+
+/// What the structure does with the value of the square that the terminal `port` stands for: `carry sum`, `outer value k`.
+pub(crate) fn square_kind(drawing: &Drawing, port: usize) -> Option<String> {
     let found = drawing.ports.get(port)?;
     let part = found.placed.and_then(|placed| terminal_of_a_part(drawing, placed, port)).map(|found| found.part.as_str());
     Some(match part.and_then(|part| part.split_once(' ')) {

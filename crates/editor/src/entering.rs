@@ -68,6 +68,16 @@ fn terminal_at() -> f32 {
     labcraft_diagram::crossing_terminal_at() as f32 / 100.0
 }
 
+/// The heights that a square can take on an edge from `top` down to `bottom`, on the grid, the lowest and the highest, and those of the
+/// others, `taken`: in units, from the height `origin`. Half a place from the header and from the bottom, which goes down when no height is
+/// free.
+pub(crate) fn room((top, bottom): (i64, i64), taken: &[i64], origin: i64) -> ((i64, i64), Vec<i64>) {
+    let (grid, half) = (GRID as i64, PLACE / 2);
+    let low = ((top - origin).div_euclid(100) + half + grid - 1).div_euclid(grid) * grid;
+    let high = (((bottom - origin).div_euclid(100) - half).div_euclid(grid) * grid).max(low);
+    ((low, high), taken.iter().map(|y| crate::rerouting::unit(y - origin)).collect())
+}
+
 /// The left edge that a wire from `source` is over at `at`, within `reach`, both in units, among `entrances`: the nearest one shown, the
 /// innermost of two at one place.
 pub(crate) fn under(
@@ -87,12 +97,8 @@ pub(crate) fn under(
     let each = held.is_some_and(|body| body.each) && source.is_array();
     let origin = node.corner().1;
     let (left, top, bottom) = entrance.edge;
-    let others: Vec<i64> = entrance.taken.iter().map(|y| crate::rerouting::unit(y - origin)).collect();
-    // On the grid, half a place from the header and from the bottom, which goes down when no height is free.
-    let (grid, half) = (GRID as i64, PLACE / 2);
-    let low = ((top - origin).div_euclid(100) + half + grid - 1).div_euclid(grid) * grid;
-    let high = (((bottom - origin).div_euclid(100) - half).div_euclid(grid) * grid).max(low);
-    let y = nearest_free_within((at.y - origin as f32 / 100.0).round() as i64, (low, high), &others);
+    let (range, others) = room((top, bottom), &entrance.taken, origin);
+    let y = nearest_free_within((at.y - origin as f32 / 100.0).round() as i64, range, &others);
     Some(Entry {
         entrance: entrance.clone(),
         y,

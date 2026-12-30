@@ -940,7 +940,8 @@ pub struct Port {
     #[cfg_attr(feature = "serde", serde(default))]
     pub read: bool,
     /// For a terminal of the frame of the function: whether an `input x at y` or `output x at y` entry fixes its height
-    /// (spec 11), which the editor marks with a pin (notation 2.4). False for another terminal.
+    /// (spec 11), which the editor marks with a pin (notation 2.4). For the terminal outside of a notch, whether `input total.k at y` does.
+    /// False for another terminal.
     #[cfg_attr(feature = "serde", serde(default))]
     pub fixed: bool,
     /// For an input whose wires read fields of the values where they start (`step.high`, notation 3.3): the pill of each, in the order of

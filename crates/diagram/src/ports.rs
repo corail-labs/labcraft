@@ -232,7 +232,9 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 arm: String::new(),
                 part: String::new(),
                 read: false,
-                fixed: false,
+                // The heights that `layout` gives are those of a loop and of the tabs (notation 5.2).
+                fixed: (loop_body.is_some() || context.tabs.contains(&index))
+                    && graph.notches_at.get(&index).is_some_and(|fixed| fixed.contains_key(&input)),
                 latent: false,
                 pills: pills.remove(&(index, input)).unwrap_or_default(),
                 typed: terminal.seldom().typed,
@@ -252,6 +254,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                     frame: true,
                     notch: true,
                     name: port.enters_as().to_owned(),
+                    fixed: false,
                     ..port.clone()
                 });
             }
@@ -997,7 +1000,7 @@ pub struct Entrance {
     pub structure: usize,
     /// Its left edge under the header and the tabs, in hundredths: across, from the top down to the bottom.
     pub edge: (i64, i64, i64),
-    /// The heights on that edge of the other squares, and of the values that the arms bind there.
+    /// The heights on that edge of the other squares, of the terminals of the header that go under it, and of the values that the arms bind there.
     pub taken: Vec<i64>,
     /// The arm in tabs that holds the structure, by its index in [`Drawing::arms`]: it shows only when that arm does.
     pub within: Option<usize>,
@@ -1018,6 +1021,38 @@ pub enum Notched {
     Refused(Refusal),
 }
 
+/// Whether `port` stands on the left edge of its structure: a square there, a terminal of its header, which an `events` of several sources has
+/// under its tabs too, or a value that an arm binds.
+fn stands_on_the_left(port: &Port) -> bool {
+    if port.frame { !port.input } else { port.input && !port.order }
+}
+
+/// The left edge of the structure `node` under its header and its tabs, in hundredths: across, from the top down to the bottom.
+fn left_edge(drawing: &Drawing, node: &crate::Placed) -> (i64, i64, i64) {
+    let in_tabs = drawing.arms.iter().any(|arm| arm.structure == node.key);
+    let top = node.y + style::frame_header() + if in_tabs { style::tab_row() } else { 0 };
+    (node.x, top, node.y + node.height)
+}
+
+/// Whether `input total.k at y` gives a notch of the structure `node` its height (spec 11): on a loop, and in tabs; the placement chooses with
+/// the arms unfolded (notation 5.2).
+pub fn takes_heights(drawing: &Drawing, node: &crate::Placed) -> bool {
+    let looping = node.holds.first().and_then(|&body| drawing.bodies.get(body)).is_some_and(|body| body.looping);
+    looping || drawing.arms.iter().any(|arm| arm.structure == node.key)
+}
+
+/// Where the notch whose terminal outside is `notch`, by its index in [`Drawing::ports`], can slide: the left edge of its structure, as
+/// [`Entrance::edge`] gives it, and the heights there of the others, as [`Entrance::taken`].
+pub fn beside_a_notch(drawing: &Drawing, notch: usize) -> Option<((i64, i64, i64), Vec<i64>)> {
+    let found = drawing.ports.get(notch)?;
+    let structure = found.placed?;
+    let edge = left_edge(drawing, drawing.placed.get(structure)?);
+    // The terminals of its square, that inside once for each arm in tabs: another square can stand at its height, as the file writes it.
+    let of_it = |port: &Port| port.y == found.y && (port.notch || !port.frame) && port.enters_as() == found.enters_as();
+    let others = drawing.ports.iter().filter(|port| port.placed == Some(structure) && stands_on_the_left(port) && !of_it(port));
+    Some((edge, others.map(|port| port.y).filter(|&y| y >= edge.1).collect()))
+}
+
 /// What each structure that a command names would do with a wire from the output `from`, as `wire.enter` judges it (commands.md 6.7). Those that
 /// hold the value, or the notch where the wire starts, are left out: it is inside already.
 pub fn entrances(drawing: &Drawing, from: usize) -> Vec<Entrance> {
@@ -1029,7 +1064,7 @@ pub fn entrances(drawing: &Drawing, from: usize) -> Vec<Entrance> {
     let read = read_as(source);
     // What stands on the left edge of each structure.
     let mut heights: HashMap<usize, Vec<i64>> = HashMap::new();
-    for port in drawing.ports.iter().filter(|port| if port.frame { !port.input } else { port.input && port.square.is_some() }) {
+    for port in drawing.ports.iter().filter(|port| stands_on_the_left(port)) {
         if let Some(structure) = port.placed {
             heights.entry(structure).or_default().push(port.y);
         }
@@ -1079,10 +1114,8 @@ pub fn entrances(drawing: &Drawing, from: usize) -> Vec<Entrance> {
                 )),
                 None => Notched::Not,
             };
-            let in_tabs = drawing.arms.iter().any(|arm| arm.structure == node.key);
-            let top = node.y + style::frame_header() + if in_tabs { style::tab_row() } else { 0 };
-            let taken = heights.get(&structure).into_iter().flatten().copied().filter(|&y| y >= top).collect();
-            let edge = (node.x, top, node.y + node.height);
+            let edge = left_edge(drawing, node);
+            let taken = heights.get(&structure).into_iter().flatten().copied().filter(|&y| y >= edge.1).collect();
             Entrance { structure, edge, taken, within: outward(drawing, node.body).find_map(|body| shown_by(drawing, body)), refusal, notch }
         })
         .collect()

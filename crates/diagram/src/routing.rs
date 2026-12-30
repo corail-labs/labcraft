@@ -49,6 +49,19 @@ pub struct Routing {
     pub(crate) bodies: usize,
     /// By wire: how the drawing draws it, once it does.
     pub(crate) drawn: Vec<Option<WireDrawn>>,
+    /// Of a body whose nodes the file does not place: the columns that its routes were made in, for what leaves them there, a notch that
+    /// slides.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub(crate) columns: Option<Columns>,
+}
+
+/// The columns of the nodes of a body that the file does not place, in their order, how many there are, and where each channel starts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub(crate) struct Columns {
+    pub of: Vec<usize>,
+    pub count: usize,
+    pub channel_at: Vec<i64>,
 }
 
 /// Where a node of a body stands, from the corner of the frame, and what it reaches across and up and down.
@@ -301,6 +314,34 @@ impl Routing {
             .iter()
             .map(|&node| if moves(&node) { Standing { x: node.x + by.0, y: node.y + by.1, fixed: true, ..node } } else { node })
             .collect()
+    }
+
+    /// The same, a notch moved by `by` along its edge from the height `y`: with `structure`, a node by its index in
+    /// [`crate::Drawing::placed`], one of that structure, which the wires of this body reach; without, one of the frame of this body, a loop,
+    /// which they leave.
+    pub(crate) fn notch_moved(&self, structure: Option<usize>, y: i64, by: i64) -> Routing {
+        let mut moved = self.clone();
+        for (from, leaves, to, reaches) in moved.ends.iter_mut().flatten() {
+            match (structure, *to) {
+                (None, _) if *from == Anchor::Left && leaves.y == y => *leaves = leaves.moved(0, by),
+                (Some(_), Anchor::Node(local)) => {
+                    let node = self.nodes.get(local).filter(|node| node.placed == structure);
+                    if reaches.x <= 0 && node.is_some_and(|node| node.y + reaches.y == y) {
+                        *reaches = reaches.moved(0, by);
+                    }
+                }
+                _ => {}
+            }
+        }
+        moved
+    }
+
+    /// Its routes, its nodes where they stand, as the drawing makes them.
+    pub(crate) fn routes_again(&self) -> Vec<Routed> {
+        match &self.columns {
+            Some(Columns { of, count, channel_at }) => self.drawn_to_the_left_edge(self.routes_in(of, *count, channel_at, &[]).1),
+            None => self.routes_where_they_stand(&self.nodes, None).1,
+        }
     }
 
     /// What routing it again reads: its nodes, its wires and the waypoints of the file. The preview of a drag routes a
