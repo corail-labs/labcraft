@@ -1168,8 +1168,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   Its help is under its inspector, and F1 in it shows both.
   While every function has its window, F1 in the window of the project, which has no `Inspector`, shows the help
   in the window of the function used last, which comes to the front; with none open, the status bar says so.
-- **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
-  than that screen, each a little lower and to the right of the one before, so that the bar of each can be taken.
+- **A screen unplugged**. On Windows, the system brings the windows that were on it to a screen that is there, and puts
+  them back when that screen returns; LabCraft adds nothing to it.
 - **Every function in its window** (#472): a mode for those who work on several screens, or like a window for
   each thing.
   - It is a setting of the user, `view.functions_in_windows` ([commands.md](commands.md) 9.7), off by default; its button
