@@ -85,6 +85,10 @@ jobs:
       # The hook of the agents is Python, standard library only (xtask/src/hooks.rs).
       - name: Tests of the hooks
         run: cargo xtask hooks
+      # The service that receives a report sent from LabCraft: one file of JavaScript, against a GitHub that is none, with the
+      # Node.js of the runner (relay/README.md).
+      - name: Tests of the relay
+        run: node --test relay/test/worker.test.mjs
       - name: Formatting, repository checks and clippy
         run: cargo xtask lint
 

@@ -446,7 +446,7 @@ The workflow `checks` runs the parts of `cargo xtask ci` side by side, one job e
 workflow, any finding an error, at a version pinned with the SHA-256 of its archive, and so is the `shellcheck` it gives
 to each `run:` step (without pyflakes), so that the findings are those of these versions alone; the parser of
 PowerShell on every `.ps1` of `packaging/`, through
-`.github/scripts/parse-powershell.ps1`; then `cargo xtask hooks` and `cargo xtask lint`), `stack` (`cargo xtask stack`), `test` (`cargo xtask test`, with `cargo-nextest`) and `release`
+`.github/scripts/parse-powershell.ps1`; then `cargo xtask hooks`, the tests of `relay/` with Node.js, and `cargo xtask lint`), `stack` (`cargo xtask stack`), `test` (`cargo xtask test`, with `cargo-nextest`) and `release`
 (`bounds`, `wasm` and the figures of the viewer) and `web` (`cargo xtask web` and `web-smoke`, which keeps the site
 built to download, section 11.5). A last job, `checks`, passes only when the five passed, or were skipped for prose (below). It runs
 even when one of them failed or was cancelled, since GitHub counts a skipped required check as passed, and it is
