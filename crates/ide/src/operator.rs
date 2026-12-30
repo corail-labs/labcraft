@@ -264,6 +264,7 @@ mod tests {
             warnings: 0,
             needs: needs.iter().map(|name| (*name).to_owned()).collect(),
             inputs: inputs.iter().map(|name| (*name).to_owned()).collect(),
+            refused: None,
             external: false,
             live: true,
             panel: true,

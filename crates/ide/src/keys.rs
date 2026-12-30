@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::areas::AREAS;
 use crate::pane::PANELS;
+use crate::refused::NoRun;
 use crate::table::{self, Acts};
 
 /// `Download`, a command of the window: the project held in memory as a zip, on the web only (ide.md 12).
@@ -409,7 +410,7 @@ pub struct Offers {
     /// Why the diagram shown cannot be exported now; none when it can.
     pub no_export: Option<&'static str>,
     /// Why `Run` starts no run of the function shown now; none when it does.
-    pub no_run: Option<String>,
+    pub no_run: Option<NoRun>,
 }
 
 impl Offers {
@@ -520,7 +521,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
         entries(&["view.operator_window"]),
     ];
     let run = vec![
-        [or_why(RUN, offers.no_run.as_deref())].into_iter().chain(entries(&[STOP, RECORD, REAL_TIME])).collect(),
+        [or_why(RUN, offers.no_run.as_ref().map(NoRun::said).as_deref())].into_iter().chain(entries(&[STOP, RECORD, REAL_TIME])).collect(),
         entries(&["view.open_trace", OPEN_TRACE]),
         // It shows the panel, and never folds it as `View` does.
         vec![entry(REAL_HARDWARE), entry(show_panel("build"))],

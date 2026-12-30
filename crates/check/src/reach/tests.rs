@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use labcraft_types::{Interner, Limits};
 
-use crate::{Checked, Content, Found, Libraries, LibrarySource, Origin, SourceFile, Unresolved, check, check_for_run};
+use crate::{Checked, Content, Found, Libraries, LibrarySource, Origin, Refusal, SourceFile, Unresolved, check, check_for_run};
 
 fn file(shown: &str, text: &str) -> SourceFile {
     SourceFile { shown: shown.to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) }
@@ -43,9 +43,16 @@ fn dependency(g: &[&str], k: &[&str]) -> Dependency {
     ])
 }
 
+/// Every program of these tests also holds [`Checked::refusals`] to the rule of a run: it refuses the functions that
+/// [`Reach::refuses`](crate::Reach::refuses) does, each one walked by itself.
 fn for_run(root: LibrarySource, libraries: &dyn Libraries) -> (Checked, Interner) {
     let mut names = Interner::new();
     let checked = check_for_run(root, libraries, &mut names, &Limits::default());
+    for (index, refusal) in checked.refusals().iter().enumerate() {
+        if !matches!(checked.files[index].file.decl, labcraft_graph::Decl::Type(_)) {
+            assert_eq!(refusal.is_some(), checked.reach(index).refuses(&checked, false), "{}", checked.files[index].shown);
+        }
+    }
     (checked, names)
 }
 
@@ -316,4 +323,52 @@ fn a_type_that_holds_an_error_refuses_the_run() {
     let reach = checked.reach(main);
     assert!(reach.unresolved.contains(&Unresolved::Type { file: u32::try_from(main).unwrap() }), "{:?}", reach.unresolved);
     assert!(reach.refuses(&checked, false));
+}
+
+/// The error that refuses a function is its own, else the nearest one by its calls; one that no call reaches refuses nothing,
+/// and calls in a circle end. The check of the folder alone says the same as the check for a run.
+#[test]
+fn a_refusal_names_the_nearest_error() {
+    let files = || {
+        vec![
+            file("a.lcf", &function("a", &[], "() -> (r: i32)", &["r = b()"])),
+            file("b.lcf", &function("b", &[], "() -> (r: i32)", &["r = c()"])),
+            file("c.lcf", &function("c", &[], "() -> (r: i32)", &["r = nowhere(1)"])),
+            file("both.lcf", &function("both", &[], "() -> (r: i32)", &["x = b()", "r = nowhere(x)"])),
+            file("alone.lcf", &function("alone", &[], "() -> (r: i32)", &["r = 1"])),
+            file("of_a_type.lcf", &function("of_a_type", &[], "(p: Place) -> (r: i32)", &["r = 1"])),
+            file("Place.lct", "labcraft 1\n\ntype Place = struct { x: nowhere }\n"),
+        ]
+    };
+    let mut names = Interner::new();
+    let folder_alone = check(folder("", files()), &Dependency(Vec::new()), &mut names, &Limits::default());
+    let (checked, _) = for_run(folder("", files()), &Dependency(Vec::new()));
+    for checked in [&checked, &folder_alone] {
+        let refusals = checked.refusals();
+        let of = |name: &str| {
+            let at = checked.files.iter().position(|file| file.shown == format!("{name}.lcf")).unwrap();
+            refusals[at].map(|refusal| match refusal {
+                Refusal::Error(file) => checked.files[file].shown.clone(),
+                Refusal::Elsewhere(file) => format!("elsewhere than {}", checked.files[file].shown),
+            })
+        };
+        assert_eq!(["a", "b", "c"].map(of), [Some("c.lcf".to_owned()), Some("c.lcf".to_owned()), Some("c.lcf".to_owned())]);
+        assert_eq!(of("both").as_deref(), Some("both.lcf"));
+        assert_eq!(of("alone"), None);
+        assert!(of("of_a_type").is_some());
+    }
+}
+
+/// `core.add` as a file writes it, a function of a sub-library with its name before, and none where no call stands.
+#[test]
+fn a_call_is_named_by_its_place() {
+    let mut root = folder("", vec![file("f.lcf", &function("f", &["core", "sub"], "() -> (r: i32, s: i32)", &["r = core.add(1)", "s = sub.g()"]))]);
+    root.sub_libraries.push(folder("sub", vec![file("sub/g.lcf", &function("g", &[], "(x: i32) -> (r: i32)", &["r = x"]))]));
+    let (checked, names) = for_run(root, &Dependency(Vec::new()));
+    let spans: Vec<_> = checked.report.diagnostics().iter().map(|diagnostic| diagnostic.span.unwrap()).collect();
+    let f = checked.function_named("f", &names).unwrap();
+    let called: Vec<_> = spans.iter().map(|span| checked.called_at(f, *span, &names)).collect();
+    assert_eq!(called, [Some("core.add".to_owned()), Some("sub.g".to_owned())], "{:?}", checked.report.diagnostics());
+    let nowhere = labcraft_types::Span { start: spans[0].start, end: spans[1].end };
+    assert_eq!(checked.called_at(f, nowhere, &names), None);
 }

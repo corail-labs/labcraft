@@ -17,6 +17,17 @@ pub fn entry(ui: &mut Ui, id: &str, key: Option<&str>, can: Result<(), String>) 
     named(ui, table::short(id), key, can)
 }
 
+/// [`entry`] greyed for an error of the program, `why`: chosen all the same, it leads there.
+pub fn leading(ui: &mut Ui, id: &str, key: Option<&str>, why: &str) -> bool {
+    let button = egui::Button::new(egui::RichText::new(table::short(id)).color(ui.visuals().weak_text_color()));
+    let button = if let Some(key) = key { button.shortcut_text(key) } else { button };
+    let chosen = ui.add(button).on_hover_text(why).clicked();
+    if chosen {
+        ui.close();
+    }
+    chosen
+}
+
 /// [`entry`] by a name of its own.
 pub fn named(ui: &mut Ui, name: &str, key: Option<&str>, can: Result<(), String>) -> bool {
     let button = egui::Button::new(name);

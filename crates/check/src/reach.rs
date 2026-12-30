@@ -4,9 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_graph::Decl;
-use labcraft_types::{Interner, LibraryId, Name, Ty, TyId, normalize};
+use labcraft_types::{Interner, LibraryId, Name, Span, Ty, TyId, normalize};
 
-use crate::{Checked, Meaning};
+use crate::{Checked, CheckedFile, Meaning};
 
 /// What a run of one function reaches, by index in `Checked::files`, each file once, in the order it is found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -32,6 +32,25 @@ pub enum Unresolved {
     Elsewhere { file: u32 },
 }
 
+/// Why a run of a function would be refused ([`Checked::refusals`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// An error in this file of `Checked::files`, the nearest to the function by its calls and its types, or in the
+    /// manifest of the library of that file.
+    Error(usize),
+    /// This file, which it reaches, leans on a file that did not read, or whose declaration has an error.
+    Elsewhere(usize),
+}
+
+/// What a file reaches by itself.
+#[derive(Default)]
+struct Direct {
+    functions: Vec<u32>,
+    types: Vec<TyId>,
+    unresolved_call: bool,
+    unresolved_type: bool,
+}
+
 impl Reach {
     /// Whether `docs/cli.md`, 6.1, refuses the run: an error in what it reaches, its types included, or what could not be
     /// lowered; under `--deny-warnings`, also a warning in a reached file of the folder given. A warning in a dependency
@@ -41,7 +60,7 @@ impl Reach {
         if !self.unresolved.is_empty() {
             return true;
         }
-        let checked_library = |file: &crate::CheckedFile| checked.libraries.get(file.library as usize).is_some_and(|library| library.checked);
+        let checked_library = |file: &CheckedFile| checked.libraries.get(file.library as usize).is_some_and(|library| library.checked);
         // The files of the folder by how they are shown, which a copy shares.
         let of_the_folder: std::collections::HashMap<&str, usize> = if deny_warnings {
             checked.files.iter().enumerate().filter(|(_, file)| checked_library(file)).map(|(index, file)| (file.shown.as_str(), index)).collect()
@@ -100,66 +119,13 @@ impl Checked {
             next += 1;
             reach.functions.push(file);
             let Some(checked) = self.files.get(file as usize) else { continue };
-            let mut unresolved_call = false;
-            let mut unresolved_type = false;
-            let function_of = |library: u32, name: Name| self.libraries.get(library as usize)?.functions.get(&name)?.file;
-            for meaning in checked.resolved.meanings() {
-                let callee = match *meaning {
-                    Meaning::Function { library, name } | Meaning::ArrayOfFunction { library, name } => function_of(library, name),
-                    Meaning::Call(index) => match checked.resolved.calls().get(index as usize).map(|call| call.callee) {
-                        Some(Meaning::Function { library, name }) => function_of(library, name),
-                        Some(Meaning::None) | None => {
-                            unresolved_call = true;
-                            None
-                        }
-                        // A primitive, or a variant built by a call.
-                        Some(_) => None,
-                    },
-                    Meaning::Value(id) => {
-                        unresolved_type |= checked.resolved.ty(id) == TyId::ERROR;
-                        None
-                    }
-                    _ => None,
-                };
-                if let Some(callee) = callee
-                    && seen_files.insert(callee)
-                {
-                    pending_functions.push(callee);
-                }
-            }
-            // The types of its signature, read even when nothing reads an input.
-            let signature = match &checked.file.decl {
-                Decl::Function(function) => Some(function.name),
-                Decl::Extern(function) => Some(function.name),
-                Decl::Type(_) => None,
-            };
-            if let Some(name) = signature
-                && let Some(declared) = self.libraries.get(checked.library as usize).and_then(|library| library.functions.get(&name))
-            {
-                let tys = declared.params.iter().map(|param| param.ty).chain(declared.outputs.iter().map(|output| output.ty));
-                for ty in tys {
-                    unresolved_type |= self.types.has_error(ty);
-                    if seen_types.insert(ty) {
-                        pending_types.push(ty);
-                    }
-                }
-            }
-            // A type that holds the error type, `[Place]` with a `Place` that has an error, is no value a run can make, whatever
-            // passes 3 and 4 marked: a net under every place where they stay silent. The error type alone is also what an id
-            // with no type gets, so only a value says it is unknown (above).
-            for ty in checked.resolved.types() {
-                if *ty == TyId::ERROR {
-                    continue;
-                }
-                unresolved_type |= self.types.has_error(*ty);
-                if seen_types.insert(*ty) {
-                    pending_types.push(*ty);
-                }
-            }
-            if unresolved_call {
+            let direct = self.direct(checked);
+            pending_functions.extend(direct.functions.iter().filter(|callee| seen_files.insert(**callee)));
+            pending_types.extend(direct.types.iter().filter(|ty| seen_types.insert(**ty)));
+            if direct.unresolved_call {
                 reach.unresolved.push(Unresolved::Call { file });
             }
-            if unresolved_type {
+            if direct.unresolved_type {
                 reach.unresolved.push(Unresolved::Type { file });
             }
             if checked.resolved.leans_elsewhere() {
@@ -168,34 +134,195 @@ impl Checked {
         }
         // The types, down to the `.lct` files that declare them.
         while let Some(ty) = pending_types.pop() {
-            let mut children: Vec<TyId> = match self.types.get(ty) {
-                Ty::Array { element: child, .. } | Ty::Waveform(child) | Ty::Queue(child) | Ty::Notifier(child) | Ty::Ref(child) => vec![*child],
-                Ty::Struct(fields) => fields.iter().map(|(_, ty)| *ty).collect(),
-                Ty::Enum(variants) => variants.iter().flat_map(|variant| variant.values.iter().copied()).collect(),
-                Ty::Function { params, outputs } => params.iter().map(|param| param.ty).chain(outputs.iter().copied()).collect(),
-                Ty::Named { library, name } => {
-                    let declared = libraries.get(library).and_then(|index| self.libraries.get(*index));
-                    if let Some(file) = declared.and_then(|declared| declared.type_files.get(name))
-                        && seen_files.insert(*file)
-                    {
-                        reach.types.push(*file);
-                    }
-                    declared.and_then(|declared| declared.types.get(name)).map(|declared| declared.definition).into_iter().collect()
-                }
-                Ty::Error
-                | Ty::Bool
-                | Ty::Number { .. }
-                | Ty::String
-                | Ty::Bytes
-                | Ty::Timestamp
-                | Ty::Duration
-                | Ty::ErrorValue
-                | Ty::Variable(_) => Vec::new(),
-            };
+            let (file, mut children) = self.parts(ty, &libraries);
+            if let Some(file) = file.filter(|file| seen_files.insert(*file)) {
+                reach.types.push(file);
+            }
             children.retain(|child| seen_types.insert(*child));
             pending_types.append(&mut children);
         }
         reach
+    }
+
+    /// What this file calls and names itself, and the types it uses, each once.
+    fn direct(&self, checked: &CheckedFile) -> Direct {
+        let mut direct = Direct::default();
+        let mut seen_functions: HashSet<u32> = HashSet::new();
+        let mut seen_types: HashSet<TyId> = HashSet::new();
+        let function_of = |library: u32, name: Name| self.libraries.get(library as usize)?.functions.get(&name)?.file;
+        for meaning in checked.resolved.meanings() {
+            let callee = match *meaning {
+                Meaning::Function { library, name } | Meaning::ArrayOfFunction { library, name } => function_of(library, name),
+                Meaning::Call(index) => match checked.resolved.calls().get(index as usize).map(|call| call.callee) {
+                    Some(Meaning::Function { library, name }) => function_of(library, name),
+                    Some(Meaning::None) | None => {
+                        direct.unresolved_call = true;
+                        None
+                    }
+                    // A primitive, or a variant built by a call.
+                    Some(_) => None,
+                },
+                Meaning::Value(id) => {
+                    direct.unresolved_type |= checked.resolved.ty(id) == TyId::ERROR;
+                    None
+                }
+                _ => None,
+            };
+            direct.functions.extend(callee.filter(|callee| seen_functions.insert(*callee)));
+        }
+        // The types of its signature, read even when nothing reads an input.
+        let signature = match &checked.file.decl {
+            Decl::Function(function) => Some(function.name),
+            Decl::Extern(function) => Some(function.name),
+            Decl::Type(_) => None,
+        };
+        let declared = signature.and_then(|name| self.libraries.get(checked.library as usize)?.functions.get(&name));
+        let of_signature = declared
+            .into_iter()
+            .flat_map(|declared| declared.params.iter().map(|param| param.ty).chain(declared.outputs.iter().map(|output| output.ty)));
+        // A type that holds the error type, `[Place]` with a `Place` that has an error, is no value a run can make, whatever
+        // passes 3 and 4 marked: a net under every place where they stay silent. The error type alone is also what an id
+        // with no type gets, so only a value says it is unknown (above).
+        let of_ids = checked.resolved.types().iter().copied().filter(|ty| *ty != TyId::ERROR);
+        for ty in of_signature.chain(of_ids) {
+            if seen_types.insert(ty) {
+                direct.unresolved_type |= self.types.has_error(ty);
+                direct.types.push(ty);
+            }
+        }
+        direct
+    }
+
+    /// The `.lct` file that declares this type, when there is one, and the types it is made of. `libraries`, their indexes.
+    fn parts(&self, ty: TyId, libraries: &HashMap<LibraryId, usize>) -> (Option<u32>, Vec<TyId>) {
+        let mut file = None;
+        let children = match self.types.get(ty) {
+            Ty::Array { element: child, .. } | Ty::Waveform(child) | Ty::Queue(child) | Ty::Notifier(child) | Ty::Ref(child) => vec![*child],
+            Ty::Struct(fields) => fields.iter().map(|(_, ty)| *ty).collect(),
+            Ty::Enum(variants) => variants.iter().flat_map(|variant| variant.values.iter().copied()).collect(),
+            Ty::Function { params, outputs } => params.iter().map(|param| param.ty).chain(outputs.iter().copied()).collect(),
+            Ty::Named { library, name } => {
+                let declared = libraries.get(library).and_then(|index| self.libraries.get(*index));
+                file = declared.and_then(|declared| declared.type_files.get(name)).copied();
+                declared.and_then(|declared| declared.types.get(name)).map(|declared| declared.definition).into_iter().collect()
+            }
+            Ty::Error | Ty::Bool | Ty::Number { .. } | Ty::String | Ty::Bytes | Ty::Timestamp | Ty::Duration | Ty::ErrorValue | Ty::Variable(_) => {
+                Vec::new()
+            }
+        };
+        (file, children)
+    }
+
+    /// For each file of `files`, why a run that starts at its function is refused, as [`Reach::refuses`] judges it without
+    /// `--deny-warnings`; none for one that is not, and for a type. In one walk back from the files at fault, so that a
+    /// host asks it for every function at each check, whatever they call. After a plain [`crate::check`], the bodies of
+    /// the dependencies are not there: an error in one of them refuses nothing here.
+    pub fn refusals(&self) -> Vec<Option<Refusal>> {
+        let libraries: HashMap<LibraryId, usize> = self.libraries.iter().enumerate().map(|(index, library)| (library.id, index)).collect();
+        // The places of the walk: the files, then the types, as they are found.
+        let mut at_type: HashMap<TyId, usize> = HashMap::new();
+        let mut types: Vec<TyId> = Vec::new();
+        let mut used_by: Vec<Vec<usize>> = vec![Vec::new(); self.files.len()];
+        let mut errors: Vec<usize> = Vec::new();
+        let mut unresolved: Vec<usize> = Vec::new();
+        let mut cause: Vec<Option<Refusal>> = vec![None; self.files.len()];
+        let faulty = |file: usize| {
+            let library = self.files.get(file).and_then(|file| self.libraries.get(file.library as usize));
+            self.counts_of(file).errors > 0 || library.is_some_and(|library| library.atomic_refused)
+        };
+        let found = |ty: TyId, by: usize, used_by: &mut Vec<Vec<usize>>, types: &mut Vec<TyId>, at_type: &mut HashMap<TyId, usize>| {
+            let at = *at_type.entry(ty).or_insert_with(|| {
+                types.push(ty);
+                used_by.push(Vec::new());
+                used_by.len() - 1
+            });
+            if let Some(users) = used_by.get_mut(at) {
+                users.push(by);
+            }
+        };
+        for (index, file) in self.files.iter().enumerate() {
+            if matches!(file.file.decl, Decl::Type(_)) {
+                continue;
+            }
+            let direct = self.direct(file);
+            for callee in &direct.functions {
+                if let Some(users) = used_by.get_mut(*callee as usize) {
+                    users.push(index);
+                }
+            }
+            for ty in &direct.types {
+                found(*ty, index, &mut used_by, &mut types, &mut at_type);
+            }
+            if faulty(index) {
+                errors.push(index);
+                if let Some(cause) = cause.get_mut(index) {
+                    *cause = Some(Refusal::Error(index));
+                }
+            } else if direct.unresolved_call || direct.unresolved_type || file.resolved.leans_elsewhere() {
+                unresolved.push(index);
+            }
+        }
+        let mut next = 0;
+        while let Some(&ty) = types.get(next) {
+            let at = self.files.len() + next;
+            next += 1;
+            let (file, children) = self.parts(ty, &libraries);
+            for child in children {
+                found(child, at, &mut used_by, &mut types, &mut at_type);
+            }
+            cause.resize(cause.len().max(at + 1), None);
+            if let Some(file) = file.map(|file| file as usize).filter(|file| faulty(*file)) {
+                errors.push(at);
+                if let Some(cause) = cause.get_mut(at) {
+                    *cause = Some(Refusal::Error(file));
+                }
+            }
+        }
+        // From the nearest: an error first, then what was left unknown by a mistake that another file has.
+        for (start, unknown) in [(errors, false), (unresolved, true)] {
+            let mut reached = start;
+            if unknown {
+                reached.retain(|place| cause.get(*place).is_some_and(Option::is_none));
+                for place in &reached {
+                    if let Some(cause) = cause.get_mut(*place) {
+                        *cause = Some(Refusal::Elsewhere(*place));
+                    }
+                }
+            }
+            let mut next = 0;
+            while let Some(&place) = reached.get(next) {
+                next += 1;
+                let why = cause.get(place).copied().flatten();
+                for &user in used_by.get(place).into_iter().flatten() {
+                    if let Some(of_user) = cause.get_mut(user).filter(|of_user| of_user.is_none()) {
+                        *of_user = why;
+                        reached.push(user);
+                    }
+                }
+            }
+        }
+        cause.truncate(self.files.len());
+        cause
+    }
+
+    /// The function called at this place of a file, as a file of another library names it (`core.add`), or by its name alone for
+    /// one of the root.
+    pub fn called_at(&self, file: usize, span: Span, names: &Interner) -> Option<String> {
+        let file = self.files.get(file)?;
+        let mut spans = file.source_map.spans().iter().zip(file.resolved.meanings());
+        let call = spans.find_map(|(at, meaning)| match meaning {
+            Meaning::Call(call) if *at == span => Some(*call),
+            _ => None,
+        })?;
+        match file.resolved.calls().get(call as usize)?.callee {
+            Meaning::Primitive { library, name } => Some(format!("{}.{}", library.as_str(), names.resolve(name))),
+            Meaning::Function { library, name } => {
+                let library = self.libraries.get(library as usize)?.name.as_str();
+                let name = names.resolve(name);
+                Some(if library.is_empty() { name.to_owned() } else { format!("{library}.{name}") })
+            }
+            _ => None,
+        }
     }
 }
 

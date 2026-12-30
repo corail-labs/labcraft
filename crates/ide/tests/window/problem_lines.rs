@@ -42,7 +42,7 @@ fn has_keys(harness: &Harness<'_, State>, text: &str) -> bool {
     keyed(harness).is_some_and(|label| label.starts_with(text))
 }
 
-fn function_shown(harness: &Harness<'_, State>) -> Option<String> {
+pub(super) fn function_shown(harness: &Harness<'_, State>) -> Option<String> {
     harness.state().host.snapshot().view.main.function.clone()
 }
 
@@ -242,7 +242,7 @@ fn deletes(harness: &mut Harness<'_, State>, node: &str) -> bool {
 }
 
 /// The problem that is lit in the list.
-fn lit(harness: &Harness<'_, State>) -> Option<String> {
+pub(super) fn lit(harness: &Harness<'_, State>) -> Option<String> {
     let mut lines = harness.query_all_by_role(Role::TreeItem);
     let of_problems = |label: &String| label.starts_with("error") || label.starts_with("warning");
     lines.find_map(|node| node.accesskit_node().label().filter(|label| of_problems(label) && node.accesskit_node().is_selected() == Some(true)))

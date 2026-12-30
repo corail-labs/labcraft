@@ -53,6 +53,11 @@ impl SourceMap {
         id
     }
 
+    /// The place of each id, by its index.
+    pub fn spans(&self) -> &[Span] {
+        &self.spans
+    }
+
     /// `None` past the end of the map. An id means something only in the map that made it, which this
     /// cannot check.
     pub fn span(&self, id: Id) -> Option<Span> {

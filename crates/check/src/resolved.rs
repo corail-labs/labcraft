@@ -111,6 +111,7 @@ pub struct Resolved {
     /// Shared by the calls of one function, or of one function type, written alone: a million of them cost one list.
     outputs: HashMap<Id, Arc<[TyId]>>,
     leans_elsewhere: bool,
+    leans_on: Option<String>,
     /// Its function reads its panel while it runs: see [`Resolved::reads_panel_live`].
     reads_panel_live: bool,
     /// The panel elements whose `format:` cannot show their type (`LC5021`), by the id of the item.
@@ -136,6 +137,7 @@ impl Resolved {
             coercions: Vec::new(),
             outputs: HashMap::new(),
             leans_elsewhere: false,
+            leans_on: None,
             reads_panel_live: false,
             refused_formats: HashSet::new(),
             refused_wires: HashSet::new(),
@@ -161,8 +163,14 @@ impl Resolved {
         self.meanings.get(id.index()).copied().unwrap_or_default()
     }
 
-    pub(crate) fn lean_elsewhere(&mut self) {
+    pub(crate) fn lean_elsewhere(&mut self, on: Option<String>) {
         self.leans_elsewhere = true;
+        self.leans_on = on;
+    }
+
+    /// The first path of the file that names what a mistake of another file leaves unknown (`g`, `driver.measure`, `Mode.Fast`).
+    pub fn leans_on(&self) -> Option<&str> {
+        self.leans_on.as_deref()
     }
 
     /// Something of this file stays unknown, without a word of its own, because of a mistake that has its diagnostic in another

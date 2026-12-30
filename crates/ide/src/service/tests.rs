@@ -71,6 +71,7 @@ impl Asked {
             warnings: 0,
             needs: Vec::new(),
             inputs: Vec::new(),
+            refused: None,
             external: false,
             live: false,
             panel: false,

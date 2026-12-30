@@ -100,6 +100,7 @@ mod planned;
 mod problems;
 mod project;
 mod queue_depths;
+mod refused;
 mod reopen;
 pub mod report;
 mod running;
@@ -121,6 +122,7 @@ pub use detached::{Sides, opens_windows};
 pub use host::{Host, LastStep, Reply, Snapshot, Texts};
 pub use messages::{Lasting, Notice, Offer};
 pub use pane::Pane;
+pub use refused::{Fault, NoRun, NotRun};
 pub use reopen::{LeftOpen, WindowPlace};
 pub use running::{Heard, Outcome, RunOn, Running, default_bench};
 
@@ -2791,7 +2793,15 @@ impl Ide {
         }
         match heard {
             running::Heard::Going => {}
-            running::Heard::Ended(outcome) => {
+            running::Heard::Ended(mut outcome) => {
+                // The check names the node better than the report of the run.
+                let listed = view.functions.iter().find(|listed| listed.function == function);
+                if let Some(not_run) = &mut outcome.not_run
+                    && let Some(refusal) = listed.and_then(|listed| listed.refused.as_ref())
+                    && refusal.error.as_ref().is_some_and(|error| not_run.fault.as_ref().is_some_and(|fault| fault.is(error)))
+                {
+                    not_run.why.clone_from(&refusal.said);
+                }
                 // The operator window says it, unless it was closed since.
                 let by_operator = self.running.take().is_some_and(|running| running.by_operator())
                     && view.operator.as_ref().is_some_and(|operator| operator.function == function);
@@ -2916,7 +2926,7 @@ impl Ide {
         let starting = self.starting.as_ref().is_some_and(|(of, ..)| of == function);
         if starting || self.running.as_ref().is_some_and(|running| running.function == function) {
             "This run has written no line with console.write_line yet"
-        } else if self.outcomes.contains_key(function) {
+        } else if self.outcomes.get(function).is_some_and(|outcome| !outcome.said.is_empty()) {
             "This run wrote no line with console.write_line"
         } else {
             "No run of this function yet"
@@ -2924,18 +2934,33 @@ impl Ide {
     }
 
     /// What the `Run` panel says of the run of `function` that the window started: going, or how it ended.
-    fn run_said(&self, function: Option<&str>, now: f64) -> Option<panels::RunSaid> {
+    fn run_said(&self, view: &Published, function: Option<&str>, now: f64) -> Option<panels::RunSaid> {
         let function = function?;
         match &self.running {
             Some(running) if running.function == function => {
                 let ended = self.panel_values.as_ref().is_some_and(|values| running.run() == Some(values.run.as_str()) && values.ended());
-                Some(panels::RunSaid { said: running.said(ended, now), unrecorded: false, queues: running.queues.lines().to_vec() })
+                Some(panels::RunSaid {
+                    said: running.said(ended, now),
+                    not_run: None,
+                    leads: false,
+                    unrecorded: false,
+                    queues: running.queues.lines().to_vec(),
+                })
             }
-            _ => self.outcomes.get(function).map(|outcome| panels::RunSaid {
-                said: outcome.said.clone(),
-                unrecorded: outcome.unrecorded,
-                queues: Vec::new(),
-            }),
+            _ => {
+                let outcome = self.outcomes.get(function)?;
+                let mut not_run = outcome.not_run.as_deref().cloned();
+                // A click on `Run` greyed: the error of now, and once the program has none, the run before alone.
+                if not_run.as_ref().is_some_and(|not_run| not_run.greyed) {
+                    let listed = view.functions.iter().find(|listed| listed.function == function);
+                    not_run = listed.and_then(|listed| listed.refused.as_deref()).map(NotRun::of);
+                }
+                if not_run.is_none() && outcome.said.is_empty() {
+                    return None;
+                }
+                let leads = not_run.as_ref().and_then(|not_run| not_run.fault.as_ref()).is_some_and(|fault| problems::leads(view, fault));
+                Some(panels::RunSaid { said: outcome.said.clone(), not_run, leads, unrecorded: outcome.unrecorded, queues: Vec::new() })
+            }
         }
     }
 
@@ -2962,6 +2987,55 @@ impl Ide {
             let on = self.bench(Some(&function));
             self.running = Some(running::Running::start_given(host, &function, self.now, self.settings.record_values, &on, given));
         }
+    }
+
+    /// Whether the session has yet to answer an edit, an undo included: what it published does not have it.
+    fn edits_on_their_way(&self) -> bool {
+        let edits = |id: &str| {
+            matches!(id, "history.undo" | "history.redo") || labcraft_engine::registry::command(id).is_some_and(|command| command.undoable)
+        };
+        self.fields_waiting() || self.texts.values().any(text::Editing::saving) || self.pending.iter().any(|(id, _)| edits(id))
+    }
+
+    /// `Run` of a function that has an error: no run starts, `Problems` comes in front with the line of the error lit, and its
+    /// function is shown, its node selected (ide.md 3). An area that is folded stays folded.
+    fn lead_to_error(
+        &mut self,
+        function: &str,
+        refusal: &labcraft_engine::refusal::Refusal,
+        host: &dyn Host,
+        view: &Published,
+        outward: &mut Vec<Outward>,
+    ) {
+        let not_run = NotRun::of(refusal);
+        let fault = not_run.fault.clone();
+        // The run before stays, its outputs and its lines, under what the panel says of this one: nothing ran. Not one that was
+        // refused, which gave none.
+        let before = self.outcomes.remove(function).unwrap_or_default();
+        let ran = before.not_run.as_ref().is_none_or(|not_run| not_run.greyed);
+        let before = if ran { before } else { running::Outcome { console: before.console, ..running::Outcome::default() } };
+        self.outcomes.insert(function.to_owned(), running::Outcome { not_run: Some(Box::new(not_run)), ..before });
+        self.led = None;
+        self.prefs_changed |= self.areas.bring_forward(Arc::make_mut(&mut self.workspace), &Pane::Problems);
+        // From a detached window: `Problems` alone says which.
+        self.project_raised |= self.messages.here.is_some() && fault.is_none();
+        if let Some(fault) = fault {
+            // From a detached window, to a function that the window of the project shows: it comes to the front.
+            let there = file_of(view, function).is_some_and(|file| file == fault.file);
+            self.project_raised |= self.messages.here.is_some() && !there && !problems::is_detached(view, &fault);
+            self.go_to_fault(&fault, Some(host), view, outward);
+        }
+        self.messages.say(Kind::NotRun, format!("Run: {}", refusal.said));
+    }
+
+    /// Goes to an error of the program as a click on its line in `Problems`, which is lit; its function takes the keyboard.
+    fn go_to_fault(&mut self, fault: &Fault, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
+        let shown = self.target(view);
+        let Some(asked) = self.problems.go_to(view, shown, &unparsed(&self.texts), fault) else { return };
+        if let panels::Asked::ShowAt { function, .. } | panels::Asked::Show { function, .. } = &asked {
+            self.keys_to = Some((Opened::Function(function.clone()), self.keyboard.clone()));
+        }
+        self.panel_asked(asked, host, view, outward);
     }
 
     /// The operator window (ide.md 9), while the session holds it open: a window of the system where the app opens them, else
@@ -3024,7 +3098,7 @@ impl Ide {
         }
         match asked {
             Some(panels::Asked::Window(keys::RUN)) => {
-                self.operator_run(host, view, &published);
+                self.operator_run(host, view, &published, outward);
                 // Its bar was drawn before: it says a refusal at the next frame.
                 ctx.request_repaint();
             }
@@ -3066,9 +3140,7 @@ impl Ide {
         let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
         egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                let run_key = key(keys::RUN);
-                let hover = run_hover(&refused, run_key.as_deref());
-                if icon::named_button(ui, Icon::Run, refused.is_ok(), &format!("Run {function}"), hover).clicked() {
+                if run_button(ui, function, true, &refused, self.theme().color("mark.invalid"), key(keys::RUN).as_deref()) {
                     asked = Some(panels::Asked::Window(keys::RUN));
                 }
                 let abortable = self.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
@@ -3083,7 +3155,7 @@ impl Ide {
                 ui.separator();
                 // How the run goes, then why the last value was refused, or else what keeps `Run` greyed.
                 let going = self.running.as_ref().is_some_and(|running| running.function == function);
-                let said = self.run_said(Some(function), self.now);
+                let said = self.run_said(view, Some(function), self.now);
                 if let Some(said) = said.as_ref().filter(|_| going) {
                     ui.label(&said.said);
                 }
@@ -3097,7 +3169,9 @@ impl Ide {
                 match (said, &refused) {
                     _ if going => {}
                     (_, Err(why)) => {
-                        ui.label(RichText::new(why).color(ui.visuals().warn_fg_color));
+                        let error = matches!(why, NoRun::Error(_));
+                        let colour = if error { ui.visuals().error_fg_color } else { ui.visuals().warn_fg_color };
+                        ui.add(egui::Label::new(RichText::new(why.said()).color(colour)).truncate());
                     }
                     (Some(said), Ok(())) => {
                         ui.label(said.said.lines().next().unwrap_or_default().to_owned());
@@ -3165,25 +3239,34 @@ impl Ide {
     }
 
     /// Why `Run` is greyed in the operator window: what greys it everywhere, then an input that no control gives.
-    fn operator_refused(&self, view: &Published, function: &str, elements: Option<&[labcraft_panel::Element]>) -> Result<(), String> {
+    fn operator_refused(&self, view: &Published, function: &str, elements: Option<&[labcraft_panel::Element]>) -> Result<(), NoRun> {
         self.can_start(view, Some(function))?;
         let Some(listed) = view.functions.iter().find(|listed| listed.function == function) else { return Ok(()) };
-        let Some(elements) = elements else { return Err("Run: the function does not draw now: see Problems".to_owned()) };
+        let Some(elements) = elements else { return Err("Run: the function does not draw now: see Problems".to_owned().into()) };
         match self.operator.missing(listed, elements, self.panel_values(function), self.operator.pane.pending(elements)) {
-            Some(missing) => Err(missing.said()),
+            Some(missing) => Err(missing.said().into()),
             None => Ok(()),
         }
     }
 
     /// `Run` of the operator window: the values of its controls, in real time, on what `Run` of the window of the
     /// project chose; a run started by the user, which asks no question (io.md 9).
-    fn operator_run(&mut self, host: &dyn Host, view: &Published, published: &labcraft_engine::view::Operator) {
+    fn operator_run(&mut self, host: &dyn Host, view: &Published, published: &labcraft_engine::view::Operator, outward: &mut Vec<Outward>) {
         let function = published.function.clone();
         let elements = self.operator_elements(published);
-        if self.operator_refused(view, &function, elements.as_deref()).is_err() {
+        match self.operator_refused(view, &function, elements.as_deref()) {
+            Ok(()) => {}
+            // As for `Run` of a tab, the session judges an edit on its way.
+            Err(NoRun::Error(_)) if self.edits_on_their_way() => {}
+            Err(NoRun::Error(refusal)) => {
+                self.lead_to_error(&function, &refusal, host, view, outward);
+                // The error is in the window of the project.
+                self.project_raised = true;
+                return;
+            }
             // Its bar says why. A refused `Run` leaves what is typed alone: the field enters it when the focus leaves it, as the
             // window does.
-            return;
+            Err(NoRun::Other(_)) => return,
         }
         let Some(mut elements) = elements.filter(|_| view.functions.iter().any(|listed| listed.function == function)) else { return };
         // What is typed in a field that still has the focus is the operator's: entered before the controls are read (#613).
@@ -3535,7 +3618,8 @@ impl Ide {
                 keys::RECORD => item_state(true, Some(self.settings.record_values)),
                 keys::REAL_TIME => item_state(true, Some(self.settings.real_time)),
                 keys::SETTINGS | keys::REPORT_BUG => item_state(true, None),
-                keys::RUN => item_state(offers.no_run.is_none(), None),
+                // Lit for an error of the program, whose hover says it: a click leads there, and one on an entry greyed is lost.
+                keys::RUN => item_state(!matches!(offers.no_run, Some(NoRun::Other(_))), None),
                 keys::STOP => item_state(self.running.as_ref().is_some_and(|running| !running.stopping()), None),
                 // The entry of `Run` that shows a panel, whatever it is.
                 "view.toggle_panel" if command.params.get("on").is_some() => item_state(project, None),
@@ -3625,7 +3709,7 @@ impl Ide {
     }
 
     /// Whether the window can run `function` now, or why not.
-    fn can_run(&self, view: &Published, function: Option<&str>) -> Result<(), String> {
+    fn can_run(&self, view: &Published, function: Option<&str>) -> Result<(), NoRun> {
         self.can_start(view, function)?;
         // Arguments cannot be given from a tab: a function that needs one would be refused (`LC8103`); the operator window gives
         // them from its controls.
@@ -3634,7 +3718,7 @@ impl Ide {
         {
             let inputs = listed.needs.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
             let have = if listed.needs.len() == 1 { "has" } else { "have" };
-            return Err(format!("Run: {inputs} {have} no default value; the operator window gives them from its controls"));
+            return Err(format!("Run: {inputs} {have} no default value; the operator window gives them from its controls").into());
         }
         Ok(())
     }
@@ -3655,32 +3739,36 @@ impl Ide {
     }
 
     /// Whether a run of `function` can start now, whatever its arguments, or why not.
-    fn can_start(&self, view: &Published, function: Option<&str>) -> Result<(), String> {
+    fn can_start(&self, view: &Published, function: Option<&str>) -> Result<(), NoRun> {
         if let Some(why) = labcraft_engine::runs::not_enabled_here() {
-            return Err(format!("Run: here, {why}"));
+            return Err(format!("Run: here, {why}").into());
         }
-        let Some(function) = function else { return Err("Run: no function shown".to_owned()) };
+        let Some(function) = function else { return Err("Run: no function shown".to_owned().into()) };
         if view.is_shipped(function) {
-            return Err(format!("Run: `{function}` belongs to a library of LabCraft; run a function of your project that calls it"));
+            return Err(format!("Run: `{function}` belongs to a library of LabCraft; run a function of your project that calls it").into());
         }
         // An external function has no body (spec 4.1): a run starts only at a function written in LabCraft (`LC8113`).
-        if let Some(listed) = view.functions.iter().find(|listed| listed.function == function)
-            && listed.external
-        {
-            return Err(format!("Run: {function} is an extern function; a run starts only at a function written in LabCraft (LC8113)"));
+        let listed = view.functions.iter().find(|listed| listed.function == function);
+        if listed.is_some_and(|listed| listed.external) {
+            return Err(format!("Run: {function} is an extern function; a run starts only at a function written in LabCraft (LC8113)").into());
         }
         if let Some(running) = &self.running {
             return Err(if running.function == function {
                 format!("{function} is running")
             } else {
                 format!("Run: {} is running; one run at a time", running.function)
-            });
+            }
+            .into());
         }
         // A run that waits for its simulation file is one too.
         if let Some((starting, _, _)) = &self.starting {
-            return Err(format!("Run: {starting} is starting; one run at a time"));
+            return Err(format!("Run: {starting} is starting; one run at a time").into());
         }
-        Ok(())
+        // The session says which error refuses it, by the rule of `run.start` (commands.md 7).
+        match listed.and_then(|listed| listed.refused.clone()) {
+            Some(refusal) => Err(NoRun::Error(refusal)),
+            None => Ok(()),
+        }
     }
 
     /// The status bar of the window of the project, its left, its middle and its right: the file shown; the message, the
@@ -4308,6 +4396,7 @@ impl Ide {
                 }
                 self.search.comes_to(&function, node, line, self.now);
             }
+            panels::Asked::ToFault(fault) => self.go_to_fault(&fault, host, view, outward),
             panels::Asked::Select(function, selection) => {
                 if let Some(host) = host {
                     self.ask_select(host, &function, selection);
@@ -5823,8 +5912,12 @@ impl Ide {
                 };
                 let function = params.get("function").and_then(Value::as_str).map(str::to_owned).or(shown);
                 match self.can_run(view, function.as_deref()) {
-                    Err(why) => self.say(why),
-                    Ok(()) => {
+                    // An edit on its way may be what corrects it: the session, which takes it first, judges.
+                    Err(NoRun::Error(refusal)) if !self.edits_on_their_way() => {
+                        self.lead_to_error(&function.unwrap_or_default(), &refusal, host, view, outward);
+                    }
+                    Err(NoRun::Other(why)) => self.say(why),
+                    Ok(()) | Err(NoRun::Error(_)) => {
                         if let Some(function) = function {
                             let given = running::Given { real_time: self.settings.real_time, ..running::Given::default() };
                             self.start_run(host, function, given);
@@ -6927,11 +7020,24 @@ fn dock_hover(view: &Published) -> Hover<'static> {
 }
 
 /// The hover of `Run`: its key and what it does, or why it cannot run.
-fn run_hover<'a>(can_run: &'a Result<(), String>, key: Option<&'a str>) -> Hover<'a> {
-    match can_run {
-        Ok(()) => hover_of(keys::RUN, key),
-        Err(why) => hover_of(keys::RUN, None).says(why),
+fn run_hover<'a>(no_run: Option<&'a str>, key: Option<&'a str>) -> Hover<'a> {
+    match no_run {
+        None => hover_of(keys::RUN, key),
+        Some(why) => hover_of(keys::RUN, None).says(why),
     }
+}
+
+/// The button `Run` of `function`, on a toolbar or in the operator window: greyed when no run can start, with a mark in
+/// `invalid` for an error of the program, where a click leads. Whether it was clicked.
+fn run_button(ui: &mut egui::Ui, function: &str, live: bool, can_run: &Result<(), NoRun>, invalid: egui::Color32, key: Option<&str>) -> bool {
+    let why = can_run.as_ref().err().map(NoRun::said);
+    let hover = run_hover(why.as_deref(), key);
+    let name = format!("Run {function}");
+    let response = match can_run {
+        Err(NoRun::Error(_)) if live => icon::marked_button(ui, Icon::Run, invalid, &name, hover),
+        _ => icon::named_button(ui, Icon::Run, live && can_run.is_ok(), &name, hover),
+    };
+    response.clicked()
 }
 
 /// The actions of the start page (ide.md 10): what opens a project, then the others, small.
@@ -7529,7 +7635,7 @@ impl Content<'_> {
                 self.ide.problems.show(ui, view, focused, &self.ide.lasting, &unparsed, help.as_deref())
             }
             Pane::Run => {
-                let said = self.ide.run_said(focused.function.as_deref(), ui.input(|input| input.time));
+                let said = self.ide.run_said(view, focused.function.as_deref(), ui.input(|input| input.time));
                 self.ide.run_panel_shown = true;
                 if let Some(running) = &mut self.ide.running {
                     running.queues.wanted = focused.function.as_ref() == Some(&running.function);
@@ -7644,9 +7750,7 @@ impl Content<'_> {
             // The run of the function: Run and Abort.
             let key = |id: &str| keys::key_of(&self.ide.keymap, &CommandRef::new(id));
             let can_run = self.ide.can_run(view, Some(function));
-            let run_key = key(keys::RUN);
-            let hover = run_hover(&can_run, run_key.as_deref());
-            if icon::named_button(ui, Icon::Run, live && can_run.is_ok(), &format!("Run {function}"), hover).clicked() {
+            if run_button(ui, function, live, &can_run, self.ide.theme().color("mark.invalid"), key(keys::RUN).as_deref()) {
                 asked = Some(panels::Asked::Command(keys::RUN.to_owned(), json!({ "function": function })));
             }
             let stoppable = self.ide.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());

@@ -286,7 +286,7 @@ fn a_run_that_failed_is_said_and_a_click_shows_run() {
                 "check",
                 json!({ "diagnostics": [{ "severity": "error", "function": "answer", "code": "LC2001", "message": "unknown" }] }),
             ),
-            "Run answer: Not run: LC2001 unknown",
+            "Run answer: Not run: unknown (LC2001)",
         ),
     ];
     for (report, said) in ends {

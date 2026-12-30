@@ -387,6 +387,7 @@ impl<'a> Pass<'a> {
                 let library_report = apart.then(|| self.set_aside(library));
                 let cut_short = self.cut_short;
                 self.leaned = false;
+                self.leaned_on = None;
                 self.begin_declaration(model);
                 self.current.not_imported = self.said.remove(file.shown.as_str()).unwrap_or_default();
                 self.function_errors = self.reports.get(library).map_or(0, labcraft_types::Report::errors);
@@ -421,7 +422,7 @@ impl<'a> Pass<'a> {
                     self.cut_short = cut_short;
                 }
                 if self.leaned {
-                    done.lean_elsewhere();
+                    done.lean_elsewhere(self.leaned_on.take());
                 }
                 // An `extern` has no calls, and a call can reach it.
                 functions.push(FunctionCalls { name, file: &file.shown, calls, source_map: &model.source_map });
@@ -1187,6 +1188,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             // What has its diagnostic, elsewhere.
             super::Lookup::AlreadySaid => {
                 self.pass.leaned = true;
+                self.pass.lean_on(&literal.path);
                 return;
             }
         };
@@ -1248,6 +1250,14 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
 
     /// `lib.function`, `lib.Type.Variant`, or `Type.Variant` and `function` of this library.
     fn find_named(&mut self, path: &Path) -> Named {
+        let found = self.look_up(path);
+        if matches!(found, Named::AlreadySaid) {
+            self.pass.lean_on(path);
+        }
+        found
+    }
+
+    fn look_up(&mut self, path: &Path) -> Named {
         let own = self.scope.library;
         let Some((last, head)) = path.rest.split_last() else {
             return self.find_in(own, path.first, Named::Unknown);

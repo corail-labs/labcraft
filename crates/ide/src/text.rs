@@ -407,6 +407,11 @@ impl Editing {
         self.dirty() || self.saving.is_some()
     }
 
+    /// The text is on its way to the file.
+    pub fn saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
     /// `Save` (`keys::SAVE`): the text typed is written with no pause, as when the view loses the focus. Whether there is one,
     /// not written yet.
     pub fn hurry(&mut self) -> bool {

@@ -9,6 +9,7 @@ use labcraft_engine::view::jumps::Way;
 use serde_json::Value;
 
 use crate::keys::{self, Offers};
+use crate::refused::NoRun;
 use crate::table;
 
 /// The repository of LabCraft, which the About card links to.
@@ -261,12 +262,15 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             State::Disabled(NO_TAB.to_owned())
         } else if let Some(why) = labcraft_engine::runs::not_enabled_here().filter(|_| matches!(id, keys::RUN | keys::STOP)) {
             State::Disabled(why.to_owned())
-        } else if let Some(why) = offers.no_run.as_ref().filter(|_| id == keys::RUN) {
-            State::Disabled(why.clone())
+        } else if let Some(why) = offers.no_run.as_ref().filter(|why| id == keys::RUN && matches!(why, NoRun::Other(_))) {
+            State::Disabled(why.said())
         } else {
             State::Enabled
         };
-        entries.push(Entry { given: row.params().cloned().unwrap_or_default(), ..named(&row.command, (row.name, row.says), state) });
+        // An error of the program leaves `Run` lit: it leads there, and its hover says which.
+        let error = offers.no_run.as_ref().filter(|why| id == keys::RUN && matches!(why, NoRun::Error(_))).map(NoRun::said);
+        let says = error.as_deref().unwrap_or(row.says);
+        entries.push(Entry { given: row.params().cloned().unwrap_or_default(), ..named(&row.command, (row.name, says), state) });
     }
     let built = |command: &&registry::Command| command.planned.is_none() && (offers.agents || !command.id.starts_with("agents."));
     for command in registry::commands().iter().filter(built) {

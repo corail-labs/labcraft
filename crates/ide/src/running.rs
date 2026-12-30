@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::console::Console;
 use crate::host::{Host, Reply, Texts};
 use crate::queue_depths::QueueDepths;
+use crate::refused::NotRun;
 
 /// How often the window asks how the run goes.
 pub const EVERY: f64 = 0.25;
@@ -195,6 +196,8 @@ pub struct Outcome {
     pub unrecorded: bool,
     /// The lines it wrote, for the view `Console`.
     pub console: Console,
+    /// It did not run, for this error.
+    pub not_run: Option<Box<NotRun>>,
 }
 
 impl Running {
@@ -299,6 +302,7 @@ impl Running {
                     told: told(&report, &self.function),
                     unrecorded: ran && !self.record,
                     console: std::mem::take(&mut self.console),
+                    not_run: refused(&report, &self.function).map(Box::new),
                 }),
                 // Not yet: the run stays ended, waiting for the answer, and the window asks again next frame.
                 None => {
@@ -387,6 +391,11 @@ pub fn outcome(report: &Value, function: &str, texts: &[Option<String>]) -> Stri
     std::iter::once(said).chain(outputs).collect::<Vec<_>>().join("\n")
 }
 
+/// Why a run of `function` was refused, when its report says so.
+fn refused(report: &Value, function: &str) -> Option<NotRun> {
+    (report.get("status").and_then(Value::as_str) == Some("refused")).then(|| NotRun::of_report(report, function)).flatten()
+}
+
 /// How a run of `function` ended, in a few words.
 fn ended(report: &Value, function: &str) -> String {
     let took = report
@@ -406,21 +415,7 @@ fn ended(report: &Value, function: &str) -> String {
             let fault = report.get("fault").cloned().unwrap_or_default();
             format!("Fault{took}: {} {}", text(&fault, "code"), text(&fault, "message")).trim_end().to_owned()
         }
-        "refused" => {
-            // The diagnostics also hold the warnings, and the errors elsewhere in the folder, which refuse nothing
-            // (commands.md 7): an error of the function run first, then any error, then whatever there is.
-            let diagnostics = report.pointer("/check/diagnostics").and_then(Value::as_array).cloned().unwrap_or_default();
-            let error = |diagnostic: &&Value| diagnostic.get("severity").and_then(Value::as_str) == Some("error");
-            let first = diagnostics
-                .iter()
-                .find(|diagnostic| error(diagnostic) && diagnostic.get("function").and_then(Value::as_str) == Some(function))
-                .or_else(|| diagnostics.iter().find(error))
-                .or(diagnostics.first())
-                .cloned()
-                .unwrap_or_default();
-            let said = format!("{} {}", text(&first, "code"), text(&first, "message"));
-            if said.trim().is_empty() { "Not run".to_owned() } else { format!("Not run: {}", said.trim()) }
-        }
+        "refused" => refused(report, function).map_or_else(|| "Not run".to_owned(), |not_run| not_run.said()),
         other => format!("Ended: {other}"),
     }
 }
@@ -716,7 +711,7 @@ mod tests {
     #[test]
     fn each_status_has_its_words() {
         let refused = json!({ "status": "refused", "check": { "diagnostics": [{ "code": "LC2001", "message": "unknown name" }] } });
-        assert_eq!(outcome(&refused, "main", &[]), "Not run: LC2001 unknown name");
+        assert_eq!(outcome(&refused, "main", &[]), "Not run: unknown name (LC2001)");
         assert_eq!(outcome(&json!({ "status": "refused" }), "main", &[]), "Not run");
         // The error of the function run, not a warning nor an error of another function, though they come first.
         let mixed = json!({ "status": "refused", "check": { "diagnostics": [
@@ -724,8 +719,14 @@ mod tests {
             { "severity": "error", "code": "LC2001", "message": "elsewhere", "function": "other" },
             { "severity": "error", "code": "LC8103", "message": "x has no value", "function": "main" },
         ] } });
-        assert_eq!(outcome(&mixed, "main", &[]), "Not run: LC8103 x has no value");
-        assert_eq!(outcome(&mixed, "third", &[]), "Not run: LC2001 elsewhere");
+        assert_eq!(outcome(&mixed, "main", &[]), "Not run: x has no value (LC8103)");
+        assert_eq!(outcome(&mixed, "third", &[]), "Not run: elsewhere (LC2001)");
+        // The simulation file, not an error that the run does not reach.
+        let of_the_run = json!({ "status": "refused", "check": { "diagnostics": [
+            { "severity": "error", "code": "LC2001", "message": "elsewhere", "function": "other" },
+            { "severity": "error", "code": "LC8109", "message": "not TOML", "file": "bench.toml" },
+        ] } });
+        assert_eq!(outcome(&of_the_run, "main", &[]), "Not run: not TOML (LC8109)");
         let fault = json!({ "status": "fault", "fault": { "code": "LC8001", "message": "too many iterations" } });
         assert_eq!(outcome(&fault, "main", &[]), "Fault: LC8001 too many iterations");
         assert_eq!(outcome(&json!({ "status": "error", "error": { "message": "no reply" } }), "main", &[]), "Ended with an error: no reply");

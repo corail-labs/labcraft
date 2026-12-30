@@ -17,7 +17,7 @@ pub(crate) fn file_name(shown: &str) -> &str {
 }
 
 /// The name of the file, normalized (R-20), without its folder or its extension.
-pub(crate) fn stem(shown: &str) -> Cow<'_, str> {
+pub fn stem(shown: &str) -> Cow<'_, str> {
     let name = file_name(shown);
     normalize(name.rsplit_once('.').map_or(name, |(stem, _)| stem))
 }

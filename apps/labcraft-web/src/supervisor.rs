@@ -557,6 +557,7 @@ impl Supervisor {
             needs: Vec::new(),
             inputs: Vec::new(),
             // Nor is whether it is `extern`: that too only a run asks.
+            refused: None,
             external: false,
             live: false,
             panel: false,

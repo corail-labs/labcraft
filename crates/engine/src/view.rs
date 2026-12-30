@@ -69,6 +69,9 @@ pub struct Listed {
     /// Its inputs, in their order, its element parameters left out: an element of its panel with the name of one gives
     /// its argument (spec 10).
     pub inputs: Vec<String>,
+    /// The error of the check for which `run.start` would refuse it (commands.md 7): in its file, or in what a run of it
+    /// reaches.
+    pub refused: Option<Arc<crate::refusal::Refusal>>,
     /// Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
     pub external: bool,
     /// It reads its panel while it runs (`check::Resolved::reads_panel_live`): `Run` runs it in real time (ide.md 3).
@@ -1881,6 +1884,7 @@ fn listed_types(loaded: &Loaded) -> Vec<ListedType> {
 /// The functions of a folder, with whether each is drawable and the counts of its file.
 fn listed(loaded: &Loaded) -> Vec<Listed> {
     let files = drawings::files_of(loaded.checked.as_ref());
+    let mut refusals = crate::refusal::Refusals::of(loaded, &files);
     let hashes: HashMap<&str, &str> = loaded.hashes.iter().map(|(file, sha)| (file.as_str(), sha.as_str())).collect();
     loaded
         .functions
@@ -1898,6 +1902,7 @@ fn listed(loaded: &Loaded) -> Vec<Listed> {
                 warnings: counts.warnings,
                 needs,
                 inputs,
+                refused: refusals.of_file(&function.shown),
                 // Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
                 external: declared.is_some_and(|declared| declared.external),
                 live: live(loaded, &files, function),

@@ -85,6 +85,9 @@ pub(crate) enum Kind {
     Tip,
     /// A run that ended, and `failed` or not: the user may be away, so its time starts at the first thing they do in a window.
     Run { failed: bool },
+    /// Why `Run` started nothing: an error of the program, where the window goes. It keeps its time, whatever is shown and selected
+    /// on the way.
+    NotRun,
     /// The answer of `Save`.
     Save,
     /// What an undo made in the window undid: the step of this number.
@@ -136,7 +139,7 @@ impl Messages {
     pub fn say_in(&mut self, window: Option<Opened>, kind: Kind, text: impl Into<String>) {
         self.said += 1;
         let text = text.into();
-        if matches!(kind, Kind::Refusal | Kind::Run { failed: true }) {
+        if matches!(kind, Kind::Refusal | Kind::NotRun | Kind::Run { failed: true }) {
             self.error = Some((text.clone(), None));
         }
         self.message = Some(Message { text, kind, window, since: None, shown: false });
@@ -212,7 +215,7 @@ impl Messages {
 
     /// What was said of a run goes: another one starts, or the user looks at it.
     pub fn take_back_run(&mut self) {
-        self.message.take_if(|message| matches!(message.kind, Kind::Run { .. }));
+        self.message.take_if(|message| matches!(message.kind, Kind::Run { .. } | Kind::NotRun));
     }
 
     /// The pointer is over the message at `now`: it stays.
@@ -253,7 +256,7 @@ impl Messages {
         let segment = Segment::new(message.text.as_str());
         let segment = match message.kind {
             Kind::Refusal if is_bug(&message.text) => segment.command(REPORT_SAID).hover("Click to report this bug").alert(),
-            Kind::Refusal => segment.alert(),
+            Kind::Refusal | Kind::NotRun => segment.alert(),
             Kind::Run { failed } => {
                 let segment = segment.command(REVEAL_RUN_SAID).hover("Click to show Run");
                 if failed { segment.alert() } else { segment }

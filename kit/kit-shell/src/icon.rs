@@ -230,6 +230,23 @@ pub fn named_button(ui: &mut egui::Ui, icon: Icon, enabled: bool, name: &str, ho
     hover.on(response)
 }
 
+/// [`named_button`] greyed, which a click still works: what it does cannot be done, and the click leads to why. A dot of the colour
+/// `mark` at its corner sets it apart from one that does nothing.
+pub fn marked_button(ui: &mut egui::Ui, icon: Icon, mark: Color32, name: &str, hover: Hover<'_>) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(ui.spacing().interact_size.y), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&response);
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        }
+        let drawn = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
+        paint(ui, drawn, icon, ui.visuals().weak_text_color());
+        ui.painter().circle_filled(drawn.right_bottom() - Vec2::splat(2.0), 3.5, mark);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    hover.on(response)
+}
+
 /// A button showing an icon then `text`, cut where it is wider than `most`, and named by its hover text.
 pub fn button_text(ui: &mut egui::Ui, icon: Icon, text: &str, most: f32, hover: Hover<'_>) -> Response {
     let font = egui::TextStyle::Button.resolve(ui.style());

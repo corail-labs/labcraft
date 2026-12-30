@@ -13,10 +13,11 @@ use labcraft_editor::insertion::Catalog;
 use labcraft_editor::own_name;
 use labcraft_engine::view::{Listed, ListedType, Opened, Published};
 
-use crate::context::{DELETE_KEY, RENAME_KEY, entry, named};
+use crate::context::{DELETE_KEY, RENAME_KEY, entry, leading, named};
 use crate::help_on::{self, On, Topic};
 use crate::pane::Pane;
 use crate::panels::{self, Asked, Callable, Callables, Makes, NewFunction, Renaming, counted};
+use crate::refused::NoRun;
 use crate::search::{self, Sought};
 use crate::{keys, table};
 
@@ -112,7 +113,7 @@ pub struct Given<'a> {
     /// A line of the form of a type has the keyboard: F2 is its own, wherever the pointer rests.
     pub form_has_keys: bool,
     /// Of a function, as `Run` of its tab.
-    pub can_run: Can<'a>,
+    pub can_run: &'a dyn Fn(&str) -> Result<(), NoRun>,
     /// Of a file.
     pub can_delete: Can<'a>,
 }
@@ -682,7 +683,11 @@ impl Tree {
                     response.context_menu(|ui| {
                         if let Some(Opened::Function(function)) = &tab {
                             let key = keys::key_of(given.keymap, &CommandRef::new(keys::RUN));
-                            if entry(ui, keys::RUN, key.as_deref(), (given.can_run)(function)) {
+                            let chosen = match (given.can_run)(function) {
+                                Err(NoRun::Error(refusal)) => leading(ui, keys::RUN, key.as_deref(), &format!("Run: {}", refusal.said)),
+                                can => entry(ui, keys::RUN, key.as_deref(), can.map_err(|why| why.said())),
+                            };
+                            if chosen {
                                 asked.push(Asked::Run { function: function.clone() });
                                 back = true;
                             }
@@ -871,6 +876,7 @@ mod tests {
             warnings: 0,
             needs: Vec::new(),
             inputs: Vec::new(),
+            refused: None,
             external: false,
             live: false,
             panel: false,

@@ -315,6 +315,8 @@ struct Pass<'a> {
     for_run: bool,
     /// The body being read leaves something unknown because of a mistake that has its diagnostic elsewhere.
     leaned: bool,
+    /// The first path that names what is left unknown there.
+    leaned_on: Option<String>,
     /// For a run, what the bodies of the dependencies say, kept apart (`Checked::bodies`).
     bodies: Report,
     /// The output types of a function, by its library and its name, and of a function type, made once for the calls written
@@ -379,6 +381,7 @@ pub(crate) fn declare(
         cut_short: false,
         for_run,
         leaned: false,
+        leaned_on: None,
         bodies: Report::for_limits(limits),
         function_outputs: HashMap::new(),
         type_outputs: HashMap::new(),
@@ -787,6 +790,13 @@ impl<'a> Pass<'a> {
         match self.declared_in(scope.library, name) {
             Lookup::Unknown if scope.generic => Lookup::AlreadySaid,
             found => found,
+        }
+    }
+
+    /// Keeps the first path that names something whose mistake is in another file.
+    fn lean_on(&mut self, path: &Path) {
+        if self.leaned_on.is_none() {
+            self.leaned_on = Some(cut_text(&path_text(path, self.names)).into_owned());
         }
     }
 
@@ -1491,6 +1501,7 @@ impl<'a> Pass<'a> {
             // What has its diagnostic, elsewhere.
             Lookup::AlreadySaid => {
                 self.leaned = true;
+                self.lean_on(&named.path);
                 TyId::ERROR
             }
             Lookup::Opaque => {

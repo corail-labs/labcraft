@@ -667,7 +667,13 @@ follows the run to its end, and `Abort` (Shift+F5), `run.abort`; one run at a ti
 `Run` gives no arguments yet: it is greyed for a function with an input that has no default, its hover naming the
 input (`LC8103`, cli.md 6.6), for a function declared `extern`, which has no body to run (`LC8113`, cli.md 6.6), and for a function of a
 shipped library, whose hover says to run a function of the project that calls it; the menu `Run` and the command palette grey it with the
-same reason, and F5 says it in the status bar. The `Run` panel says the run going, how it ended and its outputs. Between the two, once the run ended and
+same reason, and F5 says it in the status bar. For a function that has an error, in its file or in what a run of it reaches, for which `run.start` would
+refuse it (commands.md 7), `Run` is grey with a dot in `mark.invalid`, and still takes a click: it starts nothing and leads to the error (#1357). Its
+hover says the first one with its node: "Run: the required input `b` of `core.add` is not wired". The click shows the function that has the error and selects its node, as a click on its line in
+`Problems` does (section 4), brings `Problems` in front with that line lit, and the status bar says the error. From a detached window, the window of the project comes to the front when the error is in a function that it shows. When a file that does not read is at fault and is not known, `Run` says that something it uses has an error, and `Problems` comes in front. F5, the menu `Run`, the
+command palette, `Run` of a line of `Project` and that of the operator window do the same; in the menu and the palette, the entry stays lit, and its hover says the error. An error that
+the run would not reach greys nothing, and `Run` is lit again once the check finds no error. An error in the body of a function of a folder of `--lib-path` greys nothing either: the run finds it, and is
+refused then. The `Run` panel says the run going, how it ended and its outputs. Between the two, once the run ended and
 until its outcome is there, it says that the run is finishing: with `Record values`, the session reads the trace first
 (`Finishing: reading the trace…`). The bar of the operator window says the same. `Record values`, a toggle kept in the settings of the
 user and off by default, makes a run write its trace (`trace: file`, commands.md 6.4), whose values show on the wires
@@ -769,7 +775,7 @@ not read opens on `Text`.
     `New type ▸`, then `Find every use` (Shift+F12) and `Help` (F1); that of a type has no `Run`; that of a function or a type of a shipped library has `Open`,
     `Open in a window`, `Find every use` and `Help`, and that of a primitive the last two. The line clicked takes the keyboard;
   - `Run` opens the function and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no
-    default, the web), with the reason on hover. On the line of a function that has the keyboard, F5 runs that function; on any
+    default, the web), with the reason on hover; for an error of the program, it leads there. On the line of a function that has the keyboard, F5 runs that function; on any
     other line, the function shown;
   - `Delete`, or the key Delete on a line that has the keyboard, deletes the file (`file.delete`) without asking, since it is
     one step of undo: the status bar says `Deleted psu/set_voltage.lcf. Ctrl+Z puts it back`. The tab or the window that shows it
@@ -952,6 +958,9 @@ not read opens on `Text`.
   greyed otherwise, since they are shown already, or no run wrote a trace. When the user starts a run in the window (F5, the button, the menu, the command palette, `Run` of a line
   of `Project`), the panel comes in front of the others of its area, but not of `Console`, where the user reads the lines of the run; an area that is folded stays folded, and the status bar
   says how the run ended (section 2). A run of an agent, or of the operator window, leaves the panels as they are.
+  A run that does not start for an error, `Run` greyed (section 3) or a run refused, is said in the colour of an error, with the node and the code last:
+  "Not run: the required input `b` of `core.add` is not wired (LC2101)". A click on it goes there, `Run` staying in front. A line sets apart
+  what is under it, of an earlier run: its outputs, after `Last run:`, and its trace. `Run` greyed says so until the error is gone.
 - **`Console`**: the lines that the run of the function shown writes with `console.write_line`, as they come, each with its time; a new run of the
   function starts it again ([io.md](io.md) 5), and while it goes and has written nothing, the panel says so. A line wider than the panel is cut with `…`, and
   shows whole on hover. Its tab counts them, as `Console (2)`. A right click on a line has `Copy`, which copies the whole

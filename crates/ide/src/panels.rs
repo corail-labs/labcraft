@@ -25,6 +25,7 @@ use crate::context::{line_clicked, line_menu, menu_of_clicked, named, right_clic
 use crate::grid;
 use crate::help_on::{self, On, Topic};
 use crate::host::{Host, Reply};
+use crate::refused::{Fault, NotRun};
 use crate::running::RunOn;
 use crate::search::{self, of_callable};
 use crate::{keys, table};
@@ -46,6 +47,8 @@ pub enum Asked {
     /// Show this function, and in its view `Text` this place of its file, lines and columns from 1: a click in
     /// `Problems`. `node`: the one that the problem names, selected on the diagram.
     ShowAt { function: String, file: String, line: u32, column: u32, node: Option<labcraft_types::Node> },
+    /// Go to this error, as a click on its line in `Problems` does: a click on "Not run" in the panel `Run` (ide.md 4).
+    ToFault(Box<Fault>),
     /// Select this on the canvas of this function, which a window shows.
     Select(String, labcraft_editor::Selection),
     /// A use of the list of `Search`: its function shown, its node selected in the middle of the canvas; `keep`, in a tab that stays and
@@ -927,6 +930,10 @@ pub fn badge(errors: u64, lasting: usize) -> Option<Badge> {
 pub struct RunSaid {
     /// Going, or how it ended and its outputs.
     pub said: String,
+    /// It did not run, for this error, which the panel says instead.
+    pub not_run: Option<NotRun>,
+    /// A click on that error goes to it.
+    pub leads: bool,
     /// It ran and wrote no trace (`Record values` off): a trace shown is of an earlier run.
     pub unrecorded: bool,
     /// While it goes, how full each of its queues is, a line each.
@@ -1034,7 +1041,24 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
         return None;
     };
     if let Some(said) = said {
-        ui.label(RichText::new(&said.said).strong());
+        match &said.not_run {
+            Some(not_run) => {
+                if not_run.show(ui, said.leads) {
+                    asked = not_run.fault.clone().map(|fault| Asked::ToFault(Box::new(fault)));
+                }
+                // What is under it is of an earlier run.
+                let ended = not_run.greyed && !said.said.is_empty();
+                if ended || shown.trace.is_some() {
+                    ui.separator();
+                }
+                if ended {
+                    ui.label(format!("Last run: {}", said.said));
+                }
+            }
+            None => {
+                ui.label(RichText::new(&said.said).strong());
+            }
+        }
         for queue in &said.queues {
             ui.label(queue);
         }

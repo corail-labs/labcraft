@@ -15,6 +15,7 @@ use crate::help_on::{self, On, Said, Topic};
 use crate::messages::{Notice, Offer};
 use crate::pane::Pane;
 use crate::panels::{Asked, counted};
+use crate::refused::Fault;
 use crate::search::{self, Sought};
 
 /// As wide as a code in the font of code: the messages of a file start at one place.
@@ -61,6 +62,8 @@ pub struct Problems {
     about: Option<Topic>,
     /// The node that it names: with `about`, which problem it is, wherever its line goes in the file.
     names: Option<Node>,
+    /// An error gone to whose line the filter by function hides until its function shows: it is lit then.
+    wanted: Option<Fault>,
     /// F8 went to that line: the panel, once it shows, scrolls to it.
     stepped: bool,
     /// The function or the type of the line whose menu is open: a report of that line offers its text.
@@ -74,6 +77,37 @@ fn id_of(file: &str, nth: Option<usize>) -> Id {
 /// The function that `file` holds first.
 fn function_of(published: &Published, file: &str) -> Option<String> {
     published.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone())
+}
+
+/// The line of `fault` in the list.
+fn line_of<'a>(files: &Files<'a>, fault: &Fault) -> Option<Held<'a>> {
+    let (&file, problems) = files.get_key_value(fault.file.as_str())?;
+    let nth = problems.iter().position(|what| matches!(what, What::Found(diagnostic) if fault.is(diagnostic)))?;
+    Some(Held { file, nth: Some(nth), what: *problems.get(nth)? })
+}
+
+/// Where an error leads by its file and its place, as a click on its line does; none when its file is that of no function nor type
+/// of the project.
+fn leads_to(published: &Published, fault: &Fault) -> Option<Asked> {
+    if let Some(function) = function_of(published, &fault.file) {
+        return Some(match fault.place {
+            Some((line, column)) => Asked::ShowAt { function, file: fault.file.clone(), line, column, node: fault.node.clone() },
+            None => Asked::Show { function, preview: false },
+        });
+    }
+    let of_a_type = published.types.iter().any(|listed| listed.file == fault.file);
+    of_a_type.then(|| Asked::ShowTypeAt { file: fault.file.clone(), at: fault.place })
+}
+
+/// Whether the window can go to `fault`: that of a manifest goes to the function that it names.
+pub fn leads(published: &Published, fault: &Fault) -> bool {
+    let listed = || published.report.iter().flat_map(|report| report.diagnostics()).find(|diagnostic| fault.is(diagnostic));
+    leads_to(published, fault).is_some() || listed().is_some_and(|diagnostic| of_manifest(diagnostic, published).is_some())
+}
+
+/// Whether the function or the type of `fault` has a window of its own.
+pub fn is_detached(published: &Published, fault: &Fault) -> bool {
+    published.tab_of_file(&fault.file).is_some_and(|tab| published.is_tab_detached(&tab))
 }
 
 /// The function that a problem of the manifest of a library names, one of that library.
@@ -182,6 +216,7 @@ impl Problems {
         self.at = None;
         self.about = None;
         self.names = None;
+        self.wanted = None;
         self.menu_of = None;
     }
 
@@ -207,6 +242,23 @@ impl Problems {
         self.go(&line);
         self.stepped = true;
         line.leads(published)
+    }
+
+    /// Goes to `fault`, which refuses a run: its line lit, whatever hides it, and F8 goes on from it. Where it leads, as a click on
+    /// it; for one that the list does not have, as an argument of the run, its function.
+    pub fn go_to(&mut self, published: &Published, shown: &Shown, unparsed: &[Unparsed<'_>], fault: &Fault) -> Option<Asked> {
+        let diagnostics: &[Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
+        // The filter by function hides whole files: the place of a line in its own does not change.
+        let shown_only = std::mem::take(&mut self.shown_only);
+        let files = self.files(published, shown, diagnostics, unparsed);
+        self.shown_only = shown_only;
+        // The list can be cut (`max_report`): the place of the error is known all the same.
+        let Some(line) = line_of(&files, fault) else { return leads_to(published, fault) };
+        self.folded.remove(line.file);
+        self.go(&line);
+        self.stepped = true;
+        self.wanted = Some(fault.clone());
+        line.leads(published).or_else(|| leads_to(published, fault))
     }
 
     /// The panel. `help`: the key of `Help`, which the menu of a line shows.
@@ -235,6 +287,10 @@ impl Problems {
         }
         let diagnostics: &[Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
         let files = self.files(published, shown, diagnostics, unparsed);
+        if let Some(line) = self.wanted.as_ref().and_then(|fault| line_of(&files, fault)) {
+            self.go(&line);
+            self.stepped = true;
+        }
         let mut asked = None;
         let mut clicked = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -328,6 +384,7 @@ impl Problems {
         self.at = Some((line.file.to_owned(), line.nth));
         self.about = Some(line.topic());
         self.names = line.names().cloned();
+        self.wanted = None;
     }
 
     /// When the line that had the keyboard is gone: the last one of its file, else the next file, else the last line. `true`: it
@@ -341,7 +398,10 @@ impl Problems {
         self.about = None;
         self.names = None;
         let Some(next) = next else { return false };
+        // The line wanted comes with its function.
+        let wanted = self.wanted.take();
         self.go(next);
+        self.wanted = wanted;
         if had {
             lines::focus(ui, next.id());
         }
