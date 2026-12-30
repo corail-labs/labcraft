@@ -225,7 +225,10 @@ fn a_part_that_is_not_there_yet_holds_the_ways_out() {
     open(&mut harness);
     write(&mut harness, "Title", "Slow");
     *harness.state().host.hold.borrow_mut() = Some("diagnostics.bug_report");
+    let under = harness.get_by_label("To answer you (optional)").rect();
     tick(&mut harness, JOURNAL);
+    assert!(harness.query_by_label("Reading…").is_some());
+    assert_eq!(harness.get_by_label("To answer you (optional)").rect(), under, "nothing moves meanwhile");
     for button in ["Open GitHub Issue", "Copy report"] {
         assert!(harness.get_by_label(button).accesskit_node().is_disabled(), "{button}");
     }

@@ -480,6 +480,8 @@ fn refused(ui: &mut egui::Ui, why: &str) {
 /// Whether the report changes at once.
 fn part(ui: &mut egui::Ui, part: &mut Part, asks: Option<(&dyn Host, Value)>, name: &str, says: &str) -> bool {
     let mut on = part.is_on();
+    // In place of what the box says: a line more would move the boxes under it for a frame or two.
+    let says = if matches!(part, Part::Asked(_)) { "Reading…" } else { says };
     let changed = tick(ui, &mut on, asks.is_some(), name, says);
     if changed {
         *part = match asks {
@@ -489,10 +491,8 @@ fn part(ui: &mut egui::Ui, part: &mut Part, asks: Option<(&dyn Host, Value)>, na
         // The answer may be there already.
         ui.ctx().request_repaint();
     }
-    match part {
-        Part::Refused(why) => refused(ui, why),
-        Part::Asked(_) => refused(ui, "Reading…"),
-        Part::Off | Part::Here(_) => {}
+    if let Part::Refused(why) = part {
+        refused(ui, why);
     }
     changed
 }
