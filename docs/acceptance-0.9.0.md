@@ -1,6 +1,8 @@
 # 0.9.0 acceptance scenarios: the structure of the IDE
 
-*Status: written before the code; none is verified yet.*
+*Status: scenarios 2 to 11 pass for 0.9.0: in CI on every pull request and, for what is verified by hand, on Windows.
+Scenario 1 was played on 2026-12-29 with one person, on a build of `main` before the release: point 1 in part, and points 2 and 3
+not. What came out of it is under the scenario.*
 
 Release 0.9.0, the structure of the IDE ([roadmap](roadmap.md), "Releases"), is a slice of the themes M1 and IDE layout: a
 window whose places never change, that someone new finds their way in. These scenarios say when that is true. Each gives
@@ -36,6 +38,20 @@ watches and says nothing.
 What stopped them is written here, and each item is an issue.
 
 **Verified** by hand, before the tag, with a person who has tried none of the versions before.
+
+**Result (2026-12-29).** One person, a software engineer who had never used a graphical language, on Windows, on a build of `main`
+before the release.
+
+- **Point 1, in part.** They opened an example from the start page without help. It showed the values of an earlier run, and
+  whether they ran it themselves was not noted. In a new project, they then drew a program that reads a file, keeps some of its
+  lines and writes another file, and ran it, in about half an hour, with a few questions answered.
+- **Point 2, no.** They found the help late, and did not notice `Palette` nor the front panel; `Inspector` was opened for them.
+- **Point 3** was not asked.
+
+What stopped them, corrected before the release: a path of Windows pasted in a text (#1353), an error that a run lost (#1354), `Run`
+lit while the program has an error (#1357), errors hard to see on the diagram (#1360), the help of a carry and of a type (#1355),
+of `string.format` (#1189), and a structure not found by the word of another language (#1356). That `Palette` and the front panel go
+unnoticed has no issue: one person is too few to say, and the next trial looks at it.
 
 ## Scenario 2: the areas and the bars
 

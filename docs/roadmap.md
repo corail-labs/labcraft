@@ -5,13 +5,15 @@ the one place that says so: the other documents say what is true, and link here.
 
 ## Where we are
 
-Release 0.8.0 is the last one published. A program is drawn with the mouse in the window or in the browser, with its front
+Release 0.9.0 is the last one published. A program is drawn with the mouse in the window or in the browser, with its front
 panel beside it; it runs on simulated instruments or on real devices over TCP and serial ports, in one loop or in several
 that talk to each other; an agent writes, checks, runs and fixes programs over MCP, alone or attached to the window.
 
-**Next is 0.9.0, the structure of the IDE** (theme M1): a window whose places never change, that someone new finds their
-way in. What is decided and not built is marked *(planned)* in [ide.md](ide.md) and
+The window keeps its places and explains itself: each view has its area, F1 gives the help of what is selected, and a
+right click the commands of what it is on. What is decided and not built is marked *(planned)* in [ide.md](ide.md) and
 [diagram-editing.md](diagram-editing.md).
+
+**Next is 0.10.0, libraries** (themes M2 and Libraries): a user makes a library, and uses it in another project.
 
 The language and its file format are not frozen: their open questions are Q-1 to Q-31 of
 [language-spec-v0.md](language-spec-v0.md) (section 15), those of the notation N-1 to N-15 of
@@ -60,7 +62,7 @@ theme M2; M7, native compilation, is part of M6. Dated texts, such as the stagin
 | — | Libraries | The libraries shipped with LabCraft that need no new capability of the runtime: computing, analysis, files read into a type, logging, tests (`math`, `stats`, `signal`, `fit`, `csv`, `json`, `log`, `test`…); many wait for the generics and the units in the signatures of M2 |
 | — | Distribution | An installer for Windows, signed from the first release after its certificate arrives (#255); an archive or a package for Linux; the macOS archives built and tried by the CI, signed and notarized later (an issue open to contributors). Until the first signed installer, the archives of a release are not signed for the platforms, and a later release is planned to add a signed provenance to their checksums |
 | — | Tooling | What the project is built and checked with: the CI, `xtask`, the fuzzing, the hooks for agents, the welcome of contributors |
-| — | IDE layout | What the IDEs its users know have, in the window (#445, [ide.md](ide.md) 2 to 9). 0.9.0 brings the areas and the bars of icons, the menus, Back and Forward, the help, the context menus and every function in its window (#472); later, breadcrumbs, Ctrl+P, Ctrl+Tab, the filter of `Project`, `Git` and the third view of `Palette`. Built: the menu of a tab, the grid of `Palette`, real detached windows (#185) |
+| — | IDE layout | What the IDEs its users know have, in the window (#445, [ide.md](ide.md) 2 to 9). Built: the areas and the bars of icons, the menus, Back and Forward, the help, the context menus, every function in its window (#472), the menu of a tab, the grid of `Palette`, real detached windows (#185); later, breadcrumbs, Ctrl+P, Ctrl+Tab, the filter of `Project`, `Git` and the third view of `Palette` |
 
 LabCraft is for more than SCPI benches: a serial or network device with a protocol of its own, a supervision, a control
 system, a Raspberry Pi. What is still to come of M2, M3 and M5, and what must be decided early for the themes after them,
@@ -77,13 +79,13 @@ is outlined in [outline.md](outline.md).
 | 0.6.0, the bench has its panel | Draws a front panel with the mouse, from which an operator starts a test, with buttons, values, graphs and Stop | [acceptance-0.6.0.md](acceptance-0.6.0.md) |
 | 0.7.0, several loops | Writes acquisition, HMI and log in loops that talk to each other, whose Stop ends them all without losing a measure | [acceptance-0.7.0.md](acceptance-0.7.0.md) |
 | 0.8.0, drawing with the mouse | Builds `examples/soak_bench` with the mouse, without opening the view `Text`, and runs it on the simulator | [acceptance-0.8.0.md](acceptance-0.8.0.md) |
+| 0.9.0, the structure of the IDE | Opens an example and runs it, in a window whose places never change and that explains itself | [acceptance-0.9.0.md](acceptance-0.9.0.md) |
 
 **To come.** A release is cut in detail when its documents are written; the later ones are one line each, proposed, and
 their order and numbers may change.
 
 | Release | Exit criterion | Slice |
 |---|---|---|
-| 0.9.0, the structure of the IDE | Someone who has never seen LabCraft opens an example, runs it and finds every panel without help ([acceptance-0.9.0.md](acceptance-0.9.0.md)) | M1, IDE layout |
 | 0.10.0, libraries | A user makes a library, with its manifest and its private functions, and uses it in another project | M2: user libraries; Libraries: `csv` (#636) |
 | 0.11.0, the build | Written with its documents | — |
 | Later, the debugger | See the program run and stop it where one wants, the human as well as the agent | M5 |

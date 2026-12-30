@@ -21,13 +21,14 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ide-dark.png">
-    <img width="900" alt="The IDE of LabCraft with soak_bench, the soak test of examples/soak_bench as three loops, after a run on the simulated supply. In front, the operator window: the supply, the voltage, the current limit, the period, a Stop button, the log file, a chart of the current rising from 0.40 to 0.56 A, the current and a lit Over limit LED. Behind, the diagram: the loop of the acquisition reads its set point from a notifier, drawn as a dashed wire, and the queue of the measures crosses it as a double wire; the values of the run are on the wires" src="docs/images/ide-light.png">
+    <img width="900" alt="The IDE of LabCraft with soak_bench, the soak test of examples/soak_bench as three loops, after a run on the simulated supply. On the left, its front panel: the supply, the voltage, the current limit, the period, a Stop button, the log file, a chart of the current rising from 0.40 to 0.56 A, the current and a lit Over limit LED. Beside it, the diagram: the loop of the acquisition reads its set point from a notifier, drawn as a dashed wire, and the queue of the measures enters it as a double wire; the values of the run are on the wires. Below, the panel Run: the run ended in 75.0 s, with its results. At the two sides of the window, the icons of the views" src="docs/images/ide-light.png">
   </picture>
 </p>
 
 You draw a whole program with the mouse in the IDE (`labcraft`) or in the browser (`labcraft-web`), without opening its
 text, and its front panel beside it, with buttons, values, graphs and Stop; an operator runs the test from that panel
-alone, in the operator window. The acquisition, the panel and the log of a test can each run in a loop of their own,
+alone, in the operator window. The window explains itself: F1 gives the help of what is selected, a right click its
+commands, and the seven examples run with F5. The acquisition, the panel and the log of a test can each run in a loop of their own,
 joined by queues and notifiers, and a run in real time replays on the simulator. An AI agent attached to the window edits
 the same program and its panel in one history, and reads and sets the panel during a run. The program runs against
 simulated instruments or real devices over TCP and serial ports, the same program either way; an agent reaches real
@@ -80,6 +81,22 @@ fn read_voltage(
 
 The diagram is drawn from this file by `labcraft-cli diagram --svg`, following the
 [visual notation](docs/visual-notation.md); the editor draws it the same way, and you edit either one.
+
+## Screenshots
+
+**Each function in its own window**, for those who work on several screens: the project in a narrow column, a
+window for each diagram, and the front panel in its own (`View > Appearance > Every function in its window`).
+
+<p align="center">
+  <img width="900" alt="Four windows of LabCraft. On the left, the project as a narrow column with its functions and types. Beside it, in a cascade, the diagram of check_voltage, whose verdict is Pass, then that of soak_bench, each after a run, with the values on its wires. In front, the operator window with the front panel of soak_bench: the supply, the voltage, the current limit, the period, a Stop button and a chart of the current rising" src="docs/images/separate-windows.png">
+</p>
+
+| | |
+|---|---|
+| ![The start page of LabCraft: three help pages, then the seven examples by level, from the flight of a ball to real devices](docs/images/start-page.png) | ![The node scpi.query_f64 is selected on the diagram; under the Inspector, its help shows its block with the name of each terminal, what it does and its inputs](docs/images/help.png) |
+| The start page: seven examples, by level, and three help pages | F1 on a node: its block, what it does, its inputs and its outputs |
+| ![An input of a node is empty: the node has a red outline and a disc with an exclamation mark, Run is grey with a red dot, and Problems says that nothing feeds this place yet](docs/images/error.png) | ![The panel Search lists the results of "voltage" under each function, with the text found in yellow, and the node found is marked on the diagram](docs/images/search.png) |
+| An error: its node has a red disc, and a click in `Problems` goes to it | Ctrl+Shift+F: a text in the whole project, marked on the diagram |
 
 ## An AI agent at work
 
@@ -154,7 +171,7 @@ The server is described in [docs/mcp.md](docs/mcp.md), and the skills an agent c
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/roadmap-dark.svg">
-    <img width="900" alt="The releases of LabCraft. Released: 0.6, the bench has its panel; 0.7, several loops at once; 0.8, drawing with the mouse. In progress: 0.9, a clear IDE from the first minute. Next: 0.10, your own libraries; 0.11, an .exe for the operator. Later: the debugger" src="docs/images/roadmap-light.svg">
+    <img width="900" alt="The releases of LabCraft. Released: 0.6, the bench has its panel; 0.7, several loops at once; 0.8, drawing with the mouse; 0.9, a clear IDE from the first minute. In progress: 0.10, your own libraries. Next: 0.11, an .exe for the operator. Later: the debugger" src="docs/images/roadmap-light.svg">
   </picture>
 </p>
 
@@ -196,7 +213,7 @@ The order can change; [docs/roadmap.md](docs/roadmap.md) says what each release 
 | [docs/acceptance-0.6.0.md](docs/acceptance-0.6.0.md) | The scenarios that release 0.6.0, the bench has its panel, passes, and what they gave on a real bench |
 | [docs/acceptance-0.7.0.md](docs/acceptance-0.7.0.md) | The scenarios that release 0.7.0, several loops, passes, and what they gave on a real bench |
 | [docs/acceptance-0.8.0.md](docs/acceptance-0.8.0.md) | The scenarios that release 0.8.0, drawing with the mouse, passes, and what got in the way |
-| [docs/acceptance-0.9.0.md](docs/acceptance-0.9.0.md) | The scenarios that release 0.9.0, the structure of the IDE, is to pass |
+| [docs/acceptance-0.9.0.md](docs/acceptance-0.9.0.md) | The scenarios that release 0.9.0, the structure of the IDE, passes, and what is still to try |
 | [docs/architecture.md](docs/architecture.md) | How the Rust code is arranged, by subject, with a table of the crates |
 | [docs/ir.md](docs/ir.md) | The dataflow IR that a checked program is lowered to and the runtime runs: regions, one node per line, origins, invariants |
 | [docs/decisions.md](docs/decisions.md) | The project decisions: options, recommendation, status |
