@@ -164,11 +164,11 @@ fn a_library_that_is_not_there_is_one_error_on_its_line() {
 
     // A folder that holds no library, and one that holds another.
     fs::create_dir_all(folder.0.join("moved/bench_a/meas/empty")).unwrap();
-    assert!(message(&folder.check("moved/bench_b")[0]).contains("holds no library"));
+    assert!(message(&folder.check("moved/bench_b")[0]).contains("there is no library"));
     folder.file("moved/bench_a/meas/labcraft.toml", "name = \"dsp\"\n");
     let found = folder.check("moved/bench_b");
     assert_eq!(said(&found), ["LC0109 labcraft.toml:4"]);
-    assert!(message(&found[0]).contains("holds the library `dsp`"), "{}", found[0]);
+    assert!(message(&found[0]).contains("the library there is `dsp`"), "{}", found[0]);
 }
 
 /// Scenario 9, points 2 to 4.
@@ -351,6 +351,16 @@ fn a_manifest_of_too_many_entries_says_it_once() {
     // A path through more than 64 folders.
     folder.file("p/labcraft.toml", format!("[dependencies]\nx = {{ path = \"{}x\" }}\n", "x/../".repeat(40)));
     assert_eq!(said(&folder.check("p")), ["LC0108 labcraft.toml:2"]);
+}
+
+/// A report cuts a long message: the reason comes before the path, which a deep folder makes long.
+#[test]
+fn a_library_that_is_not_there_says_why_in_a_deep_folder() {
+    let folder = Folder::new("deep");
+    let deep = format!("{0}/{0}/{0}/{0}", "d".repeat(40));
+    bench_b(&folder, &format!("{deep}/b"), "../a/meas");
+    let found = folder.check(&format!("{deep}/b"));
+    assert!(message(&found[0]).contains("there is no folder where it leads"), "{}", found[0]);
 }
 
 /// A link is not followed, on the way as at the end.

@@ -542,7 +542,7 @@ impl Under {
 }
 
 /// The folder where the `path` of an entry of `dependencies` leads from `place`, a folder without links (spec 4.3), or why
-/// there is none. Names are compared as [`locate`] compares them, and a link is not followed. In the WASM build, nothing is read
+/// there is none: the reason before the paths, since a report cuts a long message. Names are compared as [`locate`] compares them, and a link is not followed. In the WASM build, nothing is read
 /// outside `current`, the project.
 pub fn linked_folder(ws: &dyn Workspace, place: &Path, path: &str, current: Option<&Path>) -> Result<PathBuf, String> {
     let page = current.filter(|_| cfg!(target_arch = "wasm32")).and_then(|current| ws.canonicalize(current).ok());
@@ -573,12 +573,14 @@ fn linked_within(ws: &dyn Workspace, place: &Path, path: &str, page: Option<&Pat
             continue;
         }
         folder = match named_in(ws, &folder, &normalize(part)) {
-            Err(error) => return Err(format!("it leads to `{leads_to}`, and `{}` cannot be read: {}", plain(&folder), io_text(&error))),
+            Err(error) => {
+                return Err(format!("a folder on the way cannot be read, {}: `{}`; it leads to `{leads_to}`", io_text(&error), plain(&folder)));
+            }
             Ok(Some((next, Kind::Folder))) => next,
             Ok(Some((link, Kind::Link))) => {
-                return Err(format!("it leads to `{leads_to}`, and `{}` is a symbolic link, which is not followed", plain(&link)));
+                return Err(format!("a symbolic link is on the way, and is not followed: `{}`; it leads to `{leads_to}`", plain(&link)));
             }
-            Ok(_) => return Err(format!("it leads to `{leads_to}`, and there is no folder there")),
+            Ok(_) => return Err(format!("there is no folder where it leads, `{leads_to}`")),
         };
     }
     Ok(folder)
@@ -775,9 +777,9 @@ mod tests {
         assert_eq!(leads("../a/meas"), Ok(PathBuf::from("/w/a/meas")));
         assert_eq!(leads("./../b/..//a/./meas/"), Ok(PathBuf::from("/w/a/meas")));
         assert_eq!(leads("."), Ok(PathBuf::from("/w/b")));
-        assert_eq!(leads("../nowhere/.."), Err("it leads to `/w`, and there is no folder there".to_owned()), "each name on the way is there");
-        assert_eq!(leads("../a/dsp"), Err("it leads to `/w/a/dsp`, and there is no folder there".to_owned()));
-        assert_eq!(leads("../file"), Err("it leads to `/w/file`, and there is no folder there".to_owned()));
+        assert_eq!(leads("../nowhere/.."), Err("there is no folder where it leads, `/w`".to_owned()), "each name on the way is there");
+        assert_eq!(leads("../a/dsp"), Err("there is no folder where it leads, `/w/a/dsp`".to_owned()));
+        assert_eq!(leads("../file"), Err("there is no folder where it leads, `/w/file`".to_owned()));
         assert!(leads("../../../../x").is_err_and(|why| why.contains("above the top")));
         // Of the WASM build: the project alone.
         let on_the_page = |path: &str| linked_within(&memory, place, path, Some(place));

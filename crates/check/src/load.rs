@@ -1037,15 +1037,15 @@ impl Loader<'_> {
 
     /// The library that an entry names, by its folder, or why there is none.
     fn read_linked(&mut self, name: &str, path: &str, folder: &Path, leads_to: &str) -> Result<usize, String> {
-        let none = || format!("{leads_to} holds no library");
+        let none = || format!("there is no library where it leads, {leads_to}");
         let source = match self.libraries.under(folder, &[], &format!("{LINKED}{name}")) {
             Found::NotFound => return Err(none()),
-            Found::Unreadable(diagnostic) => return Err(format!("{leads_to}: {}", diagnostic.message)),
+            Found::Unreadable(diagnostic) => return Err(format!("{}; it leads to {leads_to}", diagnostic.message)),
             Found::Library(source) => *source,
         };
         let read = Manifest::if_it_reads(source.manifest.as_ref());
         if let Some(named) = read.and_then(|read| read.name).filter(|named| normalize(named) != name) {
-            return Err(format!("{leads_to} holds the library `{}`", cut_text(&named)));
+            return Err(format!("the library there is `{}`; it leads to {leads_to}", cut_text(&named)));
         }
         match self.add_outside(source, name.to_owned(), None, Some(LinkedFrom { path: path.to_owned(), version: None })) {
             Some(Target::Library(index)) => Ok(index),
