@@ -331,8 +331,14 @@ fn the_picture_is_that_of_the_window_without_the_form() {
     assert!(harness.query_by_label("The picture of the window").is_some());
     assert!(holds(&harness, SENT).contains("[A picture of the window, 1280 x 800]"));
     assert_eq!(leave(&mut harness, "Open GitHub Issue"), ["[1280, 800]"]);
-    assert_eq!(leave(&mut harness, "Copy picture"), ["[1280, 800]"]);
+    assert!(harness.query_by_label("The picture is on the clipboard: paste it under More.").is_some());
     shot(&mut harness, "report-picture");
+    assert_eq!(leave(&mut harness, "Copy picture"), ["[1280, 800]"]);
+    // An idea has no field `More`.
+    harness.get_by_label("Idea").click();
+    steps(&mut harness, 2);
+    assert_eq!(leave(&mut harness, "Open GitHub Issue"), ["[1280, 800]"]);
+    assert!(harness.query_by_label("The picture is on the clipboard: paste it in the issue.").is_some());
     tick(&mut harness, PICTURE);
     assert!(!holds(&harness, SENT).contains("picture"));
 }

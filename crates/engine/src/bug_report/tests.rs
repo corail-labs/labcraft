@@ -82,8 +82,7 @@ fn a_report_has_what_was_written_the_version_and_the_system() {
         ("template", "bug.yml"),
         ("title", "[Bug] A wire moves"),
         ("version", &format!("{version}, Windows 11 (10.0.22631)")),
-        ("description", "J'ai tiré le fil.\n\n50 % & plus"),
-        ("more", "To answer: @me"),
+        ("description", "J'ai tiré le fil.\n\n50 % & plus\n\nTo answer: @me"),
     ];
     assert_eq!(fields(&made.link), expected.map(|(name, value)| (name.to_owned(), value.to_owned())));
 }
@@ -95,6 +94,32 @@ fn an_idea_and_a_question_fill_an_issue_with_no_form() {
         let body = format!("With two fingers.\n\n{}\nWindows 11 (10.0.22631)", version());
         assert_eq!(fields(&made.link), [("title".to_owned(), title.to_owned()), ("body".to_owned(), body.clone())]);
         assert_eq!(made.text, format!("{title}\n\n{body}\n"));
+    }
+}
+
+/// GitHub loses a picture pasted in a field of the form that the link filled (tried): the link of a bug leaves `more` empty.
+#[test]
+fn the_link_leaves_a_place_to_paste_the_picture() {
+    let attached = ["f.lcf:\n\n```text\nx\n```", "The journal has no line yet."];
+    let draft = Draft { title: "T", description: "It moves.", contact: "@me", picture: Some([1400, 860]), attached: &attached, ..Draft::default() };
+    let end = "To answer: @me\n\n[A picture of the window, 1400 x 860]\n\nf.lcf:\n\n```text\nx\n```\n\nThe journal has no line yet.\n";
+    let about = format!("{}\nWindows 11 (10.0.22631)", version());
+
+    let bug = report(&draft, &machine());
+    assert_eq!(bug.text, format!("[Bug] T\n\nIt moves.\n\n{about}\n\n{end}"));
+    let filled = fields(&bug.link);
+    assert_eq!(filled.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["template", "title", "version", "description"]);
+    let description = "It moves.\n\nTo answer: @me\n\nf.lcf:\n\n```text\nx\n```\n\nThe journal has no line yet.";
+    assert_eq!(field(&filled, "description"), description);
+
+    for (kind, name) in [(Kind::Idea, "Idea"), (Kind::Question, "Question")] {
+        let made = report(&Draft { kind, ..draft }, &machine());
+        assert_eq!(made.text, format!("[{name}] T\n\nIt moves.\n\n{about}\n\n{end}"));
+        let body = format!(
+            "It moves.\n\n{about}\n\nTo answer: @me\n\nPaste the picture of the window here, in place of this line.\n\n\
+             f.lcf:\n\n```text\nx\n```\n\nThe journal has no line yet."
+        );
+        assert_eq!(field(&fields(&made.link), "body"), body);
     }
 }
 
@@ -175,7 +200,7 @@ fn the_command_gives_the_draft_and_what_is_asked_for_alone() {
     assert!(attached.contains("\"file.write\"") && attached.contains("~/x.lcf") && !attached.contains("Users"), "{attached}");
     assert_eq!(both["text"], json!(format!("[Bug] T\n\n{}\nWindows 11 (10.0.22631)", version())), "the attached parts are given once");
     let link = both["link"].as_str().unwrap();
-    assert_eq!(field(&fields(link), "more"), attached);
+    assert_eq!(field(&fields(link), "description"), attached);
 }
 
 #[test]

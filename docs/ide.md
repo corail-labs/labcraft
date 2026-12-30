@@ -408,7 +408,10 @@ itself: a report leaves by the hand of the user, who sees all of it first. The o
   nothing is hidden in the picture itself.
 - **`Open GitHub Issue`**, the main button, opens in the browser the page of a new issue of `corail-labs/labcraft`, filled with
   the report; GitHub publishes it once the user submits it there, signed in. It waits for a title. The page gets the text in its address, which GitHub sees when it opens. A report too long for an address is
-  put on the clipboard, and the form says to paste it. The picture is never in the address: it is put on the clipboard, to paste in the issue, and
+  put on the clipboard, and the form says to paste it. For a `Bug`, the page is a form: the version and the operating system go in `Version`, and
+  the description, how to answer, the file and the journal in `What happened`. `More` stays empty, for the picture: GitHub loses a
+  picture pasted in a field that the address filled. An `Idea` or a `Question` is one text, where a line says where to paste the picture.
+  The picture is never in the address: it is put on the clipboard, to paste in the issue, and
   `Copy picture` puts it there again.
 - **`Copy report`** puts the same text on the clipboard, for another way than GitHub.
 

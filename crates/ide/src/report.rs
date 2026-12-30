@@ -425,20 +425,36 @@ impl Form {
         }
         if opens {
             shown.opens = Some(made.link.clone());
+            // In the form of a bug, a picture pasted anywhere but in `More` is lost (`labcraft_engine::bug_report`).
+            let bug = kept.kind == Kind::Bug;
             // One thing at a time on the clipboard: the text first, which `Copy picture` comes after.
             self.said = Some(match (&self.picture, made.fits) {
                 // The page that opens takes the focus, without which a browser refuses the clipboard.
-                (Picture::Here(..), true) if cfg!(target_arch = "wasm32") => "Then Copy picture, and paste it in the issue.",
+                (Picture::Here(..), true) if cfg!(target_arch = "wasm32") => {
+                    if bug {
+                        "Then Copy picture, and paste it under More."
+                    } else {
+                        "Then Copy picture, and paste it in the issue."
+                    }
+                }
                 (Picture::Here(image, _), true) => {
                     ui.ctx().copy_image(ColorImage::clone(image));
-                    "The picture is on the clipboard: paste it in the issue."
+                    if bug {
+                        "The picture is on the clipboard: paste it under More."
+                    } else {
+                        "The picture is on the clipboard: paste it in the issue."
+                    }
                 }
                 (picture, false) => {
                     ui.ctx().copy_text(made.text.clone());
-                    if matches!(picture, Picture::Here(..)) {
-                        "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it too."
-                    } else {
-                        "The report is too long for a link: it is on the clipboard, paste it in the issue."
+                    match picture {
+                        Picture::Here(..) if bug => {
+                            "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it under More."
+                        }
+                        Picture::Here(..) => {
+                            "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it too."
+                        }
+                        _ => "The report is too long for a link: it is on the clipboard, paste it in the issue.",
                     }
                 }
                 _ => "The issue is in your browser: read it there, then submit it.",
