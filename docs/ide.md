@@ -409,7 +409,8 @@ itself: a report leaves by the hand of the user, who sees all of it first. The o
 - **`Send`**, the main button, sends the report to the maintainers of LabCraft, in a private repository of the project: no account, no
   e-mail, no browser. It waits for a title, and for a description of a `Bug`. What leaves is the text of `Exactly what is sent`, and the picture when it is ticked: one POST over HTTPS to the
   relay of the project ([relay/](../relay/README.md)), whose User-Agent is `LabCraft`, without the version. The window does not wait for the answer, and the form may close
-  meanwhile: the status bar then says what it came to. The form says that the report arrived, and empties itself; or why it did not, and
+  meanwhile: the status bar then says what it came to, for 8 seconds from the next move of the user, as the end of a run; a click on a report that did not arrive opens
+  its form again, as it left, with what was ticked. The form says that the report arrived, and empties itself; or why it did not, and
   keeps what it holds, `Try again` in the place of `Send`. It gives up after 90 s *(proposed)*: with no answer, it says that the report may not
   have arrived; so may one on its way when LabCraft quits, whose text stays. A picture of more than 2 MiB as a PNG *(proposed)* is refused before it leaves. Only a click sends: neither
   a command nor an agent can. On a computer under a policy, `LABCRAFT_NO_SEND` ([cli.md](cli.md) 8) takes `Send` away, and the form says so.

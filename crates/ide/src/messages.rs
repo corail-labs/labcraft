@@ -24,6 +24,8 @@ pub(crate) const REVEAL_RUN: &str = "status.reveal_run";
 pub(crate) const REVEAL_RUN_SAID: &str = "status.reveal_run_said";
 /// Not a command of the program either: a click on the message of a bug of LabCraft opens the form of a report.
 pub(crate) const REPORT_SAID: &str = "status.report_said";
+/// Nor this: a click on the message of a report that did not arrive opens its form again.
+pub(crate) const SEND_SAID: &str = "status.send_said";
 /// How long an error said is the last one, for a report, in seconds *(proposed)*.
 const LAST_ERROR_SECONDS: f64 = 60.0;
 
@@ -90,6 +92,8 @@ pub(crate) enum Kind {
     NotRun,
     /// The answer of `Save`.
     Save,
+    /// What a report came to, its form closed: as the end of a run, it waits for the user. Never the error of a later report.
+    Sent { failed: bool },
     /// What an undo made in the window undid: the step of this number.
     Undone(u64),
 }
@@ -236,7 +240,7 @@ impl Messages {
         let Some(message) = &mut self.message else { return };
         message.shown = true;
         message.window.take_if(|tab| !seen(tab));
-        if message.since.is_none() && (moved || !matches!(message.kind, Kind::Run { .. })) {
+        if message.since.is_none() && (moved || !matches!(message.kind, Kind::Run { .. } | Kind::Sent { .. })) {
             message.since = Some(now);
         }
         if let Some(since) = message.since {
@@ -262,7 +266,8 @@ impl Messages {
                 let segment = segment.command(REVEAL_RUN_SAID).hover("Click to show Run");
                 if failed { segment.alert() } else { segment }
             }
-            Kind::Tip | Kind::Save | Kind::Undone(_) => segment,
+            Kind::Sent { failed: true } => segment.command(SEND_SAID).hover("Click to open the report").alert(),
+            Kind::Tip | Kind::Save | Kind::Undone(_) | Kind::Sent { failed: false } => segment,
         };
         Some((self.said, segment))
     }

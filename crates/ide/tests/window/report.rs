@@ -490,6 +490,8 @@ fn a_report_not_sent_stays() {
         end(&mut harness, Err(why));
         button = "Try again";
         assert!(harness.query_by_label(why.says()).is_some(), "{why:?}");
+        assert!(harness.query_by_label("Open GitHub Issue is public: everyone can read it.").is_some(), "the way that is left");
+        assert!(harness.get_by_label(button).accesskit_node().is_focused(), "the keyboard is on it");
         assert!((harness.get_by_label(button).rect().top() - at.top()).abs() < 1.0, "the button stays under the pointer");
         assert_eq!(holds(&harness, SENT), text);
         assert!(!harness.get_by_label("Copy report").accesskit_node().is_disabled());
@@ -518,6 +520,34 @@ fn a_form_closed_meanwhile_hears_the_end() {
         open(&mut harness);
         assert_eq!(holds(&harness, "Title"), title);
     }
+}
+
+/// A report that did not arrive while the form was closed: the status bar says it with its mark, however long the user is away, and a
+/// click opens the form as it left. It is never the error of the next report.
+#[test]
+fn a_click_on_a_report_not_sent_opens_it_again() {
+    let mut harness = ready();
+    tick(&mut harness, PICTURE);
+    steps(&mut harness, 4);
+    let first = send(&mut harness, "Send");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    end(&mut harness, Err(NotSent::Unknown));
+    let says = NotSent::Unknown.says();
+    let message = harness.query_all_by_label_contains(says).next().expect("the message").rect().center();
+    click_at(&mut harness, message, Modifiers::NONE);
+    steps(&mut harness, 4);
+    assert!(is_open(&harness) && harness.query_by_label(says).is_some());
+    assert_eq!(send(&mut harness, "Try again"), first, "its picture too");
+    end(&mut harness, Err(NotSent::Unknown));
+    // Closed by hand, what is ticked goes, as ever.
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    open(&mut harness);
+    assert!(!ticked(&harness, PICTURE) && harness.query_by_label("Send").is_some());
+    harness.get_by_label("Clear").click();
+    steps(&mut harness, 2);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    open(&mut harness);
+    assert_eq!(holds(&harness, "Description"), "");
 }
 
 /// Opened again before the end, the form sends again all that left the first time.

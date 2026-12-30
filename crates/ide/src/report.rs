@@ -150,6 +150,8 @@ impl NotSent {
     }
 }
 
+const PUBLIC: &str = "Open GitHub Issue is public: everyone can read it.";
+
 /// What a report came to, for the user.
 fn says(end: Result<(), NotSent>) -> &'static str {
     end.map_or_else(NotSent::says, |()| "Sent. Thank you: the maintainers of LabCraft have it.")
@@ -163,6 +165,8 @@ pub struct Form {
     sending: bool,
     /// What the last one came to, until the report changes.
     ended: Option<Result<(), NotSent>>,
+    /// The main button takes the keyboard, which the end of a sending left to nobody.
+    to_main: bool,
     /// The frames before the title takes the keyboard, once: at the first one, a field behind the form does not know yet that a
     /// dialog shuts it out, and would end its edit ([`kit_shell::behind`]).
     enter: Option<u8>,
@@ -206,15 +210,24 @@ impl Form {
         if self.open {
             return;
         }
-        // What is on its way shows as it left, with what was ticked, and is there to send again.
         if self.sending {
+            // What is on its way shows as it left, with what was ticked.
             self.open = true;
             self.said = asked.then_some("Another report is on its way: report this error once it has arrived.");
             return;
         }
-        *self = Form { open: true, enter: Some(1), file, ..Form::default() };
-        // LabCraft may have closed on an open form.
-        kept.settle();
+        if matches!(self.ended, Some(Err(_))) {
+            // It did not arrive while the form was closed: it says so, and is there to send again.
+            (self.open, self.enter) = (true, Some(1));
+            if !asked {
+                return;
+            }
+            self.changed();
+        } else {
+            *self = Form { open: true, enter: Some(1), file, ..Form::default() };
+            // LabCraft may have closed on an open form.
+            kept.settle();
+        }
         let Some(error) = error.map(of_error) else { return };
         if kept.description.trim().is_empty() {
             kept.description.clone_from(&error);
@@ -240,11 +253,14 @@ impl Form {
         if end.is_ok() {
             self.empty(kept);
         }
+        self.ended = Some(end);
         if self.open {
-            self.ended = Some(end);
+            self.to_main = true;
             return None;
         }
-        *self = Form::default();
+        if end.is_ok() {
+            *self = Form::default();
+        }
         Some(says(end))
     }
 
@@ -500,7 +516,13 @@ impl Form {
             ui.label("Sending…");
         } else if let Some(end) = self.ended {
             let said = RichText::new(says(end));
-            ui.label(if end.is_err() { said.color(ui.visuals().warn_fg_color) } else { said });
+            if end.is_ok() {
+                ui.label(said);
+            } else {
+                ui.label(said.color(ui.visuals().warn_fg_color));
+                // Now more than before: the way that is left is public.
+                ui.label(RichText::new(PUBLIC).weak());
+            }
         } else {
             match sends {
                 Sends::No => {}
@@ -509,7 +531,7 @@ impl Form {
                     ui.label(RichText::new("Send goes to the maintainers of LabCraft, in a private place. No account needed.").weak());
                 }
             }
-            ui.label(RichText::new("Open GitHub Issue is public: everyone can read it.").weak());
+            ui.label(RichText::new(PUBLIC).weak());
         }
     }
 
@@ -526,7 +548,13 @@ impl Form {
         if self.ended == Some(Ok(())) {
             let mut close = false;
             kit_shell::dialog::buttons(ui, |ui, side| {
-                close |= side == kit_shell::dialog::Side::End && primary_button(ui, "Close").clicked();
+                if side == kit_shell::dialog::Side::End {
+                    let button = primary_button(ui, "Close");
+                    if std::mem::take(&mut self.to_main) {
+                        button.request_focus();
+                    }
+                    close |= button.clicked();
+                }
             });
             return close;
         }
@@ -556,6 +584,9 @@ impl Form {
                     _ => "Send",
                 };
                 let send = ui.add_enabled_ui(ready, |ui| primary_button(ui, name)).inner;
+                if std::mem::take(&mut self.to_main) {
+                    send.request_focus();
+                }
                 leaves |= send.on_disabled_hover_text(why).clicked();
             }
             let open = ui.add_enabled_ui(ready, |ui| match sends {

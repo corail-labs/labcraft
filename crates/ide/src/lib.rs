@@ -57,7 +57,7 @@ use labcraft_engine::view::{
     Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
     window::{file_of_opened, file_of_tab, tab_of, view_of_type},
 };
-use messages::{Kind, REPORT_SAID, REVEAL_RUN, REVEAL_RUN_SAID};
+use messages::{Kind, REPORT_SAID, REVEAL_RUN, REVEAL_RUN_SAID, SEND_SAID};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -1156,7 +1156,7 @@ impl Ide {
     /// What `Send` came to: said in the form, or in the status bar when it closed meanwhile.
     pub fn report_sent(&mut self, end: Result<(), report::NotSent>) {
         if let Some(says) = self.report.sent_to(&mut self.prefs.report, end) {
-            self.tell(says);
+            self.messages.say_in(None, Kind::Sent { failed: end.is_err() }, says);
         }
         self.prefs_changed = true;
     }
@@ -3878,6 +3878,10 @@ impl Ide {
         }
         if command == REPORT_SAID {
             return self.messages.bug().map(|error| panels::Asked::Report { error: error.to_owned(), file: None });
+        }
+        if command == SEND_SAID {
+            self.messages.take_back(Kind::Sent { failed: true });
+            return Some(panels::Asked::Command(keys::REPORT_BUG.to_owned(), Value::Null));
         }
         Some(panels::Asked::Command(command, params))
     }
