@@ -33,6 +33,7 @@ use labcraft::args::{self, Asked, Options};
 use labcraft::examples;
 use labcraft::frames::{self, Frames};
 use labcraft::install::{self, Installer, Step};
+use labcraft::send::Sender;
 use labcraft::session::{self, Handle, Opening};
 use labcraft::target;
 use labcraft::updates::Checker;
@@ -634,6 +635,8 @@ struct App {
     shows: Vec<String>,
     /// The checks for a newer version (ide.md 2).
     updates: Checker,
+    /// `Send` of a report, on its way (ide.md 2).
+    sender: Sender,
     /// `Install now` on its way: the download of the MSI (ide.md 2).
     installer: Option<Installer>,
     /// A download cancelled, until its thread ends: a new one waits for it.
@@ -682,12 +685,14 @@ impl App {
             timing: std::env::var_os(frames::VARIABLE).is_some().then(Timing::new),
             shows: Vec::new(),
             updates: Checker::of_the_process(),
+            sender: Sender::of_the_process(),
             installer: None,
             cancelled: None,
         };
         app.ide.set_connects_agents(true);
         app.ide.set_reaches_hardware(true);
         app.ide.set_checks_updates(true);
+        app.ide.set_sends_reports(app.sender.sends());
         app.ide.set_machine(labcraft_cli::machine::machine());
         app.settings_problem(problem);
         app.ide.set_lasting(Lasting::Window, not_kept(&report));
@@ -989,6 +994,7 @@ impl App {
                 self.dialogs.ask(dialog, Ask::Export(function, export));
             }
             Outward::ConnectAgent => self.connect_agents(ctx),
+            Outward::SendReport(report) => self.sender.send(report, waker(ctx)),
             Outward::InstallUpdate(version) => self.install(ctx, &version),
             Outward::CancelUpdate => {
                 if let Some(installer) = self.installer.take() {
@@ -1360,6 +1366,9 @@ impl eframe::App for App {
             if let (Some(labcraft_editor::Intent::Move { nodes, by }), Some(project)) = (timing.drive(canvas, now), &self.project) {
                 self.ide.ask_canvas_move(project, function, &nodes, by);
             }
+        }
+        if let Some(end) = self.sender.ended() {
+            self.ide.report_sent(end);
         }
         let by_itself = self.ide.checks_updates_by_itself();
         let found = self.updates.tick(SystemTime::now(), by_itself, waker(&ctx));

@@ -378,13 +378,13 @@ the latest) and the operator window (section 9: an operator sees their panel and
   stops: `Open the release page` remains. A download that matches starts
   `msiexec /i FILE /passive REBOOT=ReallySuppress /l*v LOG`, its log beside the MSI, which asks Windows for the rights
   of an administrator (the MSI is for every account of the computer) and shows its progress, and LabCraft closes, its runs stopped, without
-  starting again: the user starts the new version. These are the only other requests the window makes: the GET of
-  `SHA256SUMS` and that of the MSI, from the release, with the same User-Agent.
+  starting again: the user starts the new version. The only other requests the window makes are the GET of
+  `SHA256SUMS` and that of the MSI, from the release, with the same User-Agent, and the report that the user sends ("A report", below).
 - **Turning it off.** The setting "check for updates" (`updates.check`, on by default) of the user only, since it is
   about the machine, not a rule of the team, and which an agent neither reads nor writes, as `updates.skipped`
   (commands.md 9.7), stops the checks at start and each day; `Help > Check for updates` still
   asks. On a machine without network or under a policy, `LABCRAFT_NO_UPDATE_CHECK` ([cli.md](cli.md) 8) stops every
-  request, and `Help > Check for updates` says that this computer does not check.
+  request for a newer version, and `Help > Check for updates` says that this computer does not check.
 
 **A report** (#698). `Report a bug` tells the project what does not work, an idea or a question. LabCraft sends nothing by
 itself: a report leaves by the hand of the user, who sees all of it first. The operator window has none.
@@ -406,14 +406,21 @@ itself: a report leaves by the hand of the user, who sees all of it first. The o
   description, the version of LabCraft, the operating system, how to answer, then what is ticked. The folder of the user is written `~` in it. The
   names of the project, the addresses of the instruments and the constants are not hidden: the user reads them there. In place of the picture it has its size;
   nothing is hidden in the picture itself.
-- **`Open GitHub Issue`**, the main button, opens in the browser the page of a new issue of `corail-labs/labcraft`, filled with
-  the report; GitHub publishes it once the user submits it there, signed in. It waits for a title, and for a description of a `Bug`. The page gets the text in its address, which GitHub sees when it opens. A report too long for an address is
+- **`Send`**, the main button, sends the report to the maintainers of LabCraft, in a private repository of the project: no account, no
+  e-mail, no browser. It waits for a title, and for a description of a `Bug`. What leaves is the text of `Exactly what is sent`, and the picture when it is ticked: one POST over HTTPS to the
+  relay of the project ([relay/](../relay/README.md)), whose User-Agent is `LabCraft`, without the version. The window does not wait for the answer, and the form may close
+  meanwhile: the status bar then says what it came to. The form says that the report arrived, and empties itself; or why it did not, and
+  keeps what it holds, `Try again` in the place of `Send`. It gives up after 90 s *(proposed)*: with no answer, it says that the report may not
+  have arrived; so may one on its way when LabCraft quits, whose text stays. A picture of more than 2 MiB as a PNG *(proposed)* is refused before it leaves. Only a click sends: neither
+  a command nor an agent can. On a computer under a policy, `LABCRAFT_NO_SEND` ([cli.md](cli.md) 8) takes `Send` away, and the form says so.
+- **`Open GitHub Issue`**, the main button where there is no `Send`, opens in the browser the page of a new issue of `corail-labs/labcraft`, filled with
+  the report; GitHub publishes it once the user submits it there, signed in. It waits for what `Send` waits for. The page gets the text in its address, which GitHub sees when it opens. A report too long for an address is
   put on the clipboard, and the form says to paste it. For a `Bug`, the page is a form: the version and the operating system go in `Version`, and
   the description, how to answer, the file and the journal in `What happened`. `More` stays empty, for the picture: GitHub loses a
   picture pasted in a field that the address filled. An `Idea` or a `Question` is one text, where a line says where to paste the picture.
   The picture is never in the address: it is put on the clipboard, to paste in the issue, and
   `Copy picture` puts it there again.
-- **`Copy report`** puts the same text on the clipboard, for another way than GitHub.
+- **`Copy report`** puts the same text on the clipboard, for another way than these.
 
 ## 3. The tabs of a function
 
@@ -1321,7 +1328,7 @@ Its start page has `Learn` too (section 10): the first page says how to install 
 no program. It holds the project in memory: an example opens as it is, with no copy and nothing written on a disk; `New project` makes `main` in memory; `Open folder` chooses a folder, or one is
 dropped on the page; no project is recent. The page holds one project: another replaces it, and when the project
 changed (a file written, or a step in its history) the page asks first, as it does before it is left or reloaded; a
-project saved by `Download` counts as unchanged until it changes again. A report (section 2) names the web page in place of an operating system. The page asks too while a text typed, in a
+project saved by `Download` counts as unchanged until it changes again. A report (section 2) names the web page in place of an operating system, and has no `Send`. The page asks too while a text typed, in a
 field or in a view `Text`, is not written yet. The address names the folder and the function shown.
 
 ## 13. Left for later

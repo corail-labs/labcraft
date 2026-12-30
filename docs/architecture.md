@@ -1617,7 +1617,7 @@ watched by `notify`: it may be in a folder above the one open, and a second is t
 replaced while it is read is read again, three times at most. `Session::open_trace_at` takes a trace that the window
 chose anywhere on the disk, which a command cannot name (commands.md 2): not a command, as `files_changed`, nor is
 `Session::export_at`, which writes the picture of `diagram.export` where the save dialog says. The engine writes the SVG; the app
-gives it what draws a PNG from it (`Session::with_png`, `apps/labcraft/src/picture.rs`), so that `resvg` with its texts, and the font, are in the desktop app alone. The watcher
+gives it what draws a PNG from it (`Session::with_png`, `apps/labcraft/src/picture.rs`), so that `resvg` with its texts, and the font, are in the desktop app alone. The sending of a report is there too (`apps/labcraft/src/send.rs`), on a thread of its own: only the form of the window asks for it (`Outward::SendReport`), never a command. The watcher
 leaves out every path under a hidden name below what it watches, which a walk never reads: a run renaming its
 `.partial` in `.labcraft/runs/` would check the folder again.
 

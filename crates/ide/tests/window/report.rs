@@ -4,6 +4,7 @@
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::NodeT as _;
 use labcraft_engine::bug_report::Machine;
+use labcraft_ide::report::{NotSent, Sending, Sends};
 
 use super::bars::{offer, press};
 use super::problem_lines::line;
@@ -391,6 +392,7 @@ fn the_start_page_reports_too() {
 fn the_form_and_its_button_stay_in_the_window() {
     for theme in ["light", "dark"] {
         let mut harness = window(prefs_with("appearance.theme", json!(theme)));
+        harness.state_mut().ide.set_sends_reports(Sends::Yes);
         for (width, height) in [(1280.0, 720.0), (1000.0, 700.0), (640.0, 400.0)] {
             harness.set_size(egui::vec2(width, height));
             steps(&mut harness, 6);
@@ -400,7 +402,7 @@ fn the_form_and_its_button_stay_in_the_window() {
             let newer = harness.get_by_label("Update to 9.1.0").rect();
             assert!(room.contains_rect(button) && button.left() >= newer.right(), "{width}: {button:?}, {newer:?}");
             open(&mut harness);
-            for name in ["Close", "Copy report", "Open GitHub Issue"] {
+            for name in ["Close", "Copy report", "Open GitHub Issue", "Send"] {
                 let rect = harness.get_by_label(name).rect();
                 assert!(room.contains_rect(rect), "{width} x {height}, {name}: {rect:?}");
             }
@@ -408,4 +410,145 @@ fn the_form_and_its_button_stay_in_the_window() {
             press(&mut harness, Modifiers::NONE, Key::Escape);
         }
     }
+}
+
+const PLACE: &str = "Send goes to the maintainers of LabCraft, in a private place. No account needed.";
+const ARRIVED: &str = "Sent. Thank you: the maintainers of LabCraft have it.";
+
+/// A form of an app that sends, with a title.
+fn ready() -> Harness<'static, State> {
+    let mut harness = window(Prefs::default());
+    harness.state_mut().ide.set_sends_reports(Sends::Yes);
+    open(&mut harness);
+    assert!(harness.query_by_label(PLACE).is_some(), "where it goes is said before");
+    assert!(harness.get_by_label("Send").accesskit_node().is_disabled(), "a report has a title");
+    write(&mut harness, "Title", "Seen");
+    assert!(harness.get_by_label("Send").accesskit_node().is_disabled(), "and a bug a description");
+    write(&mut harness, "Description", "It moves.");
+    harness
+}
+
+/// Clicks `Send`, or `Try again`: what the app is asked to send since the last time.
+fn send(harness: &mut Harness<'_, State>, button: &str) -> Vec<Outward> {
+    harness.state_mut().outward.clear();
+    harness.get_by_label(button).click();
+    steps(harness, 3);
+    harness.state().outward.clone()
+}
+
+fn end(harness: &mut Harness<'_, State>, end: Result<(), NotSent>) {
+    harness.state_mut().ide.report_sent(end);
+    steps(harness, 3);
+}
+
+/// `Send` gives the app the text that the form shows, once whatever is clicked meanwhile; the picture goes only when it is ticked.
+/// A report that arrived empties the form.
+#[test]
+fn send_gives_what_the_form_shows_once() {
+    let mut harness = ready();
+    let text = holds(&harness, SENT);
+    assert_eq!(text, format!("[Bug] Seen\n\nIt moves.\n\n{}\n", about()));
+    let at = harness.get_by_label("Send").rect().center();
+    assert_eq!(send(&mut harness, "Send"), [Outward::SendReport(Sending { text, picture: None })]);
+    for _ in 0..2 {
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 2);
+    }
+    assert_eq!(harness.state().outward.len(), 1, "a second click sends nothing");
+    for name in ["Copy report", "Open GitHub Issue", "Clear"] {
+        assert!(harness.get_by_label(name).accesskit_node().is_disabled(), "{name}");
+    }
+    shot(&mut harness, "report-sending");
+    end(&mut harness, Ok(()));
+    assert!(harness.query_by_label(ARRIVED).is_some() && harness.query_by_label("Send").is_none());
+    assert_eq!(holds(&harness, "Title"), "");
+    assert_eq!(harness.state().ide.prefs().report, labcraft_ide::report::Kept::default());
+    shot(&mut harness, "report-sent");
+    // Another report may follow at once.
+    write(&mut harness, "Title", "Another");
+    write(&mut harness, "Description", "It stays.");
+    assert!(harness.query_by_label(ARRIVED).is_none() && !harness.get_by_label("Send").accesskit_node().is_disabled());
+
+    tick(&mut harness, PICTURE);
+    steps(&mut harness, 4);
+    let asked = send(&mut harness, "Send");
+    let [Outward::SendReport(Sending { text, picture: Some(picture) })] = asked.as_slice() else { panic!("one report with its picture") };
+    assert!(text.contains("[A picture of the window, 1280 x 800]"));
+    assert_eq!(picture.size, [1280, 800]);
+}
+
+/// A report that did not arrive stays, with why, what was ticked and the two other ways; the next change ends the message.
+#[test]
+fn a_report_not_sent_stays() {
+    let mut harness = ready();
+    tick(&mut harness, JOURNAL);
+    let text = holds(&harness, SENT);
+    let mut button = "Send";
+    for why in [NotSent::NoAnswer, NotSent::Unknown, NotSent::Busy, NotSent::TooLarge, NotSent::Refused] {
+        let at = harness.get_by_label(button).rect();
+        assert_eq!(send(&mut harness, button), [Outward::SendReport(Sending { text: text.clone(), picture: None })], "{why:?}");
+        end(&mut harness, Err(why));
+        button = "Try again";
+        assert!(harness.query_by_label(why.says()).is_some(), "{why:?}");
+        assert!((harness.get_by_label(button).rect().top() - at.top()).abs() < 1.0, "the button stays under the pointer");
+        assert_eq!(holds(&harness, SENT), text);
+        assert!(!harness.get_by_label("Copy report").accesskit_node().is_disabled());
+    }
+    shot(&mut harness, "report-not-sent");
+    tick(&mut harness, JOURNAL);
+    assert!(harness.query_by_label(PLACE).is_some() && harness.query_by_label("Send").is_some());
+}
+
+/// The form may close while a report is on its way: the status bar says what it came to, and what was typed stays unless it arrived.
+#[test]
+fn a_form_closed_meanwhile_hears_the_end() {
+    for (came_to, says, title) in [(Err(NotSent::NoAnswer), NotSent::NoAnswer.says(), "Seen"), (Ok(()), ARRIVED, "")] {
+        let mut harness = ready();
+        tick(&mut harness, JOURNAL);
+        let text = holds(&harness, SENT);
+        send(&mut harness, "Send");
+        press(&mut harness, Modifiers::NONE, Key::Escape);
+        assert!(!is_open(&harness));
+        open(&mut harness);
+        assert_eq!(holds(&harness, SENT), text, "what is on its way");
+        assert!(harness.get_by_role_and_label(Role::Button, "Sending…").accesskit_node().is_disabled());
+        press(&mut harness, Modifiers::NONE, Key::Escape);
+        end(&mut harness, came_to);
+        assert!(harness.query_all_by_label_contains(says).next().is_some(), "{says}");
+        open(&mut harness);
+        assert_eq!(holds(&harness, "Title"), title);
+    }
+}
+
+/// Opened again before the end, the form sends again all that left the first time.
+#[test]
+fn try_again_sends_what_left_the_first_time() {
+    let mut harness = ready();
+    tick(&mut harness, PICTURE);
+    steps(&mut harness, 4);
+    let first = send(&mut harness, "Send");
+    assert!(matches!(first.as_slice(), [Outward::SendReport(Sending { picture: Some(_), .. })]), "CONTROL");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    open(&mut harness);
+    end(&mut harness, Err(NotSent::Busy));
+    assert_eq!(send(&mut harness, "Try again"), first);
+}
+
+/// No `Send` where the app cannot, as on the web page, nor on a computer that does not, which says so. The command of an agent opens the
+/// form and drafts a report, and sends none.
+#[test]
+fn send_is_there_for_a_person_alone() {
+    const OFF: &str = "This computer does not send reports (LABCRAFT_NO_SEND).";
+    let mut harness = window(Prefs::default());
+    for (sends, says) in [(Sends::No, false), (Sends::Off, true)] {
+        harness.state_mut().ide.set_sends_reports(sends);
+        open(&mut harness);
+        assert!(harness.query_by_label("Send").is_none() && harness.query_by_label(PLACE).is_none());
+        assert_eq!(harness.query_by_label(OFF).is_some(), says);
+        press(&mut harness, Modifiers::NONE, Key::Escape);
+    }
+    harness.state_mut().ide.set_sends_reports(Sends::Yes);
+    drafted(&harness, &json!({ "title": "By an agent" }));
+    steps(&mut harness, 4);
+    assert!(harness.state().outward.is_empty());
 }

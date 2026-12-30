@@ -186,6 +186,7 @@ LabCraft/
 ├── skills/              skills for agents (write, debug, test a program)
 ├── tests/               acceptance corpora and their harness, backend equivalence tests
 ├── fuzz/                cargo fuzz targets, on a pinned nightly, outside the workspace
+├── relay/               the service that `Send` of a report calls, apart from LabCraft
 ├── xtask/               ci, layers, libs boundary, assets, wasm, command catalog
 └── tools/               independent Python calculations of expected values (oracles)
 ```

@@ -1194,6 +1194,8 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
 - **`LABCRAFT_NO_UPDATE_CHECK`**, set to any value but empty, stops every request of the window for a
   newer release, for a machine without network or under a policy: `Help > Check for updates` says that this computer
   does not check ([ide.md](ide.md) 2, "A newer version").
+- **`LABCRAFT_NO_SEND`**, set to any value but empty, takes `Send` away from the form `Report a bug`, for a machine under a policy: a
+  report leaves by the browser or the clipboard alone ([ide.md](ide.md) 2, "A report").
 - Exit codes: 0 when the window closes, 1 when it cannot open (no graphics device), 101 for a bug of the window, with
   its message on stderr, 2 for wrong usage, with the
   reason and the usage on stderr: an unknown option, a second folder, `--theme` given twice or with another value,

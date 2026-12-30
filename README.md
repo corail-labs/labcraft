@@ -188,6 +188,7 @@ The order can change; [docs/roadmap.md](docs/roadmap.md) says what each release 
 |---|---|
 | [docs/vision.md](docs/vision.md) | Why LabCraft, for whom, principles, differentiators, non-goals |
 | [docs/roadmap.md](docs/roadmap.md) | Where the project stands and what comes next: themes, releases, layers of the code |
+| [relay/](relay/README.md) | The service that receives a report sent from LabCraft without an account: what it takes, what it keeps, how it is put online |
 | [docs/outline.md](docs/outline.md) | Outline of the themes to come, and what must be decided early for them; not a specification |
 | [docs/acceptance-m0.md](docs/acceptance-m0.md) | The scenarios of the core: reading, checking, writing, running and drawing a program, and the MCP server |
 | [docs/acceptance-m1.md](docs/acceptance-m1.md) | The scenarios of the diagram editor, release 0.4.0 |

@@ -90,6 +90,8 @@ ropey = { version = "1.6", default-features = false, features = ["simd"] }
 lsp-types = { version = "0.97", default-features = false }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
+# `Send` of a report (ide.md 2), as `craft-update` has it, which only downloads. MIT OR Apache-2.0.
+ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier"] }
 # The icon and the version of `labcraft.exe` (apps/labcraft/build.rs); used only for a Windows target.
 winresource = { version = "0.1", default-features = false }
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }

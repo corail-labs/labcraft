@@ -359,6 +359,9 @@ pub enum Outward {
     InstallUpdate(String),
     /// `Cancel` while the MSI downloads.
     CancelUpdate,
+    /// `Send` of the form of a report (ide.md 2), a click of the user and nothing else: send it, then say what it came to with
+    /// [`Ide::report_sent`].
+    SendReport(report::Sending),
 }
 
 /// What the start page lists, given by the app.
@@ -508,6 +511,7 @@ pub struct Ide {
     updates: updates::Notice,
     /// The form of a report (ide.md 2), and the computer that it names.
     report: report::Form,
+    sends_reports: report::Sends,
     machine: Machine,
     /// `Help > Check for updates` found again the release skipped: `updates.skipped` is taken out at the next frame.
     unskip: bool,
@@ -826,6 +830,7 @@ impl Ide {
             checks_updates: false,
             updates: updates::Notice::default(),
             report: report::Form::default(),
+            sends_reports: report::Sends::default(),
             machine: Machine::default(),
             unskip: false,
             prefs,
@@ -1141,6 +1146,19 @@ impl Ide {
     /// The computer that a report names (ide.md 2): the app says it once, to its session too.
     pub fn set_machine(&mut self, machine: Machine) {
         self.machine = machine;
+    }
+
+    /// The app sends a report itself (ide.md 2): the desktop says so once, or that this computer does not.
+    pub fn set_sends_reports(&mut self, sends: report::Sends) {
+        self.sends_reports = sends;
+    }
+
+    /// What `Send` came to: said in the form, or in the status bar when it closed meanwhile.
+    pub fn report_sent(&mut self, end: Result<(), report::NotSent>) {
+        if let Some(says) = self.report.sent_to(&mut self.prefs.report, end) {
+            self.tell(says);
+        }
+        self.prefs_changed = true;
     }
 
     /// Opens the form of a report on `error`, which the user reports, else on the last one: a bug of LabCraft in `Problems`, or what
@@ -2020,8 +2038,9 @@ impl Ide {
             Some(updates::Asked::CancelInstall) => outward.push(Outward::CancelUpdate),
             None => {}
         }
-        let report::Shown { opens, typed } = self.report.show(ui.ctx(), &mut self.prefs.report, &self.machine, host);
+        let report::Shown { opens, sends, typed } = self.report.show(ui.ctx(), &mut self.prefs.report, &self.machine, self.sends_reports, host);
         outward.extend(opens.map(Outward::OpenLink));
+        outward.extend(sends.map(Outward::SendReport));
         self.prefs_changed |= typed;
         // Over everything, the settings included: the agent waits for the answer.
         // The projects kept for clients started elsewhere, once their agent was taken.
