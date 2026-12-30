@@ -409,12 +409,19 @@ impl Form {
         });
         ui.add_space(6.0);
         let waits = matches!(self.of_file, Part::Asked(_)) || matches!(self.of_journal, Part::Asked(_));
-        let titled = !kept.title.trim().is_empty();
+        // The form of GitHub asks for a description of a bug, but takes what is ticked for one.
+        let missing = if kept.title.trim().is_empty() {
+            Some("Give it a title first")
+        } else if kept.kind == Kind::Bug && kept.description.trim().is_empty() {
+            Some("Describe the bug first")
+        } else {
+            None
+        };
         let (mut opens, mut copies) = (false, false);
         kit_shell::dialog::buttons(ui, |ui, side| {
             if side == kit_shell::dialog::Side::End {
-                let open = ui.add_enabled_ui(titled && !waits, |ui| primary_button(ui, "Open GitHub Issue")).inner;
-                opens |= open.on_disabled_hover_text("Give it a title first").clicked();
+                let open = ui.add_enabled_ui(missing.is_none() && !waits, |ui| primary_button(ui, "Open GitHub Issue")).inner;
+                opens |= open.on_disabled_hover_text(missing.unwrap_or("Reading…")).clicked();
                 copies |= ui.add_enabled(!waits, egui::Button::new("Copy report")).clicked();
             }
         });

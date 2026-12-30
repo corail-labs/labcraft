@@ -124,6 +124,34 @@ fn the_form_shows_what_leaves_and_leaves_by_a_click_alone() {
     assert_eq!(draft["text"].as_str().unwrap(), text.trim_end());
 }
 
+/// A bug waits for a description, which what is ticked does not replace; an idea and a question need a title alone.
+#[test]
+fn a_bug_waits_for_a_description() {
+    let mut harness = window(Prefs::default());
+    let waits = |harness: &Harness<'_, State>| harness.get_by_label("Open GitHub Issue").accesskit_node().is_disabled();
+    open(&mut harness);
+    write(&mut harness, "Title", "Crash");
+    write(&mut harness, "Description", " \n");
+    write(&mut harness, "To answer you (optional)", "@me");
+    tick(&mut harness, FILE);
+    assert!(waits(&harness), "nothing says what happened");
+    assert!(!harness.get_by_label("Copy report").accesskit_node().is_disabled());
+    let button = harness.get_by_label("Open GitHub Issue").rect().center();
+    harness.event(egui::Event::PointerMoved(button));
+    steps(&mut harness, 60);
+    assert!(harness.query_by_label("Describe the bug first").is_some());
+    for kind in ["Idea", "Question"] {
+        harness.get_by_label(kind).click();
+        steps(&mut harness, 2);
+        assert!(!waits(&harness), "{kind}");
+    }
+    harness.get_by_label("Bug").click();
+    steps(&mut harness, 2);
+    assert!(waits(&harness));
+    write(&mut harness, "Description", "It moves.");
+    assert!(!waits(&harness));
+}
+
 /// What is typed stays when the form closes and when LabCraft starts again; what is ticked does not. `Clear` empties the form.
 #[test]
 fn what_is_typed_stays_and_what_is_ticked_goes() {
@@ -317,6 +345,7 @@ fn the_picture_is_that_of_the_window_without_the_form() {
     steps(&mut harness, 4);
     open(&mut harness);
     write(&mut harness, "Title", "Seen");
+    write(&mut harness, "Description", "It moves.");
     harness.get_by_label(PICTURE).click();
     (0..4).any(|_| {
         steps(&mut harness, 1);
