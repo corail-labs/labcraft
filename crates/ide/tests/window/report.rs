@@ -149,9 +149,73 @@ fn what_is_typed_stays_and_what_is_ticked_goes() {
         assert!(!ticked(harness, FILE) && !ticked(harness, JOURNAL));
         assert!(!holds(harness, SENT).contains("journal"));
     }
+    // Ticks alone are something to clear, and so is the kind.
+    for name in [FILE, JOURNAL, PICTURE] {
+        tick(&mut harness, name);
+        steps(&mut harness, 4);
+        assert!(ticked(&harness, name), "CONTROL: {name}");
+    }
+    harness.get_by_label("Idea").click();
+    steps(&mut harness, 2);
     harness.get_by_label("Clear").click();
     steps(&mut harness, 3);
     assert_eq!(holds(&harness, "Title") + &holds(&harness, "Description"), "");
+    assert!([PICTURE, FILE, JOURNAL].iter().all(|name| !ticked(&harness, name)));
+    assert_eq!(holds(&harness, SENT), format!("[Bug]\n\n{}\n", about()));
+    assert!(harness.get_by_label("Clear").accesskit_node().is_disabled());
+    tick(&mut harness, JOURNAL);
+    assert!(!harness.get_by_label("Clear").accesskit_node().is_disabled());
+}
+
+/// What the last button did is said until the report changes, by a tick too: what is on the clipboard is then another report.
+#[test]
+fn a_tick_ends_what_the_last_button_said() {
+    const COPIED: &str = "The report is on the clipboard.";
+    const PUBLIC: &str = "Open GitHub Issue is public: everyone can read it.";
+    let mut harness = window(Prefs::default());
+    open(&mut harness);
+    for name in [FILE, JOURNAL, PICTURE] {
+        leave(&mut harness, "Copy report");
+        assert!(harness.query_by_label(COPIED).is_some() && harness.query_by_label(PUBLIC).is_none(), "CONTROL: {name}");
+        tick(&mut harness, name);
+        steps(&mut harness, 4);
+        assert!(harness.query_by_label(COPIED).is_none() && harness.query_by_label(PUBLIC).is_some(), "{name}");
+    }
+}
+
+/// `Report a bug…` of a line of `Problems` offers the file of that problem, not the function shown, as a bug whatever the last kind.
+#[test]
+fn a_problem_is_reported_with_its_own_file() {
+    let mut harness = window(Prefs::default());
+    open(&mut harness);
+    harness.get_by_label("Question").click();
+    steps(&mut harness, 2);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    let at = line(&harness, "error LC2001").expect("the problem of broken.lcf").center();
+    click_with(&mut harness, at, egui::PointerButton::Secondary, Modifiers::NONE);
+    steps(&mut harness, 3);
+    harness.get_by_label("Report a bug…").click();
+    steps(&mut harness, 3);
+    assert!(harness.query_by_label(FILE).is_none());
+    tick(&mut harness, "The text of broken.lcf");
+    let sent = holds(&harness, SENT);
+    assert!(sent.starts_with("[Bug]") && sent.contains(&format!("broken.lcf:\n\n```text\n{BROKEN}```")), "{sent}");
+}
+
+/// The boxes stay under the pointer when the picture comes, at the smallest usual size of a window.
+#[test]
+fn the_picture_moves_no_box_above_it() {
+    let mut harness = window(Prefs::default());
+    harness.set_size(egui::vec2(1280.0, 720.0));
+    steps(&mut harness, 4);
+    open(&mut harness);
+    let before = harness.get_by_label(PICTURE).rect();
+    tick(&mut harness, PICTURE);
+    steps(&mut harness, 4);
+    assert!(harness.query_by_label("The picture of the window").is_some(), "CONTROL");
+    let after = harness.get_by_label(PICTURE).rect();
+    assert!((after.top() - before.top()).abs() < 2.0, "{before:?} {after:?}");
+    shot(&mut harness, "report-picture-1280");
 }
 
 /// While the session has not answered, the report cannot leave without what was ticked; a refusal is said under its box.

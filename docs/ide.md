@@ -395,13 +395,16 @@ itself: a report leaves by the hand of the user, who sees all of it first. The o
   The description starts with the last error, when there is one and nothing is typed: a bug of LabCraft in `Problems`
   (`LC0099`), else what the status bar refused in the last 60 seconds *(proposed)*. Opened from a line of `Problems` or from a
   message, the form has that one, after what is typed already. What is typed stays when the form closes and when LabCraft
-  starts again, until `Clear`; an error that the user wrote nothing about goes.
+  starts again, until `Clear`, which also unticks the boxes below; an error that the user wrote nothing about goes. With no title and no
+  description, the form opens on `Bug`.
 - **What can go with it**, each a box that is never ticked when the form opens, with what it can give away under it: a picture of
-  the window, taken without the form, which its hover shows larger; the text of the function shown, as it is written; the last lines of the journal
+  the window, taken without the form, which its hover shows larger; the text of the function shown, or of the file of the problem that
+  the user reports from `Problems`, as it is written; the last lines of the journal
   ([commands.md](commands.md) 6.8 gives their limits).
 - **`Exactly what is sent`** shows the text as it leaves, beside the form or under it in a narrow window: the title, the
   description, the version of LabCraft, the operating system, how to answer, then what is ticked. The folder of the user is written `~` in it. The
-  names of the project, the addresses of the instruments and the constants are not hidden: the user reads them there. In place of the picture it has its size.
+  names of the project, the addresses of the instruments and the constants are not hidden: the user reads them there. In place of the picture it has its size;
+  nothing is hidden in the picture itself.
 - **`Open GitHub Issue`**, the main button, opens in the browser the page of a new issue of `corail-labs/labcraft`, filled with
   the report; GitHub publishes it once the user submits it there, signed in. It waits for a title. The page gets the text in its address, which GitHub sees when it opens. A report too long for an address is
   put on the clipboard, and the form says to paste it. The picture is never in the address: it is put on the clipboard, to paste in the issue, and

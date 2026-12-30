@@ -29,7 +29,7 @@ const MOST_ON_A_LINE: usize = 200;
 const MOST_TYPED: usize = 40_000;
 /// The picture shown in the form, and over it, to read it.
 const READABLE: egui::Vec2 = egui::Vec2::new(900.0, 560.0);
-const THUMBNAIL: egui::Vec2 = egui::Vec2::new(160.0, 100.0);
+const THUMBNAIL: egui::Vec2 = egui::Vec2::new(160.0, 76.0);
 /// The largest picture taken: that of a window of 8,192 x 4,320 pixels.
 const MAX_PICTURE: usize = 8_192 * 4_320 * 4;
 /// How long the form waits for a picture, in seconds.
@@ -48,12 +48,15 @@ pub struct Kept {
 }
 
 impl Kept {
-    /// Takes out an error that nobody wrote about.
+    /// Takes out an error that nobody wrote about. A form with nothing written is of a bug.
     fn settle(&mut self) {
         if self.title.trim().is_empty() && self.filled.as_ref() == Some(&self.description) {
             self.description.clear();
         }
         self.filled = None;
+        if self.title.trim().is_empty() && self.description.trim().is_empty() {
+            self.kind = Kind::default();
+        }
     }
 }
 
@@ -142,7 +145,7 @@ impl Form {
     }
 
     /// Opens the form on what was typed, with `error`, the last one, when nothing was; `asked`: the user reports that error, which
-    /// goes after what they typed. `file`: the one that the window shows.
+    /// goes after what they typed. `file`: the one of that error, or the one that the window shows.
     pub fn open(&mut self, kept: &mut Kept, error: Option<&str>, asked: bool, file: Option<String>) {
         if self.open {
             return;
@@ -165,6 +168,12 @@ impl Form {
         *self = Form::default();
     }
 
+    /// The report is another: it is made again, and what the last button did is past.
+    fn changed(&mut self) {
+        self.made = None;
+        self.said = None;
+    }
+
     /// The form, while it is open. `host`: the session, none on the start page.
     pub fn show(&mut self, ctx: &egui::Context, kept: &mut Kept, machine: &Machine, host: Option<&dyn Host>) -> Shown {
         let mut shown = Shown::default();
@@ -179,7 +188,7 @@ impl Form {
             return shown;
         }
         if self.of_file.follow() | self.of_journal.follow() {
-            self.made = None;
+            self.changed();
         }
         let before = kept.clone();
         let mut close = false;
@@ -193,18 +202,26 @@ impl Form {
             });
             ui.add_space(6.0);
             let height = (ctx.content_rect().height() - AROUND).max(80.0);
-            egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
-                // The bar of the scroll never covers a field.
-                ui.set_width(ui.available_width() - ui.spacing().scroll.bar_width);
+            // A bar beside what goes on, always there: nothing that is sent is out of sight without a sign of it.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle { foreground_color: true, ..egui::style::ScrollStyle::solid() };
+            // Its whole height at the first frame: the form would grow at each one, and its buttons move.
+            egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).show(ui, |ui| {
                 if ui.available_width() >= TWO_COLUMNS {
                     ui.horizontal_top(|ui| {
                         let filled = ui.vertical(|ui| {
                             ui.set_width(FILLED);
                             self.fields(ui, kept, host);
                         });
-                        self.height = filled.response.rect.height();
+                        // The room of the picture is there before it is taken, where the window has it: the boxes stay under the pointer.
+                        let taken = matches!(self.picture, Picture::Here(..));
+                        let picture = if taken { 0.0 } else { THUMBNAIL.y + ui.spacing().item_spacing.y };
+                        let filled = filled.response.rect.height();
+                        self.height = (filled + picture).min(height).max(filled);
                         ui.add_space(14.0);
-                        ui.vertical(|ui| self.sent(ui, kept, machine, self.height));
+                        ui.vertical(|ui| {
+                            ui.set_min_height(self.height);
+                            self.sent(ui, kept, machine, self.height);
+                        });
                     });
                 } else {
                     self.fields(ui, kept, host);
@@ -246,7 +263,7 @@ impl Form {
                 return true;
             }
         };
-        self.made = None;
+        self.changed();
         false
     }
 
@@ -261,9 +278,13 @@ impl Form {
                 }
             });
             let typed = [&kept.title, &kept.description, &kept.contact].iter().any(|text| !text.is_empty());
+            let ticked = self.of_file.is_on() || self.of_journal.is_on() || !matches!(self.picture, Picture::Off);
+            let filled = typed || ticked || kept.kind != Kind::default();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(typed, egui::Button::new("Clear")).on_hover_text("Empty the form").clicked() {
-                    *kept = Kept { kind: kept.kind, ..Kept::default() };
+                if ui.add_enabled(filled, egui::Button::new("Clear")).on_hover_text("Empty the form").clicked() {
+                    *kept = Kept::default();
+                    (self.of_file, self.of_journal, self.picture) = (Part::Off, Part::Off, Picture::Off);
+                    self.changed();
                 }
             });
         });
@@ -301,8 +322,7 @@ impl Form {
         );
         // Before the report is shown and leaves, in this same frame.
         if *kept != before {
-            self.made = None;
-            self.said = None;
+            self.changed();
         }
     }
 
@@ -310,14 +330,16 @@ impl Form {
     fn ticks(&mut self, ui: &mut egui::Ui, host: Option<&dyn Host>) {
         let mut on = !matches!(self.picture, Picture::Off);
         let mut take = false;
-        if tick(ui, &mut on, true, "A picture of the window", "Can show the names and the addresses of your instruments.") {
-            self.made = None;
+        const SAYS: &str = "Shows names, addresses and folders: nothing in it is hidden.";
+        if tick(ui, &mut on, true, "A picture of the window", SAYS) {
+            self.changed();
             self.picture = Picture::Off;
             take = on;
         }
         match &self.picture {
             Picture::Here(image, texture) => {
-                ui.horizontal(|ui| {
+                ui.horizontal_top(|ui| {
+                    ui.set_min_height(THUMBNAIL.y);
                     ui.add_space(ui.spacing().icon_width + ui.spacing().icon_spacing);
                     let shown = egui::Image::new(texture).fit_to_exact_size(THUMBNAIL).maintain_aspect_ratio(true);
                     ui.add(shown.alt_text("The picture of the window")).on_hover_ui(|ui| {
@@ -343,12 +365,12 @@ impl Form {
         let name = self.file.as_deref().map_or("The text of the function shown".to_owned(), |file| format!("The text of {file}"));
         let file = host.zip(self.file.as_deref()).map(|(host, file)| (host, json!({ "file": file })));
         if part(ui, &mut self.of_file, file, &name, "The whole file as it is written, with its names and its constants.") {
-            self.made = None;
+            self.changed();
         }
         let journal = host.map(|host| (host, json!({ "journal": true })));
         if part(ui, &mut self.of_journal, journal, "The last lines of the journal", "The last edits, with the names of the files and what was typed.")
         {
-            self.made = None;
+            self.changed();
         }
     }
 

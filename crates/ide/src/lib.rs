@@ -1142,13 +1142,13 @@ impl Ide {
     }
 
     /// Opens the form of a report on `error`, which the user reports, else on the last one: a bug of LabCraft in `Problems`, or what
-    /// the status bar said a short time ago.
-    fn open_report(&mut self, error: Option<&str>, view: &Published) {
+    /// the status bar said a short time ago. `file`: the one of that error, offered in place of the one shown.
+    fn open_report(&mut self, error: Option<&str>, file: Option<String>, view: &Published) {
         // The form is in the window of the project, which may be behind the one where it was asked.
         self.project_raised |= self.messages.here.is_some();
         let bug = view.report.as_ref().and_then(|report| report.diagnostics().iter().find(|found| found.code() == labcraft_types::Code::Lc0099));
         let last = bug.map(labcraft_types::printed::diagnostic_line).or_else(|| self.messages.last_error(self.now).map(str::to_owned));
-        let file = self.target(view).tab().and_then(|tab| file_of_opened(view, &tab).map(str::to_owned));
+        let file = file.or_else(|| self.target(view).tab().and_then(|tab| file_of_opened(view, &tab).map(str::to_owned)));
         self.report.open(&mut self.prefs.report, error.or(last.as_deref()), error.is_some(), file);
         self.prefs_changed = true;
     }
@@ -3770,7 +3770,7 @@ impl Ide {
             return Some(said.map_or(panels::Asked::Reveal(Pane::Run), panels::Asked::RevealRun));
         }
         if command == REPORT_SAID {
-            return self.messages.bug().map(|error| panels::Asked::Report(error.to_owned()));
+            return self.messages.bug().map(|error| panels::Asked::Report { error: error.to_owned(), file: None });
         }
         Some(panels::Asked::Command(command, params))
     }
@@ -4386,7 +4386,7 @@ impl Ide {
                 }
             }
             panels::Asked::Link(address) => outward.push(Outward::OpenLink(address)),
-            panels::Asked::Report(error) => self.open_report(Some(&error), view),
+            panels::Asked::Report { error, file } => self.open_report(Some(&error), file, view),
             panels::Asked::RunOn(on) => self.choose_bench(self.followed(view).function.as_deref(), on),
             panels::Asked::Reveal(pane) => self.show_view(&pane),
             panels::Asked::RevealRun(function) => {
@@ -5843,7 +5843,7 @@ impl Ide {
                 }
             }
             keys::SETTINGS => self.settings_dialog.open(),
-            keys::REPORT_BUG => self.open_report(None, view),
+            keys::REPORT_BUG => self.open_report(None, None, view),
             keys::CONNECT_AGENT => {
                 if !self.offers_agents() {
                     self.say("Connect an AI agent: AI is off, or this window does not connect MCP clients");

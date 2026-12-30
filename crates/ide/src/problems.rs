@@ -63,6 +63,8 @@ pub struct Problems {
     names: Option<Node>,
     /// F8 went to that line: the panel, once it shows, scrolls to it.
     stepped: bool,
+    /// The function or the type of the line whose menu is open: a report of that line offers its text.
+    menu_of: Option<String>,
 }
 
 fn id_of(file: &str, nth: Option<usize>) -> Id {
@@ -180,6 +182,7 @@ impl Problems {
         self.at = None;
         self.about = None;
         self.names = None;
+        self.menu_of = None;
     }
 
     /// F8, or Shift+F8 when `back` (notation 2.6): goes to the problem of `file` after the one gone to last, or before it, around the
@@ -271,12 +274,14 @@ impl Problems {
                 }
                 if line.nth.is_some() && right_clicked(ui, rect) {
                     clicked = Some((line.whole(), Some(line.topic())));
+                    let written = std::path::Path::new(line.file).extension().is_some_and(|extension| extension == "lcf" || extension == "lct");
+                    self.menu_of = written.then(|| line.file.to_owned());
                 }
             }
         });
         let of_line = line_menu(ui, "problems", clicked, help).map(|chosen| match chosen {
             OfLine::Help(about) => Asked::Help(Box::new(about)),
-            OfLine::Report(error) => Asked::Report(error),
+            OfLine::Report(error) => Asked::Report { error, file: self.menu_of.take() },
         });
         of_line.or(asked)
     }
