@@ -64,7 +64,7 @@ pub(crate) mod view;
 pub(crate) mod wiring;
 
 pub use blockview::{BlockIntent, BlockView, MAX_ENLARGED, enlarged_zoom, swatch};
-pub use fields::{FieldKind, quoted, values_of};
+pub use fields::{FieldKind, path_as_value, path_between_quotes, quoted, values_of};
 pub use fonts::{FAMILY, HACK, family, has_family, install_fonts};
 pub use frames::{InFrame, Seen};
 pub use framing::{NewStructure, paint_structure_mark};

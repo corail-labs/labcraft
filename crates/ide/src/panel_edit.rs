@@ -129,7 +129,9 @@ pub fn inspector(
         let field = match (argument.takes, &input_default) {
             // A default cut by the drawing is shown, not edited: the field would write it cut.
             (_, Some(default)) if argument.name == "default" && labcraft_editor::default_is_cut(default) => Field::new(argument.name, default),
-            (_, Some(default)) if argument.name == "default" => Field::text(argument.name, "input default", default, "required"),
+            (_, Some(default)) if argument.name == "default" => {
+                Field::text(argument.name, "input default", default, "required").pasting(labcraft_editor::path_as_value)
+            }
             (Takes::Word(words), _) => {
                 let chosen = written.or(argument.default).and_then(|word| words.iter().position(|w| *w == word));
                 Field::choice(argument.name, key, words, chosen)
@@ -138,7 +140,11 @@ pub fn inspector(
                 Some(value) => Field::integer(argument.name, key, value),
                 None => Field::text(argument.name, key, written.unwrap_or_default(), hint),
             },
-            (Takes::Value | Takes::Text | Takes::Format, _) => Field::text(argument.name, key, written.unwrap_or_default(), hint),
+            (Takes::Value | Takes::Text | Takes::Format, _) => {
+                let field = Field::text(argument.name, key, written.unwrap_or_default(), hint);
+                let text = element.kind().is_some_and(|kind| shows_a_text(argument.takes, kind));
+                if text { field.pasting(|text, _| labcraft_editor::path_between_quotes(text)) } else { field }
+            }
         };
         arguments.push(field);
     }
@@ -158,6 +164,12 @@ pub fn inspector(
     let answers = ui.push_id(("element", &element.name), |ui| page.show(ui, (&element.name, &what), &sections)).inner;
     let answers = in_turn(answers);
     answers.into_iter().filter_map(|answer| asked_of(answer, (element, elements), file, &names, &directions)).collect()
+}
+
+/// Whether the field of an argument that takes `takes` shows a text without its quotes: the `default:` of a `kind` that
+/// shows a `string` too.
+fn shows_a_text(takes: Takes, kind: &Kind) -> bool {
+    matches!(takes, Takes::Text | Takes::Format) || (takes == Takes::Value && kind.shows == [Shows::String])
 }
 
 /// The command of a field of the inspector of an element.
@@ -215,8 +227,7 @@ fn asked_of(
             let name = key.strip_prefix("argument ")?;
             let kind = element.kind()?;
             let takes = kind.argument(name)?.takes;
-            // A text is shown without its quotes: the `default:` of a kind that shows a `string` too.
-            let text = matches!(takes, Takes::Text | Takes::Format) || (takes == Takes::Value && kind.shows == [Shows::String]);
+            let text = shows_a_text(takes, kind);
             let value = match takes {
                 _ if value.trim().is_empty() => Value::Null,
                 _ if text => json!(quoted(&value)),

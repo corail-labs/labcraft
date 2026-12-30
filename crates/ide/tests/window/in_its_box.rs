@@ -87,6 +87,71 @@ fn a_text_is_typed_without_its_quotes_in_its_box() {
     }
 }
 
+fn pasted(harness: &mut Harness<'_, State>, text: &str) {
+    harness.input_mut().events.push(egui::Event::Paste(text.to_owned()));
+    steps(harness, 2);
+}
+
+/// #1353: a path of Windows pasted is that path, in the box and in the field over it (50 %): the quotes around it go, each
+/// `\` is written `\\`; one undo in the field gives back its text. `\n` pasted alone stays the escape it is.
+#[test]
+fn a_path_of_windows_pasted_in_a_text_is_that_path() {
+    for percent in ["100 %", "50 %"] {
+        for (text, shown, written) in [
+            (r#""C:\new\test.txt""#, r"C:\\new\\test.txt", r#""C:\\new\\test.txt""#),
+            (r"\\server\share\a.txt", r"\\\\server\\share\\a.txt", r#""\\\\server\\share\\a.txt""#),
+            (r"\n", r"\n", r#""\n""#),
+        ] {
+            let mut harness = on("light", percent);
+            let separator = box_of(&harness, "p.separator");
+            double_click(&mut harness, separator.center());
+            pasted(&mut harness, text);
+            assert_eq!(field(&harness).1, shown, "{percent}");
+            harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+            steps(&mut harness, 2);
+            assert_eq!(field(&harness).1, ",", "{percent}: one undo in the field");
+            harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+            steps(&mut harness, 2);
+            pasted(&mut harness, text);
+            harness.key_press(Key::Enter);
+            steps(&mut harness, 4);
+            assert_eq!(text_of(&harness, path()), SPLIT.replace("\",\"", written), "{percent}");
+        }
+    }
+}
+
+/// #1353: what was typed just before the paste stays when one undo takes the paste back.
+#[test]
+fn one_undo_takes_back_the_path_pasted_and_not_what_was_typed_before_it() {
+    let mut harness = on("light", "100 %");
+    let separator = box_of(&harness, "p.separator");
+    double_click(&mut harness, separator.center());
+    typed(&mut harness, "log ");
+    pasted(&mut harness, r"C:\new");
+    assert_eq!(field(&harness).1, r"log C:\\new");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    steps(&mut harness, 2);
+    assert_eq!(field(&harness).1, "log ");
+}
+
+/// #1353, in the template of a `string.format`; and a number, which is no text, keeps what is pasted.
+#[test]
+fn a_path_pasted_in_a_template_is_that_path_and_a_number_keeps_the_paste() {
+    let mut harness = shown(FORMAT, "light", "100 %");
+    let template = box_in(&harness, "t", "t, string.format", "t.template");
+    double_click(&mut harness, template.center());
+    pasted(&mut harness, r"C:\new\");
+    typed(&mut harness, "{v}.txt");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), FORMAT.replace("{v} in volts", r"C:\\new\\{v}.txt"));
+    let mut harness = on("light", "100 %");
+    let number = box_of(&harness, "y.b");
+    double_click(&mut harness, number.center());
+    pasted(&mut harness, r"C:\new");
+    assert_eq!(field(&harness).1, r"C:\new");
+}
+
 /// Rule 3: the text grows to the left, its right edge where it was, which is where the box ends less its padding.
 #[test]
 fn the_right_edge_stays_while_the_text_grows() {
@@ -208,6 +273,23 @@ fn enter_on_a_text_that_holds_nothing_writes_the_empty_text() {
     assert_eq!(text_of(&harness, path()), default);
 }
 
+/// An enlarged array of two texts.
+const ARRAY: &str = "labcraft 1\n\nuse string\n\nfn main() -> (t: string) {\n    k = [\"a\", \"b\"]\n    t = string.join(k)\n}\n\nlayout {\n    node k at (40, 40) size (80, 64)\n}\n";
+
+/// [`ARRAY`] shown, the field of a new element open by a click on the `+` under it.
+fn new_element() -> Harness<'static, State> {
+    let mut harness = shown(ARRAY, "light", "100 %");
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let (x, y, _, height) = drawing.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).unwrap();
+    let under = egui::pos2(x as f32, (y + height) as f32) / 100.0 + egui::vec2(5.0, 7.0);
+    let plus = screen_of(&harness, "t", "t, string.join")(under);
+    harness.hover_at(plus);
+    steps(&mut harness, 2);
+    click_at(&mut harness, plus, Modifiers::NONE);
+    steps(&mut harness, 2);
+    harness
+}
+
 /// The same rule where else a text holds nothing: a hole, and the new element of an enlarged array (notation 2.7, "Size").
 /// A wired input holds its wire: "Constant…" then Enter with nothing typed leaves it.
 #[test]
@@ -235,20 +317,28 @@ fn the_empty_text_goes_in_a_hole_and_an_array_and_never_over_a_wire() {
     harness.key_press(Key::Enter);
     steps(&mut harness, 4);
     assert_eq!(text_of(&harness, path()), wired);
-    let array = "labcraft 1\n\nuse string\n\nfn main() -> (t: string) {\n    k = [\"a\", \"b\"]\n    t = string.join(k)\n}\n\nlayout {\n    node k at (40, 40) size (80, 64)\n}\n";
-    let mut harness = shown(array, "light", "100 %");
-    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
-    let (x, y, _, height) = drawing.placed.iter().find(|node| node.name == "k").and_then(|node| node.constant).unwrap();
-    let under = egui::pos2(x as f32, (y + height) as f32) / 100.0 + egui::vec2(5.0, 7.0);
-    let plus = screen_of(&harness, "t", "t, string.join")(under);
-    harness.hover_at(plus);
-    steps(&mut harness, 2);
-    click_at(&mut harness, plus, Modifiers::NONE);
-    steps(&mut harness, 2);
+    let mut harness = new_element();
     assert_eq!(field(&harness).1, "");
     harness.key_press(Key::Enter);
     steps(&mut harness, 4);
-    assert_eq!(text_of(&harness, path()), array.replace("[\"a\", \"b\"]", "[\"a\", \"b\", \"\"]"));
+    assert_eq!(text_of(&harness, path()), ARRAY.replace("[\"a\", \"b\"]", "[\"a\", \"b\", \"\"]"));
+}
+
+/// #1353, in the new element of an enlarged array and in a box of several lines, where the `\n` of a path makes no line.
+#[test]
+fn a_path_pasted_in_an_array_and_in_several_lines_is_that_path() {
+    let mut harness = new_element();
+    pasted(&mut harness, r#""C:\new\test.txt""#);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), ARRAY.replace("\"b\"]", r#""b", "C:\\new\\test.txt"]"#));
+    let mut harness = greeting_open();
+    pasted(&mut harness, r"C:\new\test.txt");
+    assert_eq!(field_of_lines(&harness).1, r"C:\\new\\test.txt");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    steps(&mut harness, 4);
+    let line = LINES.lines().find(|line| line.contains("greeting = ")).unwrap();
+    assert_eq!(text_of(&harness, path()), LINES.replace(line, r#"    greeting = "C:\\new\\test.txt""#));
 }
 
 /// #793: the template of a `string.format` is edited in its box, as a text is: a double-click on the far left of the box
@@ -311,6 +401,16 @@ fn a_template_refused_stays_in_its_box_and_a_hole_takes_the_empty_text() {
 pub(super) const LINES: &str = "labcraft 1\n\nuse string\n\nfn main() -> (p: [string]) {\n    \
                      greeting = \"ab\\nthe longest line\\ncd\\nd\\ne\\nf\\ng\\nh\\ni\\nj\\nk\\nl\"\n    \
                      p = string.split(greeting, \",\")\n}\n\nlayout {\n    node greeting at (40, 40) size (240, 192)\n}\n";
+
+/// [`LINES`] shown, the field of its enlarged text open by a double-click on the middle of its box.
+fn greeting_open() -> Harness<'static, State> {
+    let mut harness = shown(LINES, "light", "100 %");
+    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
+    let (x, y, width, height) = drawing.placed.iter().find(|node| node.name == "greeting").and_then(|node| node.constant).unwrap();
+    let to_screen = screen_of(&harness, "p", "p, string.split");
+    double_click(&mut harness, to_screen(egui::pos2((x + width / 2) as f32, (y + height / 2) as f32) / 100.0));
+    harness
+}
 
 /// The field of several lines that has the keyboard: where it is, and its text.
 fn field_of_lines(harness: &Harness<'_, State>) -> (egui::Rect, String) {
@@ -391,11 +491,7 @@ fn the_lines_of_an_enlarged_text_stay_put_while_it_is_typed() {
 /// Ctrl+S writes a text of several lines as Ctrl+Enter does (ide.md 2, #888), and makes no line of it.
 #[test]
 fn ctrl_s_writes_a_text_of_several_lines() {
-    let mut harness = shown(LINES, "light", "100 %");
-    let drawing = harness.state().host.session.borrow().view().main.drawing.clone().unwrap();
-    let (x, y, width, height) = drawing.placed.iter().find(|node| node.name == "greeting").and_then(|node| node.constant).unwrap();
-    let to_screen = screen_of(&harness, "p", "p, string.split");
-    double_click(&mut harness, to_screen(egui::pos2((x + width / 2) as f32, (y + height / 2) as f32) / 100.0));
+    let mut harness = greeting_open();
     for key in [Key::ArrowLeft, Key::ArrowDown, Key::End] {
         harness.key_press(key);
         steps(&mut harness, 1);

@@ -4,7 +4,7 @@
 //! a number after half its height, 6; both end with the padding.
 
 use super::*;
-use crate::fields::{self, Field, FieldKind, broken, quoted};
+use crate::fields::{self, Field, FieldKind, broken, pasted_path, path_as_value, path_between_quotes, quoted};
 
 const SPLIT: &str = "labcraft 1\n\nuse core\nuse string\n\nfn main(x: string, v: f64) -> (p: [string], y: f64) {\n    \
                      p = string.split(x, \",\")\n    y = core.mul(v, 2.0)\n}\n";
@@ -45,6 +45,87 @@ fn a_text_typed_is_written_with_its_quotes() {
     assert_eq!(quoted("a\nb"), "\"a\\nb\"");
     assert_eq!(quoted("a\r\nb"), "\"a\\r\\nb\"");
     assert_eq!(quoted("end \\\nnext"), "\"end \\\\\\nnext\"");
+}
+
+/// #1353: a paste that is a path of Windows, whole, is written as that path, by the escapes of spec 14.1.
+#[test]
+fn a_path_of_windows_pasted_is_that_path() {
+    for (pasted, written) in [
+        (r"C:\Users\me\data.txt", r"C:\\Users\\me\\data.txt"),
+        (r"C:\new\test.txt", r"C:\\new\\test.txt"),
+        (r#""C:\data\test.txt""#, r"C:\\data\\test.txt"),
+        ("  \"d:\\my files\\a.txt\" \r\n", r"d:\\my files\\a.txt"),
+        (r"C:\data\", r"C:\\data\\"),
+        (r"\\server\share\a.txt", r"\\\\server\\share\\a.txt"),
+        (r#""\\server\share""#, r"\\\\server\\share"),
+        (r"\\?\C:\new\a.txt", r"\\\\?\\C:\\new\\a.txt"),
+        (r"\\.\COM10", r"\\\\.\\COM10"),
+        // Its `\` all doubled already.
+        (r"C:\\new\\test.txt", r"C:\\new\\test.txt"),
+        (r#""C:\\new\\test.txt""#, r"C:\\new\\test.txt"),
+        (r"\\\\server\\share\\a.txt", r"\\\\server\\share\\a.txt"),
+        // Not all of them: each one is of the path.
+        (r"C:\data\\new", r"C:\\data\\\\new"),
+    ] {
+        assert_eq!(pasted_path(pasted).as_deref(), Some(written), "{pasted}");
+    }
+}
+
+/// #1353: any other text pasted stays as it is, an escape or a pattern whose `\` are doubled included.
+#[test]
+fn another_text_pasted_is_no_path() {
+    for text in [
+        "",
+        "\"",
+        r"\n",
+        r"a\tb",
+        "C:",
+        "C:/data/a.txt",
+        "/home/me/a.txt",
+        r"data\a.txt",
+        r"see C:\new\test.txt",
+        "C:\\new\\a.txt\nC:\\new\\b.txt",
+        r#""C:\a.txt" "C:\b.txt""#,
+        r#""C:\new\test.txt"#,
+        r"\\d+\\.\\d+",
+        r"\\n",
+        r"\\",
+        // A label of one letter, then a tabulation: no name of a file holds a `:`.
+        r"V:\t{v:.3}\tI:\t{i:.3}",
+        // Copied from a field: a path, then a line break.
+        r"C:\\data\\a.txt\n",
+    ] {
+        assert_eq!(pasted_path(text), None, "{text}");
+    }
+}
+
+/// #1353: in a field with no escapes, only the quotes go, and one `\` stands for two when all are doubled.
+#[test]
+fn a_path_between_quotes_loses_them() {
+    for (pasted, written) in [
+        (r#""C:\new\test.txt""#, Some(r"C:\new\test.txt")),
+        (r#""C:\\new\\test.txt""#, Some(r"C:\new\test.txt")),
+        (r#""\\server\share\a.txt""#, Some(r"\\server\share\a.txt")),
+        (r"C:\new\test.txt", None),
+        (r#""Voltage""#, None),
+    ] {
+        assert_eq!(path_between_quotes(pasted).as_deref(), written, "{pasted}");
+    }
+}
+
+/// #1353: in a field that holds a value of the language, the path is a text of it, with its quotes, unless it goes between
+/// those of the field.
+#[test]
+fn a_path_pasted_as_a_value_is_a_text() {
+    for pasted in [r"C:\new\test.txt", r#""C:\new\test.txt""#, r"C:\\new\\test.txt", r#""C:\\new\\test.txt""#] {
+        assert_eq!(path_as_value(pasted, "").as_deref(), Some(r#""C:\\new\\test.txt""#), "{pasted}");
+        assert_eq!(path_as_value(pasted, "\"").as_deref(), Some(r"C:\\new\\test.txt"), "{pasted}");
+    }
+    assert_eq!(path_as_value(r#""C:\data\""#, "").as_deref(), Some(r#""C:\\data\\""#));
+    assert_eq!(path_as_value("2 V", ""), None);
+    // In an array, after a text closed; in a text that holds a quote, which is open still.
+    assert_eq!(path_as_value(r"C:\new", r#"["a", "#).as_deref(), Some(r#""C:\\new""#));
+    assert_eq!(path_as_value(r"C:\new", r#""say \""#).as_deref(), Some(r"C:\\new"));
 }
 
 #[test]

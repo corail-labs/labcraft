@@ -606,7 +606,7 @@ fn of_terminal(
         if labcraft_editor::default_is_cut(&default) {
             fields.push(Field::new("Default", default));
         } else {
-            fields.push(Field::text("Default", "default", default, "required"));
+            fields.push(Field::text("Default", "default", default, "required").pasting(labcraft_editor::path_as_value));
         }
     }
     let mut sections = vec![Section::plain(fields)];
@@ -689,7 +689,7 @@ mod tests {
         let free = json!({ "file": "f.lcf", "terminals": ["input x"] });
         assert_eq!(asked(0, Some(56)), Some(Asked::Command("layout.arrange".to_owned(), free)));
         for (fixed, shown) in [(vec![true, true], Some(1)), (vec![false], Some(0)), (vec![true, false], None), (vec![false, true], None)] {
-            assert_eq!(position_field(fixed.into_iter()), Field::choice("Position", "position", &["Automatic", "Fixed"], shown));
+            assert_eq!(position_field(fixed.into_iter()).shows, Field::choice("Position", "position", &["Automatic", "Fixed"], shown).shows);
         }
     }
 }

@@ -227,6 +227,51 @@ pub fn quoted(text: &str) -> String {
     literal
 }
 
+/// What a paste of `text` writes in a text when all of it is a path of Windows (notation 2.7, "Editing in its box"): the
+/// path alone, without the quotes that "Copy as path" puts around it, each `\` written `\\`; as it is when its `\` are all
+/// doubled already, as a field shows them. `None` for any other text, which a paste leaves as it is.
+pub(crate) fn pasted_path(text: &str) -> Option<String> {
+    let text = text.trim();
+    let path = text.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).unwrap_or(text);
+    let single = path.replace(r"\\", r"\");
+    if single.replace('\\', r"\\") == path && is_path(&single) {
+        return Some(path.to_owned());
+    }
+    is_path(path).then(|| path.replace('\\', r"\\"))
+}
+
+/// The path of Windows that `text` is between quotes, as "Copy as path" copies it, for a field whose text has no escapes, as
+/// those of the inspector: each `\` as it is, one for two when all are doubled. `None` for any other text.
+pub fn path_between_quotes(text: &str) -> Option<String> {
+    let path = text.trim().starts_with('"').then(|| pasted_path(text)).flatten()?;
+    Some(path.replace(r"\\", r"\"))
+}
+
+/// The path of Windows that `text` is, as a paste writes it in a field that holds a value of the language, after `before`: a
+/// text between its quotes, or what goes between those that `before` leaves open. `None` for any other text.
+pub fn path_as_value(text: &str, before: &str) -> Option<String> {
+    let path = pasted_path(text)?;
+    let (mut open, mut escaped) = (false, false);
+    for c in before.chars() {
+        open ^= c == '"' && !escaped;
+        escaped = c == '\\' && !escaped;
+    }
+    Some(if open { path } else { quoted(&path) })
+}
+
+/// Whether `text` is a full path of Windows: a letter, `:` and one `\`, or `\\`, a server, one `\` and a share, then no
+/// character that a name cannot hold; `\\?\` may stand before a letter. Two `\` there are those of a text already escaped,
+/// `C:\\data\n`, whose `\n` is a line break.
+fn is_path(text: &str) -> bool {
+    let text = text.strip_prefix(r"\\?\").unwrap_or(text);
+    let names = if let Some(share) = text.strip_prefix(r"\\") {
+        share.split_once('\\').filter(|(server, share)| !server.is_empty() && !share.is_empty()).map(|(_, share)| share)
+    } else {
+        text.strip_prefix(|drive: char| drive.is_ascii_alphabetic()).and_then(|rest| rest.strip_prefix(r":\"))
+    };
+    names.is_some_and(|names| !names.starts_with('\\') && !names.contains(|c: char| r#"<>:"|?*"#.contains(c) || c.is_control()))
+}
+
 /// The list of sources of the field of an arm of the structure `placed`, when it is an `events` (notation 2.6): what has
 /// no arm yet, the source of the arm whose patterns change being its own.
 fn source_offers(drawing: &Drawing, index: &Index, placed: usize, kind: &FieldKind) -> Option<Offers> {
@@ -1037,6 +1082,32 @@ fn under_a_list(ctx: &egui::Context, own: egui::LayerId) -> bool {
     keyed_layer(ctx).is_some_and(|layer| layer != own && layer.order >= own.order)
 }
 
+/// Writes a path of Windows pasted in the text of `field`, which has the keyboard, as [`pasted_path`] gives it. One undo gives
+/// back the text before that paste: egui keeps what was typed less than a second before it in the same step.
+fn paste_path(ui: &egui::Ui, field: &Field) {
+    let pasted = ui.input_mut(|input| {
+        let mut pasted = false;
+        for event in &mut input.events {
+            if let egui::Event::Paste(text) = event
+                && let Some(path) = pasted_path(text)
+            {
+                *text = path;
+                pasted = true;
+            }
+        }
+        pasted
+    });
+    if pasted
+        && let Some(id) = ui.memory(|memory| memory.focused())
+        && let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id)
+    {
+        let mut undoer = state.undoer();
+        undoer.add_undo(&(field.range.unwrap_or_default(), field.text.clone()));
+        state.set_undoer(undoer);
+        state.store(ui.ctx(), id);
+    }
+}
+
 /// The text edit of `field`, of one line or several, `styled`, and what it did: the text written when it lost the
 /// keyboard, or Escape. The first time, it takes the keyboard, all of its text selected (decision of the owner,
 /// 2026-11-17); after a source chosen, the cursor at its end, for `(x)`. It takes no keyboard from a dialog, and the
@@ -1056,6 +1127,10 @@ fn text_edit(
         && field.focused
         && !field.pending
         && ui.input_mut(|keys| keys.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+    // Before its text edit takes the paste; a paste for a widget elsewhere stays as it is.
+    if field.quotes && keyed_layer(ui.ctx()) == Some(ui.layer_id()) {
+        paste_path(ui, field);
+    }
     let edit = if field.lines() { egui::TextEdit::multiline(&mut field.text).desired_rows(1) } else { egui::TextEdit::singleline(&mut field.text) };
     let edit = match layouter {
         Some(layouter) => edit.layouter(layouter),

@@ -861,7 +861,10 @@ not read opens on `Text`.
 
   A field changed in the inspector calls the command of the same gesture, and is one step of the history. A text or a
   number in which the user changes nothing calls none, even when an agent or another window changed that value
-  meanwhile.
+  meanwhile. A path of Windows pasted between quotes in a text of an element of the panel, its `label` or the `default` of a
+  `text_box`, loses them (#1353), as in a constant ([diagram-editing.md](diagram-editing.md) 2.7). The default of an input
+  is a value of the language: pasted there, with or without quotes, such a path is a text, `"C:\\data\\a.txt"`, whose
+  quotes are not written again between those of a text.
 
   The `Inspector` shows and changes what is selected, and the help (next) explains it, so that nothing is there twice.
 - **The help**: a panel under the `Inspector`, in the same area, folded or shown, whose height does not change with what it

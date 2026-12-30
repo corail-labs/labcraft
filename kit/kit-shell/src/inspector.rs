@@ -15,13 +15,19 @@ use crate::lines;
 use crate::theme::Tokens;
 
 /// A named value.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Field {
     /// In the column of names; for a field that takes the whole width, nothing, or the name that only a reader of the screen
     /// gets.
     pub label: String,
     pub shows: Shows,
+    /// What a paste in its text writes instead, when it is not what the clipboard holds ([`Field::pasting`]).
+    pub pasting: Option<Pasting>,
 }
+
+/// From the text of the clipboard, and that of the field before the place where it goes, the text to paste; `None` to paste
+/// it as it is.
+pub type Pasting = fn(&str, &str) -> Option<String>;
 
 /// An integer that the user types.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +90,7 @@ pub enum Answer {
 
 impl Field {
     fn of(label: impl Into<String>, shows: Shows) -> Field {
-        Field { label: label.into(), shows }
+        Field { label: label.into(), shows, pasting: None }
     }
 
     pub fn new(label: impl Into<String>, value: impl Into<String>) -> Field {
@@ -128,6 +134,12 @@ impl Field {
         Field::of(label, Shows::Lines { key: key.into(), value: value.into(), hint: hint.into() })
     }
 
+    /// This field, of a text, where a paste writes what `pasting` makes of it.
+    #[must_use]
+    pub fn pasting(self, pasting: Pasting) -> Field {
+        Field { pasting: Some(pasting), ..self }
+    }
+
     /// A button.
     pub fn button(label: impl Into<String>, key: impl Into<String>, text: impl Into<String>) -> Field {
         Field::of(label, Shows::Button { key: key.into(), text: text.into(), danger: false })
@@ -145,7 +157,7 @@ impl Field {
 }
 
 /// A part of what the inspector shows.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Section {
     /// Its title folds it; a section with none is always open.
     pub title: Option<String>,
@@ -305,9 +317,45 @@ fn named(ui: &egui::Ui, id: Id, name: &str) {
     ui.ctx().accesskit_node_builder(id, |node| node.set_label(name));
 }
 
+/// Changes the texts pasted in this frame as `pasting` says, before the field `id` of `value`, which has the keyboard, takes
+/// them. One undo gives back the text before such a paste: egui keeps what was typed less than a second before it in the
+/// same step.
+fn paste(ui: &egui::Ui, id: Id, value: &str, pasting: Pasting) {
+    if !ui.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Paste(_)))) {
+        return;
+    }
+    let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) else { return };
+    let held = ui.data(|data| data.get_temp::<Typed>(id)).map_or_else(|| value.to_owned(), |typed| typed.text);
+    let range = state.cursor.char_range().unwrap_or_default();
+    let before: String = held.chars().take(range.primary.index.0.min(range.secondary.index.0)).collect();
+    let changed = ui.input_mut(|input| {
+        let mut any = false;
+        for event in &mut input.events {
+            if let egui::Event::Paste(text) = event
+                && let Some(changed) = pasting(text, &before)
+            {
+                *text = changed;
+                any = true;
+            }
+        }
+        any
+    });
+    if changed {
+        let mut undoer = state.undoer();
+        undoer.add_undo(&(range, held));
+        state.set_undoer(undoer);
+        state.store(ui.ctx(), id);
+    }
+}
+
 /// A field, its rows; what the user did to it.
 fn show_field(ui: &mut egui::Ui, id: Id, field: &Field) -> Option<Answer> {
     let label = field.label.as_str();
+    if let (Some(pasting), Shows::Text { key, value, .. } | Shows::Lines { key, value, .. }) = (field.pasting, &field.shows)
+        && ui.memory(|memory| memory.has_focus(id.with(("text", key))))
+    {
+        paste(ui, id.with(("text", key)), value, pasting);
+    }
     match &field.shows {
         Shows::Boxed(value) => {
             let name = row(ui);

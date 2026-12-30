@@ -164,6 +164,107 @@ fn a_click_that_leaves_a_text_typed_writes_the_two() {
     assert!(text.contains("    factor: f64 = 2.0,\n") && text.contains("\n    input factor at "), "{text}");
 }
 
+/// A text field of an element, its `default`, takes a path pasted without the quotes that "Copy as path" puts around it, and
+/// another text between quotes as it is (#1353).
+#[test]
+fn a_path_pasted_in_a_text_of_an_element_loses_its_quotes() {
+    let text = "labcraft 1\n\nfn main() -> () {}\n\npanel {\n    control log: text_box(default: \"a\")\n}\n";
+    for (pasted, written) in
+        [(r#""C:\new\test.txt""#, r#""C:\\new\\test.txt""#), (r#""Voltage""#, r#""\"Voltage\"""#), (r"C:\new\a.txt", r#""C:\\new\\a.txt""#)]
+    {
+        let mut harness = on(text, Prefs::default());
+        beside_its_panel(&mut harness);
+        select(&mut harness, json!({ "elements": ["log"] }));
+        let at = field_named(&harness, "default");
+        click_at(&mut harness, at, Modifiers::NONE);
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        steps(&mut harness, 1);
+        harness.event(egui::Event::Paste(pasted.to_owned()));
+        steps(&mut harness, 2);
+        harness.key_press(Key::Enter);
+        steps(&mut harness, 4);
+        assert_eq!(text_of(&harness, path()), text.replace("\"a\"", written), "{pasted}");
+    }
+}
+
+/// An array of texts as a default: a path pasted over one of them, its quotes included, is a text again (#1353). One undo in the
+/// field gives back what was typed just before the paste.
+#[test]
+fn a_path_pasted_in_a_default_that_is_an_array_is_a_text() {
+    let main = "labcraft 1\n\nfn main(logs: [string] = [\"a\", \"b\"]) -> (out: [string]) {\n    out = logs\n}\n";
+    let mut harness = on(main, Prefs::default());
+    select(&mut harness, json!({ "terminals": ["input logs"] }));
+    let at = field_named(&harness, "Default");
+    click_at(&mut harness, at, Modifiers::NONE);
+    harness.key_press(Key::End);
+    harness.key_press(Key::ArrowLeft);
+    for _ in 0..3 {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowLeft);
+    }
+    harness.event(egui::Event::Text("\"c\", ".to_owned()));
+    steps(&mut harness, 1);
+    harness.event(egui::Event::Paste(r#""C:\new""#.to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    steps(&mut harness, 1);
+    harness.event(egui::Event::Paste(r"C:\new".to_owned()));
+    steps(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(text_of(&harness, path()), main.replace("\"b\"", r#""c", "C:\\new""#));
+}
+
+/// The field `Default` of an input of the function, and the `default` of the control that shows it, hold a value of the
+/// language: a path pasted over all of it, or in an empty field, is a text with its quotes; between the quotes of the
+/// field, it is only escaped; another value is pasted as it is (#1353).
+#[test]
+fn a_path_pasted_in_the_default_of_an_input_is_a_text() {
+    let main =
+        "labcraft 1\n\nfn main(log: string = \"a\", other: string) -> (out: string) {\n    out = log\n}\n\npanel {\n    control log: text_box\n}\n";
+    let written = r#""C:\\new\\test.txt""#;
+    let all = [(Key::A, Modifiers::COMMAND)];
+    // From the end, over the whole text; and after the first quote, over the one character between the two.
+    let between = [(Key::Home, Modifiers::NONE), (Key::ArrowRight, Modifiers::NONE), (Key::ArrowRight, Modifiers::SHIFT)];
+    let log = |value: &str| main.replace("\"a\"", value);
+    let input = |name: &str| json!({ "terminals": [format!("input {name}")] });
+    let control = json!({ "elements": ["log"] });
+    for (what, field, keys, pasted, expected) in [
+        (input("log"), "Default", &all[..], r#""C:\new\test.txt""#, log(written)),
+        (input("log"), "Default", &all[..], r"C:\new\test.txt", log(written)),
+        (input("log"), "Default", &between[..], r"C:\new\test.txt", log(written)),
+        (input("log"), "Default", &all[..], r#""b\n""#, log(r#""b\n""#)),
+        (input("other"), "Default", &[][..], r"C:\new\test.txt", main.replace("other: string", &format!("other: string = {written}"))),
+        (control, "default", &all[..], r"C:\new\test.txt", log(written)),
+    ] {
+        let mut harness = on(main, Prefs::default());
+        beside_its_panel(&mut harness);
+        select(&mut harness, what);
+        let at = field_named(&harness, field);
+        click_at(&mut harness, at, Modifiers::NONE);
+        for (key, modifiers) in keys {
+            harness.key_press_modifiers(*modifiers, *key);
+        }
+        steps(&mut harness, 1);
+        harness.event(egui::Event::Paste(pasted.to_owned()));
+        steps(&mut harness, 2);
+        harness.key_press(Key::Enter);
+        steps(&mut harness, 4);
+        assert_eq!(text_of(&harness, path()), expected, "{pasted} in {field}");
+    }
+}
+
+/// Shows the view `Panel` of the function beside its diagram.
+fn beside_its_panel(harness: &mut Harness<'_, State>) {
+    let view = json!({ "function": "main", "view": "panel", "split": "diagram" });
+    harness.state().host.send("view.set_view", view).take().unwrap().unwrap();
+    steps(harness, 6);
+}
+
+/// The middle of the text field `named` of the inspector.
+fn field_named(harness: &Harness<'_, State>, named: &str) -> egui::Pos2 {
+    with_role(harness, named, egui::accesskit::Role::TextInput).expect("the field").rect().center()
+}
+
 /// A value or a terminal of the frame renamed stays selected by its new name, on the canvas (F2) as in the field "Name", and the
 /// `Inspector` shows it with its type (ide.md 4, #1161). A text typed in the next field before the answer is written too.
 #[test]
