@@ -114,6 +114,8 @@ pub struct Resolved {
     leans_on: Option<String>,
     /// Its function reads its panel while it runs: see [`Resolved::reads_panel_live`].
     reads_panel_live: bool,
+    /// See [`Resolved::misread_input`].
+    misread_input: Option<(Name, bool)>,
     /// The panel elements whose `format:` cannot show their type (`LC5021`), by the id of the item.
     refused_formats: HashSet<Id>,
     /// The entries `wire a -> b` of the `layout` section of a function with a diagram that `check` warns name no wire, or several
@@ -142,6 +144,7 @@ impl Resolved {
             leans_elsewhere: false,
             leans_on: None,
             reads_panel_live: false,
+            misread_input: None,
             refused_formats: HashSet::new(),
             refused_wires: HashSet::new(),
             notches_in_a_cycle: HashSet::new(),
@@ -192,6 +195,16 @@ impl Resolved {
     /// (ide.md 3). False for a function that `check` did not type.
     pub fn reads_panel_live(&self) -> bool {
         self.reads_panel_live
+    }
+
+    pub(crate) fn misread(&mut self, input: Name, element: bool) {
+        self.misread_input.get_or_insert((input, element));
+    }
+
+    /// The first input that the body reads as what it is not (spec 10.1), and what it is: `true` for an element parameter read as a
+    /// value, `false` for a value read by `ui.get`. `signature.update_readers` puts it right.
+    pub fn misread_input(&self) -> Option<(Name, bool)> {
+        self.misread_input
     }
 
     pub(crate) fn refuse_format(&mut self, item: Id) {

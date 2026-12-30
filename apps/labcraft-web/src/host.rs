@@ -312,6 +312,8 @@ fn listed(listed: &view::Listed) -> Listed {
         drawable: listed.drawable,
         errors: listed.errors,
         warnings: listed.warnings,
+        defaults: listed.defaults.clone(),
+        misread: listed.misread.clone(),
     }
 }
 

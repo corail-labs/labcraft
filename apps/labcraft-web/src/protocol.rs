@@ -187,6 +187,10 @@ pub struct Listed {
     pub drawable: bool,
     pub errors: u64,
     pub warnings: u64,
+    /// The default of each input that has one, by its name.
+    pub defaults: Vec<(String, String)>,
+    /// The input that the body reads as what it is not, and whether it is an element.
+    pub misread: Option<(String, bool)>,
 }
 
 /// A diagnostic, as `Problems` shows it.

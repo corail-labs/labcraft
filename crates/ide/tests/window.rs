@@ -6193,6 +6193,8 @@ mod help_pages;
 mod in_its_box;
 #[path = "window/inspector.rs"]
 mod inspector;
+#[path = "window/kinds.rs"]
+mod kinds;
 #[path = "window/lit.rs"]
 mod lit;
 #[path = "window/locked.rs"]

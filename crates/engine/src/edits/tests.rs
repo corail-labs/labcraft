@@ -3698,6 +3698,46 @@ fn signature_set_type_to_element_t_is_one_step_and_a_name_of_the_panel_is_lc5001
     assert_eq!(text(&memory, "/p/reader.lcf"), after);
 }
 
+const LIMITS: &str = "labcraft 1
+
+use core
+
+fn limits(reading: f64[V], low: f64[V] = 220.0 V) -> (above: bool, below: bool) {
+    above = core.ge(reading, low)
+    below = core.le(reading, low)
+}
+";
+
+/// Rule: `signature.update_readers` finishes a change of kind in one step, both ways (commands.md 6.7). Expected texts by hand from
+/// spec 5.2 and 10.1: one `ui.get` that both readers take, then none.
+#[test]
+fn signature_update_readers_reads_an_element_through_one_node_and_a_value_through_its_wires() {
+    let (mut session, memory) = bench(&[("limits.lcf", LIMITS)]);
+    let update = json!({ "file": "limits.lcf", "terminal": "input reading" });
+    assert_eq!(ok(&mut session, "signature.update_readers", update.clone())["step"], Value::Null, "read as its type says already");
+    ok(&mut session, "signature.set_type", json!({ "file": "limits.lcf", "terminal": "input reading", "type": "element f64[V]" }));
+    let locked = text(&memory, "/p/limits.lcf");
+    let result = ok(&mut session, "signature.update_readers", update.clone());
+    assert_eq!(result["names"]["node"], "reading_now");
+    let through = LIMITS
+        .replace("use core\n", "use core\nuse ui\n")
+        .replace("reading: f64[V]", "reading: element f64[V]")
+        .replace("    above =", "    reading_now = ui.get(reading)\n    above =")
+        .replace("core.ge(reading,", "core.ge(reading_now,")
+        .replace("core.le(reading,", "core.le(reading_now,");
+    assert_eq!(text(&memory, "/p/limits.lcf"), through);
+    assert_eq!(result["summary"]["errors"], 0);
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/limits.lcf"), locked);
+    ok(&mut session, "history.redo", json!({}));
+    ok(&mut session, "signature.set_type", json!({ "file": "limits.lcf", "terminal": "input reading", "type": "f64[V]" }));
+    let result = ok(&mut session, "signature.update_readers", update);
+    assert_eq!(result["summary"]["errors"], 0);
+    assert_eq!(text(&memory, "/p/limits.lcf"), LIMITS.replace("use core\n", "use core\nuse ui\n"));
+    let error = refused(&mut session, &Author::User, "signature.update_readers", json!({ "file": "limits.lcf", "terminal": "output above" }));
+    assert_eq!(error.code, "params.invalid");
+}
+
 /// Rule: `commands.batch` is one step (one undo gives back both files), and a failing command rolls the whole batch back
 /// (commands.md 9.1). The batch makes `stop` of the callee an element parameter, and names another element in the
 /// `ui.get` of a third file; the callers of `wait_for` are not changed (decision 84). Expected texts by hand.

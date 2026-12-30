@@ -61,7 +61,7 @@ pub enum Asked {
     /// A command of the session.
     Command(String, Value),
     /// A command of the session on what the drawing of `function` shows, from its `Inspector`: refused while the drawing is one
-    /// kept, which is not the file (ide.md 3).
+    /// kept, which is not the file, but for what `inspect::edits_an_input` says (ide.md 3).
     OnDrawing { function: String, id: String, params: Value },
     /// An action of the window (`ide.*`).
     Window(&'static str),

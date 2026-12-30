@@ -4439,7 +4439,8 @@ impl Ide {
             panels::Asked::OpenFile(path) => outward.push(Outward::OpenFile(path)),
             panels::Asked::Command(id, params) => self.run(CommandRef::with_params(id, params), host, view, outward),
             panels::Asked::OnDrawing { function, id, params } => {
-                let locked = file_of(view, &function).and_then(|file| self.diagram_locked(view, &file, true));
+                let on_drawing = !inspect::edits_an_input(&id, &params);
+                let locked = file_of(view, &function).and_then(|file| self.diagram_locked(view, &file, on_drawing));
                 match (locked, host) {
                     (Some(why), _) => self.say(why),
                     // Its commands name the file, not the batch: the selection follows the labels that they give all the same.
@@ -4910,8 +4911,9 @@ impl Ide {
         self.pair_alias();
         let Some(mut list) = self.types.take() else { return };
         let closed = list.show(ctx);
-        // A panel edits the file, even while the drawing is kept (ide.md 3, #611), and takes the keyboard back.
-        let on_drawing = list.of_element.is_none();
+        // A panel edits the file, even while the drawing is kept (ide.md 3, #611), and takes the keyboard back; so does the type of an input.
+        let of_element = list.of_element.is_some();
+        let on_drawing = !of_element && !list.sets_an_input();
         if let Some(panel) = list.of_element.as_ref().and_then(|of| of.panel).filter(|_| !matches!(closed, types::Closed::Open)) {
             ctx.memory_mut(|memory| memory.request_focus(panel));
         }
@@ -4934,7 +4936,7 @@ impl Ide {
                 }
             }
             types::Closed::Picked(id, params) => {
-                let made = params.get("type").and_then(Value::as_str).filter(|_| !on_drawing).and_then(|ty| list.said_made(ty));
+                let made = params.get("type").and_then(Value::as_str).filter(|_| of_element).and_then(|ty| list.said_made(ty));
                 let reply = host.send(id, params).asked_in(self.messages.here.clone());
                 let function = list.function.clone();
                 if let Some(said) = made {
@@ -6678,6 +6680,7 @@ const EDITS: &[&str] = &[
     "signature.remove",
     "signature.rename",
     "signature.set_type",
+    "signature.update_readers",
     "signature.set_default",
     "signature.set_doc",
     "value.rename",
@@ -6768,12 +6771,13 @@ fn show_params(tab: &Opened, preview: bool) -> Value {
     params
 }
 
-/// The first error of a file in the report, which `Problems` lists in that order (after the error of a text typed that
-/// does not parse, which the file does not have).
-fn first_error<'a>(view: &'a Published, file: Option<&str>) -> Option<&'a labcraft_types::Diagnostic> {
+/// The error of a file that keeps its function from being drawn, the first in the order of `Problems`; the first error of the file when
+/// none of them does.
+fn stopping_error<'a>(view: &'a Published, file: Option<&str>) -> Option<&'a labcraft_types::Diagnostic> {
     let file = file?;
     let diagnostics = view.report.as_ref().map_or(&[][..], |report| report.diagnostics());
-    diagnostics.iter().find(|diagnostic| diagnostic.file == file && diagnostic.severity() == labcraft_types::Severity::Error)
+    let errors = || diagnostics.iter().filter(|diagnostic| diagnostic.file == file && diagnostic.severity() == labcraft_types::Severity::Error);
+    errors().find(|error| error.code().keeps_from_drawing()).or_else(|| errors().next())
 }
 
 /// What the window says of a diagram whose text does not parse (commands.md 9.1).
@@ -6784,38 +6788,82 @@ const SHIPPED_READ_ONLY: &str = "A function of a shipped library: read only";
 /// The height of the band over a drawing kept.
 const BAND: f32 = 30.0;
 
+/// A canvas narrower than this gives the band a second row, for its buttons: on one row they would leave no room for the error
+/// *(proposed)*.
+const ONE_ROW: f32 = 900.0;
+
+/// How high the band over a drawing kept is on a canvas of this width.
+fn band_height(width: f32) -> f32 {
+    if width < ONE_ROW { 2.0 * BAND } else { BAND }
+}
+
 /// The band over the drawing kept of a function that no longer draws (ide.md 3), across the top of its canvas: tinted
-/// with the colour of errors, it names the first error of the file and ends with "Show in Problems". Whether that was
-/// clicked.
-fn kept_band(ui: &mut egui::Ui, canvas: egui::Rect, error: Option<&labcraft_types::Diagnostic>, theme: Theme) -> bool {
-    let band = egui::Rect::from_min_size(canvas.min, egui::vec2(canvas.width(), BAND));
+/// with the colour of errors, it names the error that stops the drawing and ends with the ways out: "Undo", of the step `undo`, the
+/// button that finishes the change of kind of an input when its readers do not read it as it is, and "Show in Problems". What was clicked.
+fn kept_band(
+    ui: &mut egui::Ui,
+    canvas: egui::Rect,
+    error: Option<&labcraft_types::Diagnostic>,
+    undo: Option<&str>,
+    listed: Option<&labcraft_engine::view::Listed>,
+    theme: Theme,
+) -> Option<panels::Asked> {
+    let band = egui::Rect::from_min_size(canvas.min, egui::vec2(canvas.width(), band_height(canvas.width())));
+    let one_row = band.height() <= BAND;
     let colour = ui.visuals().error_fg_color;
     let painter = ui.painter_at(band);
     painter.rect_filled(band, 0.0, theme.color("canvas.fill"));
     painter.rect_filled(band, 0.0, colour.gamma_multiply(0.16));
     painter.hline(band.x_range(), band.bottom() - 0.5, egui::Stroke::new(1.0, colour));
     // A warning sign, painted: the fonts of the window may have no glyph for it.
-    let centre = egui::pos2(band.left() + 20.0, band.center().y);
+    let centre = egui::pos2(band.left() + 20.0, band.top() + BAND / 2.0);
     let corners = vec![centre + egui::vec2(0.0, -7.0), centre + egui::vec2(8.0, 6.0), centre + egui::vec2(-8.0, 6.0)];
     painter.add(egui::Shape::convex_polygon(corners, colour, egui::Stroke::NONE));
     painter.text(centre + egui::vec2(0.0, 1.5), egui::Align2::CENTER_CENTER, "!", FontId::proportional(10.0), theme.color("canvas.fill"));
-    let inner = egui::Rect::from_min_max(egui::pos2(band.left() + 34.0, band.top()), egui::pos2(band.right() - 12.0, band.bottom()));
-    let mut clicked = false;
-    ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+    let row = |top: f32| egui::Rect::from_min_max(egui::pos2(band.left() + 34.0, top), egui::pos2(band.right() - 12.0, top + BAND));
+    let text = |ui: &mut egui::Ui| {
+        ui.label(RichText::new("Not drawn since the last change").color(colour).strong());
+        if let Some(error) = error {
+            // The place before the message, which the band may cut.
+            let at = error.span.map(|span| format!("{} {}:{}  ·  ", error.file, span.start.line, span.start.column)).unwrap_or_default();
+            let said = format!("{}  {at}{}", error.code().as_str(), error.message);
+            ui.add_space(12.0);
+            ui.add(egui::Label::new(RichText::new(said).monospace()).truncate());
+        }
+    };
+    let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
+    if !one_row {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(row(band.top())).layout(left_to_right), text);
+    }
+    let mut asked = None;
+    ui.scope_builder(egui::UiBuilder::new().max_rect(row(band.bottom() - BAND)).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+        ui.set_clip_rect(band.intersect(ui.clip_rect()));
         let show = egui::Label::new(RichText::new("Show in Problems ›").color(colour).strong()).sense(egui::Sense::click());
-        clicked = ui.add(show).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.label(RichText::new("Not drawn since the last change").color(colour).strong());
-            if let Some(error) = error {
-                // The place before the message, which the band may cut.
-                let at = error.span.map(|span| format!("{} {}:{}  ·  ", error.file, span.start.line, span.start.column)).unwrap_or_default();
-                let said = format!("{}  {at}{}", error.code().as_str(), error.message);
-                ui.add_space(12.0);
-                ui.add(egui::Label::new(RichText::new(said).monospace()).truncate());
+        if ui.add(show).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            asked = Some(panels::Asked::Reveal(Pane::Problems));
+        }
+        ui.add_space(8.0);
+        if let Some((file, (input, element))) = listed.and_then(|listed| Some((&listed.file, listed.misread.as_ref()?))) {
+            let (name, says) = if *element {
+                ("Read it with ui.get", format!("Add one node that reads the element `{input}`, and wire to it what read `{input}` as a value"))
+            } else {
+                ("Read it without ui.get", format!("Take out the nodes `ui.get({input})`, and wire what read them to `{input}`, a value"))
+            };
+            if ui.button(name).on_hover_text(says).clicked() {
+                let params = json!({ "file": file, "terminal": format!("input {input}") });
+                asked = Some(panels::Asked::Command("signature.update_readers".to_owned(), params));
             }
-        });
+        }
+        let back = ui.add_enabled(undo.is_some(), egui::Button::new(table::name("history.undo")));
+        if back.on_hover_text(undo.map(|step| format!("Undo: {step}")).unwrap_or_default()).clicked() {
+            asked = Some(panels::Asked::Command("history.undo".to_owned(), json!({})));
+        }
+        if one_row {
+            ui.add_space(8.0);
+            ui.with_layout(left_to_right, text);
+        }
     });
-    clicked
+    asked
 }
 
 /// The nodes named by their line that a command gave a label, from its result: each `@N` and its label (commands.md 9.3,
@@ -8248,8 +8296,10 @@ impl Content<'_> {
         let disabled = locked || kept;
         let response =
             if disabled { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
-        if kept && kept_band(ui, response.response.rect, first_error(view, file.as_deref()), theme) {
-            self.asked.push(panels::Asked::Reveal(Pane::Problems));
+        if kept {
+            let error = stopping_error(view, file.as_deref());
+            let listed = view.functions.iter().find(|listed| listed.function == function);
+            self.asked.extend(kept_band(ui, response.response.rect, error, self.ide.history.undo.as_deref(), listed, theme));
         }
         // The canvas is the window's document canvas for the Craft runtime: Tab and its keys are its own (notation 2.6).
         if !disabled {
@@ -8257,7 +8307,7 @@ impl Content<'_> {
         }
         let at = if disabled { KeysAt::Nowhere } else { KeysAt::View(response.response.id) };
         if let Some(find) = self.ide.find.as_mut().filter(|find| !find.in_text && find.tab.function() == Some(function)) {
-            let asked = find.show(ui, response.response.rect, if kept { BAND } else { 0.0 }, self.ide.now);
+            let asked = find.show(ui, response.response.rect, if kept { band_height(response.response.rect.width()) } else { 0.0 }, self.ide.now);
             match asked {
                 Some(find::Asked::Close) => {
                     self.ide.find = None;

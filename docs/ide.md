@@ -555,12 +555,18 @@ function that the project does not hold, or an `extern`, is shown read only, wit
 that the drawing cannot get past (a value that nothing names, a name that a library takes…), the view `Diagram` keeps
 its last drawing ([architecture.md](architecture.md), the window), dimmed and read only, as the diagram of a text that
 does not parse ([commands.md](commands.md) 9.1): it is no longer the file, so what acts on it does not edit the function,
-neither a gesture on the canvas nor a command of a menu, a key or the inspector on what it shows; a command that names the
+neither a gesture on the canvas nor a command of a menu, a key or the inspector on what it shows. The kind, the type and the
+default of an input are in its signature, not in the drawing, so the `Inspector` still edits them, and shows those of the file (#1377); a command that names the
 file, typed in the command palette or sent by an agent, still edits it, as any file with errors ([commands.md](commands.md)
 9.2). A band across the top of the canvas, over the
 drawing, tinted with the colour of errors and a line of that colour under it, says "Not drawn since the last change",
-then the code, the place and the message of the first error of the file; "Show in Problems", at its end, brings the panel
-`Problems` forward. The band goes, and the drawing comes back, as soon as the function draws again. A change of
+then the code, the place and the message of the error that stops the drawing, the first of them in the order of `Problems`: an error
+that is drawn, as a hole is, is not named while another one stops it. At its end are the ways out (#1377): "Undo" (`history.undo`), greyed when there is no
+step to undo, which takes back the last step of the project; when the body reads an input as what it is not, since its kind changed,
+the button that finishes the change, one step (`signature.update_readers`, [commands.md](commands.md) 6.7), "Read it with ui.get" for
+an input made an element and "Read it without ui.get" for one made a value; and "Show in Problems", which brings the panel
+`Problems` forward. On a canvas narrower than 900 points they have a second row of their own *(proposed)*. The change of kind does not do it by itself: a value is fixed when the call starts, while a `ui.get` reads the element
+when it runs, so where it stands is a choice of the developer. The band goes, and the drawing comes back, as soon as the function draws again. A change of
 appearance (`appearance.block_fill`, `appearance.color_by_type`, the colours of the libraries, [commands.md](commands.md)
 9.7) reaches the drawing kept: it is drawn again in it, from the folder as it was when the function last drew. A function that has
 never drawn has no drawing to keep: its frame shows its name and lists its diagnostics instead.
@@ -880,7 +886,7 @@ not read opens on `Text`.
     Value or Element (spec 10.1): `signature.set_type` with `element T` or `T`, the type kept; an input with a default
     loses it in the same step, `signature.set_default` with `null` first in one `commands.batch`, since an element
     parameter has none; an element parameter shows no default, and the type chosen in the list keeps `element`
-    (#525);
+    (#525). What read the input reads it no more, so the diagram is kept until the button of its band, or an undo (section 3, #1377);
   - nothing: the function itself, with its file, its problems and its signature; `Documentation`, a field
     (`function.set_doc`), with the same limit as a description; `Terminals`, each input and output with its type, a field
     as on the terminal selected (`signature.set_type`, which keeps `element`); `Drawing`, its `frame size` and its number of

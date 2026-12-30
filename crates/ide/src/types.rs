@@ -202,6 +202,11 @@ impl TypeList {
         &self.purpose
     }
 
+    /// It gives an input of the function another type: that is in the file, whatever a drawing kept shows (ide.md 3).
+    pub fn sets_an_input(&self) -> bool {
+        self.purpose == Purpose::Set && self.terminal.starts_with("input ")
+    }
+
     /// What the status bar says once the terminal made from an element has the type `ty`.
     pub fn said_made(&self, ty: &str) -> Option<String> {
         let (side, name) = self.terminal.split_once(' ')?;

@@ -1761,6 +1761,18 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "signature.update_readers",
+            "Update readers of an input",
+            "Make the body read an input as its type now says",
+            "Makes the body read an input as its type says, once `signature.set_type` changed its kind. For an element parameter, it adds one node, `reading_now = ui.get(reading)`, and what reads the input as a value reads that node: `names.node` gives its name. For a value, it takes the nodes `ui.get` of that input out, and what read them reads the input. A body that reads the input as its type says is left as it is.",
+            object(
+                &[("file", string(FILE)), ("terminal", string("The input: `input x`.")), ("expected_revision", revision())],
+                &["file", "terminal"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
             "signature.set_default",
             "Set terminal default",
             "Set the default value of an input",
