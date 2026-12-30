@@ -256,7 +256,8 @@ impl Messages {
         let segment = Segment::new(message.text.as_str());
         let segment = match message.kind {
             Kind::Refusal if is_bug(&message.text) => segment.command(REPORT_SAID).hover("Click to report this bug").alert(),
-            Kind::Refusal | Kind::NotRun => segment.alert(),
+            Kind::Refusal => segment.alert(),
+            Kind::NotRun => segment.error(),
             Kind::Run { failed } => {
                 let segment = segment.command(REVEAL_RUN_SAID).hover("Click to show Run");
                 if failed { segment.alert() } else { segment }

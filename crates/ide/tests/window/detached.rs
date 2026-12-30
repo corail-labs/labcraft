@@ -148,7 +148,7 @@ pub(super) fn in_window<R>(function: &str, read: impl FnOnce(&[Element]) -> R) -
 }
 
 /// The texts of the status bar of the window of `function`, the hidden ones left out.
-fn bar_of(function: &str) -> Vec<String> {
+pub(super) fn bar_of(function: &str) -> Vec<String> {
     in_window(function, |elements| {
         let shown = elements.iter().filter(|element| in_bar(element.rect, SIZE.y));
         shown.filter_map(|element| element.text.clone()).collect()

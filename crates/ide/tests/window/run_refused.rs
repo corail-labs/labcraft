@@ -324,3 +324,23 @@ fn the_outputs_of_the_last_run_stay_apart() {
     write(&mut harness, &whole);
     assert!(harness.query_by_label(ended).is_some() && harness.query_by_label_contains("Not run").is_none());
 }
+
+/// In a detached window, F5 leads to the error in that window, which says it, and nothing starts.
+#[cfg(feature = "native-windows")]
+#[test]
+fn run_of_a_detached_window_leads_to_the_error() {
+    let mut harness = super::detached::detached();
+    let helper = "labcraft 1\n\nuse core\n\nfn helper(x: f64 = 2.0) -> (y: f64) {\n    y = core.add(x)\n}\n";
+    harness.state().host.session.borrow_mut().execute("file.write", &json!({ "path": "helper.lcf", "text": helper })).unwrap();
+    written(&mut harness);
+    super::detached::told(&mut harness);
+    let f5 = egui::Event::Key { key: Key::F5, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    super::detached::send(&mut harness, "helper", f5);
+    steps(&mut harness, 8);
+    assert_eq!(runs(&harness), 0);
+    let view = harness.state().host.snapshot().view;
+    assert_eq!(view.window_of("helper").map(|window| window.selection.nodes.clone()), Some(vec!["y".to_owned()]));
+    assert_eq!(view.main.function.as_deref(), Some("main"), "the window of the project keeps its function");
+    let said = format!("Run: {SAID}");
+    assert!(super::detached::bar_of("helper").contains(&said), "{:?}", super::detached::bar_of("helper"));
+}

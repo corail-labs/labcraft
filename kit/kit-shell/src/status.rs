@@ -23,6 +23,8 @@ pub struct Segment {
     pub menu: Vec<Entry>,
     /// In the middle of the status bar, a mark in the warning colour before the text: a refusal.
     pub alert: bool,
+    /// That mark and the text in the colour of an error.
+    pub error: bool,
 }
 
 /// An entry of the menu of a segment: its text, its key, and the command it runs, with its parameters.
@@ -71,6 +73,12 @@ impl Segment {
     pub fn alert(mut self) -> Segment {
         self.alert = true;
         self
+    }
+
+    /// A mark before the text, both in the colour of an error (the middle of the status bar).
+    pub fn error(mut self) -> Segment {
+        self.error = true;
+        self.alert()
     }
 
     /// A click opens these entries (the status bar).
@@ -204,7 +212,7 @@ fn say(ui: &mut egui::Ui, id: egui::Id, segment: &Segment, room: Rect, centre: f
     let mark = if segment.alert { MARK + MARK_GAP } else { 0.0 };
     let mark_alone = segment.alert && room.width() <= LEAST;
     let hidden = hidden || room.width() <= if mark_alone { MARK } else { LEAST };
-    let colour = ui.visuals().text_color();
+    let colour = if segment.error { ui.visuals().error_fg_color } else { ui.visuals().text_color() };
     let mut job = LayoutJob::simple_singleline(text, TextStyle::Small.resolve(ui.style()), colour);
     job.wrap = TextWrapping::truncate_at_width((room.width() - mark).max(0.0));
     let galley = ui.painter().layout_job(job);
@@ -222,7 +230,7 @@ fn say(ui: &mut egui::Ui, id: egui::Id, segment: &Segment, room: Rect, centre: f
     }
     if segment.alert {
         let place = Rect::from_center_size(egui::pos2(rect.left() + MARK / 2.0, rect.center().y), Vec2::splat(MARK));
-        icon::paint(ui, place, Icon::Problems, ui.visuals().warn_fg_color);
+        icon::paint(ui, place, Icon::Problems, if segment.error { colour } else { ui.visuals().warn_fg_color });
     }
     if mark_alone {
         return hover(response, segment, true);
