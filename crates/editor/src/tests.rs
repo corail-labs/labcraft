@@ -557,6 +557,30 @@ fn a_concave_polygon_is_cut_into_its_ears() {
 }
 
 #[test]
+fn a_concave_polygon_past_512_points_covers_its_area() {
+    // A comb of 128 teeth (514 points): 128 teeth of 1 x 1 plus a base of 255 x 1 = 383.
+    let mut points = Vec::with_capacity(514);
+    for i in 0..128 {
+        let x = (2 * i) as f32;
+        points.extend([Pos2::new(x, 1.0), Pos2::new(x, 0.0), Pos2::new(x + 1.0, 0.0), Pos2::new(x + 1.0, 1.0)]);
+    }
+    points.extend([Pos2::new(255.0, 2.0), Pos2::new(0.0, 2.0)]);
+    assert_eq!(points.len(), 514);
+    let mut mesh = egui::epaint::Mesh::default();
+    let mut tessellator = egui::epaint::Tessellator::new(1.0, egui::epaint::TessellationOptions::default(), [1, 1], Vec::new());
+    paint::fill_polygon(&points, Color32::WHITE, &mut tessellator, &mut mesh);
+    let area: f32 = mesh
+        .indices
+        .chunks(3)
+        .map(|triangle| {
+            let [a, b, c] = [0, 1, 2].map(|corner| mesh.vertices[triangle[corner] as usize].pos);
+            ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() / 2.0
+        })
+        .sum();
+    assert_eq!(area, 383.0);
+}
+
+#[test]
 fn the_first_frame_fits_the_drawing_at_100_percent_at_most() {
     let ctx = context();
     let mut canvas = Canvas::new();
