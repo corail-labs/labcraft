@@ -548,7 +548,7 @@ fn icon_of(ctx: &egui::Context, tessellator: &mut Tessellator, area: Rect, icon:
                     let points: Vec<Pos2> = points.into_iter().map(at).collect();
                     // As the SVG fills: every subpath closed for its fill, convex or not; the stroke as written.
                     if item.fill {
-                        fill_polygon(&points, color, tessellator, &mut mesh);
+                        fill_polygon(&points, color, &mut mesh);
                     }
                     // A dot at each point of a polyline; past `ROUND_POINTS`, a curve flattened, at its ends only, its joins
                     // being smooth already: a hostile icon costs no more.
@@ -606,7 +606,7 @@ fn closed_shape(points: impl Iterator<Item = (i64, i64)>, paint: &Paint, theme: 
             let shape = PathShape { points: points.clone(), closed: true, fill, stroke: PathStroke::NONE };
             tessellator.tessellate_shape(Painted2::Path(shape), mesh);
         } else {
-            fill_polygon(&points, fill, tessellator, mesh);
+            fill_polygon(&points, fill, mesh);
         }
     }
     if stroke != Stroke::NONE {
@@ -632,12 +632,20 @@ fn convex(points: &[(i64, i64)]) -> bool {
     true
 }
 
+/// The most ear-clipping steps and reflex-corner checks [`fill_polygon`] runs before falling back to a fan,
+/// so a hostile icon cannot freeze the window.
+pub(crate) const MAX_EAR_CHECKS: usize = 4_000_000;
+
 /// The fill of a polygon, as the SVG fills it (non-zero for a simple polygon): cut into triangles one ear at a time,
 /// indexing reflex corners by x so large outlines stay fast.
-pub(crate) fn fill_polygon(points: &[Pos2], color: Color32, _tessellator: &mut Tessellator, mesh: &mut Mesh) {
+pub(crate) fn fill_polygon(points: &[Pos2], color: Color32, mesh: &mut Mesh) {
+    let _ = fill_polygon_bounded(points, color, mesh, MAX_EAR_CHECKS);
+}
+
+pub(crate) fn fill_polygon_bounded(points: &[Pos2], color: Color32, mesh: &mut Mesh, max_checks: usize) -> usize {
     let n = points.len();
     if n < 3 {
-        return;
+        return 0;
     }
     let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
     for point in points {
@@ -674,7 +682,9 @@ pub(crate) fn fill_polygon(points: &[Pos2], color: Color32, _tessellator: &mut T
     let mut remaining = n;
     let mut cursor = 0;
     let mut skipped = 0;
-    while remaining > 3 && skipped < remaining {
+    let mut checks = 0usize;
+    while remaining > 3 && skipped < remaining && checks < max_checks {
+        checks += 1;
         let (a, b, c) = (neighbor(&prev, cursor), cursor, neighbor(&next, cursor));
         let (pa, pb, pc) = (at(a), at(b), at(c));
         let is_ear = if cross(pa, pb, pc) <= 0.0 {
@@ -686,13 +696,23 @@ pub(crate) fn fill_polygon(points: &[Pos2], color: Color32, _tessellator: &mut T
             let max_y = pa.y.max(pb.y).max(pc.y);
             let start = reflex.partition_point(|&other| at(other).x < min_x);
             !reflex.get(start..).unwrap_or(&[]).iter().take_while(|&&other| at(other).x <= max_x).any(|&other| {
+                if checks >= max_checks {
+                    return true;
+                }
+                checks += 1;
                 if other == a || other == b || other == c {
                     return false;
                 }
                 let p = at(other);
-                p.y >= min_y && p.y <= max_y && cross(pa, pb, p) > 0.0 && cross(pb, pc, p) > 0.0 && cross(pc, pa, p) > 0.0
+                if p == pa || p == pb || p == pc {
+                    return false;
+                }
+                p.y >= min_y && p.y <= max_y && cross(pa, pb, p) >= 0.0 && cross(pb, pc, p) >= 0.0 && cross(pc, pa, p) >= 0.0
             })
         };
+        if checks >= max_checks {
+            break;
+        }
         if is_ear {
             add_triangle(mesh, base, [a, b, c]);
             if let Some(slot) = next.get_mut(a) {
@@ -716,7 +736,7 @@ pub(crate) fn fill_polygon(points: &[Pos2], color: Color32, _tessellator: &mut T
             cursor = c;
         }
     }
-    // Emit the last triangle, or cut what remains as a fan if the polygon crosses itself.
+    // Emit the last triangle, or cut what remains as a fan if the polygon crosses itself or hits the work bound.
     let first = cursor;
     let mut b = neighbor(&next, first);
     for _ in 2..remaining {
@@ -724,6 +744,7 @@ pub(crate) fn fill_polygon(points: &[Pos2], color: Color32, _tessellator: &mut T
         add_triangle(mesh, base, [first, b, c]);
         b = c;
     }
+    checks
 }
 
 fn add_triangle(mesh: &mut Mesh, base: u32, corners: [usize; 3]) {

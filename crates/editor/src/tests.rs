@@ -543,8 +543,7 @@ fn a_concave_polygon_is_cut_into_its_ears() {
     // (80 - 448) + (448 - 560) + (112 - 448) + (448 - 16) = -384, half of it 192.
     let points = [Pos2::new(4.0, 28.0), Pos2::new(16.0, 20.0), Pos2::new(28.0, 28.0), Pos2::new(16.0, 4.0)];
     let mut mesh = egui::epaint::Mesh::default();
-    let mut tessellator = egui::epaint::Tessellator::new(1.0, egui::epaint::TessellationOptions::default(), [1, 1], Vec::new());
-    paint::fill_polygon(&points, Color32::WHITE, &mut tessellator, &mut mesh);
+    paint::fill_polygon(&points, Color32::WHITE, &mut mesh);
     let area: f32 = mesh
         .indices
         .chunks(3)
@@ -558,6 +557,17 @@ fn a_concave_polygon_is_cut_into_its_ears() {
 
 #[test]
 fn a_concave_polygon_past_512_points_covers_its_area() {
+    let mesh_area = |points: &[Pos2]| {
+        let mut mesh = egui::epaint::Mesh::default();
+        paint::fill_polygon(points, Color32::WHITE, &mut mesh);
+        mesh.indices
+            .chunks(3)
+            .map(|triangle| {
+                let [a, b, c] = [0, 1, 2].map(|corner| mesh.vertices[triangle[corner] as usize].pos);
+                ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() / 2.0
+            })
+            .sum::<f32>()
+    };
     // A comb of 128 teeth (514 points): 128 teeth of 1 x 1 plus a base of 255 x 1 = 383.
     let mut points = Vec::with_capacity(514);
     for i in 0..128 {
@@ -566,18 +576,31 @@ fn a_concave_polygon_past_512_points_covers_its_area() {
     }
     points.extend([Pos2::new(255.0, 2.0), Pos2::new(0.0, 2.0)]);
     assert_eq!(points.len(), 514);
+    assert_eq!(mesh_area(&points), 383.0);
+
+    // The mirrored comb has corners lying exactly on ear edges and must cover the same area.
+    let mirrored: Vec<Pos2> = points.iter().map(|p| Pos2::new(-p.x, p.y)).collect();
+    assert_eq!(mesh_area(&mirrored), 383.0);
+}
+
+#[test]
+fn a_large_spiral_stops_at_the_ear_check_bound() {
+    let half = 2_048;
+    let mut points = Vec::with_capacity(half * 2);
+    for i in 0..half {
+        let theta = (i as f32) * 0.1;
+        let r = 40.0 + 16.0 * theta / std::f32::consts::TAU;
+        points.push(Pos2::new(r * theta.cos(), r * theta.sin()));
+    }
+    for i in (0..half).rev() {
+        let theta = (i as f32) * 0.1;
+        let r = 32.0 + 16.0 * theta / std::f32::consts::TAU;
+        points.push(Pos2::new(r * theta.cos(), r * theta.sin()));
+    }
     let mut mesh = egui::epaint::Mesh::default();
-    let mut tessellator = egui::epaint::Tessellator::new(1.0, egui::epaint::TessellationOptions::default(), [1, 1], Vec::new());
-    paint::fill_polygon(&points, Color32::WHITE, &mut tessellator, &mut mesh);
-    let area: f32 = mesh
-        .indices
-        .chunks(3)
-        .map(|triangle| {
-            let [a, b, c] = [0, 1, 2].map(|corner| mesh.vertices[triangle[corner] as usize].pos);
-            ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() / 2.0
-        })
-        .sum();
-    assert_eq!(area, 383.0);
+    let checks = paint::fill_polygon_bounded(&points, Color32::WHITE, &mut mesh, paint::MAX_EAR_CHECKS);
+    assert_eq!(checks, paint::MAX_EAR_CHECKS);
+    assert_eq!(mesh.indices.len(), (points.len() - 2) * 3);
 }
 
 #[test]
