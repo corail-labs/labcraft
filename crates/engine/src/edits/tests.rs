@@ -3738,6 +3738,91 @@ fn signature_update_readers_reads_an_element_through_one_node_and_a_value_throug
     assert_eq!(error.code, "params.invalid");
 }
 
+/// Rule: a `ui.get` that goes gives its `after:` to what read it or waited for it, by its value or its label, through another such node too;
+/// what cannot take it refuses the command, which names the node, and the file stays (commands.md 6.7). Lines expected by hand.
+#[test]
+fn signature_update_readers_keeps_the_order_of_a_node_that_goes_or_refuses() {
+    let program = |lines: &str| {
+        format!("labcraft 1\n\nuse core\nuse time\nuse ui\n\nfn f(x: f64, on: bool) -> (y: f64) {{\n    e1 = time.wait(5 s)\n{lines}}}\n")
+    };
+    let update = json!({ "file": "f.lcf", "terminal": "input x" });
+    let kept: [(&str, &[&str]); 6] = [
+        ("    level = ui.get(x, after: e1)\n    y = core.neg(level)\n", &["    y = core.neg(x, after: e1)\n"]),
+        // By the label, and by the value alone.
+        (
+            "    #get: level = ui.get(x, after: e1)\n    e2 = time.wait(1 s, after: #get)\n    e3 = time.wait(2 s, after: level)\n    y = core.neg(1.0)\n",
+            &["    e2 = time.wait(1 s, after: e1)\n", "    e3 = time.wait(2 s, after: e1)\n"],
+        ),
+        // Added to what the reader waits for, once.
+        (
+            "    e2 = time.wait(1 s)\n    level = ui.get(x, after: (e1, e2))\n    y = core.neg(level, after: e2)\n",
+            &["    y = core.neg(x, after: (e2, e1))\n"],
+        ),
+        // Through a second node, and into an arm.
+        ("    a = ui.get(x, after: e1)\n    b = ui.get(x, after: a)\n    y = core.neg(b)\n", &["    y = core.neg(x, after: e1)\n"]),
+        (
+            "    level = ui.get(x, after: e1)\n    y = match on {\n        true => {\n            a = core.neg(level)\n            yield a\n        }\n        false => yield 1.0\n    }\n",
+            &["            a = core.neg(x, after: e1)\n"],
+        ),
+        // No order to keep: nothing waits for an input.
+        ("    level = ui.get(x)\n    y = core.neg(1.0, after: level)\n", &["    y = core.neg(1.0)\n"]),
+    ];
+    for (lines, expected) in kept {
+        let (mut session, memory) = bench(&[("f.lcf", program(lines).as_str())]);
+        let result = ok(&mut session, "signature.update_readers", update.clone());
+        let after = text(&memory, "/p/f.lcf");
+        assert_eq!(result["summary"]["errors"], 0, "{after}");
+        assert!(!after.contains("ui.get") && expected.iter().all(|line| after.contains(line)), "{after}");
+    }
+    let refusals = [
+        // An output, a `yield` and a selector have no `after:`.
+        ("`y`", "    y = ui.get(x, after: e1)\n"),
+        ("`level`", "    level = ui.get(x, after: e1)\n    y = match on {\n        true => yield level\n        false => yield 1.0\n    }\n"),
+        // `e1` is another value where the node is read.
+        (
+            "`#get`",
+            "    #get: level = ui.get(x, after: e1)\n    y = match on {\n        true => {\n            e1 = core.neg(level)\n            yield e1\n        }\n        false => yield 1.0\n    }\n",
+        ),
+    ];
+    for (node, lines) in refusals {
+        let before = program(lines);
+        let (mut session, memory) = bench(&[("f.lcf", before.as_str())]);
+        let error = refused(&mut session, &Author::User, "signature.update_readers", update.clone());
+        assert!(error.code == "params.invalid" && error.message.starts_with(node), "{lines}: {} {}", error.code, error.message);
+        assert_eq!(text(&memory, "/p/f.lcf"), before);
+    }
+}
+
+/// Rule: a node `ui.get` that gives an output, or beside another value with the name of the input, leaves a second name, which has no entry
+/// of a node in `layout`; with an element of the panel of that name, nothing changes. An input that only an `after:` names is read through a
+/// node too (commands.md 6.7). Expected texts by hand.
+#[test]
+fn signature_update_readers_leaves_a_line_a_node_of_the_panel_and_takes_an_after_alone() {
+    let update = json!({ "file": "f.lcf", "terminal": "input x" });
+    let updated = |before: &str| {
+        let (mut session, memory) = bench(&[("f.lcf", before)]);
+        let result = ok(&mut session, "signature.update_readers", update.clone());
+        (text(&memory, "/p/f.lcf"), result)
+    };
+    let output = "labcraft 1\n\nuse ui\n\nfn f(x: f64) -> (y: f64) {\n    y = ui.get(x)\n}\n";
+    let (after, result) = updated(&format!("{output}\nlayout {{\n    node y at (80, 40)\n}}\n"));
+    assert!(after.contains("    y = x\n") && !after.contains("node y"), "{after}");
+    assert_eq!((&result["summary"]["errors"], &result["summary"]["warnings"]), (&json!(0), &json!(0)), "{after}");
+
+    let carry = "labcraft 1\n\nuse core\nuse ui\n\nfn f(x: f64) -> (y: f64) {\n    level = ui.get(x)\n    y = for i in 0..3, carry x = level {\n        next x = core.add(x, level)\n    }\n}\n";
+    let (after, result) = updated(carry);
+    assert_eq!(after, carry.replace("ui.get(x)", "x"), "`x` is the carry inside the loop");
+    assert_eq!(result["summary"]["errors"], 0);
+
+    let panel = format!("{output}\npanel {{\n    control x: numeric\n}}\n");
+    assert_eq!(updated(&panel).0, panel);
+
+    let after_alone = "labcraft 1\n\nuse core\nuse ui\n\nfn f(x: element f64) -> (y: f64) {\n    y = core.neg(1.0, after: x)\n}\n";
+    let (after, result) = updated(after_alone);
+    assert_eq!(after, after_alone.replace("    y = core.neg(1.0, after: x)", "    x_now = ui.get(x)\n    y = core.neg(1.0, after: x_now)"));
+    assert_eq!(result["summary"]["errors"], 0);
+}
+
 /// Rule: `commands.batch` is one step (one undo gives back both files), and a failing command rolls the whole batch back
 /// (commands.md 9.1). The batch makes `stop` of the callee an element parameter, and names another element in the
 /// `ui.get` of a third file; the callers of `wait_for` are not changed (decision 84). Expected texts by hand.

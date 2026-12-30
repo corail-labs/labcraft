@@ -37,7 +37,7 @@ impl<'a> Walker<'_, '_, 'a> {
         let Some((line, comments)) = self.line else { return Vec::new() };
         let Some(start) = map.span(line).map(|line| line.start).filter(|start| start.column <= WIDEST_INDENT) else { return Vec::new() };
         let indent = " ".repeat(start.column.saturating_sub(1) as usize);
-        let now = fresh(&format!("{name}_now"), self.names_of_the_function());
+        let now = self.name_now(path.first, name);
         // The comments over the reader stay with it.
         let (place, text) = match u32::try_from(comments) {
             Ok(comments) if comments > 0 && comments < start.line => {
@@ -64,6 +64,16 @@ impl<'a> Walker<'_, '_, 'a> {
         if input.is_some() && gets && path.rest.is_empty() {
             self.resolved.misread(path.first, false);
         }
+    }
+
+    /// The free name of the value read from the element parameter `element`, whose text is `name`: the same at each of its readers.
+    fn name_now(&mut self, element: Name, name: &str) -> String {
+        if let Some(now) = self.now.get(&element) {
+            return now.clone();
+        }
+        let now = fresh(&format!("{name}_now"), self.names_of_the_function());
+        self.now.insert(element, now.clone());
+        now
     }
 
     /// The names that a new value of the function would meet, read once: a file can have many of these mistakes.

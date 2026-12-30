@@ -857,6 +857,12 @@ fn nothing_here_is_quadratic() {
     // The report keeps a thousand: `LC2023` of `big.lct`, then on line 2 of `f.lcf` the first `LC2101` and the `LC4008` of
     // pass 5 (each call has 40,000 terminals), which this list leaves out, then the next `LC2101`.
     assert_eq!(found.len(), count.min(1000) - 1, "each call has one `LC2101`, and the report keeps a thousand");
+
+    // The free name that the fix of an element read as a value gives, beside as many names taken.
+    let taken: String = (1..count).map(|n| format!("x_now{} = 1.0\n", if n == 1 { String::new() } else { n.to_string() })).collect();
+    let reads = "_ = [x]\n".repeat(count);
+    let found = codes(&[("f.lcf", &format!("fn f(x: element f64) -> () {{\n{taken}{reads}}}"))]);
+    assert!(found.contains(&"LC2001"), "{:?}", found.first());
 }
 
 /// Each mistake of a line names that line and its function, and a call its missing input. Copied whole before the report cuts
@@ -981,6 +987,8 @@ fn the_fix_of_an_element_read_as_a_value_gives_a_program_that_reads() {
             "    y = match on {\n        true => yield x\n        false => yield 1.0\n    }\n}\n".to_owned(),
             "    x_now = ui.get(x)\n    y = match on {\n        true => yield x_now\n        false => yield 1.0\n    }\n}\n".to_owned(),
         ),
+        // Read only by an `after:`.
+        ("    y = core.neg(1.0, after: x)\n}\n".to_owned(), "    x_now = ui.get(x)\n    y = core.neg(1.0, after: x_now)\n}\n".to_owned()),
         (
             format!("{arms}            b = core.add(a, 1.0)\n            yield x\n") + "        }\n        false => yield 1.0\n    }\n}\n",
             format!("{arms}            b = core.add(a, 1.0)\n            x_now = ui.get(x)\n            yield x_now\n")

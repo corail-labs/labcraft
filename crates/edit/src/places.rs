@@ -349,6 +349,31 @@ pub(crate) fn out_of_after(args: &mut Box<[Arg]>, goes: impl Fn(&OrderRef) -> bo
     changed
 }
 
+/// Adds what `refs` name to the `after:` of the arguments, once each; `id` is that of a new `after:`.
+pub(crate) fn wait_for(args: &mut Box<[Arg]>, id: Id, refs: Vec<OrderRef>) {
+    let mut list = std::mem::take(args).into_vec();
+    if !list.iter().any(|arg| matches!(arg, Arg::After { .. })) {
+        list.push(Arg::After { id, refs: Vec::new() });
+    }
+    let after = list.iter_mut().find_map(|arg| match arg {
+        Arg::After { refs, .. } => Some(refs),
+        Arg::Value { .. } => None,
+    });
+    if let Some(held) = after {
+        for given in refs {
+            let same = |held: &OrderRef| match (held, &given) {
+                (OrderRef::Label(held), OrderRef::Label(given)) => held.name == given.name,
+                (OrderRef::Value(Operand::Path(held)), OrderRef::Value(Operand::Path(given))) => held.first == given.first && held.rest == given.rest,
+                _ => false,
+            };
+            if !held.iter().any(same) {
+                held.push(given);
+            }
+        }
+    }
+    *args = list.into_boxed_slice();
+}
+
 /// The id of an argument.
 pub(crate) fn arg_id(arg: &Arg) -> Id {
     match arg {

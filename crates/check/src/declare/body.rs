@@ -263,6 +263,8 @@ struct Walker<'p, 'w, 'a> {
     line: Option<(Id, usize)>,
     /// The names of the function, once a fix needs a free one.
     taken: Option<BTreeSet<String>>,
+    /// The name that a fix gives the value read from an element parameter, by that parameter: a free one is looked for once.
+    now: HashMap<Name, String>,
 }
 
 /// What a call has wired so far.
@@ -602,6 +604,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             writing_stack: Vec::new(),
             line: None,
             taken: None,
+            now: HashMap::new(),
         }
     }
 
@@ -2119,6 +2122,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 // A value comes from this file, whatever the others hold.
                 OrderRef::Value(Operand::Path(path)) => match self.read(path.first) {
                     Some(value) => self.resolved.set(path.id, Meaning::Value(value.id)),
+                    None if self.element_params.contains(&path.first) => self.element_read_as_a_value(path),
                     None => {
                         let text = path_text(path, self.names());
                         let fixes = if path.rest.is_empty() { self.nearest_value_fix(path.first, &[], path.id) } else { Vec::new() };

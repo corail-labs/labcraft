@@ -424,23 +424,8 @@ pub(crate) fn connect(
                 Start::Label(label) => OrderRef::Label(Label { id: edit.id(), name: *label }),
             };
             let id = edit.id();
-            let args = call_args(edit, loc)?;
-            let mut list = std::mem::take(args).into_vec();
-            let same = |held: &OrderRef| match (held, &reference) {
-                (OrderRef::Label(held), OrderRef::Label(given)) => held.name == given.name,
-                (OrderRef::Value(Operand::Path(held)), OrderRef::Value(Operand::Path(given))) => held.first == given.first && held.rest.is_empty(),
-                _ => false,
-            };
-            match list.iter_mut().find_map(|arg| match arg {
-                Arg::After { refs, .. } => Some(refs),
-                Arg::Value { .. } => None,
-            }) {
-                // The node waits for it already: the wire is there, and nothing changes.
-                Some(refs) if refs.iter().any(same) => {}
-                Some(refs) => refs.push(reference),
-                None => list.push(Arg::After { id, refs: vec![reference] }),
-            }
-            *args = list.into_boxed_slice();
+            // One that waits for it already has the wire, and nothing changes.
+            crate::places::wait_for(call_args(edit, loc)?, id, vec![reference]);
         }
         End::Slot(loc, slot) => {
             let Start::Value(value) = &start else { return Err(EditError::internal("a label to a place")) };
