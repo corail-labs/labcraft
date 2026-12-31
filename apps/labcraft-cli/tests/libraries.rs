@@ -208,6 +208,53 @@ fn an_entry_named_as_a_shipped_library_replaces_it_with_a_warning() {
     assert_eq!(found[0]["severity"], "warning");
 }
 
+/// `use visa` in a project that has a name takes the shipped library, not its folder `visa`, which is `meas.visa`.
+#[test]
+fn a_use_that_passes_by_a_folder_of_a_named_project_is_a_warning() {
+    let folder = Folder::new("passes-by");
+    let uses = |library: &str, name: &str| format!("labcraft 1\n\nuse {library}\n\nfn {name}() -> () {{}}\n");
+    folder
+        .file("p/labcraft.toml", "name = \"meas\"\n")
+        .file("p/visa/double.lcf", leaf("double"))
+        .file("p/queue/double.lcf", leaf("double"))
+        .file("p/dsp/gain.lcf", leaf("gain"))
+        .file("p/core/double.lcf", leaf("double"))
+        .file("libs/dsp/gain.lcf", leaf("gain"))
+        .file("p/f.lcf", uses("visa", "f"))
+        .file("p/g.lcf", uses("queue", "g"))
+        .file("p/h.lcf", uses("dsp", "h"))
+        .file("p/i.lcf", uses("core", "i"))
+        .file("p/raw/j.lcf", uses("visa", "j"))
+        .file("p/k.lcf", uses("meas.visa", "k"));
+    let found = folder.check_with("p", &[".", "--lib-path", "../libs"]);
+    assert_eq!(said(&found), ["LC2029 f.lcf:3", "LC2029 g.lcf:3", "LC2029 h.lcf:3", "LC2029 raw/j.lcf:3"]);
+    assert!(found.iter().all(|one| one["severity"] == "warning"));
+    let visa = "`visa` is the library shipped with LabCraft, not the folder `visa` of this project, which a file writes `meas.visa` (4.2)";
+    assert_eq!(message(&found[0]), visa);
+    assert!(message(&found[1]).starts_with("`queue` is the library of the language,"), "{}", found[1]);
+    assert!(message(&found[2]).starts_with("`dsp` is the library of a `--lib-path`,"), "{}", found[2]);
+    // Without a `name`, the folders of the project take their place.
+    folder.file("p/labcraft.toml", "version = \"1.0.0\"\n").file("p/k.lcf", uses("visa", "k"));
+    assert_eq!(said(&folder.check_with("p", &[".", "--lib-path", "../libs"])), NOTHING);
+}
+
+/// An entry that has the name of a library of the language that nothing replaces is read and never used.
+#[test]
+fn an_entry_named_as_a_library_that_nothing_replaces_is_a_warning() {
+    let folder = Folder::new("never-used");
+    folder.file("shared/lib/double.lcf", leaf("double")).file("p/f.lcf", leaf("f"));
+    let manifest = |name: &str| format!("[dependencies]\n{name} = {{ path = \"../shared/lib\" }}\n");
+    for name in ["core", "string", "array", "errors", "time", "ui"] {
+        folder.file("p/labcraft.toml", manifest(name));
+        let found = folder.check("p");
+        assert_eq!(said(&found), ["LC0110 labcraft.toml:2"], "{name}");
+        assert_eq!(message(&found[0]), format!("`{name}` is a library of the language, which nothing replaces: this entry is never used (4.3)"));
+    }
+    // `queue` gives way to an entry.
+    folder.file("p/labcraft.toml", manifest("queue"));
+    assert_eq!(said(&folder.check("p")), ["LC0112 labcraft.toml:2"]);
+}
+
 #[test]
 fn a_folder_with_a_manifest_alone_is_a_library() {
     let folder = Folder::new("empty");

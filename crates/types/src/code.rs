@@ -104,6 +104,7 @@ codes! {
     Lc2026 = "LC2026" Error,
     Lc2027 = "LC2027" Error,
     Lc2028 = "LC2028" Warning,
+    Lc2029 = "LC2029" Warning,
     Lc2101 = "LC2101" Error,
     Lc2102 = "LC2102" Error,
     Lc2103 = "LC2103" Error,

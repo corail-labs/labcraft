@@ -659,6 +659,9 @@ impl Loader<'_> {
             }
             seen.insert(name.clone(), line.path.id);
             let target = self.target(&name, (checked, origin, scope));
+            if checked && let Some(message) = self.folder_not_taken(&name, target) {
+                say(sink, checked, at(Code::Lc2029, message, shown, map, line.path.id));
+            }
             match target {
                 Target::Library(target) => uses.push(LibraryUse { target, file: file_index, id: line.path.id }),
                 Target::Missing => {
@@ -689,6 +692,25 @@ impl Loader<'_> {
             imports.insert(name, target);
         }
         imports
+    }
+
+    /// Why a `use` of the folder given may not read what its writer meant: it takes a library from elsewhere while a folder
+    /// of the project bears its name, which the name of the project hides (spec 4.2).
+    fn folder_not_taken(&self, name: &str, target: Target) -> Option<String> {
+        let project = self.scopes.first()?.name.as_deref()?;
+        let folder = name.replace('.', "/");
+        self.project.get(&folder)?;
+        let found = match target {
+            Target::Primitive if PrimitiveLibrary::from_name(name).is_some_and(PrimitiveLibrary::gives_way) => "the library of the language",
+            Target::Library(index) => {
+                // Neither a folder of the project nor an entry of `dependencies`.
+                let library = self.loaded.get(index).filter(|library| !library.checked && library.linked.is_none())?;
+                if library.origin == Origin::Shipped { "the library shipped with LabCraft" } else { "the library of a `--lib-path`" }
+            }
+            _ => return None,
+        };
+        let (project, name, folder) = (cut_text(project), cut_text(name), cut_text(&folder));
+        Some(format!("`{name}` is {found}, not the folder `{folder}` of this project, which a file writes `{project}.{name}` (4.2)"))
     }
 
     fn joined(&self, segments: &[Name], separator: &str) -> String {

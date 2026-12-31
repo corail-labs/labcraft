@@ -6,6 +6,7 @@ use labcraft_types::{Code, Span, cut_text, normalize};
 use toml::de::{DeTable, DeValue};
 
 use crate::mask::{Lines, Mask};
+use crate::primitives::PrimitiveLibrary;
 
 /// The keys that a manifest can have and that nothing reads yet (spec 4.2).
 const RESERVED: [&str; 6] = ["license", "authors", "repository", "labcraft", "build", "tool"];
@@ -144,8 +145,11 @@ impl Manifest {
                                 for (name, entry) in entries.into_iter().take(MAX_ENTRIES + 1) {
                                     let span = Some(lines.span(name.span()));
                                     let (path, unread) = path_of(name.get_ref(), entry.get_ref());
+                                    let library = normalize(name.get_ref()).into_owned();
+                                    // Of an entry that is never used, what it says beside changes nothing.
+                                    let unread = never_used(&library).or(unread);
                                     problems.extend(unread.map(|message| (name.span().start, Problem { code: Code::Lc0110, message, span })));
-                                    read.dependencies.push(Dependency { name: normalize(name.get_ref()).into_owned(), path, span });
+                                    read.dependencies.push(Dependency { name: library, path, span });
                                 }
                             }
                             None => warn(format!(
@@ -197,6 +201,12 @@ pub fn three_numbers(version: &str) -> bool {
     let mut parts = version.split('.');
     let mut number = || parts.next().is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
     number() && number() && number() && parts.next().is_none()
+}
+
+/// Why no `use` reads an entry that has the name of a library of the language that nothing replaces (spec 4.3).
+fn never_used(name: &str) -> Option<String> {
+    let kept = PrimitiveLibrary::from_name(name).is_some_and(|library| !library.gives_way());
+    kept.then(|| format!("`{name}` is a library of the language, which nothing replaces: this entry is never used (4.3)"))
 }
 
 /// The path of an entry of `dependencies` (spec 4.3), or why it has none; and what the entry says beside, which is not read.

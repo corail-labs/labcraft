@@ -169,7 +169,9 @@ file is checked once, under the outermost folder given.
    and in the WASM build.
 
 A library shipped with LabCraft follows only rules 1 and 6: a folder or an entry `visa` in a project replaces
-`visa` for that project, but not for `scpi`. A library found by rule 4 or 5 follows the others but rule 3: it does not see the
+`visa` for that project, but not for `scpi`. In a project that has a `name`, the folder `visa` is `meas.visa` (rule 2):
+`use visa` still takes the shipped one, or that of a `--lib-path`, with the warning `LC2029`; so for `bytes`, `queue`
+and `notifier`. A library found by rule 4 or 5 follows the others but rule 3: it does not see the
 folders of the project, so a library that needs one of them must be copied into the project. Its errors are reported once. A `--lib-path` gives a name to what it
 holds, even to a folder given: `check p --lib-path .` reads `p` again as a dependency when a `use p` asks for it,
 and if `p` itself says `use p`, that is a cycle (`LC2021`). A dependency whose files a folder given has all
@@ -409,7 +411,7 @@ section 3), not a diagnostic.
 | `LC0107` | warning | Table `[mask]` of a manifest that cannot say something: `mask` that is not a table, a field that the mask does not know, a value that it refuses (a colour that is not `#RRGGBB`, a `band_place` other than `inside`, `above` or `hidden`, a `band` empty, of more than 64 characters, or holding a line break or another control character, an `outline` that does not read or that is an error as a section, `LC5016`); the field keeps its default | 11.3 |
 | `LC0108` | error | Entry of `dependencies` with no path that every computer can read: an absolute path, a drive, a `\`, a network name (`//server`), an empty path, or one of more than 4096 bytes or 64 names *(proposed)*, no `path` (`git` and `version` need a newer LabCraft), or a name that no `use` can write. On the name of the entry, in the manifest | 4.3 |
 | `LC0109` | error | Library of `dependencies` that is not there: no folder at its path, or a symbolic link on the way, or a folder that holds no library or one of another name; on the web page, any path that leaves the project. The message says where the path leads. On the name of the entry, once: the files that use it say nothing, and only a run that reaches one of them is refused | 4.3 |
-| `LC0110` | warning | Key that a manifest does not have, a value of the wrong kind (`version = "1.2"`, a list `dependencies = ["visa"]`), or a key of an entry of `dependencies` beside its `path`: it is not read. On the key, or on the name of the entry. The keys reserved by spec 4.2 say nothing | 4.2, 4.3 |
+| `LC0110` | warning | Key that a manifest does not have, a value of the wrong kind (`version = "1.2"`, a list `dependencies = ["visa"]`), or a key of an entry of `dependencies` beside its `path`: it is not read. An entry of `dependencies` named `core`, `string`, `array`, `errors`, `time` or `ui`, which nothing replaces: it is never used. On the key, or on the name of the entry. The keys reserved by spec 4.2 say nothing | 4.2, 4.3 |
 | `LC0111` | warning | Name in the list `private` of a manifest that is neither a function nor a type of its library. On the name, quotes included. A name that a file which does not read may declare says nothing | 4.4 |
 | `LC0112` | warning | Entry of `dependencies` that takes the place of a library shipped with LabCraft in the project. On the name of the entry | 4.3 |
 
@@ -456,6 +458,7 @@ section 3), not a diagnostic.
 | `LC2026` | error | Name of `dependencies` that is also that of the project, or of a folder of it that is a library or holds some, or that two manifests give to two folders: one name is one library. On the name of the entry, with the first one in `related` | 4.3 |
 | `LC2027` | error | Name of a function or of a type that is in the list `private` of its library, written in a file that is not directly in the folder of that library: a call, a reference, a type, a construction or a variant of a private type. Each time it is written, on the whole path (`meas.to_volts`, `meas.Mode.Fast`), with the name in the list of the manifest, quotes included, in `related`. Nothing more is said of the name: what it means is known. It has no `wires`, as `LC2002` has none: the name is at fault, not the terminal that it goes to. No fix yet: the one that makes the name public comes with the command `library.set_private` (commands.md 9.12) | 4.4 |
 | `LC2028` | warning | Private type written in the signature of a public function, or in a public type, of its library. Once for each such type in a declaration, on the first place that names it, with nothing in `related` | 4.4 |
+| `LC2029` | warning | `use` of a file of the folder given that takes a library shipped with LabCraft, one of a `--lib-path`, or `bytes`, `queue` or `notifier`, while a folder of the project bears that name and the project has a `name`: the folder is `meas.visa`. On the `use`, once per file and library. No fix: both readings can be meant | 4.2 |
 
 ### Calls: `LC21`
 

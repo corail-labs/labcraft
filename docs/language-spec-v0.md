@@ -494,7 +494,9 @@ public.
 - **The root** has a name only when its manifest gives one: it is then a library opened alone, its sub-libraries are
   named from it (`meas.raw`, and `use raw` is `LC2004`, whose fix writes `meas.raw`), and a sub-library can use it. A
   root without a `name` is a project: nothing can use it, and a type shared with a sub-library is declared in that
-  sub-library (`results_log.StepResult`, section 13).
+  sub-library (`results_log.StepResult`, section 13). In a root that has one, a sub-folder `visa` is `meas.visa`, and
+  `use visa` still takes the shipped library, or one of a `--lib-path`, with a warning (`LC2029`); so for `bytes`,
+  `queue` and `notifier`.
 
 ### 4.3 A library of another folder
 
@@ -520,7 +522,8 @@ project.
   manifests give to two different folders, is an error (`LC2026`); two manifests can name one folder. An entry that
   has the name of a library shipped with LabCraft takes its place in the project, as a folder does (section 4), with a
   warning (`LC0112`): the command that adds a library refuses such a name, but a library shipped later must not stop a
-  project that already has one of that name.
+  project that already has one of that name. An entry named `core`, `string`, `array`, `errors`, `time` or `ui`, which
+  nothing replaces (4), is never used, with a warning (`LC0110`).
 - **A copy** of the library, made into the project, is a folder of the project like any other: it can be edited, and
   no longer follows the original.
 - **Other sources.** An entry with `git` or `version` and no `path` is reserved for the package manager (D-25): this
