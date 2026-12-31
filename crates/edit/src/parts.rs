@@ -1272,8 +1272,11 @@ fn gather_into_carry(
         .into_iter()
         .find(|value| matches!(&value.bound, Bound::Line(at, i) if at == loc && *i == index))
         .map(|value| crate::surround::type_of(edit, judge, &value))
-        .filter(|found| found.kind != crate::TypeKind::Unknown && !found.shown.is_empty())
-        .map(|found| found.shown);
+        .filter(|found| found.kind != crate::TypeKind::Unknown && !found.shown.is_empty());
+    if let Some(found) = &found {
+        found.refuse_private("part", edit.text(output))?;
+    }
+    let found = found.map(|found| found.shown);
     let shown_type = match (gather, found) {
         (Gather::Collect, Some(text)) => text.strip_prefix('[').and_then(|inner| inner.strip_suffix(']')).map(str::to_owned),
         (_, found) => found,

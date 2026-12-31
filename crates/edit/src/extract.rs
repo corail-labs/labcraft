@@ -376,6 +376,7 @@ fn crossing(edit: &Edit, judge: &dyn Judge, id: usize, value: &Value) -> Result<
             format!("`{}` has no known type yet: wire it or give it a type first, then make the function", edit.text(value.name)),
         ));
     }
+    found.refuse_private("nodes", edit.text(value.name))?;
     // A generic variable of the caller means nothing in the new function (commands.md 9.8).
     let generics: HashSet<&str> = edit.body_function()?.signature.generics.iter().map(|generic| edit.text(generic.name)).collect();
     if found.shown.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| generics.contains(word)) {

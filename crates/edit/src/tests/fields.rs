@@ -1115,7 +1115,7 @@ impl Judge for Units {
             "probe" => "Probe",
             _ => return crate::ValueType::default(),
         };
-        crate::ValueType { kind: crate::TypeKind::Other, shown: shown.to_owned() }
+        crate::ValueType { kind: crate::TypeKind::Other, shown: shown.to_owned(), private: None }
     }
     fn fields_of(&self, _: &str, _: &str, _: u32, name: &str) -> Option<crate::FieldList> {
         let volts = crate::FieldShape { path: vec!["volts".to_owned()], ty: "f64[mV]".to_owned(), bounds: Vec::new() };

@@ -30,7 +30,7 @@ impl Judge for Typed {
             TypeKind::Bool => "bool".to_owned(),
             _ => String::new(),
         };
-        ValueType { kind, shown }
+        ValueType { kind, shown, private: None }
     }
 }
 
@@ -2928,14 +2928,14 @@ impl Judge for ByLine {
     }
     fn value_type(&self, _: &str, text: &str, line: u32, name: &str) -> ValueType {
         if name == "errs" {
-            return ValueType { kind: TypeKind::Array, shown: "[f64]".to_owned() };
+            return ValueType { kind: TypeKind::Array, shown: "[f64]".to_owned(), private: None };
         }
         if line == 0 {
-            return if name == "e" { ValueType { kind: TypeKind::Error, shown: "error".to_owned() } } else { ValueType::default() };
+            return if name == "e" { ValueType { kind: TypeKind::Error, shown: "error".to_owned(), private: None } } else { ValueType::default() };
         }
         let waits = text.lines().nth(line as usize - 1).is_some_and(|text| text.contains("time.wait"));
         let kind = if waits { TypeKind::Error } else { TypeKind::Other };
-        ValueType { kind, shown: if waits { "error".to_owned() } else { "f64".to_owned() } }
+        ValueType { kind, shown: if waits { "error".to_owned() } else { "f64".to_owned() }, private: None }
     }
 }
 

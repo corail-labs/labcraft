@@ -161,3 +161,31 @@ fn no_fix_writes_a_private_type() {
     assert!(matches!(fixes("name = \"meas\"\n").as_slice(), [title] if title.contains("carry a: meas.Mode")));
     assert_eq!(fixes("private = [\"Mode\"]\n"), Vec::<String>::new());
 }
+
+/// "Did you mean" proposes what the file can name: a private name from its own library alone.
+#[test]
+fn no_private_name_is_proposed_outside_its_library() {
+    let titles = |manifest: &str, in_the_library: bool, text: &str| {
+        let mut files =
+            vec![("to_volts.lcf", "fn to_volts(raw: f64) -> (volts: f64) {\n  volts = raw\n}"), ("Mode.lct", "type Mode = enum { Fast }")];
+        let mut root = library("", "", &[]);
+        if in_the_library {
+            files.push(("f.lcf", text));
+        } else {
+            root = library("", "", &[("f.lcf", text)]);
+        }
+        root.sub_libraries.push(library("meas", manifest, &files));
+        run(root).iter().flat_map(|found| found.fixes.iter().map(|fix| fix.title.clone())).collect::<Vec<_>>()
+    };
+    let both = "private = [\"to_volts\", \"Mode\"]\n";
+    let call = "use meas\n\nfn f(x: f64) -> (y: f64) {\n  y = meas.to_vots(x)\n}";
+    let ty = "use meas\n\nfn f(x: meas.Mod) -> () {}";
+    for (text, near) in [(call, "did you mean `meas.to_volts`?"), (ty, "did you mean `meas.Mode`?")] {
+        assert_eq!(titles("", false, text), [near]);
+        assert_eq!(titles(both, false, text), NOTHING);
+    }
+    let own = [("fn f(x: f64) -> (y: f64) {\n  y = to_vots(x)\n}", "did you mean `to_volts`?"), ("fn f(x: Mod) -> () {}", "did you mean `Mode`?")];
+    for (text, near) in own {
+        assert_eq!(titles(both, true, text), [near]);
+    }
+}

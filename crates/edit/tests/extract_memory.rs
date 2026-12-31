@@ -34,8 +34,8 @@ impl Judge for OneParameter {
 
     fn value_type(&self, _: &str, _: &str, _: u32, name: &str) -> ValueType {
         match name {
-            "ok" => ValueType { kind: TypeKind::Bool, shown: "bool".to_owned() },
-            _ => ValueType { kind: TypeKind::Other, shown: "f64".to_owned() },
+            "ok" => ValueType { kind: TypeKind::Bool, shown: "bool".to_owned(), private: None },
+            _ => ValueType { kind: TypeKind::Other, shown: "f64".to_owned(), private: None },
         }
     }
 }

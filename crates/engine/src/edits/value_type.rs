@@ -106,6 +106,7 @@ fn clause_binds(clause: &ClauseKind, name: Name) -> Option<Id> {
 /// What a structure needs of a type, an alias followed to what it names.
 fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<LibraryId>) -> ValueType {
     let shown = viewer.map(|viewer| checked.types.display(ty, viewer, names)).unwrap_or_default();
+    let private = viewer.and_then(|viewer| Some(checked.types.display(checked.types.private_in(ty, viewer)?, viewer, names)));
     // A named type stands for its definition, through its aliases; an unknown name has none.
     let (current, named) = checked.declared_definition(ty);
     let kind = match checked.types.get(current) {
@@ -116,10 +117,10 @@ fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<Librar
         Ty::ErrorValue => TypeKind::Error,
         Ty::Array { .. } => TypeKind::Array,
         Ty::Enum(variants) => {
-            let Some((library, type_name)) = named else { return ValueType { kind: TypeKind::Other, shown } };
+            let Some((library, type_name)) = named else { return ValueType { kind: TypeKind::Other, shown, private } };
             let other = (Some(library) != viewer).then(|| checked.libraries.iter().find(|found| found.id == library)).flatten();
             if other.is_some_and(|found| found.hides(type_name, viewer)) {
-                return ValueType { kind: TypeKind::Enum { library: None, variants: Vec::new() }, shown };
+                return ValueType { kind: TypeKind::Enum { library: None, variants: Vec::new() }, shown, private };
             }
             let other = other.map(|found| viewer.and_then(|viewer| checked.name_from(viewer, found.id)).unwrap_or(&found.called));
             let prefix = match other {
@@ -137,7 +138,7 @@ fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<Librar
         }
         _ => TypeKind::Other,
     };
-    ValueType { kind, shown }
+    ValueType { kind, shown, private }
 }
 
 /// The base of the name of a value of a type (N-14): `step` for a `Step`, `value` for a type of spec 3.1.

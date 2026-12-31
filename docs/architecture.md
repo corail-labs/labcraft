@@ -79,6 +79,8 @@ What everything needs, with no knowledge of files.
   `a2 = [a1]`… cannot make a deep structure to drop, compare or print, and depth has a limit (`LC1006`).
   A type with `Ty::Error` anywhere inside matches everything, so that one error gives one diagnostic
   (cli.md, section 3). `TypeTable::matches` takes constant time, whatever the size of the types.
+  So does `TypeTable::private_in`, the private type (spec 4.4) that a library could not write in a type: `check` says what
+  each library keeps with `keep_private` before it interns any type.
   A named type is identified by a `LibraryId` that `check` makes and by its name, since two libraries
   can bear one name, and it is written from where it is seen: `Verdict`, `visa.Session`.
 - `Diagnostic`, `Span`, `Code`, `Severity`, `Report`: the schema of cli.md, section 4, with `serde`.

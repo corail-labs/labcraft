@@ -1040,6 +1040,24 @@ pub fn imported_name(name: &str, parameter: &'static str) -> EditError {
 pub struct ValueType {
     pub kind: TypeKind,
     pub shown: String,
+    /// A type that `shown` names and that the file cannot write, since another library keeps it for itself (spec 4.4).
+    pub private: Option<String>,
+}
+
+impl ValueType {
+    /// Refuses to write the type of the value `name` where the file would name a private type of another library.
+    pub(crate) fn refuse_private(&self, parameter: &'static str, name: &str) -> Result<(), EditError> {
+        let Some(private) = &self.private else { return Ok(()) };
+        Err(EditError::invalid(
+            parameter,
+            format!(
+                "the type of `{}` is `{}`, and `{}` is private to its library: this file cannot write that name (spec 4.4)",
+                cut(name),
+                cut(&self.shown),
+                cut(private)
+            ),
+        ))
+    }
 }
 
 /// A field of a value, as a path reads it after the value (`source`, `limit` for `.source.limit`), its type as the check

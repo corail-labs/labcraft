@@ -25,7 +25,7 @@ use crate::refs::entry_of;
 use crate::scope::{self, BodyPath, Bound, Frame, Loc, Step, Value};
 use crate::surround::enters_by_its_name;
 use crate::wire::{deep_reads, depends_on_itself, give, input_name, node_name_of, pass};
-use crate::{EditError, Edited, Judge, Passage, Point, Renamed, Through, TypeKind};
+use crate::{EditError, Edited, Judge, Passage, Point, Renamed, Through};
 
 /// A value, by what binds it, so that it is found again when statements move: an input by its name, a line by its id and
 /// its place among the targets, the head of a body by its statement, the body and the name.
@@ -484,7 +484,7 @@ fn lift(
     // Its type, for a carry, as the check saw it before the move.
     let mut ty = if passages.contains(&Passage::Carry) {
         let found = before.map(|before| crate::surround::type_of(edit, judge, before)).unwrap_or_default();
-        (found.kind != TypeKind::Unknown && !found.shown.is_empty()).then_some(found.shown)
+        crate::wire::type_of_carry(found, &shown_name)?
     } else {
         None
     };

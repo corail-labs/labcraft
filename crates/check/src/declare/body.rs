@@ -1859,7 +1859,8 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                         nearest_name(query, pool.iter().copied(), pool.len(), self.pass.nearest_budget)
                     }),
                     Some(Target::Library(target)) => self.context.declared.get(target).and_then(|declared| {
-                        let candidates = declared.functions.keys().map(|name| names.resolve(*name));
+                        let own = self.pass.ids.get(self.scope.library).copied();
+                        let candidates = declared.functions.keys().filter(|name| !declared.hides(**name, own)).map(|name| names.resolve(*name));
                         nearest_name(query, candidates, declared.functions.len(), self.pass.nearest_budget)
                     }),
                     _ => None,

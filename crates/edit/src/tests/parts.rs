@@ -25,7 +25,7 @@ impl Judge for Typed {
     }
     fn value_type(&self, _: &str, _: &str, _: u32, name: &str) -> ValueType {
         match self.0.get(name) {
-            Some((kind, shown)) => ValueType { kind: kind.clone(), shown: (*shown).to_owned() },
+            Some((kind, shown)) => ValueType { kind: kind.clone(), shown: (*shown).to_owned(), private: None },
             None => ValueType::default(),
         }
     }
@@ -1680,7 +1680,7 @@ impl Judge for Carried {
             return ValueType::default();
         }
         let shown = if text.contains(&format!("carry {name} = 100")) { "i32" } else { "f64" };
-        ValueType { kind: if shown == "i32" { TypeKind::Integer } else { TypeKind::Other }, shown: shown.to_owned() }
+        ValueType { kind: if shown == "i32" { TypeKind::Integer } else { TypeKind::Other }, shown: shown.to_owned(), private: None }
     }
 }
 

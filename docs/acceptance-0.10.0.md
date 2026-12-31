@@ -173,7 +173,9 @@ hand, on Windows.
 4. What changes for a program of before, said in the notes of the release: a list `dependencies = ["visa"]` is a
    warning; an entry that is not a table, `visa = "0.1.0"`, was not read and is an error, `LC0108`; a folder opened
    alone whose manifest gives a `name` writes the whole name of its sub-libraries; and when that `name` is the one of
-   a shipped library, `use visa` in the folder finds the folder itself, `LC2021`, and no longer the shipped library.
+   a shipped library, `use visa` in the folder finds the folder itself, `LC2021`, and no longer the shipped library; a
+   key `private`, which was not read, is applied: a call from outside of a name of its list is an error, `LC2027`, and
+   so is a value that is not a list of names, `LC0105`.
 5. The fuzzing of the manifest finds no crash.
 
 **Verified** in CI by tests of `check`; the fuzzing before the tag.

@@ -1,7 +1,7 @@
 //! Types, interned: a value refers to its type by [`TyId`]. So `a1 = [a0]`, `a2 = [a1]`… cannot make
 //! a deep structure to drop, compare or print, and depth has a limit (`LC1006`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -328,6 +328,9 @@ struct Entry {
     has_error: bool,
     /// This type with the names of function arguments removed.
     shape: TyId,
+    /// The first type inside, this one included, that a library keeps for itself, and the first that another library does: whatever the
+    /// library that asks, one of the two tells whether it can write this type.
+    private: [Option<(LibraryId, TyId)>; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -336,6 +339,8 @@ pub struct TypeTable {
     indices: HashMap<Arc<Ty>, TyId>,
     types: Vec<Entry>,
     libraries: Vec<Name>,
+    /// What each library keeps for itself (spec 4.4).
+    private: HashSet<(LibraryId, Name)>,
 }
 
 impl TypeTable {
@@ -345,8 +350,9 @@ impl TypeTable {
         TypeTable {
             max_depth: max_depth.min(MAX_NESTING),
             indices: HashMap::from([(Arc::clone(&error), TyId::ERROR)]),
-            types: vec![Entry { ty: error, depth: 0, has_error: true, shape: TyId::ERROR }],
+            types: vec![Entry { ty: error, depth: 0, has_error: true, shape: TyId::ERROR, private: [None; 2] }],
             libraries: Vec::new(),
+            private: HashSet::new(),
         }
     }
 
@@ -356,6 +362,18 @@ impl TypeTable {
         let id = LibraryId(u32::try_from(self.libraries.len()).unwrap_or(u32::MAX));
         self.libraries.push(name);
         id
+    }
+
+    /// The library keeps the type `name` for itself (spec 4.4). Said before any type is interned: each one learns then what it holds.
+    pub fn keep_private(&mut self, library: LibraryId, name: Name) {
+        self.private.insert((library, name));
+    }
+
+    /// The first type that writing `id` names and that a library other than `viewer` keeps for itself. An alias is interned as what it names.
+    /// In constant time, whatever the size of the type.
+    pub fn private_in(&self, id: TyId, viewer: LibraryId) -> Option<TyId> {
+        let entry = self.types.get(id.0 as usize)?;
+        entry.private.iter().flatten().find(|(library, _)| *library != viewer).map(|(_, private)| *private)
     }
 
     pub fn intern(&mut self, ty: Ty) -> Result<TyId, TypeOutOfBounds> {
@@ -378,8 +396,23 @@ impl TypeTable {
         // first, since it takes an id.
         let shape = if shape_ty == ty { None } else { Some(self.intern(shape_ty)?) };
         let id = TyId(u32::try_from(self.types.len()).map_err(|_| TypeOutOfBounds)?);
+        let mut private = [None; 2];
+        if let Ty::Named { library, name } = &ty
+            && self.private.contains(&(*library, *name))
+        {
+            private = [Some((*library, id)), None];
+        } else if !self.private.is_empty() {
+            for found in children.iter().filter_map(|child| self.types.get(child.0 as usize)).flat_map(|child| child.private).flatten() {
+                match &mut private {
+                    [first @ None, _] => *first = Some(found),
+                    [Some((library, _)), second @ None] if *library != found.0 => *second = Some(found),
+                    [_, None] => {}
+                    [_, Some(_)] => break,
+                }
+            }
+        }
         let ty = Arc::new(ty);
-        self.types.push(Entry { ty: Arc::clone(&ty), depth, has_error, shape: shape.unwrap_or(id) });
+        self.types.push(Entry { ty: Arc::clone(&ty), depth, has_error, shape: shape.unwrap_or(id), private });
         self.indices.insert(ty, id);
         Ok(id)
     }
@@ -1015,5 +1048,26 @@ mod tests {
         assert_eq!(f.table.get(foreign), &Ty::Error);
         assert_eq!(f.table.display(foreign, f.root, &f.names), "unknown");
         assert!(f.table.matches(foreign, TyId::ERROR));
+    }
+
+    /// Two libraries that keep a type for themselves: each writes its own and not the other's, however deep, and a third writes neither.
+    #[test]
+    fn a_type_knows_what_a_library_cannot_write_in_it() -> Result<(), TypeOutOfBounds> {
+        let mut names = Interner::default();
+        let (raw, open) = (names.intern("Raw"), names.intern("Open"));
+        let mut table = TypeTable::new(256);
+        let [a, b, c] = ["a", "b", "c"].map(|name| table.add_library(names.intern(name)));
+        table.keep_private(a, raw);
+        table.keep_private(b, raw);
+        let in_a = table.intern(Ty::Named { library: a, name: raw })?;
+        let in_b = table.intern(Ty::Named { library: b, name: raw })?;
+        let public = table.intern(Ty::Named { library: a, name: open })?;
+        let array = table.intern(Ty::Array { element: in_a, dimensions: 1 })?;
+        let params = [public, array, in_a, in_b].map(|ty| FnParam { name: None, ty }).to_vec();
+        let both = table.intern(Ty::Function { params, outputs: Vec::new() })?;
+        assert_eq!([a, b, c].map(|viewer| table.private_in(array, viewer)), [None, Some(in_a), Some(in_a)]);
+        assert_eq!([a, b, c].map(|viewer| table.private_in(both, viewer)), [Some(in_b), Some(in_a), Some(in_a)]);
+        assert_eq!([a, b, c].map(|viewer| table.private_in(public, viewer)), [None; 3]);
+        Ok(())
     }
 }

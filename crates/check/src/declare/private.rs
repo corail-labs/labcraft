@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_graph::{Decl, Path, TypeExpr};
-use labcraft_types::{Code, Diagnostic, Interner, Name, Related, Span, Ty, TyId, cut_text, normalize};
+use labcraft_types::{Code, Diagnostic, Interner, Name, Related, Span, TyId, cut_text, normalize};
 
 use super::{DeclaredLibrary, Pass, Scope, name_of_decl, path_text};
 use crate::Origin;
@@ -50,22 +50,7 @@ impl Pass<'_> {
 
     /// Whether writing the type `ty` in a file of the library `from` names one that another library keeps for itself.
     pub(super) fn names_private(&self, ty: TyId, from: usize) -> bool {
-        if self.private.iter().all(HashMap::is_empty) {
-            return false;
-        }
-        let mut left = vec![ty];
-        while let Some(ty) = left.pop() {
-            let ty = self.table.get(ty);
-            if let Ty::Named { library, name } = ty
-                && let Some(found) = self.ids.iter().position(|id| id == library)
-                && found != from
-                && self.private.get(found).is_some_and(|list| list.contains_key(name))
-            {
-                return true;
-            }
-            left.extend(ty.children());
-        }
-        false
+        self.ids.get(from).is_some_and(|from| self.table.private_in(ty, *from).is_some())
     }
 
     /// `LC0111` for a name of a list that its library does not have, and `LC2028` for a private type that a public function or a public

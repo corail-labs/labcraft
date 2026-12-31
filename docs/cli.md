@@ -429,7 +429,7 @@ section 3), not a diagnostic.
 | Code | Severity | Problem | Spec |
 |---|---|---|---|
 | `LC2001` | error | Unknown value, also a path `foo.bar` whose `foo` is known neither as a value nor as a library being checked or a primitive, a type where a value is expected, or an element parameter used as a value; fix: the nearest value in scope when one is uniquely near | 5.2 |
-| `LC2002` | error | Unknown function; for a function of `core` written without the prefix, the fix qualifies it first, and when a function of the library named (or of the library checked) is uniquely near, a fix names it | 4 |
+| `LC2002` | error | Unknown function; for a function of `core` written without the prefix, the fix qualifies it first, and when a function of the library named (or of the library checked) that can be named there is uniquely near, a fix names it | 4 |
 | `LC2003` | error | Unknown type; fix: the nearest type that can be named there when one is uniquely near | 3 |
 | `LC2004` | error | Unknown library in `use`. When it is a library named without the name of the one that holds it (`raw` in a file of `meas`), the fix writes its whole name, `meas.raw`, in the file; else the fix is the nearest name that a `use` can write there, when one is uniquely near | 4, 4.2 |
 | `LC2005` | error | Library used without `use`, once per library in a file; the fix adds it. In a call any unknown prefix counts as a library, and elsewhere only a primitive or a library being checked | 4 |

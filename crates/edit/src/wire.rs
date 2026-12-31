@@ -729,12 +729,7 @@ fn lift(
     };
     // Its type, for a carry, as the check saw it; a `collect` puts it in an array.
     // Only a carry writes a type.
-    let mut ty = if passages.contains(&Passage::Carry) {
-        let found = type_now(edit, judge, &value);
-        (found.kind != crate::TypeKind::Unknown && !found.shown.is_empty()).then_some(found.shown)
-    } else {
-        None
-    };
+    let mut ty = if passages.contains(&Passage::Carry) { type_of_carry(type_now(edit, judge, &value), from)? } else { None };
     let mut passages = passages.into_iter();
     let mut current = value.name;
     let mut path = value.seen_in.clone();
@@ -758,6 +753,13 @@ fn lift(
     let given = edit.text(current).to_owned();
     edited.names.insert("output", given.clone());
     Ok(Some(given))
+}
+
+/// The type that a carry made with `through` for the value `name` writes: none when the check does not know it. One that names a
+/// private type of another library is refused (spec 4.4).
+pub(crate) fn type_of_carry(found: crate::ValueType, name: &str) -> Result<Option<String>, EditError> {
+    found.refuse_private("through", name)?;
+    Ok((found.kind != crate::TypeKind::Unknown && !found.shown.is_empty()).then_some(found.shown))
 }
 
 /// The type of a value as the check sees it: in the text before the command, or, for a value that the command named

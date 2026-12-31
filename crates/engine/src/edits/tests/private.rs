@@ -162,6 +162,94 @@ fn a_match_on_a_private_enumeration_has_one_arm_outside_its_library() {
     assert!(text(&memory, "/p/meas/inside.lcf").contains("Range.Low => {"));
 }
 
+/// A command that would write a private type outside is refused, alone or in another type, and nothing is written (spec 4.4, 9.8);
+/// inside, it acts.
+#[test]
+fn a_private_type_is_not_written_outside_its_library() {
+    let of = "labcraft 1\n\nfn range_of(raw: f64) -> (range: Range) {\n    range = Range.Low\n}\n";
+    let shows = "labcraft 1\n\nfn shows(range: Range) -> (volts: f64) {\n    volts = 1.0\n}\n";
+    let body = |library: &str| format!(") -> (volts: f64) {{\n    range = {library}range_of(1.0)\n    volts = {library}shows(range)\n}}\n");
+    let looped = |library: &str, gather: &str| {
+        format!(") -> () {{\n    kept = for i in 0..3 {{\n        range = {library}range_of(1.0)\n        {gather} range\n    }}\n}}\n")
+    };
+    for (folder, library, uses, refuses) in
+        [("", "meas.", "use meas\n\n", true), ("meas/raw/", "meas.", "use meas\n\n", true), ("meas/", "", "", false)]
+    {
+        let (mut session, memory) = bench();
+        memory.put("/p/meas/range_of.lcf", of);
+        memory.put("/p/meas/shows.lcf", shows);
+        let leaves = format!(
+            ") -> (volts: f64) {{\n    kept = for i in 0..3 {{\n        range = {library}range_of(1.0)\n        last range\n    }}\n    volts = {library}shows(?)\n}}\n"
+        );
+        let enters = format!(
+            ") -> (volts: f64) {{\n    kept = for i in 0..3 {{\n        other = {library}range_of(2.0)\n        last other\n    }}\n    range = {library}range_of(1.0)\n    volts = {library}shows(range)\n}}\n"
+        );
+        let files = [
+            ("look", body(library)),
+            ("give", body(library)),
+            ("all", looped(library, "collect")),
+            ("end", looped(library, "last")),
+            ("leaves", leaves),
+            ("enters", enters),
+        ];
+        let written = files.map(|(name, rest)| (name, format!("labcraft 1\n\n{uses}fn {name}({rest}")));
+        for (name, held) in &written {
+            memory.put(format!("/p/{folder}{name}.lcf"), held.clone());
+        }
+        let carry = |name: &str, part: &str| {
+            ("structure.set_passage", json!({ "file": format!("{folder}{name}.lcf"), "structure": "kept", "part": part, "to": "carry" }))
+        };
+        for (id, params) in [
+            ("function.extract", json!({ "file": format!("{folder}look.lcf"), "nodes": ["volts"], "name": "part_of" })),
+            ("function.extract", json!({ "file": format!("{folder}give.lcf"), "nodes": ["range"], "name": "given" })),
+            carry("all", "collect kept"),
+            carry("end", "last kept"),
+            (
+                "wire.connect",
+                json!({ "file": format!("{folder}leaves.lcf"), "from": "range", "to": "volts.range", "replace": true, "through": "carry" }),
+            ),
+            ("node.reframe", json!({ "file": format!("{folder}enters.lcf"), "nodes": ["range"], "inside": "kept", "through": { "range": "carry" } })),
+        ] {
+            if refuses {
+                let error = refused(&mut session, &Author::User, id, params);
+                assert_eq!(error.code, "params.invalid", "{id}: {}", error.message);
+                assert!(error.message.contains("`meas.Range` is private to its library"), "{id}: {}", error.message);
+            } else {
+                let result = ok(&mut session, id, params);
+                // A new carry starts from a hole (`LC2101`), and nothing else is wrong.
+                let errors = result["diagnostics"].as_array().into_iter().flatten().filter(|found| found["severity"] == "error");
+                assert!(errors.into_iter().all(|found| found["code"] == "LC2101"), "{id}: {result}");
+            }
+        }
+        let same = written.iter().all(|(name, held)| text(&memory, &format!("/p/{folder}{name}.lcf")) == *held);
+        assert_eq!(same, refuses);
+        assert_eq!(memory.get(format!("/p/{folder}part_of.lcf")).is_none(), refuses);
+        if !refuses {
+            assert!(text(&memory, "/p/meas/part_of.lcf").contains("(range: Range)"));
+            assert!(text(&memory, "/p/meas/given.lcf").contains("(range: Range)"));
+            assert!(text(&memory, "/p/meas/all.lcf").contains("carry kept: Range = ?"));
+            assert!(text(&memory, "/p/meas/end.lcf").contains("carry kept: Range = ?"));
+            for file in ["/p/meas/leaves.lcf", "/p/meas/enters.lcf"] {
+                assert!(text(&memory, file).contains(": Range = ?"), "{}", text(&memory, file));
+            }
+        }
+    }
+}
+
+/// A private alias of `error` is an `error`: it goes through the error chain (commands.md 9.8).
+#[test]
+fn a_private_alias_of_error_goes_through_the_error_chain() {
+    let (mut session, memory) = bench_with("name = \"meas\"\nprivate = [\"Fault\"]\n");
+    memory.put("/p/meas/Fault.lct", "labcraft 1\n\ntype Fault = error\n");
+    memory.put("/p/meas/step.lcf", "labcraft 1\n\nfn step(err: Fault) -> (out: Fault) {\n    out = err\n}\n");
+    memory.put(
+        "/p/look.lcf",
+        "labcraft 1\n\nuse meas\n\nfn look(start: error) -> () {\n    a = meas.step(start)\n    b = meas.step(a)\n    c = meas.step(b)\n}\n",
+    );
+    ok(&mut session, "function.extract", json!({ "file": "look.lcf", "nodes": ["b"], "name": "middle" }));
+    assert!(text(&memory, "/p/middle.lcf").contains("fn middle(err: error = none) -> (err: error)"), "{}", text(&memory, "/p/middle.lcf"));
+}
+
 /// Scenario 4, point 6: a library of a `--lib-path` that keeps a name for itself does not list it.
 #[test]
 fn a_library_outside_the_project_does_not_list_what_is_private() {

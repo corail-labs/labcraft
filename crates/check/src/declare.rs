@@ -383,6 +383,10 @@ pub(crate) fn declare(
     // Each library has its own limit, so the table only keeps the ceiling that a stack is sized from.
     let mut table = TypeTable::new(MAX_NESTING);
     let ids: Vec<LibraryId> = loaded.iter().map(|library| table.add_library(names.intern(library.names_itself()))).collect();
+    let private = private::lists(loaded, names);
+    for (id, list) in ids.iter().zip(&private) {
+        list.keys().for_each(|name| table.keep_private(*id, *name));
+    }
     let primitives = Primitives::new(names);
     let mut pass = Pass {
         loaded: &*loaded,
@@ -404,7 +408,7 @@ pub(crate) fn declare(
         depths: Vec::new(),
         order: Vec::new(),
         in_cycles: Vec::new(),
-        private: private::lists(loaded, names),
+        private,
         resolved: Vec::new(),
         current: CurrentFile::default(),
         said: HashMap::new(),
@@ -1650,7 +1654,9 @@ impl<'a> Pass<'a> {
                     return Vec::new();
                 };
                 let query = names.resolve(*last);
-                let candidates = declared.keys().map(|name| names.resolve(*name));
+                // Not what the library keeps for itself (4.4).
+                let kept = self.private.get(*target).filter(|_| *target != scope.library);
+                let candidates = declared.keys().filter(|name| !kept.is_some_and(|list| list.contains_key(name))).map(|name| names.resolve(*name));
                 nearest_name(query, candidates, declared.len(), self.nearest_budget).map(|near| format!("{library_name}.{near}"))
             }
         };
