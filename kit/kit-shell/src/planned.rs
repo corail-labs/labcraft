@@ -283,8 +283,18 @@ fn paint(ui: &egui::Ui, place: Rect, row: &Row<'_>, tokens: &Tokens, faint: Colo
             } else {
                 dashed(ui, place.shrink(0.5), f32::from(RADIUS), line);
             }
-            text(place.left_top() + vec2(10.0, 6.0), egui::Align2::LEFT_TOP, name, egui::TextStyle::Body);
-            text(place.left_bottom() + vec2(10.0, -6.0), egui::Align2::LEFT_BOTTOM, detail, egui::TextStyle::Small);
+            let laid = |text: &str, style: egui::TextStyle| {
+                let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), style.resolve(ui.style()), faint);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(place.width() - 20.0);
+                ui.painter().layout_job(job)
+            };
+            let (over, under) = (laid(name, egui::TextStyle::Body), laid(detail, egui::TextStyle::Small));
+            if over.elided || under.elided {
+                ui.interact(place, ui.scope_id().with(("card", name)), Sense::hover()).on_hover_text(format!("{name}\n{detail}"));
+            }
+            let lowest = place.bottom() - 6.0 - under.size().y;
+            painter.galley(place.left_top() + vec2(10.0, 6.0), over, faint);
+            painter.galley(pos2(place.left() + 10.0, lowest), under, faint);
         }
     }
 }

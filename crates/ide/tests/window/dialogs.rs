@@ -43,14 +43,13 @@ fn settings(harness: &mut Harness<'_, State>) {
 }
 
 pub(super) fn question(harness: &mut Harness<'_, State>) {
-    let question = Question {
-        id: 1,
-        client: "Claude Code".to_owned(),
-        signed: "Claude Code".to_owned(),
-        project: "/p".to_owned(),
-        asks: Asks::Command { label: "Start Run".to_owned(), effects: vec![labcraft_engine::registry::Effect::Run] },
-        seconds_left: 58,
-    };
+    agent_asks(harness, Asks::Command { label: "Start Run".to_owned(), effects: vec![labcraft_engine::registry::Effect::Run] });
+}
+
+/// An agent asks this in the window.
+pub(super) fn agent_asks(harness: &mut Harness<'_, State>, asks: Asks) {
+    let question =
+        Question { id: 1, client: "Claude Code".to_owned(), signed: "Claude Code".to_owned(), project: "/p".to_owned(), asks, seconds_left: 58 };
     harness.state_mut().ide.set_agent_questions(vec![question]);
 }
 
@@ -80,9 +79,9 @@ fn report(harness: &mut Harness<'_, State>) {
 }
 
 /// A dialog: its name in the messages, what opens it, what only it shows, and the button that closes it, else Escape.
-type Dialog = (&'static str, fn(&mut Harness<'_, State>), &'static str, Option<&'static str>);
+pub(super) type Dialog = (&'static str, fn(&mut Harness<'_, State>), &'static str, Option<&'static str>);
 
-const DIALOGS: [Dialog; 7] = [
+pub(super) const DIALOGS: [Dialog; 7] = [
     ("Settings", settings, "Block fill", None),
     ("the question of an agent", question, "Claude Code asks: Start Run", Some("Refuse")),
     ("the question of consent", consent, "claude wants to reach real hardware", Some("Refuse")),

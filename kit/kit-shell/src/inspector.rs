@@ -490,9 +490,16 @@ fn side_by_side(ui: &mut egui::Ui, id: Id, rect: Rect, options: &[String], chose
     ui.painter().rect(rect, radius, tokens.sunken, Stroke::new(1.0, tokens.border), StrokeKind::Inside);
     let inside = rect.shrink(2.0);
     let width = inside.width() / options.len().max(1) as f32;
+    // As wide as each other, but where that would cut a word that the box has the room for: then each has the room of its own, and
+    // a part of the rest.
+    let words: Vec<f32> = options.iter().map(|option| width_of(ui, RichText::new(option)).ceil() + 4.0).collect();
+    let rest = (inside.width() - words.iter().sum::<f32>()) / options.len().max(1) as f32;
+    let own = rest >= 0.0 && words.iter().any(|word| *word > width);
+    let mut left = inside.left();
     let mut taken = None;
-    for (at, option) in options.iter().enumerate() {
-        let part = Rect::from_min_size(inside.min + Vec2::new(at as f32 * width, 0.0), Vec2::new(width, inside.height()));
+    for (at, (option, word)) in options.iter().zip(words).enumerate() {
+        let part = Rect::from_min_size(egui::pos2(left, inside.top()), Vec2::new(if own { word + rest } else { width }, inside.height()));
+        left = part.right();
         let response = ui.interact(part, id.with(at), Sense::click());
         let on = chosen == Some(at);
         lines::ground(ui.painter(), part, (on, response.hovered(), response.has_focus()), &tokens);

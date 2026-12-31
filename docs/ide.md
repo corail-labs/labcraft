@@ -159,7 +159,7 @@ LabCraft that does not know a view of the layout kept opens on its own default l
   another area takes its icon to the place that serves it: the bar on the right for the right area, the top of the bar on
   the left for the left one, its bottom for the bottom one. A view may also be dropped on a bar, its area folded or empty:
   the upper half of the bar on the left is the left area's, its lower half the bottom one's. A bar stays, even with no
-  icon. `Console` and `Debug` have no icon while they are in the bottom area, where their tabs are always beside that of `Run`;
+  icon. In a low window, the icons come closer, then get smaller, down to 24 points, so that those of the bottom do not go over those of the top. `Console` and `Debug` have no icon while they are in the bottom area, where their tabs are always beside that of `Run`;
   moved to the left or to the right, each has one as the others. The help has no icon: it is under the
   `Inspector`, and goes where it goes.
 - **The badge of `Problems`** counts the errors of the project and the problems of LabCraft itself (section 4), and none

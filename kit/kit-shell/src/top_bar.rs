@@ -467,12 +467,16 @@ fn field(ui: &mut egui::Ui, rect: egui::Rect, project: Option<&str>, key: Option
     let glass = egui::Rect::from_center_size(egui::pos2(inside.left() + 7.0, inside.center().y), Vec2::splat(14.0));
     icon::paint(ui, glass, Icon::Search, tokens.text_weak);
     let mut room = egui::Rect::from_min_max(egui::pos2(glass.right() + 8.0, inside.top()), inside.max);
-    if let Some(key) = key {
-        // The project keeps a third of the field at least.
-        room.max.x -= crate::key::paint_at_end(ui, key, room, room.width() * 2.0 / 3.0) + 8.0;
-    }
-    let (text, colour) = project.map_or((SEARCH, tokens.text_weak), |project| (project, tokens.text));
     let font = egui::TextStyle::Body.resolve(ui.style());
+    let width = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), tokens.text_weak).size().x;
+    // What it does is never cut: said shorter, else by the magnifying glass alone. Its hover says it whole, with the key.
+    let says = [SEARCH, SEARCH_SHORT].into_iter().find(|says| width(says) <= room.width()).unwrap_or_default();
+    let (text, colour) = project.map_or((says, tokens.text_weak), |project| (project, tokens.text));
+    if let Some(key) = key {
+        // The project keeps a third of the field at least, and what the field does its whole width.
+        let (kept, gap) = if project.is_some() { (room.width() / 3.0, 8.0) } else { (width(says) + 8.0, 0.0) };
+        room.max.x -= crate::key::paint_at_end(ui, key, room, room.width() - kept) + gap;
+    }
     let mut line = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
     line.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
     let galley = ui.painter().layout_job(line);
@@ -578,6 +582,8 @@ fn hover(what: &str, detail: Option<&str>) -> String {
 
 /// What the field of the palette does.
 const SEARCH: &str = "Search or run a command";
+/// The same, in a field too narrow for it.
+const SEARCH_SHORT: &str = "Search";
 /// The empty bar kept to move the window, however narrow it is.
 const LEAST_DRAG_ROOM: f32 = 32.0;
 /// The field of the palette: its widest, its narrowest before it is an icon, its height.

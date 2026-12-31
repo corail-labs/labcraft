@@ -193,8 +193,10 @@ fn button(ui: &mut egui::Ui, action: &Entry, first: bool) -> bool {
     let mut response = ui.add_enabled(enabled, button);
     if let Some(key) = action.key.as_deref() {
         let room = response.rect.shrink2(Vec2::new(8.0, 0.0));
-        // One too long for the button is on its hover, as that of a link.
-        if crate::key::paint_at_end(ui, key, room, room.width() / 2.0) == 0.0 {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let name = ui.painter().layout_no_wrap(action.label.clone(), font, egui::Color32::PLACEHOLDER).size().x;
+        // One too long for the button, or that would go over its name, is on its hover, as that of a link.
+        if crate::key::paint_at_end(ui, key, room, (room.width() / 2.0).min(room.width() - name - 8.0)) == 0.0 {
             response = Hover::of_key(Some(key)).on(response);
         }
     }

@@ -22,7 +22,7 @@ pub fn views(ui: &mut egui::Ui, list: &mut bool) {
 }
 
 /// A cell of the grid: a drawing of `drawing` points, which `paint` paints from its corner, and `name` under it; as wide
-/// as the name when the name is wider. `sense`: a drag, for a cell that a drag adds, which the AccessKit tree has as a
+/// as the name when the name is wider, and never wider than the grid, where the name is cut: its hover says it. `sense`: a drag, for a cell that a drag adds, which the AccessKit tree has as a
 /// button named after it; else the pointer over it alone, a label.
 pub fn cell(
     ui: &mut egui::Ui,
@@ -32,7 +32,9 @@ pub fn cell(
     paint: impl FnOnce(&egui::Painter, egui::Pos2),
 ) -> egui::Response {
     let color = ui.visuals().text_color();
-    let galley = ui.painter().layout_no_wrap(name.to_owned(), egui::FontId::proportional(NAME_SIZE), color);
+    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), egui::FontId::proportional(NAME_SIZE), color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((ui.max_rect().width() - 2.0 * MARGIN).max(drawing.x));
+    let galley = ui.painter().layout_job(job);
     let size = egui::vec2(drawing.x.max(galley.size().x) + 2.0 * MARGIN, drawing.y + NAME + 2.0 * MARGIN);
     let (rect, response) = ui.allocate_exact_size(size, sense);
     if ui.is_rect_visible(rect) {

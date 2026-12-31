@@ -64,7 +64,7 @@ fn on(text: &str, lock: Lock) -> Harness<'static, State> {
     harness
 }
 
-fn execute(harness: &mut Harness<'_, State>, id: &str, params: &Value) {
+pub(super) fn execute(harness: &mut Harness<'_, State>, id: &str, params: &Value) {
     harness.state().host.session.borrow_mut().execute(id, params).unwrap();
     steps(harness, 4);
 }

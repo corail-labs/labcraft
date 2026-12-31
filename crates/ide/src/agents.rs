@@ -427,7 +427,17 @@ fn consent_question(ui: &mut egui::Ui, question: &consent::Asked) -> Option<Cons
         }
     }
     let value = |text: &str| egui::Label::new(RichText::new(text).monospace().strong());
-    if dialog::is_narrow(ui) {
+    // Side by side only where the longest of each fit: a long path would push the dialog, and its answers, out of the window.
+    let fits = |ui: &egui::Ui| {
+        // A column of a grid is never narrower than a control.
+        let width = |text: &str, style: egui::TextStyle| {
+            ui.painter().layout_no_wrap(text.to_owned(), style.resolve(ui.style()), egui::Color32::PLACEHOLDER).size().x
+        };
+        let names = rows.iter().map(|(name, _)| width(name, egui::TextStyle::Body)).fold(ui.spacing().interact_size.x, f32::max);
+        let values = rows.iter().map(|(_, text)| width(text, egui::TextStyle::Monospace)).fold(0.0, f32::max);
+        names + 12.0 + values <= ui.available_width()
+    };
+    if dialog::is_narrow(ui) || !fits(ui) {
         // Whole, on as many lines as it takes: what the answer is about is never out of the window.
         for (name, text) in rows {
             ui.label(RichText::new(name).weak());

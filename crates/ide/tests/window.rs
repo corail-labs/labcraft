@@ -217,19 +217,27 @@ fn fake_in(files: &[(&str, &str)], clock: Arc<dyn labcraft_engine::Clock>, shipp
 /// The fonts of the app: Hack everywhere, which the canvas needs under its own name.
 fn install_runtime(ctx: &egui::Context, frame: Option<craft_window::policy::Decision>) {
     use craft_ui_fonts::{Family, FontRef, I18nScripts, SystemFonts, UiFonts};
-    let fonts = UiFonts::new(&I18nScripts)
-        .app_face(
-            "Hack",
-            FontData::from_static(labcraft_editor::HACK),
-            &[FontRef::proportional(), FontRef::monospace(), FontRef::named(labcraft_editor::FAMILY)],
-        )
-        .family(Family::named(labcraft_editor::FAMILY).monospaced())
-        .system_fonts(SystemFonts::Off);
+    install_fonts(
+        ctx,
+        frame,
+        &UiFonts::new(&I18nScripts)
+            .app_face(
+                "Hack",
+                FontData::from_static(labcraft_editor::HACK),
+                &[FontRef::proportional(), FontRef::monospace(), FontRef::named(labcraft_editor::FAMILY)],
+            )
+            .family(Family::named(labcraft_editor::FAMILY).monospaced())
+            .system_fonts(SystemFonts::Off),
+    );
+}
+
+/// The runtime of Craft with `fonts`.
+fn install_fonts(ctx: &egui::Context, frame: Option<craft_window::policy::Decision>, fonts: &craft_ui_fonts::UiFonts<'_>) {
     let mut spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::default(), Arc::new(Screens));
     if let Some(frame) = frame {
         spec = spec.frame(frame);
     }
-    craft_ui_shell::shell::embed::install(ctx, spec, &fonts).unwrap();
+    craft_ui_shell::shell::embed::install(ctx, spec, fonts).unwrap();
 }
 
 thread_local! {
@@ -325,19 +333,26 @@ fn harness_built(
     let mut ide = Ide::new(&ctx, prefs);
     setup(&ctx, &mut ide, &host);
     ide.before_input(&ctx);
-    let builder = Harness::builder()
-        .with_size(egui::vec2(1280.0, 800.0))
-        .with_context(ctx)
-        .allow_missing_glyphs()
-        .renderer(OneAtATime(Some(LazyRenderer::default())));
-    builder.build_ui_state(
-        |ui, state: &mut State| {
-            let host: Option<&dyn Host> = if state.closed { None } else { Some(&state.host) };
-            let outward = state.ide.show(ui, host, &state.start);
-            state.outward.extend(outward);
-        },
-        State { ide, host, outward: Vec::new(), start: StartList::default(), closed: false },
-    )
+    harness_of(ctx, ide, host, egui::vec2(1280.0, 800.0), show)
+}
+
+/// A frame of the app in `ui`.
+fn show(ui: &mut egui::Ui, state: &mut State) {
+    let host: Option<&dyn Host> = if state.closed { None } else { Some(&state.host) };
+    let outward = state.ide.show(ui, host, &state.start);
+    state.outward.extend(outward);
+}
+
+/// A harness of this size, whose frames are those of `app`.
+fn harness_of(
+    ctx: egui::Context,
+    ide: Ide,
+    host: Fake,
+    size: egui::Vec2,
+    app: impl FnMut(&mut egui::Ui, &mut State) + 'static,
+) -> Harness<'static, State> {
+    let builder = Harness::builder().with_size(size).with_context(ctx).allow_missing_glyphs().renderer(OneAtATime(Some(LazyRenderer::default())));
+    builder.build_ui_state(app, State { ide, host, outward: Vec::new(), start: StartList::default(), closed: false })
 }
 
 /// Held while a harness touches the GPU (#763). egui_kittest gives each harness its own device, on the CPU adapter it
@@ -6369,6 +6384,8 @@ mod units;
 mod view_menus;
 #[path = "window/where_constants_go.rs"]
 mod where_constants_go;
+#[path = "window/widths.rs"]
+mod widths;
 #[path = "window/wires.rs"]
 mod wires;
 #[path = "window/zoom.rs"]

@@ -670,7 +670,8 @@ impl Search {
             } else if !self.query.text.trim().is_empty() {
                 says(ui, "Choose what to look in");
             } else {
-                asked.extend(nothing_yet(ui, given.keymap));
+                // A low window has not the room of the whole of it.
+                asked.extend(egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| nothing_yet(ui, given.keymap)).inner);
             }
             return asked;
         };

@@ -14,6 +14,8 @@ pub const WIDTH: f32 = 44.0;
 const BUTTON: f32 = 34.0;
 const ICON: f32 = 20.0;
 const GAP: f32 = 8.0;
+/// The least height of a button, when a low window has not the room of all of them.
+const LEAST: f32 = 24.0;
 
 /// A view that the bar serves.
 #[derive(Clone, Debug, PartialEq)]
@@ -72,11 +74,15 @@ pub fn show(ui: &mut egui::Ui, name: &str, items: &[Item], reset: bool) -> Optio
     ground.widget_info(|| egui::WidgetInfo::labeled(egui::Role::GenericContainer, true, name));
     ground.context_menu(|ui| choose(ui, items, reset, &mut answer));
     let on_bar = |bottom: bool| items.iter().enumerate().filter(move |(_, item)| (item.kept || item.shown) && item.bottom == bottom);
+    // In a low window they come closer, then get smaller: those of the bottom do not go over those of the top.
+    let all = on_bar(false).count() + 1 + on_bar(true).count();
+    let step = ((room.height() - GAP) / all as f32).clamp(LEAST, BUTTON + GAP);
+    let side = BUTTON.min(step);
     let slot = |top: f32, nth: usize| {
-        let centre = egui::pos2(room.center().x, top + GAP + BUTTON / 2.0 + nth as f32 * (BUTTON + GAP));
-        Rect::from_center_size(centre, Vec2::splat(BUTTON))
+        let centre = egui::pos2(room.center().x, top + GAP + side / 2.0 + nth as f32 * step);
+        Rect::from_center_size(centre, Vec2::splat(side))
     };
-    let from_bottom = room.bottom() - GAP - on_bar(true).count() as f32 * (BUTTON + GAP);
+    let from_bottom = room.bottom() - GAP - on_bar(true).count() as f32 * step;
     for (bottom, top) in [(false, room.top()), (true, from_bottom)] {
         for (nth, (at, item)) in on_bar(bottom).enumerate() {
             let response = one(ui, item, slot(top, nth));
