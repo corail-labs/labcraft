@@ -322,7 +322,7 @@ the background and on the panels, in each look and theme. The close button of th
 window. Under its title, two tabs choose the store it writes, `User` or `Project`
 (greyed without a project open); under them, a field keeps the keys whose name or help holds what is typed. It shows the
 keys of [commands.md](commands.md) 9.7 on one page, by group, with a **rail** of the groups on its left (`Appearance`,
-`View`, `Editor`, `Run`, and `AI` and `Updates` on the desktop): a click scrolls the page to a group, the group in view is marked, and
+`View`, `Editor`, `Run`, `Panel`, and `AI` and `Updates` on the desktop): a click scrolls the page to a group, the group in view is marked, and
 one that the search leaves without a key is greyed. In a narrow window the rail is a strip above the page, and in a
 narrower one each control goes under its title and help. Every key has the same **row**: its title with its line of help
 under it, in a block of one width, then its control (a checkbox; a segmented control for a choice of up to three names,
@@ -338,7 +338,7 @@ libraries that the project can call (those of `Palette`), each with the colour t
 the code” until they pick one. A change applies at once, by `settings.set`;
 `Close` or Escape closes the dialog, and what had the keyboard as it opened has it again. The search has the keyboard as the dialog opens, and Enter leaves it there. Tab
 stops once on each control: on a segmented control it stops on the name in force, and an arrow goes to the next name and
-takes it. A screen reader hears a group of radio buttons with the name of the setting. The menu items that toggle a setting (`View > Appearance > Dark theme`,
+takes it. After `Reset`, or once the list of a combo box is closed, the keyboard is on the control of that setting. A screen reader hears a group of radio buttons with the name of the setting. The menu items that toggle a setting (`View > Appearance > Dark theme`,
 `View > Canvas > Values on the wires`, `Run > Record values` and the others) write the same keys, in the store of the user; one whose key the project
 holds shows the project's value, greyed, and the dialog changes it. `View` keeps four of them, `Values on the
 wires`, `Color wires by type`, `Standard view everywhere` and `Dark theme`; the others are in this dialog and in the

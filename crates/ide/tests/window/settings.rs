@@ -115,6 +115,50 @@ fn an_arrow_takes_the_next_name_of_a_choice() {
     assert_eq!(focused(&harness), Some((Role::RadioButton, "Lab".to_owned())), "back on the name in force");
 }
 
+/// `Reset` pressed by its key goes, and the keyboard is on the control of its row: a checkbox, the name of a choice that is then in
+/// force, or the colour of a library.
+#[test]
+fn the_keyboard_stays_on_the_row_after_a_reset() {
+    let rows = [
+        ("view.preview_tabs", json!(false), "Preview tabs", (Role::CheckBox, "Preview tabs")),
+        ("appearance.look", json!("lab"), "Look", (Role::RadioButton, "Studio")),
+        ("appearance.library_colors", json!({ "core": "#2563EB" }), "core", (Role::ColorWell, "core: color")),
+    ];
+    for (key, value, title, (role, name)) in rows {
+        let mut harness = opened_in([1280.0, 800.0], 1.0, prefs_with(key, value));
+        tab_to(&mut harness, Role::Button, &format!("Reset: {title}"));
+        press(&mut harness, Key::Space);
+        assert_eq!(user(&harness, key), None, "{title}: taken out");
+        assert_eq!(focused(&harness), Some((role, name.to_owned())), "{title}");
+    }
+}
+
+/// A name taken by its key in the list of a combo box closes the list, and so does Escape: the keyboard is on the box again, and
+/// Escape then closes the dialog.
+#[test]
+fn a_list_closes_by_its_keys_and_gives_the_keyboard_back_to_its_box() {
+    let on_box = Some((Role::ComboBox, "Operator window".to_owned()));
+    let open = |harness: &Harness<'_, State>| harness.query_by_role_and_label(Role::Button, "helper").is_some();
+    for key in [Key::Enter, Key::Space, Key::Escape] {
+        let mut harness = opened();
+        harness.get_by_role_and_label(Role::Tab, "Project").click();
+        steps(&mut harness, 4);
+        tab_to(&mut harness, Role::ComboBox, "Operator window");
+        press(&mut harness, Key::Enter);
+        assert!(open(&harness), "CONTROL: the list is open");
+        tab_to(&mut harness, Role::Button, "helper");
+        press(&mut harness, key);
+        assert!(!open(&harness), "{key:?} closes the list");
+        assert_eq!(focused(&harness), on_box, "{key:?}");
+        let written = harness.state().host.memory.get("/p/.labcraft/config.toml").map(|bytes| String::from_utf8(bytes).unwrap());
+        let chosen = (key != Key::Escape).then(|| "[panel]\noperator_window = \"helper\"\n".to_owned());
+        assert_eq!(written, chosen, "{key:?}");
+        assert!(is_open(&harness));
+        press(&mut harness, Key::Escape);
+        assert!(!is_open(&harness), "{key:?}, then Escape");
+    }
+}
+
 /// Escape closes the dialog at once from each kind of control.
 #[test]
 fn escape_closes_the_dialog_from_each_kind_of_control() {
@@ -172,6 +216,7 @@ fn the_canvas_has_the_keyboard_again_once_the_dialog_is_closed() {
 #[test]
 fn a_reader_of_the_screen_hears_what_each_control_is_and_sets() {
     let harness = opened();
+    harness.get_by_role_and_label(Role::Dialog, "Settings");
     let look = harness.get_by_role_and_label(Role::RadioGroup, "Look");
     let names: Vec<_> = look
         .query_all_by_role(Role::RadioButton)

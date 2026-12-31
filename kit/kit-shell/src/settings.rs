@@ -291,15 +291,18 @@ fn labels(ui: &mut Ui, row: &Row, width: f32, answers: &mut Vec<Answer>) {
 
 fn control(ui: &mut Ui, row: &Row, answers: &mut Vec<Answer>) {
     let enabled = row.locked.is_none();
-    match &row.control {
+    // What `Reset`, gone once it is pressed, leaves the keyboard to.
+    let main = match &row.control {
         Control::Toggle(on) => {
             let mut now = *on;
             let response = ui.checkbox(&mut now, "");
+            let id = response.id;
             ring(ui, &response);
             response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, now, &row.title));
             if locked(response, row).changed() {
                 answers.push(Answer::Toggle { key: row.key, on: now });
             }
+            Some(id)
         }
         Control::Choice { names, chosen } if names.len() <= SEGMENTS => segments(ui, row, names, *chosen, answers),
         Control::Choice { names, chosen } => {
@@ -310,27 +313,65 @@ fn control(ui: &mut Ui, row: &Row, answers: &mut Vec<Answer>) {
                     let on = *chosen == Some(index);
                     let option = ui.selectable_label(on, name);
                     ring(ui, &option);
-                    if option.clicked() && !on {
-                        answers.push(Answer::Choice { key: row.key, chosen: index });
+                    if option.clicked() {
+                        if !on {
+                            answers.push(Answer::Choice { key: row.key, chosen: index });
+                        }
+                        // By a key too, which egui does not take for a click that closes the list.
+                        option.surrender_focus();
+                        ui.close();
                     }
                 }
             });
+            let id = combo.response.id;
+            // The list that closes, by a name taken or by Escape, gives the keyboard back to its box.
+            let list = id.with("list");
+            if combo.inner.is_some() {
+                ui.data_mut(|data| data.insert_temp(list, ()));
+            } else if ui.data_mut(|data| data.remove_temp::<()>(list)).is_some() && ui.memory(|memory| memory.focused().is_none()) {
+                combo.response.request_focus();
+            }
             combo.response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, enabled, &row.title));
             ring(ui, &combo.response);
             locked(combo.response, row);
+            Some(id)
         }
-        Control::List => {}
-    }
+        Control::List => None,
+    };
     if row.reset {
         let reset = ui.button("Reset").accessible_name(format!("Reset: {}", row.title));
         ring(ui, &reset);
         if reset.clicked() {
+            if reset.has_focus()
+                && let Some(main) = main
+            {
+                ui.memory_mut(|memory| memory.request_focus(main));
+                if let Control::Choice { chosen, .. } = &row.control {
+                    let (stop, was) = (on_keyboard(ui), after_reset(ui));
+                    ui.data_mut(|data| {
+                        // The stop stays there meanwhile: egui takes the keyboard from a name that is not one.
+                        data.insert_temp(stop, chosen.unwrap_or_default());
+                        data.insert_temp(was, *chosen);
+                    });
+                }
+            }
             answers.push(Answer::Reset { key: row.key });
         }
     }
     if let Some(note) = &row.note {
         ui.label(RichText::new(note).weak().small());
     }
+}
+
+/// Where the choice in `ui` keeps which of its names the keyboard is on.
+fn on_keyboard(ui: &Ui) -> egui::Id {
+    ui.scope_id().with("keyboard")
+}
+
+/// Where the choice in `ui` keeps the name that was in force when its `Reset` was pressed by a key: the keyboard goes to the name
+/// that the host gives after it.
+fn after_reset(ui: &Ui) -> egui::Id {
+    ui.scope_id().with("reset")
 }
 
 /// The name that has the keyboard has its ring alone: with the fill of what is selected, two would look chosen.
@@ -341,9 +382,9 @@ fn ring_alone(ui: &mut Ui) {
 }
 
 /// A choice among a few names, a group of radio buttons: one stop of Tab, on the name in force, from which an arrow goes to the
-/// next name and takes it, around the ends. Names too long for one line go on several.
-fn segments(ui: &mut Ui, row: &Row, names: &[String], chosen: Option<usize>, answers: &mut Vec<Answer>) {
-    let kept = ui.scope_id().with("keyboard");
+/// next name and takes it, around the ends. Names too long for one line go on several. Gives that stop.
+fn segments(ui: &mut Ui, row: &Row, names: &[String], chosen: Option<usize>, answers: &mut Vec<Answer>) -> Option<egui::Id> {
+    let kept = on_keyboard(ui);
     // The name that the keyboard is on stays the stop until the host gives back the choice that an arrow made.
     let stop = ui.data(|data| data.get_temp::<usize>(kept)).or(chosen).filter(|&index| index < names.len()).unwrap_or_default();
     let group = egui::UiBuilder::new().accessibility_role(Role::RadioGroup).accessibility_label(&row.title);
@@ -371,6 +412,16 @@ fn segments(ui: &mut Ui, row: &Row, names: &[String], chosen: Option<usize>, ans
     // The memory is asked, since `Response::has_focus` is false while another window has the focus.
     let focused = ui.memory(|memory| options.iter().copied().enumerate().find(|&(_, id)| memory.has_focus(id)));
     let mut at = focused.map(|(from, _)| from);
+    let reset = after_reset(ui);
+    if ui.data(|data| data.get_temp::<Option<usize>>(reset)).is_some_and(|was| was != chosen) {
+        ui.data_mut(|data| data.remove::<Option<usize>>(reset));
+        if at.is_some()
+            && let Some(&now) = chosen.and_then(|index| options.get(index))
+        {
+            ui.memory_mut(|memory| memory.request_focus(now));
+            at = chosen;
+        }
+    }
     if let Some((from, focused)) = focused {
         let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..egui::EventFilter::default() };
         ui.memory_mut(|memory| memory.set_focus_lock_filter(focused, arrows));
@@ -385,6 +436,7 @@ fn segments(ui: &mut Ui, row: &Row, names: &[String], chosen: Option<usize>, ans
             && let Some(&next) = options.get(to)
         {
             ui.memory_mut(|memory| memory.request_focus_with_filter(next, arrows));
+            ui.data_mut(|data| data.remove::<Option<usize>>(reset));
             answers.push(Answer::Choice { key: row.key, chosen: to });
             at = Some(to);
         }
@@ -395,6 +447,7 @@ fn segments(ui: &mut Ui, row: &Row, names: &[String], chosen: Option<usize>, ans
         }
         None => data.remove::<usize>(kept),
     });
+    options.get(stop).copied()
 }
 
 /// The reason of a locked row, on hover.

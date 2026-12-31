@@ -13,6 +13,8 @@ use serde_json::{Map, Value, json};
 
 /// The width of the dialog, less in a narrow window.
 const WIDTH: f32 = 720.0;
+/// The title of the dialog, and its name to a screen reader.
+const TITLE: &str = "Settings";
 /// The name of the field that searches, and what it says while it is empty.
 const SEARCH: &str = "Search settings";
 /// The part of the height of the window that the dialog takes.
@@ -75,11 +77,12 @@ impl Dialog {
         let mut close = false;
         let room = dialog::room(ctx, WIDTH, SHARE);
         let height = room.y;
-        let modal = egui::Modal::new(egui::Id::unique("ide-settings")).frame(dialog::frame(ctx));
+        let id = egui::Id::unique("ide-settings");
+        let modal = egui::Modal::new(id).area(egui::Modal::default_area(id).accessible_name(TITLE)).frame(dialog::frame(ctx));
         let modal = dialog::show(ctx, modal, |ui| {
             ui.set_width(room.x);
             let top = ui.cursor().top();
-            ui.label(RichText::new("Settings").strong().size(dialog::TITLE));
+            ui.label(RichText::new(TITLE).strong().size(dialog::TITLE));
             let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };
             let stores_tabs = [
                 Tab { title: "User", hover: "Writes the settings of this computer", enabled: true },
@@ -301,7 +304,8 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
                 Some((picking, colour)) if picking == name => *colour,
                 _ => written.unwrap_or([0x64, 0x74, 0x8B]),
             };
-            if color_button(ui, &mut colour, format!("{name}: color")).changed() {
+            let button = color_button(ui, &mut colour, format!("{name}: color"));
+            if button.changed() {
                 *picking = Some((name.clone(), colour));
             }
             match written {
@@ -309,6 +313,10 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
                     let reset = ui.small_button("Reset").accessible_name(format!("Reset: {name}"));
                     dialog::ring(ui, &reset);
                     if reset.clicked() {
+                        // `Reset` goes: the keyboard stays on its line.
+                        if reset.has_focus() {
+                            button.request_focus();
+                        }
                         let mut libraries = given.clone();
                         libraries.remove(name);
                         asked.push(colours(libraries));
