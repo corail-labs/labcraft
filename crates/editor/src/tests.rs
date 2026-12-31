@@ -3701,6 +3701,7 @@ fn add_listed() -> insertion::Listed {
         library: "core".to_owned(),
         kind: "function".to_owned(),
         signature: "fn core.add<T: Number>(a: T, b: T) -> (result: T)".to_owned(),
+        file: None,
         typed: serde_json::from_value(typed).unwrap(),
     }
 }

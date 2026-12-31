@@ -17,6 +17,12 @@ pub fn library_of(file: &str) -> String {
     file.rsplit_once('/').map(|(folder, _)| folder.replace('/', ".")).unwrap_or_default()
 }
 
+/// The library of `file` as `catalog` names it, which a manifest above it can name otherwise than its folders do (spec 4.2);
+/// by its folder when the catalog lists nothing of it.
+pub fn library_in(catalog: &Catalog, file: &str) -> String {
+    catalog.library_of(file).map_or_else(|| library_of(file), str::to_owned)
+}
+
 /// Whether a structure takes a wire (notation 2.7): a `handle` an error; a `match` a boolean, an integer, a text or an
 /// enumeration; a `for` an array; an `events` a notifier; a `loop` none, nor any of them a wire drawn back from an input. A
 /// type not known yet is offered, and the command judges it.
@@ -234,6 +240,7 @@ mod tests {
             library: library.to_owned(),
             kind: "type".to_owned(),
             signature: String::new(),
+            file: None,
             typed: serde_json::from_value(typed).unwrap(),
         };
         Catalog::new(&[
@@ -305,8 +312,12 @@ mod tests {
             library: String::new(),
             kind: "type".to_owned(),
             signature: String::new(),
+            file: Some("raw/Big.lct".to_owned()),
             typed: serde_json::from_value(json!({ "variants": [{ "name": "First" }], "truncated": true })).unwrap(),
         };
+        // The folder `raw` of a project that its manifest names `meas` holds `meas.raw`; one that is not listed goes by its name.
+        let named = Catalog::new(&[Listed { library: "meas.raw".to_owned(), ..cut.clone() }]);
+        assert_eq!(["raw/f.lcf", "dsp/f.lcf", "f.lcf"].map(|file| super::library_in(&named, file)), ["meas.raw", "dsp", ""]);
         let cut = Catalog::new(&[cut]);
         assert_eq!(super::arms(&wire(None, "Big"), &cut, "", &none), Vec::<String>::new());
         assert!(takes(StructureKind::Match, &wire(None, "Big"), &cut, ""));

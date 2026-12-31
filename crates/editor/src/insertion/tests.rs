@@ -13,6 +13,7 @@ fn listed(library: &str, name: &str, kind: &str, signature: &str, typed: Value) 
         library: library.to_owned(),
         kind: kind.to_owned(),
         signature: signature.to_owned(),
+        file: None,
         // A fixture that does not read fails here, never as an entry without inputs.
         typed: serde_json::from_value(typed).unwrap(),
     }

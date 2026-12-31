@@ -24,6 +24,8 @@ pub struct Listed {
     /// `function` or `type`.
     pub kind: String,
     pub signature: String,
+    /// Its file as reports show it; none for a primitive.
+    pub file: Option<String>,
     /// Its inputs and outputs, or the fields, variants or alias of a type, as `functions.list` gives them.
     pub typed: Typed,
 }
@@ -96,6 +98,8 @@ pub struct Catalog {
     variants: HashMap<String, (Vec<VariantSlots>, bool)>,
     /// The full name of each type that the list holds: it is cut past its bound (commands.md 6.7).
     types: HashSet<String>,
+    /// The library that each folder holds: in a folder whose manifest gives a `name`, `raw` holds `meas.raw` (spec 4.2).
+    folders: HashMap<String, String>,
 }
 
 /// An enumeration of the catalog.
@@ -162,7 +166,13 @@ impl Catalog {
         let mut entries = Vec::new();
         let mut enumerations = HashMap::new();
         let mut types = HashSet::new();
+        let mut folders = HashMap::new();
         for item in listed {
+            if let Some((folder, _)) = item.file.as_deref().and_then(|file| file.rsplit_once('/'))
+                && !folders.contains_key(folder)
+            {
+                folders.insert(folder.to_owned(), item.library.clone());
+            }
             let name = full_name(item);
             let typed = &item.typed;
             let entry = |call: String, kind: EntryKind, inputs: Vec<Slot>| Entry {
@@ -207,7 +217,7 @@ impl Catalog {
         }
         entries.sort_by(|a, b| a.call.cmp(&b.call));
         let by_call = entries.iter().enumerate().map(|(index, entry)| (entry.call.clone(), index)).collect();
-        let mut catalog = Catalog { entries, aliases, by_call, variants: enumerations, types };
+        let mut catalog = Catalog { entries, aliases, by_call, variants: enumerations, types, folders };
         let aliases = catalog.aliases.clone();
         for entry in &mut catalog.entries {
             for slot in entry.inputs.iter_mut().chain(entry.outputs.iter_mut()) {
@@ -299,6 +309,12 @@ impl Catalog {
     /// Whether `path`, seen from a file of `library`, names a function of the list (`core.lt`, `settle`).
     pub fn names_a_function(&self, path: &str, library: &str) -> bool {
         seen_as(path, library).iter().any(|call| self.entry(call).is_some_and(|entry| entry.kind == EntryKind::Function))
+    }
+
+    /// The library of `file`, by what the list says of the files of its folder; none when it lists none of them.
+    pub fn library_of(&self, file: &str) -> Option<&str> {
+        let (folder, _) = file.rsplit_once('/')?;
+        self.folders.get(folder).map(String::as_str)
     }
 
     /// Whether the list holds the type that `ty` names, seen from a file of `library`.

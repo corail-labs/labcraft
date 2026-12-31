@@ -98,6 +98,31 @@ fn the_type_of_an_input_is_named_as_its_file_writes_it() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
+/// In a folder whose manifest gives a `name`, a type of a sub-library has its short name in the files of that library, and
+/// its whole name at the root (spec 4.2).
+#[test]
+fn the_types_of_a_folder_with_a_name_are_named_as_its_files_write_them() {
+    let read = "/p/raw/read.lcf";
+    let files = [
+        ("/p/labcraft.toml", "name = \"meas\"\nversion = \"1.0.0\"\n"),
+        ("/p/raw/Mode.lct", MODE),
+        (read, "labcraft 1\n\nfn read(x: f64) -> () {}\n"),
+        ("/p/start.lcf", "labcraft 1\n\nfn start(x: f64) -> () {}\n"),
+    ];
+    let cases = [
+        ("raw.read", ("mode", "Mode"), (read, "labcraft 1\n\nfn read(x: Mode) -> () {}\n")),
+        ("start", ("mode", "meas.raw.Mode"), ("/p/start.lcf", "labcraft 1\n\nuse meas.raw\n\nfn start(x: meas.raw.Mode) -> () {}\n")),
+    ];
+    let mut found = Vec::new();
+    for (function, chosen, expected) in cases {
+        let mut harness = bench(&files);
+        open_types_of_x(&mut harness, function);
+        shot(&mut harness, &format!("types-of-a-named-folder-{function}"));
+        found.extend(wrong(&mut harness, "A new type for input x", chosen, expected, &[]));
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
 /// The type of a field added to a struct, of a sub-library too: `a.b.Gain` in a file of `a`, `Gain` in a file of `a.b`.
 #[test]
 fn the_type_of_a_field_is_named_as_its_file_writes_it() {

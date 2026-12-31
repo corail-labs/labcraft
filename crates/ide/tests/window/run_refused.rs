@@ -249,6 +249,20 @@ fn an_error_of_a_file_that_does_not_read_is_that_of_its_library() {
     assert_eq!((runs(&harness), function_shown(&harness).as_deref()), (0, Some("a.measure")));
 }
 
+/// In a folder whose manifest gives a `name`, the call writes the whole name of the library: `Run` finds the file all the same.
+#[test]
+fn an_error_of_a_file_that_does_not_read_is_found_in_a_folder_with_a_name() {
+    let unread = "labcraft 1\n\nfn measure() -> (y: f64) {\n    y = = 1.0\n}\n";
+    let uses = "labcraft 1\n\nuse bench.a\n\nfn uses() -> (y: f64) {\n    y = bench.a.measure()\n}\n";
+    let whole = "labcraft 1\n\nfn whole() -> () {}\n";
+    let manifest = "name = \"bench\"\nversion = \"1.0.0\"\n";
+    let files = [("/p/labcraft.toml", manifest), ("/p/a/measure.lcf", unread), ("/p/a/whole.lcf", whole), ("/p/uses.lcf", uses)];
+    let mut harness = harness_with(fake_with(&files), Prefs::default());
+    show(&mut harness, "uses");
+    click_run(&mut harness, "uses");
+    assert_eq!((runs(&harness), function_shown(&harness).as_deref()), (0, Some("a.measure")), "{:?}", announced(&harness));
+}
+
 /// A type with an error, by a type made of it: `Run` leads to the type, on its text, where the error is.
 #[test]
 fn an_error_of_a_type_leads_to_it() {

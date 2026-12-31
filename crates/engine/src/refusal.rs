@@ -218,11 +218,15 @@ fn types_of(decl: &Decl, most: usize) -> Vec<&Path> {
     found
 }
 
-/// The library of a file by its folder under the one open: `drivers.dmm` for `drivers/dmm/read.lcf`.
+/// The library of a file by its folder under the one open, as the files name it: `drivers.dmm` for `drivers/dmm/read.lcf`, or
+/// `bench.drivers.dmm` when the manifest of the folder open names it `bench` (spec 4.2).
 fn library_of(loaded: &Loaded, file: &str) -> String {
     let root = loaded.root.as_deref().unwrap_or_default();
     let under = file.strip_prefix(root).and_then(|under| under.strip_prefix('/')).unwrap_or(file);
-    under.rsplit_once('/').map_or_else(String::new, |(folder, _)| folder.replace('/', "."))
+    let Some((folder, _)) = under.rsplit_once('/') else { return String::new() };
+    let folder = folder.replace('/', ".");
+    let own_name = loaded.checked.as_ref().and_then(|checked| checked.libraries.iter().find_map(|library| library.own_name.as_deref()));
+    own_name.map_or_else(|| folder.clone(), |own_name| format!("{own_name}.{folder}"))
 }
 
 fn unknown() -> Refusal {

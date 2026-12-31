@@ -3568,7 +3568,7 @@ impl Ide {
                     let first = before.is_none();
                     // The glide when the file of the function changed; the first drawing of a tab opens readable (notation 7).
                     drawn.canvas.set_drawing(drawing.clone(), shown.glide && !first);
-                    let library = structures::library_of(&file_of(view, function).unwrap_or_default());
+                    let library = structures::library_in(&self.callables.catalog, &file_of(view, function).unwrap_or_default());
                     let held = drawn.canvas.structure_held();
                     if let Some(new) = held.and_then(|held| structures::again(held, &drawn.canvas, &self.callables.catalog, &library)) {
                         drawn.canvas.hold_again(new);
@@ -4797,7 +4797,7 @@ impl Ide {
             Some(picked) => insert::names_with(picked, shown),
             None => shown,
         };
-        let arms = structures::arms(from, &self.callables.catalog, &structures::library_of(file), &taken);
+        let arms = structures::arms(from, &self.callables.catalog, &structures::library_in(&self.callables.catalog, file), &taken);
         structures::write_arms(file, &structure, &arms)
     }
 
@@ -5033,7 +5033,7 @@ impl Ide {
     /// The types of the project and of its libraries that `file` can name, each as `file` writes it (spec 4, "Scope"), as the
     /// list of types offers them after those of the language: `Mode` in its own library, `visa.Session` in any other.
     fn project_types(&self, file: &str) -> Vec<String> {
-        let library = structures::library_of(file);
+        let library = structures::library_in(&self.callables.catalog, file);
         let replaced = |name: &str| !name.is_empty() && self.callables.list.iter().any(|other| !other.shipped() && other.library == name);
         let written = |callable: &panels::Callable| {
             if callable.library == library { labcraft_editor::own_name(&callable.name).to_owned() } else { panels::call_of(callable) }
@@ -5092,7 +5092,7 @@ impl Ide {
         let mut purpose = purpose;
         let mut offered = None;
         if let types::Purpose::Add { default: Some(default) } = &mut purpose {
-            let (read, its_type) = types::read_default(default, &self.callables.catalog, &structures::library_of(file));
+            let (read, its_type) = types::read_default(default, &self.callables.catalog, &structures::library_in(&self.callables.catalog, file));
             (*default, offered) = (read, its_type);
         }
         let mut list = types::TypeList::new(function, file.to_owned(), terminal.to_owned(), purpose, project, at);
@@ -5255,7 +5255,7 @@ impl Ide {
             insert::Closed::Leave | insert::Closed::Picked(_) if let Some(why) = self.read_only(view, &list.function) => self.say(why),
             // A structure is drawn by its two corners, on the wire it was chosen from, or on a hole (notation 2.7).
             insert::Closed::Picked(insert::Picked::Structure(kind)) => {
-                let library = structures::library_of(&list.file);
+                let library = structures::library_in(&self.callables.catalog, &list.file);
                 if let Some(drawn) = self.drawn.get_mut(&list.function) {
                     let taken = drawn.canvas.names_taken();
                     let new = match &list.quick.source {
@@ -5771,7 +5771,7 @@ impl Ide {
             list.of_element = Some(types::OfElement {
                 kind: element.kind(),
                 catalog: self.callables.catalog.clone(),
-                library: structures::library_of(file),
+                library: structures::library_in(&self.callables.catalog, file),
                 panel: self.panel_focus.as_ref().map(|(_, id)| *id),
             });
         }
@@ -8796,7 +8796,7 @@ impl Content<'_> {
                 // The list of the values of a constant (notation 2.7), by its input or at the pointer.
                 Intent::PickConstant { kind, ty, category, current, at } => {
                     if let Some(file) = file_of(view, function) {
-                        let library = structures::library_of(&file);
+                        let library = structures::library_in(&self.ide.callables.catalog, &file);
                         let callables = &self.ide.callables;
                         let values = picks::values(&callables.catalog, &callables.categories, &ty, category, &library);
                         let canvas = self.ide.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);

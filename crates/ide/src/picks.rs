@@ -185,6 +185,7 @@ mod tests {
             library: library.to_owned(),
             kind: kind.to_owned(),
             signature: String::new(),
+            file: None,
             typed: serde_json::from_value(typed).unwrap(),
         };
         Catalog::new(&[

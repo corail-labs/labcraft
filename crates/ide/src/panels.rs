@@ -565,6 +565,7 @@ impl Callables {
                         library: callable.library.clone(),
                         kind: callable.kind.clone(),
                         signature: callable.signature.clone(),
+                        file: callable.file.clone(),
                         typed: callable.typed.clone(),
                     })
                     .collect();

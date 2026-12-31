@@ -121,7 +121,7 @@ impl QuickList {
         if self.quick.open.is_some() {
             return Vec::new();
         }
-        let library = structures::library_of(&self.file);
+        let library = structures::library_in(catalog, &self.file);
         let offers = |kind: StructureKind| match &self.quick.source {
             Source::Nothing => true,
             Source::Terminal { wanted, .. } | Source::Node { wanted, .. } => structures::takes(kind, wanted, catalog, &library),
@@ -728,6 +728,7 @@ mod tests {
             library: String::new(),
             kind: "function".to_owned(),
             signature: String::new(),
+            file: None,
             typed: serde_json::from_value(json!({ "outputs": [{ "name": "value", "type": "f64" }] })).unwrap(),
         };
         let entry = Catalog::new(&[listed]).entry("read").cloned().unwrap();
