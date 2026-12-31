@@ -238,6 +238,22 @@ fn a_use_that_passes_by_a_folder_of_a_named_project_is_a_warning() {
     assert_eq!(said(&folder.check_with("p", &[".", "--lib-path", "../libs"])), NOTHING);
 }
 
+/// In the folder `visa` itself, `meas.visa` would be a cycle, so nothing is said; in a sub-library of it, it is not one.
+#[test]
+fn a_file_of_the_folder_itself_is_not_told_to_use_it() {
+    let folder = Folder::new("passes-by-itself");
+    let uses = |library: &str, name: &str| format!("labcraft 1\n\nuse {library}\n\nfn {name}() -> () {{}}\n");
+    folder.file("p/labcraft.toml", "name = \"meas\"\n").file("p/visa/w.lcf", uses("visa", "w"));
+    assert_eq!(said(&folder.check("p")), NOTHING);
+    folder.file("p/visa/raw/j.lcf", uses("visa", "j"));
+    assert_eq!(said(&folder.check("p")), ["LC2029 visa/raw/j.lcf:3"]);
+    // What the warning advises, in each of the two places.
+    folder.file("p/visa/raw/j.lcf", uses("meas.visa", "j"));
+    assert_eq!(said(&folder.check("p")), NOTHING);
+    folder.file("p/visa/w.lcf", uses("meas.visa", "w"));
+    assert_eq!(said(&folder.check("p")), ["LC2021 visa/w.lcf:3"]);
+}
+
 /// An entry that has the name of a library of the language that nothing replaces is read and never used.
 #[test]
 fn an_entry_named_as_a_library_that_nothing_replaces_is_a_warning() {

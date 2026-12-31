@@ -659,7 +659,7 @@ impl Loader<'_> {
             }
             seen.insert(name.clone(), line.path.id);
             let target = self.target(&name, (checked, origin, scope));
-            if checked && let Some(message) = self.folder_not_taken(&name, target) {
+            if checked && let Some(message) = self.folder_not_taken(&name, target, scope) {
                 say(sink, checked, at(Code::Lc2029, message, shown, map, line.path.id));
             }
             match target {
@@ -696,10 +696,15 @@ impl Loader<'_> {
 
     /// Why a `use` of the folder given may not read what its writer meant: it takes a library from elsewhere while a folder
     /// of the project bears its name, which the name of the project hides (spec 4.2).
-    fn folder_not_taken(&self, name: &str, target: Target) -> Option<String> {
+    fn folder_not_taken(&self, name: &str, target: Target, scope: Option<usize>) -> Option<String> {
         let project = self.scopes.first()?.name.as_deref()?;
         let folder = name.replace('.', "/");
         self.project.get(&folder)?;
+        // A file of that folder itself cannot mean it: a library that uses itself is a cycle (`LC2021`).
+        let own = scope.and_then(|scope| self.scopes.get(scope));
+        if own.is_some_and(|own| matches!(&own.at, At::Given(path) if *path == folder)) {
+            return None;
+        }
         let found = match target {
             Target::Primitive if PrimitiveLibrary::from_name(name).is_some_and(PrimitiveLibrary::gives_way) => "the library of the language",
             Target::Library(index) => {
