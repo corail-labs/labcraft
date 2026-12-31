@@ -446,7 +446,7 @@ The workflow `checks` runs the parts of `cargo xtask ci` side by side, one job e
 workflow, any finding an error, at a version pinned with the SHA-256 of its archive, and so is the `shellcheck` it gives
 to each `run:` step (without pyflakes), so that the findings are those of these versions alone; the parser of
 PowerShell on every `.ps1` of `packaging/`, through
-`.github/scripts/parse-powershell.ps1`; then `cargo xtask hooks` and `cargo xtask lint`), `stack` (`cargo xtask stack`), `test` (`cargo xtask test`, with `cargo-nextest`) and `release`
+`.github/scripts/parse-powershell.ps1`; then `cargo xtask hooks`, the tests of `relay/` with Node.js, and `cargo xtask lint`), `stack` (`cargo xtask stack`), `test` (`cargo xtask test`, with `cargo-nextest`) and `release`
 (`bounds`, `wasm` and the figures of the viewer) and `web` (`cargo xtask web` and `web-smoke`, which keeps the site
 built to download, section 11.5). A last job, `checks`, passes only when the five passed, or were skipped for prose (below). It runs
 even when one of them failed or was cancelled, since GitHub counts a skipped required check as passed, and it is
@@ -1053,7 +1053,7 @@ where it is written: `engine` and the app decide.
   `tests/harness`, the corpus of runs (10.11), and the trace of `check_voltage` read back by the reader of the viewer
   (`trace::Reader`), against an `Expected` written by hand from the nodes the function draws, with no event left over.
 - **A report is bounded** by `ReportOf::limit`, 4 MiB for a result (commands.md 2): what is never cut is written first,
-  then the values of the outputs and of the panel take what is left, each within its own budget, then the commands of the
+  then the values of the outputs and of the panel take what is left, each within its own budget, then the errors that the run lost, then the commands of the
   instruments and the logs, which give way first, each list with its brackets counted. The outputs and the settings of
   the panel that do not fit even with their value cut are counted in `outputs_more` and `panel_more`, and the loops of a
   fault or an abort past 1,000 in `loops_more`. The `check` and the trace are given within their own bounds: in the order
@@ -1531,7 +1531,7 @@ impl Canvas {
     pub fn show(&mut self, ui: &mut egui::Ui, theme: Theme, shown: &Shown) -> CanvasResponse;  // hover, a tab, an iteration
     pub fn set_values(&mut self, overlay: Option<Arc<Overlay>>, run: Option<(Arc<Trace>, Choice)>);
     pub fn set_reduced_motion(&mut self, reduced: bool);
-    pub fn set_viewport(&mut self, zoom: f32, origin: Vec2); pub fn fit(&mut self);
+    pub fn set_viewport(&mut self, zoom: f32, origin: Vec2); pub fn fit(&mut self); pub fn open(&mut self);
 }
 ```
 
@@ -1546,8 +1546,8 @@ trace that `set_values` gives with the overlay, worked out once per wire, in its
 the host's (12.6), the hover the canvas's own. No gesture folds a structure: `view.set_state` does; "Unfold" and
 "Fold", in the menu of a construction of constants (notation 3.1), come back as `CanvasResponse::unfold`. The
 middle button pans, the wheel scrolls, the wheel with Ctrl or a pinch zooms around the pointer, between 5 % and
-400 %; the first drawing is fitted, at 100 % at most (notation 7), or takes the zoom that the project kept for it (ide.md
-3), one that was chosen and not that of a fit, and a new one keeps the viewport. Scroll bars show where the
+400 %; the first drawing is fitted, at 100 % at most, in the IDE opened readable (`Canvas::open`, notation 7), or takes the zoom that the
+project kept for it (ide.md 3), one that was chosen and not that of a fit, and a new one keeps the viewport. Scroll bars show where the
 view is and move it (notation 2.6, `editor::scroll`, #383). A gesture that holds the pointer near an edge scrolls
 the view before the frame reads that gesture (notation 2.6, `editor::edge_scroll`, #941). Tested without a
 window (`editor` tests, and every function of the repository painted in both themes, unfolded and in tabs, each arm
@@ -1617,7 +1617,7 @@ watched by `notify`: it may be in a folder above the one open, and a second is t
 replaced while it is read is read again, three times at most. `Session::open_trace_at` takes a trace that the window
 chose anywhere on the disk, which a command cannot name (commands.md 2): not a command, as `files_changed`, nor is
 `Session::export_at`, which writes the picture of `diagram.export` where the save dialog says. The engine writes the SVG; the app
-gives it what draws a PNG from it (`Session::with_png`, `apps/labcraft/src/picture.rs`), so that `resvg` with its texts, and the font, are in the desktop app alone. The watcher
+gives it what draws a PNG from it (`Session::with_png`, `apps/labcraft/src/picture.rs`), so that `resvg` with its texts, and the font, are in the desktop app alone. The sending of a report is there too (`apps/labcraft/src/send.rs`), on a thread of its own: only the form of the window asks for it (`Outward::SendReport`), never a command. The watcher
 leaves out every path under a hidden name below what it watches, which a walk never reads: a run renaming its
 `.partial` in `.labcraft/runs/` would check the folder again.
 
@@ -2483,6 +2483,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   written as it changes and merged by project, whole: two windows, each on its project, lose nothing of the other's.
   Opening, the tabs and the windows go to the session before its first command (`Session::reopen`), which `view.open`
   puts back, and the places of the windows and the zooms to the window (`Ide::reopen`).
+- **After an update** (ide.md 2): `labcraft::reopen` copies the program beside the MSI and starts the copy, which starts `msiexec`, says on its
+  standard output that it runs, so that the window closes, waits for its exit code and for the end of the window, then starts the program that
+  `App Paths` names. Neither the elevated installer nor the MSI starts LabCraft.
 - **The computer of a report** (commands.md 6.8) is a `Machine` that each app gives to its session and to its window: the name
   and the version of the system, and the folder of the user, which a report writes `~`. `labcraft_cli::machine` reads it for `labcraft` and
   `labcraft-cli mcp`; the web page names itself, with no folder.

@@ -50,6 +50,7 @@ mod open;
 mod panel;
 mod parts;
 mod places;
+mod readers;
 mod reframe;
 mod refs;
 mod rename;
@@ -523,6 +524,11 @@ pub enum Op {
         terminal: Terminal,
         ty: String,
     },
+    /// `signature.update_readers`: what reads an input follows its kind, a value or an element.
+    SignatureUpdateReaders {
+        file: String,
+        terminal: Terminal,
+    },
     /// `signature.set_default`: `None` makes the input required.
     SignatureSetDefault {
         file: String,
@@ -733,6 +739,7 @@ impl Op {
             | Op::SignatureRemove { file, .. }
             | Op::SignatureRename { file, .. }
             | Op::SignatureSetType { file, .. }
+            | Op::SignatureUpdateReaders { file, .. }
             | Op::SignatureSetDefault { file, .. }
             | Op::SignatureSetDoc { file, .. }
             | Op::BlockSetTerminal { file, .. }
@@ -1328,6 +1335,7 @@ fn applied(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Result
         // Handled above, since it changes the callers too.
         Op::SignatureRename { .. } => return Err(EditError::internal("`signature.rename` goes through its own path")),
         Op::SignatureSetType { terminal, ty, .. } => signature::set_type(&mut edit, judge, terminal, ty)?,
+        Op::SignatureUpdateReaders { terminal, .. } => readers::update(&mut edit, judge, terminal, &mut edited)?,
         Op::SignatureSetDefault { terminal, default, .. } => signature::set_default(&mut edit, judge, terminal, default.as_deref(), &mut edited)?,
         Op::SignatureSetDoc { terminal, doc, .. } => signature::set_terminal_doc(&mut edit, terminal, doc)?,
         Op::BlockSetTerminal { terminal, at, .. } => block::set_terminal(&mut edit, terminal, *at, &mut edited)?,

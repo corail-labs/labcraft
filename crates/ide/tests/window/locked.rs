@@ -1,8 +1,8 @@
 //! What the window does with an edit already under way when the diagram locks. A list is open, a run of Ctrl and the arrows
 //! goes on, or the copy of a cut or of a duplicate is on its way, while the function draws; then its text no longer parses, or
 //! it no longer draws and its drawing is kept. Nothing is written, no step is made, and the window says why; a copy alone,
-//! which edits nothing, still goes on the clipboard. A rename from `Project` names the file, so only a text that does not
-//! parse refuses it. An edit of the block of a function called writes in the file of that function, so the text of that
+//! which edits nothing, still goes on the clipboard. A rename from `Project` names the file, and the type of an input is in its
+//! signature, so only a text that does not parse refuses them. An edit of the block of a function called writes in the file of that function, so the text of that
 //! function refuses it too, though the diagram shown is that of its caller. What is expected is worked out by hand from
 //! commands.md 9.1 and ide.md 3: the file and the history as they were before, and the reason once more than where the
 //! diagram itself shows it.
@@ -261,13 +261,31 @@ fn the_list_of_types_adds_no_input() {
     refuses_the_choice(MAIN, "The type of input gain", opens, |harness| type_then_enter(harness, "bool"));
 }
 
-/// The type of an input, from the section `Terminals` of the `Inspector` with nothing selected.
+/// The type of an output, from the section `Terminals` of the `Inspector` with nothing selected.
 #[test]
-fn the_list_of_types_changes_no_input() {
+fn the_list_of_types_changes_no_output() {
     let opens = |harness: &mut Harness<'_, State>| {
-        click_role(harness, "input x: f64", egui::accesskit::Role::Button);
+        click_role(harness, "output y: f64", egui::accesskit::Role::Button);
     };
-    refuses_the_choice(MAIN, "A new type for input x", opens, |harness| type_then_enter(harness, "bool"));
+    refuses_the_choice(MAIN, "A new type for output y", opens, |harness| type_then_enter(harness, "bool"));
+}
+
+/// The type of an input is in the signature, which the file has whatever the drawing kept shows: only a text that does not parse
+/// refuses it.
+#[test]
+fn the_list_of_types_changes_an_input_unless_the_text_does_not_parse() {
+    for lock in [Lock::Text, Lock::Kept] {
+        let mut harness = on(MAIN, lock);
+        click_role(&mut harness, "input x: f64", egui::accesskit::Role::Button);
+        breaks(&harness, MAIN, lock);
+        steps(&mut harness, 2);
+        let before = written(&harness);
+        type_then_enter(&mut harness, "bool");
+        match lock {
+            Lock::Text => refused(&harness, &before, lock),
+            Lock::Kept => assert!(file(&harness, PATH).is_some_and(|text| text.contains("fn main(x: bool)")), "{:?}", file(&harness, PATH)),
+        }
+    }
 }
 
 #[test]

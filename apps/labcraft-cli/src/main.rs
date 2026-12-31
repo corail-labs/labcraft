@@ -28,9 +28,9 @@ commands:
   diagram --svg --out DIR [--json] [options] FOLDER [FUNCTION]...
                                               draw each function of FOLDER, or those named, as an SVG
                                               under DIR, at the path of its file
-  run [--json] [options] FOLDER FUNCTION      check FOLDER, then run FUNCTION against simulated
-                                              instruments, deterministically or in real time, and
-                                              report what it did
+  run [--json] [options] FOLDER FUNCTION      check FOLDER, then run FUNCTION against the simulated
+                                              instruments of --sim, or real ones in real time without
+                                              it, and report what it did
   mcp [options]                               serve the commands of LabCraft to an agent over MCP,
                                               on stdio, until stdin closes
   mcp setup [--dry-run] [--client NAME]...    add the server `labcraft` to the MCP clients found on
@@ -66,8 +66,8 @@ options of run:
   --set ELEMENT=VALUE@TIME
                          set a panel element at a time of the run: stop=true@5s; can be given several times
   --replay TRACE         take the settings of the trace of an earlier run of FUNCTION, each at its time
-  --real-time            run on the real clock, not a simulated one; not with --schedule-seed or
-                         --max-real-time
+  --real-time            run on the real clock, not a simulated one (required without --sim against
+                         real instruments); not with --schedule-seed or --max-real-time
   --schedule-seed N      draw the order of the nodes ready at one time from N
   --timeout DURATION     abort the run after DURATION on its clock: 30s
   --max-iterations N|none, --max-nodes N|none

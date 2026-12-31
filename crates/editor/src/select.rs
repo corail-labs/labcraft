@@ -333,28 +333,44 @@ fn on_node(drawing: &Drawing, index: &Index, placed: usize, at: Pos2, visible: &
     !found.holds.iter().any(|&body| index.body_shown(body, visible) && inner_rect(drawing, body).is_some_and(|area| area.contains(at)))
 }
 
-/// Whether `at`, in units, is within `reach` of the orthogonal segment from `a` to `b`, in hundredths.
-pub(crate) fn near_segment(at: Pos2, a: (i64, i64), b: (i64, i64), reach: f32) -> bool {
+/// Squared distance from `at`, in units, to the orthogonal segment from `a` to `b`, in hundredths, when within `reach`.
+fn segment_distance_sq(at: Pos2, a: (i64, i64), b: (i64, i64), reach: f32) -> Option<f32> {
     let (ax, ay, bx, by) = (a.0 as f32 / 100.0, a.1 as f32 / 100.0, b.0 as f32 / 100.0, b.1 as f32 / 100.0);
-    let x = at.x.clamp(ax.min(bx), ax.max(bx));
-    let y = at.y.clamp(ay.min(by), ay.max(by));
-    (at.x - x).abs() <= reach && (at.y - y).abs() <= reach
+    let dx = (at.x - at.x.clamp(ax.min(bx), ax.max(bx))).abs();
+    let dy = (at.y - at.y.clamp(ay.min(by), ay.max(by))).abs();
+    (dx <= reach && dy <= reach).then_some(dx * dx + dy * dy)
 }
 
-/// The group of the wire within `reach` of `at`, among `groups`.
+/// Whether `at`, in units, is within `reach` of the orthogonal segment from `a` to `b`, in hundredths.
+pub(crate) fn near_segment(at: Pos2, a: (i64, i64), b: (i64, i64), reach: f32) -> bool {
+    segment_distance_sq(at, a, b, reach).is_some()
+}
+
+/// The group of the wire nearest to `at` within `reach`, among `groups`; at the same distance, the first of the drawing.
 pub(crate) fn wire_at(drawing: &Drawing, groups: &[usize], at: Pos2, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<usize> {
-    groups.iter().filter_map(|&index| Some((index, drawing.groups.get(index)?))).filter(|(_, group)| visible(group.within)).find_map(
-        |(index, group)| {
-            let wire = group.wire.as_ref()?;
-            let near = wire.readers.iter().any(|(_, points)| {
-                points.windows(2).any(|pair| match pair {
-                    [a, b] => near_segment(at, *a, *b, reach),
-                    _ => false,
-                })
-            });
-            near.then_some(index)
-        },
-    )
+    let mut best: Option<(usize, f32)> = None;
+    for &index in groups {
+        let Some(group) = drawing.groups.get(index) else { continue };
+        if !visible(group.within) {
+            continue;
+        }
+        let Some(wire) = group.wire.as_ref() else { continue };
+        let nearest = wire
+            .readers
+            .iter()
+            .flat_map(|(_, points)| points.windows(2))
+            .filter_map(|pair| match pair {
+                [a, b] => segment_distance_sq(at, *a, *b, reach),
+                _ => None,
+            })
+            .reduce(f32::min);
+        if let Some(distance) = nearest
+            && best.is_none_or(|(best_index, best_distance)| distance < best_distance || (distance == best_distance && index < best_index))
+        {
+            best = Some((index, distance));
+        }
+    }
+    best.map(|(index, _)| index)
 }
 
 /// What a click at `at` selects (notation 2.6): a terminal of the frame of the function, then a node that is no

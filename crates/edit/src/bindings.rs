@@ -534,6 +534,13 @@ struct WireRead<'e> {
     asked: Option<(&'e Statement, usize)>,
 }
 
+impl WireRead<'_> {
+    /// At the edge of a structure, the name that enters: each name of a value enters by a wire of its own (spec 11).
+    fn enters(&self) -> Option<Name> {
+        (self.input == NodeInput::Edge).then_some(self.name)
+    }
+}
+
 /// What a node takes of one wire: the names by which it reads it, and at how many inputs.
 struct Taken {
     names: HashSet<Name>,
@@ -1001,9 +1008,9 @@ impl WireReads<'_> {
             let (mut names, mut inputs) = (HashSet::new(), HashSet::new());
             for read in self.reads.iter().filter(|read| outputs.is_value(read)) {
                 names.insert(read.name);
-                inputs.insert(read.input.unplaced());
+                inputs.insert((read.input.unplaced(), read.enters()));
             }
-            let unnamed = inputs.iter().filter(|input| matches!(input, NodeInput::Nameless | NodeInput::Unnamed(_))).count();
+            let unnamed = inputs.iter().filter(|(input, _)| matches!(input, NodeInput::Nameless | NodeInput::Unnamed(_))).count();
             Taken { names, named: inputs.len() - unnamed, unnamed }
         })
     }
@@ -1043,8 +1050,16 @@ struct Reached {
 struct NamedInputs {
     /// By what an entry writes after the node.
     by_terminal: HashMap<Terminal, Matches>,
-    /// By the wire that crosses the edge of a structure there: each of its names names that input.
-    crossed: HashMap<usize, Matches>,
+    /// By the wire that crosses the edge of a structure there.
+    crossed: HashMap<usize, Crossed>,
+}
+
+/// Where the names of one wire enter structures.
+#[derive(Default)]
+struct Crossed {
+    by_name: HashMap<Name, Matches>,
+    /// By any of them, for an entry that writes a name of the wire that does not enter.
+    all: Matches,
 }
 
 /// The wires that an entry matches ([`Namesakes::designated`]).
@@ -1054,8 +1069,10 @@ pub(crate) struct Designated {
     /// The wire that the entry designates, as [`OutputWires::wire_read`] gives it; none when `count` is not 1.
     pub wire: Option<usize>,
     /// The input that the entry has to name beside its wire: two entries that have the same `wire` and the same `input` designate one wire
-    /// (`LC5007`). The edge of a structure, which has each name of the wire, is given by one of them, the same for all.
+    /// (`LC5007`). The edge of a structure is given by the name that enters, whichever name of the wire the entry writes.
     pub input: Option<Terminal>,
+    /// The name by which the value enters, when the wire crosses the edge of a structure.
+    pub enters: Option<Name>,
     /// How many inputs without a name the wires of its start reach, whatever input it names.
     pub unnamed: usize,
     /// Whether these wires reach the node at all. An argument of an unknown callee has no input that an entry can name.
@@ -1068,24 +1085,31 @@ pub(crate) struct Designated {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum EntryInput {
     Written(Terminal),
-    /// The name of a value that enters a structure: at its edge, or as the source of an arm. At the edge, one input has each name of its value.
+    /// The name of a value that enters a structure: at its edge, or as the source of an arm.
     Value(Name),
     /// The argument that this slot holds, whose parameter has a name that the file does not hold yet: [`input_name`] gives its text.
     Unwritten(Slot),
 }
 
-/// How many wires match an entry, and the last one, with the node where it ends.
+/// How many wires match an entry, and the last one, with the node where it ends, and at the edge of a structure the name that enters.
 #[derive(Clone, Copy, Default)]
 struct Matches {
     count: usize,
     node: usize,
     wire: usize,
+    enters: Option<Name>,
 }
 
 impl Matches {
     fn add(&mut self, count: usize, node: usize, wire: usize) {
         if count > 0 {
-            *self = Matches { count: self.count + count, node, wire };
+            *self = Matches { count: self.count + count, node, wire, enters: None };
+        }
+    }
+
+    fn add_all(&mut self, other: Matches) {
+        if other.count > 0 {
+            *self = Matches { count: self.count + other.count, ..other };
         }
     }
 
@@ -1140,15 +1164,17 @@ impl<'n> Namesakes<'_, '_, 'n> {
             |wire: usize| self.outputs.spend(self.reads_of(wire, matched.node).len()) && self.all_inputs(&[(wire, matched.node)]).count == 1;
         let adds = all.count > 1 && !(reached.ends.len() > 1 && matched.count == 1 && to.terminal.is_some() && is_only(matched.wire));
         let input = to.terminal.filter(|terminal| adds || terminal.name().is_none());
-        let input = input.map(|terminal| if matched.count == 1 { self.edge(&reached, terminal, matched.wire) } else { terminal });
+        let enters = matched.enters.filter(|_| matched.count == 1);
+        let input = input.map(|terminal| enters.map_or(terminal, Terminal::Name));
         // Of several wires, the last one depends on the order of a set, and `Matches` names a wire even when none matches.
         let wire = (matched.count == 1).then_some(matched.wire);
-        Some(Designated { count: matched.count, wire, input, unnamed: unnamed.count, reaches: !reached.ends.is_empty(), node: matched.node })
+        let (count, node) = (matched.count, matched.node);
+        Some(Designated { count, wire, input, enters, unnamed: unnamed.count, reaches: !reached.ends.is_empty(), node })
     }
 
     /// The inputs by which an entry can name the wire `found`, that of the entry `from -> to`, whose input, if any, is the edge of a structure:
     /// one, or the first `most` places of a value given several times to an array or to a variadic parameter, which count as one wire (spec 11).
-    /// The edge is given by the name of the entry, then by the names by which the nodes inside read the value. No input for an end that no entry
+    /// The edge is given by the name of the entry, then by the name that enters. No input for an end that no entry
     /// can name, as a `yield`. None past the budget.
     pub fn inputs(&self, from: &TerminalRef, to: &TerminalRef, found: &Designated, most: usize) -> Option<Vec<EntryInput>> {
         let Some(wire) = found.wire else { return Some(Vec::new()) };
@@ -1159,6 +1185,7 @@ impl<'n> Namesakes<'_, '_, 'n> {
             input if to.terminal.is_some() && input != NodeInput::Edge => [None, None],
             // Of several inputs, an entry without one names the one without a name.
             input if to.terminal.is_none() && found.unnamed == 1 && self.without_a_name(found.node, input).is_none() => [None, None],
+            NodeInput::Edge if found.enters.is_some_and(|enters| enters != read.name) => [None, None],
             NodeInput::Edge => [from.node.name, read.name].map(|name| Some(EntryInput::Value(name))),
             NodeInput::Source(name) => [Some(EntryInput::Value(name)), None],
             input => match (self.written(found.node, input), input) {
@@ -1248,12 +1275,14 @@ impl<'n> Namesakes<'_, '_, 'n> {
         let mut found = Matches::default();
         for &(wire, at) in ends {
             let input = |read: &WireRead<'_>| match (self.without_a_name(at, read.input), self.filled(at, read.input)) {
-                (Some(unnamed), _) => (Some(unnamed), None),
-                (None, Some(Filled::Parameter(param) | Filled::Value(param, _))) => (None, Some(param)),
-                (None, _) => (Some(read.input), None),
+                (Some(unnamed), _) => (Some(unnamed), None, None),
+                (None, Some(Filled::Parameter(param) | Filled::Value(param, _))) => (None, Some(param), None),
+                (None, _) => (Some(read.input), None, read.enters()),
             };
-            let inputs: HashSet<(Option<NodeInput>, Option<Parameter>)> = self.values(wire, at).map(input).collect();
-            found.add(inputs.len(), at, wire);
+            let inputs: HashSet<(Option<NodeInput>, Option<Parameter>, Option<Name>)> = self.values(wire, at).map(input).collect();
+            // Of one input alone, the name that enters by it tells its wire.
+            let enters = inputs.iter().find_map(|(_, _, enters)| *enters);
+            found.add_all(Matches { count: inputs.len(), node: at, wire, enters });
         }
         found
     }
@@ -1276,31 +1305,28 @@ impl<'n> Namesakes<'_, '_, 'n> {
             if !self.outputs.spend(wires.len().min(inputs.crossed.len())) {
                 return None;
             }
-            let crossed: Vec<Matches> = if wires.len() < inputs.crossed.len() {
-                wires.iter().filter_map(|wire| inputs.crossed.get(wire).copied()).collect()
+            let crossed: Vec<&Crossed> = if wires.len() < inputs.crossed.len() {
+                wires.iter().filter_map(|wire| inputs.crossed.get(wire)).collect()
             } else {
-                inputs.crossed.iter().filter(|(wire, _)| wires.contains(wire)).map(|(_, matches)| *matches).collect()
+                inputs.crossed.iter().filter(|(wire, _)| wires.contains(wire)).map(|(_, crossed)| crossed).collect()
             };
-            crossed.into_iter().for_each(|matches| found.add(matches.count, matches.node, matches.wire));
+            let own = terminal.name();
+            crossed.iter().filter_map(|crossed| crossed.by_name.get(&own?)).for_each(|matches| found.add_all(*matches));
+            // As `check` reads it, a name that enters by no wire is another name of those that do.
+            if found.count == 0 {
+                crossed.iter().for_each(|crossed| found.add_all(crossed.all));
+            }
         }
         Some(found)
-    }
-
-    /// The input `terminal` of the one wire that it matches ([`Namesakes::at_input`]): at the edge of a structure, the name of the first value
-    /// of the wire, whichever of its names the entry writes.
-    fn edge(&self, reached: &Reached, terminal: Terminal, wire: usize) -> Terminal {
-        let is_written = reached.inputs.get().is_none_or(|inputs| inputs.by_terminal.contains_key(&terminal));
-        let first = self.outputs.found().bindings.values.get(wire).filter(|_| !is_written);
-        first.map_or(terminal, |value| Terminal::Name(value.name))
     }
 
     fn named_inputs(&self, ends: &[(usize, usize)]) -> NamedInputs {
         let mut found = NamedInputs::default();
         for &(wire, at) in ends {
             let mut terminals: HashSet<Terminal> = HashSet::new();
-            let mut crosses = false;
+            let mut entering: HashSet<Name> = HashSet::new();
             for read in self.values(wire, at) {
-                crosses |= read.input == NodeInput::Edge;
+                entering.extend(read.enters());
                 let Some(terminal) = self.written(at, read.input) else { continue };
                 // The parameter alone names a value of a variadic one too.
                 terminals.extend(terminal.param().map(Terminal::Name));
@@ -1309,8 +1335,11 @@ impl<'n> Namesakes<'_, '_, 'n> {
             for terminal in terminals {
                 found.by_terminal.entry(terminal).or_default().add(1, at, wire);
             }
-            if crosses {
-                found.crossed.entry(wire).or_default().add(1, at, wire);
+            for name in entering {
+                let crossed = found.crossed.entry(wire).or_default();
+                let matches = Matches { count: 1, node: at, wire, enters: Some(name) };
+                crossed.by_name.entry(name).or_default().add_all(matches);
+                crossed.all.add_all(matches);
             }
         }
         found

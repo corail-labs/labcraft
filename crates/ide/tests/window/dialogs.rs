@@ -458,6 +458,65 @@ fn values_of_a_match() -> Harness<'static, State> {
     surrounds(CHOICES, "ide.surround_match")
 }
 
+/// A search with few answers must not set the height of the next list that opens in the same window (#1393).
+fn check_list_height(harness: &mut Harness<'_, State>, area: &str, open: impl Fn(&mut Harness<'_, State>), query: &str) {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::NodeT as _;
+
+    let visible = |harness: &Harness<'_, State>| {
+        let rect = harness.ctx.memory(|memory| memory.area_rect(egui::Id::unique(area))).expect("the list is open");
+        assert!(harness.ctx.content_rect().contains_rect(rect), "{area} outside the window: {rect:?}");
+        // Only the buttons aligned with the search field, not those of the window behind the list.
+        let field = harness.query_all_by_role(Role::TextInput).find(|node| node.accesskit_node().is_focused()).expect("the search field").rect();
+        harness
+            .query_all_by_role(Role::Button)
+            .filter(|node| {
+                let row = node.rect();
+                (row.left() - field.left()).abs() < 1.0 && row.top() > field.bottom() && rect.contains_rect(row)
+            })
+            .count()
+    };
+    open(harness);
+    let full = visible(harness);
+    assert!(full > 3, "{area} starts with more rows than the search will leave");
+    typed(harness, query);
+    steps(harness, 4);
+    let few = visible(harness);
+    assert!(few > 0 && few < full, "{area}: {few} rows after the search, {full} before");
+    harness.key_press(Key::Escape);
+    steps(harness, 3);
+    open(harness);
+    assert_eq!(visible(harness), full, "{area} after a search and Escape");
+
+    harness.set_size(egui::vec2(1280.0, 240.0));
+    steps(harness, 4);
+    let short = visible(harness);
+    assert!(short > 0 && short < full, "{area} still shows rows in a short window");
+}
+
+#[test]
+fn the_type_list_regains_its_height_after_a_search() {
+    let mut harness = window(&[("/p/main.lcf", MAIN)]);
+    check_list_height(
+        &mut harness,
+        "labcraft-type-list",
+        |harness| {
+            super::add_input::input_menu(harness, "x");
+            menu_entry(harness, "Type…").click();
+            steps(harness, 4);
+        },
+        "mA",
+    );
+}
+
+#[test]
+fn the_value_list_regains_its_height_after_a_search() {
+    let inputs = (0..20).map(|i| format!("flag{i}: bool")).collect::<Vec<_>>().join(", ");
+    let main = MAIN.replace("x: f64", &format!("x: f64, {inputs}"));
+    let mut harness = window(&[("/p/main.lcf", &main)]);
+    check_list_height(&mut harness, "labcraft-structure-value", |harness| surround(harness, "ide.surround_match"), "flag15");
+}
+
 /// The sources of a new `events`, `go` chosen with Down: one Enter puts `go` in the field, the next makes the `events`.
 fn sources_with_a_row() -> Harness<'static, State> {
     let mut harness = surrounds(&buttons(), "ide.surround_events");
@@ -1218,7 +1277,9 @@ fn a_structure_chosen_in_front_of_a_question_is_not_placed_behind_it() {
 fn a_dialog_stays_in_a_window_as_narrow_as_a_column() {
     use labcraft_engine::consent::{Asked, Reaches};
     let inside = |harness: &Harness<'_, State>, label: &str| {
-        let rect = harness.query_by_label(label).unwrap_or_else(|| panic!("no {label}")).rect();
+        // The lowest: a button of the toolbar can have the name of a row of the palette.
+        let found = harness.query_all_by_label(label).map(|node| node.rect());
+        let rect = found.max_by(|a, b| a.top().total_cmp(&b.top())).unwrap_or_else(|| panic!("no {label}"));
         assert!(rect.left() >= 0.0 && rect.right() <= harness.ctx.content_rect().right(), "{label}: {rect:?}");
     };
     for width in [280.0, 340.0] {

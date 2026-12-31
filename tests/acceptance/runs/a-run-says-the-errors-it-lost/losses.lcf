@@ -1,0 +1,15 @@
+labcraft 1
+
+use errors
+use string
+use time
+
+/// Errors that come out of an `err` output wired nowhere: one alone, and one that a node of a loop receives and loses at each iteration.
+fn losses(text: string = "12 V") -> (value: f64, last_index: i32) {
+    last_index = for i in 0..100 {
+        e1 = errors.make(io.timeout, code: 7, message: "late")
+        e2 = time.wait(1 ms, err: e1)
+        last i
+    }
+    value, _ = string.to_f64(text)
+}

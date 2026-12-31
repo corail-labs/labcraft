@@ -190,6 +190,17 @@ fn an_array_on_a_for_is_a_clause_and_with_alt_a_notch() {
     assert_eq!(text_of(&harness, PATH), before, "Escape");
 }
 
+/// The text without the route of `wire`, which has one point: the junction, at the height of the wire where the branch started, on the grid of 8.
+fn without_the_junction(found: &str, wire: &str, drawing: &labcraft_diagram::Drawing, start: egui::Pos2) -> String {
+    let height = (start.y - drawing.bodies[0].origin.1 as f32 / 100.0).round() as i64;
+    let entry = format!("    wire {wire} via (");
+    let route = found.lines().find(|line| line.starts_with(&entry)).unwrap_or_else(|| panic!("no route\n{found}"));
+    let point = route.trim_start_matches(&entry).trim_end_matches(')');
+    let (x, y) = point.split_once(", ").unwrap_or_else(|| panic!("{route}"));
+    assert_eq!((x.parse::<i64>().unwrap() % 8, y.parse::<i64>().unwrap()), (0, height), "{route}");
+    found.lines().filter(|line| *line != route).map(|line| format!("{line}\n")).collect()
+}
+
 /// A branch of the wire of `gain`, whose Alt does not count while it stays down, goes down from its junction to the notch.
 #[test]
 fn a_branch_enters_with_its_junction() {
@@ -202,30 +213,25 @@ fn a_branch_enters_with_its_junction() {
     let from = to_screen(&harness)(start);
     let to = edge(&harness, 149.0);
     drag_with_alt(&mut harness, from, to, [true; 3], "entering-branch");
-    let found = text_of(&harness, PATH);
-    let origin = drawing.bodies[0].origin;
-    let height = (start.y - origin.1 as f32 / 100.0).round() as i64;
-    let route = found.lines().find(|line| line.starts_with("    wire gain -> out via (")).unwrap_or_else(|| panic!("no route\n{found}"));
-    // One point: the junction, at the height of the wire, on the grid of 8.
-    let point = route.trim_start_matches("    wire gain -> out via (").trim_end_matches(')');
-    let (x, y) = point.split_once(", ").unwrap_or_else(|| panic!("{route}"));
-    assert_eq!((x.parse::<i64>().unwrap() % 8, y.parse::<i64>().unwrap()), (0, height), "{route}");
-    let rest: String = found.lines().filter(|line| *line != route).map(|line| format!("{line}\n")).collect();
+    let rest = without_the_junction(&text_of(&harness, PATH), "gain -> out", &drawing, start);
     assert_eq!(rest, text(&structure, &["frame out size (240, 200)", "input out.gain at 152", entries[1], entries[2], entries[3]]));
     undo(&mut harness);
     assert_eq!(text_of(&harness, PATH), before, "one step");
 }
 
-/// Where a second name of the value enters already, no entry of the route tells the two wires apart: the branch enters, its junction automatic.
+/// Where a second name of the value enters already, the branch enters by its own name, whose wire keeps the junction (spec 11).
 #[test]
 fn a_branch_enters_beside_a_second_name() {
     let structure = format!("    #low: core.abs(gain)\n    m = gain\n{MATCH}");
     let of_m = placed(&structure, &["input out.m at 104"]);
     let mut harness = window(&of_m);
-    let from = to_screen(&harness)(on_the_wire(&drawing(&harness), "gain"));
+    let drawing = drawing(&harness);
+    let start = on_the_wire(&drawing, "gain");
+    let from = to_screen(&harness)(start);
     let to = edge(&harness, 149.0);
     drag_with_alt(&mut harness, from, to, [true; 3], "entering-branch-beside");
-    assert_eq!(text_of(&harness, PATH), placed(&structure, &["input out.gain at 152", "input out.m at 104"]));
+    let rest = without_the_junction(&text_of(&harness, PATH), "gain -> out.gain", &drawing, start);
+    assert_eq!(rest, placed(&structure, &["input out.gain at 152", "input out.m at 104"]));
 }
 
 /// What depends on the structure, or what it hides in all its bodies, does not come in: nothing is written, and the status bar says why.

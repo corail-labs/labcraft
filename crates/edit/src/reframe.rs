@@ -970,8 +970,8 @@ struct Asked<'p> {
 ///   name. An entry without an input then takes the one that its wire had before the move, if with it the entry matches one wire, from that value
 ///   to that node. One value given to several places has one entry for each place. An entry of more than [`MOST_NAMED`] places stays as it is,
 ///   and so does one whose copies would pass the bound on the points ([`copies`]).
-/// - The edge of a structure is one input with each name of its value. An entry to that edge that no longer tells its wire takes the first name
-///   that does, also when it wrote another one.
+/// - Each name of a value that enters a structure is an input of its own at the edge. An entry to that edge that no longer tells its wire takes
+///   the first name that does, also when it wrote another one.
 /// - An entry that no input helps goes (commands.md 9.1). Either no entry can name its wire, or the wire is gone: the last node that reads a
 ///   value inside has left the structure. The entry goes too when the value is also the selector, whose wire still joins the two.
 /// - The exception: an entry that matches several inputs of its node stays when its value goes to no other node of that name, and
@@ -1044,7 +1044,12 @@ fn matches_of(edit: &Edit, judge: &dyn Judge, entries: &[((TerminalRef, Terminal
         };
         // An entry that names its input keeps it.
         let same_input = |found: &Designated| to.terminal.is_some() || found.count != 1 || (found.unnamed == 1) == entry.unnamed;
-        found.push(designated.map(|found| (found.count, ends_there && starts_there && same_input(&found))));
+        // A name that enters no more leaves its wire to none: another name of the value has its own. The name that enters is the last of `inputs`.
+        let same_name = |found: &Designated| match (found.enters, entry.inputs.last()) {
+            (Some(now), Some(EntryInput::Value(was))) => now == *was,
+            _ => true,
+        };
+        found.push(designated.map(|found| (found.count, ends_there && starts_there && same_input(&found) && same_name(&found))));
     }
     Ok(found)
 }

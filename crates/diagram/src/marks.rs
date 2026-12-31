@@ -1,9 +1,11 @@
 //! What a diagnostic shows in an SVG (`docs/cli.md`, 7.1 and 7.2): the marks of its errors on a function that is drawn,
 //! and, for one that is not, its frame with its diagnostics in place of the drawing.
 
+use std::collections::{BTreeMap, HashMap};
+
 use labcraft_types::{Code, Diagnostic, MAX_TEXT, Severity, text};
 
-use crate::shape::{Drawing, Group, Mark, Paint, Placed, Run, Shape, WireStyle, token_of};
+use crate::shape::{Drawing, Group, Mark, Paint, Placed, Run, Shape, TabKind, Token, WireStyle, token_of};
 use crate::size::Text;
 use crate::style;
 
@@ -46,7 +48,7 @@ pub fn undrawn(function: &str, diagnostics: &[Diagnostic], total: u64) -> Drawin
         width: x + width + style::margin(),
         height: y + height + style::margin(),
         loose,
-        marks: lines.into_iter().map(|(code, shape)| Mark { code, shapes: vec![shape], within: None }).collect(),
+        marks: lines.into_iter().map(|(code, shape)| Mark { code, shapes: vec![shape], within: None, nodes: Vec::new() }).collect(),
         undrawn: true,
         style: style::current(),
         ..Drawing::default()
@@ -130,8 +132,8 @@ pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
                 None => {
                     let terminal = wire.to.as_ref().or(wire.from.as_ref());
                     let node = terminal.and_then(|terminal| terminal.rsplit_once('.')).map(|(node, _)| node);
-                    if let Some((within, shape)) = node.and_then(|node| outline(drawing, node)) {
-                        found.add(within, [shape]);
+                    if let Some(node) = node.and_then(|node| outline(drawing, node)) {
+                        found.outline(node);
                     }
                 }
             }
@@ -139,11 +141,11 @@ pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
         if found.0.is_empty() {
             let line = diagnostic.span.map(|span| span.start.line);
             let node = match diagnostic.node.as_ref().and_then(|node| node.name.as_deref()) {
-                Some(name) => named(drawing, name, line.unwrap_or(0)).map(|(group, placed)| (group.within, around(placed))),
+                Some(name) => named(drawing, name, line.unwrap_or(0)),
                 None => line.and_then(|line| outline(drawing, &format!("@{line}"))),
             };
-            if let Some((within, shape)) = node {
-                found.add(within, [shape]);
+            if let Some(node) = node {
+                found.outline(node);
             }
         }
         // Nothing of the drawing: the frame of the function, which only its mark draws (notation 5).
@@ -157,20 +159,28 @@ pub fn mark(drawing: &mut Drawing, diagnostics: &[Diagnostic]) {
         for (within, shapes) in over {
             found.add(within, shapes.iter().cloned());
         }
-        marks.extend(found.0.into_iter().map(|(within, shapes)| Mark { code: diagnostic.code().as_str().to_owned(), shapes, within }));
+        let code = diagnostic.code().as_str();
+        marks.extend(found.0.into_iter().map(|(within, shapes, nodes)| Mark { code: code.to_owned(), shapes, within, nodes }));
     }
     drawing.marks.extend(marks);
 }
 
-/// What a diagnostic marks, by the arm in tabs that holds it: one list when every arm is unfolded.
+/// What a diagnostic marks, by the arm in tabs that holds it, with the nodes it outlines: one list when every arm is unfolded.
 #[derive(Default)]
-struct Found(Vec<(Option<usize>, Vec<Shape>)>);
+struct Found(Vec<(Option<usize>, Vec<Shape>, Vec<usize>)>);
 
 impl Found {
     fn add(&mut self, within: Option<usize>, shapes: impl IntoIterator<Item = Shape>) {
-        match self.0.iter_mut().find(|(arm, _)| *arm == within) {
-            Some((_, held)) => held.extend(shapes),
-            None => self.0.push((within, shapes.into_iter().collect())),
+        match self.0.iter_mut().find(|(arm, ..)| *arm == within) {
+            Some((_, held, _)) => held.extend(shapes),
+            None => self.0.push((within, shapes.into_iter().collect(), Vec::new())),
+        }
+    }
+
+    fn outline(&mut self, node: Node<'_>) {
+        self.add(node.within, [around(node.placed)]);
+        if let Some((.., nodes)) = self.0.iter_mut().find(|(arm, ..)| *arm == node.within) {
+            nodes.push(node.index);
         }
     }
 }
@@ -209,25 +219,35 @@ fn invalid(group: &Group) -> WireStyle {
     WireStyle { token: "mark.invalid", width, pattern, core: None, ticks: 0, ground }
 }
 
-/// The nodes of the drawing, each with its group.
-fn nodes(drawing: &Drawing) -> impl Iterator<Item = (&Group, &Placed)> {
-    drawing.groups.iter().filter(|group| group.is_node()).zip(&drawing.placed)
+/// A node of the drawing: its index in [`Drawing::placed`], how a diagnostic names it, and the arm in tabs that holds it.
+#[derive(Clone, Copy)]
+struct Node<'a> {
+    index: usize,
+    placed: &'a Placed,
+    name: &'a str,
+    within: Option<usize>,
+}
+
+fn nodes(drawing: &Drawing) -> impl Iterator<Item = Node<'_>> {
+    let nodes = drawing.groups.iter().filter(|group| group.is_node()).zip(&drawing.placed);
+    nodes.enumerate().map(|(index, (group, placed))| Node { index, placed, name: &group.node, within: group.within })
 }
 
 /// The node `name` of a diagnostic on `line`, if the drawing has it. Two arms can each have a node of one name: it is the last of them to
 /// start at that line or before it, since a diagnostic can be on a line inside its node; else the one that alone has the name.
-fn named<'a>(drawing: &'a Drawing, name: &str, line: u32) -> Option<(&'a Group, &'a Placed)> {
+fn named<'a>(drawing: &'a Drawing, name: &str, line: u32) -> Option<Node<'a>> {
     // A diagnostic writes a label without its `#`.
     let bears = |written: &str| written.trim_start_matches('#') == name;
-    let above = nodes(drawing).filter(|(group, placed)| bears(&group.node) && (1..=line).contains(&placed.line));
-    above.max_by_key(|(_, placed)| placed.line).or_else(|| nodes(drawing).find(|(_, placed)| bears(&placed.name)))
+    let above = nodes(drawing).filter(|node| bears(node.name) && (1..=line).contains(&node.placed.line));
+    above.max_by_key(|node| node.placed.line).or_else(|| nodes(drawing).find(|node| bears(&node.placed.name)))
 }
 
-/// An outline around the block of the node of that name, if the drawing has it, with the arm in tabs that holds it.
-fn outline(drawing: &Drawing, node: &str) -> Option<(Option<usize>, Shape)> {
-    nodes(drawing).find(|(group, _)| group.node == node).map(|(group, placed)| (group.within, around(placed)))
+/// The node of that name, if the drawing has it.
+fn outline<'a>(drawing: &'a Drawing, name: &str) -> Option<Node<'a>> {
+    nodes(drawing).find(|node| node.name == name)
 }
 
+/// The outline of a node at fault, around its block.
 fn around(placed: &Placed) -> Shape {
     Shape::Rect {
         x: placed.x - style::mark_around(),
@@ -238,6 +258,131 @@ fn around(placed: &Placed) -> Shape {
         radius: if placed.holds.is_empty() { style::radius() } else { style::frame_radius() } + style::mark_around(),
         paint: Paint::stroke("mark.invalid", style::mark_width()),
     }
+}
+
+/// Half the size across of the disc of an error (diagram-editing.md 2.5), and with the ring that parts it from what is under it.
+pub const DISC: i64 = 700;
+const DISC_RING: i64 = DISC + 100;
+
+/// The ink of the `!` of a disc, on `mark.invalid`.
+const ON_INVALID: Token = "badge.text";
+
+/// The disc of an error, over the marks (diagram-editing.md 2.5): its centre, and what it is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Disc {
+    pub x: i64,
+    pub y: i64,
+    pub on: DiscOn,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiscOn {
+    /// A node with an error, by its index in [`Drawing::placed`], and the arm in tabs that holds it.
+    Node { placed: usize, within: Option<usize> },
+    /// A tab whose arm holds an error, or the title of a selector while an arm that it does not show does, by its index in
+    /// [`Drawing::tabs`].
+    Tab(usize),
+}
+
+impl Disc {
+    /// Its shapes, around `centre`.
+    pub fn shapes((x, y): (i64, i64)) -> Vec<Shape> {
+        let circle = |y: i64, radius: i64, token: Token| Shape::Circle { x, y, radius, paint: Paint::fill(token) };
+        vec![
+            circle(y, DISC_RING, "canvas.fill"),
+            circle(y, DISC, "mark.invalid"),
+            Shape::Rect { x: x - 100, y: y - 400, width: 200, height: 500, radius: 100, paint: Paint::fill(ON_INVALID) },
+            circle(y + 300, 110, ON_INVALID),
+        ]
+    }
+}
+
+impl Drawing {
+    /// For each of [`Drawing::arms`], whether it holds an error, at any depth. Those of the node `waiting` do not count.
+    pub fn arms_at_fault(&self, waiting: Option<usize>) -> Vec<bool> {
+        let mut found = vec![false; self.arms.len()];
+        for mark in self.marks.iter().filter(|mark| !waits(mark, waiting)) {
+            let mut around = mark.within;
+            while let Some(arm) = around
+                && let Some(slot) = found.get_mut(arm).filter(|slot| !**slot)
+            {
+                *slot = true;
+                around = self.arms.get(arm).and_then(|arm| arm.within);
+            }
+        }
+        found
+    }
+
+    /// The disc of each node with an error, and of each tab that leads to one. `waiting`: a node just added on the canvas, which has
+    /// none yet.
+    pub fn discs(&self, waiting: Option<usize>) -> Vec<Disc> {
+        let marks = self.marks.iter().filter(|mark| !waits(mark, waiting));
+        let nodes: BTreeMap<usize, Option<usize>> = marks.flat_map(|mark| mark.nodes.iter().map(move |&node| (node, mark.within))).collect();
+        let mut discs: Vec<Disc> = nodes
+            .into_iter()
+            .filter(|&(placed, _)| Some(placed) != waiting)
+            .filter_map(|(placed, within)| {
+                let (x, y) = self.disc_of_node(placed)?;
+                Some(Disc { x, y, on: DiscOn::Node { placed, within } })
+            })
+            .collect();
+        let at_fault = self.arms_at_fault(waiting);
+        // How many arms of each structure hold one.
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for (arm, _) in self.arms.iter().zip(&at_fault).filter(|(_, at_fault)| **at_fault) {
+            *counts.entry(arm.structure.as_str()).or_default() += 1;
+        }
+        for (index, tab) in self.tabs.iter().enumerate() {
+            let its_own = at_fault.get(tab.arm).copied().unwrap_or(false);
+            let count = self.arms.get(tab.arm).and_then(|arm| counts.get(arm.structure.as_str())).copied().unwrap_or(0);
+            let has_one = match tab.kind {
+                TabKind::Tab => its_own,
+                TabKind::Name => count > usize::from(its_own),
+                TabKind::Step => false,
+            };
+            if has_one {
+                // On its corner, a little higher, off the end of its title.
+                discs.push(Disc { x: tab.x + tab.width, y: tab.y - 100, on: DiscOn::Tab(index) });
+            }
+        }
+        discs
+    }
+
+    /// Whether a disc shows, `arms` being those of [`Drawing::arms_shown`].
+    pub fn disc_shown(&self, arms: &[bool], disc: &Disc) -> bool {
+        match disc.on {
+            DiscOn::Node { within, .. } => within.is_none_or(|arm| arms.get(arm).copied().unwrap_or(false)),
+            DiscOn::Tab(tab) => self.tabs.get(tab).is_some_and(|tab| self.tab_shown(arms, tab)),
+        }
+    }
+
+    /// The centre of the disc of a node: the top-right corner of its outline, or above it or on its right where it would cover a
+    /// terminal, the label or the name of the node.
+    fn disc_of_node(&self, placed: usize) -> Option<(i64, i64)> {
+        let node = self.placed.get(placed)?;
+        let (mut x, mut y) = (node.x + node.width + style::mark_around(), node.y - style::mark_around());
+        let covers = |(x, y): (i64, i64), (left, top, width, height): crate::Area| {
+            left < x + DISC_RING && left + width > x - DISC_RING && top < y + DISC_RING && top + height > y - DISC_RING
+        };
+        let half = style::terminal() / 2;
+        for port in self.ports.iter().filter(|port| port.placed == Some(placed) && !port.latent) {
+            let area = port.square.unwrap_or((port.x - half, port.y - half, 2 * half, 2 * half));
+            if covers((x, y), area) {
+                y = area.1 - DISC_RING;
+            }
+        }
+        for area in [node.label_box, node.name_box].into_iter().flatten() {
+            if covers((x, y), area) {
+                x = area.0 + area.2 + DISC_RING;
+            }
+        }
+        Some((x, y))
+    }
+}
+
+/// Whether a mark is that of the node `waiting` alone.
+fn waits(mark: &Mark, waiting: Option<usize>) -> bool {
+    waiting.is_some_and(|waiting| !mark.nodes.is_empty() && mark.nodes.iter().all(|&node| node == waiting))
 }
 
 #[cfg(test)]

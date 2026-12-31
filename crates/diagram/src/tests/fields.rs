@@ -707,15 +707,9 @@ fn the_wire_between_two_pills_is_the_one_that_enters_the_inner_pill() {
             for (down, _) in &points {
                 let end = (input.x, input.y + down);
                 // Where the last stretch leaves a pill, on the side of the input, and where it enters it.
-                let edges = |pill: &PillDrawn| {
-                    let (left, top, width, height) = pill.area;
-                    match side {
-                        "top" => ((end.0, top + height), (end.0, top)),
-                        "bottom" => ((end.0, top), (end.0, top + height)),
-                        "right" => ((left, end.1), (left + width, end.1)),
-                        _ => ((left + width, end.1), (left, end.1)),
-                    }
-                };
+                let edges = |pill: &PillDrawn| edges_on(side, pill.area, end);
+                // What the wire of the nearest pill goes on to: the box of the array, else the input; a block in standard view has that box in its row.
+                let end = input.constant.filter(|_| side != "standard" || to != "y.v").map_or(end, |array| edges_on(side, array, end).1);
                 let row = before(&pills, end, side);
                 for (place, pill) in row.iter().enumerate() {
                     let field = pill.text.starts_with('.');
@@ -751,6 +745,108 @@ fn the_wire_between_two_pills_is_the_one_that_enters_the_inner_pill() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Of the box `area`, on the last stretch of the wires that end at `end`, on the side `side` of a block: where the stretch leaves it, on the side
+/// of `end`, and where it enters it.
+fn edges_on(side: &str, (left, top, width, height): Area, end: (i64, i64)) -> ((i64, i64), (i64, i64)) {
+    match side {
+        "top" => ((end.0, top + height), (end.0, top)),
+        "bottom" => ((end.0, top), (end.0, top + height)),
+        "right" => ((left, end.1), (left + width, end.1)),
+        _ => ((left + width, end.1), (left, end.1)),
+    }
+}
+
+/// #1012, notation 3.3: the wires of the elements of an array written at a terminal end at the outer edge of its box, or at the outermost pill
+/// before it, and one piece in the style of the array goes from the box to the terminal: at an argument on each side of a block, at the inputs of a
+/// structure, and before the right edge of a frame.
+#[test]
+fn the_wires_of_an_array_end_at_its_box() {
+    const TWO: &str = "(j: i32, m: i32, s: Limits, on: bool) -> (y: [i32])";
+    const ROWS: &str = "(j: i32, m: i32, s: Limits, on: bool) -> (y: [[i32]])";
+    let chosen = |elements: &str| format!("    y = match on {{\n        true => yield [{elements}]\n        false => yield []\n    }}\n");
+    let mut programs = Vec::new();
+    for elements in ["j, m", "j, 4, m", "s.n, m", "m, s.n", "s.n, s.last_index"] {
+        programs.extend(["left", "top", "bottom", "right"].map(|side| (side, TWO, format!("    y = same([{elements}])\n"))));
+        programs.push(("left", TWO, format!("    y = for x in [{elements}] {{\n        collect x\n    }}\n")));
+        programs.push(("left", TWO, format!("    y = loop carry c = [{elements}] {{\n        next c = c\n        until true\n    }}\n")));
+        programs.push(("left", TWO, chosen(elements)));
+        programs.push(("left", TWO, format!("    y = loop {{\n        last [{elements}]\n        until on\n    }}\n")));
+        programs.push(("left", ROWS, format!("    y = for i in 0..3 {{\n        collect [{elements}]\n    }}\n")));
+    }
+    let mut wrong = Vec::new();
+    for (side, signature, body) in &programs {
+        let drawing = drawn_on(side, signature, body);
+        let arrays: Vec<&crate::Port> =
+            drawing.ports.iter().filter(|port| port.input && port.constant.is_some() && !port.in_parts.is_empty()).collect();
+        let [port] = arrays[..] else {
+            wrong.push(format!("{side}: {} arrays\n{body}", arrays.len()));
+            continue;
+        };
+        let (array, end) = (port.constant.unwrap(), (port.x, port.y));
+        let wires: Vec<(&Vec<(i64, i64)>, &crate::WireStyle)> = drawing
+            .groups
+            .iter()
+            .flat_map(|group| &group.shapes)
+            .filter_map(|shape| match shape {
+                Shape::Wire { points, style } => Some((points, style)),
+                _ => None,
+            })
+            .collect();
+        for (points, _) in &wires {
+            let crosses = |pair: &[(i64, i64)]| {
+                let (a, b) = (pair[0], pair[1]);
+                overlap(array, (a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()))
+            };
+            if points.windows(2).any(crosses) {
+                wrong.push(format!("{side}: the wire {points:?} is over the array {array:?}\n{body}"));
+            }
+        }
+        let (leaves, enters) = edges_on(side, array, end);
+        // One without a pill and one of the pill nearest the box: both elements when neither has a pill, the nearest pill alone when one has.
+        let reach = wires.iter().filter(|(points, _)| points.last() == Some(&enters)).count();
+        let expected = if body.contains("s.") { 1 } else { 2 };
+        if reach != expected {
+            wrong.push(format!("{side}: {reach} wires end at {enters:?}, expected {expected}\n{body}"));
+        }
+        let goes_on: Vec<&crate::WireStyle> =
+            wires.iter().filter(|(points, _)| points.len() == 2 && points[0] == leaves).map(|&(_, style)| style).collect();
+        if goes_on != [&port.style] {
+            wrong.push(format!("{side}: from the array goes on {goes_on:?}, expected {:?}\n{body}", port.style));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The same for a wire whose `via` turns under the box of the array, or past it: it comes to the height of the box outside it, and keeps its
+/// waypoint (2.2).
+#[test]
+fn a_route_that_turns_under_an_array_still_reaches_its_outer_edge() {
+    const SAME: &str = "labcraft 1\n\nfn same(v: [i32]) -> (w: [i32]) {\n    w = v\n}\n";
+    let mut turned = 0;
+    for x in (120..=400).step_by(8) {
+        for y in (8..=240).step_by(8) {
+            let main = format!(
+                "labcraft 1\n\nfn main(j: i32, m: i32) -> (y: [i32]) {{\n    y = same([j, m])\n}}\n\nlayout {{\n    node y at (240, 80)\n    \
+                 wire j -> y via ({x}, {y})\n}}\n"
+            );
+            let drawing = super::drawing_seen(&[("main.lcf", &main), ("same.lcf", SAME)], &[], &ViewState::default());
+            let wire = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).find(|wire| wire.value == "j").unwrap();
+            let origin = drawing.bodies[0].origin;
+            let at = (origin.0 + 100 * x, origin.1 + 100 * y);
+            let path = &wire.readers[0].1;
+            assert!(path.windows(2).any(|pair| crate::on_segment(pair[0], pair[1], at)), "via {:?}: {path:?}", (x, y));
+            let input = drawing.ports.iter().find(|port| port.input && port.name == "y.v").unwrap();
+            let (left, ..) = input.constant.unwrap();
+            let enters = |pair: &[(i64, i64)]| {
+                pair[0].1 == input.y && pair[1].1 == input.y && pair[0].0.min(pair[1].0) < left && pair[0].0.max(pair[1].0) >= left
+            };
+            assert!(path.windows(2).any(enters), "via {:?}: {path:?} and the box at {left}", (x, y));
+            turned += usize::from(at.0 > left);
+        }
+    }
+    assert!(turned > 100, "{turned}");
 }
 
 /// Notation 2.7 and commands.md 9.2: an input keeps the pill of the field of each of its wires, in the order of the text, each with its own
@@ -895,7 +991,9 @@ fn a_pill_before_the_right_edge_covers_nothing() {
             let row = drawn.iter().filter(|other| other.area.1 == area.1 && drawing.groups[other.at.0].wire.as_ref().unwrap().body == of);
             let next = row.filter(|other| other.area.0 > area.0).map(|other| other.area.0 + other.area.2).min();
             let core = terminal.style.ground;
-            let (base, end) = next.map_or((Base::Number, terminal.x), |next| (Base::Struct, next));
+            // The box of an array stands before its terminal.
+            let last = terminal.constant.map_or(terminal.x, |(left, ..)| left);
+            let (base, end) = next.map_or((Base::Number, last), |next| (Base::Struct, next));
             let styles = [crate::size::wire_style(Family { base, dimensions: 0 }, core), terminal.style];
             let goes_on = |group: &crate::Group| {
                 group.shapes.iter().any(|shape| {
@@ -942,4 +1040,83 @@ fn a_long_chain_of_second_names_keeps_its_field() {
     let lines: String = (1..links).map(|at| format!("    a{at} = a{}\n", at - 1)).collect();
     let body = format!("    a0 = s.low\n{lines}    y = core.abs(a{})\n", links - 1);
     assert_eq!(pills("(s: Limits) -> (y: f64)", &body), ["y.x .low"]);
+}
+
+/// #1078, notation 3.3: a wire whose `via` turns among the pills before its end, or past them, still enters its pill from outside, and keeps its
+/// waypoint (2.2). The first point is that of the issue. A wire without a pill beside another that has one enters that one so.
+#[test]
+fn a_route_that_turns_among_the_pills_still_reaches_its_pill() {
+    const ENDS: &str = "labcraft 1\n\ntype Ends = struct { n: i32, k: i32 }\n";
+    const SAME: &str = "labcraft 1\n\nfn same(v: [i32]) -> (w: [i32]) {\n    w = v\n}\n";
+    let programs = [
+        ("fn main(s: Ends, t: Ends) -> (y: [i32]) {\n    y = for i in s.n..t.k {\n        collect i\n    }\n}", "t", "node y at (240, 80)"),
+        ("fn main(s: Ends, t: Ends) -> (y: i32) {\n    y = core.add(s.n, t.k)\n}", "t", "node y at (240, 80)"),
+        ("fn main(j: i32, t: Ends) -> (y: i32) {\n    y = t.k\n}", "t", "frame size (400, 400)"),
+        ("fn main(j: i32, t: Ends) -> (y: [i32]) {\n    y = same([j, t.k])\n}", "j", "node y at (240, 80)"),
+    ];
+    let mut turned = 0;
+    for (function, value, place) in programs {
+        let uses = if function.contains("core.") { "use core\n\n" } else { "" };
+        let draw = |entry: &str| {
+            let main = format!("labcraft 1\n\n{uses}{function}\n\nlayout {{\n    {place}\n{entry}}}\n");
+            super::drawing_seen(&[("main.lcf", &main), ("Ends.lct", ENDS), ("same.lcf", SAME)], &[], &ViewState::default())
+        };
+        let mut points = vec![(192, 300)];
+        for x in (120..=400).step_by(8) {
+            points.extend((8..=240).step_by(8).map(|y| (x, y)));
+        }
+        for (x, y) in points {
+            let drawing = draw(&format!("    wire {value} -> y via ({x}, {y})\n"));
+            let wire = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).find(|wire| wire.value == value).unwrap();
+            assert!(wire.via, "{function} {:?}", wire.entries);
+            let origin = drawing.bodies[0].origin;
+            let at = (origin.0 + 100 * x, origin.1 + 100 * y);
+            let path = &wire.readers[0].1;
+            assert!(path.windows(2).any(|pair| crate::on_segment(pair[0], pair[1], at)), "{function} via {:?}: {path:?}", (x, y));
+            let pills = pills_drawn(&drawing);
+            let pill = pills.iter().find(|pill| pill.text == ".k" && drawing.groups[pill.at.0].wire.as_ref().is_some_and(|wire| wire.value == "t"));
+            let (left, top, _, height) = pill.unwrap().area;
+            let enters = |pair: &[(i64, i64)]| {
+                let level = top + height / 2;
+                pair[0].1 == level && pair[1].1 == level && pair[0].0.min(pair[1].0) < left && pair[0].0.max(pair[1].0) >= left
+            };
+            assert!(path.windows(2).any(enters), "{function} via {:?}: {path:?} and the pill at {left}, {top}", (x, y));
+            turned += usize::from(at.0 > left);
+        }
+    }
+    assert!(turned > 100, "{turned}");
+}
+
+/// The same for two wires of one value whose waypoints are among the pills of both, one of which can start on the other (2.4): every waypoint is on
+/// the wire, and each wire enters its own pill from outside.
+#[test]
+fn a_branch_among_the_pills_still_reaches_its_pill() {
+    const ENDS: &str = "labcraft 1\n\ntype Ends = struct { n: i32, k: i32 }\n";
+    let mut branches = 0;
+    for x in (184..=240).step_by(8) {
+        for (first, second) in (40..=320).step_by(40).flat_map(|first| (40..=320).step_by(40).map(move |second| (first, second))) {
+            let main = format!(
+                "labcraft 1\n\nuse core\n\nfn main(t: Ends) -> (y: i32, z: i32) {{\n    y = core.abs(t.k)\n    z = core.abs(t.n)\n}}\n\n\
+                 layout {{\n    node y at (240, 80)\n    node z at (240, 240)\n    wire t -> y via ({x}, {first})\n    wire t -> z via ({x}, {second})\n}}\n"
+            );
+            let drawing = super::drawing_seen(&[("main.lcf", &main), ("Ends.lct", ENDS)], &[], &ViewState::default());
+            let wire = drawing.groups.iter().filter_map(|group| group.wire.as_ref()).find(|wire| wire.value == "t").unwrap();
+            let paths: Vec<_> = wire.readers.iter().map(|(_, path)| path.windows(2).map(|pair| (pair[0], pair[1])).collect::<Vec<_>>()).collect();
+            let origin = drawing.bodies[0].origin;
+            for y in [first, second] {
+                let at = (origin.0 + 100 * x, origin.1 + 100 * y);
+                assert!(paths.iter().flatten().any(|&(a, b)| crate::on_segment(a, b, at)), "{at:?} for {x}, {first} and {second}: {paths:?}");
+            }
+            let pills = pills_drawn(&drawing);
+            assert_eq!(pills.len(), 2);
+            for pill in pills {
+                let (left, top, _, height) = pill.area;
+                let level = top + height / 2;
+                let enters = |&(a, b): &((i64, i64), (i64, i64))| a.1 == level && b.1 == level && a.0 < left && left <= b.0;
+                assert!(paths.iter().flatten().any(enters), "{} for {x}, {first} and {second}: {paths:?}", pill.text);
+            }
+            branches += usize::from(wire.via && paths.len() == 2);
+        }
+    }
+    assert!(branches > 0);
 }

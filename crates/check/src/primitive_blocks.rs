@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use labcraft_graph::{Decl, File, Icon, Signature};
+use labcraft_graph::{CommentKind, Decl, File, Icon, Signature};
 use labcraft_types::{Interner, Limits, Name};
 
 use crate::places::Block;
@@ -100,10 +100,11 @@ pub fn is_block_file(shown: &str, bytes: &[u8], limits: &Limits) -> bool {
     canonical.is_some_and(|canonical| texts().any(|text| text == canonical))
 }
 
-/// What a file gives: its block, and its icon with the names of its file.
+/// What a file gives: its block, its icon with the names of its file, and its documentation.
 struct Read {
     block: Block,
     icon: Option<Icon>,
+    doc: Vec<String>,
     names: Interner,
 }
 
@@ -136,6 +137,12 @@ pub fn icon(library: PrimitiveLibrary, name: &str) -> Option<(&'static Icon, &'s
     read_of(library, name).and_then(|read| read.icon.as_ref().map(|icon| (icon, &read.names)))
 }
 
+/// The documentation of the primitive `name` of `library`: the `///` lines of its file up to the line that starts with
+/// `The block of a primitive`. None for a primitive without a file in [`FILES`].
+pub fn doc(library: PrimitiveLibrary, name: &str) -> Option<&'static [String]> {
+    read_of(library, name).map(|read| read.doc.as_slice()).filter(|lines| !lines.is_empty())
+}
+
 /// The block of a file, read with names of its own: its outline names no terminal, a template (the tests
 /// of this module hold it), so nothing of it is read against the names of a check.
 fn read(text: &str) -> Option<Read> {
@@ -143,8 +150,22 @@ fn read(text: &str) -> Option<Read> {
     let (_, signature) = declared(&file)?;
     let (inputs, outputs) = terminals(signature);
     let block = Block::read(file.terminals.as_ref(), file.outline.as_ref(), None, (&inputs, &outputs), &names, HashSet::new());
+    let doc = doc_of(&file);
     let icon = file.icon.take().filter(|icon| crate::icon_refused(icon, &names).is_none());
-    Some(Read { block, icon, names })
+    Some(Read { block, icon, doc, names })
+}
+
+/// The `///` lines of the declaration, up to the note on the block file itself.
+fn doc_of(file: &File) -> Vec<String> {
+    let Decl::Extern(declared) = &file.decl else { return Vec::new() };
+    declared
+        .comments
+        .before
+        .iter()
+        .filter(|comment| comment.kind == CommentKind::Doc)
+        .map(|comment| comment.text.strip_prefix(' ').unwrap_or(&comment.text).trim_end().to_owned())
+        .take_while(|line| !line.starts_with("The block of a primitive"))
+        .collect()
 }
 
 fn parse(text: &str) -> Option<(File, Interner)> {
@@ -344,5 +365,27 @@ mod tests {
         assert!(block(PrimitiveLibrary::Core, "min").is_some());
         assert!(block(PrimitiveLibrary::Core, "call").is_none());
         assert!(block(PrimitiveLibrary::String, "min").is_none());
+    }
+
+    /// Each file in `FILES` gives its documentation up to `The block of a primitive`, and a primitive without a file
+    /// there has none.
+    #[test]
+    fn each_file_gives_the_documentation_of_its_primitive() {
+        for &(library, name, _) in FILES {
+            let lines = doc(library, name).unwrap_or_else(|| panic!("{library:?} {name}: no documentation"));
+            assert!(lines.iter().all(|line| !line.contains("The block of a primitive")), "{library:?} {name}: {lines:?}");
+        }
+        assert_eq!(doc(PrimitiveLibrary::Core, "ge"), Some(&["Whether `a` is above or equal to `b`.".to_owned()][..]));
+        assert_eq!(
+            doc(PrimitiveLibrary::String, "format"),
+            Some(
+                &[
+                    "The template with each field `{name}` replaced by the value of its input (spec 5.4); an input per field,".to_owned(),
+                    "which no signature writes.".to_owned(),
+                ][..]
+            )
+        );
+        assert!(doc(PrimitiveLibrary::Core, "call").is_none());
+        assert!(doc(PrimitiveLibrary::Bytes, "len").is_none());
     }
 }

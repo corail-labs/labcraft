@@ -36,6 +36,9 @@ pub fn element(name: &str, kind: &str, control: bool, (x, y): (i64, i64), value:
         unit: None,
         variants: Arc::from([]),
         kinds: Arc::from([]),
+        ty: None,
+        shows: false,
+        heard: false,
         fixed: false,
     }
 }

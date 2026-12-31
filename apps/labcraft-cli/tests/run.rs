@@ -223,7 +223,7 @@ fn differences(expected: &Value, actual: &Value, at: &str, found: &mut Vec<Strin
 
 /// What `the_corpus_of_runs_gives_its_expected_reports` of `tests/harness/src/runs.rs` checks of a case, for one that it
 /// leaves out because it writes files: the report against `expected.json`, which says how its values were found; the
-/// fields that say how the run ended, that it was cut, what was set on its panel or that an `events` dropped events,
+/// fields that say how the run ended, that it was cut, what was set on its panel, that an `events` dropped events or that it lost an error,
 /// absent when the case does not give them; and the trace of the same run by `run.start`, on the copy at `root`: each line
 /// reads, its events are numbered in order, and the last says the status of the report.
 fn checks_as_the_harness(name: &str, case: &Path, report: &Value, root: &Path) {
@@ -232,7 +232,7 @@ fn checks_as_the_harness(name: &str, case: &Path, report: &Value, root: &Path) {
     assert_eq!(report["schema"], "labcraft-run/1", "{name}");
     let mut found = Vec::new();
     differences(&expected, report, "", &mut found);
-    for key in ["error", "fault", "abort", "truncated", "panel", "events"] {
+    for key in ["error", "fault", "abort", "truncated", "panel", "events", "lost_errors"] {
         if expected.get(key).is_none() && report.get(key).is_some() {
             found.push(format!(".{key}: {}, expected none", report[key]));
         }
@@ -550,6 +550,37 @@ fn an_error_a_fault_and_an_abort_read_as_cli_6_7_says() {
         ),
         "{aborted}"
     );
+}
+
+/// #1354, by hand from cli.md 6.7: the program of its example, whose file does not exist, says so after its outputs and stays `ok`, exit 0; a
+/// node in a loop has one line, with the count and where the error it received was made. What the system says of the file varies.
+#[test]
+fn the_errors_that_a_run_lost_read_as_cli_6_7_says() {
+    let scratch = Scratch::new("lost");
+    let main = "labcraft 1\n\nuse file\n\nfn main() -> (text: string) {\n    text, _ = file.read_text(\"missing.txt\")\n}\n";
+    fs::write(scratch.0.join("main.lcf"), main).unwrap();
+    let folder = scratch.0.to_str().unwrap();
+    let after = |folder: &str, function: &str| -> Vec<String> {
+        let output = cli(&["run", "--no-trace", folder, function]);
+        assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+        let text = String::from_utf8(output.stdout).unwrap();
+        text.lines().skip_while(|line| !line.starts_with(&format!("{function}: ok, "))).skip(1).map(str::to_owned).collect()
+    };
+    let lines = after(folder, "main");
+    assert_eq!((lines.len(), lines[0].as_str()), (3, "  text = \"\""), "{lines:?}");
+    assert!(lines[1].contains("main.lcf:6:5: warning: `text` lost an error: file.not_found: `missing.txt`: "), "{lines:?}");
+    let case = "tests/acceptance/runs/a-run-says-the-errors-it-lost";
+    let lines = after(case, "losses");
+    assert_eq!(lines[..2], ["  value      = 0.0", "  last_index = 99"], "{lines:?}");
+    assert_eq!(
+        lines[2..4],
+        [
+            format!("{case}/losses.lcf:11:9: warning: `e2` lost 100 errors: io.timeout: late"),
+            format!("  from `losses`, node `e1` ({case}/losses.lcf:10)")
+        ]
+    );
+    assert!(lines[4].starts_with(&format!("{case}/losses.lcf:14:5: warning: `value` lost an error: string.parse: ")), "{lines:?}");
+    assert_eq!(lines[5..], ["resources: 0 opened, 0 open"], "{lines:?}");
 }
 
 #[test]

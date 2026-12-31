@@ -4,6 +4,7 @@
 use craft_keymap::{CommandRef, Keymap};
 use egui::RichText;
 use kit_shell::inspector::{self, Field, Page, Section};
+use labcraft_editor::Entry;
 use labcraft_engine::view::{Published, Shown};
 use labcraft_panel::{Dragged, Element, Intent};
 use labcraft_types::panel::{Kind, Shows, Takes, kinds};
@@ -306,10 +307,66 @@ pub fn free(names: &[String], file: &str, elements: &[Element]) -> (String, Valu
     fixing("panel.free", json!({ "elements": names }), "Remove fixed position", file, elements)
 }
 
+/// The terminal of the function that shows in `element` once it is made one, as the commands name it.
+pub fn terminal_of(element: &Element) -> String {
+    format!("{} {}", if element.control { "input" } else { "output" }, element.name)
+}
+
+/// What the status bar says of a terminal made from an element, `written` as the signature writes it.
+pub fn said_made(control: bool, written: &str) -> String {
+    let entry = table::entry(if control { Entry::MakeInput } else { Entry::MakeOutput });
+    format!("{}: `{written}`", entry.replacen("Make", "Made", 1))
+}
+
+/// The `default:` that the item of `element` writes, as a signature takes it: a text between its quotes.
+fn default_of(element: &Element) -> Option<String> {
+    let written = element.argument("default")?;
+    Some(if element.ty.as_deref() == Some("string") { quoted(written) } else { written.to_owned() })
+}
+
+/// "Make an input of the function", "Make an output of the function" of an element whose type is known (ide.md 3): one batch, one
+/// step, and what the status bar says of it. The `default:` of a control goes to the signature; an output has none (spec 10).
+pub fn make(element: &Element, file: &str) -> Option<(String, Value, String)> {
+    let ty = element.ty.as_deref()?;
+    let default = default_of(element);
+    let mut written = format!("{}: {ty}", element.name);
+    let mut add = json!({ "terminal": terminal_of(element), "type": ty });
+    let mut commands = Vec::new();
+    if let Some(default) = default {
+        let remove = json!({ "element": element.name, "argument": "default", "value": null });
+        commands.push(json!({ "id": "panel.set_argument", "params": with_file(remove, file) }));
+        if let Some(add) = add.as_object_mut().filter(|_| element.control) {
+            written = format!("{written} = {default}");
+            add.insert("default".to_owned(), json!(default));
+        }
+    }
+    commands.push(json!({ "id": "signature.add", "params": with_file(add, file) }));
+    let label = if element.control { "Make input" } else { "Make output" };
+    Some(("commands.batch".to_owned(), json!({ "commands": commands, "label": label }), said_made(element.control, &written)))
+}
+
+/// Whether `element` can become a terminal of its function, or why not.
+fn can_make(element: &Element) -> Result<(), String> {
+    let side = if element.control { "input" } else { "output" };
+    if element.shows {
+        return Err(format!("The function has the {side} `{}` already", element.name));
+    }
+    if element.heard {
+        return Err(format!("An arm of an `events` waits on `{}`: it cannot wait on an {side} of the function", element.name));
+    }
+    match element.argument("default") {
+        Some(_) if element.ty.is_none() => Err("The type of its default is not known".to_owned()),
+        Some(default) if labcraft_editor::default_is_cut(default) => Err("Its default is too long to move here: move it in the view Text".to_owned()),
+        _ => Ok(()),
+    }
+}
+
 /// What an entry of the menu of an element does (ide.md 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chosen {
     Rename,
+    /// "Make an input of the function" of a control, "Make an output of the function" of an indicator.
+    Make,
     Free,
     Delete,
     /// "Find every use" of the one element.
@@ -322,6 +379,15 @@ pub fn menu(ui: &mut egui::Ui, names: &[String], elements: &[Element], keymap: &
     let one = if names.len() == 1 { Ok(()) } else { Err("One element is renamed at a time".to_owned()) };
     if entry(ui, keys::RENAME, Some(RENAME_KEY), one) {
         chosen = Some(Chosen::Rename);
+    }
+    let made = elements.iter().find(|element| names.contains(&element.name));
+    let make = if made.is_none_or(|element| element.control) { Entry::MakeInput } else { Entry::MakeOutput };
+    let can = match made {
+        Some(element) if names.len() == 1 => can_make(element),
+        _ => Err("One element is made an input or an output at a time".to_owned()),
+    };
+    if named(ui, table::entry(make), None, can) {
+        chosen = Some(Chosen::Make);
     }
     let fixed = elements.iter().any(|element| element.fixed && names.contains(&element.name));
     let fixed = if fixed { Ok(()) } else { Err(labcraft_editor::NOT_FIXED.to_owned()) };
@@ -390,6 +456,32 @@ mod tests {
         );
         let all_fixed = [element("b", true)];
         assert_eq!(command_of(&moved, "m.lcf", &all_fixed).map(|(id, _)| id), Some("panel.move".to_owned()));
+    }
+
+    /// The terminal made from an element, worked out by hand from spec 10 and commands.md 6.7: a text takes its quotes back, the
+    /// `default:` of an indicator goes, since an output has none, and an element with no type gives nothing yet.
+    #[test]
+    fn an_element_becomes_the_terminal_that_it_shows() {
+        let of = |control: bool, ty: Option<&str>, default: Option<&str>| {
+            let arguments = default.map(|default| ("default".to_owned(), default.to_owned())).into_iter().collect();
+            make(&Element { control, ty: ty.map(Into::into), arguments, ..element("e", false) }, "m.lcf")
+        };
+        let remove = json!({ "id": "panel.set_argument", "params": { "file": "m.lcf", "element": "e", "argument": "default", "value": null } });
+        let batch = |commands: Value, label: &str, said: &str| {
+            Some(("commands.batch".to_owned(), json!({ "commands": commands, "label": label }), said.to_owned()))
+        };
+        let add = |add: Value| json!({ "id": "signature.add", "params": add });
+        let input = json!({ "file": "m.lcf", "terminal": "input e", "type": "string", "default": "\"a \\\"b\\\"\"" });
+        let said = "Made an input of the function: `e: string = \"a \\\"b\\\"\"`";
+        assert_eq!(of(true, Some("string"), Some("a \"b\"")), batch(json!([remove, add(input)]), "Make input", said));
+        let required = json!({ "file": "m.lcf", "terminal": "input e", "type": "bool" });
+        assert_eq!(of(true, Some("bool"), None), batch(json!([add(required)]), "Make input", "Made an input of the function: `e: bool`"));
+        let output = json!({ "file": "m.lcf", "terminal": "output e", "type": "f64[V]" });
+        assert_eq!(
+            of(false, Some("f64[V]"), Some("0 V")),
+            batch(json!([remove, add(output)]), "Make output", "Made an output of the function: `e: f64[V]`")
+        );
+        assert_eq!(of(true, None, None), None);
     }
 
     /// The field `default` of a control that shows an input changes the default of the input (spec 10, `LC5012`).

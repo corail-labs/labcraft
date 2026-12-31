@@ -175,6 +175,8 @@ enum Wanted<'a> {
     Any,
     /// The one drawn so; none for an input without a name.
     Input(Option<&'a str>),
+    /// Where the value of this name enters a structure by another of its names, which the drawing gives.
+    Entering(&'a str),
 }
 
 /// The wires of a drawing, found by the names that a command or an entry of `layout` gives them in one text: an entry costs about the wires that it
@@ -206,6 +208,7 @@ impl<'a> Wires<'a> {
             known: HashMap::new(),
             ends: Vec::with_capacity(drawn.len()),
         };
+        let mut entered = crate::keep::Entered::default();
         for (at, wire) in drawn.iter().enumerate() {
             let Some((value, node, input)) = parts(&wire.name) else {
                 found.ends.push(None);
@@ -214,11 +217,20 @@ impl<'a> Wires<'a> {
             let end = found.nodes.drawn(edit, node).cloned();
             let count = found.known.len();
             let id = end.clone().map(|loc| *found.known.entry(loc).or_insert(count));
-            for wanted in [Wanted::Any, Wanted::Input(input)] {
-                found.of_value.entry((value, wanted)).or_default().push(at);
-                found.by_name.entry((value, wanted, node)).or_default().push(at);
-                if let Some(id) = id {
-                    found.by_node.entry((value, wanted, id)).or_default().push(at);
+            // `k -> y.j` for `j = k` is the wire of `j`, which is named `j -> y.j` too.
+            let is_entered = |input: &&str| {
+                let (Some(loc), Ok(function)) = (&end, edit.body_function()) else { return false };
+                *input != value && labcraft_format::is_name(input) && entered.is_entered(edit, function, loc, (value, input))
+            };
+            let by_another_name = input.filter(is_entered);
+            let entering = by_another_name.map(|_| Wanted::Entering(value));
+            for start in std::iter::once(value).chain(by_another_name) {
+                for wanted in [Wanted::Any, Wanted::Input(input)].into_iter().chain(entering) {
+                    found.of_value.entry((start, wanted)).or_default().push(at);
+                    found.by_name.entry((start, wanted, node)).or_default().push(at);
+                    if let Some(id) = id {
+                        found.by_node.entry((start, wanted, id)).or_default().push(at);
+                    }
                 }
             }
             found.ends.push(end);
@@ -264,7 +276,11 @@ impl<'a> Wires<'a> {
             Some("0") => &[Wanted::Input(Some("0")), Wanted::Input(None)],
             Some(_) => &[Wanted::Input(input)],
         };
-        let found = self.find(edit, (value, node), wanted, writer, most);
+        let mut found = self.find(edit, (value, node), wanted, writer, most);
+        // A name that does not enter the structure is another name of the value that does.
+        if let Some(input) = input.filter(|_| found.is_empty()) {
+            found = self.find(edit, (value, node), &[Wanted::Entering(input)], writer, most);
+        }
         if found.len() > 1 && input.is_none() {
             let without = self.find(edit, (value, node), &[Wanted::Input(None)], writer, 2);
             if without.len() == 1 {
@@ -297,10 +313,10 @@ impl<'a> Wires<'a> {
             return Cow::Borrowed(wire);
         }
         match edit.body_function().and_then(|function| crate::wire::find_in_arm(edit, judge, function, wire, arm)) {
-            // The drawing names it by the value where it starts, `k -> total.k` for the notch of `m = k`.
+            // The drawing names it by the value where it starts, `k -> total.m` for the notch of `m = k`.
             Ok(crate::wire::Found::Notch(notch)) => {
-                let (start, Some((_, node, _))) = (edit.text(notch.start), parts(wire)) else { return Cow::Borrowed(wire) };
-                let by_input = format!("{start} -> {node}.{start}");
+                let (start, Some((value, node, input))) = (edit.text(notch.start), parts(wire)) else { return Cow::Borrowed(wire) };
+                let by_input = format!("{start} -> {node}.{}", input.unwrap_or(value));
                 Cow::Owned(if self.resolve(edit, &by_input).is_some() { by_input } else { format!("{start} -> {node}") })
             }
             Ok(found) => crate::wire::by_its_loop(edit, wire, &found),

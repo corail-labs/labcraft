@@ -889,6 +889,271 @@ fn a_wire_that_closes_a_cycle_is_refused() {
 }
 
 #[test]
+fn a_shadowed_name_in_a_sub_body_does_not_falsely_report_a_cycle() {
+    // R-3: `a` bound inside the `true` arm hides the outer line `a`, so wiring `y` into `c.x` closes no cycle (#897).
+    let before = "\
+use core
+
+fn f(raw: f64, ok: bool) -> (y: f64, z: f64) {
+    c = core.abs(raw)
+    a = core.abs(c)
+    y = match ok {
+        true => {
+            a = core.abs(raw)
+            b = core.abs(a)
+            yield b
+        }
+        false => yield raw
+    }
+    z = core.abs(a)
+}
+";
+    let expected = "\
+use core
+
+fn f(raw: f64, ok: bool) -> (y: f64, z: f64) {
+    y = match ok {
+        true => {
+            a = core.abs(raw)
+            b = core.abs(a)
+            yield b
+        }
+        false => yield raw
+    }
+    c = core.abs(y)
+    a = core.abs(c)
+    z = core.abs(a)
+}
+";
+    let op =
+        Op::WireConnect { file: FILE.into(), from: "y".into(), to: "c.x".into(), arm: None, replace: true, accept_mismatch: false, through: None };
+    gives(before, op.clone(), expected);
+
+    // Without the inner binding, `b = core.abs(a)` reads the outer `a` and truly closes a cycle.
+    let real_cycle = "\
+use core
+
+fn f(raw: f64, ok: bool) -> (y: f64, z: f64) {
+    c = core.abs(raw)
+    a = core.abs(c)
+    y = match ok {
+        true => {
+            b = core.abs(a)
+            yield b
+        }
+        false => yield raw
+    }
+    z = core.abs(a)
+}
+";
+    refused(real_cycle, op, "wire.cycle");
+
+    let file_of = |body: &str| format!("labcraft 1\n\n{body}");
+
+    // `node.reframe` into an arm that binds `a` does not falsely see a cycle through outer `a`.
+    let reframe_before = file_of(
+        "\
+use core
+
+fn f(raw: f64, ok: bool) -> (y: f64, z: f64) {
+    m = core.abs(raw)
+    y = match ok {
+        true => {
+            a = core.abs(raw)
+            b = core.abs(a)
+            yield b
+        }
+        false => yield raw
+    }
+    a = core.abs(y)
+    z = core.abs(a)
+}
+",
+    );
+    let reframe_op = Op::NodeReframe {
+        file: FILE.into(),
+        nodes: vec!["m".into()],
+        within: crate::Within { inside: Some("y".into()), arm: Some("true".into()) },
+        at: None,
+        through: std::collections::BTreeMap::new(),
+    };
+    run(&reframe_before, reframe_op).unwrap_or_else(|error| panic!("reframe: {error:?}"));
+
+    // `structure.surround` around a structure whose arm shadows `a` succeeds when outer `a` reads it.
+    let surround_before = file_of(
+        "\
+use core
+
+fn f(raw: f64, ok: bool) -> (y: f64, z: f64) {
+    y = match ok {
+        true => {
+            a = core.abs(raw)
+            b = core.abs(a)
+            yield b
+        }
+        false => yield raw
+    }
+    a = core.abs(y)
+    z = core.abs(a)
+}
+",
+    );
+    let surround_op = Op::StructureSurround {
+        file: FILE.into(),
+        kind: crate::StructureKind::Match,
+        nodes: vec!["y".into()],
+        selector: Some("ok".into()),
+        over: None,
+        arm: None,
+        within: crate::Within::default(),
+        at: None,
+        size: None,
+    };
+    run(&surround_before, surround_op).unwrap_or_else(|error| panic!("surround: {error:?}"));
+
+    // `structure.add_collect` of a value `m` whose arm shadows an outer line `a` depending on the loop.
+    let collect_before = file_of(
+        "\
+use core
+
+fn f(xs: array<f64>, ok: bool) -> (ys: array<f64>, z: f64) {
+    ys = for x in xs {
+        m = match ok {
+            true => {
+                a = core.abs(x)
+                b = core.abs(a)
+                yield b
+            }
+            false => yield x
+        }
+        collect x
+    }
+    a = core.abs(ys)
+    z = core.abs(a)
+}
+",
+    );
+    let collect_op = Op::StructureAddCollect { file: FILE.into(), structure: "ys".into(), value: "m".into(), name: None };
+    run(&collect_before, collect_op).unwrap_or_else(|error| panic!("add_collect: {error:?}"));
+
+    // `function.extract` of nodes reading a value whose arm shadows an outer `a`.
+    let extract_before = file_of(
+        "\
+use core
+
+fn f(raw: f64, ok: bool) -> (z: f64) {
+    y = match ok {
+        true => {
+            a = core.abs(raw)
+            b = core.abs(a)
+            yield b
+        }
+        false => yield raw
+    }
+    a = core.abs(y)
+    w = core.abs(y)
+    z = core.add(a, w)
+}
+",
+    );
+    let mut files = Files::new();
+    files.insert(FILE, &extract_before);
+    let judge = structures::typed(&[
+        ("raw", crate::TypeKind::Other),
+        ("ok", crate::TypeKind::Bool),
+        ("y", crate::TypeKind::Other),
+        ("w", crate::TypeKind::Other),
+        ("a", crate::TypeKind::Other),
+    ]);
+    let extracted = crate::extract(&files, FILE, &["y".into(), "w".into()], "helper", "helper.lcf", &judge, &Limits::default());
+    assert!(extracted.is_ok(), "extract: {extracted:?}");
+
+    // A head-bound name (`for a in ...`) also hides an outer line `a`.
+    let head_before = file_of(
+        "\
+use core
+
+fn f(raw: f64, xs: array<f64>) -> (y: f64, z: f64) {
+    c = core.abs(raw)
+    a = core.abs(c)
+    y = for a in xs {
+        b = core.abs(a)
+        last b
+    }
+    z = core.abs(a)
+}
+",
+    );
+    let head_op =
+        Op::WireConnect { file: FILE.into(), from: "y".into(), to: "c.x".into(), arm: None, replace: true, accept_mismatch: false, through: None };
+    run(&head_before, head_op).unwrap_or_else(|error| panic!("head-bound: {error:?}"));
+
+    // An arm that yields a name bound by a line of the arm reads the arm's binding, not the outer line of the same name.
+    let yield_local_before = file_of(
+        "\
+use core
+
+fn f(raw: f64, ok: bool) -> (y: f64, z: f64) {
+    c = core.abs(raw)
+    a = core.abs(c)
+    y = match ok {
+        true => {
+            a = core.abs(raw)
+            yield a
+        }
+        false => yield raw
+    }
+    z = core.abs(a)
+}
+",
+    );
+    let yield_local_op =
+        Op::WireConnect { file: FILE.into(), from: "y".into(), to: "c.x".into(), arm: None, replace: true, accept_mismatch: false, through: None };
+    run(&yield_local_before, yield_local_op).unwrap_or_else(|error| panic!("yield-local: {error:?}"));
+
+    // An arm that yields a name bound by its pattern (`err(e) => yield e`) also hides an outer value `e`.
+    let yield_pattern_before = file_of(
+        "\
+use queue
+
+fn f(err_in: error, r: result<f64, error>) -> (y: error, z: error) {
+    _, c = queue.new(1, err_in)
+    e = c
+    y = handle r {
+        ok(v) => yield none
+        err(e) => yield e
+    }
+    z = e
+}
+",
+    );
+    let yield_pattern_op =
+        Op::WireConnect { file: FILE.into(), from: "y".into(), to: "c.err".into(), arm: None, replace: true, accept_mismatch: false, through: None };
+    run(&yield_pattern_before, yield_pattern_op).unwrap_or_else(|error| panic!("yield-pattern: {error:?}"));
+
+    // A label `#a` inside an arm hides only a label, never the outer value `a`: wiring `y` back into `c.x` is a real cycle.
+    let label_cycle_before = "\
+use core
+
+fn f(raw: f64, ok: bool) -> (y: f64, z: f64) {
+    c = core.abs(raw)
+    a = core.abs(c)
+    y = match ok {
+        true => {
+            #a: b = core.abs(a)
+            yield b
+        }
+        false => yield raw
+    }
+    z = core.abs(a)
+}
+";
+    let label_cycle_op =
+        Op::WireConnect { file: FILE.into(), from: "y".into(), to: "c.x".into(), arm: None, replace: true, accept_mismatch: false, through: None };
+    refused(label_cycle_before, label_cycle_op, "wire.cycle");
+}
+
+#[test]
 fn a_wire_reaches_only_what_its_input_sees() {
     let before = "use core\n\nfn f(x: f64, c: bool) -> (y: f64) {\n    m = match c {\n        true => {\n            d = core.add(x, 1)\n            yield d\n        }\n        false => yield x\n    }\n    n = for v in [1.0, 2.0] {\n        w = core.abs(v)\n        collect w\n    }\n    s = core.add()\n    y = m\n}\n";
     refused(before, connect("w", "s.a"), "wire.out_of_scope");

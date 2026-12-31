@@ -24,6 +24,7 @@ pub use crate::pool::Pool;
 use crate::value::{Handle, Place, Value};
 
 mod depths;
+mod lost;
 mod machine;
 mod memory;
 mod nodes;
@@ -34,6 +35,7 @@ mod store;
 mod tests;
 
 pub use depths::{QueueStore, QueuesRead};
+pub use lost::{LOST_MAX, Lost, LostAt};
 pub use memory::NODE_COST;
 pub use store::{Changed, PanelRead, PanelStore, Points};
 
@@ -492,6 +494,8 @@ pub struct RunEnd {
     pub waits: Vec<WaitAt>,
     /// Each `events` that dropped events, in the order its call ended (spec 6.5).
     pub events: Vec<DroppedAt>,
+    /// The errors that came out of an `err` output wired nowhere (spec 7.5).
+    pub lost: Lost,
     /// Nodes run, skipped ones included.
     pub nodes: u64,
     /// The logical size still counted when the run ended: 0 for every end, since what the run held is given back.

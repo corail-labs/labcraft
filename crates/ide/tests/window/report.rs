@@ -4,6 +4,7 @@
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::NodeT as _;
 use labcraft_engine::bug_report::Machine;
+use labcraft_ide::report::{NotSent, Sending, Sends};
 
 use super::bars::{offer, press};
 use super::problem_lines::line;
@@ -124,6 +125,34 @@ fn the_form_shows_what_leaves_and_leaves_by_a_click_alone() {
     assert_eq!(draft["text"].as_str().unwrap(), text.trim_end());
 }
 
+/// A bug waits for a description, which what is ticked does not replace; an idea and a question need a title alone.
+#[test]
+fn a_bug_waits_for_a_description() {
+    let mut harness = window(Prefs::default());
+    let waits = |harness: &Harness<'_, State>| harness.get_by_label("Open GitHub Issue").accesskit_node().is_disabled();
+    open(&mut harness);
+    write(&mut harness, "Title", "Crash");
+    write(&mut harness, "Description", " \n");
+    write(&mut harness, "To answer you (optional)", "@me");
+    tick(&mut harness, FILE);
+    assert!(waits(&harness), "nothing says what happened");
+    assert!(!harness.get_by_label("Copy report").accesskit_node().is_disabled());
+    let button = harness.get_by_label("Open GitHub Issue").rect().center();
+    harness.event(egui::Event::PointerMoved(button));
+    steps(&mut harness, 60);
+    assert!(harness.query_by_label("Describe the bug first").is_some());
+    for kind in ["Idea", "Question"] {
+        harness.get_by_label(kind).click();
+        steps(&mut harness, 2);
+        assert!(!waits(&harness), "{kind}");
+    }
+    harness.get_by_label("Bug").click();
+    steps(&mut harness, 2);
+    assert!(waits(&harness));
+    write(&mut harness, "Description", "It moves.");
+    assert!(!waits(&harness));
+}
+
 /// What is typed stays when the form closes and when LabCraft starts again; what is ticked does not. `Clear` empties the form.
 #[test]
 fn what_is_typed_stays_and_what_is_ticked_goes() {
@@ -200,6 +229,60 @@ fn a_problem_is_reported_with_its_own_file() {
     tick(&mut harness, "The text of broken.lcf");
     let sent = holds(&harness, SENT);
     assert!(sent.starts_with("[Bug]") && sent.contains(&format!("broken.lcf:\n\n```text\n{BROKEN}```")), "{sent}");
+}
+
+#[test]
+fn the_keyboard_returns_to_the_picture_box() {
+    let mut harness = window(Prefs::default());
+    open(&mut harness);
+    for _ in 0..8 {
+        if harness.get_by_label(PICTURE).accesskit_node().is_focused() {
+            break;
+        }
+        press(&mut harness, Modifiers::NONE, Key::Tab);
+    }
+    assert!(harness.get_by_label(PICTURE).accesskit_node().is_focused(), "Tab reached the box");
+    press(&mut harness, Modifiers::NONE, Key::Space);
+    steps(&mut harness, 6);
+    assert!(harness.query_by_label("The picture of the window").is_some());
+    assert!(harness.get_by_label(PICTURE).accesskit_node().is_focused(), "the box kept the keyboard");
+    press(&mut harness, Modifiers::NONE, Key::Tab);
+    assert!(harness.get_by_label("Take again").accesskit_node().is_focused());
+    shot(&mut harness, "report-picture-tab");
+}
+
+#[test]
+fn the_form_says_when_the_title_was_cut() {
+    const CUT: &str = "A title holds 200 characters: the rest was cut.";
+    let mut harness = window(Prefs::default());
+    open(&mut harness);
+    let start: String = "The wire moved after a paste in Café. ".repeat(6).chars().take(199).collect();
+    let full = format!("{start}é");
+    harness.event(egui::Event::Paste(full.clone()));
+    steps(&mut harness, 3);
+    assert_eq!(holds(&harness, "Title"), full);
+    assert!(harness.query_by_label(CUT).is_none(), "nothing cut at exactly 200 characters");
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(egui::Event::Paste(format!("{full}x")));
+    steps(&mut harness, 3);
+    assert_eq!(holds(&harness, "Title"), full);
+    assert!(harness.query_by_label(CUT).is_some(), "the last character was cut");
+    shot(&mut harness, "report-title-cut");
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    assert_eq!(holds(&harness, "Title"), start);
+    assert!(harness.query_by_label(CUT).is_none(), "the title is shorter");
+    harness.event(egui::Event::Text("xy".to_owned()));
+    steps(&mut harness, 3);
+    assert_eq!(holds(&harness, "Title"), format!("{start}x"));
+    assert!(harness.query_by_label(CUT).is_some(), "typing past the limit");
+    press(&mut harness, Modifiers::NONE, Key::Home);
+    harness.event(egui::Event::Text("z".to_owned()));
+    steps(&mut harness, 3);
+    assert_eq!(holds(&harness, "Title"), format!("{start}x"), "inserting at the start kept the end");
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    assert!(holds(&harness, "Title").is_empty());
+    assert!(harness.query_by_label(CUT).is_none());
 }
 
 /// The boxes stay under the pointer when the picture comes, at the smallest usual size of a window.
@@ -317,6 +400,7 @@ fn the_picture_is_that_of_the_window_without_the_form() {
     steps(&mut harness, 4);
     open(&mut harness);
     write(&mut harness, "Title", "Seen");
+    write(&mut harness, "Description", "It moves.");
     harness.get_by_label(PICTURE).click();
     (0..4).any(|_| {
         steps(&mut harness, 1);
@@ -331,8 +415,14 @@ fn the_picture_is_that_of_the_window_without_the_form() {
     assert!(harness.query_by_label("The picture of the window").is_some());
     assert!(holds(&harness, SENT).contains("[A picture of the window, 1280 x 800]"));
     assert_eq!(leave(&mut harness, "Open GitHub Issue"), ["[1280, 800]"]);
-    assert_eq!(leave(&mut harness, "Copy picture"), ["[1280, 800]"]);
+    assert!(harness.query_by_label("The picture is on the clipboard: paste it under More.").is_some());
     shot(&mut harness, "report-picture");
+    assert_eq!(leave(&mut harness, "Copy picture"), ["[1280, 800]"]);
+    // An idea has no field `More`.
+    harness.get_by_label("Idea").click();
+    steps(&mut harness, 2);
+    assert_eq!(leave(&mut harness, "Open GitHub Issue"), ["[1280, 800]"]);
+    assert!(harness.query_by_label("The picture is on the clipboard: paste it in the issue.").is_some());
     tick(&mut harness, PICTURE);
     assert!(!holds(&harness, SENT).contains("picture"));
 }
@@ -356,6 +446,7 @@ fn the_start_page_reports_too() {
 fn the_form_and_its_button_stay_in_the_window() {
     for theme in ["light", "dark"] {
         let mut harness = window(prefs_with("appearance.theme", json!(theme)));
+        harness.state_mut().ide.set_sends_reports(Sends::Yes);
         for (width, height) in [(1280.0, 720.0), (1000.0, 700.0), (640.0, 400.0)] {
             harness.set_size(egui::vec2(width, height));
             steps(&mut harness, 6);
@@ -365,7 +456,7 @@ fn the_form_and_its_button_stay_in_the_window() {
             let newer = harness.get_by_label("Update to 9.1.0").rect();
             assert!(room.contains_rect(button) && button.left() >= newer.right(), "{width}: {button:?}, {newer:?}");
             open(&mut harness);
-            for name in ["Close", "Copy report", "Open GitHub Issue"] {
+            for name in ["Close", "Copy report", "Open GitHub Issue", "Send"] {
                 let rect = harness.get_by_label(name).rect();
                 assert!(room.contains_rect(rect), "{width} x {height}, {name}: {rect:?}");
             }
@@ -373,4 +464,175 @@ fn the_form_and_its_button_stay_in_the_window() {
             press(&mut harness, Modifiers::NONE, Key::Escape);
         }
     }
+}
+
+const PLACE: &str = "Send goes to the maintainers of LabCraft, in a private place. No account needed.";
+const ARRIVED: &str = "Sent. Thank you: the maintainers of LabCraft have it.";
+
+/// A form of an app that sends, with a title.
+fn ready() -> Harness<'static, State> {
+    let mut harness = window(Prefs::default());
+    harness.state_mut().ide.set_sends_reports(Sends::Yes);
+    open(&mut harness);
+    assert!(harness.query_by_label(PLACE).is_some(), "where it goes is said before");
+    assert!(harness.get_by_label("Send").accesskit_node().is_disabled(), "a report has a title");
+    write(&mut harness, "Title", "Seen");
+    assert!(harness.get_by_label("Send").accesskit_node().is_disabled(), "and a bug a description");
+    write(&mut harness, "Description", "It moves.");
+    harness
+}
+
+/// Clicks `Send`, or `Try again`: what the app is asked to send since the last time.
+fn send(harness: &mut Harness<'_, State>, button: &str) -> Vec<Outward> {
+    harness.state_mut().outward.clear();
+    harness.get_by_label(button).click();
+    steps(harness, 3);
+    harness.state().outward.clone()
+}
+
+fn end(harness: &mut Harness<'_, State>, end: Result<(), NotSent>) {
+    harness.state_mut().ide.report_sent(end);
+    steps(harness, 3);
+}
+
+/// `Send` gives the app the text that the form shows, once whatever is clicked meanwhile; the picture goes only when it is ticked.
+/// A report that arrived empties the form.
+#[test]
+fn send_gives_what_the_form_shows_once() {
+    let mut harness = ready();
+    let text = holds(&harness, SENT);
+    assert_eq!(text, format!("[Bug] Seen\n\nIt moves.\n\n{}\n", about()));
+    let at = harness.get_by_label("Send").rect().center();
+    assert_eq!(send(&mut harness, "Send"), [Outward::SendReport(Sending { text, picture: None })]);
+    for _ in 0..2 {
+        click_at(&mut harness, at, Modifiers::NONE);
+        steps(&mut harness, 2);
+    }
+    assert_eq!(harness.state().outward.len(), 1, "a second click sends nothing");
+    for name in ["Copy report", "Open GitHub Issue", "Clear"] {
+        assert!(harness.get_by_label(name).accesskit_node().is_disabled(), "{name}");
+    }
+    shot(&mut harness, "report-sending");
+    end(&mut harness, Ok(()));
+    assert!(harness.query_by_label(ARRIVED).is_some() && harness.query_by_label("Send").is_none());
+    assert_eq!(holds(&harness, "Title"), "");
+    assert_eq!(harness.state().ide.prefs().report, labcraft_ide::report::Kept::default());
+    shot(&mut harness, "report-sent");
+    // Another report may follow at once.
+    write(&mut harness, "Title", "Another");
+    write(&mut harness, "Description", "It stays.");
+    assert!(harness.query_by_label(ARRIVED).is_none() && !harness.get_by_label("Send").accesskit_node().is_disabled());
+
+    tick(&mut harness, PICTURE);
+    steps(&mut harness, 4);
+    let asked = send(&mut harness, "Send");
+    let [Outward::SendReport(Sending { text, picture: Some(picture) })] = asked.as_slice() else { panic!("one report with its picture") };
+    assert!(text.contains("[A picture of the window, 1280 x 800]"));
+    assert_eq!(picture.size, [1280, 800]);
+}
+
+/// A report that did not arrive stays, with why, what was ticked and the two other ways; the next change ends the message.
+#[test]
+fn a_report_not_sent_stays() {
+    let mut harness = ready();
+    tick(&mut harness, JOURNAL);
+    let text = holds(&harness, SENT);
+    let mut button = "Send";
+    for why in [NotSent::NoAnswer, NotSent::Unknown, NotSent::Busy, NotSent::TooLarge, NotSent::Refused] {
+        let at = harness.get_by_label(button).rect();
+        assert_eq!(send(&mut harness, button), [Outward::SendReport(Sending { text: text.clone(), picture: None })], "{why:?}");
+        end(&mut harness, Err(why));
+        button = "Try again";
+        assert!(harness.query_by_label(why.says()).is_some(), "{why:?}");
+        assert!(harness.query_by_label("Open GitHub Issue is public: everyone can read it.").is_some(), "the way that is left");
+        assert!(harness.get_by_label(button).accesskit_node().is_focused(), "the keyboard is on it");
+        assert!((harness.get_by_label(button).rect().top() - at.top()).abs() < 1.0, "the button stays under the pointer");
+        assert_eq!(holds(&harness, SENT), text);
+        assert!(!harness.get_by_label("Copy report").accesskit_node().is_disabled());
+    }
+    shot(&mut harness, "report-not-sent");
+    tick(&mut harness, JOURNAL);
+    assert!(harness.query_by_label(PLACE).is_some() && harness.query_by_label("Send").is_some());
+}
+
+/// The form may close while a report is on its way: the status bar says what it came to, and what was typed stays unless it arrived.
+#[test]
+fn a_form_closed_meanwhile_hears_the_end() {
+    for (came_to, says, title) in [(Err(NotSent::NoAnswer), NotSent::NoAnswer.says(), "Seen"), (Ok(()), ARRIVED, "")] {
+        let mut harness = ready();
+        tick(&mut harness, JOURNAL);
+        let text = holds(&harness, SENT);
+        send(&mut harness, "Send");
+        press(&mut harness, Modifiers::NONE, Key::Escape);
+        assert!(!is_open(&harness));
+        open(&mut harness);
+        assert_eq!(holds(&harness, SENT), text, "what is on its way");
+        assert!(harness.get_by_role_and_label(Role::Button, "Sending…").accesskit_node().is_disabled());
+        press(&mut harness, Modifiers::NONE, Key::Escape);
+        end(&mut harness, came_to);
+        assert!(harness.query_all_by_label_contains(says).next().is_some(), "{says}");
+        open(&mut harness);
+        assert_eq!(holds(&harness, "Title"), title);
+    }
+}
+
+/// A report that did not arrive while the form was closed: the status bar says it with its mark, however long the user is away, and a
+/// click opens the form as it left. It is never the error of the next report.
+#[test]
+fn a_click_on_a_report_not_sent_opens_it_again() {
+    let mut harness = ready();
+    tick(&mut harness, PICTURE);
+    steps(&mut harness, 4);
+    let first = send(&mut harness, "Send");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    end(&mut harness, Err(NotSent::Unknown));
+    let says = NotSent::Unknown.says();
+    let message = harness.query_all_by_label_contains(says).next().expect("the message").rect().center();
+    click_at(&mut harness, message, Modifiers::NONE);
+    steps(&mut harness, 4);
+    assert!(is_open(&harness) && harness.query_by_label(says).is_some());
+    assert_eq!(send(&mut harness, "Try again"), first, "its picture too");
+    end(&mut harness, Err(NotSent::Unknown));
+    // Closed by hand, what is ticked goes, as ever.
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    open(&mut harness);
+    assert!(!ticked(&harness, PICTURE) && harness.query_by_label("Send").is_some());
+    harness.get_by_label("Clear").click();
+    steps(&mut harness, 2);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    open(&mut harness);
+    assert_eq!(holds(&harness, "Description"), "");
+}
+
+/// Opened again before the end, the form sends again all that left the first time.
+#[test]
+fn try_again_sends_what_left_the_first_time() {
+    let mut harness = ready();
+    tick(&mut harness, PICTURE);
+    steps(&mut harness, 4);
+    let first = send(&mut harness, "Send");
+    assert!(matches!(first.as_slice(), [Outward::SendReport(Sending { picture: Some(_), .. })]), "CONTROL");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    open(&mut harness);
+    end(&mut harness, Err(NotSent::Busy));
+    assert_eq!(send(&mut harness, "Try again"), first);
+}
+
+/// No `Send` where the app cannot, as on the web page, nor on a computer that does not, which says so. The command of an agent opens the
+/// form and drafts a report, and sends none.
+#[test]
+fn send_is_there_for_a_person_alone() {
+    const OFF: &str = "This computer does not send reports (LABCRAFT_NO_SEND).";
+    let mut harness = window(Prefs::default());
+    for (sends, says) in [(Sends::No, false), (Sends::Off, true)] {
+        harness.state_mut().ide.set_sends_reports(sends);
+        open(&mut harness);
+        assert!(harness.query_by_label("Send").is_none() && harness.query_by_label(PLACE).is_none());
+        assert_eq!(harness.query_by_label(OFF).is_some(), says);
+        press(&mut harness, Modifiers::NONE, Key::Escape);
+    }
+    harness.state_mut().ide.set_sends_reports(Sends::Yes);
+    drafted(&harness, &json!({ "title": "By an agent" }));
+    steps(&mut harness, 4);
+    assert!(harness.state().outward.is_empty());
 }

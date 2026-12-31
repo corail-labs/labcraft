@@ -347,7 +347,7 @@ are the nodes that a `layout` section does not place (spec 11).
   the nodes (#795) still costs more below the main chain.
 - Order wires are routed like the others.
 - The waypoints that a `via` gives (spec 11) are kept, and the routing joins them: across, then down to each, and
-  from the last down to the height of the reader. From one waypoint to the next, when the two are not in
+  from the last down to the height of the reader, outside its pills when it lies among them (3.3). From one waypoint to the next, when the two are not in
   line, the corner is free: down then across when only that crosses no node and no label of a node (3.2, #685); so is
   the corner from the last waypoint to the end of an open wire, and from the last bend to the pointer of a wire by
   clicks, or from the pointer to the first bend of one drawn back from an input ([2.7](diagram-editing.md), #834). A waypoint stays in the route even where the route comes back along the same line, as for a bend
@@ -855,7 +855,9 @@ colours are the developer's. The guidance, for whoever draws one:
   wire, a field or a conversion (4.2), is cut at 10 cells (`text.label_line`), and steps outward past the pill of a
   neighbour as an inline constant does (3.2). Before an input that has a box outside, that of a range (5.1) or that of
   an array written there, it stands past the box, 8 from it, or 4 above or below a block. Before a terminal on the right edge of a
-  frame, it stands left of the name of the terminal, in room that the frame keeps for it.
+  frame, it stands left of the name of the terminal, in room that the frame keeps for it. A wire whose `via` turns among
+  the pills, or past them, still enters its pill from outside: it comes to the height of the terminal 8 before
+  all that stands before the block or the edge, and its waypoints stay on it (2.2).
 - **Several pills on one terminal**: those of the elements of an array written there (`same([s.low, s.high])`,
   `yield [s.low, s.high]`), and those of the two bounds of a range (`for i in s.first..s.last`), each at the height where
   its bound enters (5.1). The first in the text stands nearest the terminal, where one alone does; each other one steps
@@ -863,6 +865,13 @@ colours are the developer's. The guidance, for whoever draws one:
   block or the frame keeps for all of them. Between two pills, the wire is the one that enters the inner pill, that of the
   struct before a field, which says that this pill too reads a struct; past the nearest one, it is that of the field or of
   the converted value ([2.7](diagram-editing.md)). A wire without a pill that ends there too stops at the outermost pill.
+- **The wires of an array written at a terminal** (`station(bench, [a, b])`, `yield [a, b]`, `collect [a, b]`): the array is
+  one box (2.7), and the wires of its elements end at its outer edge, at the height of the terminal, on whichever side of a
+  block it stands. From the box to the terminal goes one short piece in the style of the array (4.1). The pill of a field or
+  of a conversion stays past the box (`[s.low, a]`): the wires stop at the outermost pill, as above, and the piece past
+  the nearest one stops at the box. Before a terminal on the right edge of a frame, the box is between the name and the
+  terminal, and the wires go to it under the name. In standard view, the block shows the array in its row (3.1), and the
+  wires go to the terminal.
 - **An array of wires** (`y = [a, b]`): a block `[ ]` with one input per element, in order, one output,
   as the IR builds it; an array of constants is an inline constant.
 - **Construction** (`StepResult { name: n, … }`): block with the header `StepResult { }`, one
@@ -1166,7 +1175,8 @@ chain crosses the frame in a straight line (2.1).
   of the `+` of the canvas ([2.7](diagram-editing.md)), `tabs.gap` then a square of `tabs.height`, 24, which an image leaves empty, so that the
   `+` stays in the frame: 158.27 is all the tabs can widen the frame; `‹` and `›` show the
   branch before and after, round, and a click on the title lists the branches to choose one. The
-  title of the selector stays filled with `tab.fill`. A branch has no title of its own in tabs, and its frame starts `frame.pad` (16) under
+  title of the selector stays filled with `tab.fill`. The tab of a branch that holds an error has a disc, and so has the title of the
+  selector while a branch that is not shown holds one ([2.5](diagram-editing.md)). A branch has no title of its own in tabs, and its frame starts `frame.pad` (16) under
   the tabs; all the branches start from one corner, moved down so that their error chains meet on one line: the frame is
   as high as the lowest.
   For a structure in tabs, the zone that takes the structure ([2.6](diagram-editing.md)) ends at the bottom of the tabs; under them, down to
@@ -1399,6 +1409,11 @@ blocks (3.2) and the bubbles that make no room (6.1) serve it, and a long sequen
 CI reports, for each example, its size and the zoom at which it fits whole in a canvas of
 1340 × 560 units, as it reports the figure of stability (2.1); the size is a figure, never a threshold.
 
+In the IDE, a function opens readable: whole, at 100 % at most, when the whole of it holds at `zoom.names` (section 10) or more;
+otherwise at 100 %, from its left edge, where its inputs are with their defaults, centred in height on them as far as the drawing goes. It takes that
+view again when its canvas changes to a split or to another window, until `Fit`, which shows the whole function, however small.
+The web viewer opens on the whole.
+
 | Zoom | Shown |
 |---|---|
 | ≥ 75% | everything |
@@ -1423,7 +1438,7 @@ IDE, the diagram takes its colors from this table.
   mark token, and every text token (`node.title`, `ink.muted`, `ink.faint`, `pill.text`), against
   `canvas.fill` and each `frame.fill`; and every text on its own fill: `node.title`, `ink.muted` and
   `ink.faint` on `node.fill`, `pill.text`, `ink.muted`, and the colors of the box of a constant (`wire.data`, `wire.error`
-  and each `type.*`, [2.7](diagram-editing.md)) on `pill.fill`, `badge.text` on `badge.fill`, `band.text` on
+  and each `type.*`, [2.7](diagram-editing.md)) on `pill.fill`, `badge.text` on `badge.fill` and on `mark.invalid` (the `!` of the disc of an error, [2.5](diagram-editing.md)), `band.text` on
   `band.fill`, `node.title` on `frame.band` and `frame.band.error` (the title of a structure), `node.title` and
   `ink.muted` on `tab.fill` (a tab, an iteration selector), and the texts of a value bubble (`node.title`, `ink.muted`,
   `wire.error`, `mark.invalid`) on `probe.fill`.

@@ -37,6 +37,9 @@ const JOURNAL_TAIL: u64 = 1 << 20;
 /// What an issue says in place of a report that its link does not hold.
 const PASTE: &str = "The report is too long for a link. Paste it here.";
 
+/// What an issue of one text says where the picture goes.
+const PASTE_PICTURE: &str = "Paste the picture of the window here, in place of this line.";
+
 /// What a report is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,30 +118,34 @@ pub fn report(draft: &Draft<'_>, machine: &Machine) -> Report {
     let title = format!("[{}] {title}", draft.kind.title()).trim_end().to_owned();
     let description = clean(draft.description);
     let version = concat!("LabCraft ", env!("CARGO_PKG_VERSION"));
-    let mut more = Vec::new();
-    let contact = clean(draft.contact);
-    if !contact.is_empty() {
-        more.push(format!("To answer: {contact}"));
-    }
-    if let Some([width, height]) = draft.picture {
-        more.push(format!("[A picture of the window, {width} x {height}]"));
-    }
-    more.extend(draft.attached.iter().map(|part| clean(part)));
-    let more = more.join("\n\n");
+    let contact = match clean(draft.contact) {
+        contact if contact.is_empty() => contact,
+        contact => format!("To answer: {contact}"),
+    };
+    let attached: Vec<String> = draft.attached.iter().map(|part| clean(part)).collect();
+    let body = |about: &str, picture: &str| {
+        let parts = [description.as_str(), about, contact.as_str(), picture].into_iter().chain(attached.iter().map(String::as_str));
+        parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n")
+    };
     let about = format!("{version}\n{}", machine.system);
-    let body = [description.as_str(), about.as_str(), more.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n");
-    let text = format!("{title}\n\n{body}\n");
+    let size = draft.picture.map(|[width, height]| format!("[A picture of the window, {width} x {height}]"));
+    let text = format!("{title}\n\n{}\n", body(&about, size.as_deref().unwrap_or_default()));
     // The title of an issue is on one line, and short.
     let title: String = title.chars().take(MAX_TITLE).collect();
-    let about = format!("{version}, {}", machine.system);
-    let link_of = |description: &str, more: &str, body: &str| match draft.kind {
-        Kind::Bug => link(&[("template", BUG_FORM), ("title", &title), ("version", &about), ("description", description), ("more", more)]),
-        Kind::Idea | Kind::Question => link(&[("title", &title), ("body", body)]),
+    let on_a_line = format!("{version}, {}", machine.system);
+    let link_of = |filled: &str| match draft.kind {
+        // Never the field `more` of the form: GitHub loses a picture pasted in a field that the link filled, and the picture,
+        // of LabCraft or of the user, is pasted there.
+        Kind::Bug => link(&[("template", BUG_FORM), ("title", &title), ("version", &on_a_line), ("description", filled)]),
+        Kind::Idea | Kind::Question => link(&[("title", &title), ("body", filled)]),
     };
-    let whole = link_of(&description, &more, &body);
+    let whole = link_of(&match draft.kind {
+        Kind::Bug => body("", ""),
+        Kind::Idea | Kind::Question => body(&about, draft.picture.map_or("", |_| PASTE_PICTURE)),
+    });
     // A title cut is whole in the text alone.
     let fits = encoded_again(&whole) <= MAX_LINK && text.starts_with(&format!("{title}\n"));
-    Report { link: if fits { whole } else { link_of(PASTE, "", PASTE) }, text, fits }
+    Report { link: if fits { whole } else { link_of(PASTE) }, text, fits }
 }
 
 /// The page of a new issue with these fields, those that are empty left out.

@@ -718,11 +718,11 @@ fn an_entry_keeps_the_selector_of_a_structure_that_gives_an_output_with_its_name
     assert_eq!(check(&done.after.replace('?', "false")), Vec::<String>::new(), "{}", done.shown());
 }
 
-/// `w`, which is the output `n` too, enters `t` beside the input `n`: `n` names both there, and `b` the input alone.
+/// `w`, which is the output `n` too, enters `t` beside the input `n`: `n -> t` names both there, and `n -> t.n` the input, whose name enters.
 #[test]
-fn an_entry_takes_another_name_of_its_value_at_the_edge() {
+fn an_entry_takes_the_name_of_its_value_at_the_edge() {
     let done = run(OUTPUT_AT_THE_EDGE, "wire.connect", json!({ "from": "w", "to": "j.x", "replace": true }));
-    assert!(done.leaves(&["wire n -> t.b via (16, 8) (16, 40)"]), "{}", done.shown());
+    assert!(done.leaves(&["wire n -> t.n via (16, 8) (16, 40)"]), "{}", done.shown());
 }
 
 /// An entry to a node that is no structure takes its input too: the place of an element of an array, or the name of a parameter, also when the
@@ -749,15 +749,15 @@ fn an_entry_goes_once_a_second_arm_yields_its_value_by_another_name() {
     assert!(done.leaves(&[]), "the entry can name two wires\n{}", done.shown());
 }
 
-/// A wire that has two names is one wire (spec 11): the entry still names it, and stays, when a second name of its value comes to cross the same
-/// edge, to go to the same `yield`, or to give the other bound of a range.
+/// The entry stays when a second name of its value comes to go to the same `yield`, or to give the other bound of a range: the two are one wire
+/// (spec 11). One that comes to cross the same edge has a wire of its own, beside which the entry names its input.
 #[test]
 fn an_entry_stays_when_a_second_name_of_its_value_reaches_the_same_input() {
     let crosses = NAMED_OUTSIDE.replace("    t = match", "    b = core.neg(h)\n    t = match").replace("n = core.abs(h)", "n = core.abs(x)");
     let yielded = NAMED_OUTSIDE.replace("t = match", "t, u = match").replace("yield n", "yield (n, x)").replace("yield 2.0", "yield (2.0, 1.0)");
     let mut wrong = Vec::new();
     for (case, program, id, params, expected) in [
-        ("an edge", crosses.as_str(), "node.reframe", json!({ "nodes": ["b"], "inside": "t", "arm": "true" }), "wire x -> t via (8, 8)"),
+        ("an edge", crosses.as_str(), "node.reframe", json!({ "nodes": ["b"], "inside": "t", "arm": "true" }), "wire x -> t.x via (8, 8)"),
         ("a `yield`", yielded.as_str(), "wire.connect", json!({ "from": "h", "to": "t", "arm": "true", "replace": true }), "wire x -> t via (8, 8)"),
         ("a range", RANGE, "wire.connect", json!({ "from": "h", "to": "n.i.1", "replace": true }), "wire s -> n via (8, 8)"),
     ] {

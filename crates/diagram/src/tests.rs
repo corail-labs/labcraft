@@ -7,6 +7,7 @@ mod back;
 mod branches;
 mod constants;
 mod crossings;
+mod discs;
 mod entries;
 mod fields;
 mod function_edge;

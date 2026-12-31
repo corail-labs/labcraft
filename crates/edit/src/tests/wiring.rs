@@ -70,6 +70,32 @@ fn replacing_an_array_drops_the_routes_of_each_value_it_read() {
     gives(&before, replace("row", "p.0"), &body.replace("[[x, z]]", "[row]"));
 }
 
+/// Commands.md 6.7 and spec 11 (#1388): replacing a `next` bound by a labelled node drops its `wire` entry,
+/// and the `layout` section when it holds nothing else. An already-wrong entry stays, and an entry whose
+/// label still reaches the loop by another `next` stays.
+#[test]
+fn replacing_a_bound_next_removes_its_wire_route() {
+    let before = "use core\n\nfn f(x: f64, z: f64, vs: [f64]) -> (y: f64) {\n    total = for v in vs, carry sum = z {\n        #inc: next sum = core.add(sum, v)\n    }\n    y = total\n}\n\nlayout {\n    wire #inc -> total via (10, 10)\n}\n";
+    let with_constant = "use core\n\nfn f(x: f64, z: f64, vs: [f64]) -> (y: f64) {\n    total = for v in vs, carry sum = z {\n        #inc: _ = core.add(sum, v)\n        next sum = 1.0\n    }\n    y = total\n}\n";
+    let with_wire = "use core\n\nfn f(x: f64, z: f64, vs: [f64]) -> (y: f64) {\n    total = for v in vs, carry sum = z {\n        #inc: _ = core.add(sum, v)\n        next sum = v\n    }\n    y = total\n}\n";
+    gives(before, replace_with_constant("total.next.sum"), with_constant);
+    gives(before, replace("v", "total.next.sum"), with_wire);
+
+    let named = before.replace("wire #inc -> total via (10, 10)", "wire #inc -> total.sum via (10, 10)");
+    gives(&named, replace_with_constant("total.next.sum"), with_constant);
+    gives(&named, replace("v", "total.next.sum"), with_wire);
+
+    // An entry that was already wrong before the command stays as it is.
+    let stale = "use core\n\nfn f(x: f64, z: f64, vs: [f64]) -> (y: f64) {\n    total = for v in vs, carry sum = z {\n        #inc: next sum = core.add(sum, v)\n        #other: _ = core.abs(v)\n    }\n    y = total\n}\n\nlayout {\n    wire #inc -> total via (10, 10)\n    wire #other -> total via (20, 20)\n}\n";
+    let stale_after = "use core\n\nfn f(x: f64, z: f64, vs: [f64]) -> (y: f64) {\n    total = for v in vs, carry sum = z {\n        #inc: _ = core.add(sum, v)\n        #other: _ = core.abs(v)\n        next sum = 1.0\n    }\n    y = total\n}\n\nlayout {\n    wire #other -> total via (20, 20)\n}\n";
+    gives(stale, replace_with_constant("total.next.sum"), stale_after);
+
+    // A label that still reaches the loop by another `next` keeps its unnamed entry.
+    let two_carries = "use core\n\nfn f(z: f64, vs: [f64]) -> (y: f64, q: f64) {\n    y, q = for v in vs, carry sum = z, carry other = z {\n        #step: next sum, next other = pair(sum, v)\n    }\n}\n\nlayout {\n    wire #step -> y via (10, 10)\n}\n";
+    let two_after = "use core\n\nfn f(z: f64, vs: [f64]) -> (y: f64, q: f64) {\n    y, q = for v in vs, carry sum = z, carry other = z {\n        #step: _, next other = pair(sum, v)\n        next sum = 1.0\n    }\n}\n\nlayout {\n    wire #step -> y via (10, 10)\n}\n";
+    gives(two_carries, replace_with_constant("y.next.sum"), two_after);
+}
+
 fn replace_with_constant(to: &str) -> Op {
     Op::InputSetConstant {
         file: FILE.to_owned(),

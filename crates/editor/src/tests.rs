@@ -19,6 +19,7 @@ mod clicks;
 mod coming_back;
 mod constants;
 mod corners;
+mod discs;
 mod edge_scroll;
 mod events;
 mod function_edge;
@@ -259,12 +260,14 @@ fn the_mark_of_an_error_shows_with_its_arm() {
     let mut canvas = Canvas::new();
     canvas.set_drawing(Arc::new(drawing), false);
     canvas.set_viewport(1.0, Vec2::ZERO);
-    let ink = Theme::Light.color("mark.invalid");
+    // Not the disc of its tab, which shows with every arm and has the ink of its `!` too.
+    let (ink, of_a_disc) = (Theme::Light.color("mark.invalid"), Theme::Light.color("badge.text"));
+    let has = |mesh: &egui::Mesh, ink| mesh.vertices.iter().any(|vertex| vertex.color == ink);
     let mut marked = |arm: usize, time: f64| {
         let shown = Shown { arms: [(structure.clone(), arm)].into(), ..Shown::default() };
         frame(&ctx, &mut canvas, &shown, input(time));
         let (painted, _) = frame(&ctx, &mut canvas, &shown, input(time + 0.05));
-        leaves(&painted).iter().any(|shape| matches!(shape, Painted::Mesh(mesh) if mesh.vertices.iter().any(|vertex| vertex.color == ink)))
+        leaves(&painted).iter().any(|shape| matches!(shape, Painted::Mesh(mesh) if has(mesh, ink) && !has(mesh, of_a_disc)))
     };
     assert_eq!([marked(1, 0.0), marked(0, 1.0), marked(2, 2.0)], [true, false, false]);
 }
@@ -541,8 +544,7 @@ fn a_concave_polygon_is_cut_into_its_ears() {
     // (80 - 448) + (448 - 560) + (112 - 448) + (448 - 16) = -384, half of it 192.
     let points = [Pos2::new(4.0, 28.0), Pos2::new(16.0, 20.0), Pos2::new(28.0, 28.0), Pos2::new(16.0, 4.0)];
     let mut mesh = egui::epaint::Mesh::default();
-    let mut tessellator = egui::epaint::Tessellator::new(1.0, egui::epaint::TessellationOptions::default(), [1, 1], Vec::new());
-    paint::fill_polygon(&points, Color32::WHITE, &mut tessellator, &mut mesh);
+    paint::fill_polygon(&points, Color32::WHITE, &mut mesh);
     let area: f32 = mesh
         .indices
         .chunks(3)
@@ -552,6 +554,54 @@ fn a_concave_polygon_is_cut_into_its_ears() {
         })
         .sum();
     assert_eq!(area, 192.0);
+}
+
+#[test]
+fn a_concave_polygon_past_512_points_covers_its_area() {
+    let mesh_area = |points: &[Pos2]| {
+        let mut mesh = egui::epaint::Mesh::default();
+        paint::fill_polygon(points, Color32::WHITE, &mut mesh);
+        mesh.indices
+            .chunks(3)
+            .map(|triangle| {
+                let [a, b, c] = [0, 1, 2].map(|corner| mesh.vertices[triangle[corner] as usize].pos);
+                ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() / 2.0
+            })
+            .sum::<f32>()
+    };
+    // A comb of 128 teeth (514 points): 128 teeth of 1 x 1 plus a base of 255 x 1 = 383.
+    let mut points = Vec::with_capacity(514);
+    for i in 0..128 {
+        let x = (2 * i) as f32;
+        points.extend([Pos2::new(x, 1.0), Pos2::new(x, 0.0), Pos2::new(x + 1.0, 0.0), Pos2::new(x + 1.0, 1.0)]);
+    }
+    points.extend([Pos2::new(255.0, 2.0), Pos2::new(0.0, 2.0)]);
+    assert_eq!(points.len(), 514);
+    assert_eq!(mesh_area(&points), 383.0);
+
+    // The mirrored comb has corners lying exactly on ear edges and must cover the same area.
+    let mirrored: Vec<Pos2> = points.iter().map(|p| Pos2::new(-p.x, p.y)).collect();
+    assert_eq!(mesh_area(&mirrored), 383.0);
+}
+
+#[test]
+fn a_large_spiral_stops_at_the_ear_check_bound() {
+    let half = 2_048;
+    let mut points = Vec::with_capacity(half * 2);
+    for i in 0..half {
+        let theta = (i as f32) * 0.1;
+        let r = 40.0 + 16.0 * theta / std::f32::consts::TAU;
+        points.push(Pos2::new(r * theta.cos(), r * theta.sin()));
+    }
+    for i in (0..half).rev() {
+        let theta = (i as f32) * 0.1;
+        let r = 32.0 + 16.0 * theta / std::f32::consts::TAU;
+        points.push(Pos2::new(r * theta.cos(), r * theta.sin()));
+    }
+    let mut mesh = egui::epaint::Mesh::default();
+    let checks = paint::fill_polygon_bounded(&points, Color32::WHITE, &mut mesh, paint::MAX_EAR_CHECKS);
+    assert_eq!(checks, paint::MAX_EAR_CHECKS);
+    assert_eq!(mesh.indices.len(), (points.len() - 2) * 3);
 }
 
 #[test]
@@ -566,6 +616,89 @@ fn the_first_frame_fits_the_drawing_at_100_percent_at_most() {
     // Smaller than the canvas: centred.
     let size = Vec2::new(drawn.width as f32, drawn.height as f32) / 100.0;
     assert!((origin + (Vec2::new(1340.0, 560.0) / zoom - size) / 2.0).length() < 0.01, "{origin:?}");
+}
+
+/// Notation 7: the view of a function that opens. Where the whole holds at 75 % or more, that of a fit; else 100 % from its left
+/// edge, the middle of its inputs in the middle of the canvas as far as the drawing goes. The same again after a change of
+/// size, until a fit is asked.
+#[test]
+fn a_large_function_opens_at_100_percent_on_its_inputs() {
+    let ctx = context();
+    let canvas_size = Vec2::new(1340.0, 560.0);
+    let rows = |rows: usize, calls: usize| {
+        let list = |name: &str| (0..rows).map(|row| format!("{name}{row}: f64")).collect::<Vec<_>>().join(", ");
+        let mut text = format!("labcraft 1\n\nuse core\n\nfn main({}) -> ({}) {{\n", list("x"), list("y"));
+        for row in 0..rows {
+            for call in 0..calls {
+                let from = if call == 0 { format!("x{row}") } else { format!("r{row}s{}", call - 1) };
+                text.push_str(&format!("    r{row}s{call} = core.neg({from})\n"));
+            }
+            text.push_str(&format!("    y{row} = core.neg(r{row}s{})\n", calls - 1));
+        }
+        drawing(&(text + "}\n"), &ViewState::default())
+    };
+    let mut seen = [0, 0, 0];
+    for (count, calls) in [(1, 2), (1, 12), (1, 120), (4, 2), (8, 4), (8, 120), (30, 20)] {
+        let drawn = rows(count, calls);
+        let size = Vec2::new(drawn.width as f32, drawn.height as f32) / 100.0;
+        let whole = (canvas_size.x / size.x).min(canvas_size.y / size.y).min(1.0);
+        let mut fitted = Canvas::new();
+        fitted.set_drawing(drawn.clone(), false);
+        frame(&ctx, &mut fitted, &Shown::default(), input(0.0));
+        assert!((fitted.viewport().0 - whole).abs() < 0.001);
+        let mut canvas = Canvas::new();
+        canvas.set_drawing(drawn.clone(), false);
+        canvas.open();
+        frame(&ctx, &mut canvas, &Shown::default(), input(0.0));
+        let (zoom, origin) = canvas.viewport();
+        if whole >= 0.75 {
+            seen[0] += 1;
+            assert_eq!(canvas.viewport(), fitted.viewport(), "{count} by {calls}");
+        } else {
+            let heights: Vec<i64> =
+                (0..count).map(|row| drawn.ports.iter().find(|port| port.placed.is_none() && port.caption == format!("x{row}")).unwrap().y).collect();
+            let middle = (heights.iter().min().unwrap() + heights.iter().max().unwrap()) as f32 / 200.0;
+            let tall = size.y > canvas_size.y;
+            seen[if tall { 2 } else { 1 }] += 1;
+            let top = if tall { (middle - 280.0).max(0.0).min(size.y - 560.0) } else { (size.y - 560.0) / 2.0 };
+            assert_eq!((zoom, origin.x), (1.0, ((size.x - 1340.0) / 2.0).min(0.0)), "{count} by {calls}");
+            assert!((origin.y - top).abs() < 0.01, "{count} by {calls}: {origin:?}, not {top}");
+        }
+        assert_eq!(canvas.zoom_to_keep(), Some(None), "nobody chose it");
+        canvas.fit_again();
+        frame(&ctx, &mut canvas, &Shown::default(), input(0.1));
+        assert_eq!(canvas.viewport(), (zoom, origin));
+        canvas.fit();
+        canvas.fit_again();
+        frame(&ctx, &mut canvas, &Shown::default(), input(0.2));
+        assert_eq!(canvas.viewport(), fitted.viewport());
+    }
+    assert!(seen.iter().all(|&seen| seen > 0), "each of the three ways to open is met: {seen:?}");
+}
+
+/// Notation 2 and 7: that view starts at the left edge of the drawing, so the defaults, which stand outside of the frame, are seen
+/// whole, and so is the `?` of an input without one.
+#[test]
+fn a_large_function_opens_with_the_defaults_of_its_inputs_in_view() {
+    let ctx = context();
+    let mut text = String::from("labcraft 1\n\nuse core\n\nfn main(gain: f64 = 1234.5, x: f64) -> (y: f64) {\n    r0 = core.mul(x, gain)\n");
+    for call in 1..40 {
+        text.push_str(&format!("    r{call} = core.neg(r{})\n", call - 1));
+    }
+    text.push_str("    y = core.neg(r39)\n}\n");
+    let drawn = drawing(&text, &ViewState::default());
+    let mut canvas = Canvas::new();
+    canvas.set_drawing(drawn.clone(), false);
+    canvas.open();
+    frame(&ctx, &mut canvas, &Shown::default(), input(0.0));
+    let (zoom, origin) = canvas.viewport();
+    assert_eq!(zoom, 1.0, "too large to be shown whole");
+    let view = egui::Rect::from_min_size(origin.to_pos2(), Vec2::new(1340.0, 560.0));
+    let edge = drawn.ports.iter().find(|port| port.placed.is_none() && port.caption == "gain").expect("the input").x;
+    let boxed = drawn.ports.iter().filter_map(|port| port.constant).find(|area| area.0 < edge).expect("its default, left of the edge");
+    let (left, top, width, height) = (boxed.0 as f32 / 100.0, boxed.1 as f32 / 100.0, boxed.2 as f32 / 100.0, boxed.3 as f32 / 100.0);
+    let boxed = egui::Rect::from_min_size(egui::pos2(left, top), Vec2::new(width, height));
+    assert!(view.contains_rect(boxed), "{boxed:?} in {view:?}");
 }
 
 /// A selection given back comes into view when nothing of it is seen, a wire alone too; else the view stays.

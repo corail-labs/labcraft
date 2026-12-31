@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use egui::{Pos2, Rect, Response, Vec2};
-use labcraft_diagram::Drawing;
+use labcraft_diagram::{Drawing, style};
 
 /// The zooms the canvas allows, 1 for 100 %.
 pub const MIN_ZOOM: f32 = 0.05;
@@ -26,6 +26,8 @@ pub struct Viewport {
     pub origin: Vec2,
     /// Whether the viewport was set, by a fit or by the host; until then the next frame fits the drawing.
     pub fitted: bool,
+    /// The fit to come is the view of a function that opens: one too large to be read whole is not shown whole (notation 7).
+    pub opening: bool,
     /// When the zoom last changed.
     pub changed: f64,
     /// The host moved the zoom, as a gesture does: the next frame counts it as changed then.
@@ -38,7 +40,16 @@ pub struct Viewport {
 
 impl Default for Viewport {
     fn default() -> Self {
-        Viewport { zoom: 1.0, origin: Vec2::ZERO, fitted: false, changed: f64::NEG_INFINITY, zoom_moved: false, asked: None, chosen: false }
+        Viewport {
+            zoom: 1.0,
+            origin: Vec2::ZERO,
+            fitted: false,
+            opening: false,
+            changed: f64::NEG_INFINITY,
+            zoom_moved: false,
+            asked: None,
+            chosen: false,
+        }
     }
 }
 
@@ -76,10 +87,18 @@ impl Viewport {
         let sized = rect.width() > 0.0 && rect.height() > 0.0;
         if !self.fitted && sized {
             let size = bounds(drawing, (above, width)).size();
-            let zoom = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0)).clamp(MIN_ZOOM, 1.0);
-            self.zoom = zoom;
+            let whole = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0)).clamp(MIN_ZOOM, 1.0);
+            let readable = !self.opening || whole >= style::factor(style::names_zoom());
+            self.zoom = if readable { whole } else { 1.0 };
+            let room = rect.size() / self.zoom;
             // Centred, or from its corner when it is larger than the canvas.
-            self.origin = ((size - rect.size() / zoom) / 2.0).min(Vec2::ZERO) - Vec2::new(0.0, above);
+            self.origin = ((size - room) / 2.0).min(Vec2::ZERO) - Vec2::new(0.0, above);
+            if !readable
+                && room.y < size.y
+                && let Some(inputs) = middle_of_inputs(drawing)
+            {
+                self.origin.y = (inputs - room.y / 2.0).clamp(-above, size.y - above - room.y);
+            }
             self.fitted = true;
             self.changed = now;
             self.chosen = false;
@@ -132,6 +151,12 @@ impl Viewport {
 pub fn bounds(drawing: &Drawing, (above, width): (f32, f32)) -> Rect {
     let size = Vec2::new((drawing.width as f32 / 100.0).max(width), drawing.height as f32 / 100.0 + above);
     Rect::from_min_size(Pos2::new(0.0, -above), size)
+}
+
+/// The height of the middle of the inputs of the function on its frame, in units; none when it has no input.
+fn middle_of_inputs(drawing: &Drawing) -> Option<f32> {
+    let heights = || drawing.ports.iter().filter(|port| port.placed.is_none() && !port.input).map(|port| port.y);
+    Some((heights().min()? + heights().max()?) as f32 / 200.0)
 }
 
 /// Each node from its old place to its new one (notation 2.1).

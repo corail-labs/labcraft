@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::kept_entries::check;
-use super::{Author, ok, refused, session, text, wires_of};
+use super::{Author, Session, ok, refused, session, text, wires_of};
 
 /// `e` is read in an arm of `m` (`a`): the wire of `e` outside, up to the edge of `m`, is `e -> m` as long as it is alone.
 const ARMS: &str = "labcraft 1
@@ -469,10 +469,11 @@ fn the_routes_of_a_carry_inlined_stay_one_per_wire() {
     );
 }
 
-/// Spec 11: the names of a value are those of one wire, so the entry renamed goes also when the other one writes another name of its value
-/// (#1193). It stays beside an entry of another value that has one of these names where a body binds it again (R-3).
+/// Spec 11: each name of a value enters a structure by a wire of its own, and goes to each input of a node by one, so the entry renamed stays
+/// beside that of another name of its value (#1193, #1337). It stays too beside an entry of another value that has one of these names where a
+/// body binds it again (R-3).
 #[test]
-fn a_carry_inlined_leaves_one_entry_for_a_wire_with_two_names() {
+fn a_carry_inlined_leaves_one_entry_for_each_wire_of_a_value_with_two_names() {
     let small = |carry: &str, read: &str| {
         format!(
             "labcraft 1\n\nuse core\n\nfn h(n: i32) -> (y: i32) {{\n    h = n\n    b = for i in 0..3, carry f = {carry} {{\n{read}        next f = i\n    }}\n    y = n\n}}\n"
@@ -485,18 +486,18 @@ fn a_carry_inlined_leaves_one_entry_for_a_wire_with_two_names() {
         assert!(found.iter().all(|said| !said.starts_with("LC50")), "{found:?}\n{now}");
     };
     // Into the loop, and to a node of its body.
-    for (carry, other) in [("h", "n"), ("n", "h")] {
+    for (carry, other, [h, n]) in [("h", "n", ["(8, 8)", "(16, 16)"]), ("n", "h", ["(16, 16)", "(8, 8)"])] {
         inlined(
             carry,
             &format!("        s = [f, {other}]\n"),
             &[&format!("wire {carry} -> b.f via (8, 8)"), &format!("wire {other} -> b.{other} via (16, 16)")],
-            &[&format!("wire {other} -> #for_node.{other} via (16, 16)")],
+            &[&format!("wire h -> #for_node.h via {h}"), &format!("wire n -> #for_node.n via {n}")],
         );
     }
     let to_s = ["wire f -> s via (8, 8)", "wire n -> s via (16, 16)"];
-    // To a structure of the body, whose edge the value crosses once.
+    // To a structure of the body, whose edge the value crosses by each name.
     let arms = "        s = match i {\n            0 => {\n                a = core.add(f, n)\n                yield a\n            }\n            _ => yield 0\n        }\n";
-    inlined("h", arms, &to_s, &["wire n -> s via (16, 16)"]);
+    inlined("h", arms, &to_s, &["wire h -> s.h via (8, 8)", "wire n -> s.n via (16, 16)"]);
     // Two places of an array are two wires, and so are two inputs of a call and two values of a variadic parameter.
     inlined("h", "        s = [f, n]\n", &to_s, &["wire h -> s.0 via (8, 8)", "wire n -> s.1 via (16, 16)"]);
     inlined("h", "        s = core.add(f, n)\n", &to_s, &["wire h -> s.a via (8, 8)", "wire n -> s.b via (16, 16)"]);
@@ -510,7 +511,8 @@ fn a_carry_inlined_leaves_one_entry_for_a_wire_with_two_names() {
     // The value goes to the range of the loop too, so an entry names its input.
     let ranged = small("h", "        s = [f, n]\n").replace("0..3", "0..n");
     let entries = ["wire h -> b.f via (8, 8)", "wire n -> b.n via (16, 16)"];
-    keeps(&ranged, &entries, "structure.inline_carry", params.clone(), &["wire n -> #for_node.n via (16, 16)"]);
+    let after = ["wire h -> #for_node.h via (8, 8)", "wire n -> #for_node.n via (16, 16)"];
+    keeps(&ranged, &entries, "structure.inline_carry", params.clone(), &after);
     // The `n` of the body, which stands for another value there, keeps its entry, and so does the wire of `h`.
     let hidden = small("h", "        n = core.neg(i)\n        s = [f, n]\n");
     keeps(&hidden, &to_s, "structure.inline_carry", params.clone(), &["wire h -> s via (8, 8)", "wire n -> s.1 via (16, 16)"]);
@@ -712,6 +714,102 @@ fn a_wire_routed_takes_the_place_of_its_entry_by_another_name() {
         let others: Vec<&str> = after.iter().copied().filter(|entry| !entry.ends_with("via (200, 64)")).collect();
         keeps(&one(lines), before, "layout.arrange", json!({ "wires": [wire] }), &others);
     }
+}
+
+/// The entries before a command, the command with its parameters, and the entries after.
+type Run<'a> = (&'a [&'a str], (&'a str, Value), &'a [&'a str]);
+
+/// Spec 11 and commands.md 6.7: `k` and its second name `j` enter the loop by a wire each, so each has its route: a command that writes, takes
+/// away or follows that of one keeps the other, and `wire.route` offers two names that differ.
+#[test]
+fn each_name_of_a_value_that_enters_a_structure_keeps_its_own_route() {
+    let body = "labcraft 1\n\nuse core\n\nfn h(v: [f64], k: f64) -> (y: [f64]) {\n    j = k\n    y = for x in v {\n        a = core.add(x, k)\n        b = core.mul(a, j)\n        collect b\n    }\n}\n";
+    // No route goes through the first point of the other, which would be its junction.
+    let [first, second, by_first] = ["wire k -> y.k via (8, 8)", "wire j -> y.j via (24, 400)", "wire k -> y.j via (24, 400)"];
+    let route = |wire: &str| ("wire.route", json!({ "wire": wire, "via": [[200, 64]] }));
+    let (first_now, second_now) = ("wire k -> y.k via (200, 64)", "wire k -> y.j via (200, 64)");
+    let delete = |node: &str| ("node.delete", json!({ "nodes": [node] }));
+    let arrange = |wire: &str| ("layout.arrange", json!({ "wires": [wire] }));
+    let rows: [Run; 14] = [
+        (&[], route("k -> y.k"), &[first_now]),
+        (&[], route("k -> y.j"), &[second_now]),
+        (&[], route("j -> y.j"), &[second_now]),
+        (&[second], route("k -> y.k"), &[second, first_now]),
+        (&[first], route("j -> y.j"), &[second_now, first]),
+        (&[first, second], route("k -> y.j"), &[second_now, first]),
+        (&[first, by_first], route("k -> y.k"), &[by_first, first_now]),
+        (&[first, second], arrange("k -> y.k"), &[second]),
+        (&[first, second], arrange("j -> y.j"), &[first]),
+        (&[first, second], delete("a"), &[second]),
+        (&[first, second], delete("b"), &[first]),
+        (&[first, by_first], delete("b"), &[first]),
+        (&[by_first], ("value.rename", json!({ "value": "j", "name": "p" })), &["wire k -> y.p via (24, 400)"]),
+        (&[first, second], ("signature.rename", json!({ "terminal": "input k", "name": "p" })), &[second, "wire p -> y.p via (8, 8)"]),
+    ];
+    for (before, (command, params), after) in rows {
+        let mut before = before.to_vec();
+        before.sort_unstable();
+        let now = keeps(body, &before, command, params, after);
+        assert!(!check(&now).iter().any(|found| found.contains("(11)")), "{command}: {:?}\n{now}", check(&now));
+    }
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", body);
+    let error = refused(&mut session, &Author::User, "wire.route", json!({ "file": "h.lcf", "wire": "k -> y", "via": [[8, 8]] }));
+    assert_eq!(error.code, "edit.ambiguous", "{}", error.to_json());
+    assert_eq!(error.expected, ["k -> y.k", "k -> y.j"], "{}", error.to_json());
+    // `j` alone is read inside: each name of the value is that of its wire, which needs no input.
+    let alone = body.replace("core.add(x, k)", "core.add(x, 1.0)");
+    for wire in ["k -> y", "k -> y.k", "k -> y.j", "j -> y.j"] {
+        keeps(&alone, &[], "wire.route", json!({ "wire": wire, "via": [[200, 64]] }), &["wire k -> y via (200, 64)"]);
+    }
+}
+
+/// Spec 11 and commands.md 6.7: whatever the names of a value and the structures that they enter, `wire.route` takes each wire that the drawing
+/// brings into a structure, by the name that the drawing gives it, and once all are routed each has the points asked for it and `check` finds
+/// no fault in the entries.
+#[test]
+fn every_wire_into_a_structure_takes_a_route_beside_those_of_the_other_names() {
+    let of = |lines: &str| {
+        format!("labcraft 1\n\nuse core\n\nfn h(v: [f64], k: f64, c: bool) -> (y: [f64], z: f64) {{\n    j = k\n    i = j\n{lines}}}\n")
+    };
+    let sum = |reads: &str| format!("    z = 1.0\n    y = for x in v {{\n        s = [x, {reads}]\n        collect x\n    }}\n");
+    let nested = "    z = k\n    y = for x in v {\n        inner = for w in v {\n            s = [w, i, j, z]\n            last w\n        }\n        a = core.add(k, inner)\n        collect a\n    }\n";
+    let arms = "    z = 1.0\n    d = c\n    y = match c {\n        true => {\n            s = [k, i]\n            t = [c, d]\n            yield s\n        }\n        false => yield [j]\n    }\n";
+    let carried = "    z = 1.0\n    e, y = for x in v, carry k = k, carry m = j {\n        s = [x, m, i, j]\n        n = core.add(k, 1.0)\n        next k = n\n        next m = x\n        collect x\n    }\n";
+    let programs = [
+        (of(&sum("k, j, i")), 4),
+        (of(&sum("i, k")), 3),
+        (of(&sum("i, j")), 3),
+        (of(&sum("i")), 2),
+        (of(nested), 10),
+        (of(arms), 4),
+        (of(carried), 7),
+        (of(&sum("k")) + "\nlayout {\n    input y.i at 200\n    input y.j at 248\n}\n", 4),
+    ];
+    let mut wrong = Vec::new();
+    for (program, count) in programs {
+        let (mut session, memory) = session();
+        memory.put("/p/h.lcf", program.as_str());
+        let of_wires = |session: &mut Session, text: &str| -> Vec<(String, bool)> {
+            let drawing = super::drawn(session, "h.lcf", text);
+            let wires = drawing.groups.iter().filter_map(|group| group.wire.as_ref());
+            let entries = wires.flat_map(|wire| wire.entries.iter().zip(&wire.vias).map(|(entry, via)| (entry.clone().unwrap_or_default(), *via)));
+            entries.filter(|(entry, _)| ["-> y.", "-> e.", "-> inner."].iter().any(|end| entry.contains(end) && !entry.ends_with(".0"))).collect()
+        };
+        let names: Vec<String> = of_wires(&mut session, &program).into_iter().map(|(name, _)| name).collect();
+        for (at, wire) in names.iter().enumerate() {
+            ok(&mut session, "wire.route", json!({ "file": "h.lcf", "wire": wire, "via": [[8 + 8 * at, 800 + 40 * at]] }));
+        }
+        let now = text(&memory, "/p/h.lcf");
+        let faults: Vec<String> =
+            check(&now).into_iter().filter(|found| ["LC5004", "LC5006", "LC5007"].iter().any(|code| found.starts_with(code))).collect();
+        let automatic: Vec<String> = of_wires(&mut session, &now).into_iter().filter(|(_, routed)| !routed).map(|(name, _)| name).collect();
+        let lost = (0..names.len()).filter(|at| !now.contains(&format!("via ({}, {})", 8 + 8 * at, 800 + 40 * at))).count();
+        if names.len() != count || !faults.is_empty() || !automatic.is_empty() || lost > 0 {
+            wrong.push(format!("{names:?}, not {count}; {faults:?}; without a route: {automatic:?}; {lost} lost\n{now}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} programs\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// The type of the output `y` of a function and its lines, its entries, what is arranged, and the entries left.

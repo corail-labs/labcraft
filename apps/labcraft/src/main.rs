@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, OnceLock};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use craft_dialogs::{Answer, Dialogs, FileDialog};
 use craft_settings::{LoadReport, Location, MergeRule, OpenOptions, Settings, SettingsStore};
@@ -33,6 +33,8 @@ use labcraft::args::{self, Asked, Options};
 use labcraft::examples;
 use labcraft::frames::{self, Frames};
 use labcraft::install::{self, Installer, Step};
+use labcraft::reopen;
+use labcraft::send::Sender;
 use labcraft::session::{self, Handle, Opening};
 use labcraft::target;
 use labcraft::updates::Checker;
@@ -40,6 +42,7 @@ use labcraft_diagram::style;
 use labcraft_editor::Canvas;
 use labcraft_engine::settings as keyed;
 use labcraft_engine::view::export::Export;
+use labcraft_engine::workspace::Held;
 use labcraft_ide::catalog::{FOLDERS, Folder};
 use labcraft_ide::{Host, Ide, Lasting, LeftOpen, Notice, Outward, Reply, StartList};
 use serde::{Deserialize, Serialize};
@@ -54,6 +57,10 @@ const PANICKED: u8 = 101;
 /// The panic that stopped the program (#701): the first of the main thread, where the window turns. Those of the other
 /// threads, which the session and the agents catch, never reach it.
 static WINDOW_PANIC: OnceLock<String> = OnceLock::new();
+
+/// How long `labcraft FILE` waits for a window that is opening its project *(proposed)* (cli.md 8), and how often it looks.
+const OPENING_WAIT: Duration = Duration::from_secs(30);
+const OPENING_LOOK: Duration = Duration::from_millis(50);
 
 /// At most this many recent projects on the start page *(proposed)* (ide.md 10).
 const MAX_RECENT: usize = 12;
@@ -391,22 +398,26 @@ fn open() -> ExitCode {
             let _ = writeln!(std::io::stdout(), "labcraft {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
+        Asked::Finish(finish) => return if reopen::finish(&finish) { ExitCode::SUCCESS } else { ExitCode::FAILURE },
         Asked::Open(options) => options,
     };
     // A file opens its project, and shows it (cli.md 8).
     if let Some(path) = options.folder.take() {
         match target::resolve(&path) {
             Ok(target) => {
-                options.folder = Some(target.folder);
+                // Whole, however it was typed: what a project had open is kept under its folder, and found again from any folder.
+                options.folder = Some(std::path::absolute(&target.folder).unwrap_or(target.folder));
                 options.file = target.file;
             }
             Err(message) => return wrong_usage(&message),
         }
     }
-    if let (Some(folder), Some(file)) = (&options.folder, &options.file)
-        && shown_by_its_window(folder, file)
-    {
-        return ExitCode::SUCCESS;
+    let mut turn = None;
+    if let (Some(folder), Some(file)) = (&options.folder, &options.file) {
+        turn = wait_for_turn(folder);
+        if shown_by_its_window(folder, file) {
+            return ExitCode::SUCCESS;
+        }
     }
     // Who draws the frame (ide.md 2, "the top bar is the title bar"): the app's bar where the desktop allows it, as VS
     // Code does; `LABCRAFT_TITLEBAR=system` (or `app`) overrides it.
@@ -445,7 +456,7 @@ fn open() -> ExitCode {
                 // The links the window opens (a release page, the issue of a panel to come) go to the browser of the system.
                 .open_links(craft_platform::open::open_external);
             craft_ui_shell::shell::embed::install(&creation.egui_ctx, install, &fonts())?;
-            Ok(Box::new(App::new(&creation.egui_ctx, options)))
+            Ok(Box::new(App::new(&creation.egui_ctx, options, turn)))
         }),
     );
     match started {
@@ -555,6 +566,27 @@ fn shown_by_its_window(folder: &Path, file: &str) -> bool {
     labcraft_cli::attach::find(&root).is_some_and(|entry| labcraft_cli::attach::show(&entry, file).is_ok())
 }
 
+/// The turn of this process to open the project at `folder` (cli.md 8), none while another process holds it. An error,
+/// with no channel or no lock there: the project opens without it.
+fn turn_of(folder: &Path) -> Result<Option<Held>, String> {
+    let root = std::fs::canonicalize(folder).map_err(|error| error.to_string())?;
+    let channel = labcraft_cli::attach::folder().ok_or("there is no channel")?;
+    labcraft_cli::attach::turn(&channel, &root)
+}
+
+/// As [`turn_of`], once a window that is opening the project is there, or did not open it. None after [`OPENING_WAIT`].
+fn wait_for_turn(folder: &Path) -> Option<Held> {
+    let mut waited = Duration::ZERO;
+    loop {
+        let Ok(turn) = turn_of(folder) else { return None };
+        if turn.is_some() || waited >= OPENING_WAIT {
+            return turn;
+        }
+        std::thread::sleep(OPENING_LOOK);
+        waited = waited.saturating_add(OPENING_LOOK);
+    }
+}
+
 /// What a dialog was asked for.
 enum Ask {
     Open,
@@ -577,6 +609,8 @@ struct Pending {
     said: Option<String>,
     /// What the project had open when it was last shown.
     left: Option<LeftOpen>,
+    /// Held until the channel is open, so that `labcraft FILE` finds it (cli.md 8).
+    turn: Option<Held>,
 }
 
 /// A copy of the examples, there now.
@@ -632,16 +666,22 @@ struct App {
     timing: Option<Timing>,
     /// The files that `labcraft FILE` asked to show, taken from the channel, shown by the next `ui` (cli.md 8).
     shows: Vec<String>,
+    /// The turn to open the project of the command line, until it is being opened.
+    turn: Option<Held>,
     /// The checks for a newer version (ide.md 2).
     updates: Checker,
+    /// `Send` of a report, on its way (ide.md 2).
+    sender: Sender,
     /// `Install now` on its way: the download of the MSI (ide.md 2).
     installer: Option<Installer>,
     /// A download cancelled, until its thread ends: a new one waits for it.
     cancelled: Option<Installer>,
+    /// `msiexec` being started, off the thread of the window: whether it runs, and the window closes.
+    handing: Option<Receiver<Result<(), String>>>,
 }
 
 impl App {
-    fn new(ctx: &egui::Context, options: Options) -> App {
+    fn new(ctx: &egui::Context, options: Options, turn: Option<Held>) -> App {
         let (mut prefs, report) = SettingsStore::<Prefs>::open(Location::Auto);
         let (mut keys, problem) = labcraft_cli::user_settings::read();
         let mut taken = prefs.get().clone();
@@ -681,13 +721,18 @@ impl App {
             connecting: None,
             timing: std::env::var_os(frames::VARIABLE).is_some().then(Timing::new),
             shows: Vec::new(),
+            turn,
             updates: Checker::of_the_process(),
+            sender: Sender::of_the_process(),
             installer: None,
             cancelled: None,
+            handing: None,
         };
         app.ide.set_connects_agents(true);
         app.ide.set_reaches_hardware(true);
         app.ide.set_checks_updates(true);
+        app.ide.set_sends_reports(app.sender.sends());
+        app.ide.set_opens_after_update(!reopen::is_administrator());
         app.ide.set_machine(labcraft_cli::machine::machine());
         app.settings_problem(problem);
         app.ide.set_lasting(Lasting::Window, not_kept(&report));
@@ -695,13 +740,42 @@ impl App {
             app.save_window();
         }
         app.recent_changed(ctx);
+        let said = app.updated();
         if let Some(folder) = app.options.folder.clone() {
             let file = app.options.file.take();
-            app.open(ctx, &folder, false, file, None);
+            app.open(ctx, &folder, false, file, said);
         } else {
-            app.start.problem = app.lost.take();
+            app.start.problem = app.lost.take().or(said);
         }
         app
+    }
+
+    /// The Windows Installer after which this window opens again did not end with 0 (ide.md 2): why, in the dialog of the
+    /// update, or the line to say once the project is open.
+    fn updated(&mut self) -> Option<String> {
+        let code = self.options.after_update.take()?;
+        match reopen::said(code, env!("CARGO_PKG_VERSION"), &std::env::temp_dir().join(install::FOLDER))? {
+            reopen::Said::Line(line) => Some(line),
+            reopen::Said::Stopped(why) => {
+                self.ide.update_failed(why);
+                None
+            }
+        }
+    }
+
+    /// What opens this window again on what it shows, from any folder: the options it was given, and its project.
+    fn again(&self) -> Options {
+        let whole = |path: &PathBuf| std::path::absolute(path).unwrap_or_else(|_| path.clone());
+        let folder = self.folder.as_ref().or(self.opening.as_ref().map(|opening| &opening.folder));
+        Options {
+            folder: folder.map(whole),
+            file: None,
+            lib_paths: self.options.lib_paths.iter().map(whole).collect(),
+            // Not when the user changed it since.
+            theme: self.options.theme.filter(|_| self.theme_given(&self.ide.prefs().settings).is_some()),
+            style: self.options.style.as_ref().map(whole),
+            after_update: None,
+        }
     }
 
     /// Opens a project, on `file` when it is given: in this window when it shows the start page, in a window of its own
@@ -733,10 +807,11 @@ impl App {
             gesture_wait: labcraft_engine::gesture::WAIT,
         };
         let wake = ctx.clone();
+        let turn = self.turn.take().or_else(|| turn_of(folder).ok().flatten());
         match Handle::spawn(opening, Box::new(move || wake.request_repaint())) {
             Ok((handle, reply)) => {
                 self.start.problem = None;
-                self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply, said, left });
+                self.opening = Some(Pending { folder: folder.to_path_buf(), file, handle, reply, said, left, turn });
             }
             Err(error) => self.not_opened(folder, &error.to_string()),
         }
@@ -775,13 +850,8 @@ impl App {
                 return;
             }
         };
-        for lib_path in &self.options.lib_paths {
-            command.arg("--lib-path").arg(lib_path);
-        }
-        if let Some(style) = &self.options.style {
-            command.arg("--style").arg(style);
-        }
-        command.arg("--").arg(file.map_or_else(|| folder.to_path_buf(), |file| folder.join(file)));
+        let target = file.map_or_else(|| folder.to_path_buf(), |file| folder.join(file));
+        command.args(Options { folder: Some(target), theme: None, ..self.options.clone() }.command_line());
         if let Err(error) = command.spawn() {
             self.ide.say(format!("a window of its own for {}: {error}", folder.display()));
         }
@@ -798,7 +868,7 @@ impl App {
                     "{} — LabCraft",
                     pending.folder.file_name().map_or(folder.clone(), |name| name.to_string_lossy().into_owned())
                 )));
-                self.open_channel(ctx, &pending.folder, &pending.handle);
+                self.open_channel(ctx, &pending.folder, &pending.handle, pending.turn);
                 let examples = examples::is_copy(&pending.folder);
                 self.ide.set_examples(examples);
                 // A copy of the examples opened in a window of its own says where it is too: the user looks there. Before the file,
@@ -849,8 +919,9 @@ impl App {
     }
 
     /// Opens the channel of the agents of the project at `folder` (ide.md 8), off the thread of the window: it waits for
-    /// the session, and on Windows for `icacls`. What fails is said, and the window works without it.
-    fn open_channel(&mut self, ctx: &egui::Context, folder: &Path, handle: &Handle) {
+    /// the session, and on Windows for `icacls`. What fails is said, and the window works without it. `turn` is let go
+    /// then: the channel is there, or will not be.
+    fn open_channel(&mut self, ctx: &egui::Context, folder: &Path, handle: &Handle, turn: Option<Held>) {
         let root = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
         let sender = handle.sender();
         let wake = ctx.clone();
@@ -865,6 +936,7 @@ impl App {
                 Some(served) => Channel::open(&root, sender, served, agents),
                 None => Err("the session did not answer".to_owned()),
             };
+            drop(turn);
             let _ = opened.send(channel);
             wake.request_repaint();
         });
@@ -989,6 +1061,7 @@ impl App {
                 self.dialogs.ask(dialog, Ask::Export(function, export));
             }
             Outward::ConnectAgent => self.connect_agents(ctx),
+            Outward::SendReport(report) => self.sender.send(report, waker(ctx)),
             Outward::InstallUpdate(version) => self.install(ctx, &version),
             Outward::CancelUpdate => {
                 if let Some(installer) = self.installer.take() {
@@ -1025,8 +1098,40 @@ impl App {
         }
     }
 
-    /// What the download of the MSI did since the last frame: its progress, or, once it matches, `msiexec` started and
-    /// the window closed (ide.md 2).
+    /// `msiexec` on the MSI downloaded, and what opens LabCraft again after it (ide.md 2), off the thread of the window.
+    fn hand_over(&mut self, ctx: &egui::Context, msi: PathBuf) {
+        self.ide.update_starting();
+        let options = self.again();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new().name("labcraft-hand-over".to_owned()).spawn(move || {
+            let _ = sender.send(reopen::hand_over(&msi, options));
+            wake.request_repaint();
+        });
+        match spawned {
+            Ok(_) => self.handing = Some(receiver),
+            Err(error) => self.ide.update_failed(format!("the Windows Installer cannot start ({error})")),
+        }
+    }
+
+    /// Whether `msiexec` runs, once it is known: then the window closes. Its runs stop with it; Windows Installer goes on
+    /// alone.
+    fn handed(&mut self, ctx: &egui::Context) {
+        let Some(handing) = &self.handing else { return };
+        let started = match handing.try_recv() {
+            Ok(started) => started,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("the Windows Installer cannot start (a bug of LabCraft)".to_owned()),
+        };
+        self.handing = None;
+        match started {
+            Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Err(why) => self.ide.update_failed(why),
+        }
+    }
+
+    /// What the download of the MSI did since the last frame: its progress, or, once it matches, `msiexec` being started
+    /// (ide.md 2).
     fn installing(&mut self, ctx: &egui::Context) {
         let Some(installer) = &self.installer else { return };
         for step in installer.steps() {
@@ -1034,11 +1139,7 @@ impl App {
                 Step::Downloading(done, total) => self.ide.update_downloading(done, total),
                 Step::Ready(msi) => {
                     self.installer = None;
-                    match install::msiexec(&msi).spawn() {
-                        // Its runs stop with the window; Windows Installer goes on alone.
-                        Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                        Err(error) => self.ide.update_failed(format!("the Windows Installer cannot start ({error})")),
-                    }
+                    self.hand_over(ctx, msi);
                     return;
                 }
                 Step::Failed(why) => {
@@ -1308,6 +1409,8 @@ impl eframe::App for App {
 
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.take_shows(ctx);
+        // Here and not in `ui`, which a window minimized meanwhile does not get: it would hold the installed program.
+        self.handed(ctx);
         craft_ui_shell::shell::embed::logic(ctx, || craft_ui_shell::shell::embed::CloseDecision::Close);
     }
 
@@ -1360,6 +1463,9 @@ impl eframe::App for App {
             if let (Some(labcraft_editor::Intent::Move { nodes, by }), Some(project)) = (timing.drive(canvas, now), &self.project) {
                 self.ide.ask_canvas_move(project, function, &nodes, by);
             }
+        }
+        if let Some(end) = self.sender.ended() {
+            self.ide.report_sent(end);
         }
         let by_itself = self.ide.checks_updates_by_itself();
         let found = self.updates.tick(SystemTime::now(), by_itself, waker(&ctx));

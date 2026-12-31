@@ -252,6 +252,9 @@ mod tests {
             unit: None,
             variants: Arc::from(Vec::<String>::new()),
             kinds: Arc::from(Vec::<String>::new()),
+            ty: None,
+            shows: false,
+            heard: false,
         }
     }
 
@@ -264,6 +267,8 @@ mod tests {
             warnings: 0,
             needs: needs.iter().map(|name| (*name).to_owned()).collect(),
             inputs: inputs.iter().map(|name| (*name).to_owned()).collect(),
+            defaults: Vec::new(),
+            misread: None,
             refused: None,
             external: false,
             live: true,

@@ -333,20 +333,18 @@ fn a_bend_of_a_yield_drawn_again_is_kept_with_the_arms_in_tabs() {
     }
 }
 
-/// Read inside by a second name too (`n = g`), the value enters the structure by two wires of one name outside, `g -> y.g`, which no command
-/// tells apart: the wire is written without the bend outside. Once the new wire takes the one reader of `n`, a single wire enters.
+/// Read inside by a second name too (`n = g`), the value enters the structure by a wire for each name, `g -> y.g` and `g -> y.n`, so the bend
+/// outside goes to that of `g`, also once the new wire takes the one reader of `n`.
 #[test]
-fn a_bend_outside_of_a_structure_that_reads_a_second_name_of_the_value_is_left_out() {
-    let said = "1 bend left out: the file cannot keep them where the wire goes";
-    for (first, second, names, tips) in [("g", "n", &[][..], &[said][..]), ("n", "g", &["g -> y.g"][..], &[][..])] {
+fn a_bend_outside_of_a_structure_that_reads_a_second_name_of_the_value_is_kept() {
+    for (first, second) in [("g", "n"), ("n", "g")] {
         let text = format!(
             "labcraft 1\n\nuse core\n\nfn main(g: f64, mode: i32) -> (y: f64) {{\n    n = g\n    y = match mode {{\n        0 => {{\n            a = core.mul(2.0, {first})\n            yield a\n        }}\n        _ => {{\n            b = core.add(2.0, {second})\n            yield g\n        }}\n    }}\n}}\n"
         );
         let low = below(&drawing(&text, &ViewState::default()));
         let intents = asked_by(&text, |drawing| vec![given(drawing, "g"), on_grid(drawing, (40, low)), port_of(drawing, "a.b", true)]);
-        let routes = names.iter().map(|name| ((*name).to_owned(), vec![(40, low)])).collect();
-        assert!(intents.contains(&wired("g", "a.b", true, routes)), "{intents:?}\n{text}");
-        assert_eq!(left_out(&intents), tips, "{text}");
+        assert!(intents.contains(&wired("g", "a.b", true, vec![("g -> y.g".to_owned(), vec![(40, low)])])), "{intents:?}\n{text}");
+        assert_eq!(left_out(&intents), Vec::<&str>::new(), "{text}");
     }
 }
 

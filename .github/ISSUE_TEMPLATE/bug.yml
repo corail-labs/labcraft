@@ -28,5 +28,6 @@ body:
     attributes:
       label: More
       description: |
-        The smallest program that shows the problem (paste the `.lcf` text in a block of code), a picture, the output, and
-        how to answer you if it is not here.
+        Paste the picture here: Ctrl+V, or Cmd+V on a Mac. LabCraft put it on the clipboard if you ticked it. Then the
+        smallest program that shows the problem (paste the `.lcf` text in a block of code), the output, and how to answer
+        you, if they are not above.

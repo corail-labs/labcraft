@@ -250,3 +250,73 @@ fn the_end_of_an_open_wire_leaves_the_body_of_a_node_to_the_node() {
         assert_eq!((selects(&intents), canvas.open_focus.is_none()), (Some("a"), true), "{zoom}: {intents:?}");
     }
 }
+
+/// Notation 2.6 (#1387): when two parallel wires are both within reach, a click on each selects the nearest one,
+/// whichever comes first in the drawing; a click equidistant from both takes the first in the drawing.
+#[test]
+fn a_click_between_two_parallel_wires_within_reach_takes_the_nearest_one() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(x: f64, n: f64) -> (y: f64) {\n    y = core.add(x, n)\n}\n\nlayout {\n    node y at (160, 40)\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let group_of = |wire_name: &str| {
+        drawn
+            .groups
+            .iter()
+            .enumerate()
+            .find_map(|(index, group)| {
+                let wire = group.wire.as_ref()?;
+                wire.named.iter().any(|named| named.wire == wire_name).then_some((index, wire))
+            })
+            .unwrap_or_else(|| panic!("no wire {wire_name}"))
+    };
+    let (first_group, first_wire) = group_of("x -> y.a");
+    let (second_group, second_wire) = group_of("n -> y.b");
+    let first_name = if first_group < second_group { "x -> y.a" } else { "n -> y.b" };
+
+    // Pick a horizontal segment on each wire that overlaps in x and is far enough from the terminals of `y` and the frame.
+    let horizontal = |wire: &labcraft_diagram::WireOf| {
+        wire.readers
+            .iter()
+            .flat_map(|(_, points)| points.windows(2))
+            .filter_map(|pair| match pair {
+                &[(ax, ay), (bx, by)] if ay == by && (bx - ax).abs() >= 2000 => Some((ax.min(bx), ax.max(bx), ay)),
+                _ => None,
+            })
+            .max_by_key(|(left, right, _)| right - left)
+            .expect("horizontal wire segment")
+    };
+    let (x0_a, x1_a, y_a) = horizontal(first_wire);
+    let (x0_b, x1_b, y_b) = horizontal(second_wire);
+    let mid_x = ((x0_a.max(x0_b) + x1_a.min(x1_b)) / 2) as f32 / 100.0;
+    let ya = y_a as f32 / 100.0;
+    let yb = y_b as f32 / 100.0;
+    let gap = (ya - yb).abs();
+    assert!(gap > 0.0, "parallel wires must be separated: {ya} vs {yb}");
+
+    // Zoom out so reach (`5.0 / zoom`) comfortably exceeds the gap between the two parallel wires.
+    let reach = gap + 4.0;
+    let zoom = (5.0 / reach).min(0.4);
+    assert!((5.0 / zoom).max(WIRE_REACH) > gap, "both wires must be within reach");
+
+    let on_a = Pos2::new(mid_x, ya);
+    let on_b = Pos2::new(mid_x, yb);
+    let midpoint = Pos2::new(mid_x, (ya + yb) / 2.0);
+    fn selected_wire(intents: &[Intent]) -> Option<&str> {
+        intents.iter().find_map(|intent| match intent {
+            Intent::Select(selection) => selection.wires.first().map(|w| w.wire.as_str()),
+            _ => None,
+        })
+    }
+
+    assert_eq!(selected_wire(&clicked(&drawn, zoom, on_a).1), Some("x -> y.a"));
+    assert_eq!(selected_wire(&clicked(&drawn, zoom, on_b).1), Some("n -> y.b"));
+    assert_eq!(selected_wire(&clicked(&drawn, zoom, midpoint).1), Some(first_name));
+
+    // Also check reversed `groups` slice order: nearest still wins, and a tie still picks the first in the drawing.
+    let all = |_: Option<usize>| true;
+    let earlier = first_group.min(second_group);
+    for order in [[first_group, second_group], [second_group, first_group]] {
+        assert_eq!(select::wire_at(&drawn, &order, on_a, reach, &all), Some(first_group));
+        assert_eq!(select::wire_at(&drawn, &order, on_b, reach, &all), Some(second_group));
+        assert_eq!(select::wire_at(&drawn, &order, midpoint, reach, &all), Some(earlier));
+    }
+}

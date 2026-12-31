@@ -228,9 +228,14 @@ list of diagnostics. The shape of a mark doubles its color (principle
   A constant written there has its box in the same place (#741).
 - **A broken wire** (`LC3001`, written with "accept it"): in `mark.invalid`, stopped short of the terminal as a unit
   error is ([4.2](visual-notation.md)), with the disc of an error on it. An export draws it whole, as [4.2](visual-notation.md) says.
-- **A diagnostic on a node**: a mark on the top-right corner of its body, a disc of 14 in `mark.invalid` with a white
-  `!` for an error, a triangle of 16 in `mark.warning` with a white `!` for a warning (`LC4101`, an `err` wired nowhere).
-  The top-left corner is the pin's.
+- **A diagnostic on a node**: a mark on the top-right corner of its body, a disc of 14 in `mark.invalid` with a `!` in `badge.text`
+  for an error, a triangle of 16 in `mark.warning` with a white `!` for a warning (`LC4101`, an `err` wired nowhere).
+  The top-left corner is the pin's. The disc stands higher, or further right, where it would cover a terminal, the label or the name of
+  the node. On the canvas, it is never smaller than 10 points of the screen *(proposed)*, so that it is seen at any zoom.
+- **An error in an arm in tabs** ([5.2](visual-notation.md)), at any depth: the disc is on the tab of that arm too, whichever arm is shown. On a
+  selector, it is on the title while an arm that is not shown holds an error, and in the list on the line of each arm that holds one.
+- **A node just added** nearly always has empty inputs: its disc, and the one that it would give a tab, wait until the user leaves the node,
+  by selecting something else or adding another node. Its `?` are there at once. Only the canvas waits: an export has every disc.
 
 **Inserting, fixing, branching.**
 
@@ -494,7 +499,7 @@ Shift+[ and Shift+] were set aside for upstream and downstream: on an AZERTY key
 In a browser, some of these keys (Ctrl+Shift+P in Firefox, Alt+Left and
 Alt+Right for Back and Forward, Ctrl+P to print, Ctrl+Tab between the tabs of the browser, Ctrl+D for a bookmark,
 Ctrl+1 for the first tab, Ctrl+S to save the page, Alt and a letter) belong to the browser, and the field of the top
-bar is there for the palette, the arrows of the top bar for Back and Forward ([ide.md](ide.md) 3), the menu of the zoom for 100 %, `Download` for a copy of the
+bar is there for the palette, the arrows of the top bar for Back and Forward ([ide.md](ide.md) 3), the toolbar and the menu of the zoom for 100 %, `Download` for a copy of the
 project.
 
 **A field in place** writes on Enter, and on a click elsewhere: what was typed is never lost; Escape writes nothing.
@@ -531,7 +536,11 @@ and the variants that hold values (a construction), and a constant: text that re
 library. It also finds ten functions of `core` by an operator and by words: `core.add` by `+`, "add" and "plus",
 `core.sub` by `-`, "subtract" and "minus", `core.mul` by `*`, "multiply" and "times", `core.div` by `/` and "divide",
 `core.lt` by `<` and "less than", `core.le` by `<=` and "less or equal", `core.gt` by `>` and "greater than", `core.ge` by
-`>=` and "greater or equal", `core.eq` by `==` and "equal", `core.ne` by `!=` and "not equal". An operator typed alone puts
+`>=` and "greater or equal", `core.eq` by `==` and "equal", `core.ne` by `!=` and "not equal". It also finds structures
+and printing functions by familiar words from other languages (in `Palette` too): `match` by "if", "switch" and "case",
+`loop` by "while" and "repeat", `for` by "foreach", `handle` by "try" and "catch", `string.format` by "printf" and
+"sprintf", and `console.write_line` then `string.format` by "print"; typing the whole word puts what it names first,
+behind a function of the project of that exact name. An operator typed alone puts
 its function first; text that reads as a constant (`-5`) is still a constant.
 The order is deterministic and works offline: first what takes the type (when a wire filters), among those first the ones whose first required input takes it, then what this user inserted most recently, then the alphabet.
 The recent insertions are kept on the machine of the user; no model ranks the list and nothing asks the network. The filter is the predicate of `wire.connect`, so the list never offers what the drop would refuse.
@@ -885,8 +894,10 @@ written on a terminal, named ([3.1](visual-notation.md)), the default of an inpu
   line, where the third would cover its last character. Its left edge, 4 wide, changes its width alone: the right edge
   stays, and with it the wire that leaves it; an array has it once enlarged. The pointer is a diagonal
   arrow on the corner, a horizontal one on the edge, which is lit. So enlarged, it
-  reads whole, a line break drawn `↵`, an array one element per line, with a scroll bar in the editor for what does not
-  hold and a last line `…` in an export; 256 lines at most, however high the box, the last one `…`. That scroll bar, on
+  reads whole, a line break drawn `↵`; when a text does not hold, its last line keeps what fits and ends with `…` in
+  the muted ink (taking the place of a trailing `↵`, or `…` alone when only one cell fits). An array shows one element
+  per line, with a scroll bar in the editor for what does not hold and a last line `…` in an export; 256 lines at most,
+  however high the box, the last one `…` for an array (or ending with `…` for a text). That scroll bar, on
   the right inside the box, 3 wide, from 2 below its top to 12 above its bottom, clear of the corner, which a press
   takes first (to 2 above it in a box less than 48 high, the strokes over it), shows whenever
   elements do not hold, except in a box that already shows its 256 lines. It takes the place of the `…` and uses the ink

@@ -251,18 +251,41 @@ fn an_enlarged_text_reads_whole() {
     assert_eq!([0, 1600, 3100, 3200, 8800].map(lines_in), [1, 1, 1, 2, 5]);
     // However high the box, a ceiling.
     assert_eq!([100_000_000, i64::MAX].map(lines_in), [MOST_LINES, MOST_LINES]);
-    let lines = |inner: &str, size: (i64, i64)| -> Vec<String> {
+    let runs = |inner: &str, size: (i64, i64)| -> Vec<Vec<(String, &'static str)>> {
         let enlarged = Enlarged { size, content: Content::Text(inner.to_owned()) };
         let shapes = ConstantBox::enlarged(&enlarged, family(Base::Text), false).shapes(0, 1200);
-        written(&shapes).into_iter().map(|runs| runs.into_iter().map(|(text, _)| text).collect()).collect()
+        written(&shapes)
+    };
+    let lines = |inner: &str, size: (i64, i64)| -> Vec<String> {
+        runs(inner, size).into_iter().map(|runs| runs.into_iter().map(|(text, _)| text).collect()).collect()
     };
     // 200 wide: 200 less 11.5, 188.5, is 31 cells of 6.02.
     assert_eq!(lines("MEAS:VOLT:DC?\nCONF:VOLT:DC 10, 0.001\n", (20_000, 8800)), ["MEAS:VOLT:DC?\u{21B5}", "CONF:VOLT:DC 10, 0.001\u{21B5}"]);
     // 48 wide: 36.5 is 6 cells. A line goes on under itself, without the sign of a break.
     assert_eq!(lines("ABCDEFGH\nIJ", (4800, 8800)), ["ABCDEF", "GH\u{21B5}", "IJ"]);
-    // Three lines in a box of two: the last says that there is more.
-    assert_eq!(lines("A\nB\nC", (4800, 4000)), ["A\u{21B5}", "\u{2026}"]);
+    // Three lines in a box of two: `…` takes the place of `↵` on the last line, in the muted ink (#1373).
+    assert_eq!(
+        runs("A\nB\nC", (4800, 4000)),
+        [
+            vec![("A".to_owned(), "pill.text"), ("\u{21B5}".to_owned(), "ink.muted")],
+            vec![("B".to_owned(), "pill.text"), ("\u{2026}".to_owned(), "ink.muted")],
+        ]
+    );
     assert_eq!(lines("A\nB", (4800, 4000)), ["A\u{21B5}", "B"]);
+    // The three boxes of #1373: 160x16 (24 cells, 1 line), 96x32 (14 cells, 2 lines), and 320x16 (holds whole).
+    let path = r"C:\data\measures\notes of the day.txt";
+    assert_eq!(runs(path, (16_000, 1600)), [vec![(r"C:\data\measures\notes ".to_owned(), "pill.text"), ("\u{2026}".to_owned(), "ink.muted")]]);
+    assert_eq!(
+        runs(path, (9600, 3200)),
+        [vec![(r"C:\data\measur".to_owned(), "pill.text")], vec![(r"es\notes of t".to_owned(), "pill.text"), ("\u{2026}".to_owned(), "ink.muted")],]
+    );
+    assert_eq!(lines(path, (32_000, 1600)), [path]);
+    // A box with room for one cell alone (16 wide: 4.5 -> 1 cell) shows `…` when more follows.
+    assert_eq!(runs("AB", (1600, 1600)), [vec![("\u{2026}".to_owned(), "ink.muted")]]);
+    assert_eq!(runs("\u{4E2D}", (1600, 1600)), [vec![("\u{2026}".to_owned(), "ink.muted")]]);
+    // A 2-cell wide character at the end of a full line drops so `…` stays within the 6-cell box.
+    assert_eq!(lines("ABCD\u{4E2D}E", (4800, 1600)), ["ABCD\u{2026}"]);
+    assert_eq!(lines("ABC\u{4E2D}\u{4E2D}", (4800, 1600)), ["ABC\u{4E2D}\u{2026}"]);
     // A size below the least is drawn at the least.
     let small = ConstantBox::enlarged(&Enlarged { size: (100, 100), content: Content::Text("A".to_owned()) }, family(Base::Text), false);
     assert_eq!((small.width, small.height), (NODE_HEIGHT, NODE_HEIGHT));

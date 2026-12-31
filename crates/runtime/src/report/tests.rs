@@ -296,6 +296,62 @@ fn the_error_of_a_report_is_that_of_err() {
     }
 }
 
+/// commands.md 7: `lost_errors` gives the node that lost an error, where it is, how many times and the error, as section 5 writes one. What the
+/// report has no room for is counted. Lines and columns counted by hand in the source.
+#[test]
+fn the_errors_lost_are_given_with_their_node_within_the_bound_of_the_report() {
+    let source = "labcraft 1\n\nuse errors\n\nfn f() -> (n: i32) {\n    n = for i in 0..3 {\n        e = errors.make(code: 7, message: \"late\", category: io.timeout)\n        \
+                  last i\n    }\n}\n";
+    let mut names = Interner::new();
+    let (checked, program) = checked(&[("f.lcf", source)], &mut names);
+    let given = Run {
+        program: &program,
+        names: &names,
+        files: &checked.files,
+        natives: &[],
+        inputs: vec![],
+        settings: Settings::default(),
+        context: Context::default(),
+    };
+    let end = run(given, &mut Still, &mut Unobserved);
+    let text = report_of(&end, &checked, &program, &names);
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["status"], "ok");
+    assert_eq!(
+        json["lost_errors"],
+        serde_json::json!([{
+            "function": "f", "node": "e", "file": "f.lcf",
+            "span": { "start": { "line": 7, "column": 9 }, "end": { "line": 7, "column": 72 } },
+            "count": 3,
+            "error": {
+                "category": "io.timeout", "code": 7, "message": "late",
+                "origin": { "function": "f", "node": "e", "file": "f.lcf", "line": 7, "callers": [] },
+                "others": []
+            }
+        }])
+    );
+    assert!(json.get("lost_errors_more").is_none() && json.get("truncated").is_none(), "{text}");
+    let limited = |limit: usize| {
+        let of = ReportOf {
+            run: "r1",
+            program: &program,
+            names: &names,
+            files: &checked.files,
+            natives: &[],
+            real_ms: 0,
+            real_time: false,
+            check: &Whole("{}"),
+            trace: None,
+            limit,
+        };
+        let text = report(&end, &of);
+        assert!(text.len() <= limit, "{} bytes, past {limit}", text.len());
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    let cut = limited(text.len() - 60);
+    assert_eq!((&cut["lost_errors"], &cut["lost_errors_more"], &cut["truncated"]), (&serde_json::json!([]), &3.into(), &true.into()), "{cut}");
+}
+
 #[test]
 fn a_refused_report_gives_no_outputs_and_its_check() {
     let text = refused("r1", "f", 3, false, r#"{"summary":{"errors":1},"diagnostics":[]}"#);

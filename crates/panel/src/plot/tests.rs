@@ -22,6 +22,9 @@ fn element(kind: &str, value: Value, arguments: &[(&str, &str)]) -> Element {
         unit: None,
         variants: Arc::from([]),
         kinds: Arc::from([]),
+        ty: None,
+        shows: false,
+        heard: false,
         fixed: false,
     }
 }

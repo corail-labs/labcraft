@@ -1,15 +1,17 @@
 //! The status bar (ide.md 2): short segments on the left (the file shown) and on the right (where a run would go, the
 //! colour by type, the zoom), and between them the middle, which says one thing at a time (a message, the gestures under
-//! the pointer, the last step). A segment may be tinted with the warning colour of the theme. A segment with a command runs it when clicked; one with a menu opens it.
+//! the pointer, the last step). A segment may be tinted with the warning colour of the theme. A segment with a command runs it when clicked; one with a menu opens it, with
+//! a slider beside its entries where it has one.
 
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{Rect, Response, RichText, Role, Sense, TextStyle, Vec2, WidgetInfo};
 use serde_json::Value;
 
 use crate::icon::{self, Icon};
+use crate::theme::Tokens;
 
 /// A segment of the bar.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Segment {
     pub text: String,
     pub hover: Option<String>,
@@ -21,6 +23,8 @@ pub struct Segment {
     pub opens: bool,
     /// In the status bar, a click opens these entries, in place of running `command`.
     pub menu: Vec<Entry>,
+    /// Along the left side of that menu.
+    pub slider: Option<Slider>,
     /// In the middle of the status bar, a mark in the warning colour before the text: a refusal.
     pub alert: bool,
     /// That mark and the text in the colour of an error.
@@ -28,17 +32,42 @@ pub struct Segment {
 }
 
 /// An entry of the menu of a segment: its text, its key, and the command it runs, with its parameters.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub text: String,
     pub key: Option<String>,
     pub command: String,
     pub params: Value,
+    /// Its value on the slider of the menu: it stands beside its mark there. The entries that have one come first, from the
+    /// largest to the smallest.
+    pub at: Option<f32>,
+}
+
+/// The slider of the menu of a segment, a value from `least` at the bottom to `most` at the top, 1 for 100 %, each doubling
+/// the same length.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slider {
+    /// What names it for the readers of the screen.
+    pub name: String,
+    pub value: f32,
+    pub least: f32,
+    pub most: f32,
+    /// Where a drag stops lightly.
+    pub stop: f32,
+    /// What a change runs, with the new value as its parameter `param`.
+    pub command: String,
+    pub param: String,
 }
 
 impl Entry {
     pub fn new(text: impl Into<String>, key: Option<String>, command: impl Into<String>, params: Value) -> Entry {
-        Entry { text: text.into(), key, command: command.into(), params }
+        Entry { text: text.into(), key, command: command.into(), params, at: None }
+    }
+
+    /// Beside `value` on the slider of the menu.
+    pub fn at(mut self, value: f32) -> Entry {
+        self.at = Some(value);
+        self
     }
 }
 
@@ -86,6 +115,12 @@ impl Segment {
         self.menu = entries;
         self
     }
+
+    /// A slider along the left side of the menu.
+    pub fn slider(mut self, slider: Slider) -> Segment {
+        self.slider = Some(slider);
+        self
+    }
 }
 
 /// The middle of the bar, which shows one thing at a time: the first that there is, in the order of the fields.
@@ -115,6 +150,14 @@ const LEAST: f32 = 32.0;
 /// The side of the mark of a refusal, and the space after it.
 const MARK: f32 = 14.0;
 const MARK_GAP: f32 = 5.0;
+/// The slider of a menu, in points: its least width, that of its track, the radius of its handle and the ring around it, the length
+/// of a doubling, which is also the height of an entry beside it, and how close to its stop a drag stops.
+const SLIDER: f32 = 18.0;
+const TRACK: f32 = 4.0;
+const HANDLE: f32 = 7.0;
+const RING: f32 = 2.0;
+const DOUBLING: f32 = 23.0;
+const STOP: f32 = 4.0;
 
 /// Shows the bar in `ui`, a bottom panel. The middle takes the room that the two sides leave, and is cut there.
 pub fn show(ui: &mut egui::Ui, left: &[Segment], middle: &Middle, right: &[Segment]) -> Answer {
@@ -131,14 +174,17 @@ pub fn show(ui: &mut egui::Ui, left: &[Segment], middle: &Middle, right: &[Segme
             if at > 0 {
                 ui.separator();
             }
-            *clicked = clicked.take().or_else(|| one(ui, segment));
+            let asked = one(ui, segment);
+            *clicked = clicked.take().or(asked);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             for (at, segment) in right.iter().rev().enumerate() {
                 if at > 0 {
                     ui.separator();
                 }
-                *clicked = clicked.take().or_else(|| one(ui, segment));
+                // Each segment is drawn, whatever one before it asks: a drag of a slider asks at every frame.
+                let asked = one(ui, segment);
+                *clicked = clicked.take().or(asked);
             }
             let speaks = middle.message.is_some() || middle.gestures.is_some() || middle.last.is_some();
             if speaks && !right.is_empty() && ui.available_width() > LEAST {
@@ -273,17 +319,103 @@ fn one(ui: &mut egui::Ui, segment: &Segment) -> Option<(String, Value)> {
     if segment.menu.is_empty() {
         return segment.command.clone().filter(|_| response.clicked()).map(|command| (command, Value::Null));
     }
-    let mut chosen = None;
-    egui::Popup::menu(&response).show(|ui| {
-        for entry in &segment.menu {
-            let mut button = egui::Button::new(entry.text.as_str());
-            if let Some(key) = &entry.key {
-                button = button.shortcut_text(key.as_str());
-            }
-            if ui.add(button).clicked() {
-                chosen = Some((entry.command.clone(), entry.params.clone()));
-            }
+    // A click on an entry closes the menu; one on the slider leaves it open.
+    let menu = egui::Popup::menu(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        let Some(slider) = &segment.slider else { return entries(ui, &segment.menu) };
+        let (beside, under) = segment.menu.split_at(segment.menu.partition_point(|entry| entry.at.is_some()));
+        let asked = slide(ui, slider, beside);
+        if !under.is_empty() {
+            ui.separator();
         }
+        let chosen = entries(ui, under);
+        asked.or(chosen)
     });
+    menu.and_then(|menu| menu.inner)
+}
+
+/// The entries of a menu, one under the other: what the one clicked runs.
+fn entries(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(String, Value)> {
+    let mut chosen = None;
+    for entry in entries {
+        chosen = line(ui, entry).or(chosen);
+    }
     chosen
+}
+
+fn line(ui: &mut egui::Ui, entry: &Entry) -> Option<(String, Value)> {
+    let mut button = egui::Button::new(entry.text.as_str());
+    if let Some(key) = &entry.key {
+        button = button.shortcut_text(key.as_str());
+    }
+    if !ui.add(button).clicked() {
+        return None;
+    }
+    ui.close();
+    Some((entry.command.clone(), entry.params.clone()))
+}
+
+/// The slider of a menu, each entry of `beside` at the height of its mark: what a drag, a key or a click runs.
+fn slide(ui: &mut egui::Ui, slider: &Slider, beside: &[Entry]) -> Option<(String, Value)> {
+    let tokens = Tokens::of(ui.ctx());
+    let width = ui.text_style_height(&TextStyle::Body).max(SLIDER);
+    // `egui::Slider` ends its rail at the radius of a round handle, which it takes from its width.
+    let end = width / 2.5;
+    let mut asked = None;
+    ui.horizontal_top(|ui| {
+        let mut value = slider.value;
+        let drawn = ui.vertical(|ui| {
+            // Room for the upper half of an entry at the top of the slider.
+            ui.add_space(DOUBLING / 2.0 - end);
+            ui.spacing_mut().interact_size.y = width;
+            ui.spacing_mut().slider_width = DOUBLING * (slider.most / slider.least).log2() + 2.0 * end;
+            // egui gives the rail and the handle one colour: both are painted below.
+            let widgets = &mut ui.visuals_mut().widgets;
+            for visuals in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
+                visuals.bg_fill = egui::Color32::TRANSPARENT;
+                visuals.fg_stroke = egui::Stroke::NONE;
+            }
+            let rail = egui::Slider::new(&mut value, slider.least..=slider.most).vertical().logarithmic(true).show_value(false);
+            ui.add(rail.handle_shape(egui::style::HandleShape::Circle))
+        });
+        let drawn = drawn.inner;
+        let height = |value: f32| drawn.rect.bottom() - end - DOUBLING * (value / slider.least).log2();
+        // `egui::Slider` also takes the position of the pointer on the frame of its release.
+        if drawn.interact_pointer_pos().is_some() && (height(value) - height(slider.stop)).abs() < STOP {
+            value = slider.stop;
+        }
+        ui.ctx().accesskit_node_builder(drawn.id, |node| {
+            node.set_label(slider.name.as_str());
+            node.set_value(format!("{:.0} %", value * 100.0));
+        });
+        if drawn.changed() && (value - slider.value).abs() > f32::EPSILON {
+            let mut params = serde_json::Map::new();
+            params.insert(slider.param.clone(), Value::from(value));
+            asked = Some((slider.command.clone(), Value::Object(params)));
+        }
+        let middle = drawn.rect.center().x;
+        let track = Rect::from_x_y_ranges(middle - TRACK / 2.0..=middle + TRACK / 2.0, height(slider.most)..=height(slider.least));
+        ui.painter().rect_filled(track, TRACK / 2.0, tokens.edge);
+        let handle = egui::pos2(middle, height(value));
+        ui.painter().circle_filled(handle, HANDLE, tokens.raised);
+        ui.painter().circle_filled(handle, HANDLE - RING, tokens.accent);
+        if drawn.has_focus() {
+            ui.painter().circle_stroke(handle, HANDLE, egui::Stroke::new(1.5, tokens.accent));
+        }
+        let ink = egui::Stroke::new(1.0, ui.visuals().weak_text_color());
+        for at in beside.iter().filter_map(|entry| entry.at) {
+            ui.painter().hline(drawn.rect.right()..=drawn.rect.right() + 4.0, height(at), ink);
+        }
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+            let spacing = ui.spacing_mut();
+            spacing.item_spacing.y = 0.0;
+            spacing.button_padding.y = 0.0;
+            spacing.interact_size.y = DOUBLING;
+            for entry in beside {
+                let top = entry.at.map_or(0.0, height) - DOUBLING / 2.0;
+                ui.add_space((top - ui.cursor().top()).max(0.0));
+                asked = line(ui, entry).or(asked.take());
+            }
+        });
+    });
+    asked
 }

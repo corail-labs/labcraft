@@ -79,7 +79,9 @@ labcraft-cli mcp [--project DIR] [--lib-path DIR]... [--max-report N] [--max-fil
   MCP, and not asked.
   The same channel takes `labcraft FILE` for a project that the window shows ([cli.md](cli.md) 8): its first line
   names the file to show, from the root, the proofs are made the same way, and the connection ends there, with no MCP
-  and no agent.
+  and no agent. A process that opens a project holds the lock of `<the same hash>.lock`, in the folder of the channel,
+  until its window has written its file, so that a `labcraft FILE` started meanwhile waits for it; the system lets the
+  lock go when the process ends, and its empty file stays.
 - **Ends** when stdin closes: a run still going is aborted (spec 8.2) and its resources are released. Attached, only a
   run that the agent started is aborted, not one of the user.
 

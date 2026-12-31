@@ -389,6 +389,11 @@ fn the_messages_say_what_to_write() {
             "`wire raw.x -> …` names no wire: a wire starts at the name of the value it carries, without a terminal (11)",
         ]
     );
+    // Another name of a value that enters by two: the names proposed are inputs of `y`, not of the one written.
+    let text = "fn f(v: [f64], k: f64) -> (y: [f64]) {\n    j = k\n    m = j\n    y = for x in v {\n        a = core.add(x, k)\n        b = core.mul(a, j)\n        collect b\n    }\n}";
+    let found = judged(&format!("{text}\n\nlayout {{\n    wire m -> y.m\n}}"));
+    let messages: Vec<&str> = found.iter().map(|(_, message)| message.as_str()).collect();
+    assert_eq!(messages, ["`wire m -> y.m` is ambiguous: 2 wires join them: name the input, `y.j` or `y.k` (11)"]);
 }
 
 #[test]
@@ -405,10 +410,34 @@ fn a_second_name_is_the_same_wire_wherever_it_is_written() {
 }
 
 #[test]
-fn a_value_and_its_second_name_cross_an_edge_by_one_wire() {
-    let text = "fn f(v: [f64], k: f64) -> (y: [f64]) {\n    j = k\n    y = for x in v {\n        a = core.add(x, k)\n        b = core.mul(a, j)\n        collect b\n    }\n}";
-    for entry in ["wire k -> y", "wire j -> y", "wire k -> y.j", "wire j -> y.k"] {
-        assert_eq!(with(text, &format!("layout {{\n    {entry}\n}}")), NOTHING, "{entry}");
+fn each_name_of_a_value_crosses_an_edge_by_its_own_wire() {
+    let text = |first: &str, second: &str| {
+        format!(
+            "fn f(v: [f64], k: f64) -> (y: [f64]) {{\n    j = k\n    y = for x in v {{\n        a = core.add(x, {first})\n        b = core.mul(a, {second})\n        collect b\n    }}\n}}"
+        )
+    };
+    let found = |text: &str, entries: &str| with(text, &format!("layout {{\n{entries}\n}}"));
+    let (both, second) = (text("k", "j"), text("j", "j"));
+    for entry in ["wire k -> y.k", "wire k -> y.j", "wire j -> y.j", "wire j -> y.k"] {
+        assert_eq!(found(&both, entry), NOTHING, "{entry}");
+    }
+    for entries in ["wire k -> y.k\nwire j -> y.j", "wire k -> y.k\nwire k -> y.j", "wire j -> y.k\nwire j -> y.j"] {
+        assert_eq!(found(&both, entries), NOTHING, "{entries}");
+    }
+    for entries in ["wire k -> y.k\nwire j -> y.k", "wire k -> y.j\nwire j -> y.j"] {
+        assert_eq!(found(&both, entries), ["LC5007"], "{entries}");
+    }
+    for entry in ["wire k -> y", "wire j -> y"] {
+        assert_eq!(found(&both, entry), ["LC5006"], "{entry}");
+    }
+    // One name alone enters, and each name of the value names its wire.
+    for entry in ["wire k -> y", "wire j -> y", "wire k -> y.k", "wire k -> y.j", "wire j -> y.j", "wire j -> y.k"] {
+        assert_eq!(found(&second, entry), NOTHING, "{entry}");
+    }
+    assert_eq!(found(&second, "wire k -> y.j\nwire j -> y.j"), ["LC5007"]);
+    // Once nothing reads `k` inside, its entry names no wire, in either order, and the file still runs.
+    for entries in ["wire k -> y.k\nwire j -> y.j", "wire j -> y.j\nwire k -> y.k"] {
+        assert_eq!(found(&second, entries), ["LC5006"], "{entries}");
     }
 }
 

@@ -28,6 +28,7 @@ mod arrays;
 mod blockdrag;
 mod blockview;
 mod clip;
+mod discs;
 mod edge;
 mod edge_scroll;
 mod entering;
@@ -672,12 +673,14 @@ enum Drag {
 }
 
 /// How a selection comes into view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Reveal {
     /// Only when nothing of it is seen ([`Canvas::reveal_selection`]).
     Unseen,
     /// In the middle of the view, seen already or not ([`Canvas::centre_selection`]).
     Centred,
+    /// The node that a command names so, selected or not, when it is not seen ([`Canvas::reveal_node`]).
+    Node(String),
 }
 
 /// The canvas: the drawing shown, its viewport, its caches, the glide.
@@ -798,6 +801,7 @@ pub struct Canvas {
     /// What an edit of an agent touched, highlighted for a moment (ide.md 8).
     highlight: Option<touched::Highlight>,
     marked: marked::Marked,
+    discs: discs::Discs,
     /// What the host draws over the canvas, on the screen ([`Canvas::cover`]).
     covered: Option<Rect>,
 }
@@ -1050,6 +1054,7 @@ impl Canvas {
             queued: Vec::new(),
             highlight: None,
             marked: marked::Marked::default(),
+            discs: discs::Discs::default(),
             covered: None,
         }
     }
@@ -1228,7 +1233,7 @@ impl Canvas {
     }
 
     /// What of the zoom a project keeps (ide.md 3), once the canvas is painted: the zoom that was chosen, by a gesture or by
-    /// [`Canvas::zoom_to`], or none when the canvas fits the drawing. None at all while it was not painted yet, or a fit or a
+    /// [`Canvas::zoom_to`], or none when it is that of a fit or of the opening. None at all while it was not painted yet, or a fit or a
     /// zoom asked waits for the next frame.
     pub fn zoom_to_keep(&self) -> Option<Option<f32>> {
         (self.viewport.fitted && self.viewport.asked.is_none()).then_some(self.viewport.chosen.then_some(self.viewport.zoom))
@@ -1252,6 +1257,19 @@ impl Canvas {
 
     /// The whole drawing in `size`, at 100 % at most (notation 7), at the next frame.
     pub fn fit(&mut self) {
+        self.viewport.opening = false;
+        self.fit_again();
+    }
+
+    /// The view of a function that opens, at the next frame (notation 7): the whole drawing as [`Canvas::fit`] shows it, or, where
+    /// that is under `zoom.names`, 100 % from its left edge, centred in height on the inputs of the function as far as it goes.
+    pub fn open(&mut self) {
+        self.viewport.opening = true;
+        self.fit_again();
+    }
+
+    /// The last of [`Canvas::fit`] and [`Canvas::open`] again, for a canvas of another size.
+    pub fn fit_again(&mut self) {
         self.viewport.fitted = false;
         self.viewport.asked = None;
     }
@@ -1264,6 +1282,11 @@ impl Canvas {
     /// Brings the selection into view at the next frame, when nothing of it is seen: the view moves, the zoom stays.
     pub fn reveal_selection(&mut self) {
         self.revealing = Some(Reveal::Unseen);
+    }
+
+    /// Brings the node that a command names `name` into view at the next frame, as [`Canvas::reveal_selection`] does the selection.
+    pub fn reveal_node(&mut self, name: &str) {
+        self.revealing = Some(Reveal::Node(name.to_owned()));
     }
 
     /// The arms in tabs that hold the node that a command names `name`, each by the key of its structure and its rank: what the view
@@ -1333,6 +1356,16 @@ impl Canvas {
     /// The rules of a wire dropped with `alt` down: the Alt that started a branch, still held, does not count.
     fn rules_with(&self, alt: bool) -> Rules {
         Rules { alt: alt && !self.alt_held, ..self.rules }
+    }
+
+    /// A command of the user added the node `node`: the disc of its error waits until they leave it (diagram-editing.md 2.5).
+    pub fn node_added(&mut self, node: &str) {
+        self.discs.added(node);
+    }
+
+    /// A command changed these names, each given with the new one.
+    pub fn nodes_renamed(&mut self, renamed: &[(String, String)]) {
+        self.discs.renamed(renamed);
     }
 
     /// The wire asked for failed: it goes, and the old wire it would have replaced stays.
@@ -1540,6 +1573,7 @@ impl Canvas {
             });
         }
         self.marked.follow(&drawing, &self.index, self.generation, &shown.marks);
+        self.discs.follow(&drawing, self.generation, &shown.selection);
         self.rules = rules_of(shown, false);
         let mut input = Input::default();
         let frame = self.begin(ui, &response, (rect, theme), drawing, shown, &mut input);
@@ -1663,7 +1697,13 @@ impl Canvas {
             && let Some(reveal) = self.revealing.take()
         {
             let seen = self.viewport.seen(rect.size());
-            let selected = select::areas(&drawing, &self.found);
+            let selected = match &reveal {
+                Reveal::Node(name) => {
+                    let placed = drawing.placed.iter().position(|node| !name.is_empty() && node.name == *name);
+                    placed.and_then(|placed| select::node_rect(&drawing, placed)).into_iter().collect()
+                }
+                Reveal::Unseen | Reveal::Centred => select::areas(&drawing, &self.found),
+            };
             let zoom = self.viewport.zoom;
             let covered = self.covered.map(|area| Rect::from_min_size(seen.min + (area.min - rect.min) / zoom, area.size() / zoom));
             let is_covered =
@@ -1909,21 +1949,37 @@ impl Canvas {
         // closes it.
         if let Some((structure, anchor)) = self.list {
             let corner = to_screen(anchor.to_vec2() + frame.offset_of(Some(structure)));
-            let entries: Vec<(&str, usize, bool, bool)> = drawing
+            let entries: Vec<(&str, usize, bool, bool, bool)> = drawing
                 .tabs
                 .iter()
                 .filter(|found| found.kind == TabKind::Name && found.structure == structure)
-                .map(|found| (found.caption.as_str(), found.arm, frame.arms.get(found.arm).copied().unwrap_or(false), found.channel))
+                .map(|found| {
+                    let is_shown = frame.arms.get(found.arm).copied().unwrap_or(false);
+                    (found.caption.as_str(), found.arm, is_shown, found.channel, self.discs.arm_is_at_fault(found.arm))
+                })
                 .collect();
+            let disc = Painted::of(ctx, drawing, &labcraft_diagram::Disc::shapes((0, 0)), frame.theme, 1.0);
             let mut chosen = None;
             let area = egui::Area::new(egui::Id::unique("labcraft-arms-list")).order(egui::Order::Foreground).fixed_pos(corner).show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                        for &(caption, arm, is_shown, channel) in &entries {
+                        for &(caption, arm, is_shown, channel, at_fault) in &entries {
                             // An arm that waits on a notifier in the colour of channels, as its tab (notation 5.3).
                             let text = egui::RichText::new(caption);
                             let text = if channel { text.color(frame.theme.color("wire.channel")) } else { text };
-                            if ui.selectable_label(is_shown, text).clicked() {
+                            let line = |ui: &mut Ui| ui.selectable_label(is_shown, text).clicked();
+                            let clicked = if at_fault {
+                                ui.horizontal(|ui| {
+                                    let clicked = line(ui);
+                                    let (_, place) = ui.allocate_space(Vec2::splat(16.0));
+                                    disc.paint(ui.painter(), place.center(), 1.0, 1.0, false);
+                                    clicked
+                                })
+                                .inner
+                            } else {
+                                line(ui)
+                            };
+                            if clicked {
                                 chosen = Some(arm);
                             }
                         }
@@ -3800,6 +3856,11 @@ impl Canvas {
                 if let Some(painted) = self.painter.mark(ctx, drawing, index, theme, step) {
                     put(&painted, Vec2::ZERO);
                 }
+            }
+            let disc_step = discs::scale(step);
+            for disc in self.discs.discs.iter().filter(|disc| drawing.disc_shown(&frame.arms, disc)) {
+                let (at, scale) = discs::placed(to_screen(Vec2::new(disc.x as f32, disc.y as f32) / 100.0), zoom);
+                self.painter.disc(ctx, drawing, theme, disc_step).paint(&painter, at, scale / disc_step, scale, false);
             }
         } else if frame.moving {
             // The nodes selected go with the move.

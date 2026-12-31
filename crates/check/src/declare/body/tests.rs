@@ -857,6 +857,12 @@ fn nothing_here_is_quadratic() {
     // The report keeps a thousand: `LC2023` of `big.lct`, then on line 2 of `f.lcf` the first `LC2101` and the `LC4008` of
     // pass 5 (each call has 40,000 terminals), which this list leaves out, then the next `LC2101`.
     assert_eq!(found.len(), count.min(1000) - 1, "each call has one `LC2101`, and the report keeps a thousand");
+
+    // The free name that the fix of an element read as a value gives, beside as many names taken.
+    let taken: String = (1..count).map(|n| format!("x_now{} = 1.0\n", if n == 1 { String::new() } else { n.to_string() })).collect();
+    let reads = "_ = [x]\n".repeat(count);
+    let found = codes(&[("f.lcf", &format!("fn f(x: element f64) -> () {{\n{taken}{reads}}}"))]);
+    assert!(found.contains(&"LC2001"), "{:?}", found.first());
 }
 
 /// Each mistake of a line names that line and its function, and a call its missing input. Copied whole before the report cuts
@@ -961,6 +967,63 @@ fn apply_edits(text: &str, edits: &[Edit]) -> String {
         out.replace_range(start..end, replacement);
     }
     out
+}
+
+/// R-9: a call stands alone on its line, so the fix of an element read as a value inside another call, or in a structure, adds a line
+/// before the reader, with a free name, and the program then has no mistake. Expected texts by hand.
+#[test]
+fn the_fix_of_an_element_read_as_a_value_gives_a_program_that_reads() {
+    let head = "labcraft 1\n\nuse core\nuse ui\n\nfn f(x: element f64, on: bool) -> (y: f64) {\n";
+    let arms = "    y = match on {\n        true => {\n            a = core.neg(1.0)\n";
+    let cases = [
+        ("    y = core.neg(x)\n}\n".to_owned(), "    x_now = ui.get(x)\n    y = core.neg(x_now)\n}\n".to_owned()),
+        // Over the comment of the reader, and beside the name taken.
+        (
+            "    x_now = 1.0\n    // of x\n    y = core.add(x, x_now)\n}\n".to_owned(),
+            "    x_now = 1.0\n    x_now2 = ui.get(x)\n    // of x\n    y = core.add(x_now2, x_now)\n}\n".to_owned(),
+        ),
+        // An arm on one line has no line of its own: before its structure.
+        (
+            "    y = match on {\n        true => yield x\n        false => yield 1.0\n    }\n}\n".to_owned(),
+            "    x_now = ui.get(x)\n    y = match on {\n        true => yield x_now\n        false => yield 1.0\n    }\n}\n".to_owned(),
+        ),
+        // Read only by an `after:`.
+        ("    y = core.neg(1.0, after: x)\n}\n".to_owned(), "    x_now = ui.get(x)\n    y = core.neg(1.0, after: x_now)\n}\n".to_owned()),
+        (
+            format!("{arms}            b = core.add(a, 1.0)\n            yield x\n") + "        }\n        false => yield 1.0\n    }\n}\n",
+            format!("{arms}            b = core.add(a, 1.0)\n            x_now = ui.get(x)\n            yield x_now\n")
+                + "        }\n        false => yield 1.0\n    }\n}\n",
+        ),
+    ];
+    for (body, expected) in cases {
+        let text = format!("{head}{body}");
+        let of = |text: &str| LibrarySource {
+            files: vec![SourceFile { shown: "f.lcf".to_owned(), content: Content::Bytes(Cow::Owned(text.as_bytes().to_vec())) }],
+            ..LibrarySource::new(String::new(), String::new(), Origin::Project)
+        };
+        let found = check_with(of(&text), &Nothing);
+        let diagnostic = found.iter().find(|diagnostic| diagnostic.code() == Code::Lc2001).unwrap_or_else(|| panic!("{body}: {found:?}"));
+        let [fix] = diagnostic.fixes.as_slice() else { panic!("{body}: {diagnostic:?}") };
+        let fixed = apply_edits(&text, &fix.edits);
+        assert_eq!(fixed, format!("{head}{expected}"));
+        let left: Vec<Diagnostic> =
+            check_with(of(&fixed), &Nothing).into_iter().filter(|left| left.severity() == labcraft_types::Severity::Error).collect();
+        assert!(left.is_empty(), "{body}: {left:?}");
+    }
+}
+
+/// Spec 10.1: `ui.get` of an input that is a value says so, since the function may never have had a panel; any other name that is no
+/// element is looked for in the panel.
+#[test]
+fn an_input_that_is_a_value_read_by_ui_get_is_said_to_be_one() {
+    let said = |line: &str| {
+        let found = diagnostics(&[("f.lcf", &format!("use ui\n\nfn f(level: f64) -> (y: f64) {{\n    a = 1.0\n    {line}\n}}"))]);
+        found.into_iter().find(|diagnostic| diagnostic.code() == Code::Lc2010).unwrap_or_else(|| panic!("{line}")).message
+    };
+    assert_eq!(said("y = ui.get(level)"), "`level` is an input that is a value, not an element: read it without `ui.get`");
+    for (line, name) in [("y = ui.get(nope)", "nope"), ("y = ui.get(a)", "a"), ("_ = ui.set(level, a)", "level")] {
+        assert_eq!(said(line), format!("unknown panel element `{name}`: the `panel` section of this function does not declare it"));
+    }
 }
 
 fn check_with(root: LibrarySource, libraries: &dyn Libraries) -> Vec<Diagnostic> {

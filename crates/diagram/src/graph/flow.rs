@@ -32,6 +32,10 @@ pub(super) struct Flow {
     /// The value that each name of the function names for an open wire (spec 11), its first one in the body that binds it;
     /// none for a name that several bodies bind, whose wire has no frame (`LC5006`).
     named: HashMap<Name, Option<(usize, Id)>>,
+    /// What each name of the function, or each label (`true`), can name in a `wire` entry (spec 11), one for each body that binds it.
+    pub ids: HashMap<(bool, Name), Vec<Id>>,
+    /// The value that each second name (`m = s`) names, through a chain of them; none for a name whose line reads a field.
+    roots: HashMap<Id, Id>,
     /// The names with something on the way from where their wire starts, by what defines them: second names (`m = s.low`, then `n = m`), and
     /// the outputs of the function that a node gives converted (`n = core.abs(x)`, spec 3.3).
     second_names: HashMap<Id, SecondName>,
@@ -83,6 +87,8 @@ enum Last {
 /// Where the wire of what a line reads starts, in the body of the line.
 struct Start {
     from: End,
+    /// What defines the name read.
+    def: Id,
     /// The family of the value that stands there.
     family: Family,
     /// What stands between that value and the one that the name read names (`m`).
@@ -103,13 +109,30 @@ impl Flow {
                 }
             })
             .or_insert(Some((body, id)));
+        self.ids.entry((false, name)).or_default().push(id);
         self.defs.insert(id, def);
+    }
+
+    /// The value that `id` names, through its second names.
+    pub fn root(&self, id: Id) -> Id {
+        self.roots.get(&id).copied().unwrap_or(id)
+    }
+
+    /// The values that `name` names as the start of a `wire` entry.
+    pub fn values_named(&self, name: (bool, Name)) -> HashSet<Id> {
+        self.ids.get(&name).into_iter().flatten().map(|&id| self.root(id)).collect()
     }
 
     /// Where the open wire of `name` starts: the body that binds it, alone, and the terminal of its value there.
     pub fn open_start(&self, name: Name) -> Option<(usize, End)> {
         let (_, id) = (*self.named.get(&name)?)?;
         self.defs.get(&id).map(|&(body, end, _, _)| (body, end))
+    }
+
+    /// The input by which `value` enters a structure from outside: its node, and that input.
+    pub(super) fn crossing(&self, structure: Id, value: Id) -> Option<(usize, usize)> {
+        let node = *self.statement_node.get(&structure)?;
+        self.crossings.get(&(node, value)).map(|&input| (node, input))
     }
 
     /// The end that gives the value `def`.
@@ -553,6 +576,7 @@ impl<'a> Builder<'a> {
                         && flow.outputs.contains_key(&output)
                     {
                         flow.defs.insert(output, entry.clone());
+                        flow.roots.insert(*id, output);
                         // The wire of each reader starts at the node, before the conversion into the output, and shows that conversion (notation 4.2).
                         if let Some(way) = self.way(&Way::default(), "", *id) {
                             let family = super::family(self.types(), &self.checked.libraries, entry.3, &self.holds);
@@ -609,6 +633,9 @@ impl<'a> Builder<'a> {
                                 && flow.outputs.contains_key(&output)
                             {
                                 flow.defs.insert(output, def.clone());
+                                if path.rest.is_empty() {
+                                    flow.roots.insert(output, flow.root(start.def));
+                                }
                                 flow.second_names.extend(second.clone().map(|second| (output, second)));
                                 flow.read_by_line.insert(output, (*bound, start.value));
                                 flow.outputs_by_second_name.push(output);
@@ -616,6 +643,9 @@ impl<'a> Builder<'a> {
                             }
                             flow.second_names.extend(second.map(|second| (*id, second)));
                             flow.read_by_line.insert(*id, (*bound, start.value));
+                            if path.rest.is_empty() {
+                                flow.roots.insert(*id, flow.root(start.def));
+                            }
                             if by_output {
                                 flow.by_output.insert(*id);
                             }
@@ -820,10 +850,10 @@ impl<'a> Builder<'a> {
                 match reference {
                     OrderRef::Value(operand) => {
                         for (read, name) in self.reads(operand) {
-                            if let Some(Start { from, .. }) = self.source(graph, flow, body, read, counts, max_terminals)? {
+                            if let Some(Start { from, def, .. }) = self.source(graph, flow, body, read, counts, max_terminals)? {
                                 let by_output = self.reads_an_output(flow, read);
                                 let (to, family) = (End::Order(node), Family::ORDER);
-                                push(graph, body, Wire { from, to, family, name, read: None, way: None, by_output });
+                                push(graph, body, Wire { from, to, family, name, value: def, read: None, way: None, by_output });
                             }
                         }
                     }
@@ -833,7 +863,7 @@ impl<'a> Builder<'a> {
                         let name = format!("#{}", self.text(label.name));
                         if graph.nodes.get(from).is_some_and(|found| found.body == body) {
                             let (from, to, family) = (End::Order(from), End::Order(node), Family::ORDER);
-                            push(graph, body, Wire { from, to, family, name, read: None, way: None, by_output: false });
+                            push(graph, body, Wire { from, to, family, name, value: id, read: None, way: None, by_output: false });
                         } else {
                             graph.waits_outside.push((node, from, name));
                         }
@@ -846,7 +876,16 @@ impl<'a> Builder<'a> {
                 let family = graph.nodes.get(node).and_then(|found| found.outputs.get(index)).map_or(Family::ERROR, |terminal| terminal.family);
                 let name = self.target_text(target);
                 let from = End::Node { node, terminal: index };
-                let start = Start { from, family, way: Way::default(), value: (body, from) };
+                let def = match (target, &statement.label) {
+                    (Target::Name(id, _), _) => match self.resolved().of(*id) {
+                        Meaning::Value(output) => output,
+                        _ => *id,
+                    },
+                    // An output that goes to `next` has no name: its wire starts at the label of the node (spec 11).
+                    (Target::Next(..), Some(label)) => label.id,
+                    (Target::Next(id, _) | Target::Skip(id), _) => *id,
+                };
+                let start = Start { from, def, family, way: Way::default(), value: (body, from) };
                 self.bind(graph, flow, body, target, &start, &name, false);
             }
         }
@@ -867,10 +906,10 @@ impl<'a> Builder<'a> {
         max_terminals: u64,
     ) -> Result<(), TooLarge> {
         for (read, name) in reads {
-            if let Some(Start { from, family, way, .. }) = self.source(graph, flow, body, read, counts, max_terminals)? {
+            if let Some(Start { from, def, family, way, .. }) = self.source(graph, flow, body, read, counts, max_terminals)? {
                 let by_output = self.reads_an_output(flow, read);
                 let way = self.way(&way, &name, read);
-                push(graph, body, Wire { from, to, family, name, read: Some(read), way, by_output });
+                push(graph, body, Wire { from, to, family, name, value: def, read: Some(read), way, by_output });
             }
         }
         Ok(())
@@ -904,7 +943,8 @@ impl<'a> Builder<'a> {
         if let Some(right) = right {
             let way = read.and_then(|read| self.way(&start.way, name, read));
             let (from, to, family) = (start.from, End::Right(right), start.family);
-            push(graph, body, Wire { from, to, family, name: name.trim_start_matches("next ").to_owned(), read, way, by_output });
+            let name = name.trim_start_matches("next ").to_owned();
+            push(graph, body, Wire { from, to, family, name, value: start.def, read, way, by_output });
         }
     }
 
@@ -1002,7 +1042,7 @@ impl<'a> Builder<'a> {
                     flow.crossings.insert((structure, def), input);
                     let (to, by_output) = (End::Node { node: structure, terminal: input }, flow.by_output.contains(&def));
                     let way = std::mem::take(&mut way).boxed();
-                    push(graph, outer, Wire { from, to, family, name: value.clone(), read: None, way, by_output });
+                    push(graph, outer, Wire { from, to, family, name: value.clone(), value: def, read: None, way, by_output });
                     input
                 }
             };
@@ -1033,7 +1073,7 @@ impl<'a> Builder<'a> {
             };
             from = End::Left(notch);
         }
-        Ok(Some(Start { from, family, way, value: (defined, end) }))
+        Ok(Some(Start { from, def, family, way, value: (defined, end) }))
     }
 }
 

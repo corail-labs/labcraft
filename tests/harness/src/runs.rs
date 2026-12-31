@@ -78,7 +78,7 @@ fn results(report: &Json) -> Json {
         }
     }
     let mut kept = serde_json::Map::new();
-    for key in ["status", "outputs", "error", "fault", "abort", "resources", "instruments", "logs"] {
+    for key in ["status", "outputs", "error", "lost_errors", "fault", "abort", "resources", "instruments", "logs"] {
         if let Some(value) = report.get(key) {
             kept.insert(key.to_owned(), value.clone());
         }
@@ -288,9 +288,9 @@ fn the_corpus_of_runs_gives_its_expected_reports() {
             }
             ran = run_case(case);
         }
-        // A field that says how the run ended, that it was cut, what was set on its panel, or that an `events` dropped events
-        // (0.7.0), is asserted absent when the case does not give it.
-        for key in ["error", "fault", "abort", "truncated", "panel", "events"] {
+        // A field that says how the run ended, that it was cut, what was set on its panel, that an `events` dropped events
+        // (0.7.0) or that it lost an error, is asserted absent when the case does not give it.
+        for key in ["error", "fault", "abort", "truncated", "panel", "events", "lost_errors"] {
             if expected.get(key).is_none() && ran.report.get(key).is_some() {
                 found.push(format!(".{key}: {}, expected none", ran.report[key]));
             }

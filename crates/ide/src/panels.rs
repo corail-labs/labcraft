@@ -26,7 +26,7 @@ use crate::grid;
 use crate::help_on::{self, On, Topic};
 use crate::host::{Host, Reply};
 use crate::refused::{Fault, NotRun};
-use crate::running::RunOn;
+use crate::running::{Lost, RunOn};
 use crate::search::{self, of_callable};
 use crate::{keys, table};
 
@@ -61,7 +61,7 @@ pub enum Asked {
     /// A command of the session.
     Command(String, Value),
     /// A command of the session on what the drawing of `function` shows, from its `Inspector`: refused while the drawing is one
-    /// kept, which is not the file (ide.md 3).
+    /// kept, which is not the file, but for what `inspect::edits_an_input` says (ide.md 3).
     OnDrawing { function: String, id: String, params: Value },
     /// An action of the window (`ide.*`).
     Window(&'static str),
@@ -678,9 +678,17 @@ const TILE_MARK: f32 = 18.0;
 /// two corners; a drag places it at its default size where it is dropped.
 fn structures(ui: &mut egui::Ui, search: &str, grid: bool, theme: labcraft_editor::Theme) -> Option<StructureKind> {
     let mut taken = None;
-    let shown = StructureKind::ALL.into_iter().filter(|kind| Catalog::search(search, kind.keyword(), "").is_some());
+    let query = search.trim();
+    let mut shown: Vec<(i64, usize, StructureKind)> = StructureKind::ALL
+        .into_iter()
+        .enumerate()
+        .filter_map(|(at, kind)| Catalog::search_structure(query, kind).map(|score| (score, at, kind)))
+        .collect();
+    if !query.is_empty() {
+        shown.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    }
     let tiles = |ui: &mut egui::Ui| {
-        for kind in shown.clone() {
+        for &(_, _, kind) in &shown {
             let word = kind.keyword();
             let sense = egui::Sense::click_and_drag();
             let response = if grid {
@@ -927,6 +935,7 @@ pub fn badge(errors: u64, lasting: usize) -> Option<Badge> {
 }
 
 /// What the `Run` panel says of the run of a function that the window started.
+#[derive(Default)]
 pub struct RunSaid {
     /// Going, or how it ended and its outputs.
     pub said: String,
@@ -938,6 +947,17 @@ pub struct RunSaid {
     pub unrecorded: bool,
     /// While it goes, how full each of its queues is, a line each.
     pub queues: Vec<String>,
+    /// Once it ended, the errors it lost, a line each, and how many besides.
+    pub lost: Vec<Lost>,
+    pub lost_more: u64,
+}
+
+/// The node that lost an error, shown where it is.
+pub(crate) fn to_lost(lost: &Lost) -> Asked {
+    // As a diagnostic writes it: a label without its `#`, and no name for a line that has none, `@7` (commands.md 8).
+    let name = Some(lost.node.trim_start_matches('#').to_owned()).filter(|name| !name.starts_with('@'));
+    let node = labcraft_types::Node { name, text: String::new() };
+    Asked::ShowAt { function: lost.function.clone(), file: lost.file.clone(), line: lost.line, column: lost.column, node: Some(node) }
 }
 
 /// What the panel `Run` is given besides the window shown.
@@ -1061,6 +1081,16 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
         }
         for queue in &said.queues {
             ui.label(queue);
+        }
+        for lost in &said.lost {
+            let line = egui::Label::new(RichText::new(&lost.said).color(ui.visuals().warn_fg_color)).sense(egui::Sense::click());
+            let line = ui.add(line).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if line.on_hover_text(format!("{}:{}: click to go to the node", lost.file, lost.line)).clicked() {
+                asked = Some(to_lost(lost));
+            }
+        }
+        if said.lost_more > 0 {
+            ui.label(RichText::new(format!("{} more lost", counted(said.lost_more, "error"))).color(ui.visuals().warn_fg_color));
         }
     }
     let unrecorded = said.is_some_and(|said| said.unrecorded);

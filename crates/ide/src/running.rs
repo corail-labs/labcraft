@@ -182,6 +182,27 @@ pub struct Told {
     pub failed: bool,
     /// In a few words.
     pub how: String,
+    /// The first error that a run that ended well lost: where its message leads.
+    pub lost: Option<Box<Lost>>,
+}
+
+impl Told {
+    /// A run that did not start, or that a command failed.
+    pub(crate) fn failed(how: impl Into<String>) -> Told {
+        Told { failed: true, how: how.into(), lost: None }
+    }
+}
+
+/// An error that a run lost (spec 7.5): the node whose `err` output it came out of, wired nowhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lost {
+    /// The node, after its function when it is not the one that was run, how many times, and the error, on one line.
+    pub said: String,
+    pub function: String,
+    pub node: String,
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
 }
 
 /// How a run the window started ended, for the `Run` panel.
@@ -189,6 +210,10 @@ pub struct Told {
 pub struct Outcome {
     /// In a few words, then its outputs, one a line.
     pub said: String,
+    /// The errors it lost, the first [`LOST_SHOWN`].
+    pub lost: Vec<Lost>,
+    /// How many errors it lost besides.
+    pub lost_more: u64,
     /// What there is to say of it outside the panel. None for a run aborted: the user did it.
     pub told: Option<Told>,
     /// It ran (it was not refused) and wrote no trace, since `Record values` was off: a trace on the disk is of an
@@ -297,13 +322,18 @@ impl Running {
         // result comes: the window never waits on its session (architecture 12.7).
         if let Some(Finishing { report, ran, texts }) = self.finishing.take() {
             return match texts.take() {
-                Some(texts) => Heard::Ended(Outcome {
-                    said: outcome(&report, &self.function, &texts),
-                    told: told(&report, &self.function),
-                    unrecorded: ran && !self.record,
-                    console: std::mem::take(&mut self.console),
-                    not_run: refused(&report, &self.function).map(Box::new),
-                }),
+                Some(texts) => {
+                    let (lost, shown) = lost(&report);
+                    Heard::Ended(Outcome {
+                        said: outcome(&report, &self.function, &texts),
+                        told: told(&report, &self.function, lost.first()),
+                        lost_more: lost_count(&report).saturating_sub(shown),
+                        lost,
+                        unrecorded: ran && !self.record,
+                        console: std::mem::take(&mut self.console),
+                        not_run: refused(&report, &self.function).map(Box::new),
+                    })
+                }
                 // Not yet: the run stays ended, waiting for the answer, and the window asks again next frame.
                 None => {
                     self.finishing = Some(Finishing { report, ran, texts });
@@ -363,10 +393,66 @@ fn text(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
 
-/// How a run of `function` ended by itself, from its report; none when it was aborted.
-fn told(report: &Value, function: &str) -> Option<Told> {
+/// How a run of `function` ended by itself, from its report, with the `first` error that it lost when it ended well; none when it was aborted.
+fn told(report: &Value, function: &str, first: Option<&Lost>) -> Option<Told> {
     let status = report.get("status").and_then(Value::as_str).unwrap_or_default();
-    (status != "aborted").then(|| Told { failed: status != "ok", how: ended(report, function) })
+    let lost = first.filter(|_| status == "ok").cloned().map(Box::new);
+    let mut how = ended(report, function);
+    if let Some(lost) = &lost {
+        let others = match lost_count(report).saturating_sub(times(report.pointer("/lost_errors/0"))) {
+            0 => String::new(),
+            1 => ", and 1 other was lost".to_owned(),
+            others => format!(", and {others} others were lost"),
+        };
+        how = format!("{how}, but {}{others}", lost.said);
+    }
+    (status != "aborted").then_some(Told { failed: status != "ok", how, lost })
+}
+
+/// How many errors the panel `Run` shows lost, each on its line *(proposed)*.
+pub const LOST_SHOWN: usize = 100;
+
+/// How many times a node lost the error of this entry of `lost_errors` (commands.md 7).
+fn times(entry: Option<&Value>) -> u64 {
+    entry.and_then(|entry| entry.get("count")).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// How many errors a run lost, from its report.
+fn lost_count(report: &Value) -> u64 {
+    let given = report.get("lost_errors").and_then(Value::as_array).into_iter().flatten();
+    let more = report.get("lost_errors_more").and_then(Value::as_u64).unwrap_or(0);
+    given.fold(more, |total, entry| total.saturating_add(times(Some(entry))))
+}
+
+/// The errors that a run lost, from its report, and how many errors these lines count.
+fn lost(report: &Value) -> (Vec<Lost>, u64) {
+    let ran = text(report, "function");
+    let entries = report.get("lost_errors").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let entries = entries.get(..LOST_SHOWN).unwrap_or(entries);
+    let lines = entries.iter().map(|entry| {
+        let error = entry.get("error").cloned().unwrap_or_default();
+        // A long message is cut in the report, with its length (commands.md 5).
+        let message = error.get("message").map(|message| message.get("$head").unwrap_or(message)).and_then(Value::as_str).unwrap_or_default();
+        let count = match times(Some(entry)) {
+            0 | 1 => "an error".to_owned(),
+            count => format!("{count} errors"),
+        };
+        let colon = if message.is_empty() { "" } else { ": " };
+        let of = Some(text(entry, "function")).filter(|of| *of != ran).map(|of| format!("{of} › ")).unwrap_or_default();
+        // The line of a node without a name, `@7`, is nowhere on the diagram.
+        let node = entry.get("calls").and_then(Value::as_str).map_or_else(|| text(entry, "node"), str::to_owned);
+        let said = format!("{of}{node} lost {count}: {}{colon}{message}", text(&error, "category"));
+        let at = |pointer: &str| entry.pointer(pointer).and_then(Value::as_u64).and_then(|at| u32::try_from(at).ok()).unwrap_or(1);
+        Lost {
+            said: labcraft_types::printed::printable_line(&said),
+            function: text(entry, "function"),
+            node: text(entry, "node"),
+            file: text(entry, "file"),
+            line: at("/span/start/line"),
+            column: at("/span/start/column"),
+        }
+    });
+    (lines.collect(), entries.iter().fold(0, |total, entry| total.saturating_add(times(Some(entry)))))
 }
 
 /// How a run of `function` ended, in a few words, from its report (commands.md 7), and `texts`, the text of each of its
@@ -506,7 +592,7 @@ mod tests {
             running.follow(&host, 0.8),
             Heard::Ended(Outcome {
                 said: "Ended in 12 ms".to_owned(),
-                told: Some(Told { failed: false, how: "Ended in 12 ms".to_owned() }),
+                told: Some(Told { failed: false, how: "Ended in 12 ms".to_owned(), lost: None }),
                 unrecorded: true,
                 ..Outcome::default()
             })
@@ -555,19 +641,14 @@ mod tests {
             running.follow(&host, 0.0),
             Heard::Ended(Outcome {
                 said: "Ended".to_owned(),
-                told: Some(Told { failed: false, how: "Ended".to_owned() }),
+                told: Some(Told { failed: false, how: "Ended".to_owned(), lost: None }),
                 unrecorded: true,
                 ..Outcome::default()
             })
         );
         // Refused, it did not run: no trace is not for want of `Record values`. A refused run has no id to ask texts of.
         let host = Scripted::new(vec![Ok(json!({ "status": "refused" }))]);
-        let refused = Outcome {
-            said: "Not run".to_owned(),
-            told: Some(Told { failed: true, how: "Not run".to_owned() }),
-            unrecorded: false,
-            ..Outcome::default()
-        };
+        let refused = Outcome { said: "Not run".to_owned(), told: Some(Told::failed("Not run")), unrecorded: false, ..Outcome::default() };
         let mut running = Running::start(&host, "main", 0.0, false, &RunOn::RealHardware, false);
         assert_eq!(running.follow(&host, 0.0), Heard::Going);
         assert_eq!(running.follow(&host, 0.0), Heard::Ended(refused));
@@ -783,10 +864,52 @@ mod tests {
             running.follow(&host, 0.3),
             Heard::Ended(Outcome {
                 said: "Ended\nerr = none".to_owned(),
-                told: Some(Told { failed: false, how: "Ended".to_owned() }),
+                told: Some(Told { failed: false, how: "Ended".to_owned(), lost: None }),
                 unrecorded: true,
                 ..Outcome::default()
             })
         );
+    }
+
+    /// ide.md 4: each error lost says its node, how many times and the error, and the end of a run that went well names the first; one that
+    /// ended with an error of its own says that one. The reports are written by hand from commands.md 7.
+    #[test]
+    fn the_errors_that_a_run_lost_are_said() {
+        let entry = |node: &str, count: u64, message: Value| {
+            json!({
+                "function": "main", "node": node, "file": "main.lcf", "span": { "start": { "line": 6, "column": 5 }, "end": { "line": 6, "column": 9 } },
+                "count": count, "error": { "category": "file.not_found", "code": 2, "message": message, "others": [] }
+            })
+        };
+        let of = |status: &str, entries: Value| json!({ "status": status, "function": "main", "lost_errors": entries });
+        let one = of("ok", json!([entry("text", 1, json!("no file"))]));
+        let (lines, shown) = lost(&one);
+        let first = Lost {
+            said: "text lost an error: file.not_found: no file".to_owned(),
+            function: "main".to_owned(),
+            node: "text".to_owned(),
+            file: "main.lcf".to_owned(),
+            line: 6,
+            column: 5,
+        };
+        assert_eq!((lines.as_slice(), shown), (&[first.clone()][..], 1));
+        let how = |report: &Value| told(report, "main", lost(report).0.first()).map(|told| (told.how, told.lost.is_some())).unwrap();
+        assert_eq!(how(&one), ("Ended, but text lost an error: file.not_found: no file".to_owned(), true));
+        let two = of("ok", json!([entry("text", 100, json!("")), entry("b", 1, json!({ "$len": 4000, "$head": "long" }))]));
+        assert_eq!(how(&two).0, "Ended, but text lost 100 errors: file.not_found, and 1 other was lost");
+        assert_eq!(lost(&two).0[1].said, "b lost an error: file.not_found: long");
+        // A call without a name by what it calls, and a node of another function after that function.
+        let mut unnamed = entry("@11", 1, json!("no file"));
+        unnamed["calls"] = json!("file.read_text");
+        let mut elsewhere = unnamed.clone();
+        elsewhere["function"] = json!("half");
+        let both = of("ok", json!([elsewhere, unnamed]));
+        assert_eq!(how(&both).0, "Ended, but half › file.read_text lost an error: file.not_found: no file, and 1 other was lost");
+        assert_eq!(lost(&both).0[1].said, "file.read_text lost an error: file.not_found: no file");
+        let mut failed = of("error", json!([entry("text", 1, json!("no file"))]));
+        failed["error"] = json!({ "message": "no reply" });
+        assert_eq!(how(&failed), ("Ended with an error: no reply".to_owned(), false));
+        let many = of("ok", (0..150).map(|_| entry("text", 2, json!("no file"))).collect());
+        assert_eq!((lost(&many).0.len(), lost(&many).1, lost_count(&many)), (LOST_SHOWN, 200, 300));
     }
 }

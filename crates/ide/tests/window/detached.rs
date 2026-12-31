@@ -405,7 +405,8 @@ fn a_command_refused_later_is_said_in_the_window_that_asked_it() {
     assert!(!said(bar_of_project(&harness)));
 }
 
-/// The zoom of the detached window is on the right of its bar, and its menu changes that window alone.
+/// The zoom of the detached window is on the right of its bar; its menu, with its slider, and `100 %` of its toolbar change that
+/// window alone.
 #[test]
 fn the_zoom_of_a_detached_window_changes_that_window_alone() {
     let mut harness = detached();
@@ -415,11 +416,15 @@ fn the_zoom_of_a_detached_window_changes_that_window_alone() {
     let at = place_in("helper", &segment);
     assert!(at.y > SIZE.y - 32.0 && at.x > SIZE.x - 80.0, "at the right of its bar: {at:?}");
     click_in(&mut harness, "helper", at);
+    place_in("helper", "Zoom");
     let entry = place_in("helper", "200 %");
     click_in(&mut harness, "helper", entry);
     steps(&mut harness, 4);
     assert_eq!((zoom(&harness, "helper"), zoom(&harness, "main")), (2.0, of_main));
     assert!(bar_of("helper").iter().any(|text| text == "200 %"), "{:?}", bar_of("helper"));
+    click_in(&mut harness, "helper", place_in("helper", "Actual size"));
+    steps(&mut harness, 4);
+    assert_eq!((zoom(&harness, "helper"), zoom(&harness, "main")), (1.0, of_main));
     // What concerns the project or a run stays in the window of the project, for the function where the user works.
     let project = bar_of_project(&harness);
     assert!(project.iter().any(|text| text == "helper.lcf · saved") && project.iter().any(|text| text.starts_with("Types in")), "{project:?}");

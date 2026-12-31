@@ -409,6 +409,8 @@ impl<'a> Sections<'_, 'a> {
         let mut work = work_on(layout, wires);
         // The wires at a place that an entry numbers, by the wire that they count as for an entry that does not (11).
         let mut numbered: HashMap<Counted, Id> = HashMap::new();
+        // The entries that name the input of a value that enters a structure, by its wire, each with whether it writes the name that enters.
+        let mut entering: HashMap<Designated, (&'a LayoutItem, bool)> = HashMap::new();
         for item in &layout.items {
             let (found, counted) = match &item.kind {
                 LayoutKind::Frame { node: None, .. } => (Some(Designated::Frame(None)), None),
@@ -446,6 +448,18 @@ impl<'a> Sections<'_, 'a> {
                 Designated::Places(key) => numbered.get(&key).copied(),
                 _ => counted.and_then(|key| designated.get(&Designated::Places(key)).copied()),
             });
+            let own = wires.enters_by_its_name(item, found);
+            if let (Some(own), Some((other, others_own))) = (own, entering.get(&found).copied())
+                && own != others_own
+            {
+                // The name that enters has the wire: the entry of a name that enters no more, once nothing reads it there, is left without one.
+                self.name_that_enters_no_more(if own { other } else { item });
+                if own {
+                    designated.insert(found, item.id);
+                    entering.insert(found, (item, true));
+                }
+                continue;
+            }
             if let Some(first) = first {
                 let what = match found {
                     Designated::Frame(_) => "frame",
@@ -462,6 +476,9 @@ impl<'a> Sections<'_, 'a> {
                 self.say(Code::Lc5007, message, item.id, related);
             } else {
                 designated.insert(found, item.id);
+                if let Some(own) = own {
+                    entering.insert(found, (item, own));
+                }
                 if matches!(notches.get(&item.id), Some(Notch::Found(PlacedNotch { read: false, .. }))) {
                     self.unread_notch(item);
                 }
@@ -470,6 +487,17 @@ impl<'a> Sections<'_, 'a> {
                 }
             }
         }
+    }
+
+    /// `LC5006`: an entry whose input is a name of the value that does not enter the structure, beside the entry of the name that does.
+    fn name_that_enters_no_more(&mut self, item: &LayoutItem) {
+        let LayoutKind::Wire { from, to, .. } = &item.kind else { return };
+        let (start, end) = (self.reference(from.node), self.reference(to.node));
+        let input = to.terminal.map(|input| self.entry_text(input)).unwrap_or_default();
+        let message = format!(
+            "`wire {start} -> {end}.{input}` names no wire: nothing reads `{input}` in `{end}`, where its value enters by another name, which has an entry (11)"
+        );
+        self.refuse_wire_entry(Code::Lc5006, message, item);
     }
 
     /// The `wire` entries of a function with an error: only what several wires match is kept for the drawing, and nothing is said.
@@ -679,9 +707,9 @@ impl<'a> Sections<'_, 'a> {
         let named = to.terminal.and_then(Entry::name);
         // `after` is the order input of every call (R-15); a carry, a field or a value can bear that name too.
         let after = named.is_some_and(|input| self.names().resolve(input) == "after");
-        // An input can be the name of a value from outside, under any of its names.
+        // An input can be the name by which a value from outside enters, or, when that name enters by no wire, another name of the value.
         let crossing = named.and_then(|input| wires.starts.get(&(input, false)));
-        let (mut matched, mut unnamed) = (Matched::default(), Matched::default());
+        let (mut matched, mut unnamed, mut by_another_name) = (Matched::default(), Matched::default(), Matched::default());
         for start in starts.as_slice() {
             for end in ends {
                 // Each list is read once, against a budget: a name defined in many bodies, or a value that reaches one node through many
@@ -696,17 +724,23 @@ impl<'a> Sections<'_, 'a> {
                 *work -= cost;
                 for index in list {
                     let Some(wire) = wires.list.get(*index as usize) else { continue };
+                    let key = (wire.start, wire.end, wire.frame, wire.input.unplaced());
                     let fits = match (to.terminal, wire.input) {
                         (None, _) => true,
                         (Some(Entry::Name(input)), Input::Named(name) | Input::Value(name, _)) => name == input,
                         (Some(Entry::Name(_)), Input::After) => after,
-                        (Some(Entry::Name(_)), Input::Crossing(value)) => crossing.is_some_and(|names| names.contains(&Start::Value(value))),
+                        (Some(Entry::Name(input)), Input::Crossing(value)) => {
+                            let own = wires.names.get(&value) == Some(&input);
+                            if !own && crossing.is_some_and(|names| names.contains(&wire.start)) {
+                                by_another_name.push(key, *index);
+                            }
+                            own
+                        }
                         (Some(Entry::Place(wanted)), Input::Place(place)) => place == wanted,
                         (Some(Entry::Value { param, place: wanted }), Input::Value(name, place)) => name == param && place == wanted,
                         (Some(_), _) => false,
                     };
                     if fits {
-                        let key = (wire.start, wire.end, wire.frame, wire.input.unplaced());
                         matched.push(key, *index);
                         if matches!(wire.input, Input::Unnamed | Input::Place(_)) {
                             unnamed.push(key, *index);
@@ -719,10 +753,13 @@ impl<'a> Sections<'_, 'a> {
             // Of several, the one that reaches an input without a name: the selector, a value of a variant, an element of an array, and
             // inside `until`, `collect`, `yield` (spec 11).
             if matched.count > 1 && unnamed.count == 1 {
-                return self.one_of(item, &unnamed, &start, &end, wires);
+                return self.one_of(item, &unnamed, &start, (&end, ""), wires);
             }
-            return self.one_of(item, &matched, &start, &end, wires);
+            return self.one_of(item, &matched, &start, (&end, ""), wires);
         };
+        if matched.count == 0 {
+            matched = by_another_name;
+        }
         if matched.count == 0 && !ends.iter().any(|candidate| wires.has_input(*candidate, input, after)) {
             let input = self.entry_text(input);
             let message = match to.terminal {
@@ -732,14 +769,24 @@ impl<'a> Sections<'_, 'a> {
             self.refuse_wire_entry(Code::Lc5004, message, item);
             return None;
         }
-        let end = format!("{end}.{}", self.entry_text(input));
-        self.one_of(item, &matched, &start, &end, wires)
+        let input = format!(".{}", self.entry_text(input));
+        self.one_of(item, &matched, &start, (&end, &input), wires)
     }
 
-    /// The one wire that an entry matches, or the wires that count as one.
-    fn one_of(&mut self, item: &'a LayoutItem, matched: &Matched, start: &str, end: &str, wires: &Wires) -> Option<(Designated, Option<Counted>)> {
+    /// The one wire that an entry matches, or the wires that count as one. `written`: the input that the entry names, with its dot.
+    fn one_of(
+        &mut self,
+        item: &'a LayoutItem,
+        matched: &Matched,
+        start: &str,
+        (end, written): (&str, &str),
+        wires: &Wires,
+    ) -> Option<(Designated, Option<Counted>)> {
         match (matched.count, matched.sample.as_slice()) {
             (1, [only]) => {
+                if let Some(Wire { input: Input::Crossing(value), end: End::Node(structure), .. }) = wires.list.get(only.first as usize) {
+                    self.resolved.set_crossing(item.id, *structure, *value);
+                }
                 let counted = only.key.filter(|key| matches!(key.3, Input::Place(_) | Input::Value(..)));
                 match (only.more, counted) {
                     (true, Some(key)) => Some((Designated::Places(key), None)),
@@ -747,7 +794,7 @@ impl<'a> Sections<'_, 'a> {
                 }
             }
             (0, _) => {
-                let message = format!("`wire {start} -> {end}` names no wire: `{start}` does not go to `{end}` (11)");
+                let message = format!("`wire {start} -> {end}{written}` names no wire: `{start}` does not go to `{end}{written}` (11)");
                 self.refuse_wire_entry(Code::Lc5006, message, item);
                 None
             }
@@ -763,7 +810,7 @@ impl<'a> Sections<'_, 'a> {
                 // Only when the names tell every wire apart: otherwise naming the input would not settle it.
                 let hint = if inputs.len() == count { format!(": name the input, {}", inputs.join(" or ")) } else { String::new() };
                 if self.clean {
-                    let message = format!("`wire {start} -> {end}` is ambiguous: {count} wires join them{hint} (11)");
+                    let message = format!("`wire {start} -> {end}{written}` is ambiguous: {count} wires join them{hint} (11)");
                     self.say(Code::Lc5006, message, item.id, Vec::new());
                 }
                 self.resolved.refuse_wire(item.id);
@@ -990,8 +1037,8 @@ enum Input {
     /// An input without a name that is numbered (11): an element of an array, a value of a variant, the selector of a `match`.
     Place(u32),
     After,
-    /// Where a value from outside crosses the edge of a structure, by that value: once [`Wires`] is made, the value whose second names
-    /// `x = y` gives. The input bears each of its names.
+    /// Where a value from outside crosses the edge of a structure, by what defines the name read inside: a second name, `x = y`, crosses it
+    /// by a wire of its own (11).
     Crossing(Id),
     /// What goes to `until`, `collect` or `yield`, or to an output.
     Unnamed,
@@ -1090,7 +1137,7 @@ struct Wires {
     list: Vec<Wire>,
     /// By where they start and where they end.
     between: HashMap<(Start, End), Few<u32>>,
-    /// Where a value from outside crosses into a structure, by that value.
+    /// Where a value from outside crosses into a structure, by that value, whichever of its names is read inside.
     crossings: HashSet<(Id, End)>,
     /// More wires than the limit: a file built for it, of which nothing more is said.
     overflow: bool,
@@ -1112,7 +1159,7 @@ struct Wires {
     /// How many places a node numbers (11): its inputs without a name (`None`), the values of its variadic parameter. A count,
     /// not a set: an array can have a million elements.
     places: Places,
-    /// The name of each value, for a message about where it crosses an edge.
+    /// The name of each value, by which it crosses an edge.
     names: HashMap<Id, Name>,
 }
 
@@ -1136,6 +1183,16 @@ impl Wires {
             || self.starts.get(&(input, false)).is_some_and(|starts| {
                 starts.as_slice().iter().any(|start| matches!(start, Start::Value(value) if self.crossings.contains(&(*value, end))))
             })
+    }
+
+    /// Whether the entry `item`, which designates `found`, a wire that enters a structure, writes the name that enters as its input, and not
+    /// another name of the value; none for another wire, and for an entry that names no input.
+    fn enters_by_its_name(&self, item: &LayoutItem, found: Designated) -> Option<bool> {
+        let (Designated::Wire(index), LayoutKind::Wire { to, .. }) = (found, &item.kind) else { return None };
+        match (self.list.get(index)?.input, to.terminal?) {
+            (Input::Crossing(value), Entry::Name(input)) => Some(self.names.get(&value) == Some(&input)),
+            _ => None,
+        }
     }
 
     fn input_text(&self, input: Input, names: &Interner) -> Option<String> {
@@ -1311,16 +1368,12 @@ impl<'a> Builder<'_, '_, 'a> {
         // Past the limit nothing is said of the wires, so they are not indexed.
         let read = if overflow { Vec::new() } else { read };
         for wire in read {
-            let input = match wire.input {
-                Input::Crossing(id) => Input::Crossing(root_of(&aliases, &mut roots, id)),
-                other => other,
-            };
-            let wire = Wire { start: lift(&aliases, &mut roots, wire.start), input, ..wire };
+            let wire = Wire { start: lift(&aliases, &mut roots, wire.start), ..wire };
             if seen.insert(wire) {
                 // The limit keeps the list far below the largest u32.
                 let index = u32::try_from(list.len()).unwrap_or(u32::MAX);
                 add_index(&mut between, (wire.start, wire.end), index);
-                if let Input::Crossing(value) = wire.input {
+                if let (Input::Crossing(_), Start::Value(value)) = (wire.input, wire.start) {
                     crossings.insert((value, wire.end));
                 }
                 list.push(wire);

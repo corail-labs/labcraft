@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_check::{Checked, CheckedFile, read_escapes};
-use labcraft_graph::{Arg, LayoutKind, Operand, PanelDirection, PanelItem, Point};
+use labcraft_graph::{Arg, Function, LayoutKind, Operand, PanelDirection, PanelItem, Pattern, Point, Rhs, StatementKind};
 use labcraft_types::panel::{self, Entry, Kind, Rect, Role, Size, Widget};
 use labcraft_types::{Interner, MAX_TEXT, Name, Ty, TyId};
 use serde_json::Value;
@@ -49,6 +49,12 @@ pub struct Element {
     /// (`Kind::shows_type`): every kind when its type is not known (`LC5010`) or when only its kind gives it (spec 10,
     /// rule 2), so the inspector offers the kinds that `panel.set_kind` takes. Shared by the elements of one type. Only [`own_panel`] fills it: another host leaves it empty.
     pub kinds: Arc<[String]>,
+    /// Its type, as the signature of the function writes it; none when nothing gives it one (`LC5010`).
+    pub ty: Option<Arc<str>>,
+    /// It shows a terminal of its function (spec 10): a control the input of its name, an indicator the output. Live otherwise.
+    pub shows: bool,
+    /// An arm of an `events` of the function names it (spec 6.5).
+    pub heard: bool,
 }
 
 // A JSON value holds no NaN, so it equals itself.
@@ -103,18 +109,25 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
         .collect();
     let mut shared: HashMap<TyId, Arc<[String]>> = HashMap::new();
     let mut shown: HashMap<TyId, Arc<[String]>> = HashMap::new();
-    let signature: HashSet<Name> = function_of(file)
-        .map(|function| {
-            function.signature.params.iter().map(|param| param.name).chain(function.signature.outputs.iter().map(|output| output.name)).collect()
-        })
-        .unwrap_or_default();
+    let function = function_of(file);
+    let inputs: HashSet<Name> = function.iter().flat_map(|function| &function.signature.params).map(|param| param.name).collect();
+    let outputs: HashSet<Name> = function.iter().flat_map(|function| &function.signature.outputs).map(|output| output.name).collect();
+    let heard = function.map(sources).unwrap_or_default();
+    let viewer = checked.libraries.get(file.library as usize).map(|library| library.id);
+    let mut texts: HashMap<TyId, Option<Arc<str>>> = HashMap::new();
     section
         .items
         .iter()
         .zip(panel::places(&entries).into_iter().zip(&entries))
         .map(|(item, (place, entry))| {
             let kind = names.resolve(item.kind).to_owned();
+            let control = item.direction == PanelDirection::Control;
             let ty = file.resolved.ty(item.id);
+            let text = texts.entry(ty).or_insert_with(|| {
+                let viewer = viewer.filter(|_| !checked.types.has_error(ty))?;
+                Some(checked.types.display(ty, viewer, names).into())
+            });
+            let text = text.clone();
             let unit = shown_unit(checked, file, item, ty, names);
             let variants = if kind == "dropdown" {
                 shared.entry(ty).or_insert_with(|| variants(checked, file, ty, names).into()).clone()
@@ -123,13 +136,14 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
             };
             // An element whose type only its kind gives (spec 10, rule 2) takes another kind as well: every kind is offered,
             // as for a type not known, and `panel.set_kind` judges what its wires allow (decision of the owner, 2026-12-05).
-            let from_kind = !signature.contains(&item.name) && panel::kind(&kind).is_some_and(|kind| kind.one_type().is_some());
+            let in_signature = inputs.contains(&item.name) || outputs.contains(&item.name);
+            let from_kind = !in_signature && panel::kind(&kind).is_some_and(|kind| kind.one_type().is_some());
             let ty = if from_kind { TyId::ERROR } else { ty };
             let kinds = shown.entry(ty).or_insert_with(|| kinds_showing(checked, ty).into()).clone();
             Element {
                 name: names.resolve(item.name).to_owned(),
                 kind,
-                control: item.direction == PanelDirection::Control,
+                control,
                 arguments: item.args.iter().flatten().filter_map(|arg| argument(arg, names)).collect(),
                 place,
                 fixed: entry.at.is_some(),
@@ -138,9 +152,35 @@ pub fn own_panel(checked: &Checked, file: usize, names: &Interner) -> Vec<Elemen
                 unit,
                 variants,
                 kinds,
+                ty: text,
+                shows: if control { inputs.contains(&item.name) } else { outputs.contains(&item.name) },
+                heard: heard.contains(&item.name),
             }
         })
         .collect()
+}
+
+/// The sources of the arms of every `events` of the function, by their names (spec 6.5): an element before a value (R-23).
+fn sources(function: &Function) -> HashSet<Name> {
+    let mut found = HashSet::new();
+    let mut bodies = vec![&function.body];
+    while let Some(body) = bodies.pop() {
+        for statement in &body.statements {
+            let StatementKind::Binding { value, .. } = &statement.kind else { continue };
+            match value {
+                Rhs::For(each) => bodies.push(&each.body),
+                Rhs::Loop(repeat) => bodies.push(&repeat.body),
+                _ => {}
+            }
+            for arm in value.arms() {
+                if let Pattern::Source { source, .. } = &arm.pattern {
+                    found.insert(source.first);
+                }
+                bodies.push(&arm.body);
+            }
+        }
+    }
+    found
 }
 
 /// An input of the function, for the control of its name, whose field `default` is the default of the input (spec 10, ide.md

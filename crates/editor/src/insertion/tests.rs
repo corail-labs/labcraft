@@ -499,3 +499,147 @@ fn a_function_of_core_is_found_by_its_operator_and_its_words() {
     assert_eq!(found("min"), ["core.min", "core.sub"]);
     assert_eq!(found("+"), ["core.add"]);
 }
+
+/// The table of notation 2.6 (#1356), worked out by hand: each word from other languages puts what it names first, behind a
+/// project function of that exact name, and a wire filter still rejects what the drop would refuse.
+#[test]
+fn structures_and_print_functions_are_found_by_familiar_words() {
+    let named = |library: &str, name: &str, typed: Value| listed(library, name, "function", "", typed);
+    let entries = vec![
+        named(
+            "string",
+            "string.format",
+            json!({ "inputs": [{ "name": "template", "ty": "string", "literal": true }], "outputs": [{ "name": "out", "ty": "string", "fit": { "base": "string" } }] }),
+        ),
+        named("console", "console.write_line", json!({ "inputs": [{ "name": "text", "ty": "string", "fit": { "base": "string" } }], "outputs": [] })),
+        named("core", "core.select", json!({})),
+        named("core", "core.add", json!({})),
+    ];
+    let catalog = Catalog::new(&entries);
+    let rows = |query: &str| catalog.rows_for(&Source::Nothing, query, &[], &StructureKind::ALL);
+    let names = |rows: &[Row]| -> Vec<String> {
+        rows.iter()
+            .map(|row| match row {
+                Row::Entry(index) => catalog.entries[*index].call.clone(),
+                Row::Structure(kind) => kind.keyword().to_owned(),
+                Row::Typed(text) => format!("constant {text}"),
+            })
+            .collect()
+    };
+
+    for (words, expected) in [
+        (&["if", "switch", "case"][..], "match"),
+        (&["while", "repeat"][..], "loop"),
+        (&["foreach"][..], "for"),
+        (&["try", "catch"][..], "handle"),
+        (&["printf", "sprintf"][..], "string.format"),
+    ] {
+        for word in words {
+            assert_eq!(names(&rows(word)).first().map(String::as_str), Some(expected), "`{word}`: {:?}", names(&rows(word)));
+        }
+    }
+    // `print` puts `console.write_line` first, then `string.format`.
+    let print_hits = names(&rows("print"));
+    assert_eq!(print_hits.first().map(String::as_str), Some("console.write_line"), "{print_hits:?}");
+    assert_eq!(print_hits.get(1).map(String::as_str), Some("string.format"), "{print_hits:?}");
+
+    // Palette uses the same search for structures and functions.
+    for (word, kind) in [
+        ("if", StructureKind::Match),
+        ("switch", StructureKind::Match),
+        ("case", StructureKind::Match),
+        ("while", StructureKind::Loop),
+        ("repeat", StructureKind::Loop),
+        ("foreach", StructureKind::For),
+        ("try", StructureKind::Handle),
+        ("catch", StructureKind::Handle),
+    ] {
+        let best = StructureKind::ALL.into_iter().max_by_key(|&k| Catalog::search_structure(word, k));
+        assert_eq!(best, Some(kind), "Palette structure search for `{word}`");
+    }
+
+    // A project function whose name is the word typed comes before the alias.
+    let mut with_own = entries.clone();
+    with_own.push(named("", "if", json!({})));
+    with_own.push(named("", "print", json!({})));
+    let own_catalog = Catalog::new(&with_own);
+    let own_names = |query: &str| -> Vec<String> {
+        own_catalog
+            .rows_for(&Source::Nothing, query, &[], &StructureKind::ALL)
+            .into_iter()
+            .map(|row| match row {
+                Row::Entry(index) => own_catalog.entries[index].call.clone(),
+                Row::Structure(kind) => kind.keyword().to_owned(),
+                Row::Typed(text) => format!("constant {text}"),
+            })
+            .collect()
+    };
+    assert_eq!(own_names("if")[..2], ["if", "match"]);
+    assert_eq!(own_names("print")[..3], ["print", "console.write_line", "string.format"]);
+
+    // A wire filter still rejects functions that do not take the wire's type.
+    let number =
+        Wanted { from_output: true, key: Some(FitKey::Number(NumberKind::F64, Unit::ONE)), text: "f64".to_owned(), family: "Number/0".to_owned() };
+    let filtered = catalog.rows("printf", Some(&number), &[]);
+    assert!(filtered.is_empty(), "string.format takes no f64 wire: {filtered:?}");
+    let filtered_print = catalog.rows("print", Some(&number), &[]);
+    assert!(filtered_print.is_empty(), "neither print target takes an f64 wire: {filtered_print:?}");
+}
+
+/// The types that each kind shows (spec 10), worked out by hand from its table: those of the language, those of the project by
+/// what they stand for, seen from the library `bench`, and a name that the list does not hold in any kind.
+#[test]
+fn a_kind_shows_the_types_of_its_table() {
+    let ty = |name: &str, typed: Value| listed("bench", name, "type", "", typed);
+    let field = |name: &str, ty: &str| json!({ "name": name, "type": ty, "fit": { "shape": ty } });
+    let catalog = Catalog::new(&[
+        ty("Volts", json!({ "is": { "type": "f64[V]", "fit": { "number": "f64", "unit": "V" } } })),
+        ty("Mode", json!({ "variants": [{ "name": "Fast" }, { "name": "Slow" }] })),
+        ty("Reading", json!({ "variants": [{ "name": "None" }, { "name": "Value", "values": [{ "type": "bool", "fit": { "base": "bool" } }] }] })),
+        ty("Curves", json!({ "fields": [field("x", "[f64]"), field("y", "[f64[V]]")] })),
+        ty("Step", json!({ "fields": [field("x", "[f64]"), { "name": "on", "type": "bool", "fit": { "base": "bool" } }] })),
+        ty("Session", json!({})),
+    ]);
+    let types = [
+        "f64",
+        "i32[mV]",
+        "c64",
+        "duration",
+        "bool",
+        "string",
+        "error",
+        "bytes",
+        "timestamp",
+        "[f64]",
+        "[Volts]",
+        "[f64[V]; 2]",
+        "[f64; 3]",
+        "[[f64]]",
+        "[bool]",
+        "waveform<f64[V]>",
+        "queue<f64>",
+        "Volts",
+        "Mode",
+        "Reading",
+        "Curves",
+        "Step",
+        "Session",
+        "Unknown",
+        "visa.Unknown",
+    ];
+    for (kind, shown) in [
+        ("numeric", vec!["f64", "i32[mV]", "c64", "duration", "Volts"]),
+        ("text_box", vec!["string"]),
+        ("button", vec!["bool"]),
+        ("dropdown", vec!["Mode"]),
+        ("led", vec!["bool", "Mode", "Reading"]),
+        ("chart", vec!["f64", "i32[mV]", "c64", "duration", "[f64]", "[Volts]", "[f64[V]; 2]", "waveform<f64[V]>", "Volts"]),
+        ("graph", vec!["[f64[V]; 2]", "Curves"]),
+        ("error", vec!["error"]),
+    ] {
+        let kind = labcraft_types::panel::kind(kind).unwrap();
+        let found: Vec<&str> = types.into_iter().filter(|ty| catalog.shown_by(kind, ty, "bench")).collect();
+        let expected: Vec<&str> = shown.into_iter().chain(["Unknown", "visa.Unknown"]).collect();
+        assert_eq!(found, expected, "{}", kind.name);
+    }
+}

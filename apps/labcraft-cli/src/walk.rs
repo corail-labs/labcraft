@@ -342,8 +342,26 @@ mod tests {
         use std::os::unix::ffi::OsStrExt as _;
         let folder = Folder::new("not-unicode");
         let names = [folder.0.join(std::ffi::OsStr::from_bytes(b"a\xFF.txt")), folder.0.join(std::ffi::OsStr::from_bytes(b"a\xFE.txt"))];
+        let refuses_non_utf8 = |error: &std::io::Error| {
+            matches!(error.kind(), std::io::ErrorKind::InvalidInput)
+                || error.raw_os_error().is_some_and(|code| {
+                    #[cfg(any(target_os = "macos", target_os = "ios"))]
+                    const EILSEQ: i32 = 92;
+                    #[cfg(target_os = "linux")]
+                    const EILSEQ: i32 = 84;
+                    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+                    const EILSEQ: i32 = 86;
+                    code == EILSEQ
+                })
+        };
         for name in &names {
-            fs::write(name, b"").unwrap();
+            if let Err(error) = fs::write(name, b"") {
+                if refuses_non_utf8(&error) {
+                    eprintln!("skipping two_names_that_show_alike_are_two_files: file system refuses non-UTF-8 names ({error})");
+                    return;
+                }
+                panic!("failed to create non-UTF-8 fixture: {error}");
+            }
         }
         let mut walked = walk(&Disk, &names, Some(&folder.0), &Limits::default());
         assert_eq!(walked.refused.len(), 2);

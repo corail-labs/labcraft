@@ -777,11 +777,12 @@ fn main(x: f64) -> () {{
     /// one that it found before the tag of 0.7.0, two values bound to one output, each converted, whose pills stand on the
     /// way they share into it; and four that it found around the tag of 0.8.0, an `errors.raise_if` given arguments that take
     /// every place of its left side, an unknown name, too many, one twice, a category cut in two, where the box of the
-    /// category stood on the wire of the condition (#883). Each
+    /// category stood on the wire of the condition (#883); and a list of values written in an argument, a `yield` and a
+    /// `collect`, whose wires ran over its box (#1012). Each
     /// is drawn in both views and checked, whatever `check` says of it (a cycle is an error there, and still a drawing).
     #[test]
     fn the_hard_cases_keep_the_rules() {
-        const CASES: [(&str, &str); 28] = [
+        const CASES: [(&str, &str); 29] = [
             ("s.lcf", include_str!("../routing-cases/s.lcf")),
             ("t.lcf", include_str!("../routing-cases/t.lcf")),
             ("swap.lcf", include_str!("../routing-cases/swap.lcf")),
@@ -810,6 +811,7 @@ fn main(x: f64) -> () {{
             ("arguments_too_many.lcf", include_str!("../routing-cases/arguments_too_many.lcf")),
             ("argument_twice.lcf", include_str!("../routing-cases/argument_twice.lcf")),
             ("category_cut.lcf", include_str!("../routing-cases/category_cut.lcf")),
+            ("list_in_argument.lcf", include_str!("../routing-cases/list_in_argument.lcf")),
         ];
         let mut root = LibrarySource::new(String::new(), String::new(), Origin::Project);
         for (shown, text) in CASES {

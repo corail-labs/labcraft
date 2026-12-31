@@ -11,6 +11,15 @@ pub const MOST: f32 = 420.0;
 /// What stands around the rows: the search field, the foot, the margins.
 const AROUND: f32 = 88.0;
 
+/// The rows under the search field of a type or value list. The area remembers the height of its last
+/// search, so offer the rows their full height again, less the room the heading and field need on a small screen.
+pub fn choices(ui: &Ui) -> egui::ScrollArea {
+    let above = ui.cursor().top() - ui.min_rect().top();
+    let margins = egui::Frame::popup(ui.style()).total_margin().sum().y;
+    let room = (ui.ctx().content_rect().height() - above - margins).clamp(0.0, 280.0);
+    egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room)
+}
+
 /// A list to show.
 pub struct Popup<'a> {
     pub id: &'static str,

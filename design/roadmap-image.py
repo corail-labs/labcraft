@@ -15,8 +15,8 @@ STEPS = [
     ("0.6", "The bench has", "its panel", "gauge", "done"),
     ("0.7", "Several loops", "at once", "loop", "done"),
     ("0.8", "Drawing with", "the mouse", "mouse", "done"),
-    ("0.9", "A clear IDE from", "the first minute", "window", "now"),
-    ("0.10", "Your own", "libraries", "books", "next"),
+    ("0.9", "A clear IDE from", "the first minute", "window", "done"),
+    ("0.10", "Your own", "libraries", "books", "now"),
     ("0.11", "An .exe for", "the operator", "box", "next"),
     ("Later", "The debugger", "", "bug", "later"),
 ]

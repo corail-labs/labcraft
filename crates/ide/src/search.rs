@@ -370,6 +370,8 @@ enum Wanted {
     Selected((Part, String)),
     /// The node that a problem names, and the line of the problem: the drawing says how it is selected.
     Named(Node, u32),
+    /// The node that the drawing names so, which the session does not select: only brought into view.
+    Seen(String),
 }
 
 /// Whether the list takes the keyboard once it is there.
@@ -807,6 +809,17 @@ impl Search {
         }
     }
 
+    /// The session names no node of `function` by its line, since canonical form would move one (commands.md 9.2): the node that comes is
+    /// shown all the same.
+    pub fn names_no_line(&mut self, function: &str) {
+        if let Some(coming) = self.coming.as_mut().filter(|coming| coming.function == function)
+            && let Wanted::Selected((Part::Node, name)) = &coming.wanted
+            && name.starts_with('@')
+        {
+            coming.wanted = Wanted::Seen(name.clone());
+        }
+    }
+
     /// The node that a problem on `line` of `function` names is to be selected once it is drawn, and brought into view.
     pub fn comes_to(&mut self, function: &str, node: Node, line: u32, now: f64) {
         self.wants(function, Wanted::Named(node, line), None, false, now);
@@ -842,8 +855,10 @@ impl Search {
     /// `drawn`: the drawing is that of the file.
     pub fn land(&mut self, function: &str, canvas: &mut labcraft_editor::Canvas, shown: &labcraft_editor::Shown, drawn: bool) -> Option<Asked> {
         let coming = self.coming.as_mut().filter(|coming| coming.function == function)?;
+        let seen = matches!(coming.wanted, Wanted::Seen(_));
         let (part, name) = match &coming.wanted {
-            Wanted::Selected(select) => select,
+            Wanted::Selected((part, name)) => (part, name),
+            Wanted::Seen(name) => (&Part::Node, name),
             Wanted::Named(node, line) => {
                 if !drawn {
                     return None;
@@ -858,7 +873,7 @@ impl Search {
             }
         };
         let selected = if *part == Part::Node { &shown.selection.nodes } else { &shown.selection.terminals };
-        if !matches!(selected.as_slice(), [only] if only == name) {
+        if !seen && !matches!(selected.as_slice(), [only] if only == name) {
             return None;
         }
         let mut arms = if *part == Part::Node { canvas.arms_around(name) } else { Vec::new() };
@@ -869,7 +884,9 @@ impl Search {
             .map(|(structure, arm)| (structure, json!(arm)))
             .collect();
         if hidden.is_empty() {
-            if coming.centred {
+            if seen {
+                canvas.reveal_node(name);
+            } else if coming.centred {
                 canvas.centre_selection();
             } else {
                 canvas.reveal_selection();

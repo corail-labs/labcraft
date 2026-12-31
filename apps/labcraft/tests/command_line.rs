@@ -112,3 +112,70 @@ fn a_file_of_a_project_that_a_window_shows_goes_to_that_window() {
     drop(published);
     let _ = std::fs::remove_dir_all(&scratch);
 }
+
+/// Files of one project opened together while its window is opening (cli.md 8): the processes wait for it, and each hands
+/// it its file, one after the other. The window is played by the test: the lock it holds while it opens, then its channel.
+#[test]
+fn files_opened_together_go_to_the_window_that_is_opening() {
+    use labcraft_cli::attach;
+    let scratch = std::env::temp_dir().join(format!("labcraft-opened-together-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(scratch.join("project/.labcraft")).unwrap();
+    std::fs::create_dir_all(scratch.join("channel")).unwrap();
+    let names = ["one.lcf", "three.lcf", "two.lcf"];
+    for name in names {
+        let function = name.trim_end_matches(".lcf");
+        std::fs::write(scratch.join("project").join(name), format!("labcraft 1\n\nfn {function}() -> () {{}}\n")).unwrap();
+    }
+    let root = std::fs::canonicalize(scratch.join("project")).unwrap();
+    let lock = std::fs::File::create(attach::file_of(&scratch.join("channel"), &root).with_extension("lock")).unwrap();
+    lock.try_lock().unwrap();
+    let mut processes = names.map(|name| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_labcraft"));
+        // No display: one that does not wait ends with 1 on Linux, rather than open a window.
+        for unset in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
+            command.env_remove(unset);
+        }
+        command.env(attach::FOLDER_VARIABLE, scratch.join("channel")).env(labcraft::updates::OFF_VARIABLE, "1");
+        command.arg(scratch.join("project").join(name)).spawn().unwrap()
+    });
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let early = processes.each_mut().map(|process| process.try_wait().unwrap().map(|status| status.code()));
+
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let published = attach::publish(&scratch.join("channel"), &root, listener.local_addr().unwrap().port()).unwrap();
+    let token = published.token().to_owned();
+    let (shown, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut file = None;
+            let greeted = attach::greet(&stream.unwrap(), &token, |hello| {
+                file.clone_from(&hello.show);
+                Ok(())
+            });
+            if greeted.is_ok() && shown.send(file).is_err() {
+                return;
+            }
+        }
+    });
+    drop(lock);
+    let mut codes = [None; 3];
+    for _ in 0..400 {
+        codes = processes.each_mut().map(|process| process.try_wait().unwrap().map(|status| status.code()));
+        if codes.iter().all(Option::is_some) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    for process in &mut processes {
+        let _ = process.kill();
+        let _ = process.wait();
+    }
+    assert_eq!(early, [None; 3], "each waits for the window");
+    assert_eq!(codes, [Some(Some(0)); 3], "none opens a window of its own");
+    let mut files: Vec<_> = asked.try_iter().flatten().collect();
+    files.sort();
+    assert_eq!(files, names);
+    drop(published);
+    let _ = std::fs::remove_dir_all(&scratch);
+}

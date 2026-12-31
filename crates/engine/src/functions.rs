@@ -566,7 +566,9 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
         signature: primitive_signature(primitive),
         always: primitive.always(),
         categories: categories_of(primitive).iter().map(|category| (*category).to_owned()).collect(),
-        doc: Vec::new(),
+        doc: labcraft_check::primitive_blocks::doc(primitive.library, primitive.name)
+            .map(|lines| lines.iter().map(|line| labcraft_types::cut_text(line).into_owned()).collect())
+            .unwrap_or_default(),
         typed: primitive_typed(primitive),
     });
     let mut all: Vec<Entry> = primitives.collect();

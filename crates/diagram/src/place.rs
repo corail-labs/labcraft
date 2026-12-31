@@ -53,8 +53,9 @@ pub struct LabelAt {
 impl TerminalLabel {
     pub fn of(found: &FrameTerminal) -> TerminalLabel {
         let terminal = &found.terminal;
-        let constant = terminal.constant.as_deref().filter(|_| found.edge != Edge::Input).map(|constant| (constant, terminal.family));
-        TerminalLabel::new(name_start(found.within, found.edge, terminal.family), &terminal.name, terminal.unit.as_deref(), constant)
+        let start = name_start(found.within, found.edge, terminal.family);
+        let label = TerminalLabel::new(start, &terminal.name, terminal.unit.as_deref(), None);
+        TerminalLabel { constant: ConstantBox::at(terminal).filter(|_| found.edge != Edge::Input).map(Box::new), ..label }
     }
 
     pub fn new(start: i64, name: &str, unit: Option<&str>, constant: Option<(&Constant, Family)>) -> TerminalLabel {
@@ -75,6 +76,11 @@ impl TerminalLabel {
         self.name.width
             + self.unit.as_ref().map_or(0, |unit| style::padding() + unit.width)
             + self.constant.as_ref().map_or(0, |constant| style::grid() + constant.width)
+    }
+
+    /// Where the routes of the wires that reach it end, before its name, on the right edge of a frame that is at 0 (notation 5).
+    pub fn route_end(&self) -> i64 {
+        -self.reach() - style::padding()
     }
 
     /// Where its parts are, inside the frame whose edge on its side, the right one when `right`, is at `x`.
@@ -1256,7 +1262,7 @@ impl OutsideConstant {
     }
 
     fn of(input: &Terminal) -> Option<OutsideConstant> {
-        input.constant.as_ref().map(|constant| OutsideConstant { boxed: ConstantBox::of(constant, input.family), family: input.family })
+        ConstantBox::at(input).map(|boxed| OutsideConstant { boxed, family: input.family })
     }
 
     /// How far it reaches left of its terminal.
@@ -1652,7 +1658,7 @@ fn layout_body(
                 }
             })
             .collect(),
-        ends: wire_ends(&body, frame, &left_at, &right_at),
+        ends: to_the_pills(graph, index, sized, wire_ends(&body, frame, &left_at, &right_at)),
         across: wires.iter().map(|wire| across(graph, frame, sized, wire)).collect(),
         inset: if frame.left.iter().any(FrameTerminal::crosses) { crossing::terminal_at() } else { 0 },
         sources,
@@ -2252,7 +2258,7 @@ fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Ve
             }
             End::Right(index) => {
                 let terminal = frame.right.get(index)?;
-                let x = -TerminalLabel::of(terminal).reach() - style::padding();
+                let x = TerminalLabel::of(terminal).route_end();
                 Some((Anchor::Right, At::side(x, *right.get(index)?, Side::Left)))
             }
             End::Left(_) => None,
@@ -2278,6 +2284,50 @@ fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Ve
             Some((from_anchor, from, to_anchor, to))
         })
         .collect()
+}
+
+/// `ends`, the ends of the wires of the body `index`, each on the left of what it reaches with where the pills that stand there start (notation
+/// 3.3): its own, or for a wire without one those of the others that end at the same point, or the box of the array whose element it is; and where
+/// a wire comes to its height to enter them, 8 left of all that stands before the node, or before the right edge of the frame.
+fn to_the_pills(
+    graph: &Graph<'_>,
+    index: usize,
+    sized: &[Sized],
+    mut ends: Vec<Option<(Anchor, At, Anchor, At)>>,
+) -> Vec<Option<(Anchor, At, Anchor, At)>> {
+    let mut outermost: HashMap<(Anchor, i64, i64), i64> = HashMap::new();
+    let pills = crate::pill_places(graph, index, sized).into_iter().map(|(wire, (reach, _))| (wire, reach));
+    // Before the right edge, the box stands past the name of its terminal, where the route ends.
+    let boxes = crate::array_boxes(graph, index, sized).into_iter().map(|(wire, (left, ..))| (wire, (-left).max(0)));
+    for (wire, reach) in pills.chain(boxes) {
+        if let Some(&Some((.., anchor, to))) = ends.get(wire)
+            && to.side == Side::Left
+        {
+            let most = outermost.entry((anchor, to.x, to.y)).or_insert(reach);
+            *most = reach.max(*most);
+        }
+    }
+    if outermost.is_empty() {
+        return ends;
+    }
+    let right = ends.iter().flatten().filter(|(.., anchor, _)| *anchor == Anchor::Right);
+    let right = right.map(|&(.., anchor, to)| to.x - outermost.get(&(anchor, to.x, to.y)).copied().unwrap_or(0)).min().unwrap_or(0);
+    let nodes = graph.bodies.get(index).map_or(&[][..], |of| &of.nodes[..]);
+    let wires = graph.bodies.get(index).map_or(&[][..], |of| &of.wires[..]);
+    for (wire, end) in wires.iter().zip(&mut ends) {
+        let Some((.., anchor, to)) = end else { continue };
+        let Some(&starts) = outermost.get(&(*anchor, to.x, to.y)) else { continue };
+        let edge = match *anchor {
+            Anchor::Node(local) => nodes.get(local).and_then(|&node| sized.get(node)).map_or(0, |found| -found.left),
+            Anchor::Left | Anchor::Right => right,
+        };
+        let stops = match wire.to {
+            End::Node { node, .. } => outside(graph, sized.get(node), &wire.to, false),
+            _ => 0,
+        };
+        to.pills = Some(route::PillsBefore { starts, clear: starts.max(to.x - edge) + style::grid(), stops });
+    }
+    ends
 }
 
 /// The column of each node (notation 2.1), by its place in the canonical order.

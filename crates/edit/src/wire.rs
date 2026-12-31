@@ -424,23 +424,8 @@ pub(crate) fn connect(
                 Start::Label(label) => OrderRef::Label(Label { id: edit.id(), name: *label }),
             };
             let id = edit.id();
-            let args = call_args(edit, loc)?;
-            let mut list = std::mem::take(args).into_vec();
-            let same = |held: &OrderRef| match (held, &reference) {
-                (OrderRef::Label(held), OrderRef::Label(given)) => held.name == given.name,
-                (OrderRef::Value(Operand::Path(held)), OrderRef::Value(Operand::Path(given))) => held.first == given.first && held.rest.is_empty(),
-                _ => false,
-            };
-            match list.iter_mut().find_map(|arg| match arg {
-                Arg::After { refs, .. } => Some(refs),
-                Arg::Value { .. } => None,
-            }) {
-                // The node waits for it already: the wire is there, and nothing changes.
-                Some(refs) if refs.iter().any(same) => {}
-                Some(refs) => refs.push(reference),
-                None => list.push(Arg::After { id, refs: vec![reference] }),
-            }
-            *args = list.into_boxed_slice();
+            // One that waits for it already has the wire, and nothing changes.
+            crate::places::wait_for(call_args(edit, loc)?, id, vec![reference]);
         }
         End::Slot(loc, slot) => {
             let Start::Value(value) = &start else { return Err(EditError::internal("a label to a place")) };
@@ -498,9 +483,12 @@ pub(crate) fn connect(
                 )
                 .of("to"));
             }
+            let outer = loop_of(loc)?;
+            edit.replaced_input_of = Some(outer.clone());
+            forget_next_label(edit, &function, loc, &outer, *carry);
             unbind_next(edit, loc, *carry)?;
             let read = read_of(edit, value.name, &fields);
-            add_next(edit, &loop_of(loc)?, *carry, read, Vec::new())?;
+            add_next(edit, &outer, *carry, read, Vec::new())?;
         }
     }
     // A `core.unitless` without a unit takes that of the wire on `x`, the one input of it that a wire reaches (#833).
@@ -1651,6 +1639,30 @@ fn from_output(edit: &Edit, function: &Function, from: &str, output: &str) -> Re
     Ok(Found::Bound { output: output.to_owned(), value })
 }
 
+/// Removes an explicit `wire #<label> -> <loop>.<carry>` entry when the labelled node at `loc` stops binding `next carry`.
+pub(crate) fn forget_next_label(edit: &mut Edit, function: &Function, loc: &Loc, outer: &Loc, carry: Name) {
+    let Some(label) = scope::statement(function, loc).and_then(|statement| statement.label) else { return };
+    let Some((node, is_label)) = scope::statement(function, outer).and_then(statement_node) else { return };
+    let carry_text = edit.text(carry).to_owned();
+    let terminal = Some(crate::refs::entry_of(edit, &carry_text));
+    let Some(layout) = &mut edit.file.layout else { return };
+    let before = layout.items.len();
+    layout.items.retain(|item| {
+        !matches!(
+            &item.kind,
+            LayoutKind::Wire { from, to, .. }
+                if from.node.is_label
+                    && from.node.name == label.name
+                    && to.node.name == node
+                    && to.node.is_label == is_label
+                    && to.terminal == terminal
+        )
+    });
+    if layout.items.len() != before {
+        crate::layout::drop_empty(edit);
+    }
+}
+
 /// Removes the entries of `layout` for the wire of `value` to a node: the one that names the input, and the one that
 /// names none, or the selector by its place, when the value no longer reaches the node, the `until`, the `collect`, the `last` and
 /// the `next` of a loop included, whose wires end at the loop (spec 11).
@@ -2433,7 +2445,9 @@ pub(crate) fn depends_on_itself(function: &Function, at: &Loc) -> bool {
     let Some(body) = scope::body(function, &at.body) else { return false };
     let Some(statement) = body.statements.get(at.index) else { return false };
     let inputs: HashSet<Name> = if at.body.is_empty() { function.signature.params.iter().map(|param| param.name).collect() } else { HashSet::new() };
-    let reads: HashSet<Name> = deep_reads(statement).into_iter().filter(|name| !inputs.contains(name)).collect();
+    let mut reads = Reads::default();
+    outer_reads(statement, &mut reads);
+    reads.values.retain(|name| !inputs.contains(name));
     // A structure that reads what it binds itself: the source of an arm of an `events`, in it or deeper, that names one of
     // its outputs, which no operand holds (spec 6.5). The name of an input reads the input (R-2).
     let mut sources = HashSet::new();
@@ -2447,8 +2461,8 @@ pub(crate) fn depends_on_itself(function: &Function, at: &Loc) -> bool {
         .enumerate()
         .filter(|(index, other)| {
             *index != at.index
-                && (scope::targets(other).into_iter().any(|name| reads.contains(&name))
-                    || other.label.is_some_and(|label| reads.contains(&label.name)))
+                && (scope::targets(other).into_iter().any(|name| reads.values.contains(&name))
+                    || other.label.is_some_and(|label| reads.labels.contains(&label.name)))
         })
         .map(|(index, _)| index)
         .collect();
@@ -2463,13 +2477,14 @@ fn reaches(function: &Function, body_path: &[scope::Step], starts: Vec<usize>, h
     // and an output reads the input: the line `err = …` binds the output (R-2), and no line reads it.
     let inputs: HashSet<Name> =
         if body_path.is_empty() { function.signature.params.iter().map(|param| param.name).collect() } else { HashSet::new() };
-    let mut bound_by: HashMap<Name, Vec<usize>> = HashMap::new();
+    let mut values_by: HashMap<Name, Vec<usize>> = HashMap::new();
+    let mut labels_by: HashMap<Name, Vec<usize>> = HashMap::new();
     for (index, statement) in body.statements.iter().enumerate() {
         for name in scope::targets(statement).into_iter().filter(|name| !inputs.contains(name)) {
-            bound_by.entry(name).or_default().push(index);
+            values_by.entry(name).or_default().push(index);
         }
         if let Some(label) = statement.label {
-            bound_by.entry(label.name).or_default().push(index);
+            labels_by.entry(label.name).or_default().push(index);
         }
     }
     let mut seen = HashSet::new();
@@ -2482,13 +2497,27 @@ fn reaches(function: &Function, body_path: &[scope::Step], starts: Vec<usize>, h
             continue;
         }
         let Some(statement) = body.statements.get(index) else { continue };
-        for name in deep_reads(statement) {
-            if let Some(at) = bound_by.get(&name) {
+        let mut reads = Reads::default();
+        outer_reads(statement, &mut reads);
+        for name in reads.values {
+            if let Some(at) = values_by.get(&name) {
+                pending.extend(at.iter().copied().filter(|index| !seen.contains(index)));
+            }
+        }
+        for name in reads.labels {
+            if let Some(at) = labels_by.get(&name) {
                 pending.extend(at.iter().copied().filter(|index| !seen.contains(index)));
             }
         }
     }
     false
+}
+
+/// Values and labels a statement reads from outside itself.
+#[derive(Default)]
+struct Reads {
+    values: HashSet<Name>,
+    labels: HashSet<Name>,
 }
 
 /// Every name that a statement reads, in its sub-bodies too, the labels of its `after:` and the notifiers of an `events`.
@@ -2522,6 +2551,55 @@ pub(crate) fn deep_reads(statement: &Statement) -> Vec<Name> {
         }
     }
     found
+}
+
+/// Every value and label that a statement reads from outside itself, in its sub-bodies too: a value bound in a sub-body
+/// or at its head (pattern, `in`, `carry`) hides an outer value of the same name (R-3), and a label hides only a label.
+fn outer_reads(statement: &Statement, found: &mut Reads) {
+    let subs = scope::subs(statement);
+    let mut in_sub: Vec<Vec<Name>> = vec![Vec::new(); subs.len()];
+    let mut outer_slots = Vec::new();
+    let loc = Loc { body: Vec::new(), index: 0 };
+    for (slot, path) in slots(statement, &loc) {
+        let Some(operand) = operand(statement, slot) else { continue };
+        match path.last().and_then(|step| in_sub.get_mut(step.sub)) {
+            Some(bucket) => names_in(operand, bucket),
+            None => names_in(operand, &mut outer_slots),
+        }
+    }
+    found.values.extend(outer_slots);
+    if let Some(args) = args(statement) {
+        for arg in args {
+            if let Arg::After { refs, .. } = arg {
+                for reference in refs {
+                    match reference {
+                        OrderRef::Value(operand) => {
+                            let mut names = Vec::new();
+                            names_in(operand, &mut names);
+                            found.values.extend(names);
+                        }
+                        OrderRef::Label(label) => {
+                            found.labels.insert(label.name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let StatementKind::Binding { value: Rhs::Events(events), .. } = &statement.kind {
+        found.values.extend(sources_of(events));
+    }
+    for (sub, ((body, _), slot_reads)) in subs.into_iter().zip(in_sub).enumerate() {
+        let mut inner = Reads::default();
+        inner.values.extend(slot_reads);
+        for line in &body.statements {
+            outer_reads(line, &mut inner);
+        }
+        let bound_values: HashSet<Name> = body.statements.iter().flat_map(scope::targets).chain(scope::head_names(statement, sub)).collect();
+        let bound_labels: HashSet<Name> = body.statements.iter().filter_map(|line| line.label.map(|label| label.name)).collect();
+        found.values.extend(inner.values.into_iter().filter(|name| !bound_values.contains(name)));
+        found.labels.extend(inner.labels.into_iter().filter(|name| !bound_labels.contains(name)));
+    }
 }
 
 /// The names that the arms of an `events` give as their sources: a notifier, or an element of the panel.

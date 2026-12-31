@@ -9,11 +9,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use labcraft_ir::{ConstId, FunctionId, Gather, Node, PortOf, Program, Region, Skip, Source};
+use labcraft_check::primitives::primitive;
+use labcraft_ir::{ConstId, FunctionId, Gather, Node, NodeKind, PortOf, Program, Region, Skip, Source};
 use labcraft_trace::value::{ARRAY_HEAD, ARRAY_MAX};
 use labcraft_types::panel::Press;
 use labcraft_types::{Interner, Name, Ty};
 
+use super::lost::Losses;
 use super::memory::{Memory, NODE_COST};
 use super::plan::Plan;
 use super::position::{Pos, child, compare, root};
@@ -428,6 +430,9 @@ pub(super) struct Machine<'p, 'o> {
     listeners: HashMap<(FrameId, labcraft_ir::ElementId), Vec<events::Listener>>,
     /// The `events` that dropped events, as their calls ended.
     dropped_at: Vec<super::DroppedAt>,
+    /// The errors that came out of an `err` output wired nowhere (spec 7.5), and what they and the logs may keep.
+    losses: Losses,
+    budget: LogBudget,
     /// The notifier that the `notifier.send` that ends now gave a value: the `ran` of its node is what an event of it comes from.
     sent: Option<usize>,
     /// Which types hold a resource, found once each.
@@ -554,6 +559,8 @@ impl<'p, 'o> Machine<'p, 'o> {
             event_queues: HashMap::new(),
             listeners: HashMap::new(),
             dropped_at: Vec::new(),
+            losses: Losses::default(),
+            budget,
             sent: None,
             holds: labcraft_ir::Holds::default(),
             next_owner: 0,
@@ -1036,6 +1043,11 @@ impl<'p, 'o> Machine<'p, 'o> {
                 (Status::Fault, Vec::new(), Some(fault), None)
             }
         };
+        let reported = self.program.functions.first().and_then(|function| {
+            let mut ports = function.outputs.iter().zip(&outputs);
+            ports.find(|(port, _)| Some(port.name) == self.err_name).and_then(|(_, value)| value.as_error())
+        });
+        let lost = std::mem::take(&mut self.losses).end(reported.map(Arc::as_ref));
         let resources = self
             .opened
             .iter()
@@ -1106,6 +1118,7 @@ impl<'p, 'o> Machine<'p, 'o> {
             open_queues,
             waits,
             events,
+            lost,
             nodes: self.nodes_run,
             held: self.memory.held(),
         }
@@ -1400,6 +1413,14 @@ impl<'p, 'o> Machine<'p, 'o> {
             let from = self.observer.last();
             self.sent_from(notifier, from);
         }
+        if outputs.iter().any(|value| value.as_error().is_some())
+            && let Some(at) = self.err_output(the_node)
+            && plan.goes_nowhere(node, at)
+            && let Some(error) = outputs.get(at).and_then(Value::as_error)
+            && let Some(function) = self.instance(instance).and_then(|found| self.frame(found.frame)).map(|frame| frame.function)
+        {
+            self.losses.add(function, the_node, error, &self.budget, (self.program, self.names));
+        }
         // A node of the body of a call, not of a structure inside it, whose function shows outputs.
         if let Some(frame) = self.instance(instance).map(|found| found.frame)
             && let Some(function) = self.frame(frame).map(|found| found.function)
@@ -1449,6 +1470,19 @@ impl<'p, 'o> Machine<'p, 'o> {
             self.done.push(instance);
         }
         Ok(())
+    }
+
+    /// Where the `err` output of a node is, as `LC4101` judges it (spec 7.5): that of the function or of the primitive that it calls by name.
+    fn err_output(&self, node: &Node) -> Option<usize> {
+        match &node.kind {
+            NodeKind::Native { function, .. } | NodeKind::Call { function, .. } => {
+                self.program.functions.get(function.0 as usize)?.outputs.iter().position(|port| Some(port.name) == self.err_name)
+            }
+            NodeKind::Primitive { library, name, .. } => {
+                primitive(*library, self.names.resolve(*name))?.outputs?.iter().position(|output| *output == "err")
+            }
+            _ => None,
+        }
     }
 
     /// The results of an instance whose nodes have all ended; the instance is gone after.

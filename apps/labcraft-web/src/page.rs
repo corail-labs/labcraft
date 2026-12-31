@@ -366,6 +366,8 @@ impl Page {
             Outward::ConnectAgent => {}
             // The page always serves the latest (ide.md 2): it never checks for a newer version, and never offers it.
             Outward::CheckUpdates | Outward::InstallUpdate(_) | Outward::CancelUpdate => {}
+            // The form has no `Send` here (`report::Sends::No`).
+            Outward::SendReport(_) => {}
             // The worker writes the zip: [`Page::downloaded`] saves it.
             Outward::Download => {
                 self.shared.with(|supervisor| supervisor.download(now()));

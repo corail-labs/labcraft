@@ -356,6 +356,9 @@ fn write_svg(seen: &Seen<'_>, theme: Theme, colours: Colours) -> String {
         }
         out.push_str("</g>\n");
     }
+    for disc in drawing.discs(None).iter().filter(|disc| drawing.disc_shown(&seen.arms, disc)) {
+        group(&crate::Disc::shapes((disc.x, disc.y)), &pen, &mut out);
+    }
     if let Some(overlay) = overlay.filter(|overlay| !overlay.banner.is_empty()) {
         group(&overlay.banner, &pen, &mut out);
     }

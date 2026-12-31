@@ -233,22 +233,6 @@ fn replaced_entry(drawing: &Drawing, (index, wire): (usize, &labcraft_diagram::W
     (reader.group == Some(index)).then(|| wire.entries.iter().position(|entry| *entry == own)).flatten()
 }
 
-/// Whether the wire `crossing` of `value` enters `structure` by a second name of the value too (`n = g`, both read inside), once a new one ends
-/// at `reader`: each has its notch, which shows `value`, and the wires that leave that notch inside carry the second name.
-fn enters_by_another_name(drawing: &Drawing, crossing: &str, (value, structure): (&str, &str), reader: &Port) -> bool {
-    let wire_of = |group: Option<usize>| group.and_then(|index| Some((index, drawing.groups.get(index)?.wire.as_ref()?)));
-    drawing.ports.iter().filter(|port| port.notch).any(|notch| {
-        let of_structure = notch.placed.and_then(|placed| drawing.placed.get(placed)).is_some_and(|node| node.name == structure);
-        let crosses = || wire_of(notch.group).is_some_and(|(_, wire)| wire.entries.iter().flatten().any(|entry| entry == crossing));
-        let read_by_another = || {
-            wire_of(notch.leads).is_some_and(|(index, wire)| {
-                wire.value != value && wire.entries.len() > usize::from(replaced_entry(drawing, (index, wire), reader).is_some())
-            })
-        };
-        of_structure && crosses() && read_by_another()
-    })
-}
-
 /// The structure whose frame is `body`; none for the frame of the function.
 fn owner_of(drawing: &Drawing, body: usize) -> Option<&labcraft_diagram::Placed> {
     drawing.bodies.get(body)?.owner.and_then(|owner| drawing.placed.get(owner))
@@ -265,11 +249,11 @@ fn header_input<'d>(drawing: &'d Drawing, (value, structure): (&str, &str)) -> O
 }
 
 /// The wire of `value` that crosses the edge of `structure`, as an entry names it beside those that end as `others` say (spec 11): by its input
-/// when the value reaches the structure by another wire too, a carry, or one inside that ends at the structure itself, as a `yield` does and as
-/// the new one does when it `ends_there`. None where the file holds no such entry: beside a wire of the value read by a second name; for the
+/// when the value reaches the structure by another wire too, a carry, that of a second name, or one inside that ends at the structure itself, as a `yield` does and as
+/// the new one does when it `ends_there`. None where the file holds no such entry: for the
 /// selector beside a wire that ends at the structure itself, since its input is a place; and for a notifier that an `events` waits on or the
 /// duration of its `timeout`, which `check` does not tell from the same value read inside.
-fn crossing_entry(drawing: &Drawing, others: &[(usize, &str)], (value, structure): (&str, &str), reader: &Port, ends_there: bool) -> Option<String> {
+fn crossing_entry(drawing: &Drawing, others: &[(usize, &str)], (value, structure): (&str, &str), ends_there: bool) -> Option<String> {
     let whole = format!("{value} -> {structure}");
     let inside = |body: usize| owner_of(drawing, body).is_some_and(|node| node.name == structure);
     let ends_inside = ends_there || others.iter().any(|&(body, end)| end == structure && inside(body));
@@ -282,9 +266,6 @@ fn crossing_entry(drawing: &Drawing, others: &[(usize, &str)], (value, structure
         return None;
     }
     let crossing = format!("{whole}.{value}");
-    if enters_by_another_name(drawing, &crossing, (value, structure), reader) {
-        return None;
-    }
     let another =
         |end: &str| end.strip_prefix(structure).and_then(|rest| rest.strip_prefix('.')).is_some_and(|input| input != value && !input.contains('.'));
     let by_input = ends_inside || others.iter().any(|&(_, end)| another(end));
@@ -418,13 +399,7 @@ impl Wiring {
             // Its element has a name that the command gives: no route names the wire yet.
             Does::Clause => Some((crate::Intent::AddClause { structure, over: Some(source.name.clone()) }, self.bends.len())),
             Does::Notch => {
-                // Beside a second name of the value (`m = k`) that enters there too, no entry tells the two wires apart (spec 11).
-                let by_another_name = drawing.ports.iter().any(|port| {
-                    let enters = port.placed == Some(entry.entrance.structure) && port.input && !port.frame && port.name.is_empty();
-                    enters && port.caption == source.name && port.enters_as() != source.name
-                });
                 let (via, left_out) = match self.branch_into(drawing, node.body) {
-                    _ if by_another_name => (Vec::new(), self.bends.len()),
                     Some((_, via)) => (via, 0),
                     None => self.via_in(node.body),
                 };
@@ -848,7 +823,7 @@ impl Wiring {
             let name = match into {
                 Some(structure) if through.is_empty() => {
                     let ends_there = frame_of(drawing, reader) == Some(structure.as_str());
-                    crossing_entry(drawing, &others, (&source.value, &structure), reader, ends_there)
+                    crossing_entry(drawing, &others, (&source.value, &structure), ends_there)
                 }
                 // None where a `last` or a `collect` of the loop takes that value already: both wires would bear that name.
                 Some(structure) => is_free(&others, &structure).then(|| format!("{} -> {structure}", source.value)),

@@ -114,6 +114,8 @@ pub struct Resolved {
     leans_on: Option<String>,
     /// Its function reads its panel while it runs: see [`Resolved::reads_panel_live`].
     reads_panel_live: bool,
+    /// See [`Resolved::misread_input`].
+    misread_input: Option<(Name, bool)>,
     /// The panel elements whose `format:` cannot show their type (`LC5021`), by the id of the item.
     refused_formats: HashSet<Id>,
     /// The entries `wire a -> b` of the `layout` section of a function with a diagram that `check` warns name no wire, or several
@@ -123,6 +125,9 @@ pub struct Resolved {
     /// What each entry `input total.k at y` of the `layout` section names (spec 11), by the id of the item: the statement of the structure
     /// and what defines the value. None for an entry that names no notch (`LC5004`, `LC5006`).
     notches: HashMap<Id, PlacedNotch>,
+    /// What each entry `wire k -> total.k` whose wire enters a structure from outside designates, by the id of the item: the statement of the
+    /// structure and what defines the value.
+    crossings: HashMap<Id, (Id, Id)>,
     /// Those of these entries whose value depends on what the structure gives (`LC5006`), in a function with an error too.
     notches_in_a_cycle: HashSet<Id>,
 }
@@ -139,10 +144,12 @@ impl Resolved {
             leans_elsewhere: false,
             leans_on: None,
             reads_panel_live: false,
+            misread_input: None,
             refused_formats: HashSet::new(),
             refused_wires: HashSet::new(),
             notches_in_a_cycle: HashSet::new(),
             notches: HashMap::new(),
+            crossings: HashMap::new(),
         }
     }
 
@@ -190,6 +197,16 @@ impl Resolved {
         self.reads_panel_live
     }
 
+    pub(crate) fn misread(&mut self, input: Name, element: bool) {
+        self.misread_input.get_or_insert((input, element));
+    }
+
+    /// The first input that the body reads as what it is not (spec 10.1), and what it is: `true` for an element parameter read as a
+    /// value, `false` for a value read by `ui.get`. `signature.update_readers` puts it right.
+    pub fn misread_input(&self) -> Option<(Name, bool)> {
+        self.misread_input
+    }
+
     pub(crate) fn refuse_format(&mut self, item: Id) {
         self.refused_formats.insert(item);
     }
@@ -208,6 +225,16 @@ impl Resolved {
     /// for an open wire and in an `extern`, and past a budget.
     pub fn wire_refused(&self, item: Id) -> bool {
         self.refused_wires.contains(&item)
+    }
+
+    pub(crate) fn set_crossing(&mut self, item: Id, structure: Id, value: Id) {
+        self.crossings.insert(item, (structure, value));
+    }
+
+    /// The structure that the wire of the entry `wire k -> total.k` of this id enters, by its statement, and what defines the value that enters:
+    /// each name of a value enters by a wire of its own (spec 11). None for an entry of another wire, or of none.
+    pub fn crossing(&self, item: Id) -> Option<(Id, Id)> {
+        self.crossings.get(&item).copied()
     }
 
     pub(crate) fn set_notch(&mut self, item: Id, notch: PlacedNotch) {

@@ -230,6 +230,24 @@ pub fn named_button(ui: &mut egui::Ui, icon: Icon, enabled: bool, name: &str, ho
     hover.on(response)
 }
 
+/// A button showing `text` alone, named by its hover text; greyed when not enabled.
+pub fn text_button(ui: &mut egui::Ui, text: &str, enabled: bool, hover: Hover<'_>) -> Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), egui::TextStyle::Button.resolve(ui.style()), Color32::PLACEHOLDER);
+    let size = Vec2::new(galley.size().x + 12.0, ui.spacing().interact_size.y);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&response);
+        if enabled && (response.hovered() || response.has_focus()) {
+            ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        }
+        let colour = if enabled { visuals.fg_stroke.color } else { ui.visuals().weak_text_color() };
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, colour);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, hover.text));
+    hover.on(response)
+}
+
 /// [`named_button`] greyed, which a click still works: what it does cannot be done, and the click leads to why. A dot of the colour
 /// `mark` at its corner sets it apart from one that does nothing.
 pub fn marked_button(ui: &mut egui::Ui, icon: Icon, mark: Color32, name: &str, hover: Hover<'_>) -> Response {

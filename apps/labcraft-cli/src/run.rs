@@ -429,6 +429,7 @@ pub fn human(report: &Json, texts: &[Option<String>]) -> String {
     if let Some(more) = report["outputs_more"].as_u64() {
         push_line(&mut out, &format!("  … {} more", counted(more, "output", "outputs")));
     }
+    lost_text(&mut out, report);
     match status {
         "error" => error_text(&mut out, &report["error"]),
         "fault" => {
@@ -480,10 +481,47 @@ pub fn human(report: &Json, texts: &[Option<String>]) -> String {
     out
 }
 
+/// Each error that the run lost (spec 7.5): the node that lost it, or what it calls when it has no name, as a warning of `check` is
+/// written, how many times, its category and its message, then where it came from when that is another node.
+fn lost_text(out: &mut String, report: &Json) {
+    for lost in report["lost_errors"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let error = &lost["error"];
+        let node = lost["calls"].as_str().or_else(|| lost["node"].as_str()).unwrap_or_default();
+        let times = match lost["count"].as_u64() {
+            Some(count) if count > 1 => format!("lost {count} errors"),
+            _ => "lost an error".to_owned(),
+        };
+        push_line(out, &format!("{}: warning: `{node}` {times}: {}", place(&lost["file"], &lost["span"]), said_by(error)));
+        let origin = &error["origin"];
+        if origin.is_object() && ["function", "node"].iter().any(|key| origin[*key] != lost[*key]) {
+            origin_text(out, origin);
+        }
+    }
+    if let Some(more) = report["lost_errors_more"].as_u64() {
+        push_line(out, &format!("… {} lost, not shown", counted(more, "more error", "more errors")));
+    }
+}
+
+/// What an error says: its category and its message, which can be empty.
+fn said_by(error: &Json) -> String {
+    let category = error["category"].as_str().unwrap_or_default();
+    // A long message is cut in the report, with its length (commands.md 5).
+    match error["message"].as_str().or_else(|| error["message"]["$head"].as_str()).unwrap_or_default() {
+        "" => category.to_owned(),
+        message => format!("{category}: {message}"),
+    }
+}
+
 /// The error of a run, its category, its message and where it came from (spec 7.1).
 fn error_text(out: &mut String, error: &Json) {
     push_line(out, &format!("error: {}: {}", error["category"].as_str().unwrap_or_default(), error["message"].as_str().unwrap_or_default()));
-    let origin = &error["origin"];
+    if error["origin"].is_object() {
+        origin_text(out, &error["origin"]);
+    }
+}
+
+/// Where an error came from: the node that made it, then the calls that led there.
+fn origin_text(out: &mut String, origin: &Json) {
     let mut at = |what: &Json, word: &str| {
         let mut text = format!("  {word} `{}`", what["function"].as_str().unwrap_or_default());
         if let Some(node) = what["node"].as_str() {
@@ -494,11 +532,9 @@ fn error_text(out: &mut String, error: &Json) {
         }
         push_line(out, &text);
     };
-    if origin.is_object() {
-        at(origin, "from");
-        for caller in origin["callers"].as_array().map(Vec::as_slice).unwrap_or_default() {
-            at(caller, "called by");
-        }
+    at(origin, "from");
+    for caller in origin["callers"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        at(caller, "called by");
     }
 }
 

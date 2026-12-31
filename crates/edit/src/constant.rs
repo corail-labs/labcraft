@@ -143,9 +143,12 @@ pub(crate) fn set(
             if !replace {
                 return Err(EditError::new("wire.occupied", format!("`{}` is set by a node: pass `replace` to replace it", cut(to))).of("to"));
             }
+            let outer = crate::wire::loop_of(loc)?;
+            edit.replaced_input_of = Some(outer.clone());
+            crate::wire::forget_next_label(edit, &function, loc, &outer, *carry);
             crate::wire::unbind_next(edit, loc, *carry)?;
             crate::imports::import_operand(edit, judge, &constant, None, edited)?;
-            crate::wire::add_next(edit, &crate::wire::loop_of(loc)?, *carry, constant, comments)?;
+            crate::wire::add_next(edit, &outer, *carry, constant, comments)?;
         }
     }
     judge_types(edit, judge, &format!("the constant `{}` on `{}`", cut(value.trim()), cut(to)), accept_mismatch)

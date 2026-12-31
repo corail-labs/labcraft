@@ -85,9 +85,11 @@ In the drawing, `▤` is the icon of `Project`, `▦` of `Palette`, `⌕` of `Se
   while a run of this window, on the simulated clock, reaches none; when the operator window closes, `No simulation`
   comes back on the simulated clock (#605); a click shows the `Run` panel, brought forward if another tab hides it. It
   says nothing until the simulation files of the project are known, and `Simulation file gone` when the file chosen is gone; color by type
-  (notation 4.3); the zoom, which a click opens on its menu: `Fit` (Ctrl+0), then `100 %` (Ctrl+1), 50 % and 200 %,
-  each around the centre of the view (notation 7), on the canvas of the window that has focus. Like Ctrl+wheel, they
-  move the view only: no command of the program, no step of undo.
+  (notation 4.3); the zoom, which a click opens on its menu: 400 %, 200 %, `100 %` (Ctrl+1), 50 %, 25 % and
+  10 %, each beside its mark on a vertical slider at the left, then `Fit` (Ctrl+0). The slider goes from 5 % at the bottom to 400 %
+  at the top, each doubling the same length; a drag zooms at once, as Up and Down do when it has the keyboard, and leaves the
+  menu open, which a click on an entry closes. A drag sticks to 100 % close to its mark, and to no other. Each zooms around the centre of the view (notation 7), on the canvas of the
+  window that has focus. Like Ctrl+wheel, they move the view only: no command of the program, no step of undo.
   The middle takes the room that the two sides leave, in the centre of the bar where it can: a text too long for it is
   cut, on one line, and its hover gives the whole of it; a refusal with no room for its text keeps its orange mark.
   `Save` (Ctrl+S, Cmd+S on macOS, and the command palette) writes no file and makes no step of undo: the middle of the
@@ -282,7 +284,8 @@ palette, the status bar, the hovers and the panels. The menus and the context me
   they may be away. The window where the run was started says it, and that of
   the project for the operator window. A run that ends well says so in the same way (`Run projectile: Ended in 9 ms`, with no
   mark) when the user does not see its end in the panel `Run`: its area is folded or shows `Console`, another
-  function is shown by then, or the run was started in a detached window. A run that is aborted says nothing there, nor does one that ends well while the operator window that started it is open, which has it beside its `Run`. A click in a detached window also brings the window of the project, which
+  function is shown by then, or the run was started in a detached window. One that ends well and lost an error (section 4) always says it, with the orange mark and the
+  first of them (`Run main: Ended in 4 ms, but text lost an error: file.not_found: …`), and a click goes to the node that lost it. A run that is aborted says nothing there, nor does one that ends well and lost nothing while the operator window that started it is open, which has it beside its `Run`. A click in a detached window also brings the window of the project, which
   has the panel, to the front; so does `Show in Problems` (section 3).
 - **A problem of LabCraft that lasts** is a line at the top of `Problems`, under the name LabCraft, with what it can
   offer, until it is solved: the settings of the user that cannot be read or written, and a file of `--style` that is
@@ -377,14 +380,20 @@ the latest) and the operator window (section 9: an operator sees their panel and
   does not match, or a release with no such file or no such line, is deleted and said in the dialog, and the update
   stops: `Open the release page` remains. A download that matches starts
   `msiexec /i FILE /passive REBOOT=ReallySuppress /l*v LOG`, its log beside the MSI, which asks Windows for the rights
-  of an administrator (the MSI is for every account of the computer) and shows its progress, and LabCraft closes, its runs stopped, without
-  starting again: the user starts the new version. These are the only other requests the window makes: the GET of
-  `SHA256SUMS` and that of the MSI, from the release, with the same User-Agent.
+  of an administrator (the MSI is for every account of the computer) and shows its progress, and LabCraft closes, its runs stopped.
+  **LabCraft opens again** once the installer has ended, on the same project, with the tabs and the windows that `Reopen tabs and
+  windows` gives back: the new version, or the one that was there when the installer was cancelled, which the window says, or failed, which the
+  dialog says with the folder of the log. A copy of `labcraft.exe` beside the MSI starts the installer, waits for it and opens the
+  installed program, with the rights of the user and never those of the installer; the update to another version takes it out. Where that copy cannot be written or started (a policy of the computer), the installer runs all the same and LabCraft does not open again. It opens nothing when a window shows
+  the project already, nor when the installer takes more than 30 minutes or the window that closes more than one *(proposed)*. When a file in use waits for the computer to
+  restart, the window says so. A window that runs as an administrator
+  would give its rights to that copy: it starts none, does not open again, and the dialog says so before it goes on. The only other requests the window makes are the GET of
+  `SHA256SUMS` and that of the MSI, from the release, with the same User-Agent, and the report that the user sends ("A report", below).
 - **Turning it off.** The setting "check for updates" (`updates.check`, on by default) of the user only, since it is
   about the machine, not a rule of the team, and which an agent neither reads nor writes, as `updates.skipped`
   (commands.md 9.7), stops the checks at start and each day; `Help > Check for updates` still
   asks. On a machine without network or under a policy, `LABCRAFT_NO_UPDATE_CHECK` ([cli.md](cli.md) 8) stops every
-  request, and `Help > Check for updates` says that this computer does not check.
+  request for a newer version, and `Help > Check for updates` says that this computer does not check.
 
 **A report** (#698). `Report a bug` tells the project what does not work, an idea or a question. LabCraft sends nothing by
 itself: a report leaves by the hand of the user, who sees all of it first. The operator window has none.
@@ -393,6 +402,8 @@ itself: a report leaves by the hand of the user, who sees all of it first. The o
   (`ide.report_bug`) and the command palette; `Report a bug…` in the menu of a line of `Problems` (section 6); a click on a
   message of the status bar that refuses something for a bug of LabCraft, which its hover tells. It is in the window of the project, which comes to the front. The start page has the first two.
 - **What it asks.** `Bug`, `Idea` or `Question`, a title, a description, and how to answer the user, which may stay empty.
+  The title holds 200 characters. When some of what is typed or pasted does not fit, a line under the title says so.
+  It goes away when the title is shortened. After a picture is taken from the keyboard, Tab goes from its box to `Take again`.
   The description starts with the last error, when there is one and nothing is typed: a bug of LabCraft in `Problems`
   (`LC0099`), else what the status bar refused in the last 60 seconds *(proposed)*. Opened from a line of `Problems` or from a
   message, the form has that one, after what is typed already. What is typed stays when the form closes and when LabCraft
@@ -406,11 +417,22 @@ itself: a report leaves by the hand of the user, who sees all of it first. The o
   description, the version of LabCraft, the operating system, how to answer, then what is ticked. The folder of the user is written `~` in it. The
   names of the project, the addresses of the instruments and the constants are not hidden: the user reads them there. In place of the picture it has its size;
   nothing is hidden in the picture itself.
-- **`Open GitHub Issue`**, the main button, opens in the browser the page of a new issue of `corail-labs/labcraft`, filled with
-  the report; GitHub publishes it once the user submits it there, signed in. It waits for a title. The page gets the text in its address, which GitHub sees when it opens. A report too long for an address is
-  put on the clipboard, and the form says to paste it. The picture is never in the address: it is put on the clipboard, to paste in the issue, and
+- **`Send`**, the main button, sends the report to the maintainers of LabCraft, in a private repository of the project: no account, no
+  e-mail, no browser. It waits for a title, and for a description of a `Bug`. What leaves is the text of `Exactly what is sent`, and the picture when it is ticked: one POST over HTTPS to the
+  relay of the project ([relay/](../relay/README.md)), whose User-Agent is `LabCraft`, without the version. The window does not wait for the answer, and the form may close
+  meanwhile: the status bar then says what it came to, for 8 seconds from the next move of the user, as the end of a run; a click on a report that did not arrive opens
+  its form again, as it left, with what was ticked. The form says that the report arrived, and empties itself; or why it did not, and
+  keeps what it holds, `Try again` in the place of `Send`. It gives up after 90 s *(proposed)*: with no answer, it says that the report may not
+  have arrived; so may one on its way when LabCraft quits, whose text stays. A picture of more than 2 MiB as a PNG *(proposed)* is refused before it leaves. Only a click sends: neither
+  a command nor an agent can. On a computer under a policy, `LABCRAFT_NO_SEND` ([cli.md](cli.md) 8) takes `Send` away, and the form says so.
+- **`Open GitHub Issue`**, the main button where there is no `Send`, opens in the browser the page of a new issue of `corail-labs/labcraft`, filled with
+  the report; GitHub publishes it once the user submits it there, signed in. It waits for what `Send` waits for. The page gets the text in its address, which GitHub sees when it opens. A report too long for an address is
+  put on the clipboard, and the form says to paste it. For a `Bug`, the page is a form: the version and the operating system go in `Version`, and
+  the description, how to answer, the file and the journal in `What happened`. `More` stays empty, for the picture: GitHub loses a
+  picture pasted in a field that the address filled. An `Idea` or a `Question` is one text, where a line says where to paste the picture.
+  The picture is never in the address: it is put on the clipboard, to paste in the issue, and
   `Copy picture` puts it there again.
-- **`Copy report`** puts the same text on the clipboard, for another way than GitHub.
+- **`Copy report`** puts the same text on the clipboard, for another way than these.
 
 ## 3. The tabs of a function
 
@@ -491,7 +513,7 @@ group when a command moves it. "To the right" and "the next tab" follow this ord
 
 **A project opened again** has what it had open when it was last shown: its tabs, in their order, each with its view and
 its split, the tab shown, its detached windows, each with its palette and its inspector (section 9), and, for each canvas, the zoom that was chosen for it, by the
-wheel with Ctrl, a pinch, a menu, a key or `view.zoom`: a canvas that fits its drawing keeps none, and fits it again at
+wheel with Ctrl, a pinch, a menu, a key or `view.zoom`: a canvas that nobody zoomed keeps none, and opens as a function does (notation 7) at
 the size it then has. It is a setting of the user, `view.restore_tabs` ([commands.md](commands.md) 9.7), on by default.
 The desktop app keeps them with the settings of the user, as they change, for each of the recent projects (section 10):
 nothing is written in the project. A preview is not kept: when it was the tab shown, the one after it is shown, else the
@@ -555,12 +577,20 @@ function that the project does not hold, or an `extern`, is shown read only, wit
 that the drawing cannot get past (a value that nothing names, a name that a library takes…), the view `Diagram` keeps
 its last drawing ([architecture.md](architecture.md), the window), dimmed and read only, as the diagram of a text that
 does not parse ([commands.md](commands.md) 9.1): it is no longer the file, so what acts on it does not edit the function,
-neither a gesture on the canvas nor a command of a menu, a key or the inspector on what it shows; a command that names the
-file, typed in the command palette or sent by an agent, still edits it, as any file with errors ([commands.md](commands.md)
-9.2). A band across the top of the canvas, over the
+neither a gesture on the canvas nor a command of a menu, a key or the inspector on what it shows. The kind, the type and the
+default of an input are in its signature, not in the drawing, so the `Inspector` still edits them, and shows those of the
+file (#1377), but only of the input selected before: while the drawing is kept, no other can be selected on it. A command
+that names the file, typed in the command palette or sent by an agent, still edits it, as any file with errors
+([commands.md](commands.md) 9.2). A band across the top of the canvas, over the
 drawing, tinted with the colour of errors and a line of that colour under it, says "Not drawn since the last change",
-then the code, the place and the message of the first error of the file; "Show in Problems", at its end, brings the panel
-`Problems` forward. The band goes, and the drawing comes back, as soon as the function draws again. A change of
+then the message of the error that stops the drawing, its code and its place, the first of them in the order of
+`Problems`: an error that is drawn, as a hole is, is not named while another one stops it. A text too long for the band is
+cut at its end, and is whole on hover. At the end of the band are the ways out (#1377): "Undo" (`history.undo`), greyed when there is no
+step to undo, which takes back the last step of the project; when the body reads an input as what it is not, since its kind changed,
+the button that finishes the change, one step (`signature.update_readers`, [commands.md](commands.md) 6.7), "Read it with ui.get" for
+an input made an element and "Read it without ui.get" for one made a value; and "Show in Problems", which brings the panel
+`Problems` forward. On a canvas narrower than 900 points they have a second row of their own *(proposed)*. The change of kind does not do it by itself: a value is fixed when the call starts, while a `ui.get` reads the element
+when it runs, so where it stands is a choice of the developer. The band goes, and the drawing comes back, as soon as the function draws again. A change of
 appearance (`appearance.block_fill`, `appearance.color_by_type`, the colours of the libraries, [commands.md](commands.md)
 9.7) reaches the drawing kept: it is drawn again in it, from the folder as it was when the function last drew. A function that has
 never drawn has no drawing to keep: its frame shows its name and lists its diagnostics instead.
@@ -587,11 +617,17 @@ function has no panel to show now: see Problems", as the view `Block` does: neve
   the diagram beside the panel, the drag of an element goes on over it: dropped on an input that names an element, or on a
   `ui.get` or a `ui.set`, it names the one grabbed there (`input.set_element`), and anywhere on the diagram it leaves the
   panel as it was (#575). A
-  right click on an element has `Rename…` (F2) and `Remove the fixed position`, then `Delete`, then `Find every use` (section 4),
-  greyed when several are selected. It selects the element first, unless
+  right click on an element has `Rename…` (F2), `Make an input of the function` on a control or `Make an output of the
+  function` on an indicator, and `Remove the fixed position`, then `Delete`, then `Find every use` (section 4).
+  It selects the element first, unless
   it is selected already: on one of several selected, `Delete` and `Remove the fixed position` act on them all, in one step, and
-  `Rename…` is greyed. `Remove the fixed position` is greyed when they are all placed automatically. The empty panel has no menu,
-  and neither has a panel that cannot be edited now, during a run for instance. A
+  the other entries are greyed. `Remove the fixed position` is greyed when they are all placed automatically. The empty panel has no menu,
+  and neither has a panel that cannot be edited now, during a run for instance. An element made an input or an output shows a new terminal
+  of its name and its type (spec 10), the last before `err` (`signature.add`), in one step; the status bar says it, and the nodes
+  that name the element stay. The `default:` of a control becomes the default of the input, and a control without one gives a
+  required input; an output has no default, so the `default:` of an indicator goes. When the type of the element is not known
+  (`LC5010`), the list of types opens, with those that its kind shows, and Escape writes nothing. The entry is greyed when the function has
+  that input or that output already, and when an arm of an `events` names the element, which would then be no source (R-23). A
   drop, a move, a resize, a delete, a change of kind or of position (`Automatic`, `Fixed`) also fixes the free elements exactly
   where they are, in the same step: nothing jumps but what the gesture moves (spec 11.5). The `Inspector` shows the element selected: its name (`panel.rename`),
   its kind among those that show its type and its direction (`panel.set_kind`): every kind of its direction when its
@@ -687,11 +723,11 @@ closing the lid or choosing `Sleep` still puts the computer to sleep, as can GNO
 included, and nothing of it is written in the file; it is the command `ide.real_time`, and `Run > Real time` in the
 menu. The window's own: `run.start` keeps `deterministic` as its default, for agents, the command line and the corpora,
 which stay reproducible; the operator window runs in real time whatever it says (section 9).
-Then the actions on the function shown: `Fit`, then detaching (section 9); between them, in every view, an icon opens
+Then the actions on the function shown: `Fit` and `100 %` (`Actual size`), then detaching (section 9); between them, in every view, an icon opens
 the operator window (section 9). It is greyed for a function of a shipped library, at which no run starts, and for one without a panel. To arrange has no button: Shift+Alt+F, the menu `Edit` and the context menus
 of the canvas do it. In a detached window, the toggles of its own palette and inspector follow (section 9); the window of
 the project has them on its bars of icons (section 2). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
-the values on the wires, is of an earlier run. The zoom stays in the status bar. On the web, where running a program is
+the values on the wires, is of an earlier run. The other zooms are in the status bar. On the web, where running a program is
 planned (#599), `Run` is greyed and says why. A toolbar with no room for all its buttons is cut at the edge of the tab,
 and the view under it is as wide as the tab (#1300).
 
@@ -874,7 +910,7 @@ not read opens on `Text`.
     Value or Element (spec 10.1): `signature.set_type` with `element T` or `T`, the type kept; an input with a default
     loses it in the same step, `signature.set_default` with `null` first in one `commands.batch`, since an element
     parameter has none; an element parameter shows no default, and the type chosen in the list keeps `element`
-    (#525);
+    (#525). What read the input reads it no more, so the diagram is kept until the button of its band, or an undo (section 3, #1377);
   - nothing: the function itself, with its file, its problems and its signature; `Documentation`, a field
     (`function.set_doc`), with the same limit as a description; `Terminals`, each input and output with its type, a field
     as on the terminal selected (`signature.set_type`, which keeps `element`); `Drawing`, its `frame size` and its number of
@@ -958,7 +994,9 @@ not read opens on `Text`.
   and the panel says No simulation. Where the host has no native library (the web), the bench with no file is said No
   simulation. While a run goes, it says how full each of its queues is, in a line of its own (`Queue readings: 2 of 8`), at most
   100 of them (`run.queues`, [commands.md](commands.md) 6.4). `Values of the last run` is beside `Open a trace…`, and goes back from a trace opened to the values of the last run; it is
-  greyed otherwise, since they are shown already, or no run wrote a trace. When the user starts a run in the window (F5, the button, the menu, the command palette, `Run` of a line
+  greyed otherwise, since they are shown already, or no run wrote a trace. Under how the run ended, each error that it lost (spec 7.5) has a line
+  in the colour of a warning, for the first 100: the node whose `err` output is wired nowhere, how many times, and the error
+  (`text lost an error: file.not_found: …`), a node with no name by the function that it calls (`file.read_text lost an error: …`), and one of another function than the one that was run after that function (`half › volts lost an error: …`); a click goes to the node. When the user starts a run in the window (F5, the button, the menu, the command palette, `Run` of a line
   of `Project`), the panel comes in front of the others of its area, but not of `Console`, where the user reads the lines of the run; an area that is folded stays folded, and the status bar
   says how the run ended (section 2). A run of an agent, or of the operator window, leaves the panels as they are.
   A run that does not start for an error, `Run` greyed (section 3) or a run refused, is said in the colour of an error, with the node and the code last:
@@ -1162,8 +1200,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
   Its help is under its inspector, and F1 in it shows both.
   While every function has its window, F1 in the window of the project, which has no `Inspector`, shows the help
   in the window of the function used last, which comes to the front; with none open, the status bar says so.
-- **A screen unplugged** *(planned)*. The windows that were on it come to a screen that is there, at their size, no larger
-  than that screen, each a little lower and to the right of the one before, so that the bar of each can be taken.
+- **A screen unplugged**. On Windows, the system brings the windows that were on it to a screen that is there, and puts
+  them back when that screen returns; LabCraft adds nothing to it.
 - **Every function in its window** (#472): a mode for those who work on several screens, or like a window for
   each thing.
   - It is a setting of the user, `view.functions_in_windows` ([commands.md](commands.md) 9.7), off by default; its button
@@ -1312,7 +1350,7 @@ Its start page has `Learn` too (section 10): the first page says how to install 
 no program. It holds the project in memory: an example opens as it is, with no copy and nothing written on a disk; `New project` makes `main` in memory; `Open folder` chooses a folder, or one is
 dropped on the page; no project is recent. The page holds one project: another replaces it, and when the project
 changed (a file written, or a step in its history) the page asks first, as it does before it is left or reloaded; a
-project saved by `Download` counts as unchanged until it changes again. A report (section 2) names the web page in place of an operating system. The page asks too while a text typed, in a
+project saved by `Download` counts as unchanged until it changes again. A report (section 2) names the web page in place of an operating system, and has no `Send`. The page asks too while a text typed, in a
 field or in a view `Text`, is not written yet. The address names the folder and the function shown.
 
 ## 13. Left for later

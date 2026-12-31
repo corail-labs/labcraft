@@ -14,6 +14,8 @@ pub(crate) struct Plan {
     pub(crate) slots: usize,
     /// By slot: how many times the inputs of the nodes and the results of the region read it.
     pub(crate) reads: Vec<u32>,
+    /// By slot: whether a node waits for the value without reading it (`after: e`).
+    waited: Vec<bool>,
     /// By node: the nodes it waits for, each once.
     pub(crate) missing: Vec<u32>,
     /// By node: the nodes that wait for it.
@@ -36,6 +38,7 @@ impl Plan {
             args,
             slots,
             reads: vec![0; slots],
+            waited: vec![false; slots],
             missing: vec![0; region.nodes.len()],
             dependents: vec![Vec::new(); region.nodes.len()],
             starts: Vec::new(),
@@ -89,6 +92,12 @@ impl Plan {
         }
     }
 
+    /// Whether the value of an output of a node goes nowhere: no wire takes it, not even one of order (spec 7.5).
+    pub(crate) fn goes_nowhere(&self, node: u32, output: usize) -> bool {
+        let Some(slot) = self.outputs(node).and_then(|start| start.checked_add(output)) else { return false };
+        self.reads.get(slot) == Some(&0) && self.waited.get(slot) == Some(&false)
+    }
+
     /// The first slot of the outputs of a node.
     pub(crate) fn outputs(&self, node: u32) -> Option<usize> {
         self.offsets.get(node as usize).copied()
@@ -116,9 +125,12 @@ impl Plan {
     }
 
     /// The nodes a use waits for without reading it.
-    fn waits(&self, used: &Use, before: &mut Vec<u32>) {
+    fn waits(&mut self, used: &Use, before: &mut Vec<u32>) {
         let mut pending = vec![used];
         while let Some(used) = pending.pop() {
+            if let Some(waited) = self.slot(&used.source).and_then(|slot| self.waited.get_mut(slot)) {
+                *waited = true;
+            }
             match &used.source {
                 Source::Array(items) => pending.extend(items.iter()),
                 Source::Out { node, .. } => before.push(*node),

@@ -154,8 +154,17 @@ fn inspector_of(
             let slot = own.and_then(|own| own_terminal(own, terminal));
             let height = height_of(drawing, terminal);
             let number = inspected.entry(function.clone()).or_default().number_of(terminal);
-            let answers = in_turn(of_terminal(ui, page, drawing, (terminal, number, height), slot));
-            let had_default = !labcraft_editor::frame_default(drawing, terminal).is_empty();
+            // A drawing kept shows the input as it was: its type and its default are those of the file (ide.md 3).
+            let now = listed.filter(|_| shown.kept);
+            let default = match (now, terminal.strip_prefix("input ")) {
+                (Some(now), Some(input)) => {
+                    now.defaults.iter().find(|(name, _)| name == input).map(|(_, default)| default.clone()).unwrap_or_default()
+                }
+                _ => labcraft_editor::frame_default(drawing, terminal),
+            };
+            let had_default = !default.is_empty();
+            let ty = slot.filter(|_| now.is_some()).map(|slot| element_type(&slot.ty).unwrap_or(&slot.ty));
+            let answers = in_turn(of_terminal(ui, page, drawing, (terminal, number, height), slot, (ty, default)));
             let (at, slot) = ((terminal, height.map(|height| height.y)), slot.map(|slot| slot.ty.as_str()));
             answers.into_iter().filter_map(|answer| terminal_asked(answer, &file, at, slot, had_default)).collect()
         }
@@ -167,12 +176,27 @@ fn inspector_of(
             nodes_asked(page.show(ui, (&counts.join(", "), "selection"), &sections))
         }
     };
-    // What the drawing shows is edited as it is drawn: not from a drawing kept (ide.md 3).
+    // What the drawing shows is edited as it is drawn: not from a drawing kept, but for an input (ide.md 3).
     let on_drawing = |asked| match asked {
         Asked::Command(id, params) => Asked::OnDrawing { function: function.clone(), id, params },
         asked => asked,
     };
     asked.into_iter().map(on_drawing).collect()
+}
+
+/// Whether a command of the `Inspector` changes the kind, the type or the default of an input and nothing else: they are in the
+/// signature, which the file has whatever a drawing kept shows (ide.md 3).
+pub(crate) fn edits_an_input(id: &str, params: &Value) -> bool {
+    match id {
+        "signature.set_type" | "signature.set_default" => {
+            params.get("terminal").and_then(Value::as_str).is_some_and(|terminal| terminal.starts_with("input "))
+        }
+        "commands.batch" => params.get("commands").and_then(Value::as_array).is_some_and(|commands| {
+            let each = |command: &Value| Some(edits_an_input(command.get("id")?.as_str()?, command.get("params")?));
+            !commands.is_empty() && commands.iter().all(|command| each(command) == Some(true))
+        }),
+        _ => false,
+    }
 }
 
 /// The answers of one frame, in the order of their commands. A click that leaves a field where a text was typed gives both:
@@ -581,14 +605,16 @@ fn height_of(drawing: &Drawing, terminal: &str) -> Option<Height> {
 
 /// The inspector of one terminal of the frame: its name, its type and its default, as its tooltip gives them, its
 /// description, once `functions.list` gives the terminal (`slot`), and its `height` on its edge, which moves it
-/// (`terminal.move`).
+/// (`terminal.move`). `written`: its type when the drawing is not the file, and its default.
 fn of_terminal(
     ui: &mut egui::Ui,
     page: &mut Page<'_>,
     drawing: &Drawing,
     (name, number, height): (&str, u64, Option<Height>),
     slot: Option<&Slot>,
+    written: (Option<&str>, String),
 ) -> Vec<inspector::Answer> {
+    let (now, default) = written;
     let (side, caption) = name.split_once(' ').unwrap_or(("", name));
     let mut fields = vec![Field::text("Name", "name", caption, "a name")];
     let element = slot.and_then(|slot| element_type(&slot.ty)).is_some();
@@ -597,11 +623,10 @@ fn of_terminal(
         fields.push(Field::choice("Kind", "kind", &PARAMETER_KINDS, Some(usize::from(element))));
     }
     let hint = drawing.hints.iter().find(|hint| hint.selects.as_deref() == Some(name));
-    let ty = hint.and_then(|hint| hint.text.lines().next()?.split_once(": ")).map_or("choose", |(_, written)| written);
-    fields.push(Field::opens("Type", "pick type", ty));
+    let drawn = hint.and_then(|hint| hint.text.lines().next()?.split_once(": ")).map(|(_, written)| written);
+    fields.push(Field::opens("Type", "pick type", now.or(drawn).unwrap_or("choose")));
     // An input of the function: its default, which an empty field removes (spec 4); an element parameter has none (14.2).
     if side == "input" && !element {
-        let default = labcraft_editor::frame_default(drawing, name);
         // A default cut by the drawing is shown, not edited: the field would write it cut.
         if labcraft_editor::default_is_cut(&default) {
             fields.push(Field::new("Default", default));

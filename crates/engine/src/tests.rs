@@ -641,6 +641,41 @@ fn functions_list_gives_primitives_then_the_project_as_signatures() {
     assert_eq!(types["entries"][0]["signature"], "type Verdict = enum { Pass, Fail }");
 }
 
+#[test]
+fn functions_list_gives_the_documentation_of_primitives() {
+    let (mut session, _) = session();
+    let ge = ok(&mut session, "functions.list", json!({ "filter": "core.ge" }));
+    assert_eq!(ge["entries"][0]["doc"], "Whether `a` is above or equal to `b`.");
+
+    let format_short = ok(&mut session, "functions.list", json!({ "filter": "string.format" }));
+    assert_eq!(
+        format_short["entries"][0]["doc"],
+        "The template with each field `{name}` replaced by the value of its input (spec 5.4); an input per field,"
+    );
+    let format_full = ok(&mut session, "functions.list", json!({ "filter": "string.format", "docs": true }));
+    assert_eq!(
+        format_full["entries"][0]["doc"],
+        "The template with each field `{name}` replaced by the value of its input (spec 5.4); an input per field,\nwhich no signature writes."
+    );
+
+    let all = ok(&mut session, "functions.list", json!({ "docs": true }));
+    let entries = all["entries"].as_array().unwrap();
+    for entry in entries {
+        if let Some(doc) = entry["doc"].as_str() {
+            assert!(!doc.contains("The block of a primitive"), "{entry}");
+        }
+    }
+    for &(library, name, _) in labcraft_check::primitive_blocks::FILES {
+        let full = format!("{}.{name}", library.as_str());
+        let entry = entries.iter().find(|entry| entry["name"] == full).unwrap_or_else(|| panic!("{full}: missing"));
+        assert!(entry["doc"].as_str().is_some_and(|doc| !doc.is_empty()), "{full}: missing doc");
+    }
+    for name in ["core.call", "bytes.len"] {
+        let entry = entries.iter().find(|entry| entry["name"] == name).unwrap_or_else(|| panic!("{name}: missing"));
+        assert!(entry.get("doc").is_none(), "{name}: unexpected doc {entry}");
+    }
+}
+
 /// A function of a library of the project with a `terminals` section and an icon, for `functions.block`.
 const CELL: &str = "labcraft 1\n\nuse core\n\nfn cell(x: f64, gain: f64 = 1) -> (y: f64) {\n    y = core.mul(x, gain)\n}\n\nterminals {\n    top 3\n    left 3\n}\n\nicon 32 {\n    path \"M4 4l24 24\" width 2\n}\n";
 

@@ -7,7 +7,7 @@
 //! Walking a body recurses, as far as the nesting that `format::read` let through. What a body binds costs the same at any
 //! depth: a name read looks at what it means now, and leaving a body puts back what it hid.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use labcraft_format::write_line;
@@ -28,6 +28,7 @@ pub use sections::{
     ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments,
 };
 
+mod elements;
 pub(super) mod flow;
 mod outlines;
 mod reads;
@@ -258,6 +259,12 @@ struct Walker<'p, 'w, 'a> {
     /// Value ids of the outputs of the statement being written and of enclosing structures, which cannot be read here.
     writing: HashSet<Id>,
     writing_stack: Vec<Id>,
+    /// The line read now, a statement or the `yield` of an arm with lines, and how many comments stand over it: where a fix adds a line.
+    line: Option<(Id, usize)>,
+    /// The names of the function, once a fix needs a free one.
+    taken: Option<BTreeSet<String>>,
+    /// The name that a fix gives the value read from an element parameter, by that parameter: a free one is looked for once.
+    now: HashMap<Name, String>,
 }
 
 /// What a call has wired so far.
@@ -595,6 +602,9 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             missing: HashSet::new(),
             writing: HashSet::new(),
             writing_stack: Vec::new(),
+            line: None,
+            taken: None,
+            now: HashMap::new(),
         }
     }
 
@@ -886,7 +896,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
     }
 
     fn walk_statement(&mut self, statement: &'a Statement) {
-        let saved = (self.statement.replace(statement), self.node.take());
+        let saved = (self.statement.replace(statement), self.node.take(), self.line.replace((statement.id, statement.comments.before.len())));
         let writing_mark = self.writing_stack.len();
         for target in targets_of(statement) {
             match target {
@@ -911,7 +921,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         for value in self.writing_stack.drain(writing_mark..) {
             self.writing.remove(&value);
         }
-        (self.statement, self.node) = saved;
+        (self.statement, self.node, self.line) = saved;
     }
 
     /// `LC2018`: a carry of this very loop. `next` appears only directly in a loop body (R-6).
@@ -1020,9 +1030,15 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             }
             self.declare_lines(&arm.body);
             self.walk_statements(&arm.body);
+            let around = self.line;
+            // An arm with a `yield` alone is one line (5.2), and what it reads is read before its structure.
+            if !arm.body.statements.is_empty() {
+                self.line = Some((arm.yields.id, arm.yields.comments.before.len()));
+            }
             for value in &arm.yields.values {
                 self.value_operand(value);
             }
+            self.line = around;
             self.leave(mark);
         }
         // Arms that disagree have their `LC3006` (pass 4).
@@ -1425,29 +1441,8 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             self.resolved.set(path.id, Meaning::Value(value.id));
             return;
         }
-        if path.rest.is_empty() && self.element_params.contains(&path.first) {
-            let name = self.text(path.first);
-            let fixes = self
-                .scope
-                .model
-                .source_map
-                .span(path.id)
-                .map(|span| {
-                    let mut edits = vec![Edit { span, text: format!("ui.get({name})") }];
-                    if !self.scope.file.imports.contains_key("ui") {
-                        edits.extend(add_use(&self.pass.current.sorted_uses, "ui").edits);
-                    }
-                    Fix { title: format!("Read `{name}` with `ui.get({name})`"), edits }
-                })
-                .into_iter()
-                .collect();
-            self.say_with(
-                Code::Lc2001,
-                format!("`{name}` is an element parameter, not a value: read it with `ui.get({name})`"),
-                path.id,
-                Vec::new(),
-                fixes,
-            );
+        if self.element_params.contains(&path.first) {
+            self.element_read_as_a_value(path);
             return;
         }
         let names = self.names();
@@ -2101,7 +2096,12 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             Some(element) => self.resolved.set(path.id, Meaning::Element(element)),
             None => {
                 let text = path_text(path, self.names());
-                self.say(Code::Lc2010, format!("unknown panel element `{text}`: the `panel` section of this function does not declare it"), path.id);
+                let message = if self.value_read_as_an_element(path) {
+                    format!("`{text}` is an input that is a value, not an element: read it without `ui.get`")
+                } else {
+                    format!("unknown panel element `{text}`: the `panel` section of this function does not declare it")
+                };
+                self.say(Code::Lc2010, message, path.id);
             }
         }
     }
@@ -2126,6 +2126,7 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
                 // A value comes from this file, whatever the others hold.
                 OrderRef::Value(Operand::Path(path)) => match self.read(path.first) {
                     Some(value) => self.resolved.set(path.id, Meaning::Value(value.id)),
+                    None if self.element_params.contains(&path.first) => self.element_read_as_a_value(path),
                     None => {
                         let text = path_text(path, self.names());
                         let fixes = if path.rest.is_empty() { self.nearest_value_fix(path.first, &[], path.id) } else { Vec::new() };

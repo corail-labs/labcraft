@@ -14,6 +14,11 @@ fn version_and_help_succeed_on_stdout() {
         assert!(!output.stdout.is_empty(), "{args:?}");
         assert!(output.stderr.is_empty(), "{args:?}");
     }
+    let usage = String::from_utf8_lossy(&cli(&["--help"]).stdout).into_owned();
+    assert!(
+        usage.contains("simulated\n                                              instruments of --sim, or real ones in real time without"),
+        "{usage}"
+    );
 }
 
 #[test]

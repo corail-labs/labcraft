@@ -57,8 +57,9 @@ enum Input {
     Place(Option<String>, u32),
     /// A parameter, a field, a carry, a clause, the source of an arm or `after`.
     Named(String),
-    /// Where a value from outside crosses the edge of a structure: the input has each name of that value (spec 11).
-    Crossing,
+    /// Where a value from outside crosses the edge of a structure, by the name that enters: each name of a value has a wire of its own there
+    /// (spec 11).
+    Crossing(String),
 }
 
 impl Input {
@@ -72,7 +73,7 @@ impl Input {
     fn written(&self) -> Option<String> {
         match self {
             Input::Selector => Some("0".to_owned()),
-            Input::Duration | Input::Inside | Input::Crossing => None,
+            Input::Duration | Input::Inside | Input::Crossing(_) => None,
             Input::Place(Some(param), place) => Some(format!("{param}.{place}")),
             Input::Place(None, place) => Some(place.to_string()),
             Input::Named(name) => Some(name.clone()),
@@ -99,10 +100,10 @@ struct Inputs {
     /// The value that each of `wires` starts at.
     origins: Vec<Option<Origin>>,
     /// The places in `list` of those that an entry names by each input that it can write: a value of a variadic parameter by
-    /// its place in it, and by the parameter alone. The edge of a structure is in `crossing`.
+    /// its place in it, and by the parameter alone. The edge of a structure is there as itself.
     written: HashMap<Input, Vec<usize>>,
-    /// The place in `list` where each wire crosses the edge of a structure.
-    crossing: BTreeMap<usize, usize>,
+    /// The places in `list` where each wire crosses the edge of a structure, one for each of its names that enters.
+    crossing: BTreeMap<usize, Vec<usize>>,
     /// What an entry without an input names.
     alone: Vec<usize>,
 }
@@ -281,10 +282,26 @@ impl Header {
         if self.events && input == "timeout" && value != "timeout" {
             return Input::Duration;
         }
-        // The value of a field crosses as `step -> m.step.low`.
-        let of_the_value = input.strip_prefix(value).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+        if outside && self.is_entered_by(edit, value, input) { Input::Crossing(input.to_owned()) } else { Input::read(input) }
+    }
+
+    /// Whether a value of the frame around enters the structure by `input`, which is then the name that enters, `j` in `k -> y.j` for `j = k`, or
+    /// the path of a field, as in `step -> m.step.low`.
+    fn is_entered_by(&self, edit: &Edit, value: &str, input: &str) -> bool {
+        let of_a_field = input.strip_prefix(value).is_some_and(|rest| rest.starts_with('.'));
         let of_the_header = || edit.names.find(input).is_some_and(|name| self.names.contains(&name));
-        if self.structure && outside && of_the_value && !of_the_header() { Input::Crossing } else { Input::read(input) }
+        self.structure && (of_a_field || labcraft_format::is_name(input)) && !of_the_header()
+    }
+}
+
+/// Which wires drawn enter a structure from the frame around it, by their value, their node and their input ([`Header::is_entered_by`]).
+#[derive(Default)]
+pub(crate) struct Entered(HashMap<Loc, Header>);
+
+impl Entered {
+    pub fn is_entered(&mut self, edit: &Edit, function: &Function, loc: &Loc, (value, input): (&str, &str)) -> bool {
+        let header = self.0.entry(loc.clone()).or_insert_with(|| Header::of(function, loc));
+        header.is_entered_by(edit, value, input) && !(header.events && input == "timeout" && value != "timeout")
     }
 }
 
@@ -332,16 +349,19 @@ impl<'a> Reached<'a> {
             let reached = header.input(edit, value, input, body == Some(&loc.body) && !to_its_output);
             let output = || names.outputs.get(&edit.names.find(value).filter(|_| to_its_output)?).copied();
             let read = output().or_else(|| names.read(value, body?)).map_or(Start::Text(value), Start::Wire);
-            let crossing = || crossings.get(loc)?.get(input?);
-            let starts: Vec<Start> = match crossing().filter(|_| reached == Input::Crossing) {
-                Some(wires) => wires.iter().map(|wire| Start::Wire(*wire)).collect(),
-                None => vec![read],
+            // In the frame around the structure, another value can have the name of the start (R-3), but not the name that enters.
+            let starts: Vec<(Start, Input)> = match &reached {
+                Input::Crossing(input) => match crossings.get(loc).and_then(|fields| fields.get(input)) {
+                    Some(fields) => fields.iter().map(|(wire, name)| (Start::Wire(*wire), Input::Crossing(edit.text(*name).to_owned()))).collect(),
+                    None => vec![(body.and_then(|body| names.read(input, body)).map_or(read, Start::Wire), reached)],
+                },
+                _ => vec![(read, reached)],
             };
-            for start in starts {
-                let (reached, time) = match (&reached, start) {
-                    (Input::Crossing, Start::Wire(_)) => (Input::Crossing, 1),
+            for (start, reached) in starts {
+                let (reached, time) = match (reached, start) {
+                    (Input::Crossing(name), Start::Wire(_)) => (Input::Crossing(name), 1),
                     (reached, _) => {
-                        let reached = if *reached == Input::Crossing { Input::Named(value.to_owned()) } else { reached.clone() };
+                        let reached = if matches!(reached, Input::Crossing(_)) { Input::Named(value.to_owned()) } else { reached };
                         let time = times.entry((loc, start, wire.body, reached.clone(), value)).or_insert(0);
                         *time += 1;
                         (reached, *time)
@@ -403,7 +423,7 @@ impl Inputs {
             all
         } else {
             // With several wires, the one that reaches an input without a name.
-            let unnamed = places(&found.list, |input| !matches!(input, Input::Named(_) | Input::Crossing | Input::Place(Some(_), _)));
+            let unnamed = places(&found.list, |input| !matches!(input, Input::Named(_) | Input::Crossing(_) | Input::Place(Some(_), _)));
             if found.are_one(&unnamed) { unnamed } else { Vec::new() }
         };
         found
@@ -420,7 +440,12 @@ impl Inputs {
                 write(input.clone());
                 write(Input::Named(param.clone()));
             }
-            Input::Crossing => self.crossing.extend(wire.map(|wire| (wire, at))),
+            Input::Crossing(_) => {
+                write(input.clone());
+                if let Some(wire) = wire {
+                    self.crossing.entry(wire).or_default().push(at);
+                }
+            }
         }
         self.list.push(input.clone());
         self.wires.push(wire);
@@ -439,21 +464,23 @@ impl Inputs {
         }
     }
 
-    /// Those that reach the input `written`. The edge of a structure has each name of the value that crosses it.
+    /// Those that reach the input `written`. At the edge of a structure, a name that does not enter is another name of those of its value that do.
     fn at(&self, written: &Input, names: &Names) -> Cow<'_, [usize]> {
         let exact = self.written.get(written).map_or(&[][..], Vec::as_slice);
-        let named = match written {
-            Input::Named(name) if !self.crossing.is_empty() => names.wires_named(name),
-            _ => None,
-        };
-        let Some(named) = named else { return Cow::Borrowed(exact) };
-        let mut found = exact.to_vec();
-        if named.len() < self.crossing.len() {
-            found.extend(named.iter().filter_map(|wire| self.crossing.get(wire)));
-        } else {
-            found.extend(self.crossing.iter().filter(|(wire, _)| named.contains(wire)).map(|(_, at)| *at));
+        let Input::Named(name) = written else { return Cow::Borrowed(exact) };
+        if self.crossing.is_empty() {
+            return Cow::Borrowed(exact);
         }
-        Cow::Owned(found)
+        let own = self.written.get(&Input::Crossing(name.clone())).map_or(&[][..], Vec::as_slice);
+        if !exact.is_empty() || !own.is_empty() {
+            return Cow::Owned([exact, own].concat());
+        }
+        let Some(named) = names.wires_named(name) else { return Cow::Borrowed(exact) };
+        Cow::Owned(if named.len() < self.crossing.len() {
+            named.iter().filter_map(|wire| self.crossing.get(wire)).flatten().copied().collect()
+        } else {
+            self.crossing.iter().filter(|(wire, _)| named.contains(wire)).flat_map(|(_, at)| at).copied().collect()
+        })
     }
 
     /// The wires that an entry with the input `written` names, read as spec 11 reads it: several only when they count as one.
@@ -471,7 +498,8 @@ impl Inputs {
                 // A carry of the name of its initial value that goes leaves the value to cross the edge by that name.
                 None => self.at(wanted, names),
             },
-            Input::Selector | Input::Duration | Input::Inside | Input::Crossing => Cow::Owned(places(&self.list, |input| input == wanted)),
+            Input::Crossing(_) => Cow::Borrowed(self.written.get(wanted).map_or(&[][..], Vec::as_slice)),
+            Input::Selector | Input::Duration | Input::Inside => Cow::Owned(places(&self.list, |input| input == wanted)),
         }
     }
 
@@ -482,7 +510,7 @@ impl Inputs {
         let fits = |written: Option<&str>| *self.named(written.map(Input::read).as_ref(), names) == [at];
         let left_out = || fits(None).then_some(None);
         let own = || match input {
-            Input::Crossing => {
+            Input::Crossing(_) => {
                 let of_the_wire = self.wires.get(at).copied().flatten().and_then(|wire| names.names.get(&wire));
                 let others = of_the_wire.into_iter().flatten().map(|name| names.edit.text(*name));
                 std::iter::once(value).chain(others).find(|name| fits(Some(name))).map(|name| Some(name.to_owned()))
@@ -501,6 +529,9 @@ impl Ends<'_> {
             Input::Named(name) if self.structure && !self.now.written.contains_key(input) => {
                 Input::Named((*renamed.get(name.as_str()).unwrap_or(&name.as_str())).to_owned())
             }
+            Input::Crossing(name) if !self.now.written.contains_key(input) => {
+                Input::Crossing((*renamed.get(name.as_str()).unwrap_or(&name.as_str())).to_owned())
+            }
             other => other.clone(),
         }
     }
@@ -508,7 +539,13 @@ impl Ends<'_> {
     /// Where the wire that reached `was`, and started at `origin`, is among those that its value reaches now; `new`, those that it did not reach
     /// before.
     fn follow(&self, was: &Input, origin: Option<Origin>, new: &[&Input], names: &Names) -> Now {
-        let found = self.now.find(was, names);
+        let mut found = self.now.find(was, names);
+        // A value that enters by another name than before, and by no more names, keeps its wire.
+        if found.is_empty() && matches!(was, Input::Crossing(_)) {
+            let is_new = |at: &usize| self.now.list.get(*at).is_some_and(|input| new.contains(&input));
+            let crossing = self.now.crossing.values().flatten().filter(|at| is_new(at) && self.now.origins.get(**at) == Some(&origin));
+            found = Cow::Owned(crossing.copied().collect());
+        }
         // Several values of one name can cross the edge of a structure (R-2, R-3): the wire is the one of the same value.
         let mut own = found.iter().filter(|at| origin.is_some() && self.now.origins.get(**at) == Some(&origin));
         match (own.next(), own.next(), &*found) {
@@ -517,11 +554,13 @@ impl Ends<'_> {
             _ => return Now::Gone,
         }
         // A carry given up for its initial value leaves that value to cross the edge of the loop, by a name of its own.
-        let crosses = |inputs: &Inputs, at: usize| inputs.list.get(at) == Some(&Input::Crossing) && inputs.origins.get(at) == Some(&origin);
+        let crosses_now = |at: &usize| {
+            let input = self.now.list.get(*at).filter(|input| matches!(input, Input::Crossing(_)));
+            input.is_some_and(|input| !self.reached.written.contains_key(input)) && self.now.origins.get(*at) == Some(&origin)
+        };
         if matches!(was, Input::Named(_))
             && origin.is_some()
-            && !(0..self.reached.list.len()).any(|at| crosses(&self.reached, at))
-            && let Some(at) = (0..self.now.list.len()).find(|&at| crosses(&self.now, at))
+            && let Some(at) = (0..self.now.list.len()).find(crosses_now)
         {
             return Now::At(at, true);
         }
@@ -529,8 +568,8 @@ impl Ends<'_> {
         // `timeout`: a value that becomes one of them, or that is it no more, keeps that wire.
         let header = |input: &Input| matches!(input, Input::Selector | Input::Duration);
         let other = match was {
-            was if header(was) => places(&self.now.list, |input| *input == Input::Crossing),
-            Input::Crossing => places(&self.now.list, header),
+            was if header(was) => places(&self.now.list, |input| matches!(input, Input::Crossing(_))),
+            Input::Crossing(_) => places(&self.now.list, header),
             _ => Vec::new(),
         };
         if let [one] = other.as_slice() {
@@ -538,7 +577,7 @@ impl Ends<'_> {
         }
         let may_be = new.iter().any(|input| match (was, input) {
             (Input::Place(param, _), Input::Place(other, _)) => param == other,
-            (Input::Named(_) | Input::Crossing, Input::Named(_)) => true,
+            (Input::Named(_) | Input::Crossing(_), Input::Named(_)) => true,
             _ => false,
         });
         if may_be { Now::Unsure } else { Now::Gone }
@@ -723,10 +762,9 @@ fn touched(edit: &Edit, judge: &dyn Judge) -> Result<(Vec<Entry>, Option<Vec<Wir
             .entry((Rc::as_ptr(&inputs), written.clone()))
             .or_insert_with(|| Rc::from(inputs.named(written.as_ref(), &reached.names).into_owned()))
             .clone();
-        let lost_endpoint = (edit.replaced_input_of.as_ref() == Some(*loc))
-            .then(|| replaced_reads.as_ref().is_some_and(|(_, now)| edit.names.find(value).is_none_or(|name| !now.contains(&name))));
-        let lost_read = lost_endpoint == Some(true)
-            && replaced_reads.as_ref().is_some_and(|(was, _)| before.names.find(old_value).is_some_and(|name| was.contains(&name)));
+        let lost_endpoint =
+            (edit.replaced_input_of.as_ref() == Some(*loc)).then(|| replaced_reads.as_ref().is_some_and(|(_, now)| !now.contains(edit, value)));
+        let lost_read = lost_endpoint == Some(true) && replaced_reads.as_ref().is_some_and(|(was, _)| was.contains(&before, old_value));
         touched.push(Entry {
             id: *id,
             value: (old_value.clone(), value.clone()),
@@ -803,11 +841,11 @@ pub(crate) fn routes(edit: &mut Edit, judge: &dyn Judge, renamed: &[Renamed]) ->
     }
     let mut copied = edit.points_copied;
     // A text that is not drawn shows no wire: what its nodes read tells which are left.
-    let mut read: HashMap<Rc<Loc>, HashSet<Name>> = HashMap::new();
+    let mut read: HashMap<Rc<Loc>, reads::Reads> = HashMap::new();
     let mut is_read = |entry: &Entry| {
         drawn.is_empty() && {
             let read = read.entry(Rc::clone(&entry.node)).or_insert_with(|| reads::of(&*edit, judge, function, &index, &entry.node));
-            edit.names.find(&entry.value.1).is_some_and(|name| read.contains(&name))
+            read.contains(edit, &entry.value.1)
         }
     };
     let mut to: HashMap<Id, Vec<Option<String>>> = HashMap::new();

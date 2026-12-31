@@ -1,0 +1,111 @@
+{
+  "how": "Deterministic mode, no `mode` given (commands.md 6.4); `text` takes its default \"12 V\". `value`: `string.to_f64` reads a sign, digits with decimals and an exponent, not a unit, so \"12 V\" fails with `string.parse` (spec A.2) and the failed node gives the default of `f64`, 0.0 (spec 7.2); its code is 0, as a primitive makes the error of its own (spec 7.1), and its message is not asserted, since the documents do not give it. `last_index`: `i` goes from 0 to 99 (spec 6.2, `0..n`), and `last i` gives the last, 99; an error in the body of a `for` does not stop it. In each iteration `errors.make` has no `err` input, so it runs and gives `io.timeout`, code 7, \"late\" (spec A.2); `time.wait` receives it on `err`, is skipped and passes it on unchanged (spec 7.2), so nothing waits and the clock stays at 0 ms (spec 8). The function has no `err` output, and an error lost does not change the status, so it is `ok` with no `error` (spec 7.5). `lost_errors` (commands.md 7; spec 7.5): the `err` output of `e1` is wired to `e2`, so `e1` loses nothing; that of `e2`, a name that nothing reads, loses the same category, code and message at each of the 100 iterations, one entry with `count` 100, whose `error` has the origin of the node that made it, `e1`, line 10, in the top-level function, so `callers` is `[]`, and nothing merged (commands.md 5); that of the node `value`, bound to `_`, loses one error, made at that node, line 14. Their order is that in which the run first lost each: both lines of the function are ready at 0 ms, and the global order takes their canonical positions (spec 8): neither reads the other, so they go by name (spec 5.2), `last_index` before `value`, as the file writes them. So the loop runs whole before `value`, and `e2` comes first. Each `span` is that of the statement of the node, as for `fault`, its end exclusive, columns counted from 1 (commands.md 7; cli.md 4.2; counted with a script on the file). The check warns `LC4101` once for each of the two outputs (cli.md 5), in the order of the lines (cli.md 4.2), `e2` then `value`, and a warning does not refuse the run (cli.md 6.1); the span and the wires of these two are not asserted. Nothing opens a resource.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "value",
+      "type": "f64",
+      "value": 0.0
+    },
+    {
+      "name": "last_index",
+      "type": "i32",
+      "value": 99
+    }
+  ],
+  "lost_errors": [
+    {
+      "function": "losses",
+      "node": "e2",
+      "file": "tests/acceptance/runs/a-run-says-the-errors-it-lost/losses.lcf",
+      "span": {
+        "start": {
+          "line": 11,
+          "column": 9
+        },
+        "end": {
+          "line": 11,
+          "column": 38
+        }
+      },
+      "count": 100,
+      "error": {
+        "category": "io.timeout",
+        "code": 7,
+        "message": "late",
+        "origin": {
+          "function": "losses",
+          "node": "e1",
+          "file": "tests/acceptance/runs/a-run-says-the-errors-it-lost/losses.lcf",
+          "line": 10,
+          "callers": []
+        },
+        "others": []
+      }
+    },
+    {
+      "function": "losses",
+      "node": "value",
+      "file": "tests/acceptance/runs/a-run-says-the-errors-it-lost/losses.lcf",
+      "span": {
+        "start": {
+          "line": 14,
+          "column": 5
+        },
+        "end": {
+          "line": 14,
+          "column": 35
+        }
+      },
+      "count": 1,
+      "error": {
+        "category": "string.parse",
+        "code": 0,
+        "origin": {
+          "function": "losses",
+          "node": "value",
+          "file": "tests/acceptance/runs/a-run-says-the-errors-it-lost/losses.lcf",
+          "line": 14,
+          "callers": []
+        },
+        "others": []
+      }
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "diagnostics": [
+      {
+        "code": "LC4101",
+        "severity": "warning",
+        "file": "tests/acceptance/runs/a-run-says-the-errors-it-lost/losses.lcf",
+        "function": "losses",
+        "node": {
+          "name": "e2",
+          "text": "e2 = time.wait(1 ms, err: e1)"
+        }
+      },
+      {
+        "code": "LC4101",
+        "severity": "warning",
+        "file": "tests/acceptance/runs/a-run-says-the-errors-it-lost/losses.lcf",
+        "function": "losses",
+        "node": {
+          "name": "value",
+          "text": "value, _ = string.to_f64(text)"
+        }
+      }
+    ]
+  }
+}

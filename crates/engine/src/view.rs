@@ -69,6 +69,11 @@ pub struct Listed {
     /// Its inputs, in their order, its element parameters left out: an element of its panel with the name of one gives
     /// its argument (spec 10).
     pub inputs: Vec<String>,
+    /// The default of each input that has one, by its name, as the file writes it (`check::DeclaredFunction::defaults`).
+    pub defaults: Vec<(String, String)>,
+    /// The first input that its body reads as what it is not, and whether it is an element (`check::Resolved::misread_input`):
+    /// `signature.update_readers` puts it right.
+    pub misread: Option<(String, bool)>,
     /// The error of the check for which `run.start` would refuse it (commands.md 7): in its file, or in what a run of it
     /// reaches.
     pub refused: Option<Arc<crate::refusal::Refusal>>,
@@ -1823,6 +1828,18 @@ fn inputs(loaded: &Loaded, declared: Option<&DeclaredFunction>) -> (Vec<String>,
     (needs, inputs)
 }
 
+/// The inputs of `function` that have a default, each with it.
+fn defaults(loaded: &Loaded, declared: Option<&DeclaredFunction>) -> Vec<(String, String)> {
+    let inputs = declared.into_iter().flat_map(|declared| declared.params.iter().zip(&declared.defaults));
+    inputs.filter_map(|(param, default)| Some((loaded.names.resolve(param.name).to_owned(), default.clone()?))).collect()
+}
+
+/// The input that the body of `function` reads as what it is not, as `check` found it.
+fn misread(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> Option<(String, bool)> {
+    let file = files.get(function.shown.as_str()).and_then(|index| loaded.checked.as_ref()?.files.get(*index))?;
+    file.resolved.misread_input().map(|(input, element)| (loaded.names.resolve(input).to_owned(), element))
+}
+
 /// Whether `function` reads its panel while it runs, as `check` found it.
 fn live(loaded: &Loaded, files: &HashMap<&str, usize>, function: &Function) -> bool {
     let checked = loaded.checked.as_ref();
@@ -1902,6 +1919,8 @@ fn listed(loaded: &Loaded) -> Vec<Listed> {
                 warnings: counts.warnings,
                 needs,
                 inputs,
+                defaults: defaults(loaded, declared),
+                misread: misread(loaded, &files, function),
                 refused: refusals.of_file(&function.shown),
                 // Declared `extern` (spec 4.1): it has no body, so no run starts at it (`LC8113`).
                 external: declared.is_some_and(|declared| declared.external),

@@ -1,7 +1,7 @@
 //! `Install now` (ide.md 2, "A newer version"; decisions of the owner, 2026-12-12, #331): on Windows, in the copy that
 //! the MSI installed, the app downloads `labcraft-windows-x64.msi` of the newer release into the temporary folder,
-//! checks it against the line of `SHA256SUMS` of the same release and against its size, then starts `msiexec` on it and
-//! closes. The requests and the check of the download are those of `craft-update`; a download that does not match is
+//! checks it against the line of `SHA256SUMS` of the same release and against its size, then `reopen`
+//! starts `msiexec` on it, and the window closes. The requests and the check of the download are those of `craft-update`; a download that does not match is
 //! deleted. A copy from the zip, and Linux and macOS, never install: they keep the release page.
 
 use std::path::{Path, PathBuf};
@@ -212,8 +212,9 @@ pub fn installed_by_the_msi() -> bool {
     registered_exe().is_some_and(|registered| same_file(&registered, &exe))
 }
 
+/// The program that the MSI installed, as `App Paths` names it.
 #[cfg(windows)]
-fn registered_exe() -> Option<PathBuf> {
+pub fn registered_exe() -> Option<PathBuf> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY};
     let key = RegKey::predef(HKEY_LOCAL_MACHINE)
@@ -224,7 +225,7 @@ fn registered_exe() -> Option<PathBuf> {
 }
 
 #[cfg(not(windows))]
-fn registered_exe() -> Option<PathBuf> {
+pub fn registered_exe() -> Option<PathBuf> {
     None
 }
 

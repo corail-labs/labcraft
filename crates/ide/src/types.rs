@@ -5,11 +5,14 @@
 //! type of `queue.new` or `notifier.new` inserted. The units alone give the unit of a `core.with_unit` or a
 //! `core.unitless` (0.8.0, notation 2.7), searched the same way.
 
+use std::sync::Arc;
+
 use egui::RichText;
 use labcraft_edit::DefaultReading;
 use labcraft_editor::NoType;
 use labcraft_editor::insertion::Catalog;
 use labcraft_editor::sources::{clicked_elsewhere, take_key};
+use labcraft_types::panel::Kind;
 use serde_json::{Value, json};
 
 /// The types of the language first (spec 3.1), the frequent ones at the top, then numbers with the units of an
@@ -121,6 +124,17 @@ impl TypeList {
     }
 }
 
+/// The element of the front panel that a new terminal shows (ide.md 3): the list has only the types that its kind shows.
+pub(crate) struct OfElement {
+    /// None for a kind that the table does not hold, which takes any type.
+    pub kind: Option<&'static Kind>,
+    pub catalog: Arc<Catalog>,
+    /// The library of the file, which the types are written for.
+    pub library: String,
+    /// The panel, which takes the keyboard back.
+    pub panel: Option<egui::Id>,
+}
+
 /// The list open, over the window.
 pub(crate) struct TypeList {
     pub function: String,
@@ -141,6 +155,8 @@ pub(crate) struct TypeList {
     /// The type that the list opens on, chosen, before anything is typed: that of the default of a new input
     /// (notation 2.6, #827).
     pub offered: Option<String>,
+    /// For [`Purpose::Add`]: the element that the terminal is made from.
+    pub of_element: Option<OfElement>,
 }
 
 /// The first row of the units of a field: its type without a unit.
@@ -177,12 +193,24 @@ impl TypeList {
             focused: false,
             revision: None,
             offered: None,
+            of_element: None,
         }
     }
 
     /// What the type chosen is for.
     pub fn purpose(&self) -> &Purpose {
         &self.purpose
+    }
+
+    /// It gives an input of the function another type: that is in the file, whatever a drawing kept shows (ide.md 3).
+    pub fn sets_an_input(&self) -> bool {
+        self.purpose == Purpose::Set && self.terminal.starts_with("input ")
+    }
+
+    /// What the status bar says once the terminal made from an element has the type `ty`.
+    pub fn said_made(&self, ty: &str) -> Option<String> {
+        let (side, name) = self.terminal.split_once(' ')?;
+        Some(crate::panel_edit::said_made(side == "input", &format!("{name}: {ty}")))
     }
 
     /// Why "No type" is greyed in the list of a carry, when it is (#829).
@@ -222,6 +250,9 @@ impl TypeList {
         let typed = self.query.trim();
         if !typed.is_empty() && !rows.iter().any(|row| row == typed) {
             rows.push(typed.to_owned());
+        }
+        if let Some((of, kind)) = self.of_element.as_ref().and_then(|of| Some((of, of.kind?))) {
+            rows.retain(|ty| of.catalog.shown_by(kind, ty, &of.library));
         }
         if typed.is_empty()
             && let Some(offered) = &self.offered
@@ -415,7 +446,7 @@ impl TypeList {
                 if self.query != before {
                     self.chosen = 0;
                 }
-                egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                crate::list::choices(ui).show(ui, |ui| {
                     let refused = self.refusal().map(str::to_owned);
                     for (at, row) in rows.iter().take(SHOWN).enumerate() {
                         let label = egui::Button::selectable(at == self.chosen, RichText::new(row).monospace());

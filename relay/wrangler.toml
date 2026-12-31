@@ -1,0 +1,28 @@
+# The relay of `Send` on Cloudflare Workers: README.md says how to put it online. The key of GitHub is a secret of the
+# Worker, `GITHUB_KEY`: never write it here.
+name = "labcraft-reports"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+# `Buffer`, whose base64 is native.
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[vars]
+REPOSITORY = "corail-labs/labcraft-reports"
+
+# No log: a report may name instruments and files.
+[observability]
+enabled = false
+
+# Reports a minute, counted by each place of Cloudflare, so about: one address, then everyone. A report is one write on
+# GitHub, or two with its picture; GitHub takes 80 a minute and 500 an hour, then refuses for a while.
+[[ratelimits]]
+name = "EACH_SENDER"
+namespace_id = "6981"
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "EVERYONE"
+namespace_id = "6982"
+simple = { limit = 10, period = 60 }

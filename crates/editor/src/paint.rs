@@ -66,6 +66,7 @@ pub struct Painter {
     groups: HashMap<usize, Arc<Painted>>,
     tabs: HashMap<(usize, bool), Arc<Painted>>,
     marks: HashMap<usize, Arc<Painted>>,
+    disc: Option<Arc<Painted>>,
     /// The lines of the enlarged arrays that scroll, by the index of the node in [`Drawing::placed`] and the line.
     rows: HashMap<(usize, usize), Arc<Painted>>,
     values: HashMap<Over, Arc<Painted>>,
@@ -100,6 +101,7 @@ impl Painter {
             self.groups.clear();
             self.tabs.clear();
             self.marks.clear();
+            self.disc = None;
             self.rows.clear();
             self.values.clear();
             self.boxes.clear();
@@ -137,6 +139,12 @@ impl Painter {
     pub fn mark(&mut self, ctx: &egui::Context, drawing: &Drawing, index: usize, theme: Theme, step: f32) -> Option<Arc<Painted>> {
         let mark = drawing.marks.get(index)?;
         Some(self.marks.entry(index).or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &mark.shapes, theme, step))).clone())
+    }
+
+    /// The disc of an error, around the origin.
+    pub fn disc(&mut self, ctx: &egui::Context, drawing: &Drawing, theme: Theme, step: f32) -> Arc<Painted> {
+        let shapes = || labcraft_diagram::Disc::shapes((0, 0));
+        self.disc.get_or_insert_with(|| Arc::new(Painted::of(ctx, drawing, &shapes(), theme, step))).clone()
     }
 
     /// The values of a run changed, an iteration moved: only what is painted of them goes, not the drawing.
@@ -489,8 +497,6 @@ fn text(ctx: &egui::Context, (x, y): (i64, i64), size: u32, width: i64, runs: &[
 /// The size of a text of an icon, at most twice the larger side of its grid: a larger text shows nothing more in it, and a text
 /// of size 100,000 would take the font rasteriser seconds, or make it panic.
 const MAX_ICON_TEXT: f64 = 2.0;
-/// A filled path of more points is filled as epaint fills, convex, rather than cut into triangles one ear at a time.
-const MAX_EAR_POINTS: usize = 512;
 
 /// The most points of a subpath of an icon that gets a dot at each, for round joins.
 const ROUND_POINTS: usize = 64;
@@ -542,7 +548,7 @@ fn icon_of(ctx: &egui::Context, tessellator: &mut Tessellator, area: Rect, icon:
                     let points: Vec<Pos2> = points.into_iter().map(at).collect();
                     // As the SVG fills: every subpath closed for its fill, convex or not; the stroke as written.
                     if item.fill {
-                        fill_polygon(&points, color, tessellator, &mut mesh);
+                        fill_polygon(&points, color, &mut mesh);
                     }
                     // A dot at each point of a polyline; past `ROUND_POINTS`, a curve flattened, at its ends only, its joins
                     // being smooth already: a hostile icon costs no more.
@@ -600,7 +606,7 @@ fn closed_shape(points: impl Iterator<Item = (i64, i64)>, paint: &Paint, theme: 
             let shape = PathShape { points: points.clone(), closed: true, fill, stroke: PathStroke::NONE };
             tessellator.tessellate_shape(Painted2::Path(shape), mesh);
         } else {
-            fill_polygon(&points, fill, tessellator, mesh);
+            fill_polygon(&points, fill, mesh);
         }
     }
     if stroke != Stroke::NONE {
@@ -626,65 +632,119 @@ fn convex(points: &[(i64, i64)]) -> bool {
     true
 }
 
-/// The fill of a polygon, as the SVG fills it (non-zero for a simple polygon): cut into triangles one ear at a time, or,
-/// above [`MAX_EAR_POINTS`], filled as epaint fills a convex polygon.
-pub(crate) fn fill_polygon(points: &[Pos2], color: Color32, tessellator: &mut Tessellator, mesh: &mut Mesh) {
-    if points.len() < 3 {
-        return;
-    }
-    if points.len() > MAX_EAR_POINTS {
-        let shape = PathShape { points: points.to_vec(), closed: true, fill: color, stroke: PathStroke::NONE };
-        tessellator.tessellate_shape(Painted2::Path(shape), mesh);
-        return;
+/// The most ear-clipping steps and reflex-corner checks [`fill_polygon`] runs before falling back to a fan,
+/// so a hostile icon cannot freeze the window.
+pub(crate) const MAX_EAR_CHECKS: usize = 4_000_000;
+
+/// The fill of a polygon, as the SVG fills it (non-zero for a simple polygon): cut into triangles one ear at a time,
+/// indexing reflex corners by x so large outlines stay fast.
+pub(crate) fn fill_polygon(points: &[Pos2], color: Color32, mesh: &mut Mesh) {
+    let _ = fill_polygon_bounded(points, color, mesh, MAX_EAR_CHECKS);
+}
+
+pub(crate) fn fill_polygon_bounded(points: &[Pos2], color: Color32, mesh: &mut Mesh, max_checks: usize) -> usize {
+    let n = points.len();
+    if n < 3 {
+        return 0;
     }
     let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
     for point in points {
         mesh.colored_vertex(*point, color);
     }
     let area: f32 = points.iter().zip(points.iter().cycle().skip(1)).map(|(a, b)| a.x * b.y - b.x * a.y).sum();
-    let mut left: Vec<usize> = (0..points.len()).collect();
-    if area < 0.0 {
-        left.reverse();
+    let (mut prev, mut next) = (vec![0; n], vec![0; n]);
+    for i in 0..n {
+        let (p, nx) = if area < 0.0 { ((i + 1) % n, (i + n - 1) % n) } else { ((i + n - 1) % n, (i + 1) % n) };
+        if let Some(slot) = prev.get_mut(i) {
+            *slot = p;
+        }
+        if let Some(slot) = next.get_mut(i) {
+            *slot = nx;
+        }
     }
     let at = |index: usize| points.get(index).copied().unwrap_or(Pos2::ZERO);
+    let neighbor = |links: &[usize], index: usize| links.get(index).copied().unwrap_or(0);
     let cross = |a: Pos2, b: Pos2, c: Pos2| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    let mut guard = 0;
-    while left.len() > 3 && guard < points.len() * points.len() {
-        guard += 1;
-        let count = left.len();
-        let mut cut = None;
-        for corner in 0..count {
-            let (Some(&a), Some(&b), Some(&c)) = (left.get((corner + count - 1) % count), left.get(corner), left.get((corner + 1) % count)) else {
-                continue;
-            };
-            let (pa, pb, pc) = (at(a), at(b), at(c));
-            if cross(pa, pb, pc) <= 0.0 {
-                continue;
+    let by_x = |i: usize, j: usize| at(i).x.total_cmp(&at(j).x).then_with(|| i.cmp(&j));
+    let mut is_reflex: Vec<bool> = (0..n).map(|i| cross(at(neighbor(&prev, i)), at(i), at(neighbor(&next, i))) <= 0.0).collect();
+    let mut reflex: Vec<usize> = (0..n).filter(|&i| is_reflex.get(i).copied().unwrap_or(false)).collect();
+    reflex.sort_by(|&i, &j| by_x(i, j));
+    let drop_reflex = |idx: usize, is_reflex: &mut [bool], reflex: &mut Vec<usize>| {
+        if let Some(flag) = is_reflex.get_mut(idx)
+            && *flag
+        {
+            *flag = false;
+            if let Ok(pos) = reflex.binary_search_by(|&item| by_x(item, idx)) {
+                reflex.remove(pos);
             }
-            let inside = left.iter().any(|&other| {
+        }
+    };
+    let mut remaining = n;
+    let mut cursor = 0;
+    let mut skipped = 0;
+    let mut checks = 0usize;
+    while remaining > 3 && skipped < remaining && checks < max_checks {
+        checks += 1;
+        let (a, b, c) = (neighbor(&prev, cursor), cursor, neighbor(&next, cursor));
+        let (pa, pb, pc) = (at(a), at(b), at(c));
+        let is_ear = if cross(pa, pb, pc) <= 0.0 {
+            false
+        } else {
+            let min_x = pa.x.min(pb.x).min(pc.x);
+            let max_x = pa.x.max(pb.x).max(pc.x);
+            let min_y = pa.y.min(pb.y).min(pc.y);
+            let max_y = pa.y.max(pb.y).max(pc.y);
+            let start = reflex.partition_point(|&other| at(other).x < min_x);
+            !reflex.get(start..).unwrap_or(&[]).iter().take_while(|&&other| at(other).x <= max_x).any(|&other| {
+                if checks >= max_checks {
+                    return true;
+                }
+                checks += 1;
                 if other == a || other == b || other == c {
                     return false;
                 }
                 let p = at(other);
-                cross(pa, pb, p) > 0.0 && cross(pb, pc, p) > 0.0 && cross(pc, pa, p) > 0.0
-            });
-            if !inside {
-                cut = Some((corner, [a, b, c]));
-                break;
-            }
+                if p == pa || p == pb || p == pc {
+                    return false;
+                }
+                p.y >= min_y && p.y <= max_y && cross(pa, pb, p) >= 0.0 && cross(pb, pc, p) >= 0.0 && cross(pc, pa, p) >= 0.0
+            })
+        };
+        if checks >= max_checks {
+            break;
         }
-        // A polygon that crosses itself has no ear left: the rest is cut as a fan.
-        let Some((corner, [a, b, c])) = cut else { break };
-        add_triangle(mesh, base, [a, b, c]);
-        left.remove(corner);
-    }
-    if let Some((&first, rest)) = left.split_first() {
-        for pair in rest.windows(2) {
-            if let (Some(&b), Some(&c)) = (pair.first(), pair.get(1)) {
-                add_triangle(mesh, base, [first, b, c]);
+        if is_ear {
+            add_triangle(mesh, base, [a, b, c]);
+            if let Some(slot) = next.get_mut(a) {
+                *slot = c;
             }
+            if let Some(slot) = prev.get_mut(c) {
+                *slot = a;
+            }
+            drop_reflex(b, &mut is_reflex, &mut reflex);
+            if cross(at(neighbor(&prev, a)), pa, pc) > 0.0 {
+                drop_reflex(a, &mut is_reflex, &mut reflex);
+            }
+            if cross(pa, pc, at(neighbor(&next, c))) > 0.0 {
+                drop_reflex(c, &mut is_reflex, &mut reflex);
+            }
+            remaining -= 1;
+            skipped = 0;
+            cursor = c;
+        } else {
+            skipped += 1;
+            cursor = c;
         }
     }
+    // Emit the last triangle, or cut what remains as a fan if the polygon crosses itself or hits the work bound.
+    let first = cursor;
+    let mut b = neighbor(&next, first);
+    for _ in 2..remaining {
+        let c = neighbor(&next, b);
+        add_triangle(mesh, base, [first, b, c]);
+        b = c;
+    }
+    checks
 }
 
 fn add_triangle(mesh: &mut Mesh, base: u32, corners: [usize; 3]) {

@@ -19,6 +19,10 @@
 //! [`Hello`] with `show`, the file from the root of the project: once the proofs are made, the window shows it and the
 //! connection ends ([`show`]). It is no agent: no MCP follows, and the switch of AI does not refuse it.
 //!
+//! **The turn to open a project.** Several files opened together start one process each, before any window has written
+//! its file. A process that opens a project holds a lock beside that file ([`turn`]) until the window has written it, and
+//! `labcraft FILE` waits for the lock before it looks for the window (cli.md 8).
+//!
 //! **A client started elsewhere** (mcp.md 1): `mcp` started in a folder that no window shows sends the [`Hello`] with
 //! `elsewhere`, the client and that folder, to each window that shows another project ([`offer`]). Once the proofs are
 //! made, the window says it asks (`asked`), then answers on the connection, `here` or `leave` ([`tell`],
@@ -30,6 +34,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use labcraft_engine::workspace::{Held, Workspace as _};
 use serde::{Deserialize, Serialize};
 
 /// The folder of the channel, in place of the one of the user: for the tests, so that they never find a window of the
@@ -204,6 +209,15 @@ pub fn publish(folder: &Path, root: &Path, port: u16) -> Result<Published, Strin
     Ok(published)
 }
 
+/// The turn of this process to open the project at `root`, a canonical folder, or to hand a file to its window: a lock
+/// in `folder`, let go as it is dropped, or by the system when the process ends. None while another process holds it.
+/// Its file stays: removed, it could be locked by two processes at once.
+pub fn turn(folder: &Path, root: &Path) -> Result<Option<Held>, String> {
+    make_folder(folder)?;
+    let path = file_of(folder, root).with_extension("lock");
+    crate::disk::Disk.try_lock(&path).map_err(|error| format!("`{}` cannot be locked: {error}", path.display()))
+}
+
 fn make_folder(folder: &Path) -> Result<(), String> {
     let made = |error: std::io::Error| format!("`{}` cannot be made: {error}", folder.display());
     #[cfg(unix)]
@@ -299,8 +313,8 @@ pub fn other_windows(root: &Path) -> Vec<Entry> {
     let Some(entries) = folder().and_then(|folder| std::fs::read_dir(folder).ok()) else { return Vec::new() };
     let mut windows: Vec<Entry> = entries
         .flatten()
-        .take(OTHERS_LOOKED_AT)
         .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
+        .take(OTHERS_LOOKED_AT)
         .filter_map(|entry| read_entry(&entry.path()))
         .filter(|entry| Path::new(&entry.project) != root)
         .collect();
@@ -322,6 +336,16 @@ pub fn read_entry(path: &Path) -> Option<Entry> {
 pub fn find(root: &Path) -> Option<Entry> {
     let entry = read_entry(&file_of(&folder()?, root))?;
     (Path::new(&entry.project) == root).then_some(entry)
+}
+
+/// Whether a window shows the project at `root`, a canonical folder: its channel takes a connection. A file left by a
+/// window that did not close is not one.
+pub fn is_shown(root: &Path) -> bool {
+    find(root).is_some_and(|entry| reach(&entry).is_ok())
+}
+
+fn reach(entry: &Entry) -> std::io::Result<TcpStream> {
+    TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, entry.port)), CONNECT_WAIT)
 }
 
 /// Reads one line from `stream`, a byte at a time so that nothing that follows it is taken, all of it before
@@ -447,8 +471,7 @@ pub fn show(entry: &Entry, file: &str) -> Result<(), NotAttached> {
 
 #[expect(clippy::disallowed_methods, reason = "the command line and the desktop app, never built for WASM")]
 fn connect_with(entry: &Entry, show: Option<&str>, elsewhere: Option<&Elsewhere>) -> Result<TcpStream, NotAttached> {
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, entry.port));
-    let mut stream = TcpStream::connect_timeout(&address, CONNECT_WAIT).map_err(|_| NotAttached::NoWindow)?;
+    let mut stream = reach(entry).map_err(|_| NotAttached::NoWindow)?;
     let refused = |why: String| NotAttached::Refused(why);
     let deadline = std::time::Instant::now() + CONNECT_WAIT;
     let nonce = new_token().map_err(refused)?;
@@ -579,6 +602,18 @@ mod tests {
         let newer = publish(&scratch.0, &root, 2).unwrap();
         drop(older);
         assert_eq!(read_entry(newer.path()).unwrap().port, 2);
+    }
+
+    #[test]
+    fn one_process_at_a_time_has_the_turn_of_a_project() {
+        let scratch = scratch("turn");
+        let (one, other) = (scratch.0.join("one"), scratch.0.join("other"));
+        let held = turn(&scratch.0, &one).unwrap();
+        assert!(held.is_some());
+        assert!(turn(&scratch.0, &one).unwrap().is_none(), "held");
+        assert!(turn(&scratch.0, &other).unwrap().is_some(), "another project");
+        drop(held);
+        assert!(turn(&scratch.0, &one).unwrap().is_some(), "let go");
     }
 
     #[test]

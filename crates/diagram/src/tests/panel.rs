@@ -94,6 +94,36 @@ fn each_element_has_the_kinds_that_show_its_type() {
     );
 }
 
+/// The type of each element as the signature would write it, whether it shows a terminal of the function, and whether an arm
+/// of an `events` names it, at any depth, worked out by hand from spec 10, 6.5 and 3.3 (`mV/s` in its expanded form): `limit`
+/// and `y` have the types of their terminals, `peak` that of its `ui.set`, `offset` that of its `default:`, `stop` and `quit`
+/// that of their kind; `loose` has none. A control with the name of an output alone shows no input.
+#[test]
+fn each_element_has_its_type_and_says_what_names_it() {
+    let elements = panel_of(
+        "labcraft 1\n\nuse ui\n\nfn f(limit: f64[mV/s], mode: Mode) -> (y: Mode, z: bool) {\n    y = mode\n    put = ui.set(peak, limit)\n    \
+         z = loop {\n        halt = events {\n            quit => yield true\n            timeout 1 s => {\n                _ = events {\n                    \
+         stop => {}\n                }\n                yield false\n            }\n        }\n        last halt\n        until halt\n    }\n}\n\n\
+         panel {\n    control limit: numeric\n    control loose: numeric\n    control offset: numeric(default: 1 V)\n    control quit: button\n    \
+         control stop: button\n    control z: switch\n    indicator peak: numeric\n    indicator y: led\n}\n",
+    );
+    let found: Vec<(&str, Option<&str>, bool, bool)> =
+        elements.iter().map(|element| (element.name.as_str(), element.ty.as_deref(), element.shows, element.heard)).collect();
+    assert_eq!(
+        found,
+        [
+            ("limit", Some("f64[m^2*g/s^4/A]"), true, false),
+            ("loose", None, false, false),
+            ("offset", Some("f64[V]"), false, false),
+            ("quit", Some("bool"), false, true),
+            ("stop", Some("bool"), false, true),
+            ("z", Some("bool"), false, false),
+            ("peak", Some("f64[m^2*g/s^4/A]"), false, false),
+            ("y", Some("Mode"), true, false),
+        ]
+    );
+}
+
 /// The unit a `numeric` shows, which a number typed alone takes (ide.md 3, #610), worked out by hand from spec 10 and 5.4: the
 /// unit its `format:` names (a fill and a width around it, a complex number, an integer shown at another scale, alike), else
 /// that of its type, with or without a default (`v` has none, `s` has its type from its `default:`); a `duration` in seconds;

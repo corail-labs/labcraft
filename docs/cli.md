@@ -825,6 +825,19 @@ reaches, and the errors found elsewhere in the folder. A `refused` run then ends
 `error` gives the error with its category, its message and where it came from (spec 7.1); a `fault`,
 the first line of a diagnostic (`file:line:column: error[LC8001]: fault: …`); an `aborted` run, how and
 when it was aborted, where each loop was, and the warning that the instruments are in an unknown state.
+After the outputs, each error that the run lost (`lost_errors`, [commands.md](commands.md), section 7) is a line, at the
+node whose `err` output is wired nowhere, whatever the status, which it does not change, nor the exit code:
+
+```text
+main: ok, 0 ms simulated, 4 ms real
+  text = ""
+main.lcf:6:5: warning: `text` lost an error: file.not_found: `missing.txt`: No such file or directory (os error 2)
+resources: 0 opened, 0 open
+```
+
+A node that lost the same error several times, in a loop, has one line with the count (`lost 100 errors`), and an error made at
+another node says where it came from, as the error of a run does. A node with no name is said by the function that it calls
+(`` `file.read_text` lost an error ``).
 While a run goes on, a terminal on stderr shows the clock and where each loop is, once a second; never
 with `--json` or when stderr is not a terminal.
 
@@ -954,6 +967,8 @@ does not exist or cannot be read, is data: `LC7004` for each function, `LC7101` 
     (notation 5): the mark holds them too, after its wires. A
     warning has no mark: the report lists it. On a function that is not drawn, each line of a diagnostic is its
     mark. Which diagnostics an SVG shows does not depend on `--max-report`;
+  - each node that a mark outlines has the disc of an error on its corner, once, and with `--arms tabs` so has each tab that leads to an
+    error ([diagram-editing.md](diagram-editing.md) 2.5): a `<g>` with no attribute, over the marks;
   - each value of a run (7.3) is a `<g data-value="raw">`, named after its wire, and its `<title>` holds
     the value, as its tooltip does (notation 6.1); a value whose bubble finds no place has its `<g>` and its
     `<title>` with no shape drawn.
@@ -1132,7 +1147,10 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   shows the file and comes to the front (the system may only make it flash in the task bar), and the process ends: one
   project per window, which keeps its own `--lib-path`, theme and `--style`. It asks through the control channel of the window (mcp.md 1), proving that it holds the token
   of the window, as `labcraft-cli mcp` does; it is no agent, and the switch of AI does not refuse it. A window whose
-  channel does not answer is not asked: the process opens the project in a window of its own. Another file is a wrong
+  channel does not answer is not asked: the process opens the project in a window of its own. Several files of a project
+  opened together (Enter in the Explorer) start one process each: the first opens the project, and the others wait for
+  its window, then hand it their files, one after the other (#344). When that window does not open the project, or is
+  closed first, the next process opens it; one that is still opening after 30 s *(proposed)* is not waited for any longer. Another file is a wrong
   usage (exit 2).
 
 - It opens `FOLDER` as a project in the window of [ide.md](ide.md), as `diagram` reads it (section 7.1): the
@@ -1170,6 +1188,9 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
   each time it is saved; when it does not exist, the window writes the defaults into it. A value unknown or out of its range leaves the values before, and `Problems` says why, with `Open the file`; colours below the
   contrasts of visual-notation 8 are taken, and said. It is a tool to tune the notation, not a preference: nothing
   else reads the file, and every export draws with the defaults.
+- `--after-update CODE` and `--finish-update …` are what LabCraft gives itself as it opens again after `Install now`
+  (ide.md 2): the exit code of the Windows Installer, when it is not 0, and the copy that waits for the installer, which opens no window. `--help`
+  does not list them.
 - `--help` and `--version` print and exit with 0. On Windows `labcraft` is a program of the window, which opens no
   console (#662): what it prints shows only when its output is redirected (`labcraft --version > file` in cmd) or
   read through a pipe (`labcraft --version | Out-String` in PowerShell, whose `>` does not wait for it), and
@@ -1195,6 +1216,8 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
 - **`LABCRAFT_NO_UPDATE_CHECK`**, set to any value but empty, stops every request of the window for a
   newer release, for a machine without network or under a policy: `Help > Check for updates` says that this computer
   does not check ([ide.md](ide.md) 2, "A newer version").
+- **`LABCRAFT_NO_SEND`**, set to any value but empty, takes `Send` away from the form `Report a bug`, for a machine under a policy: a
+  report leaves by the browser or the clipboard alone ([ide.md](ide.md) 2, "A report").
 - Exit codes: 0 when the window closes, 1 when it cannot open (no graphics device), 101 for a bug of the window, with
   its message on stderr, 2 for wrong usage, with the
   reason and the usage on stderr: an unknown option, a second folder, `--theme` given twice or with another value,

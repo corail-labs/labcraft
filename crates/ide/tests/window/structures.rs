@@ -243,7 +243,7 @@ fn the_setting_opens_a_menu_before_the_list() {
 }
 
 /// Chooses `word` in the list opened by Space on the empty canvas.
-fn choose(harness: &mut Harness<'_, State>, word: &str) {
+pub(super) fn choose(harness: &mut Harness<'_, State>, word: &str) {
     let empty = unit(harness, EMPTY);
     click_at(harness, empty, Modifiers::NONE);
     key(harness, Key::Space);

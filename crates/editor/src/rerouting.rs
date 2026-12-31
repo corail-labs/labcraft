@@ -204,7 +204,8 @@ impl Rerouting {
             None => vias_of(drawing, wire.body, &moved, Start::Source, false),
         };
         if let Some(Some(name)) = wire.entries.get(self.reader) {
-            out.push((name.clone(), moved.clone(), units(&own)));
+            let before = labcraft_diagram::pills_before(drawing, self.group, self.reader);
+            out.push((name.clone(), labcraft_diagram::outside_pills(moved.clone(), before, &own), units(&own)));
         }
         for rank in followers {
             let (Some(Some(name)), Some((_, other))) = (wire.entries.get(rank), wire.readers.get(rank)) else { continue };
@@ -234,7 +235,9 @@ impl Rerouting {
             let mut drawn = trunk;
             drawn.extend(tail.iter().skip(1));
             bends.extend(labcraft_diagram::turns(&moved));
-            out.push((name.clone(), labcraft_diagram::simplify_keeping(drawn, &bends), units(&points)));
+            let before = labcraft_diagram::pills_before(drawing, self.group, rank);
+            let drawn = labcraft_diagram::simplify_keeping(drawn, &bends);
+            out.push((name.clone(), labcraft_diagram::outside_pills(drawn, before, &points), units(&points)));
         }
         out
     }

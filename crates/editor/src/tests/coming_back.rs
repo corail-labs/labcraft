@@ -173,3 +173,29 @@ fn the_first_segment_that_two_wires_share_is_dropped_as_it_is_shown() {
         .collect();
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
+
+/// #1078: the last vertical of a wire dragged among the pills before its reader, the conversion of `x` here, shows as it is drawn once it is
+/// dropped, where the wire enters its pill from outside (notation 3.3).
+#[test]
+fn a_vertical_dragged_among_the_pills_shows_as_it_will_be_drawn() {
+    let program = |entries: &str| {
+        drawing(
+            &format!(
+                "labcraft 1\n\nuse core\n\nfn main(a: f32, b: f64) -> (o: f64) {{\n    x = core.neg(a)\n    q = core.add(b, x)\n    o = q\n}}\n\n\
+                 layout {{\n    frame size (480, 280)\n    node x at (80, 160)\n    node q at (320, 80)\n{entries}}}\n"
+            ),
+            &ViewState::default(),
+        )
+    };
+    let before = program("");
+    let path = wire_of(&before).1[0].1.clone();
+    let last = path.len() - 3;
+    assert_eq!(path[last].0, path[last + 1].0, "{path:?}");
+    let pills = labcraft_diagram::pills_before(&before, wire_of(&before).0, 0).expect("the conversion has a pill");
+    let mut among = 0;
+    for by in (1..=26).map(|steps| 800 * steps) {
+        assert_eq!(wrong(&before, (0, last, by), program), None, "{by}");
+        among += usize::from(path[last].0 + by > pills.starts);
+    }
+    assert!(among > 0, "{pills:?} {path:?}");
+}

@@ -105,6 +105,7 @@ pub const EDITING: &[&str] = &[
     "signature.remove",
     "signature.rename",
     "signature.set_type",
+    "signature.update_readers",
     "signature.set_default",
     "signature.set_doc",
     "block.set_terminal",
@@ -633,6 +634,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
         "signature.remove" => Op::SignatureRemove { file, terminal: terminal(params)? },
         "signature.rename" => Op::SignatureRename { file, terminal: terminal(params)?, name: params.text("name")?.to_owned() },
         "signature.set_type" => Op::SignatureSetType { file, terminal: terminal(params)?, ty: params.text("type")?.to_owned() },
+        "signature.update_readers" => Op::SignatureUpdateReaders { file, terminal: terminal(params)? },
         // `default` is required (the schema), and `null` makes the input required.
         "signature.set_default" => Op::SignatureSetDefault { file, terminal: terminal(params)?, default: params.str("default").map(str::to_owned) },
         "signature.set_doc" => Op::SignatureSetDoc { file, terminal: terminal(params)?, doc: params.str("doc").unwrap_or_default().to_owned() },

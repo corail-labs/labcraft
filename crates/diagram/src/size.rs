@@ -1021,8 +1021,8 @@ impl Outside {
     /// What stands outside an input, from its terminal outward: its inline constant, which is the box of an array written
     /// there, or the tag of its element; then the pills of its wires (a field, a conversion), in the order of the text.
     fn of(terminal: &Terminal) -> Vec<Outside> {
-        let nearest = match (&terminal.constant, &terminal.seldom().element) {
-            (Some(constant), _) => Some(Outside::Constant(ConstantBox::of(constant, terminal.family))),
+        let nearest = match (ConstantBox::at(terminal), &terminal.seldom().element) {
+            (Some(constant), _) => Some(Outside::Constant(constant)),
             (None, element) => element.as_ref().map(|element| Outside::Tag(Text::new(element, label_line(), medium()))),
         };
         let pills = terminal.seldom().pills.iter().map(|pill| Outside::Wire(Text::new(pill, label_line(), medium())));
@@ -1653,8 +1653,8 @@ impl Sizer {
             .zip(&inputs)
             .zip(&node.inputs)
             .map(|((at, &(x, y)), terminal_of)| {
-                // Its own pills too, those of an array written there included, whose box is a constant; another constant has none.
-                let wired = terminal_of.constant.is_none() || !terminal_of.seldom().pills.is_empty();
+                // Its own pills too, and the box of an array written there whose elements read wires; another constant has none.
+                let wired = terminal_of.constant.is_none() || !terminal_of.seldom().pills.is_empty() || !terminal_of.seldom().in_parts.is_empty();
                 let past = (at.0 == BlockSide::Right && wired)
                     .then(|| placed.iter().filter(|&&(other, ..)| other <= y).map(|&(.., end)| end - x + style::grid()).max())
                     .flatten();

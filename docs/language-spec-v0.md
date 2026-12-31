@@ -1162,6 +1162,8 @@ into its `others`. Nothing is lost. With no error among the arguments, the resul
   nor is the output of `errors.clear`, since it is always `none` (A.2).
 - **At run time**: when the top-level function returns an error on its `err` output, the run ends
   with a failure status and the error is reported (CLI, MCP, IDE). Never a dialog box.
+  An error that comes out of an `err` output wired nowhere, the case of the warning above, changes neither the
+  status nor what runs: the report says that the run lost it, with its node and how many times.
 
 ## 8. Execution
 
@@ -1877,7 +1879,11 @@ layout {
   wire. On a structure, an input is named by its carry or its `in` clause, or by the name of the outer
   value that crosses its edge: `wire k -> total.sum` and `wire k -> total.k` for
   `total = for v in values, carry sum = k { … }` with `k` read inside. These names never meet, since a
-  carry or a clause with the name of an outer value hides it (R-3). Some inputs have no name: the
+  carry or a clause with the name of an outer value hides it (R-3). Each name of a value enters by a wire of its
+  own, as it has its notch: with `m = k` and both read inside, `wire k -> total.k` and `wire k -> total.m`, which is
+  `wire m -> total.m` too, have each their route, and `wire k -> total` is ambiguous. A name that nothing reads inside
+  is another name of the wire that enters: `wire k -> total.k` is that of `m` when `m` alone is read, unless an entry
+  names it by `m`; the entry by `k` then names no wire (`LC5006`). Some inputs have no name: the
   selector of a `match` or a `handle`, a value of a variant, an element of an array, and inside,
   `until`, `collect`, `last` and `yield`. With several wires, an entry without a terminal designates the one
   that reaches an input without a name.

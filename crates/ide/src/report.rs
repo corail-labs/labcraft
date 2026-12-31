@@ -1,5 +1,5 @@
-//! `Report a bug` (ide.md 2, #698): a form that shows exactly what leaves, and two ways out by the hand of the user, a new issue of
-//! GitHub filled with it and a copy. The text and the link are those of `diagnostics.bug_report`
+//! `Report a bug` (ide.md 2, #698): a form that shows exactly what leaves, and three ways out by the hand of the user: sent to the
+//! maintainers by the app ([`Sending`]), a new issue of GitHub filled with it, and a copy. The text and the link are those of `diagnostics.bug_report`
 //! ([`labcraft_engine::bug_report`]). A file, the journal and a picture of the window are in it only once ticked, and what is
 //! ticked is forgotten when the form closes; what is typed stays ([`Kept`]).
 
@@ -21,7 +21,7 @@ const WIDTH: f32 = 920.0;
 const FILLED: f32 = 500.0;
 const TWO_COLUMNS: f32 = 720.0;
 /// What the title of the form, its last row and its margins take of the height of the window.
-const AROUND: f32 = 150.0;
+const AROUND: f32 = 170.0;
 /// The most height of the field of the description.
 const DESCRIPTION: f32 = 180.0;
 /// The most characters of a field of a line, and of the description: an issue of GitHub holds 65,536 in all.
@@ -105,10 +105,71 @@ enum Picture {
     Failed(String),
 }
 
+/// Whether the app sends a report itself (`Send`), which the app says once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sends {
+    /// It cannot, as on the web page: the form has no `Send`.
+    #[default]
+    No,
+    /// This computer does not (`LABCRAFT_NO_SEND`, cli.md 8): the form says so.
+    Off,
+    Yes,
+}
+
+/// What `Send` gives the app: the text that the form shows, the picture when it is ticked, and nothing else.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sending {
+    pub text: String,
+    pub picture: Option<Arc<ColorImage>>,
+}
+
+/// Why a report did not arrive, or may not have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotSent {
+    /// Nothing left this computer: no network, or no service at the address.
+    NoAnswer,
+    /// It left, and no answer came: it may have arrived.
+    Unknown,
+    /// Too many reports at the moment.
+    Busy,
+    /// The picture is larger than the service takes.
+    TooLarge,
+    /// The service said no.
+    Refused,
+}
+
+impl NotSent {
+    pub fn says(self) -> &'static str {
+        match self {
+            NotSent::NoAnswer => "Not sent: the service does not answer. Your text is kept.",
+            NotSent::Unknown => "No answer came: the report may not have arrived. Your text is kept.",
+            NotSent::Busy => "Not sent: too many reports at the moment. Try again in a minute. Your text is kept.",
+            NotSent::TooLarge => "Not sent: the picture is too large. Untick it, then send again.",
+            NotSent::Refused => "Not sent: the service does not take reports at the moment. Your text is kept.",
+        }
+    }
+}
+
+const PUBLIC: &str = "Open GitHub Issue is public: everyone can read it.";
+
+/// What a report came to, for the user.
+fn says(end: Result<(), NotSent>) -> &'static str {
+    end.map_or_else(NotSent::says, |()| "Sent. Thank you: the maintainers of LabCraft have it.")
+}
+
 /// The form.
 #[derive(Default)]
 pub struct Form {
     open: bool,
+    /// A report is on its way, which goes on when the form closes.
+    sending: bool,
+    /// What the last one came to, until the report changes.
+    ended: Option<Result<(), NotSent>>,
+    /// The main button takes the keyboard, which the end of a sending left to nobody.
+    to_main: bool,
+    /// Give the box the keyboard back when the form returns from taking a picture.
+    to_picture: bool,
+    title_cut: bool,
     /// The frames before the title takes the keyboard, once: at the first one, a field behind the form does not know yet that a
     /// dialog shuts it out, and would end its edit ([`kit_shell::behind`]).
     enter: Option<u8>,
@@ -126,10 +187,12 @@ pub struct Form {
 }
 
 /// What a frame of the form asks of the window.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Shown {
     /// `Open GitHub Issue`: this page, in the browser.
     pub opens: Option<String>,
+    /// `Send`: this report, whose end the app gives with [`Form::sent_to`].
+    pub sends: Option<Sending>,
     /// What is typed changed: it is kept.
     pub typed: bool,
 }
@@ -150,9 +213,24 @@ impl Form {
         if self.open {
             return;
         }
-        *self = Form { open: true, enter: Some(1), file, ..Form::default() };
-        // LabCraft may have closed on an open form.
-        kept.settle();
+        if self.sending {
+            // What is on its way shows as it left, with what was ticked.
+            self.open = true;
+            self.said = asked.then_some("Another report is on its way: report this error once it has arrived.");
+            return;
+        }
+        if matches!(self.ended, Some(Err(_))) {
+            // It did not arrive while the form was closed: it says so, and is there to send again.
+            (self.open, self.enter) = (true, Some(1));
+            if !asked {
+                return;
+            }
+            self.changed();
+        } else {
+            *self = Form { open: true, enter: Some(1), file, ..Form::default() };
+            // LabCraft may have closed on an open form.
+            kept.settle();
+        }
         let Some(error) = error.map(of_error) else { return };
         if kept.description.trim().is_empty() {
             kept.description.clone_from(&error);
@@ -165,17 +243,47 @@ impl Form {
     /// Closes the form: what is ticked goes, and an error that nobody wrote about.
     fn close(&mut self, kept: &mut Kept) {
         kept.settle();
-        *self = Form::default();
+        if self.sending {
+            self.open = false;
+        } else {
+            *self = Form::default();
+        }
+    }
+
+    /// What `Send` came to. A report that arrived empties the form. What to say elsewhere, when the form closed meanwhile.
+    pub fn sent_to(&mut self, kept: &mut Kept, end: Result<(), NotSent>) -> Option<&'static str> {
+        (self.sending, self.said) = (false, None);
+        if end.is_ok() {
+            self.empty(kept);
+        }
+        self.ended = Some(end);
+        if self.open {
+            self.to_main = true;
+            return None;
+        }
+        if end.is_ok() {
+            *self = Form::default();
+        }
+        Some(says(end))
+    }
+
+    /// Takes out what is typed and what is ticked.
+    fn empty(&mut self, kept: &mut Kept) {
+        *kept = Kept::default();
+        self.title_cut = false;
+        (self.of_file, self.of_journal, self.picture) = (Part::Off, Part::Off, Picture::Off);
+        self.changed();
     }
 
     /// The report is another: it is made again, and what the last button did is past.
     fn changed(&mut self) {
         self.made = None;
         self.said = None;
+        self.ended = None;
     }
 
     /// The form, while it is open. `host`: the session, none on the start page.
-    pub fn show(&mut self, ctx: &egui::Context, kept: &mut Kept, machine: &Machine, host: Option<&dyn Host>) -> Shown {
+    pub fn show(&mut self, ctx: &egui::Context, kept: &mut Kept, machine: &Machine, sends: Sends, host: Option<&dyn Host>) -> Shown {
         let mut shown = Shown::default();
         if !self.open {
             return shown;
@@ -230,7 +338,7 @@ impl Form {
                 }
             });
             ui.add_space(10.0);
-            self.ways_out(ui, kept, &mut shown);
+            close |= self.ways_out(ui, kept, sends, &mut shown);
         });
         close |= modal.should_close();
         if close {
@@ -270,6 +378,10 @@ impl Form {
     /// What the user fills in.
     fn fields(&mut self, ui: &mut egui::Ui, kept: &mut Kept, host: Option<&dyn Host>) {
         let before = kept.clone();
+        // What is on its way is what the form shows.
+        if self.sending {
+            ui.disable();
+        }
         ui.horizontal(|ui| {
             egui::Frame::new().stroke(ui.visuals().widgets.inactive.bg_stroke).corner_radius(RADIUS).inner_margin(1).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
@@ -282,14 +394,20 @@ impl Form {
             let filled = typed || ticked || kept.kind != Kind::default();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add_enabled(filled, egui::Button::new("Clear")).on_hover_text("Empty the form").clicked() {
-                    *kept = Kept::default();
-                    (self.of_file, self.of_journal, self.picture) = (Part::Off, Part::Off, Picture::Off);
-                    self.changed();
+                    self.empty(kept);
                 }
             });
         });
         ui.add_space(6.0);
-        let title = field(ui, "Title", TextEdit::singleline(&mut kept.title).char_limit(MOST_ON_A_LINE).return_key(None));
+        let mut edit = Title { text: std::mem::take(&mut kept.title), cut: false };
+        let title = field(ui, "Title", TextEdit::singleline(&mut edit).return_key(None));
+        kept.title = edit.text;
+        self.title_cut = edit.cut || (self.title_cut && !title.changed());
+        if self.title_cut {
+            ui.label(
+                RichText::new(format!("A title holds {MOST_ON_A_LINE} characters: the rest was cut.")).color(ui.visuals().warn_fg_color).small(),
+            );
+        }
         self.enter = match self.enter {
             Some(0) => {
                 title.request_focus();
@@ -331,7 +449,12 @@ impl Form {
         let mut on = !matches!(self.picture, Picture::Off);
         let mut take = false;
         const SAYS: &str = "Shows names, addresses and folders: nothing in it is hidden.";
-        if tick(ui, &mut on, true, "A picture of the window", SAYS) {
+        let picture = tick(ui, &mut on, true, "A picture of the window", SAYS);
+        if std::mem::take(&mut self.to_picture) {
+            picture.request_focus();
+        }
+        if picture.changed() {
+            self.to_picture = on && picture.has_focus();
             self.changed();
             self.picture = Picture::Off;
             take = on;
@@ -401,49 +524,180 @@ impl Form {
         });
     }
 
-    /// The last row: what an issue is, then the ways out.
-    fn ways_out(&mut self, ui: &mut egui::Ui, kept: &Kept, shown: &mut Shown) {
-        ui.label(match self.said {
-            Some(said) => RichText::new(said),
-            None => RichText::new("Open GitHub Issue is public: everyone can read it.").weak(),
+    /// Who reads what each button gives, or what the last one did.
+    fn about_the_ways(&self, ui: &mut egui::Ui, sends: Sends) {
+        if let Some(said) = self.said {
+            ui.label(said);
+        } else if self.sending {
+            // No spinner: it would draw the window at each frame for as long as the sending lasts.
+            ui.label("Sending…");
+        } else if let Some(end) = self.ended {
+            let said = RichText::new(says(end));
+            if end.is_ok() {
+                ui.label(said);
+            } else {
+                ui.label(said.color(ui.visuals().warn_fg_color));
+                // Now more than before: the way that is left is public.
+                ui.label(RichText::new(PUBLIC).weak());
+            }
+        } else {
+            match sends {
+                Sends::No => {}
+                Sends::Off => drop(ui.label(RichText::new("This computer does not send reports (LABCRAFT_NO_SEND).").weak())),
+                Sends::Yes => {
+                    ui.label(RichText::new("Send goes to the maintainers of LabCraft, in a private place. No account needed.").weak());
+                }
+            }
+            ui.label(RichText::new(PUBLIC).weak());
+        }
+    }
+
+    /// The last rows: what each way out is, then their buttons. Whether the user closes the form there.
+    fn ways_out(&mut self, ui: &mut egui::Ui, kept: &Kept, sends: Sends, shown: &mut Shown) -> bool {
+        // The height of its two lines whatever it says: the buttons stay under the pointer.
+        let lines = if sends == Sends::No { 1.0 } else { 2.0 };
+        let height = lines * ui.text_style_height(&egui::TextStyle::Body) + (lines - 1.0) * ui.spacing().item_spacing.y;
+        ui.vertical(|ui| {
+            ui.set_min_height(height);
+            self.about_the_ways(ui, sends);
         });
         ui.add_space(6.0);
+        if self.ended == Some(Ok(())) {
+            let mut close = false;
+            kit_shell::dialog::buttons(ui, |ui, side| {
+                if side == kit_shell::dialog::Side::End {
+                    let button = primary_button(ui, "Close");
+                    if std::mem::take(&mut self.to_main) {
+                        button.request_focus();
+                    }
+                    close |= button.clicked();
+                }
+            });
+            return close;
+        }
         let waits = matches!(self.of_file, Part::Asked(_)) || matches!(self.of_journal, Part::Asked(_));
-        let titled = !kept.title.trim().is_empty();
-        let (mut opens, mut copies) = (false, false);
+        // The form of GitHub asks for a description of a bug, but takes what is ticked for one.
+        let missing = if kept.title.trim().is_empty() {
+            Some("Give it a title first")
+        } else if kept.kind == Kind::Bug && kept.description.trim().is_empty() {
+            Some("Describe the bug first")
+        } else {
+            None
+        };
+        let ready = missing.is_none() && !waits;
+        let why = missing.unwrap_or(if self.sending { "Sending…" } else { "Reading…" });
+        let (mut leaves, mut opens, mut copies) = (false, false, false);
         kit_shell::dialog::buttons(ui, |ui, side| {
-            if side == kit_shell::dialog::Side::End {
-                let open = ui.add_enabled_ui(titled && !waits, |ui| primary_button(ui, "Open GitHub Issue")).inner;
-                opens |= open.on_disabled_hover_text("Give it a title first").clicked();
-                copies |= ui.add_enabled(!waits, egui::Button::new("Copy report")).clicked();
+            if side == kit_shell::dialog::Side::Start {
+                return;
             }
+            if self.sending {
+                ui.disable();
+            }
+            if sends == Sends::Yes {
+                let name = match self.ended {
+                    _ if self.sending => "Sending…",
+                    Some(Err(_)) => "Try again",
+                    _ => "Send",
+                };
+                let send = ui.add_enabled_ui(ready, |ui| primary_button(ui, name)).inner;
+                if std::mem::take(&mut self.to_main) {
+                    send.request_focus();
+                }
+                leaves |= send.on_disabled_hover_text(why).clicked();
+            }
+            let open = ui.add_enabled_ui(ready, |ui| match sends {
+                Sends::Yes => ui.button("Open GitHub Issue"),
+                Sends::No | Sends::Off => primary_button(ui, "Open GitHub Issue"),
+            });
+            opens |= open.inner.on_disabled_hover_text(why).clicked();
+            copies |= ui.add_enabled(!waits, egui::Button::new("Copy report")).clicked();
         });
-        let Some(made) = &self.made else { return };
+        let Some(made) = &self.made else { return false };
+        if leaves {
+            let picture = match &self.picture {
+                Picture::Here(image, _) => Some(image.clone()),
+                _ => None,
+            };
+            shown.sends = Some(Sending { text: made.text.clone(), picture });
+            (self.sending, self.said, self.ended) = (true, None, None);
+        }
         if copies {
             ui.ctx().copy_text(made.text.clone());
             self.said = Some("The report is on the clipboard.");
         }
         if opens {
             shown.opens = Some(made.link.clone());
+            // In the form of a bug, a picture pasted anywhere but in `More` is lost (`labcraft_engine::bug_report`).
+            let bug = kept.kind == Kind::Bug;
             // One thing at a time on the clipboard: the text first, which `Copy picture` comes after.
             self.said = Some(match (&self.picture, made.fits) {
                 // The page that opens takes the focus, without which a browser refuses the clipboard.
-                (Picture::Here(..), true) if cfg!(target_arch = "wasm32") => "Then Copy picture, and paste it in the issue.",
+                (Picture::Here(..), true) if cfg!(target_arch = "wasm32") => {
+                    if bug {
+                        "Then Copy picture, and paste it under More."
+                    } else {
+                        "Then Copy picture, and paste it in the issue."
+                    }
+                }
                 (Picture::Here(image, _), true) => {
                     ui.ctx().copy_image(ColorImage::clone(image));
-                    "The picture is on the clipboard: paste it in the issue."
+                    if bug {
+                        "The picture is on the clipboard: paste it under More."
+                    } else {
+                        "The picture is on the clipboard: paste it in the issue."
+                    }
                 }
                 (picture, false) => {
                     ui.ctx().copy_text(made.text.clone());
-                    if matches!(picture, Picture::Here(..)) {
-                        "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it too."
-                    } else {
-                        "The report is too long for a link: it is on the clipboard, paste it in the issue."
+                    match picture {
+                        Picture::Here(..) if bug => {
+                            "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it under More."
+                        }
+                        Picture::Here(..) => {
+                            "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it too."
+                        }
+                        _ => "The report is too long for a link: it is on the clipboard, paste it in the issue.",
                     }
                 }
                 _ => "The issue is in your browser: read it there, then submit it.",
             });
         }
+        false
+    }
+}
+
+/// The title tells the user when an insertion did not fit. Limit the insertion itself, so that typing in
+/// the middle of a full title never costs the last character.
+struct Title {
+    text: String,
+    cut: bool,
+}
+
+impl egui::TextBuffer for Title {
+    fn is_mutable(&self) -> bool {
+        true
+    }
+
+    fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    fn insert_text(&mut self, text: &str, at: egui::text::CharIndex) -> usize {
+        let room = MOST_ON_A_LINE.saturating_sub(self.text.chars().count());
+        if let Some((end, _)) = text.char_indices().nth(room) {
+            self.cut = true;
+            return self.text.insert_text(text.get(..end).unwrap_or_default(), at);
+        }
+        self.text.insert_text(text, at)
+    }
+
+    fn delete_char_range(&mut self, range: std::ops::Range<egui::text::CharIndex>) {
+        self.text.delete_char_range(range);
+    }
+
+    fn type_id(&self) -> std::any::TypeId {
+        std::any::TypeId::of::<Self>()
     }
 }
 
@@ -455,13 +709,13 @@ fn field(ui: &mut egui::Ui, name: &str, edit: TextEdit<'_>) -> egui::Response {
     response
 }
 
-/// A box to tick, and under it what it can name. Whether it changed.
-fn tick(ui: &mut egui::Ui, on: &mut bool, enabled: bool, name: &str, says: &str) -> bool {
-    let changed = ui.add_enabled(enabled, egui::Checkbox::new(on, name)).on_disabled_hover_text("No function is shown").changed();
+/// A box to tick, and under it what it can name.
+fn tick(ui: &mut egui::Ui, on: &mut bool, enabled: bool, name: &str, says: &str) -> egui::Response {
+    let response = ui.add_enabled(enabled, egui::Checkbox::new(on, name)).on_disabled_hover_text("No function is shown");
     under(ui, |ui| {
         ui.label(RichText::new(says).weak().small());
     });
-    changed
+    response
 }
 
 /// What goes under a box, at its text.
@@ -482,7 +736,7 @@ fn part(ui: &mut egui::Ui, part: &mut Part, asks: Option<(&dyn Host, Value)>, na
     let mut on = part.is_on();
     // In place of what the box says: a line more would move the boxes under it for a frame or two.
     let says = if matches!(part, Part::Asked(_)) { "Reading…" } else { says };
-    let changed = tick(ui, &mut on, asks.is_some(), name, says);
+    let changed = tick(ui, &mut on, asks.is_some(), name, says).changed();
     if changed {
         *part = match asks {
             Some((host, params)) if on => Part::Asked(host.send(keys::BUG_REPORT, params)),

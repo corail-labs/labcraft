@@ -64,6 +64,8 @@ enum Dialog {
     Confirm,
     /// The MSI downloads: the bytes done and all of them, when known.
     Installing(u64, Option<u64>),
+    /// The Windows Installer is being started: nothing to cancel any more, and the window closes.
+    Starting,
     /// Why the update stopped.
     InstallFailed(String),
 }
@@ -74,6 +76,8 @@ pub struct Notice {
     newer: Option<Release>,
     /// `Remind me later`: no button until the next answer of a check, at the next start or the next day.
     later: bool,
+    /// LabCraft opens again once the update is installed.
+    pub opens_again: bool,
     dialog: Dialog,
 }
 
@@ -133,6 +137,11 @@ impl Notice {
         }
     }
 
+    /// The MSI is there: the Windows Installer is being started.
+    pub fn starting(&mut self) {
+        self.dialog = Dialog::Starting;
+    }
+
     /// Why the update stopped: said in the dialog, which offers the release page.
     pub fn install_failed(&mut self, why: String) {
         self.dialog = Dialog::InstallFailed(why);
@@ -143,9 +152,9 @@ impl Notice {
         self.dialog == Dialog::Confirm
     }
 
-    /// `Install now` goes: confirmed, or downloading.
+    /// `Install now` goes: confirmed, downloading, or starting the installer.
     pub fn is_installing(&self) -> bool {
-        matches!(self.dialog, Dialog::Confirm | Dialog::Installing(..))
+        matches!(self.dialog, Dialog::Confirm | Dialog::Installing(..) | Dialog::Starting)
     }
 
     pub fn is_checking(&self) -> bool {
@@ -219,7 +228,11 @@ impl Notice {
                 (Dialog::Confirm, Some(release)) => {
                     title(ui, &format!("Install LabCraft {}", release.version));
                     ui.add_space(8.0);
-                    ui.label("LabCraft downloads the installer, checks it, then closes, and Windows installs the new version.");
+                    ui.label(if self.opens_again {
+                        "LabCraft downloads the installer, checks it, then closes. Windows installs the new version, and LabCraft opens again where you were."
+                    } else {
+                        "LabCraft downloads the installer, checks it, then closes, and Windows installs the new version. This window runs as an administrator, so LabCraft will not open again by itself."
+                    });
                     if !stops.is_empty() {
                         ui.add_space(4.0);
                         ui.label("Closing stops:");
@@ -255,6 +268,14 @@ impl Notice {
                             asked = Some(Asked::CancelInstall);
                             next = Some(Dialog::Newer);
                         }
+                    });
+                }
+                (Dialog::Starting, Some(release)) => {
+                    title(ui, &format!("Install LabCraft {}", release.version));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Starting the Windows Installer…");
                     });
                 }
                 (Dialog::InstallFailed(why), newer) => {
@@ -293,7 +314,7 @@ impl Notice {
             });
         });
         // Asked once: it takes the key Escape, and a second call would not see it.
-        let close = close || modal.should_close();
+        let close = (close || modal.should_close()) && self.dialog != Dialog::Starting;
         // Escape while the MSI downloads cancels it, as its `Cancel` does.
         if close && matches!(self.dialog, Dialog::Installing(..)) {
             asked = Some(Asked::CancelInstall);

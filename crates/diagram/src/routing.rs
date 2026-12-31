@@ -105,7 +105,7 @@ pub(crate) type Waypoints = Option<Vec<(i64, i64)>>;
 
 /// What an end of a wire is at: a node of the body, by its place in it, whose corner its point is measured from; a
 /// terminal on the left of the frame, measured across from its left edge; one on the right, from its right edge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) enum Anchor {
     Node(usize),
@@ -135,12 +135,13 @@ pub(crate) struct WireDrawn {
 
 /// What cuts a wire before its end: the pill of a field that it reads, where the family of the field is not that of the wire,
 /// which stops at the pill, and a stub in the style of the field goes on to the terminal (notation 2.7, "A field of a
-/// struct"); or several pills that stand there, its own or those of other wires (3.3). A pill stands where the end of the
-/// wire puts it, so a wire routed again keeps it at the same place from its end: each box is measured from there.
+/// struct"); or several pills that stand there, its own or those of other wires, or the box of the array whose element it is
+/// (3.3). A pill stands where the end of the wire puts it, so a wire routed again keeps it at the same place from its end:
+/// each box is measured from there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct FieldStub {
-    /// The pill of the wire; the outermost one for a wire without a pill.
+    /// The pill of the wire; for a wire without a pill, the outermost one, or the box of the array.
     pub pill: Area,
     /// How the wire goes on past its pill to the terminal; none when a pill nearer the terminal stands there, before which
     /// another wire goes on.
@@ -148,13 +149,20 @@ pub(crate) struct FieldStub {
     /// Of several pills, the outermost, before which the wire stops, and the next one outward from its own, from which the
     /// wire goes on to its own; none for a wire that has nothing to draw between two pills.
     pub row: Option<(Area, Option<Area>)>,
+    /// The box of the array written at the terminal, before which what goes on past the pill stops.
+    pub array: Option<Area>,
 }
 
 impl FieldStub {
     /// The same for a route that ends at `end`, before it goes on to a terminal of the frame: its boxes where they are drawn.
     pub fn at(&self, (x, y): (i64, i64)) -> FieldStub {
         let moved = |(left, top, width, height): Area| (left + x, top + y, width, height);
-        FieldStub { pill: moved(self.pill), past: self.past, row: self.row.map(|(outermost, next)| (moved(outermost), next.map(moved))) }
+        FieldStub {
+            pill: moved(self.pill),
+            past: self.past,
+            row: self.row.map(|(outermost, next)| (moved(outermost), next.map(moved))),
+            array: self.array.map(moved),
+        }
     }
 }
 

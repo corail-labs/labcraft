@@ -1716,8 +1716,9 @@ fn a_function_that_no_longer_draws_keeps_its_drawing_under_a_band_until_it_draws
     steps(&mut harness, 4);
     assert!(harness.state().host.session.borrow().view().main.kept);
     assert!(harness.query_by_label(band).is_some(), "the band");
-    // Its first error: the code and the place of `nowhere`, line 6, column 18 of the text written above.
-    assert!(harness.query_by_label_contains("LC2001  main.lcf 6:18  ·  unknown value `nowhere`").is_some(), "the first error");
+    // Its first error: the message, then the code and the place of `nowhere`, line 6, column 18 of the text written above.
+    let first = "unknown value `nowhere`: nothing in this body, its signature or its library has this name  ·  LC2001  6:18";
+    assert!(harness.query_by_label(first).is_some(), "the first error");
     // "Show in Problems" brings `Problems` forward, from behind `Run`, and back once its area is folded.
     click_role(&mut harness, "Run", egui::accesskit::Role::Tab);
     assert!(harness.query_by_label("Errors only").is_none());
@@ -2466,7 +2467,7 @@ fn find_entry<'a>(harness: &'a Harness<'_, State>, text: &'a str) -> Option<egui
     })
 }
 
-/// Ctrl+1 and the menu of the zoom of the status bar (ide.md 2, #476): `Fit`, `100 %`, 50 % and 200 %, each around the
+/// Ctrl+1 and the menu of the zoom of the status bar (ide.md 2, #476): six zooms and `Fit`, each around the
 /// centre of the view. Worked out by hand: a zoom `z` with the point `o` at the top-left of a canvas of size `s` has at
 /// its centre the point `o + s / 2z`, which the new zoom keeps there. Nothing goes to the session.
 #[test]
@@ -2497,15 +2498,16 @@ fn ctrl_1_and_the_menu_of_the_zoom_keep_the_centre_of_the_view() {
     };
     harness.get_by_label(&segment(&harness)).click();
     steps(&mut harness, 3);
-    for entry in ["Fit", "100 %", "50 %", "200 %"] {
+    for entry in ["400 %", "200 %", "100 %", "50 %", "25 %", "10 %", "Fit"] {
         menu_entry(&harness, entry);
     }
-    shot(&mut harness, "zoom-menu");
     harness.key_press(Key::Escape);
     steps(&mut harness, 3);
     zoom(&mut harness, Some("200 %"), 2.0);
     zoom(&mut harness, None, 1.0);
-    zoom(&mut harness, Some("50 %"), 0.5);
+    for (entry, wanted) in [("50 %", 0.5), ("25 %", 0.25), ("10 %", 0.1), ("400 %", 4.0)] {
+        zoom(&mut harness, Some(entry), wanted);
+    }
     zoom(&mut harness, Some("100 %"), 1.0);
     zoom(&mut harness, Some("200 %"), 2.0);
     // `Fit`, from 200 %, gives back the zoom of the first frame.
@@ -6104,6 +6106,10 @@ fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     harness.get_by_label("Install now").click();
     steps(&mut harness, 2);
     assert!(harness.query_by_label("Install LabCraft 9.1.0").is_some());
+    assert!(harness.query_by_label_contains("will not open again by itself").is_some(), "an app that does not open again says so");
+    harness.state_mut().ide.set_opens_after_update(true);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label_contains("LabCraft opens again where you were").is_some());
     assert!(harness.state().outward.is_empty(), "nothing before the answer");
     harness.get_by_label("Cancel").click();
     steps(&mut harness, 2);
@@ -6124,6 +6130,15 @@ fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     steps(&mut harness, 2);
     harness.get_by_label("Install and close LabCraft").click();
     steps(&mut harness, 2);
+    harness.state_mut().ide.update_starting();
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("Starting the Windows Installer…").is_some());
+    assert!(harness.query_by_label("Cancel").is_none(), "too late to cancel");
+    let asked = harness.state().outward.len();
+    harness.key_press(egui::Key::Escape);
+    steps(&mut harness, 2);
+    assert!(harness.query_by_label("Starting the Windows Installer…").is_some(), "Escape leaves it");
+    assert_eq!(harness.state().outward.len(), asked);
     harness.state_mut().ide.update_failed("the download does not match its published SHA-256".to_owned());
     steps(&mut harness, 2);
     assert!(harness.query_by_label("The update stopped: the download does not match its published SHA-256.").is_some());
@@ -6175,6 +6190,8 @@ mod descriptions;
 mod detached;
 #[path = "window/dialogs.rs"]
 mod dialogs;
+#[path = "window/discs.rs"]
+mod discs;
 #[path = "window/edited_preview.rs"]
 mod edited_preview;
 #[path = "window/entering.rs"]
@@ -6193,6 +6210,8 @@ mod help_pages;
 mod in_its_box;
 #[path = "window/inspector.rs"]
 mod inspector;
+#[path = "window/kinds.rs"]
+mod kinds;
 #[path = "window/lit.rs"]
 mod lit;
 #[path = "window/locked.rs"]
@@ -6246,3 +6265,5 @@ mod view_menus;
 mod where_constants_go;
 #[path = "window/wires.rs"]
 mod wires;
+#[path = "window/zoom.rs"]
+mod zoom;

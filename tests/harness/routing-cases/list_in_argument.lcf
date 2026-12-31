@@ -1,0 +1,14 @@
+labcraft 1
+
+use array
+
+fn list_in_argument(a: f64, b: f64, on: bool) -> (w: f64, x: [f64], y: [[f64]]) {
+    w = array.sum([a, b])
+    x = match on {
+        true => yield [b, a]
+        false => yield []
+    }
+    y = for i in 0..3 {
+        collect [a, b]
+    }
+}

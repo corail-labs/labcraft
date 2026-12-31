@@ -10,6 +10,14 @@ use super::*;
 const MAIN: &str = "labcraft 1\n\nuse core\n\nfn main(volts: f64[V], gain: f64 = 2.0) -> (out: f64[V]) {\n    raw = scale(volts, gain)\n    out = core.mul(raw, 1.5)\n}\n";
 const SCALE: &str = "labcraft 1\n\nuse core\n\n/// Multiplies a voltage by a `gain`, and keeps its unit.\nfn scale(\n    /// What to scale.\n    volts: f64[V],\n    gain: f64 = 1.0,\n) -> (\n    /// The voltage scaled.\n    scaled: f64[V],\n) {\n    scaled = core.mul(volts, gain)\n}\n";
 
+/// The address of a page of the documents for this version, worked out here and not asked of the app: a release has the pages of
+/// its tag, and a `-dev` version those of `main` (ide.md 10).
+fn on_github(page: &str) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    let reference = if version.ends_with("-dev") { "main".to_owned() } else { format!("v{version}") };
+    format!("https://github.com/corail-labs/labcraft/blob/{reference}/{page}")
+}
+
 fn on_files(files: &[(&str, &str)], prefs: Prefs) -> Harness<'static, State> {
     let mut harness = harness_with(fake_with(files), prefs);
     show(&mut harness, "main");
@@ -244,8 +252,8 @@ fn a_canvas_with_nothing_selected_has_the_first_gestures() {
         steps(&mut harness, 3);
         harness.get_by_label("Read more on GitHub").click();
         steps(&mut harness, 3);
-        let page = "https://github.com/corail-labs/labcraft/blob/main/docs/help/2-draw-your-first-program.md";
-        assert_eq!(harness.state().outward, [Outward::OpenLink(page.to_owned())]);
+        let page = on_github("docs/help/2-draw-your-first-program.md");
+        assert_eq!(harness.state().outward, [Outward::OpenLink(page)]);
     }
 }
 
@@ -263,8 +271,8 @@ fn the_link_of_a_shipped_function_is_the_page_of_its_library() {
     steps(&mut harness, 3);
     harness.get_by_label("Read more on GitHub").click();
     steps(&mut harness, 3);
-    let page = "https://github.com/corail-labs/labcraft/blob/main/docs/language-spec-v0.md#a1-core";
-    assert_eq!(harness.state().outward, [Outward::OpenLink(page.to_owned())]);
+    let page = on_github("docs/language-spec-v0.md#a1-core");
+    assert_eq!(harness.state().outward, [Outward::OpenLink(page)]);
 }
 
 /// `View > Help` shows it, marked, then folds it; `Reset panels` shows it again.
@@ -618,8 +626,8 @@ fn a_press_in_the_help_and_a_menu_keep_what_it_says() {
     let link = harness.get_by_label("Read more on GitHub").rect().center();
     click_at(&mut harness, link, Modifiers::NONE);
     steps(&mut harness, 3);
-    let page = "https://github.com/corail-labs/labcraft/blob/main/docs/cli.md#calls-lc21";
-    assert_eq!(harness.state().outward, [Outward::OpenLink(page.to_owned())]);
+    let page = on_github("docs/cli.md#calls-lc21");
+    assert_eq!(harness.state().outward, [Outward::OpenLink(page)]);
     assert!(harness.query_by_label("Help LC2101").is_some());
 
     let mut harness = on_two_problems(Prefs::default());

@@ -148,7 +148,7 @@ impl ValueList {
                 if self.query != before {
                     self.chosen = 0;
                 }
-                egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                crate::list::choices(ui).show(ui, |ui| {
                     if rows.is_empty() {
                         ui.label(RichText::new(nothing(self.kind)).weak());
                     }

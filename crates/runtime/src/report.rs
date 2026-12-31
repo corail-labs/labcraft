@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use labcraft_check::CheckedFile;
 use labcraft_graph::Id;
@@ -228,6 +229,7 @@ pub fn report(end: &RunEnd, of: &ReportOf<'_>) -> String {
             truncated = true;
         }
     }
+    truncated |= lost_errors(&mut out, end, of, json, &mut left);
     // The diagnostics give way after the values, before the commands of the instruments and the logs.
     let (check, cut_check) = of.check.within(least_check.len() + left);
     left = left.saturating_sub(check.len().saturating_sub(least_check.len()));
@@ -632,6 +634,48 @@ fn events(out: &mut String, end: &RunEnd, of: &ReportOf<'_>) {
     if end.events.len() > CHANNELS_MAX {
         let _ = write!(out, ",\"events_more\":{}", end.events.len() - CHANNELS_MAX);
     }
+}
+
+/// `,"lost_errors":[…]` (spec 7.5): each error that came out of an `err` output wired nowhere, with the node that lost it, what it calls
+/// when it has no name, the error itself and how many times that node lost it, within `left` bytes, then `lost_errors_more`; whether some
+/// were left out. Absent when the run lost none.
+fn lost_errors(out: &mut String, end: &RunEnd, of: &ReportOf<'_>, json: Json<'_>, left: &mut usize) -> bool {
+    // `,"lost_errors":[` … `],"lost_errors_more":N`.
+    const FRAME: usize = 64;
+    if end.lost.errors.is_empty() && end.lost.more == 0 {
+        return false;
+    }
+    if *left < FRAME {
+        return true;
+    }
+    let room = *left - FRAME;
+    let start = out.len();
+    out.push_str(",\"lost_errors\":[");
+    let mut kept = 0_usize;
+    for at in &end.lost.errors {
+        let mut entry = String::from(if kept > 0 { ",{" } else { "{" });
+        place_fields(&mut entry, of, at.function, Some(at.node), Some(at.origin));
+        if let Some(calls) = &at.calls {
+            let _ = write!(entry, ",\"calls\":{}", quoted(&cut(calls)));
+        }
+        let _ = write!(entry, ",\"count\":{},\"error\":", at.count);
+        let value_room = room.saturating_sub(out.len() - start + entry.len() + 1);
+        if value_room < VALUE_MIN
+            || value_within(&mut entry, &json.typed(&Value::Error(Some(Arc::clone(&at.error))), TyId::ERROR), value_room.min(VALUE_BUDGET))
+        {
+            break;
+        }
+        entry.push('}');
+        out.push_str(&entry);
+        kept += 1;
+    }
+    out.push(']');
+    let left_out = end.lost.errors.iter().skip(kept).fold(end.lost.more, |total, at| total.saturating_add(at.count));
+    if left_out > 0 {
+        let _ = write!(out, ",\"lost_errors_more\":{left_out}");
+    }
+    *left = left.saturating_sub(out.len() - start);
+    left_out > 0
 }
 
 /// `,"waits":[…]` (spec 8.3): on a deadlock (`LC8010`) or an abort, each task that waited, in the global order, with what it

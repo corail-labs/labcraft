@@ -5,7 +5,7 @@
 use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT as _;
 
-use super::messages::{settings_unread, shown_in_bar, undo};
+use super::messages::{settings_unread, shown_in_bar, undo, written};
 use super::types::{settle, show};
 use super::*;
 
@@ -319,6 +319,8 @@ fn the_menu_of_the_text_of_a_shipped_library_greys_what_would_write() {
 // The view `Panel`.
 
 const RENAME: &str = "Rename… F2";
+const MAKE_INPUT: &str = "Make an input of the function";
+const MAKE_OUTPUT: &str = "Make an output of the function";
 const FREE: &str = "Remove the fixed position";
 const DELETE: &str = "Delete Delete";
 const USES: &str = "Find every use Shift+F12";
@@ -347,8 +349,8 @@ fn panel_file(harness: &Harness<'_, State>) -> String {
     text_of(harness, "/p/panelled.lcf")
 }
 
-/// ide.md 3: `Rename…` (F2) and `Remove the fixed position`, then `Delete`, then `Find every use`; the second greyed on an element placed
-/// automatically. A right click on an element outside the selection selects it.
+/// ide.md 3: `Rename…` (F2), the entry that makes a terminal and `Remove the fixed position`, then `Delete`, then `Find every use`; the second
+/// greyed on an element that shows a terminal, the third on one placed automatically. A right click on an element outside the selection selects it.
 #[test]
 fn the_menu_of_an_element_selects_it_and_has_its_entries() {
     for theme in THEMES {
@@ -366,13 +368,13 @@ fn the_menu_of_an_element_selects_it_and_has_its_entries() {
         assert_eq!(selected(&harness), ["x"]);
         menu_of(&mut harness, "y");
         assert_eq!(selected(&harness), ["y"], "selected by the right click");
-        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (FREE, true), (DELETE, true), (USES, true)]), "{theme}");
+        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (MAKE_OUTPUT, false), (FREE, true), (DELETE, true), (USES, true)]), "{theme}");
         shot(&mut harness, &format!("view-menu-panel-{theme}"));
         harness.key_press(Key::Escape);
         steps(&mut harness, 3);
         menu_of(&mut harness, "x");
         assert_eq!(selected(&harness), ["x"]);
-        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (FREE, false), (DELETE, true), (USES, true)]), "{theme}");
+        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (MAKE_INPUT, false), (FREE, false), (DELETE, true), (USES, true)]), "{theme}");
         assert_eq!(panel_file(&harness), HALF_FIXED, "a right click writes nothing");
     }
 }
@@ -441,7 +443,7 @@ fn the_menu_of_one_of_two_elements_selected_acts_on_both() {
     assert_eq!(selected(&harness), ["x", "y"]);
     menu_of(&mut harness, "y");
     assert_eq!(selected(&harness), ["x", "y"], "both stay selected");
-    assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, false), (FREE, false), (DELETE, true), (USES, false)]));
+    assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, false), (MAKE_INPUT, false), (FREE, false), (DELETE, true), (USES, false)]));
     choose(&mut harness, DELETE, "");
     steps(&mut harness, 3);
     let text = panel_file(&harness);
@@ -449,6 +451,119 @@ fn the_menu_of_one_of_two_elements_selected_acts_on_both() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     steps(&mut harness, 3);
     assert_eq!(panel_file(&harness), PANELLED, "one step");
+}
+
+/// The function `demo` with `panel` as its panel.
+fn demo(head: &str, body: &str, panel: &str) -> String {
+    format!("labcraft 1\n\nuse core\nuse ui\n\nfn demo{head} {{\n{body}}}\n\npanel {{\n    {panel}\n}}\n")
+}
+
+/// `Make an input of the function` on a control with a `default:` changes the two lines of #1142, in one step that one undo takes
+/// back, and the status bar says what was made (spec 10, `LC5012`).
+#[test]
+fn a_control_is_made_an_input_and_its_default_goes_to_the_signature() {
+    let body = "    level = ui.get(offset)\n    total = core.add(gain, level)\n";
+    let before = demo("(gain: f64[V]) -> (total: f64[V])", body, "control offset: numeric(default: 1 V, label: \"Offset\")");
+    let after = demo("(gain: f64[V], offset: f64[V] = 1 V) -> (total: f64[V])", body, "control offset: numeric(label: \"Offset\")");
+    for theme in THEMES {
+        let mut harness = harness_with(fake_with(&[("/p/demo.lcf", &before)]), themed(theme));
+        for (id, params) in [
+            ("view.show_function", json!({ "function": "demo" })),
+            ("view.set_view", json!({ "function": "demo", "view": "panel", "split": "diagram" })),
+        ] {
+            harness.state().host.send(id, params).take().unwrap().unwrap();
+        }
+        steps(&mut harness, 6);
+        menu_of(&mut harness, "Offset");
+        assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, true), (MAKE_INPUT, true), (FREE, false), (DELETE, true), (USES, true)]), "{theme}");
+        shot(&mut harness, &format!("make-input-menu-{theme}"));
+        choose(&mut harness, MAKE_INPUT, "");
+        steps(&mut harness, 3);
+        assert_eq!(text_of(&harness, "/p/demo.lcf"), after);
+        assert!(in_the_bar(&harness, "Made an input of the function: `offset: f64[V] = 1 V`"), "{theme}");
+        written(&mut harness);
+        shot(&mut harness, &format!("make-input-made-{theme}"));
+        menu_of(&mut harness, "Offset");
+        let why = "The function has the input `offset` already";
+        assert!(says_why(&mut harness, RENAME, MAKE_INPUT, why), "{theme}");
+        harness.key_press(Key::Escape);
+        steps(&mut harness, 3);
+        undo(&mut harness);
+        steps(&mut harness, 2);
+        assert_eq!(text_of(&harness, "/p/demo.lcf"), before, "one step");
+    }
+}
+
+/// #1142: a control whose kind gives its type, and no `default:`, gives a required input; an indicator gives an output of the
+/// type that its `ui.set` writes, and the node stays.
+#[test]
+fn a_switch_is_made_a_required_input_and_an_indicator_an_output() {
+    for (label, entry, before, after) in [
+        (
+            "enabled",
+            MAKE_INPUT,
+            demo("() -> (lit: bool)", "    lit = ui.get(enabled)\n", "control enabled: switch"),
+            demo("(enabled: bool) -> (lit: bool)", "    lit = ui.get(enabled)\n", "control enabled: switch"),
+        ),
+        (
+            "peak",
+            MAKE_OUTPUT,
+            demo("(gain: f64[V]) -> ()", "    put = ui.set(peak, gain)\n", "indicator peak: numeric"),
+            demo("(gain: f64[V]) -> (peak: f64[V])", "    put = ui.set(peak, gain)\n", "indicator peak: numeric"),
+        ),
+    ] {
+        let mut harness = panel_of("demo", &before);
+        menu_of(&mut harness, label);
+        choose(&mut harness, entry, "");
+        steps(&mut harness, 3);
+        assert_eq!(text_of(&harness, "/p/demo.lcf"), after);
+        undo(&mut harness);
+        steps(&mut harness, 2);
+        assert_eq!(text_of(&harness, "/p/demo.lcf"), before, "one step");
+    }
+}
+
+/// #1142: nothing gives the type of a `numeric` that only a `ui.get` names (`LC5010`): the list of types opens with the numbers alone.
+/// Escape writes nothing and gives the keyboard back to the panel; the type chosen is that of the input.
+#[test]
+fn a_control_of_no_known_type_asks_for_one_that_its_kind_shows() {
+    let before = demo("() -> (total: f64)", "    total = ui.get(offset)\n", "control offset: numeric");
+    let after = demo("(offset: f64) -> (total: f64)", "    total = ui.get(offset)\n", "control offset: numeric");
+    let mut harness = panel_of("demo", &before);
+    let title = "The type of input offset";
+    menu_of(&mut harness, "offset");
+    choose(&mut harness, MAKE_INPUT, "");
+    assert!(harness.query_by_label(title).is_some(), "the list is open");
+    let offered = |harness: &Harness<'_, State>, ty: &'static str| with_role(harness, ty, Role::Button).is_some();
+    for (ty, shown) in [("f64", true), ("f64[V]", true), ("duration", true), ("bool", false), ("string", false), ("timestamp", false)] {
+        assert_eq!(offered(&harness, ty), shown, "{ty}");
+    }
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 3);
+    assert!(harness.query_by_label(title).is_none(), "the list is closed");
+    assert_eq!(text_of(&harness, "/p/demo.lcf"), before);
+    harness.key_press(Key::Delete);
+    steps(&mut harness, 3);
+    assert!(!text_of(&harness, "/p/demo.lcf").contains("control"), "the panel has the keyboard");
+    undo(&mut harness);
+    steps(&mut harness, 2);
+    menu_of(&mut harness, "offset");
+    choose(&mut harness, MAKE_INPUT, "");
+    harness.key_press(Key::Enter);
+    steps(&mut harness, 3);
+    assert_eq!(text_of(&harness, "/p/demo.lcf"), after);
+    assert!(in_the_bar(&harness, "Made an input of the function: `offset: f64`"));
+}
+
+/// R-23: an input is read once, so an element that an arm of an `events` names cannot become one.
+#[test]
+fn an_element_that_an_events_names_is_not_made_an_input() {
+    let text = demo("() -> (quit: bool)", "    quit = events {\n        stop => yield true\n    }\n", "control stop: button");
+    let mut harness = panel_of("demo", &text);
+    menu_of(&mut harness, "stop");
+    let why = "An arm of an `events` waits on `stop`: it cannot wait on an input of the function";
+    assert!(says_why(&mut harness, RENAME, MAKE_INPUT, why));
+    assert_eq!(text_of(&harness, "/p/demo.lcf"), text);
 }
 
 /// ide.md 3: with two selected and one of them fixed, `Remove the fixed position` is not greyed and acts on both.
@@ -460,7 +575,7 @@ fn remove_the_fixed_position_acts_on_the_elements_selected() {
     click(&mut harness, x.center());
     click_at(&mut harness, y.center(), Modifiers::COMMAND);
     menu_of(&mut harness, "x");
-    assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, false), (FREE, true), (DELETE, true), (USES, false)]));
+    assert_eq!(entries(&harness, DELETE), listed(&[(RENAME, false), (MAKE_INPUT, false), (FREE, true), (DELETE, true), (USES, false)]));
     choose(&mut harness, FREE, "");
     steps(&mut harness, 3);
     // Both free: the section `layout`, empty, is removed (spec 5.2).
