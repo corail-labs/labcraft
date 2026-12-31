@@ -940,7 +940,7 @@ labcraft-cli diagram --svg --out diagrams --trace .labcraft/runs/check_voltage.t
 
    A function is **drawable** when its file parses, no two of its names conflict and it has no cycle (scenario 6,
    point 3): in codes, when its file has no error of the families `LC00`, `LC01` and `LC10`, no error from `LC2012` to
-   `LC2025`, and no `LC4001`. A name that is not known (`LC2001` to `LC2011`) is drawn as the text writes it (notation
+   `LC2025`, no name private to another library (`LC2027`), and no `LC4001`. A name that is not known (`LC2001` to `LC2011`) is drawn as the text writes it (notation
    3.4), and so is one that `check` does not report, because its cause has a diagnostic of its own in another file (a
    file of the library that does not read). A type error or another
    error of `check` is drawn with the marks of the notation (7.2). A

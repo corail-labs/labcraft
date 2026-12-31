@@ -205,7 +205,8 @@ impl Code {
     }
 
     /// An error of this code in its file keeps a function from being drawn (`docs/cli.md`, 7.1): its file does not read
-    /// (`LC00`, `LC01`, `LC10`), two of its names conflict (`LC2012` to `LC2025`), or it has a cycle (`LC4001`). A name that is not known
+    /// (`LC00`, `LC01`, `LC10`), two of its names conflict (`LC2012` to `LC2025`), one is private to another library (`LC2027`), or it
+    /// has a cycle (`LC4001`). A name that is not known
     /// (`LC2001` to `LC2011`) is drawn as the text writes it, with its mark (notation 3.4).
     pub fn keeps_from_drawing(self) -> bool {
         let text = self.as_str();
