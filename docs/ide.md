@@ -348,11 +348,12 @@ smaller than 640 × 400; while every function has its own window (section 9), it
 **The layout of dialogs and panels.** `Settings` follows these rules; *(planned)* the other dialogs and the panels follow them too.
 
 - **Spaces**, in points: 4 between a title and its help, 6 between two rows of a group (12 when each has its help under its title), 12 between two groups, 16 between the
-  content of a dialog and its buttons, and 16 inside its edges; 8 inside a panel of text or of fields.
+  content of a dialog and its buttons, and 16 inside its edges (8 above the line of its title and at the right of its cross, which have room of their own); 8 inside a panel of text or of fields.
 - **Text**: 16 for the title of a dialog, 15 for that of a group, 13.5 for the rest, and 11.5 in grey for a help.
 - **A dialog** has its title, a sentence at most under it, its content, which scrolls alone, and its row of buttons, always in
   view. It is 480 wide for a question or a small form, 720 for a page with a rail and 920 for two columns, less in a narrow
   window, and keeps its width in all its states. A cross at the right end of the line of its title and Escape do what `Cancel` or `Close` does.
+  It opens at the centre of its window, and a drag of the line of its title moves it, never out of the window.
 - **Its buttons**: the main one, the only one filled, is at the right end, with `Cancel` on its left; any other is at the left end.
   `Close` alone is an ordinary button at the right end. Each is named by a verb that says what happens, never `OK`. Enter in a field of one line does the
   main action, but in `Report a bug`. The question whether an agent may connect, act or reach a device has no filled button, and Enter does not answer it.

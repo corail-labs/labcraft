@@ -284,3 +284,48 @@ fn the_dialog_keeps_its_width_and_holds_its_controls() {
         }
     }
 }
+
+/// A drag of the line of the title moves the dialog as far as the edges of the window, and the dialog comes back with the pointer; it
+/// opens at the centre again.
+#[test]
+fn a_drag_of_the_title_moves_the_dialog_within_its_window() {
+    let at = |harness: &Harness<'_, State>| harness.ctx.memory(|memory| memory.area_rect(egui::Id::unique("ide-settings"))).unwrap();
+    let mut harness = opened_in([1280.0, 720.0], 1.0, prefs_with("appearance.theme", json!("light")));
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+    let centre = at(&harness);
+    assert!((centre.center() - window.center()).length() <= 1.0, "{centre:?}");
+    let cross = harness.get_by_role_and_label(Role::Button, "Close (Esc)").rect();
+    let (above, beside) = (cross.top() - centre.top(), centre.right() - cross.right());
+    assert!((above - 8.0).abs() <= 1.5 && (beside - 8.0).abs() <= 1.5, "the cross is {above} from the top and {beside} from the right");
+    // On its words, then on the empty part of the line.
+    for x in [30.0, 400.0] {
+        let before = at(&harness);
+        let from = before.min + egui::vec2(x, 28.0);
+        harness.drag_at(from);
+        steps(&mut harness, 2);
+        for by in [egui::vec2(20.0, 10.0), egui::vec2(60.0, 30.0)] {
+            harness.hover_at(from + by);
+            steps(&mut harness, 3);
+            let moved = at(&harness).min - before.min;
+            assert!((moved - by).length() <= 1.0, "from {x}, by {by:?}: {moved:?}");
+        }
+        harness.hover_at(from + egui::vec2(-2000.0, -2000.0));
+        steps(&mut harness, 3);
+        let corner = at(&harness);
+        assert!(corner.min.to_vec2().length() <= 1.0, "{corner:?} at the corner");
+        harness.hover_at(from);
+        steps(&mut harness, 3);
+        assert!((at(&harness).min - before.min).length() <= 1.0, "back with the pointer");
+        harness.hover_at(from + egui::vec2(2000.0, 2000.0));
+        steps(&mut harness, 3);
+        harness.drop_at(from + egui::vec2(2000.0, 2000.0));
+        steps(&mut harness, 3);
+        let corner = at(&harness);
+        assert!((corner.max - window.max).length() <= 1.0, "{corner:?} at the other corner");
+        assert!(is_open(&harness), "dropped out of the dialog");
+        press(&mut harness, Key::Escape);
+        harness.state_mut().ide.ask("ide.settings");
+        steps(&mut harness, 6);
+        assert!((at(&harness).min - centre.min).length() <= 1.0, "opens at the centre again");
+    }
+}

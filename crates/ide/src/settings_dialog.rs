@@ -36,6 +36,7 @@ pub struct Dialog {
     /// The colour of a library being picked, sent once the pointer lets go: a drag in the picker is one write.
     picking: Option<(String, [u8; 3])>,
     keyboard: dialog::Keyboard,
+    place: dialog::Place,
 }
 
 /// A setting to write: `value` null takes the key out of the store.
@@ -49,6 +50,9 @@ pub struct Set {
 impl Dialog {
     pub fn open(&mut self) {
         self.keyboard.open(self.open);
+        if !self.open {
+            self.place = dialog::Place::default();
+        }
         self.open = true;
         self.search.clear();
         self.view.reset();
@@ -78,11 +82,11 @@ impl Dialog {
         let room = dialog::room(ctx, WIDTH, SHARE);
         let height = room.y;
         let id = egui::Id::unique("ide-settings");
-        let modal = egui::Modal::new(id).area(egui::Modal::default_area(id).accessible_name(TITLE)).frame(dialog::frame(ctx));
+        let modal = egui::Modal::new(id).area(self.place.area(ctx, id, TITLE)).frame(dialog::frame(ctx));
         let modal = dialog::show(ctx, modal, |ui| {
             ui.set_width(room.x);
             let top = ui.cursor().top();
-            close = dialog::title(ui, TITLE);
+            close = dialog::title(ui, TITLE, &mut self.place);
             let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };
             let stores_tabs = [
                 Tab { title: "User", hover: "Writes the settings of this computer", enabled: true },

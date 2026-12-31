@@ -16,6 +16,9 @@ pub const GROUP: f32 = 12.0;
 pub const FOOTER: f32 = 16.0;
 /// Inside the edges of a dialog.
 pub const MARGIN: f32 = 16.0;
+/// Above the line of the title of a dialog, and at the right of its cross: with the room that this line has around its words and
+/// around the cross, what is seen is about [`MARGIN`] from the edges.
+const TITLE_MARGIN: f32 = 8.0;
 /// The size of the title of a dialog.
 pub const TITLE: f32 = 16.0;
 /// The size of the title of a group.
@@ -26,16 +29,17 @@ pub fn gap(ui: &mut egui::Ui, gap: f32) {
     ui.add_space((gap - ui.spacing().item_spacing.y).max(0.0));
 }
 
-/// The frame of a dialog that follows the layout rules: that of a popup, with [`MARGIN`] inside.
+/// The frame of a dialog that follows the layout rules: that of a popup, with [`MARGIN`] inside, less above its [`title`].
 pub fn frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::popup(&ctx.global_style()).inner_margin(MARGIN)
+    let margin = egui::Margin { top: egui::Margin::from(TITLE_MARGIN).top, ..egui::Margin::from(MARGIN) };
+    egui::Frame::popup(&ctx.global_style()).inner_margin(margin)
 }
 
 /// The room for the content of a dialog with [`frame`]: `most` wide and `share` of the height of its window, and in a small
 /// window all that its margins leave.
 pub fn room(ctx: &egui::Context, most: f32, share: f32) -> egui::Vec2 {
     let screen = ctx.content_rect().size();
-    let left = screen - egui::Vec2::splat(AROUND / 2.0 + 2.0 * MARGIN);
+    let left = screen - egui::Vec2::splat(AROUND / 2.0) - egui::vec2(2.0 * MARGIN, TITLE_MARGIN + MARGIN);
     // Under 520 points of height, a share of it would leave too little for a page that scrolls.
     let height = if screen.y < 520.0 { left.y } else { (screen.y * share).min(left.y) };
     egui::vec2(most.min(left.x), height).max(egui::Vec2::ZERO)
@@ -75,19 +79,57 @@ pub fn ring(ui: &egui::Ui, response: &egui::Response) {
     }
 }
 
-/// The first line of a dialog: its title, and at its right end the cross that closes it, whether it was pressed.
-pub fn title(ui: &mut egui::Ui, title: &str) -> bool {
+/// Where a dialog is: at the centre of its window as it opens, then where a drag of its [`title`] leaves it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Place {
+    /// From the centre of the window.
+    moved: egui::Vec2,
+    /// `moved` as the drag began.
+    from: egui::Vec2,
+}
+
+impl Place {
+    /// The area of the dialog `id`, named `name`: whole in its window, also once the window is smaller.
+    pub fn area(&mut self, ctx: &egui::Context, id: egui::Id, name: &str) -> egui::Area {
+        // Not drawn yet, it is at the centre.
+        if let Some(rect) = ctx.memory(|memory| memory.area_rect(id)) {
+            let most = ((ctx.content_rect().size() - rect.size()) / 2.0).max(egui::Vec2::ZERO);
+            self.moved = self.moved.clamp(-most, most);
+        }
+        egui::Modal::default_area(id).anchor(egui::Align2::CENTER_CENTER, self.moved).accessible_name(name)
+    }
+
+    /// Follows a drag that begins in `handle`.
+    fn follow(&mut self, ui: &egui::Ui, handle: egui::Rect) {
+        let response = ui.interact(handle, ui.scope_id().with("move the dialog"), egui::Sense::DRAG);
+        if response.drag_started() {
+            self.from = self.moved;
+        }
+        // From where the drag began, so that the dialog is under the pointer again when it comes back from beyond an edge.
+        if let Some(dragged) = response.total_drag_delta() {
+            self.moved = self.from + dragged;
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// The first line of a dialog: its title, and at its right end the cross that closes it, whether it was pressed. A drag of the
+/// line, or of the margin around it, moves the dialog.
+pub fn title(ui: &mut egui::Ui, title: &str, place: &mut Place) -> bool {
+    let line = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), ui.spacing().interact_size.y));
+    // Before the cross, which is over it.
+    place.follow(ui, egui::Rect::from_min_max(line.min - egui::vec2(MARGIN, TITLE_MARGIN), line.max + egui::vec2(MARGIN, 0.0)));
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).strong().size(TITLE));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Not named as the button `Close` of the last row, so that a reader of the screen tells them apart.
-            let cross = crate::icon::button(ui, crate::icon::Icon::Close, true, "Close (Esc)");
-            ring(ui, &cross);
-            cross.clicked()
-        })
-        .inner
-    })
-    .inner
+        // Selectable, its words would take the drag.
+        ui.add(egui::Label::new(egui::RichText::new(title).strong().size(TITLE)).selectable(false));
+    });
+    // Partly in the margin, which must not make the dialog wider: a child that its parent does not count.
+    let corner = egui::Rect::from_min_max(line.min, line.max + egui::vec2(MARGIN - TITLE_MARGIN, 0.0));
+    let mut end = ui.new_child(egui::UiBuilder::new().max_rect(corner).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    // Not named as the button `Close` of the last row, so that a reader of the screen tells them apart.
+    let cross = crate::icon::button(&mut end, crate::icon::Icon::Close, true, "Close (Esc)");
+    ring(&end, &cross);
+    cross.clicked()
 }
 
 /// Adds `text` in at most `most` points, cut with `…` and whole on hover: the width it took.
