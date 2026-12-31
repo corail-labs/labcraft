@@ -1,0 +1,8 @@
+{
+  "function": "check_charger",
+  "folder": "tests/acceptance/runs/a-private-function-of-the-library-called",
+  "args": {
+    "raw": 24,
+    "limit": "11.5 V"
+  }
+}

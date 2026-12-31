@@ -1,0 +1,8 @@
+labcraft 1
+
+use meas
+
+/// The voltage of one raw count, in the sub-library.
+fn peek(raw: f64) -> (volts: f64[V]) {
+    volts = meas.to_volts(raw)
+}

@@ -1,0 +1,9 @@
+labcraft 1
+
+use core
+use meas
+
+/// The voltage of a raw count, by a conversion given as a value.
+fn quick_look(raw: f64) -> (volts: f64[V]) {
+    volts = core.call(meas.to_volts, raw)
+}

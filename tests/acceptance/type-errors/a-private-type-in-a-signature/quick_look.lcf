@@ -1,0 +1,8 @@
+labcraft 1
+
+use meas
+
+/// The range of a measure, as it is given.
+fn quick_look(volts: f64[V], range: meas.Range) -> (same: f64[V]) {
+    same = volts
+}

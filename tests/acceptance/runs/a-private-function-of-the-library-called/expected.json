@@ -1,0 +1,62 @@
+{
+  "how": "`to_volts` is in the list `private` of the manifest of `meas`, and `quick_look.lcf`, at the root, is not directly in the folder of `meas`: its call is the error `LC2027` (spec 4.4; cli.md 5), on the whole path `meas.to_volts`, line 7, columns 13 to 26 exclusive (cli.md 4.2), with the name in the list, quotes included, in `related`: line 4, columns 12 to 22 exclusive, of `meas/labcraft.toml`. The files are paths from the root of the project, the repository (commands.md 2). `read_volts`, directly in `meas`, calls `to_volts` and has no diagnostic. The run starts at `check_charger`, which calls `meas.read_volts` and `meas.within` and does not reach `quick_look`: it is not refused, and the error is still counted and listed in `check` (cli.md 6.1, point 1; commands.md 7). `to_volts` gives 24 × 0.5 V = 12 V, exact in binary64 (spec 3.3), and `core.ge(12 V, 11.5 V)` is true. The function has no `err` output, so the status is `ok`; nothing waits or opens a resource, so the clock stays at 0 ms.",
+  "status": "ok",
+  "outputs": [
+    {
+      "name": "good",
+      "type": "bool",
+      "value": true
+    }
+  ],
+  "clock": {
+    "simulated_ms": 0.0
+  },
+  "resources": {
+    "opened": 0,
+    "open": [],
+    "leaked": []
+  },
+  "check": {
+    "summary": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "diagnostics": [
+      {
+        "code": "LC2027",
+        "severity": "error",
+        "file": "tests/acceptance/runs/a-private-function-of-the-library-called/quick_look.lcf",
+        "span": {
+          "start": {
+            "line": 7,
+            "column": 13
+          },
+          "end": {
+            "line": 7,
+            "column": 26
+          }
+        },
+        "function": "quick_look",
+        "node": {
+          "name": "volts",
+          "text": "volts = meas.to_volts(raw)"
+        },
+        "related": [
+          {
+            "file": "tests/acceptance/runs/a-private-function-of-the-library-called/meas/labcraft.toml",
+            "span": {
+              "start": {
+                "line": 4,
+                "column": 12
+              },
+              "end": {
+                "line": 4,
+                "column": 22
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

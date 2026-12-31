@@ -282,7 +282,8 @@ impl Ty {
         }
     }
 
-    fn children(&self) -> Vec<TyId> {
+    /// The types that this one is made of, one level down; none for a type that is named, whatever it stands for.
+    pub fn children(&self) -> Vec<TyId> {
         match self {
             Ty::Error | Ty::Bool | Ty::Number { .. } | Ty::String | Ty::Bytes | Ty::Timestamp | Ty::Duration | Ty::ErrorValue => Vec::new(),
             Ty::Named { .. } | Ty::Variable(_) => Vec::new(),

@@ -1,0 +1,45 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "error",
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  },
+  "diagnostics": [
+    {
+      "code": "LC2027",
+      "severity": "error",
+      "file": "quick_look.lcf",
+      "span": {
+        "start": {
+          "line": 8,
+          "column": 23
+        },
+        "end": {
+          "line": 8,
+          "column": 36
+        }
+      },
+      "function": "quick_look",
+      "node": {
+        "name": "volts",
+        "text": "volts = core.call(meas.to_volts, raw)"
+      },
+      "related": [
+        {
+          "file": "meas/labcraft.toml",
+          "span": {
+            "start": {
+              "line": 4,
+              "column": 12
+            },
+            "end": {
+              "line": 4,
+              "column": 22
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+labcraft 1
+
+use meas
+
+/// Whether the charger gives at least its limit.
+fn check_charger(raw: f64, limit: f64[V]) -> (good: bool) {
+    volts = meas.read_volts(raw)
+    good = meas.within(volts, limit)
+}

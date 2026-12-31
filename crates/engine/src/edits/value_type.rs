@@ -118,6 +118,9 @@ fn describe(checked: &Checked, names: &Interner, ty: TyId, viewer: Option<Librar
         Ty::Enum(variants) => {
             let Some((library, type_name)) = named else { return ValueType { kind: TypeKind::Other, shown } };
             let other = (Some(library) != viewer).then(|| checked.libraries.iter().find(|found| found.id == library)).flatten();
+            if other.is_some_and(|found| found.hides(type_name, viewer)) {
+                return ValueType { kind: TypeKind::Enum { library: None, variants: Vec::new() }, shown };
+            }
             let other = other.map(|found| viewer.and_then(|viewer| checked.name_from(viewer, found.id)).unwrap_or(&found.called));
             let prefix = match other {
                 Some(library) => format!("{library}.{}", names.resolve(type_name)),

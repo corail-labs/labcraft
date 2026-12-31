@@ -1181,7 +1181,13 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         let scope = self.scope;
         let lookup = self.pass.lookup(&scope, &literal.path);
         let declared = match lookup {
-            super::Lookup::Declared(index) => self.pass.resolved.get(index).copied().flatten(),
+            super::Lookup::Declared(index) => {
+                if let Some(info) = self.pass.types.get(index) {
+                    let (library, name) = (info.library, info.decl.name);
+                    self.judge_private(library, name, &literal.path);
+                }
+                self.pass.resolved.get(index).copied().flatten()
+            }
             super::Lookup::Unknown => {
                 let text = path_text(&literal.path, self.names());
                 let fixes = self.pass.nearest_type_fix(&scope, &literal.path, true);
@@ -1286,7 +1292,17 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
         let file = self.scope.file;
         let imports = &file.imports;
         if let Some(target) = imports.get(&library_name).copied() {
-            return self.find_in_target(target, *last, library_name);
+            let named = self.find_in_target(target, *last, library_name);
+            let Target::Library(target) = target else { return named };
+            return match named {
+                Named::Function(..) => {
+                    self.judge_private(target, *last, path);
+                    named
+                }
+                // What else is wrong with a name that cannot be written is not worth a second diagnostic.
+                Named::IsType if self.judge_private(target, *last, path) => Named::AlreadySaid,
+                named => named,
+            };
         }
         if self.missing.contains(&path.first) {
             return self.said_elsewhere();
@@ -1302,13 +1318,30 @@ impl<'p, 'w, 'a> Walker<'p, 'w, 'a> {
             owner.push_str(self.text(*segment));
         }
         match imports.get(&owner).copied() {
-            Some(Target::Library(target)) => self.find_variant_in(target, *ty, *last, library_name),
+            Some(Target::Library(target)) => match self.find_variant_in(target, *ty, *last, library_name) {
+                Named::Variant(meaning) => {
+                    self.judge_private(target, *ty, path);
+                    Named::Variant(meaning)
+                }
+                Named::NoVariant(_) if self.judge_private(target, *ty, path) => Named::AlreadySaid,
+                named => named,
+            },
             Some(Target::Primitive) => Named::NoFunction(library_name),
             Some(Target::Missing | Target::Unreadable) => self.said_elsewhere(),
             None if self.is_known(&library_name) => Named::NotImported { library: library_name, known: true },
             None if self.is_known(&owner) => Named::NotImported { library: owner, known: true },
             None => Named::NotImported { library: library_name, known: false },
         }
+    }
+
+    /// `LC2027` when `path` names what `library` keeps for itself (spec 4.4). What it names stays bound: that it is private is the one
+    /// thing wrong. Whether it said so.
+    fn judge_private(&mut self, library: usize, name: Name, path: &Path) -> bool {
+        let scope = self.scope;
+        let Some((message, related)) = self.pass.kept_private(library, name, &scope, path) else { return false };
+        self.say_with(Code::Lc2027, message, path.id, related, Vec::new());
+        self.resolved.keep_private(path.id);
+        true
     }
 
     fn is_known(&self, library: &str) -> bool {

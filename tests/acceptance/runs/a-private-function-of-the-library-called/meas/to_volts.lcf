@@ -1,0 +1,8 @@
+labcraft 1
+
+use core
+
+/// The voltage that a raw count stands for.
+fn to_volts(raw: f64) -> (volts: f64[V]) {
+    volts = core.mul(raw, 0.5 V)
+}

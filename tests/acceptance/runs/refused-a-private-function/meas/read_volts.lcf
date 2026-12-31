@@ -1,0 +1,6 @@
+labcraft 1
+
+/// The voltage of an output, from its raw count.
+fn read_volts(raw: f64) -> (volts: f64[V]) {
+    volts = to_volts(raw)
+}

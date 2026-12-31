@@ -20,6 +20,7 @@ mod members;
 mod next_outputs;
 mod notches;
 mod outputs;
+mod private;
 mod search;
 mod unknown_names;
 mod uses;

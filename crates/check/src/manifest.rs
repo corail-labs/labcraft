@@ -29,8 +29,8 @@ pub struct Manifest {
     /// The libraries of other folders (spec 4.3), in the order of the manifest: one more than `MAX_ENTRIES` at most, on which a
     /// check says that the rest is not read.
     pub dependencies: Vec<Dependency>,
-    /// The functions and the types that only the library uses (spec 4.4).
-    pub private: Vec<String>,
+    /// The functions and the types that only the library uses (spec 4.4), each with its place in the list.
+    pub private: Vec<(String, Span)>,
     /// Native functions that run even when `err` holds an error (spec 7.2).
     pub always: Vec<String>,
     /// Functions written in LabCraft that hold the resources they receive for their whole body (spec 8.1, 0.5.0).
@@ -77,6 +77,13 @@ impl Manifest {
         for (key, value) in root.get_ref() {
             let (at, value) = (key.span(), value.get_ref());
             let mut say = |code: Code, message: String, span: Option<Span>| problems.push((at.start, Problem { code, message, span }));
+            if key.get_ref().as_ref() == "private" {
+                match placed_strings(value, "private", &lines) {
+                    Ok(names) => read.private = names,
+                    Err(why) => say(Code::Lc0105, format!("{why}: everything in this library is public (4.4)"), Some(lines.span(at.clone()))),
+                }
+                continue;
+            }
             // Those of before the whole manifest are errors, and have no place.
             let mut wrong = |message: String| say(Code::Lc0105, message, None);
             match key.get_ref().as_ref() {
@@ -120,12 +127,6 @@ impl Manifest {
                             Some(description) => read.description = Some(description.to_owned()),
                             None => warn(format!("`description` must be a string, and is {}: it is not read", value.type_str())),
                         },
-                        "private" => {
-                            read.private = strings(value, field).unwrap_or_else(|why| {
-                                warn(format!("{why}: it is not read"));
-                                Vec::new()
-                            })
-                        }
                         "categories" => {
                             read.categories = strings(value, field).unwrap_or_else(|why| {
                                 warn(format!("{why}: it is not read"));
@@ -182,6 +183,13 @@ fn strings(value: &DeValue<'_>, key: &str) -> Result<Vec<String>, String> {
     };
     let texts: Option<Vec<String>> = items.iter().map(|item| item.get_ref().as_str().map(str::to_owned)).collect();
     texts.ok_or_else(|| format!("`{key}` must be an array of strings"))
+}
+
+/// As [`strings`], each with its place.
+fn placed_strings(value: &DeValue<'_>, key: &str, lines: &Lines<'_>) -> Result<Vec<(String, Span)>, String> {
+    let texts = strings(value, key)?;
+    let places = value.as_array().into_iter().flatten().map(|item| lines.span(item.span()));
+    Ok(texts.into_iter().zip(places).collect())
 }
 
 fn three_numbers(version: &str) -> bool {
@@ -273,7 +281,9 @@ mod tests {
         let (manifest, found) = Manifest::read(text).unwrap();
         assert_eq!(found, []);
         assert_eq!((manifest.name.as_deref(), manifest.version.as_deref(), manifest.description.as_deref()), (Some("a"), Some("1.20.3"), Some("D")));
-        assert_eq!((manifest.private, manifest.always, manifest.atomic), (vec!["p".to_owned()], vec!["close".to_owned()], vec!["query".to_owned()]));
+        let private: Vec<_> = manifest.private.iter().map(|(name, span)| (name.as_str(), span.start.line, span.start.column)).collect();
+        assert_eq!(private, [("p", 4, 12)], "with its place");
+        assert_eq!((manifest.always, manifest.atomic), (vec!["close".to_owned()], vec!["query".to_owned()]));
         assert_eq!((manifest.resources, manifest.categories), (vec!["session".to_owned()], vec!["a.b".to_owned()]));
         let entries: Vec<_> = manifest.dependencies.iter().map(|entry| (entry.name.as_str(), entry.path.as_deref().ok())).collect();
         assert_eq!(entries, [("z", Some("../z")), ("dsp", Some("../../shared/dsp"))], "in the order of the manifest");
@@ -289,7 +299,11 @@ mod tests {
         for version in ["\"1\"", "\"1.2.0.0\"", "\"1..0\"", "\"1.2.x\"", "\"v1.2.0\"", "\"1.2.0-rc1\"", "\"\"", "1.2", "3"] {
             assert_eq!(problems(&format!("version = {version}\n")), [("LC0110", 1)], "{version}");
         }
-        assert_eq!(problems("description = 1\nprivate = \"p\"\ncategories = [1]\ncopied_from = 1\n").len(), 4);
+        assert_eq!(problems("description = 1\ncategories = [1]\ncopied_from = 1\n").len(), 3);
+        for private in ["\"p\"", "[\"p\", 1]", "{ p = true }", "true"] {
+            assert_eq!(problems(&format!("version = \"1.0.0\"\nprivate = {private}\n")), [("LC0105", 2)], "{private}");
+        }
+        assert_eq!(problems("private = []\n"), []);
         assert_eq!(problems("dependencies = [\"visa\"]\n"), [("LC0110", 1)], "a list of before 0.10.0");
     }
 

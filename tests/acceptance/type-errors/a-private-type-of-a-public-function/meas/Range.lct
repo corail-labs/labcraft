@@ -1,0 +1,4 @@
+labcraft 1
+
+/// The range of a measure.
+type Range = enum { Low, High }

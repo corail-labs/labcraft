@@ -2,7 +2,7 @@
 //! as appendix A of the spec writes it. The primitives come from the table of `check`, the shipped libraries from their
 //! files, and the project's own entries from the last check of the root, so that they agree with it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use labcraft_check::manifest::Manifest;
 use labcraft_check::primitives::{PRIMITIVES, ParamKind, Primitive, PrimitiveLibrary, PrimitiveOutput, PrimitiveParam, PrimitiveTy, Variables};
@@ -35,6 +35,8 @@ pub(crate) struct Entry {
     kind: &'static str,
     signature: String,
     always: bool,
+    /// Only the files directly in the folder of its library can name it (spec 4.4).
+    private: bool,
     categories: Vec<String>,
     doc: Vec<String>,
     typed: Typed,
@@ -466,8 +468,8 @@ fn qualify(ty: &mut TypeExpr, library: &[labcraft_types::Name], own: &dyn Fn(lab
 }
 
 /// The entries of the files of one library, named `library.name`, its own types qualified; each file with its name in
-/// reports.
-fn entries_of(library: &str, files: &[(&File, &str)], names: &mut Interner, manifest: Option<&Manifest>) -> Vec<Entry> {
+/// reports. `private` says what the library keeps for itself.
+fn entries_of(library: &str, files: &[(&File, &str)], names: &mut Interner, manifest: Option<&Manifest>, private: &HashSet<String>) -> Vec<Entry> {
     let segments: Vec<labcraft_types::Name> =
         if library.is_empty() { Vec::new() } else { library.split('.').map(|segment| names.intern(segment)).collect() };
     let own_types: Vec<labcraft_types::Name> = files
@@ -510,7 +512,8 @@ fn entries_of(library: &str, files: &[(&File, &str)], names: &mut Interner, mani
         let always = kind == "function" && manifest.is_some_and(|manifest| manifest.always.contains(&short));
         let categories = if kind == "function" { manifest.map(|manifest| manifest.categories.clone()).unwrap_or_default() } else { Vec::new() };
         let file = Some((*shown).to_owned());
-        entries.push(Entry { library: library.to_owned(), name: full, file, kind, signature, always, categories, doc, typed });
+        let private = private.contains(&short);
+        entries.push(Entry { library: library.to_owned(), name: full, file, kind, signature, always, private, categories, doc, typed });
     }
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     entries
@@ -526,7 +529,10 @@ pub(crate) fn shipped_entries(shipped: &Shipped) -> Vec<Entry> {
         let shown: Vec<String> = library.files.iter().map(|file| library.shown_file(file.name)).collect();
         let files: Vec<(&File, &str)> = read.iter().zip(&shown).filter_map(|(file, shown)| Some((file.file()?, shown.as_str()))).collect();
         let manifest = Manifest::read(library.manifest).ok().map(|(manifest, _)| manifest);
-        entries.extend(entries_of(library.name, &files, &mut names, manifest.as_ref()));
+        let kept = manifest.iter().flat_map(|manifest| &manifest.private);
+        let private = kept.map(|(name, _)| labcraft_types::normalize(name).into_owned()).collect();
+        // What another library keeps for itself is of no use to the project (commands.md 9.12).
+        entries.extend(entries_of(library.name, &files, &mut names, manifest.as_ref(), &private).into_iter().filter(|entry| !entry.private));
     }
     entries
 }
@@ -545,9 +551,10 @@ fn project_entries(session: &mut Session) -> Result<(Vec<Entry>, Vec<PrimitiveLi
             if !library.checked {
                 continue;
             }
+            let private = library.private.iter().map(|name| names.resolve(*name).to_owned()).collect();
             let files: Vec<(&File, &str)> =
                 checked.files.iter().filter(|file| file.library as usize == index).map(|file| (&file.file, file.shown.as_str())).collect();
-            entries.extend(entries_of(&library.called, &files, &mut names, None));
+            entries.extend(entries_of(&library.called, &files, &mut names, None, &private));
         }
     }
     Ok((entries, replaced))
@@ -565,6 +572,7 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
         kind: "function",
         signature: primitive_signature(primitive),
         always: primitive.always(),
+        private: false,
         categories: categories_of(primitive).iter().map(|category| (*category).to_owned()).collect(),
         doc: labcraft_check::primitive_blocks::doc(primitive.library, primitive.name)
             .map(|lines| lines.iter().map(|line| labcraft_types::cut_text(line).into_owned()).collect())
@@ -600,6 +608,9 @@ pub fn list(session: &mut Session, params: &Params) -> Result<Value, CommandErro
                 }
                 if entry.always {
                     object.insert("always".to_owned(), json!(true));
+                }
+                if entry.private {
+                    object.insert("private".to_owned(), json!(true));
                 }
                 if !entry.categories.is_empty() {
                     object.insert("categories".to_owned(), json!(entry.categories));

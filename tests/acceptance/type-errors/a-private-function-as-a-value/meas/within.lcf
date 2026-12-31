@@ -1,0 +1,8 @@
+labcraft 1
+
+use core
+
+/// Whether a voltage is at least its limit.
+fn within(volts: f64[V], limit: f64[V]) -> (good: bool) {
+    good = core.ge(volts, limit)
+}

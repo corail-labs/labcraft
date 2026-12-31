@@ -352,11 +352,21 @@ pub fn rename(session: &mut Session, author: &Author, command: &Command, params:
 /// `file.delete`: a step of history, which undo reverses (architecture 12.8).
 pub fn delete(session: &mut Session, author: &Author, command: &Command, params: &Params) -> Result<Value, CommandError> {
     let (path, shown) = existing_file(session, params, "path")?;
+    // The list `private` of its library loses what the file declared, in the same step (commands.md 9.12).
+    let list = crate::edits::private::deleted(session, &shown)?;
     let before = before_of(session, &path);
     session.forget();
-    session.ws.remove_file(&path).map_err(|error| unwritable("path", &shown, &error))?;
+    // The manifest first: it is given back when the file cannot be removed, and nothing is half done.
+    let of_path = |error: CommandError| CommandError::of(error.code, "path", error.message);
+    crate::edits::write_changes(session, list.as_slice(), false).map_err(of_path)?;
+    if let Err(error) = session.ws.remove_file(&path) {
+        crate::edits::write_changes(session, list.as_slice(), true).map_err(of_path)?;
+        return Err(unwritable("path", &shown, &error));
+    }
     note(session, &Change { path: path.clone(), shown: shown.clone(), before: None, after: None }, false);
-    record_files(session, author, command, before.map(|before| vec![Change { path, shown, before, after: None }]));
+    // The history cannot keep a file over the limit: what it can give back is the list.
+    let file = before.map(|before| Change { path, shown, before, after: None });
+    record_files(session, author, command, Some(file.into_iter().chain(list).collect()));
     session.root_check_document()
 }
 

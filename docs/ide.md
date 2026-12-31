@@ -868,6 +868,9 @@ the text of its manifest. A click on its line in `Project` folds it, as today; a
   *(proposed)* (#445): a third, **blocks only**, the same grid, tighter, the name on hover. When the view that has the focus is `Panel`, the palette lists the kinds of the elements instead (section 3), as a grid in two groups, Controls
   then Indicators, each kind drawn as it is on the panel at its least size, its name under it, or as a list of their
   names, chosen in the menu … after its title and kept for the user (#513).
+  A private function or type of a library of the project (spec 4.4) is there only while a function of its library is shown, since only
+  the files directly in its folder can name it; so it is in every list that offers a name to a function: quick insertion, the
+  values of a constant, the types, the completion of `Text`.
   The structures are the first group of the functions, `Structures`, open: five tiles, `match`, `handle`, `for`, `loop` and
   `events`, each with its mark. A click on one takes it as a tool, whose two points draw it on the canvas; a drag places
   it at its default size (notation 2.7). *(planned)* The group `Constants` follows it: four tiles, `number`, `text`,
@@ -1065,13 +1068,11 @@ On the web, the entry is greyed, with why: the page cannot read a folder outside
 page is read with its manifests `labcraft.toml`, which `Download` puts in the zip (section 12 names them beside the
 program files).
 
-In `Problems` and `Palette` *(planned)*:
+In `Problems` *(planned)*:
 
 - `LC0109` has `Choose its folder…` and `Remove the link`, and under it
   `Ask whoever gave you this project for the folder meas, then choose it here.`
 - `LC2027` has `Make to_volts public in meas` when `meas` is a library of the project; none when it is linked.
-- `Palette`, quick insertion and the completion of `Text` show a private function only while a function of its library
-  is shown.
 
 ## 5. The command palette
 

@@ -1,0 +1,4 @@
+name = "meas"
+version = "1.2.0"
+description = "Voltage readings and limits for our benches"
+private = ["to_volts"]

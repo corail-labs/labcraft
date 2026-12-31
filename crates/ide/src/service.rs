@@ -615,7 +615,13 @@ pub struct Service<'a> {
     pub scanned: &'a mut Scanned,
 }
 
-impl Service<'_> {
+impl<'a> Service<'a> {
+    /// The functions and the types that the file can name (ide.md 4).
+    fn callables(&self) -> impl Iterator<Item = &'a Callable> + use<'a> {
+        let (known, file) = (self.known, self.file);
+        known.callables.iter().filter(move |callable| callable.seen_from(Some(file)))
+    }
+
     /// The type of a value, from the drawing of the function: that of the terminal that gives it.
     fn type_of(&self, name: &str) -> Option<String> {
         let drawing = self.known.drawing?;
@@ -626,7 +632,7 @@ impl Service<'_> {
     /// The libraries that functions or types come from, `core` and the others; not the root of the project.
     fn libraries(&self) -> Vec<String> {
         let mut libraries: Vec<String> =
-            self.known.callables.iter().filter_map(|callable| callable.name.split_once('.').map(|(library, _)| library.to_owned())).collect();
+            self.callables().filter_map(|callable| callable.name.split_once('.').map(|(library, _)| library.to_owned())).collect();
         libraries.sort();
         libraries.dedup();
         libraries
@@ -637,7 +643,7 @@ impl Service<'_> {
     fn members(&self, path: &[String]) -> Vec<CompletionItem> {
         let prefix = format!("{}.", path.join("."));
         let mut items: Vec<CompletionItem> = Vec::new();
-        for callable in self.known.callables {
+        for callable in self.callables() {
             let Some(rest) = callable.name.strip_prefix(&prefix) else { continue };
             match rest.split_once('.') {
                 Some((library, _)) => {
@@ -649,7 +655,7 @@ impl Service<'_> {
             }
         }
         let whole = path.join(".");
-        if let Some(ty) = self.known.callables.iter().find(|callable| callable.kind == "type" && callable.name == whole) {
+        if let Some(ty) = self.callables().find(|callable| callable.kind == "type" && callable.name == whole) {
             for variant in &ty.typed.variants {
                 items.push(item(&variant.name, CompletionItemKind::ENUM_MEMBER, Some(whole.clone()), "0"));
             }
@@ -661,9 +667,7 @@ impl Service<'_> {
         let mut items: Vec<CompletionItem> =
             BASE_TYPES.iter().map(|ty| item(ty, CompletionItemKind::TYPE_PARAMETER, Some("base type".to_owned()), "1")).collect();
         items.extend(
-            self.known
-                .callables
-                .iter()
+            self.callables()
                 .filter(|callable| callable.kind == "type" && !callable.name.contains('.'))
                 .map(|callable| callable_item(callable, &callable.name)),
         );
@@ -739,13 +743,8 @@ impl LanguageService for Service<'_> {
             Place::Body if before == Some(Kind::Colon) && is_carry_type(&scan, start) => self.type_items(),
             Place::Body => {
                 let mut items = self.value_items(scan.seen_at(start));
-                items.extend(
-                    self.known
-                        .callables
-                        .iter()
-                        .filter(|callable| !callable.name.contains('.'))
-                        .map(|callable| callable_item(callable, &callable.name)),
-                );
+                items
+                    .extend(self.callables().filter(|callable| !callable.name.contains('.')).map(|callable| callable_item(callable, &callable.name)));
                 items.extend(self.libraries().into_iter().map(|library| library_item(&library, "2")));
                 items.extend(Self::words(&BODY_WORDS));
                 items

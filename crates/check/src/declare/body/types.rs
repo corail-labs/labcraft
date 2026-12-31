@@ -1626,6 +1626,10 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
             return vec![fix];
         }
         if let Bound::Carry(name) = bound {
+            // A type private to another library cannot be written here (4.4).
+            if self.pass.names_private(out.ty, self.scope.library) {
+                return Vec::new();
+            }
             let found = self.show(out.ty);
             return vec![Fix {
                 title: format!("Write the type on the line of the carry: `carry {}: {found} = …`", cut_text(self.text(name))),
@@ -1978,7 +1982,7 @@ impl<'p, 'c, 'w, 'a> Typer<'p, 'c, 'w, 'a> {
                     let ty = self.variant_values(definition, variant).and_then(|values| values.get(position)).copied().unwrap_or(TyId::ERROR);
                     self.resolved.set_type(binding.id, ty);
                 }
-                true
+                !self.resolved.is_kept_private(path.id)
             }
             Pattern::Wildcard { binding, .. } => {
                 if let Some(binding) = binding {

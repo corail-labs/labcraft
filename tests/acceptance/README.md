@@ -22,7 +22,9 @@ scenario 5 of [acceptance-0.7.0.md](../../docs/acceptance-0.7.0.md), the queues;
 scenario 6, a `for` that stops early: `LC4107` is a warning, with a case in a `for` and one in a `loop`. That of
 `LC5025`, a wire left open, is of scenario 5 of [acceptance-0.8.0.md](../../docs/acceptance-0.8.0.md). That of `LC5026`,
 a notch that nothing reads, and that of `LC5006`, an output placed that is a carry, are warnings. That of `LC0109`, a library that is not there, is of scenario 8 of
-[acceptance-0.10.0.md](../../docs/acceptance-0.10.0.md). From inside the folder, `labcraft-cli check --json .` must
+[acceptance-0.10.0.md](../../docs/acceptance-0.10.0.md); those of `LC2027`, `LC2028` and `LC0111`, what a library keeps
+private, are of its scenario 4: `LC2028` and `LC0111` are warnings, and `LC2027` has a case for each place the name is
+written from. From inside the folder, `labcraft-cli check --json .` must
 give `expected.json`:
 
 - `schema`, `status`, `summary.errors` and `summary.warnings` are compared; the other counts are not;

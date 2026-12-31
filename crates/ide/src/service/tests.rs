@@ -34,6 +34,7 @@ fn callable(name: &str, kind: &str, signature: &str) -> Callable {
         doc: None,
         doc_left_out: false,
         file: None,
+        private: false,
         typed: Typed::default(),
     }
 }
@@ -324,4 +325,21 @@ fn each_value_is_listed_once() {
     let mut asked = Asked::new(text);
     let found = asked.completed(after(text, "w = 3\n    "));
     assert_eq!(found.iter().filter(|label| *label == "v").count(), 1, "{found:?}");
+}
+
+/// A private function or type is completed in the files of the folder of its library alone (ide.md 4, spec 4.4).
+#[test]
+fn a_private_name_is_completed_in_its_library_alone() {
+    let private = |name: &str, kind: &str, file: &str| Callable { private: true, file: Some(file.to_owned()), ..callable(name, kind, "") };
+    let mut asked = Asked::new(&TEXT.replace("core.add(k", "meas.add(k"));
+    asked.callables.push(callable("meas.read", "function", ""));
+    asked.callables.push(private("meas.to_volts", "function", "meas/to_volts.lcf"));
+    asked.callables.push(private("own", "function", "own.lcf"));
+    let of_meas = after(&asked.field.text(), "y = meas.");
+    assert_eq!(asked.completed(of_meas), ["read"]);
+    let in_body = asked.completed(after(&asked.field.text(), "y = "));
+    assert!(in_body.iter().any(|name| name == "own"), "`scale.lcf` is of the root, as `own`: {in_body:?}");
+    for (file, seen) in [("meas/read.lcf", true), ("meas/raw/read.lcf", false), ("read.lcf", false)] {
+        assert_eq!(asked.callables.iter().find(|callable| callable.name == "meas.to_volts").unwrap().seen_from(Some(file)), seen, "{file}");
+    }
 }

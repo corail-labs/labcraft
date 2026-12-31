@@ -1,0 +1,25 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "ok",
+  "summary": {
+    "errors": 0,
+    "warnings": 1
+  },
+  "diagnostics": [
+    {
+      "code": "LC0111",
+      "severity": "warning",
+      "file": "meas/labcraft.toml",
+      "span": {
+        "start": {
+          "line": 4,
+          "column": 24
+        },
+        "end": {
+          "line": 4,
+          "column": 33
+        }
+      }
+    }
+  ]
+}

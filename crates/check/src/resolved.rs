@@ -146,6 +146,8 @@ pub struct Resolved {
     outputs_at: HashMap<Id, PlacedOutput>,
     /// Those of these entries that name an error on the bottom line of its frame (`LC5006`), in a function with an error too.
     bottom_errors: HashSet<Id>,
+    /// The names written that another library keeps for itself (`LC2027`), by the id of the path: what they name stays bound.
+    private_names: HashSet<Id>,
 }
 
 impl Resolved {
@@ -168,7 +170,16 @@ impl Resolved {
             bottom_errors: HashSet::new(),
             notches: HashMap::new(),
             crossings: HashMap::new(),
+            private_names: HashSet::new(),
         }
+    }
+
+    pub(crate) fn keep_private(&mut self, path: Id) {
+        self.private_names.insert(path);
+    }
+
+    pub(crate) fn is_kept_private(&self, path: Id) -> bool {
+        self.private_names.contains(&path)
     }
 
     pub(crate) fn set(&mut self, id: Id, meaning: Meaning) {

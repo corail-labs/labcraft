@@ -3568,9 +3568,11 @@ impl Ide {
                     let first = before.is_none();
                     // The glide when the file of the function changed; the first drawing of a tab opens readable (notation 7).
                     drawn.canvas.set_drawing(drawing.clone(), shown.glide && !first);
-                    let library = structures::library_in(&self.callables.catalog, &file_of(view, function).unwrap_or_default());
+                    let file = file_of(view, function);
+                    let library = structures::library_in(&self.callables.catalog, file.as_deref().unwrap_or_default());
                     let held = drawn.canvas.structure_held();
-                    if let Some(new) = held.and_then(|held| structures::again(held, &drawn.canvas, &self.callables.catalog, &library)) {
+                    let catalog = self.callables.seen_from(file.as_deref());
+                    if let Some(new) = held.and_then(|held| structures::again(held, &drawn.canvas, &catalog, &library)) {
                         drawn.canvas.hold_again(new);
                     }
                     if first {
@@ -4797,7 +4799,8 @@ impl Ide {
             Some(picked) => insert::names_with(picked, shown),
             None => shown,
         };
-        let arms = structures::arms(from, &self.callables.catalog, &structures::library_in(&self.callables.catalog, file), &taken);
+        let library = structures::library_in(&self.callables.catalog, file);
+        let arms = structures::arms(from, &self.callables.seen_from(Some(file)), &library, &taken);
         structures::write_arms(file, &structure, &arms)
     }
 
@@ -5045,6 +5048,7 @@ impl Ide {
             // A folder of the project with the name of a shipped library replaces it (cli.md 3).
             .filter(|callable| {
                 callable.kind == "type"
+                    && callable.seen_from(Some(file))
                     && (library.is_empty() || !callable.library.is_empty())
                     && !(callable.shipped() && replaced(&callable.library))
             })
@@ -5233,7 +5237,7 @@ impl Ide {
     /// The list of quick insertion, while it is open: a choice is one step, the node and its wire (notation 2.6).
     fn show_quick(&mut self, ctx: &egui::Context, host: &dyn Host, view: &Published) {
         let Some(mut list) = self.quick.take() else { return };
-        let catalog = self.callables.catalog.clone();
+        let catalog = self.callables.seen_from(Some(&list.file));
         let theme = self.theme();
         let (callables, file) = (&mut self.callables, list.file.clone());
         let mut block =
@@ -8368,7 +8372,7 @@ impl Content<'_> {
         // A function of a shipped library is read only, and says so (ide.md 3 and 4).
         let shipped = view.is_shipped(function);
         shown.words = self.ide.menu_words.clone();
-        shown.catalog = self.ide.callables.catalog.clone();
+        shown.catalog = self.ide.callables.seen_from(file.as_deref());
         shown.read_only = shipped.then_some(SHIPPED_READ_ONLY);
         shown.marks = marks;
         drawn.canvas.cover(covered);
@@ -8813,7 +8817,7 @@ impl Content<'_> {
                     if let Some(file) = file_of(view, function) {
                         let library = structures::library_in(&self.ide.callables.catalog, &file);
                         let callables = &self.ide.callables;
-                        let values = picks::values(&callables.catalog, &callables.categories, &ty, category, &library);
+                        let values = picks::values(&callables.seen_from(Some(&file)), &callables.categories, &ty, category, &library);
                         let canvas = self.ide.canvas_focus.as_ref().filter(|(focused, _)| focused == function).map(|(_, id)| *id);
                         let at = at.or(self.ide.pointer).or_else(|| self.ide.canvas_rect.map(|rect| rect.center())).unwrap_or_default();
                         self.ide.picks = Some(picks::PickList::new((function.to_owned(), file), kind, values, current, at, canvas));

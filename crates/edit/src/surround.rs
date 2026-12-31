@@ -964,6 +964,8 @@ pub fn match_arms(kind: &TypeKind, chosen: &mut BTreeSet<String>) -> Option<Vec<
     match kind {
         TypeKind::Bool => Some(vec!["true".to_owned(), "false".to_owned()]),
         TypeKind::Integer | TypeKind::Text | TypeKind::Unknown => Some(vec![WILDCARD.to_owned()]),
+        // One that the file cannot name (spec 4.4) comes without its variants.
+        TypeKind::Enum { variants, .. } if variants.is_empty() => Some(vec![WILDCARD.to_owned()]),
         TypeKind::Enum { variants, .. } => Some(arms_of(variants, chosen)),
         TypeKind::Error | TypeKind::Array | TypeKind::Other => None,
     }

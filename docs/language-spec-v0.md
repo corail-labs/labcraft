@@ -438,9 +438,8 @@ fn spectrum(samples: [f64[V]], rate: f64[Hz]) -> (magnitude: [f64[V]], err: erro
 
 ### 4.2 The manifest of a library
 
-`check` reads what follows ([cli.md](cli.md) 3), but for `private` (4.4), which changes nothing yet: it is planned for release
-0.10.0, with the commands and the pages of the window that write a manifest
-([acceptance-0.10.0.md](acceptance-0.10.0.md)).
+`check` reads what follows ([cli.md](cli.md) 3). The commands and the pages of the window that write a manifest are planned for
+release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)).
 
 A folder with a manifest alone is a library too, with nothing in it yet.
 
@@ -521,7 +520,7 @@ project.
 - **Other sources.** An entry with `git` or `version` and no `path` is reserved for the package manager (D-25): this
   version refuses it (`LC0108`) and says that it needs a newer LabCraft. It is never ignored.
 
-### 4.4 Private functions and types *(planned)*
+### 4.4 Private functions and types
 
 `private = ["to_volts"]` in the manifest names functions and types of the library that only the files directly in its
 folder can name. Its sub-libraries are other libraries, and cannot; each has its own list, in its own manifest.
@@ -1601,7 +1600,7 @@ to it.
 | Running external functions (4.1), except `extern rust`, which runs; they are all read and checked | M8 |
 | The containers of the panel (11.5), a property of an element changed by the program, the kinds of a library | M3 |
 | `ref<T>` and its access structure (8.1, Q-19) | M2 |
-| Private functions and types (4.4), the commands that write a manifest (4.2, 4.3) | M2 |
+| The commands that write a manifest (4.2, 4.3) | M2 |
 | A library taken from a git address or a registry, by version, with a lock file (4.3, D-25) | M11 |
 | Maps and sets (6.4) | M2 |
 | Timed loops, cyclic tasks (6.4) | Horizon 2 |

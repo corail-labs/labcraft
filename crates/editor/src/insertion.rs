@@ -162,6 +162,12 @@ pub enum Row {
 
 impl Catalog {
     pub fn new(listed: &[Listed]) -> Catalog {
+        Catalog::seen(listed, &|_| true)
+    }
+
+    /// The catalog without the entries that `named` refuses, which the function shown cannot name (spec 4.4). A value of such a
+    /// type still goes along a wire: the type is known, an alias followed, an enumeration without its variants.
+    pub fn seen(listed: &[Listed], named: &dyn Fn(&Listed) -> bool) -> Catalog {
         let mut aliases = HashMap::new();
         let mut entries = Vec::new();
         let mut enumerations = HashMap::new();
@@ -175,6 +181,10 @@ impl Catalog {
             }
             let name = full_name(item);
             let typed = &item.typed;
+            let hidden = !named(item);
+            if hidden && item.kind != "type" {
+                continue;
+            }
             let entry = |call: String, kind: EntryKind, inputs: Vec<Slot>| Entry {
                 call,
                 library: item.library.clone(),
@@ -192,6 +202,12 @@ impl Catalog {
                 continue;
             }
             types.insert(name.clone());
+            if hidden && typed.is.is_none() {
+                if !typed.variants.is_empty() {
+                    enumerations.insert(name, (Vec::new(), false));
+                }
+                continue;
+            }
             let itself = Slot { name: name.clone(), ty: SlotTy::Named(name.clone()), required: true, variadic: false };
             if !typed.fields.is_empty() {
                 let fields = typed.fields.iter().map(|field| Slot { required: true, ..slot(field) }).collect();

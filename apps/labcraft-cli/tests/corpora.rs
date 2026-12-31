@@ -48,8 +48,8 @@ fn codes() -> BTreeMap<String, (String, bool)> {
 
 /// The cases of scenario 2 are those of its codes; the others are those of scenarios 4 and 5 of 0.6.0, the kinds of the panel
 /// and the element parameters, which has several cases of one code, of scenario 4 of 0.7.0, `events`, of scenario 6 of 0.7.0, a
-/// `for` that stops early, of scenario 7 of 0.7.0, the promise of `atomic`, of scenario 5 of 0.8.0, a wire with an open end, and of scenario 8 of 0.10.0, a
-/// library that is not there.
+/// `for` that stops early, of scenario 7 of 0.7.0, the promise of `atomic`, of scenario 5 of 0.8.0, a wire with an open end, of scenario 8 of 0.10.0, a
+/// library that is not there, and of its scenario 4, what a library keeps private, which has a case for each way to write its name.
 #[test]
 fn each_code_of_scenario_2_has_one_case() {
     let s2: BTreeSet<String> = codes().into_iter().filter(|(_, (_, s2))| *s2).map(|(code, _)| code).collect();
@@ -74,6 +74,9 @@ fn each_code_of_scenario_2_has_one_case() {
     let edges = ["LC5006", "LC5026"].map(str::to_owned);
     // Scenario 8 of 0.10.0: a library of `dependencies` that is not there.
     let linked = ["LC0109"].map(str::to_owned);
+    // Scenario 4 of 0.10.0: a call from the project and from a sub-library, a reference, a type; a private type of a public function; a
+    // name that is nothing.
+    let private = ["LC2027", "LC2027", "LC2027", "LC2027", "LC2028", "LC0111"].map(str::to_owned);
     let mut wanted: Vec<String> = s2
         .into_iter()
         .chain(panel)
@@ -85,6 +88,7 @@ fn each_code_of_scenario_2_has_one_case() {
         .chain(open)
         .chain(edges)
         .chain(linked)
+        .chain(private)
         .collect();
     wanted.sort();
     assert_eq!(found, wanted);
@@ -99,6 +103,12 @@ fn the_span_points_at_the_fault() {
         ("a-library-that-is-not-there", "meas"),
         ("a-mode-that-is-no-mode", "mode: pressed"),
         ("a-notch-that-nothing-reads", "input sum.offset at 80"),
+        ("a-private-function-as-a-value", "meas.to_volts"),
+        ("a-private-function-called-from-a-sub-library", "meas.to_volts"),
+        ("a-private-function-called-from-the-project", "meas.to_volts"),
+        ("a-private-name-that-is-nothing", "\"to_amps\""),
+        ("a-private-type-in-a-signature", "meas.Range"),
+        ("a-private-type-of-a-public-function", "Range"),
         ("a-wire-left-open", "wire gap -> ? via (320, 128) at (400, 200)"),
         ("an-argument-the-kind-does-not-take", "history: 100"),
         ("an-element-argument-of-no-element", "stop_button"),

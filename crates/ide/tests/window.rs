@@ -5711,7 +5711,7 @@ fn palette_search(harness: &mut Harness<'_, State>, text: &str) {
                 // Its placeholder while empty, what was searched before otherwise.
                 let found = node.accesskit_node();
                 found.placeholder() == Some("Search a function")
-                    || matches!(found.value().as_deref(), Some("core.add" | "lab.cell" | "lab.wide" | "core"))
+                    || matches!(found.value().as_deref(), Some("core.add" | "lab.cell" | "lab.wide" | "lab" | "core"))
             })
             .map(|node| node.rect().center())
             .unwrap_or_else(|| panic!("no search in `Palette`"))
@@ -5719,7 +5719,8 @@ fn palette_search(harness: &mut Harness<'_, State>, text: &str) {
     // `Palette` shares its dock with other panels: its tab shows it.
     let shown = harness.query_all_by_role(egui::accesskit::Role::TextInput).any(|node| {
         let found = node.accesskit_node();
-        found.placeholder() == Some("Search a function") || matches!(found.value().as_deref(), Some("core.add" | "lab.cell" | "lab.wide" | "core"))
+        found.placeholder() == Some("Search a function")
+            || matches!(found.value().as_deref(), Some("core.add" | "lab.cell" | "lab.wide" | "lab" | "core"))
     });
     if !shown {
         let tab = harness.query_all_by_label("Palette").last().map(|node| node.rect().center()).unwrap_or_else(|| panic!("no `Palette`"));
@@ -6373,3 +6374,23 @@ mod where_constants_go;
 mod wires;
 #[path = "window/zoom.rs"]
 mod zoom;
+
+/// Scenario 4 of 0.10.0, point 6: `Palette` gives a private function while a function of its library is shown, and not for a function
+/// outside it (ide.md 4).
+#[test]
+fn the_palette_gives_a_private_function_to_its_library_alone() {
+    let files = [("/p/lab/cell.lcf", CELL), ("/p/lab/wide.lcf", WIDE), ("/p/lab/labcraft.toml", "private = [\"cell\"]\n")];
+    let mut harness = harness(fake_with(&files));
+    steps(&mut harness, 4);
+    palette_search(&mut harness, "lab");
+    let cells = |harness: &Harness<'_, State>| ["lab.cell", "lab.wide"].map(|call| palette_cell(harness, call).is_some());
+    assert_eq!(cells(&harness), [false, true], "`main` is shown");
+    shot(&mut harness, "palette-private-outside");
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"lab.wide\"}");
+    steps(&mut harness, 6);
+    assert_eq!(cells(&harness), [true, true], "`lab.wide` is shown");
+    shot(&mut harness, "palette-private-inside");
+    run_in_palette(&mut harness, "view.show_function {\"function\": \"main\"}");
+    steps(&mut harness, 6);
+    assert_eq!(cells(&harness), [false, true], "`main` again");
+}

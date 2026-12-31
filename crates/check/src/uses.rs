@@ -888,7 +888,7 @@ fn values_read(operand: &Operand, resolved: &Resolved, found: &mut Vec<Id>) {
 }
 
 /// The paths of a type written, those of what it holds included.
-fn paths_of(ty: &TypeExpr) -> Vec<&Path> {
+pub(crate) fn paths_of(ty: &TypeExpr) -> Vec<&Path> {
     let (mut found, mut pending) = (Vec::new(), vec![ty]);
     while let Some(ty) = pending.pop() {
         match ty {

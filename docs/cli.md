@@ -133,14 +133,15 @@ is a library: it checks with no diagnostic, and `use` finds it.
 
 **Its manifest**, `labcraft.toml`, is read whole (spec 4.2), whichever rule below found the library: a function marked
 `always` runs, one marked `atomic` holds its resources (spec 8.1), and `diagram` draws the blocks of its functions
-by its `[mask]` (spec 11.3). `private` is read and changes nothing yet (spec 4.4). A manifest
+by its `[mask]` (spec 11.3). What it lists in `private`, only the files directly in its folder can name (spec 4.4). A manifest
 that cannot be read (not TOML, larger than `--max-file-size`) is a warning, `LC0106`, and none of it is read: its
 `dependencies` are unknown (`LC2004` in the files that use them). In a
 library that declares a native function, which only it may mark `always`, or a function written in
 LabCraft that receives a resource, which only it may mark `atomic`, it is the error
 `LC0105` instead, so that a run that reaches that library never goes on without its `always` or its `atomic` and
 without a word, even as a dependency. One that reads and says something wrong of `name`, `always`, `atomic` or
-`resources` is `LC0105`; a key that a manifest does not have, or that is of the wrong kind, is the warning `LC0110`; what
+`resources`, or whose `private` is not a list of names, is `LC0105`; a name in `private` that the library does not have is the
+warning `LC0111`; a key that a manifest does not have, or that is of the wrong kind, is the warning `LC0110`; what
 its `[mask]` cannot say is the warning `LC0107`,
 and the blocks keep that field's default. In a library shipped with LabCraft, each of these is `LC0105`, as is a manifest
 without a `name` or a `version`, or with `dependencies`. Its `name` is that of its folder, whatever the path
@@ -403,12 +404,13 @@ section 3), not a diagnostic.
 | `LC0102` | error | Format version not supported: any integer other than the exact text `1`, such as a newer one (`labcraft 99999`), `0` or `01` | 2, 14.2 |
 | `LC0103` | error | Declaration in the wrong kind of file: a `fn` in a `.lct`, a `type` in a `.lcf` | 2 |
 | `LC0104` | error | `panel`, `layout`, `icon`, `terminals` or `outline` section in a type file | R-19 |
-| `LC0105` | error | Manifest of a shipped library that is wrong in any way, or that lacks its `name` or its `version`, or that has `dependencies`; manifest of a library that declares a native function or a function written in LabCraft that receives a resource, that cannot be read; manifest of any library that names another library than its folder, gives `name`, `always`, `atomic` or `resources` of the wrong kind (`name = 1`, `always = "close"`, `atomic = "query"`), an `always` on something other than a native function of the library, an `atomic` on something other than a function of the library written in LabCraft that receives a resource (spec 8.1), or a resource that is not an opaque type of it | 1, 7.2, 8.1 |
+| `LC0105` | error | Manifest of a shipped library that is wrong in any way, or that lacks its `name` or its `version`, or that has `dependencies`; manifest of a library that declares a native function or a function written in LabCraft that receives a resource, that cannot be read; manifest of any library that names another library than its folder, gives `name`, `always`, `atomic`, `resources` or `private` of the wrong kind (`name = 1`, `always = "close"`, `atomic = "query"`, `private = "to_volts"`: everything is then public, and the error is on the key), an `always` on something other than a native function of the library, an `atomic` on something other than a function of the library written in LabCraft that receives a resource (spec 8.1), or a resource that is not an opaque type of it | 1, 4.4, 7.2, 8.1 |
 | `LC0106` | warning | Manifest of a user library without a native function, and without a function that receives a resource, that cannot be read (not TOML, not UTF-8, larger than `--max-file-size`, a symbolic link, an error of the system): none of it is read, neither `always`, nor `atomic`, nor `resources`, nor `[mask]` | 1, 7.2, 8.1, 11.3 |
 | `LC0107` | warning | Table `[mask]` of a manifest that cannot say something: `mask` that is not a table, a field that the mask does not know, a value that it refuses (a colour that is not `#RRGGBB`, a `band_place` other than `inside`, `above` or `hidden`, a `band` empty, of more than 64 characters, or holding a line break or another control character, an `outline` that does not read or that is an error as a section, `LC5016`); the field keeps its default | 11.3 |
 | `LC0108` | error | Entry of `dependencies` with no path that every computer can read: an absolute path, a drive, a `\`, a network name (`//server`), an empty path, or one of more than 4096 bytes or 64 names *(proposed)*, no `path` (`git` and `version` need a newer LabCraft), or a name that no `use` can write. On the name of the entry, in the manifest | 4.3 |
 | `LC0109` | error | Library of `dependencies` that is not there: no folder at its path, or a symbolic link on the way, or a folder that holds no library or one of another name; on the web page, any path that leaves the project. The message says where the path leads. On the name of the entry, once: the files that use it say nothing, and only a run that reaches one of them is refused | 4.3 |
 | `LC0110` | warning | Key that a manifest does not have, a value of the wrong kind (`version = "1.2"`, a list `dependencies = ["visa"]`), or a key of an entry of `dependencies` beside its `path`: it is not read. On the key, or on the name of the entry. The keys reserved by spec 4.2 say nothing | 4.2, 4.3 |
+| `LC0111` | warning | Name in the list `private` of a manifest that is neither a function nor a type of its library. On the name, quotes included. A name that a file which does not read may declare says nothing | 4.4 |
 | `LC0112` | warning | Entry of `dependencies` that takes the place of a library shipped with LabCraft in the project. On the name of the entry | 4.3 |
 
 ### Syntax: `LC10`
@@ -452,6 +454,8 @@ section 3), not a diagnostic.
 | `LC2024` | error | Two functions, or two types, of one library, or two folders side by side, whose names differ only by their case or their spelling (`Scale` and `scale`). Once, on the last one in the order of the paths, with the others in `related` | R-22 |
 | `LC2025` | error | Function, type or folder with a name that Windows keeps for a device: `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, whatever their case and their extension: Git for Windows refuses such a file. Such a declaration has no `LC2023` | R-22 |
 | `LC2026` | error | Name of `dependencies` that is also that of the project, or of a folder of it that is a library or holds some, or that two manifests give to two folders: one name is one library. On the name of the entry, with the first one in `related` | 4.3 |
+| `LC2027` | error | Name of a function or of a type that is in the list `private` of its library, written in a file that is not directly in the folder of that library: a call, a reference, a type, a construction or a variant of a private type. Each time it is written, on the whole path (`meas.to_volts`, `meas.Mode.Fast`), with the name in the list of the manifest, quotes included, in `related`. Nothing more is said of the name: what it means is known. It has no `wires`, as `LC2002` has none: the name is at fault, not the terminal that it goes to. No fix yet: the one that makes the name public comes with the command `library.set_private` (commands.md 9.12) | 4.4 |
+| `LC2028` | warning | Private type written in the signature of a public function, or in a public type, of its library. Once for each such type in a declaration, on the first place that names it, with nothing in `related` | 4.4 |
 
 ### Calls: `LC21`
 

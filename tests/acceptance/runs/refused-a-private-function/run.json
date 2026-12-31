@@ -1,0 +1,7 @@
+{
+  "function": "quick_look",
+  "folder": "tests/acceptance/runs/refused-a-private-function",
+  "args": {
+    "raw": 24
+  }
+}

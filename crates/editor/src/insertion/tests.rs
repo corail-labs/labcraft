@@ -644,3 +644,22 @@ fn a_kind_shows_the_types_of_its_table() {
         assert_eq!(found, expected, "{}", kind.name);
     }
 }
+
+/// What the function shown cannot name has no row, and an alias of it is still followed: its values go along a wire (spec 4.4).
+#[test]
+fn a_private_entry_has_no_row_and_its_alias_is_followed() {
+    let volts = json!({ "name": "volts", "type": "meas.Volts", "fit": { "shape": "meas.Volts" }, "required": true });
+    let all = [
+        listed("meas", "meas.read", "function", "fn meas.read() -> (volts: meas.Volts)", json!({ "outputs": [volts] })),
+        listed("meas", "meas.to_volts", "function", "fn meas.to_volts() -> ()", json!({})),
+        listed("meas", "meas.Mode", "type", "type meas.Mode = enum { Fast }", json!({ "variants": [{ "name": "Fast", "values": [] }] })),
+        listed("meas", "meas.Volts", "type", "type meas.Volts = lab.Volts", json!({ "is": { "name": "", "type": "lab.Volts" } })),
+    ];
+    let seen = Catalog::seen(&all, &|listed| listed.name == "meas.read");
+    let calls: Vec<&str> = seen.entries.iter().map(|entry| entry.call.as_str()).collect();
+    assert_eq!(calls, ["meas.read"]);
+    assert_eq!(seen.entry("meas.read"), Catalog::new(&all).entry("meas.read"));
+    // A value of the type goes along a wire: what it is stays known, and not how its variants are written.
+    let mode = seen.enumeration("meas.Mode", "").unwrap();
+    assert!(mode.variants.is_empty() && !mode.whole && seen.lists_type("meas.Volts", ""));
+}

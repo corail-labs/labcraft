@@ -146,7 +146,7 @@ pub(crate) fn root_of(project: Option<&str>, folder: &str) -> (String, String) {
 }
 
 /// The folder of a file of the project, from its root, and its own name.
-fn split_file(file: &str) -> (&str, &str) {
+pub(crate) fn split_file(file: &str) -> (&str, &str) {
     file.rsplit_once('/').unwrap_or(("", file))
 }
 

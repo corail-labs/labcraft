@@ -1,0 +1,9 @@
+labcraft 1
+
+/// The highest voltage of a range.
+fn limit_of(range: Range) -> (limit: f64[V]) {
+    limit = match range {
+        Range.High => yield 100 V
+        Range.Low => yield 10 V
+    }
+}

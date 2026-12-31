@@ -605,7 +605,7 @@ pub struct Reach { functions: Vec<u32>, types: Vec<u32>, unresolved: Vec<Unresol
   whose warnings `Reach::refuses` counts as those of the folder, by the name the file is shown with. When
   `Checked::bodies` lists fewer diagnostics than it counts, those of a reached file may be among the ones it left out:
   the run is refused all the same, by the counts.
-- **What the manifests say**, normalized and in their order, in each `DeclaredLibrary`: `always`, `atomic` (spec 8.1), `resources`, `categories`; and `file`
+- **What the manifests say**, normalized and in their order, in each `DeclaredLibrary`: `always`, `atomic` (spec 8.1), `resources`, `private` (spec 4.4), `categories`; and `file`
   for each function, `type_files` for each type, by index in `Checked::files`. The **defaults** of inputs are the
   operands of the signatures, typed in `Resolved`; those of outputs are the defaults of their types (spec 7.2).
 - **The table of primitive signatures** is public (`check::primitives`), with the value of each default: `none`, `0`,

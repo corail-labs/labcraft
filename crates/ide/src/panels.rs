@@ -2,6 +2,7 @@
 //! fields of `Project`; `Palette`, the functions the project can call, searched; `Run`, the trace of the function shown.
 //! Each shows the window it is given, the one that has focus. `Inspector` is in `inspect.rs`.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
@@ -25,6 +26,7 @@ use crate::context::{line_clicked, line_menu, menu_of_clicked, named, right_clic
 use crate::grid;
 use crate::help_on::{self, On, Topic};
 use crate::host::{Host, Reply};
+use crate::project::split_file;
 use crate::refused::{Fault, NotRun};
 use crate::running::{Lost, RunOn};
 use crate::search::{self, of_callable};
@@ -365,11 +367,18 @@ pub struct Callable {
     pub doc_left_out: bool,
     /// Its file as reports show it (`<labcraft>/visa/open.lcf` for a shipped one); none for a primitive.
     pub file: Option<String>,
+    /// Only the files directly in the folder of its library can name it (spec 4.4).
+    pub private: bool,
     /// Its inputs and outputs, or the fields, variants or alias of a type.
     pub typed: Typed,
 }
 
 impl Callable {
+    /// Whether `file`, that of the function shown, can name it (ide.md 4): a private one only from the folder of its library.
+    pub fn seen_from(&self, file: Option<&str>) -> bool {
+        !self.private || file.zip(self.file.as_deref()).is_some_and(|(file, own)| split_file(file).0 == split_file(own).0)
+    }
+
     fn read(entry: &Value) -> Option<Callable> {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
         Some(Callable {
@@ -380,6 +389,7 @@ impl Callable {
             doc: text("doc"),
             doc_left_out: entry.get("doc").is_some_and(|doc| !doc.is_string()),
             file: text("file"),
+            private: entry.get("private").and_then(Value::as_bool).unwrap_or(false),
             typed: serde_json::from_value(entry.clone()).unwrap_or_default(),
         })
     }
@@ -412,6 +422,10 @@ pub struct Callables {
     pub search: String,
     /// The catalog of quick insertion and of the palette, read from the list (notation 2.6).
     pub catalog: Arc<Catalog>,
+    /// The folders whose library keeps a function or a type of the list private.
+    keepers: HashSet<String>,
+    /// [`Callables::seen_from`] by folder of `keepers`, and for all the others together, made as they are asked for.
+    seen: RefCell<HashMap<Option<String>, Arc<Catalog>>>,
     /// The error categories that the functions listed make, each once, in order: the list of the category of an
     /// `errors.make` (notation 2.7).
     pub categories: Vec<String>,
@@ -557,22 +571,40 @@ impl Callables {
                     .and_then(Value::as_array)
                     .map(|entries| entries.iter().filter_map(Callable::read).collect())
                     .unwrap_or_default();
-                let listed: Vec<insertion::Listed> = self
-                    .list
-                    .iter()
-                    .map(|callable| insertion::Listed {
-                        name: callable.name.clone(),
-                        library: callable.library.clone(),
-                        kind: callable.kind.clone(),
-                        signature: callable.signature.clone(),
-                        file: callable.file.clone(),
-                        typed: callable.typed.clone(),
-                    })
-                    .collect();
-                self.catalog = Arc::new(Catalog::new(&listed));
+                self.catalog = Arc::new(Catalog::new(&self.listed()));
+                let private = self.list.iter().filter(|callable| callable.private).filter_map(|callable| callable.file.as_deref());
+                self.keepers = private.map(|file| split_file(file).0.to_owned()).collect();
+                self.seen.get_mut().clear();
             }
             Err(error) => self.failure = Some(error.message),
         }
+    }
+
+    fn listed(&self) -> Vec<insertion::Listed> {
+        let listed = |callable: &Callable| insertion::Listed {
+            name: callable.name.clone(),
+            library: callable.library.clone(),
+            kind: callable.kind.clone(),
+            signature: callable.signature.clone(),
+            file: callable.file.clone(),
+            typed: callable.typed.clone(),
+        };
+        self.list.iter().map(listed).collect()
+    }
+
+    /// The catalog of what `file`, that of the function shown, can name: what is offered to it. The whole one in a project that
+    /// keeps nothing private.
+    pub fn seen_from(&self, file: Option<&str>) -> Arc<Catalog> {
+        if self.keepers.is_empty() {
+            return self.catalog.clone();
+        }
+        let make = || {
+            let hidden: HashSet<&str> =
+                self.list.iter().filter(|callable| !callable.seen_from(file)).map(|callable| callable.name.as_str()).collect();
+            Arc::new(Catalog::seen(&self.listed(), &|listed| !hidden.contains(listed.name.as_str())))
+        };
+        let folder = file.map(|file| split_file(file).0).filter(|folder| self.keepers.contains(*folder)).map(str::to_owned);
+        self.seen.borrow_mut().entry(folder).or_insert_with(make).clone()
     }
 
     /// The block of the function dragged from the palette: asked at the frame after the drag starts, and given to the drag
@@ -765,10 +797,11 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>, k
         .list
         .iter()
         .enumerate()
+        .filter(|(_, callable)| callable.seen_from(file))
         .filter_map(|(at, callable)| Catalog::search(callables.search.trim(), &call_of(callable), &callable.library).map(|score| (score, at)))
         .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let catalog = callables.catalog.clone();
+    let catalog = callables.seen_from(file);
     let Callables { list: callables_list, ghost, blocks, search, truncated, .. } = callables;
     blocks.file = drawn_in.map(str::to_owned);
     let grid = !*list;
@@ -808,7 +841,7 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>, k
         taken = structures(ui, search.trim(), grid, theme);
         if search.trim().is_empty() {
             let mut by_library: BTreeMap<&str, Vec<&Callable>> = BTreeMap::new();
-            for callable in callables_list.iter() {
+            for callable in callables_list.iter().filter(|callable| callable.seen_from(file)) {
                 by_library.entry(callable.library.as_str()).or_default().push(callable);
             }
             for (library, listed) in by_library {

@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 
 mod mask;
 mod members;
+pub(crate) mod private;
 mod search;
 mod uses;
 pub(crate) use mask::set_mask;
@@ -1087,7 +1088,7 @@ impl Judge for SessionJudge<'_> {
         if let Some((library_of, library, name)) = primitive_of(&segments)
             && (!library_of.gives_way() || !self.replaced(file, library_of))
         {
-            return Self::primitive_callable(library_of, library, name).map_or_else(|| Lookup::Unknown(self.nearest(call)), Lookup::Found);
+            return Self::primitive_callable(library_of, library, name).map_or_else(|| Lookup::Unknown(self.nearest(file, call)), Lookup::Found);
         }
         if let Some(found) = self.checked().and_then(|(checked, names)| find_in(checked, names, file, &segments)) {
             return Lookup::Found(found);
@@ -1101,7 +1102,7 @@ impl Judge for SessionJudge<'_> {
                 return Lookup::Found(found);
             }
         }
-        Lookup::Unknown(self.nearest(call))
+        Lookup::Unknown(self.nearest(file, call))
     }
 
     fn resolved(&self, file: &str, call: &str) -> Option<Callable> {
@@ -1430,8 +1431,8 @@ impl SessionJudge<'_> {
         Some(self.check_with(&files))
     }
 
-    /// The name of a call nearest to `call`.
-    fn nearest(&self, call: &str) -> Vec<String> {
+    /// The name nearest to `call` of what `file` can call: not what another library keeps for itself (spec 4.4).
+    fn nearest(&self, file: &str, call: &str) -> Vec<String> {
         let checked = self.checked().map(|(checked, _)| checked);
         let mut known: Vec<String> = PRIMITIVES
             .iter()
@@ -1439,8 +1440,10 @@ impl SessionJudge<'_> {
             .map(|found| format!("{}.{}", found.library.as_str(), found.name))
             .collect();
         if let Some((checked, names)) = self.checked() {
+            let own = checked.files.iter().find(|candidate| candidate.shown == file).and_then(|found| checked.libraries.get(found.library as usize));
+            let own = own.map(|library| library.id);
             for library in checked.libraries.iter().filter(|library| library.seen) {
-                for name in library.functions.keys().chain(library.types.keys()) {
+                for name in library.functions.keys().chain(library.types.keys()).filter(|name| !library.hides(**name, own)) {
                     let name = names.resolve(*name);
                     known.push(if library.called.is_empty() { name.to_owned() } else { format!("{}.{name}", library.called) });
                 }
@@ -1959,8 +1962,16 @@ pub(crate) fn rename_declaration(session: &mut Session, author: &Author, command
             });
         }
     }
-    write_changes(session, &changes, false)?;
     let old_name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    // The list `private` of its library follows it (commands.md 9.12).
+    changes.extend(private::renamed(session, &shown, &name)?);
+    if let Err(error) = write_changes(session, &changes, false) {
+        // Each file is given back, so that nothing is half done; one that the system refuses still holds what it held.
+        for change in &changes {
+            let _ = write_changes(session, std::slice::from_ref(change), true);
+        }
+        return Err(error);
+    }
     session.view.declaration_renamed(&shown, &name, &new_shown);
     let step = record(session, author, command.label.to_owned(), changes.clone());
     if let Some(number) = step {
@@ -2034,7 +2045,7 @@ pub(crate) fn note(session: &mut Session, change: &Change, backwards: bool) {
 }
 
 /// Writes the bytes after each change, or before for undo; `None` removes the file.
-fn write_changes(session: &mut Session, changes: &[Change], backwards: bool) -> Result<(), CommandError> {
+pub(crate) fn write_changes(session: &mut Session, changes: &[Change], backwards: bool) -> Result<(), CommandError> {
     if changes.is_empty() {
         return Ok(());
     }
