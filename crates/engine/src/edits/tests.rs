@@ -19,6 +19,7 @@ mod kept_entries;
 mod members;
 mod next_outputs;
 mod notches;
+mod outputs;
 mod search;
 mod unknown_names;
 mod uses;

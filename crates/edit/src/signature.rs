@@ -55,6 +55,14 @@ impl Terminal {
         }
     }
 
+    /// The output that `output scaled.latest` names (spec 11): its structure, as a node is named, and the name that its line gives to it.
+    pub(crate) fn output_of(&self) -> Option<(&str, &str)> {
+        match self {
+            Terminal::Input(_) => None,
+            Terminal::Output(name) => name.rsplit_once('.'),
+        }
+    }
+
     fn side(&self) -> &'static str {
         match self {
             Terminal::Input(_) => "input",

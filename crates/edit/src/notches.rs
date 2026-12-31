@@ -53,8 +53,9 @@ pub(crate) fn named(edit: &Edit, function: &Function) -> HashMap<Id, NotchOf> {
 }
 
 /// After a command: each entry that the text had takes the names that its structure and its value have now, or goes with them. A structure
-/// that has no name left gets a label, as one that is moved does.
+/// that has no name left gets a label, as one that is moved does. The entries of the outputs of structures follow with them.
 pub(crate) fn follow(edit: &mut Edit) -> Result<(), EditError> {
+    crate::outputs::follow(edit)?;
     if edit.notches.is_empty() {
         return Ok(());
     }

@@ -1533,6 +1533,33 @@ fn the_notches_are_kept_in_order() {
     );
 }
 
+/// The height of an output of a structure (spec 5.2, 11): after the notches, by structure then by output, before the nodes.
+#[test]
+fn the_outputs_of_the_structures_are_kept_in_order() {
+    let function = "labcraft 1\n\nfn f(x: f64, k: f64) -> (y: f64) {\n    a, z = match x {\n        _ => yield (k, k)\n    }\n    #all: c, b = for i in 0..3 {\n        collect i\n        last i\n    }\n    y = h(a, z, b, c)\n}\n\n";
+    assert_canonical(
+        &format!(
+            "{function}layout {{\nnode a at (5, 5)\noutput a.z at 0_40\noutput a.a at -8 // low\noutput #all.c at 48\noutput #all.b at 90\ninput a.k at 3\noutput y at 9\n}}\n"
+        ),
+        &format!(
+            "{function}layout {{\n    output y at 9\n    input a.k at 3\n    output #all.b at 90\n    output #all.c at 48\n    output a.a at -8 // low\n    output a.z at 40\n    node a at (5, 5)\n}}\n"
+        ),
+    );
+}
+
+/// One file tells that a name is no structure or that its line gives no such output; whether the output has a height is for `check`.
+#[test]
+fn an_output_of_nothing_is_removed() {
+    let function = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    a, _ = for i in 0..3, carry s = x {\n        k = g(i, s)\n        next s = k\n        last k\n    }\n    b = a\n    y = h(b)\n}\n\n";
+    for stale in ["output a.nowhere at 1", "output nowhere.a at 1", "output y.y at 1", "output #a.a at 1", "output a.b at 1", "output a.k at 1"] {
+        let result = formatted(&format!("{function}layout {{\n    {stale}\n}}\n"));
+        assert_eq!(result.text, format!("{}\n", function.trim_end()), "{stale}");
+    }
+    for kept in ["output a.a at 1", "output a.s at 1"] {
+        assert_stays(&format!("{function}layout {{\n    {kept}\n}}\n"));
+    }
+}
+
 /// One file tells that a name is no structure or no value; whether the value can enter is for `check` (spec 11).
 #[test]
 fn a_notch_of_nothing_is_removed() {

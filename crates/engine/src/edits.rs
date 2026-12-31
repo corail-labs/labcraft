@@ -1223,6 +1223,11 @@ impl Judge for SessionJudge<'_> {
         self.with_typed(file, text, found).flatten().unwrap_or_default()
     }
 
+    fn bottom_errors(&self, file: &str, text: &str) -> HashSet<labcraft_graph::Id> {
+        let found = |checked: &Checked, _: &Interner, index: usize| checked.files.get(index).map(|found| found.resolved.bottom_errors().clone());
+        self.with_typed(file, text, found).flatten().unwrap_or_default()
+    }
+
     fn template(&self, literal: &str) -> Result<Vec<String>, String> {
         labcraft_check::template_read(&labcraft_check::read_escapes(literal))
     }

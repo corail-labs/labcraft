@@ -47,6 +47,7 @@ mod model;
 mod names;
 mod notches;
 mod open;
+mod outputs;
 mod panel;
 mod parts;
 mod places;
@@ -229,7 +230,8 @@ pub enum Op {
         inside: Option<String>,
         size: Option<Point>,
     },
-    /// `terminal.move`: `input x at y`, `output x at y`, or `input total.k at y` for a notch.
+    /// `terminal.move`: `input x at y`, `output x at y`, `input total.k at y` for a notch, or `output scaled.latest at y` for an output of a
+    /// structure.
     TerminalMove {
         file: String,
         terminal: Terminal,
@@ -911,6 +913,13 @@ pub trait Judge {
         HashSet::new()
     }
 
+    /// The entries of `layout`, by their ids in `text`, that name the error that a structure keeps on the bottom line of its frame, in `file`
+    /// when its text is `text`, the rest of the project as it is ([`labcraft_check::Resolved::bottom_errors`]).
+    fn bottom_errors(&self, file: &str, text: &str) -> HashSet<labcraft_graph::Id> {
+        let _ = (file, text);
+        HashSet::new()
+    }
+
     /// Where the drawing of `file`, when its text is `text`, places each node, in its frame: what a move by `[dx, dy]`
     /// of a node placed automatically starts from (architecture 12.3). None when the function is not drawn.
     fn places(&self, file: &str, text: &str) -> Vec<Place> {
@@ -1254,9 +1263,10 @@ fn applied(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Result
         Op::NodeMove { nodes, by, .. } => layout::move_nodes(&mut edit, judge, nodes, *by, &mut edited)?,
         Op::NodePlace { node, at, .. } => layout::place_node(&mut edit, judge, node, *at, &mut edited)?,
         Op::NodeReframe { nodes, within, at, through, .. } => reframe::reframe(&mut edit, judge, nodes, within, *at, through, &mut edited)?,
-        Op::TerminalMove { terminal, y, .. } => match terminal.notch() {
-            Some(notch) => notches::place(&mut edit, judge, notch, *y, &mut edited)?,
-            None => layout::move_terminal(&mut edit, terminal, *y, &mut edited)?,
+        Op::TerminalMove { terminal, y, .. } => match (terminal.notch(), terminal.output_of()) {
+            (Some(notch), _) => notches::place(&mut edit, judge, notch, *y, &mut edited)?,
+            (None, Some(output)) => outputs::place(&mut edit, judge, output, *y, &mut edited)?,
+            (None, None) => layout::move_terminal(&mut edit, terminal, *y, &mut edited)?,
         },
         Op::FrameResize { inside, size, .. } => layout::resize(&mut edit, judge, inside.as_deref(), size.as_ref().copied(), &mut edited)?,
         Op::NodeSetView { nodes, view, .. } => layout::set_view(&mut edit, judge, nodes, *view, &mut edited)?,

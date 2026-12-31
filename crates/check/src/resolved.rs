@@ -100,6 +100,17 @@ pub struct PlacedNotch {
     pub read: bool,
 }
 
+/// The output of a structure that an entry `output scaled.latest at y` of `layout` places (spec 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlacedOutput {
+    /// The statement of the structure.
+    pub structure: Id,
+    /// The target that the output binds.
+    pub value: Id,
+    /// Its place among the targets of the line.
+    pub place: usize,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resolved {
     meanings: Vec<Meaning>,
@@ -130,6 +141,11 @@ pub struct Resolved {
     crossings: HashMap<Id, (Id, Id)>,
     /// Those of these entries whose value depends on what the structure gives (`LC5006`), in a function with an error too.
     notches_in_a_cycle: HashSet<Id>,
+    /// What each entry `output scaled.latest at y` of the `layout` section names (spec 11), by the id of the item. None for an entry that
+    /// names no output with a height of its own (`LC5004`, `LC5006`).
+    outputs_at: HashMap<Id, PlacedOutput>,
+    /// Those of these entries that name an error on the bottom line of its frame (`LC5006`), in a function with an error too.
+    bottom_errors: HashSet<Id>,
 }
 
 impl Resolved {
@@ -148,6 +164,8 @@ impl Resolved {
             refused_formats: HashSet::new(),
             refused_wires: HashSet::new(),
             notches_in_a_cycle: HashSet::new(),
+            outputs_at: HashMap::new(),
+            bottom_errors: HashSet::new(),
             notches: HashMap::new(),
             crossings: HashMap::new(),
         }
@@ -260,6 +278,26 @@ impl Resolved {
     /// does not judge.
     pub fn notch(&self, item: Id) -> Option<PlacedNotch> {
         self.notches.get(&item).copied()
+    }
+
+    pub(crate) fn set_output(&mut self, item: Id, output: PlacedOutput) {
+        self.outputs_at.insert(item, output);
+    }
+
+    /// The output that the entry `output scaled.latest at y` of this id places (spec 11), in a function with an error too, whose entries
+    /// `check` does not judge.
+    pub fn output_at(&self, item: Id) -> Option<PlacedOutput> {
+        self.outputs_at.get(&item).copied()
+    }
+
+    pub(crate) fn set_bottom_error(&mut self, item: Id) {
+        self.bottom_errors.insert(item);
+    }
+
+    /// The entries `output y.err at …`, by the id of the item, that name the error that a structure of arms keeps on the bottom line of its
+    /// frame (`LC5006`, visual notation 2.1).
+    pub fn bottom_errors(&self) -> &HashSet<Id> {
+        &self.bottom_errors
     }
 
     /// What each id of the file means, by the index of the id.

@@ -773,6 +773,7 @@ impl Entry {
             LayoutKind::Frame { node: None, .. }
             | LayoutKind::Terminal { .. }
             | LayoutKind::Notch { .. }
+            | LayoutKind::Output { .. }
             | LayoutKind::Element { .. }
             | LayoutKind::Container { .. } => {}
         }
@@ -824,6 +825,7 @@ fn entries_named(edit: &Edit, judge: &dyn Judge, function: &Function, values: &V
         LayoutKind::Frame { node: None, .. }
         | LayoutKind::Terminal { .. }
         | LayoutKind::Notch { .. }
+        | LayoutKind::Output { .. }
         | LayoutKind::Element { .. }
         | LayoutKind::Container { .. } => Entry::default(),
     };

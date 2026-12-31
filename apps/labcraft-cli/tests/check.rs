@@ -570,13 +570,13 @@ fn places(related: &Value) -> Value {
     Value::Array(list)
 }
 
-/// Each program of this corpus has one diagnostic, an error but for the warnings (`LC4107`, `LC5021`, `LC5026`), and the report says
+/// Each program of this corpus has one diagnostic, an error but for the warnings (`LC4107`, `LC5006`, `LC5021`, `LC5026`), and the report says
 /// what `expected.json` says: everything but the text of `message` and `fixes`. `fix_mentions` is not a field of the report: some fix must mention that text, or each of these texts.
 #[test]
 fn the_programs_of_scenario_2_give_their_one_diagnostic() {
     let root = repository().join("tests/acceptance/type-errors");
     let cases: Vec<PathBuf> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir()).collect();
-    assert_eq!(cases.len(), 29);
+    assert_eq!(cases.len(), 30);
     for case in cases {
         let name = case.file_name().unwrap().to_str().unwrap().to_owned();
         let expected: Value = serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();
@@ -614,15 +614,15 @@ const EVENTS_0_7_0: [&str; 2] = ["events-two-in-one-loop", "events-an-arm-on-an-
 /// The case of scenario 5 of 0.8.0, a wire with an open end: `LC5025`.
 const OPEN_0_8_0: [&str; 1] = ["a-wire-left-open"];
 
-/// The notch that `layout` makes and that nothing reads: `LC5026`.
-const NOTCHES: [&str; 1] = ["a-notch-that-nothing-reads"];
+/// What `layout` places on the edges of a structure: a notch that nothing reads, `LC5026`, and an output that is a carry, `LC5006`.
+const EDGES: [&str; 2] = ["a-notch-that-nothing-reads", "an-output-placed-on-a-carry"];
 
 /// The case of scenario 8 of 0.10.0, a library of `dependencies` that is not there: `LC0109`.
 const LINKED_0_10_0: [&str; 1] = ["a-library-that-is-not-there"];
 
 /// "Each code marked `S2` in `docs/cli.md` has one case" (`tests/acceptance/README.md`); the other cases are those of the kinds
 /// of the panel, one per code too, those of the element parameters, several for one code (scenario 5 of 0.6.0), those of
-/// scenarios 4, 6 and 7 of 0.7.0, that of scenario 5 of 0.8.0, that of a notch, and that of scenario 8 of 0.10.0.
+/// scenarios 4, 6 and 7 of 0.7.0, that of scenario 5 of 0.8.0, those of a notch and of an output placed, and that of scenario 8 of 0.10.0.
 #[test]
 fn each_code_marked_s2_has_one_case() {
     let root = repository();
@@ -638,8 +638,8 @@ fn each_code_marked_s2_has_one_case() {
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             // Those of the element parameters (0.6.0), of `events` (scenario 4 of 0.7.0), of the queues and notifiers
             // (scenario 5 of 0.7.0), of the loops (scenario 6 of 0.7.0), of `atomic` (scenario 7 of 0.7.0), of the open wire
-            // (scenario 5 of 0.8.0), of a notch and of the library that is not there (scenario 8 of 0.10.0), which are not of
-            // scenario 2.
+            // (scenario 5 of 0.8.0), of a notch, of an output placed and of the library that is not there (scenario 8 of 0.10.0),
+            // which are not of scenario 2.
             if name.starts_with("an-element-")
                 || name == "a-function-with-an-element-parameter-as-a-value"
                 || name.starts_with("queue-")
@@ -647,7 +647,7 @@ fn each_code_marked_s2_has_one_case() {
                 || ATOMIC_0_7_0.contains(&name.as_str())
                 || EVENTS_0_7_0.contains(&name.as_str())
                 || OPEN_0_8_0.contains(&name.as_str())
-                || NOTCHES.contains(&name.as_str())
+                || EDGES.contains(&name.as_str())
                 || LINKED_0_10_0.contains(&name.as_str())
             {
                 continue;

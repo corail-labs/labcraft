@@ -431,9 +431,10 @@ pub(crate) fn follow_name(edit: &mut Edit, loc: &Loc, before: Option<(Name, bool
         None => {
             let named = edit.file.layout.as_ref().is_some_and(|layout| {
                 layout.items.iter().any(|item| match &item.kind {
-                    // A notch follows the ids of its structure and its value (`notches::follow`).
+                    // A notch follows the ids of its structure and its value, and an output those of its own (`notches::follow`).
                     LayoutKind::Frame { node: None, .. }
                     | LayoutKind::Notch { .. }
+                    | LayoutKind::Output { .. }
                     | LayoutKind::OpenWire { .. }
                     | LayoutKind::Terminal { .. }
                     | LayoutKind::Element { .. }

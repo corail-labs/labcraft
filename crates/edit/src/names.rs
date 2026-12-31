@@ -521,11 +521,12 @@ fn rename_ends(edit: &mut Edit, (from, to): (Name, Name), is_label: bool, rename
     for item in &mut layout.items {
         let Ends { starts, ends } = renamed(item.id);
         match &mut item.kind {
-            // The terminals of the frame are renamed with the signature (`signature.rename`), and a notch once the command is done
-            // (`notches::follow`).
+            // The terminals of the frame are renamed with the signature (`signature.rename`), a notch and an output of a structure once the
+            // command is done (`notches::follow`).
             LayoutKind::Frame { node: None, .. }
             | LayoutKind::Terminal { .. }
             | LayoutKind::Notch { .. }
+            | LayoutKind::Output { .. }
             | LayoutKind::Element { .. }
             | LayoutKind::Container { .. } => {}
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => {

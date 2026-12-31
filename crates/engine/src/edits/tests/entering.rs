@@ -27,7 +27,7 @@ fn layout(entries: &[&str]) -> String {
 
 /// What `id` makes of `before`, then checks that undo gives it back byte for byte.
 #[track_caller]
-fn makes(before: &str, id: &str, mut params: Value) -> (String, Value) {
+pub(super) fn makes(before: &str, id: &str, mut params: Value) -> (String, Value) {
     let (mut session, memory) = session();
     memory.put("/p/h.lcf", before);
     params["file"] = json!("h.lcf");
@@ -40,7 +40,7 @@ fn makes(before: &str, id: &str, mut params: Value) -> (String, Value) {
 
 /// The code and the parameter of the refusal of `id` on `before`, which stays as it is.
 #[track_caller]
-fn refuses(before: &str, id: &str, mut params: Value) -> (String, Option<String>) {
+pub(super) fn refuses(before: &str, id: &str, mut params: Value) -> (String, Option<String>) {
     let (mut session, memory) = session();
     memory.put("/p/h.lcf", before);
     params["file"] = json!("h.lcf");
@@ -53,7 +53,7 @@ fn enter(from: &str, structure: &str, y: i64) -> Value {
     json!({ "from": from, "structure": structure, "y": y })
 }
 
-fn codes(found: &[String]) -> Vec<&str> {
+pub(super) fn codes(found: &[String]) -> Vec<&str> {
     found.iter().filter_map(|found| found.split(':').next()).collect()
 }
 

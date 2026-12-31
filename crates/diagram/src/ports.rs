@@ -321,7 +321,8 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 arm: String::new(),
                 part: String::new(),
                 read: false,
-                fixed: false,
+                fixed: (loop_body.is_some() || context.tabs.contains(&index))
+                    && graph.outputs_at.get(&index).is_some_and(|fixed| fixed.contains_key(&rank)),
                 required: false,
                 latent: false,
                 pills: Vec::new(),

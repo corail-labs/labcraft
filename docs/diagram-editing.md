@@ -707,8 +707,8 @@ layout {
 - **Paste** (`fragment.paste`) puts the body of the text in the frame under the pointer, or in the frame of the focus.
   The nodes keep their places relative to one another, from the top-left corner of the selection at the pointer, and
   each one that has an entry is fixed: what the diagram showed, the file keeps (2.4); a node without a name has none,
-  and is placed automatically. Of the `layout` section, only the `node` and `wire` entries come, and the `frame … size`
-  of a structure copied; the signature, the `frame size` of the function, the terminals, `panel` and `icon` do not. A name already taken in the function, a label or the name
+  and is placed automatically. Of the `layout` section, only the `node` and `wire` entries come, and the `frame … size`,
+  the notches and the outputs of a structure copied; the signature, the `frame size` of the function, the terminals, `panel` and `icon` do not. A name already taken in the function, a label or the name
   of an output of the function included, gets a suffix (N-14), and its readers in the fragment follow; so does a value, the clause,
   carry or pattern of a structure included, that has a name that R-1 refuses to it: that of a library that the file or the
   text pasted imports (`a` for `use a.b`), of a type of the library of the file or of an element. A constant whose

@@ -1,0 +1,26 @@
+{
+  "schema": "labcraft-check/1",
+  "status": "ok",
+  "summary": {
+    "errors": 0,
+    "warnings": 1
+  },
+  "diagnostics": [
+    {
+      "code": "LC5006",
+      "severity": "warning",
+      "file": "total.lcf",
+      "span": {
+        "start": {
+          "line": 18,
+          "column": 5
+        },
+        "end": {
+          "line": 18,
+          "column": 25
+        }
+      },
+      "function": "total"
+    }
+  ]
+}

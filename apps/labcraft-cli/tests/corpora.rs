@@ -70,8 +70,8 @@ fn each_code_of_scenario_2_has_one_case() {
     let events = ["LC4009", "LC4011"].map(str::to_owned);
     // Scenario 5 of 0.8.0: an open end in the `layout`.
     let open = ["LC5025"].map(str::to_owned);
-    // A notch that `layout` makes and that nothing reads.
-    let notches = ["LC5026"].map(str::to_owned);
+    // A notch that `layout` makes and that nothing reads; an output that it places and that is a carry.
+    let edges = ["LC5006", "LC5026"].map(str::to_owned);
     // Scenario 8 of 0.10.0: a library of `dependencies` that is not there.
     let linked = ["LC0109"].map(str::to_owned);
     let mut wanted: Vec<String> = s2
@@ -83,7 +83,7 @@ fn each_code_of_scenario_2_has_one_case() {
         .chain(atomic)
         .chain(events)
         .chain(open)
-        .chain(notches)
+        .chain(edges)
         .chain(linked)
         .collect();
     wanted.sort();
@@ -107,6 +107,7 @@ fn the_span_points_at_the_fault() {
         ("an-element-argument-that-is-a-value", "armed"),
         ("an-element-of-another-unit", "current"),
         ("an-element-parameter-in-an-extern", "stop: element bool"),
+        ("an-output-placed-on-a-carry", "output sum.sum at 48"),
         ("arms-that-disagree", "yield \"none\""),
         ("atomic-waits-for-another-loop", "next_value(values, err: e1)"),
         ("carry-trap-in-a-for", "until full"),

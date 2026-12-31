@@ -726,6 +726,13 @@ pub struct BodyOf {
     pub wires: Vec<Wire>,
 }
 
+impl BodyOf {
+    /// How many outputs the body of a loop gives, the first terminals of its right edge: its `until` comes after them and is none.
+    pub(crate) fn given(&self) -> usize {
+        self.right.iter().filter(|terminal| matches!(terminal.edge, Edge::Register | Edge::Collect | Edge::Last)).count()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Graph<'a> {
     /// From the root, as `run` names it: `check_voltage`, `dmm_driver.measure`.
@@ -756,6 +763,9 @@ pub struct Graph<'a> {
     /// The heights of the notches that `input total.k at y` set (spec 11), in hundredths, from the origin of the frame of their structure:
     /// by node, then by input. An input of a loop is the terminal of the same index on the left of its body.
     pub notches_at: HashMap<usize, HashMap<usize, i64>>,
+    /// The heights of the outputs of the structures that `output scaled.latest at y` set (spec 11), as `notches_at`: by node, then by output. An
+    /// output of a loop is the terminal of the same index on the right of its body.
+    pub outputs_at: HashMap<usize, HashMap<usize, i64>>,
     /// The text that the mask of a library gives its band (spec 11.3), by the name of the library as a band names it.
     pub band_texts: HashMap<String, String>,
 }
@@ -1089,6 +1099,7 @@ impl<'a> Builder<'a> {
             frame_size,
             terminals_at,
             notches_at: HashMap::new(),
+            outputs_at: HashMap::new(),
             band_texts: HashMap::new(),
         }
     }
@@ -1251,6 +1262,7 @@ impl<'a> Builder<'a> {
             frame_size: None,
             terminals_at: TerminalsAt::default(),
             notches_at: HashMap::new(),
+            outputs_at: HashMap::new(),
             band_texts: self
                 .checked
                 .libraries
@@ -1284,6 +1296,7 @@ impl<'a> Builder<'a> {
             frame_size: None,
             terminals_at: self.terminal_entries(&self.file.file, &function.signature),
             notches_at: HashMap::new(),
+            outputs_at: HashMap::new(),
             band_texts: self
                 .checked
                 .libraries
@@ -1381,6 +1394,13 @@ impl<'a> Builder<'a> {
             }
         }
         self.wires(&mut graph, &walked, &mut flow, &mut counts, max_terminals)?;
+        graph.outputs_at = self.output_entries(&flow);
+        // A line that binds more names than its loop gives (`LC2103`): the others have no terminal inside, and no height.
+        for body in graph.bodies.iter().filter(|body| body.arm.is_none()) {
+            if let Some(fixed) = body.owner.and_then(|owner| graph.outputs_at.get_mut(&owner)) {
+                fixed.retain(|output, _| *output < body.given());
+            }
+        }
         self.carries_hidden(&mut graph, &walked, &flow);
         self.hide_given_names(&mut graph, &flow);
         self.count_names_of_constants(&mut graph, &flow);

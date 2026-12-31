@@ -1135,6 +1135,10 @@ chain crosses the frame in a straight line (2.1).
   square and the wire outside are drawn as those of any notch, and the terminal inside is hollow, as that of an output that
   nothing reads (3.1), with its name and no triangle. A drag slides the square along its edge
   ([diagram-editing.md](diagram-editing.md) 2.4).
+- **An output placed by the file** (`output scaled.latest at 152`, spec 11) stands at that height on the right edge, and the
+  others around it, a place from it, in their order. The two squares of a carry stay at one height, and the error on the axis
+  stays there, the lowest: an output that would come down to it goes up instead. The frame grows to hold the output, up as well
+  as down.
 - **Nesting**: frames contain each other; the background darkens by one step per level (token
   `frame.fill.n`). The frame of the function is drawn, with no fill: its title and its terminals are on it, on the
   canvas (`canvas.fill`), and a structure in its body is the first level, `frame.fill.1`; from the fifth level on, the
@@ -1232,7 +1236,7 @@ chain crosses the frame in a straight line (2.1).
   error chain, joined to the error output of the frame. The output of each branch joins a vertical
   bus along the inner right edge, which enters the one square of the output; an outer value read by several
   branches enters by its square, then a vertical bus along the inner left edge (N-9). After a run, the
-  branches that the run did not take are muted (6.1). The heights that the file gives to the notches are those of the tabs,
+  branches that the run did not take are muted (6.1). The heights that the file gives to the notches and to the outputs are those of the tabs,
   and are not used here; a notch that nothing reads stands under the others, a place from each.
 - **`handle`**: same frame, edge and band in error style (`wire.error`, `frame.band.error`); the tabs are the
   categories (`ok`, `dmm.overload`, `visa.*`, a code, `other`).

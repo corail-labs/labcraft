@@ -339,6 +339,51 @@ fn a_notch_whose_structure_or_value_is_missing_names_nothing() {
     assert_eq!(said("input total.k at 4.5"), ["LC5005"]);
 }
 
+/// The outputs that `layout` places (spec 11): `total` gives the last value of a carry, `latest` that of `last`, and the `collect` has no name.
+const OUTPUTS: &str = "fn f(xs: [f64], c: bool, e: error) -> (y: f64, err: error, more: error) {\n    \
+total, _, latest, late = for x in xs, carry sum = 0.0 {\n        next sum = core.add(sum, x)\n        collect x\n        last x\n        last e\n    }\n    \
+b = latest\n    \
+#pick: y, err, more = match c {\n        true => {\n            t = for x in xs {\n                last x\n            }\n            yield (t, e, late)\n        }\n        \
+false => {\n            t = for x in xs {\n                last b\n            }\n            v = core.add(t, total)\n            yield (v, e, late)\n        }\n    }\n}";
+
+#[test]
+fn an_output_entry_names_an_output_that_the_line_of_its_structure_gives() {
+    assert_eq!(codes(OUTPUTS), NOTHING);
+    let said = |entries: &str| with(OUTPUTS, &format!("layout {{\n{entries}\n}}"));
+    // An error of a loop that is no carry has a height, and so has the second error of the arms.
+    for entry in ["output total.latest at 152", "output total.late at -8", "output #pick.y at 48", "output #pick.more at 48"] {
+        assert_eq!(said(entry), NOTHING, "{entry}");
+    }
+    assert_eq!(said("output y at 9\noutput #pick.y at 48\noutput total.latest at 48"), NOTHING);
+    // No structure of that name, a node that is none, a label written as a name, a second name, a value inside, a clause.
+    for entry in ["nowhere.y", "b.b", "#total.latest", "pick.y", "y.y", "total.b", "total.x", "#pick.t", "total.nowhere"] {
+        assert_eq!(said(&format!("output {entry} at 48")), ["LC5004"], "{entry}");
+    }
+    // A carry by its name and by its output, the error on the bottom line, nodes of two arms.
+    for entry in ["total.sum", "total.total", "#pick.err", "t.t"] {
+        assert_eq!(said(&format!("output {entry} at 48")), ["LC5006"], "{entry}");
+    }
+    assert_eq!(said("output total.latest at 48\noutput total.latest at 80"), ["LC5007"]);
+    for y in ["4.5", "1000001", "1e3"] {
+        assert_eq!(said(&format!("output total.latest at {y}")), ["LC5005"], "{y}");
+    }
+}
+
+/// An output that has the name of a carry (R-3) is an output: the carry has another name on the line.
+#[test]
+fn an_output_that_has_the_name_of_a_carry_has_a_height() {
+    let named = "fn f(xs: [f64]) -> (y: f64) {\n    a, sum = for x in xs, carry sum = 0.0 {\n        next sum = core.add(sum, x)\n        last x\n    }\n    y = core.add(a, sum)\n}";
+    assert_eq!(with(named, "layout {\n    output a.sum at 48\n}"), NOTHING);
+    assert_eq!(with(named, "layout {\n    output a.a at 48\n}"), ["LC5006"]);
+}
+
+/// The first error stays on the bottom line whether or not it has a name (visual notation 2.1).
+#[test]
+fn an_error_without_a_name_takes_the_bottom_line() {
+    let skipped = OUTPUTS.replace("y, err, more = match", "y, _, more = match").replace("err: error, ", "");
+    assert_eq!(with(&skipped, "layout {\n    output #pick.more at 48\n}"), NOTHING);
+}
+
 /// Two entries that are right alone and close a cycle together: the second is refused, as one whose value depends on the structure.
 #[test]
 fn two_notches_that_close_a_cycle_together() {

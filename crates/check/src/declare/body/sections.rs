@@ -14,7 +14,7 @@ use labcraft_graph::{
     Arg, Body, CONTAINER_WORDS, Call, Clause, ClauseKind, Function, Id, Layout, LayoutItem, LayoutKind, NodeRef, Numeral, NumeralKind, Operand,
     OrderRef, Panel, PanelDirection, Pattern, Point, Rhs, Signature, Statement, StatementKind, Target as Line, Terminal as Entry, TerminalRef,
 };
-use labcraft_types::{Code, Diagnostic, Fix, Interner, Name, Related, Report, Wire as Source, cut_text, panel};
+use labcraft_types::{Code, Diagnostic, Fix, Interner, Name, Related, Report, Ty, Wire as Source, cut_text, panel};
 
 use super::super::{Pass, Scope};
 use super::Context;
@@ -26,9 +26,11 @@ use crate::resolved::{Meaning, PlacedNotch, Resolved, Terminal};
 mod arguments;
 mod icon;
 mod notches;
+mod outputs;
 
 pub use icon::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments};
 use notches::Notch;
+use outputs::Output;
 #[cfg(test)]
 mod tests;
 
@@ -113,6 +115,17 @@ pub(super) fn judge_sections<'a>(
                 _ => {}
             }
         }
+        // So is what each output names.
+        let is_error = |id: Id| matches!(sections.pass.table.get(sections.resolved.ty(id)), Ty::ErrorValue);
+        let outputs = function.map_or_else(Vec::new, |function| outputs::outputs(layout, function, sections.resolved, is_error));
+        let outputs: HashMap<Id, Output> = outputs.into_iter().collect();
+        for (item, output) in &outputs {
+            match *output {
+                Output::Found(output) => sections.resolved.set_output(*item, output),
+                Output::BottomError => sections.resolved.set_bottom_error(*item),
+                _ => {}
+            }
+        }
         match function {
             None => sections.no_diagram(layout),
             Some(function) if clean || layout.items.iter().any(|item| matches!(item.kind, LayoutKind::Wire { .. })) => {
@@ -133,7 +146,7 @@ pub(super) fn judge_sections<'a>(
                 if clean {
                     sections.pass.cut_short |= wires.overflow;
                     let sized = sized_nodes(layout, function, sections.resolved);
-                    sections.layout(layout, &wires, signature, (&sized, &bound, &notches));
+                    sections.layout(layout, &wires, signature, (&sized, &bound), (&notches, &outputs));
                 } else {
                     sections.ambiguous_wires(layout, &wires);
                 }
@@ -281,7 +294,7 @@ impl<'a> Sections<'_, 'a> {
     fn coordinates(&mut self, layout: &'a Layout) {
         for item in &layout.items {
             let points = match &item.kind {
-                LayoutKind::Terminal { y, .. } | LayoutKind::Notch { y, .. } => {
+                LayoutKind::Terminal { y, .. } | LayoutKind::Notch { y, .. } | LayoutKind::Output { y, .. } => {
                     self.coordinate(*y, item.id);
                     continue;
                 }
@@ -393,14 +406,15 @@ impl<'a> Sections<'_, 'a> {
         }
     }
 
-    /// `sized`: the nodes that can have a size; `bound`: how many bodies bind the name of each open wire; `notches`: what each entry of a
-    /// notch names.
+    /// `sized`: the nodes that can have a size; `bound`: how many bodies bind the name of each open wire; `notches` and `outputs`:
+    /// what each entry of a notch, and of an output of a structure, names.
     fn layout(
         &mut self,
         layout: &'a Layout,
         wires: &Wires,
         signature: &Signature,
-        (sized, bound, notches): (&HashSet<Id>, &HashMap<Name, BoundBy>, &HashMap<Id, Notch>),
+        (sized, bound): (&HashSet<Id>, &HashMap<Name, BoundBy>),
+        (notches, outputs): (&HashMap<Id, Notch>, &HashMap<Id, Output>),
     ) {
         // The inputs and the outputs, once: a file can have an entry for each of a hundred thousand.
         let frame: (HashSet<Name>, HashSet<Name>) =
@@ -418,6 +432,9 @@ impl<'a> Sections<'_, 'a> {
                 LayoutKind::Terminal { output, name, .. } => (self.terminal_entry(item, *output, *name, &frame), None),
                 LayoutKind::Notch { node, value, .. } => {
                     (notches.get(&item.id).and_then(|notch| self.notch_entry(item, *node, *value, *notch)), None)
+                }
+                LayoutKind::Output { node, output, .. } => {
+                    (outputs.get(&item.id).and_then(|found| self.output_entry(item, *node, *output, *found)), None)
                 }
                 LayoutKind::Node { node, size, .. } => {
                     let found = self.node_entry(item, node, wires);
@@ -465,6 +482,7 @@ impl<'a> Sections<'_, 'a> {
                     Designated::Frame(_) => "frame",
                     Designated::Terminal(..) => "terminal",
                     Designated::Notch(..) => "notch",
+                    Designated::Output(..) => "output",
                     Designated::Node(_) => "node",
                     Designated::Wire(_) | Designated::Places(_) | Designated::Open(..) => "wire",
                 };
@@ -613,6 +631,34 @@ impl<'a> Sections<'_, 'a> {
             Notch::Cycle => {
                 (Code::Lc5006, format!("`{entry}` names no notch: `{entering}` depends on what `{structure}` gives, so it cannot enter it (11, 5.2)"))
             }
+        };
+        self.say(code, message, item.id, Vec::new());
+        None
+    }
+
+    /// `output scaled.latest at y`: an output on the edge of its structure (11).
+    fn output_entry(&mut self, item: &'a LayoutItem, node: NodeRef, output: Name, found: Output) -> Option<Designated> {
+        let (structure, given) = (self.reference(node), self.text(output));
+        let entry = format!("output {structure}.{given} at");
+        let (code, message) = match found {
+            Output::Found(found) => return Some(Designated::Output(found.structure, found.place)),
+            Output::NoNode => (
+                Code::Lc5004,
+                format!("`{entry}` names no output: `{structure}` names no structure, which its label or the name of its line designates (11)"),
+            ),
+            Output::NoStructure => (
+                Code::Lc5004,
+                format!("`{entry}` names no output: `{structure}` is a node, not a structure, and only a structure has these heights (11)"),
+            ),
+            Output::Several => {
+                (Code::Lc5006, format!("`{entry}` is ambiguous: `{structure}` names a node in several bodies, and a label tells them apart (11)"))
+            }
+            Output::NotGiven => (Code::Lc5004, format!("`{entry}` names no output: the line of `{structure}` gives no output `{given}` (11)")),
+            Output::Carry => (Code::Lc5006, format!("`{entry}` places nothing: `{given}` is a carry of `{structure}`, whose height is not set (11)")),
+            Output::BottomError => (
+                Code::Lc5006,
+                format!("`{entry}` places nothing: `{given}` is the error of `{structure}`, which stays on the bottom line of its frame (11)"),
+            ),
         };
         self.say(code, message, item.id, Vec::new());
         None
@@ -893,6 +939,8 @@ enum Designated {
     Terminal(bool, Name),
     /// The notch of a value on the edge of a structure: its statement, and what defines the value.
     Notch(Id, Id),
+    /// An output of a structure: its statement, and its place among what the line gives.
+    Output(Id, usize),
     Node(Id),
     Wire(usize),
     /// The wires of one value to the places of one node, which an entry that does not number its place counts as one (11).

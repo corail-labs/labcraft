@@ -9,6 +9,7 @@ use labcraft_graph::{Decl, File, Function, Id, SourceMap};
 use labcraft_types::{Interner, Limits, Name, Report};
 
 use crate::notches::NotchOf;
+use crate::outputs::OutputOf;
 use crate::scope::{self, Loc};
 use crate::{Callable, EditError, Input, Judge};
 
@@ -30,6 +31,8 @@ pub(crate) struct Edit {
     pub points_copied: usize,
     /// What the entries of the notches named in the text as it was given ([`crate::notches::follow`]).
     pub notches: HashMap<Id, NotchOf>,
+    /// What the entries of the outputs of structures named there ([`crate::outputs::follow`]).
+    pub outputs: HashMap<Id, OutputOf>,
     /// The first id that the file, as it was given, does not use: what the operation adds has it or a later one.
     pub first_new: Id,
     /// The next new id, past those of the file, so that an id names one thing from the start of the operation to its end; the text
@@ -83,7 +86,7 @@ impl Edit {
         let Some(function) = edit.function() else {
             return Err(EditError::invalid("file", format!("`{path}` holds no function with a body")));
         };
-        edit.notches = crate::notches::named(&edit, function);
+        (edit.notches, edit.outputs) = (crate::notches::named(&edit, function), crate::outputs::named(&edit, function));
         Ok(edit)
     }
 
@@ -125,6 +128,7 @@ impl Edit {
             replaced_input_of: None,
             points_copied: 0,
             notches: HashMap::new(),
+            outputs: HashMap::new(),
             first_new: next,
             next,
             limits,
@@ -145,6 +149,7 @@ impl Edit {
             replaced_input_of: None,
             points_copied: 0,
             notches: self.notches.clone(),
+            outputs: self.outputs.clone(),
             first_new: self.first_new,
             next: self.next,
             limits: self.limits.clone(),

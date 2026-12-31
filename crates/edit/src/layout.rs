@@ -704,14 +704,16 @@ pub(crate) fn arrange(
     let whole = nodes.is_none() && wires.is_empty() && terminals.is_empty() && branch.is_none();
     let function = edit.body_function()?;
     let parsed: Vec<Option<crate::Terminal>> = terminals.iter().map(|name| crate::Terminal::parse(name)).collect();
-    let mut of_notches = Vec::new();
+    let (mut of_notches, mut outputs) = (Vec::new(), Vec::new());
     for (name, terminal) in terminals.iter().zip(&parsed) {
-        match terminal.as_ref().and_then(crate::Terminal::notch) {
-            Some(notch) => of_notches.push(notch),
-            None => crate::select::terminal(edit, function, name)?,
+        match terminal.as_ref().map(|terminal| (terminal.notch(), terminal.output_of())) {
+            Some((Some(notch), _)) => of_notches.push(notch),
+            Some((None, Some(output))) => outputs.push(output),
+            Some((None, None)) | None => crate::select::terminal(edit, function, name)?,
         }
     }
     let asked_notches = crate::notches::asked(edit, judge, &of_notches)?;
+    let asked_outputs = crate::outputs::asked(edit, &outputs)?;
     let (open, wires): (Vec<&labcraft_types::WireName>, Vec<&labcraft_types::WireName>) =
         wires.iter().partition(|wire| crate::open::is_open(&wire.wire));
     let mut straight: HashSet<Name> = HashSet::new();
@@ -780,6 +782,8 @@ pub(crate) fn arrange(
     }));
     // The notches of a structure arranged go back to their automatic heights, and those named.
     let notches = crate::notches::arranged(edit, judge, function, &|loc, notch| whole || locs.contains(loc) || asked_notches.contains(notch));
+    // So do their outputs.
+    let of_structures = crate::outputs::arranged(edit, function, &|loc| locs.contains(loc), &asked_outputs);
     let Some(mut layout) = edit.file.layout.take() else { return Ok(()) };
     let mut items = std::mem::take(&mut layout.items);
     // A wire that goes to an output is not between two nodes, whatever node has the name of that output (spec 11).
@@ -807,6 +811,7 @@ pub(crate) fn arrange(
             | LayoutKind::Frame { .. }
             | LayoutKind::Terminal { .. }
             | LayoutKind::Notch { .. }
+            | LayoutKind::Output { .. }
             | LayoutKind::Element { .. }
             | LayoutKind::Container { .. } => {}
         }
@@ -826,6 +831,7 @@ pub(crate) fn arrange(
             !(whole || parsed.iter().flatten().any(named))
         }
         LayoutKind::Notch { .. } => !notches.contains(&item.id),
+        LayoutKind::Output { .. } => !(whole || of_structures.contains(&item.id)),
         LayoutKind::Node { .. }
         | LayoutKind::OpenWire { .. }
         | LayoutKind::Frame { .. }

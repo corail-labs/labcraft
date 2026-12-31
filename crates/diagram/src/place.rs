@@ -574,9 +574,7 @@ fn size_structure(
                 .collect();
             // The outputs are the `next` of its registers and what it collects, the first terminals of its right edge;
             // its `until` comes after them and is none.
-            let given = graph.bodies.get(body).map_or(0, |frame| {
-                frame.right.iter().filter(|terminal| matches!(terminal.edge, Edge::Register | Edge::Collect | Edge::Last)).count()
-            });
+            let given = graph.bodies.get(body).map_or(0, BodyOf::given);
             let room = (0, placed.axis.unwrap_or(placed.height) - style::wire_gap());
             let gives = |output: usize| output < given;
             block.outputs = edge_outputs(found.outputs.len(), given, &placed.right, placed.height / 2, room)
@@ -771,13 +769,22 @@ fn tabs_block(
         over = over.max(placed.rise - (corner - top));
         arms.push((body, corner, placed));
     }
-    // A notch that `layout` places above the arms pushes the header up, as an arm that grows does.
-    let fixed = graph.notches_at.get(&node);
-    over = over.max(fixed.into_iter().flat_map(HashMap::values).map(|y| top - y).max().unwrap_or(0));
     let height =
         (arms.iter().map(|(_, corner, placed)| corner + placed.height).max().unwrap_or(top) + style::frame_pad()).max(top + style::frame_pad());
     let axis = reach.map(|reach| top + reach);
     let last = arms.last();
+    let outputs_in = |height: i64| frame_outputs(found.outputs.len(), height, last.map(|&(_, corner, placed)| (corner, placed)));
+    // Those of a structure with an output that `layout` places.
+    let placed_outputs = graph.outputs_at.get(&node).map(|fixed| {
+        let mut outputs = outputs_in(height);
+        let error = found.bodies.last().and_then(|&body| graph.bodies.get(body)).and_then(|arm| arm.pair.1);
+        fix_outputs(&mut outputs, fixed, error);
+        outputs
+    });
+    // A notch or an output that `layout` places above the arms pushes the header up, as an arm that grows does.
+    let fixed = graph.notches_at.get(&node);
+    let on_the_edges = fixed.into_iter().flat_map(HashMap::values).chain(placed_outputs.iter().flatten());
+    over = over.max(on_the_edges.map(|y| top - y).max().unwrap_or(0));
     let mut inputs = frame_inputs(structure, found.inputs.len(), fixed, axis, style::frame_header() / 2 - over, |arm, left| {
         let (_, corner, placed) = arms.get(arm)?;
         Some(corner + placed.left.get(left).copied()?)
@@ -786,7 +793,8 @@ fn tabs_block(
     let bound = bound_heights(graph, arms.iter().copied());
     stand_unread(&structure.unread, &mut inputs, fixed, (structure.header_inputs(), &bound), (top, axis));
     let lowest = clear_of_bound(structure, &mut inputs, (&bound, feeders), fixed, axis, top);
-    // The frame holds an entry that went down below its arms.
+    let lowest = placed_outputs.iter().flatten().copied().fold(lowest, i64::max);
+    // The frame holds an entry that went down below its arms, and an output placed there.
     let height = height.max(lowest + style::frame_pad());
     let natural = natural.max(lowest + style::frame_pad());
     let mut block = Sized::new(0, height, Vec::new());
@@ -794,7 +802,8 @@ fn tabs_block(
     block.left = own_pills(structure, found);
     block.right = room_outside(found.outputs.iter().map(Crossing::passing));
     block.inputs = inputs;
-    let outer_outputs = frame_outputs(found.outputs.len(), height, last.map(|&(_, corner, placed)| (corner, placed)));
+    let is_placed = placed_outputs.is_some();
+    let outer_outputs = placed_outputs.unwrap_or_else(|| outputs_in(height));
     // Each arm: what enters it by a notch, and what it yields to the outputs. Only the inputs it reads, so that a `match`
     // of many arms that all read one value costs its readers, not arms times inputs.
     let mut entering: Vec<Vec<(i64, Vec<i64>)>> = vec![Vec::new(); arms.len()];
@@ -832,7 +841,14 @@ fn tabs_block(
             gap_slots(lists, |index| rank.get(index).copied().unwrap_or(index), margins.left)
         })
         .collect();
-    let right: Vec<(Vec<Option<u32>>, i64)> = leaving.iter().map(|lists| gap_slots(lists, |index| lists.len() - 1 - index, margins.right)).collect();
+    let right: Vec<(Vec<Option<u32>>, i64)> = leaving
+        .iter()
+        .map(|lists| {
+            // An output that `layout` places can stand at the height where an arm yields another: the order of the left margin, from the edge.
+            let rank = if is_placed { margin_ranks(lists) } else { (0..lists.len()).collect() };
+            gap_slots(lists, |index| lists.len() - 1 - rank.get(index).copied().unwrap_or(index), margins.right)
+        })
+        .collect();
     let left_gap = left.iter().map(|(_, gap)| *gap).max().unwrap_or(style::frame_pad());
     let right_gap = right.iter().map(|(_, gap)| *gap).max().unwrap_or(style::frame_pad());
     block.least = (left_gap + width + right_gap, natural);
@@ -1656,8 +1672,13 @@ fn layout_body(
     if index == 0 {
         fix_terminals(&mut left_at, &graph.terminals_at.left);
         fix_terminals(&mut right_at, &graph.terminals_at.right);
-    } else if let Some(fixed) = frame.owner.filter(|_| frame.arm.is_none()).and_then(|owner| graph.notches_at.get(&owner)) {
-        fix_notches(frame, (&mut left_at, &mut right_at), fixed);
+    } else if let Some(owner) = frame.owner.filter(|_| frame.arm.is_none()) {
+        if let Some(fixed) = graph.notches_at.get(&owner) {
+            fix_notches(frame, (&mut left_at, &mut right_at), fixed);
+        }
+        if let Some(fixed) = graph.outputs_at.get(&owner) {
+            fix_loop_outputs(frame, (&mut left_at, &mut right_at), fixed, graph.notches_at.get(&owner));
+        }
     }
     for y in left_at.iter().chain(&right_at) {
         height = height.max(y + style::slot() / 2 + style::frame_pad());
@@ -2073,6 +2094,70 @@ fn fix_notches(frame: &BodyOf, (left, right): (&mut [i64], &mut [i64]), fixed: &
     if across.iter().any(|(place, y)| right.get(*place) != Some(y)) {
         fix_terminals(right, &across);
     }
+}
+
+/// The outputs of a structure at the heights that `fixed` gives (spec 11), and the others on its right edge around them, as [`fix_terminals`]
+/// does. `error`, the error on the axis, keeps its height, the lowest: when an output that stood above it would come down to it or past it,
+/// the outputs go up from there instead, each a place at least above the one below.
+fn fix_outputs(heights: &mut [i64], fixed: &HashMap<usize, i64>, error: Option<usize>) {
+    let mut kept: HashMap<usize, i64> = error.into_iter().filter_map(|place| Some((place, *heights.get(place)?))).collect();
+    kept.extend(fixed);
+    let slot = style::slot();
+    let axis = error.and_then(|error| kept.get(&error)).copied();
+    let above: Vec<usize> = heights.iter().enumerate().filter(|(_, y)| axis.is_some_and(|axis| **y < axis)).map(|(place, _)| place).collect();
+    fix_terminals(heights, &kept);
+    let Some(axis) = axis else { return };
+    let mut free: Vec<(i64, usize)> =
+        above.into_iter().filter(|place| !kept.contains_key(place)).filter_map(|place| Some((*heights.get(place)?, place))).collect();
+    free.sort_unstable();
+    if free.last().is_none_or(|&(y, _)| y <= axis - slot) {
+        return;
+    }
+    let mut taken: Vec<i64> = kept.into_values().collect();
+    taken.sort_unstable();
+    let mut limit = axis - slot;
+    // The heights only go up: what is under one of them is met once.
+    for (wanted, place) in free.into_iter().rev() {
+        let mut y = wanted.min(limit);
+        while let Some(&other) = taken.last() {
+            if other < y + slot {
+                if other <= y - slot {
+                    break;
+                }
+                y = other - slot;
+            }
+            taken.pop();
+        }
+        if let Some(at) = heights.get_mut(place) {
+            *at = y;
+        }
+        limit = y - slot;
+    }
+}
+
+/// The outputs of a loop at the heights that `fixed` gives (spec 11), and what else is on its edges around them. A register near one goes
+/// first, clear of the outputs and of the notches that the file places: its two squares stay at one height. The error on the axis stays.
+fn fix_loop_outputs(frame: &BodyOf, (left, right): (&mut [i64], &mut [i64]), fixed: &HashMap<usize, i64>, notches: Option<&HashMap<usize, i64>>) {
+    let error = frame.pair.1;
+    let both = frame.slots.iter().flatten().filter_map(|slot| slot.left.zip(slot.right));
+    let registers: Vec<(usize, usize)> = both.filter(|&(_, to)| Some(to) != error).collect();
+    let before: Vec<i64> = registers.iter().filter_map(|&(_, to)| right.get(to).copied()).collect();
+    let axis = error.and_then(|error| right.get(error).copied());
+    let around = fixed.values().chain(notches.into_iter().flat_map(HashMap::values)).chain(&axis);
+    let mut heights = before.clone();
+    heights.extend(around);
+    let placed = heights.iter().copied().enumerate().skip(before.len()).collect();
+    let last = axis.map(|_| heights.len() - 1);
+    fix_outputs(&mut heights, &placed, last);
+    let mut on_the_right = fixed.clone();
+    on_the_right.extend(registers.iter().map(|&(_, to)| to).zip(heights.iter().copied()));
+    fix_outputs(right, &on_the_right, error);
+    if heights.starts_with(&before) {
+        return;
+    }
+    let mut on_the_left: HashMap<usize, i64> = notches.cloned().unwrap_or_default();
+    on_the_left.extend(registers.iter().map(|&(from, _)| from).zip(heights));
+    fix_outputs(left, &on_the_left, frame.pair.0);
 }
 
 /// The names of the outer values that enter a structure of arms and that nothing reads, by input, as they stand among those of its arms.

@@ -14,6 +14,7 @@ mod function_edge;
 mod leftward;
 mod notches;
 mod open;
+mod outputs;
 mod panel;
 mod preview;
 mod reframing;

@@ -1001,7 +1001,7 @@ pub(super) fn catalog() -> Vec<Command> {
                     ),
                     (
                         "terminals",
-                        json!({ "type": "array", "description": "The terminals to arrange: `input x`, `output x`.", "items": { "type": "string" }, "minItems": 1 }),
+                        json!({ "type": "array", "description": "The terminals to arrange: `input x`, `output x`, `input total.k` or `output scaled.latest`.", "items": { "type": "string" }, "minItems": 1 }),
                     ),
                     ("inside", string("A structure whose branch to arrange.")),
                     ("arm", string("The arm of that structure, by its patterns.")),
@@ -1055,12 +1055,17 @@ pub(super) fn catalog() -> Vec<Command> {
         editing(
             "terminal.move",
             "Move terminal",
-            "Write `input x at y`, `output x at y` or `input total.k at y`",
-            "Writes `input x at y` or `output x at y` (spec 11), with `y` as given, in place of the entry that the terminal has: the grid of 8 and the 24 units between two terminals are rules of the gesture, and a file that places them closer draws them as written. `input total.k` is the notch by which the outer value `k` enters the structure `total`, `y` from the origin of its frame: a value that does not enter is `edit.unknown`, and `wire.enter` brings one in. `layout.arrange` with the terminal removes the entry (\"Remove the fixed position\"); `names.terminal` gives the terminal.",
+            "Write `input x at y`, `output x at y`, `input total.k at y` or `output scaled.latest at y`",
+            "Writes `input x at y` or `output x at y` (spec 11), with `y` as given, in place of the entry that the terminal has: the grid of 8 and the 24 units between two terminals are rules of the gesture, and a file that places them closer draws them as written. `input total.k` is the notch by which the outer value `k` enters the structure `total`, `y` from the origin of its frame: a value that does not enter is `edit.unknown`, and `wire.enter` brings one in. `output scaled.latest` is the output `latest` of the structure `scaled`, which a `collect`, a `last` or a `yield` gives, `y` from the origin of its frame too: an output that the structure does not give is `edit.unknown`; a carry, and the error on the bottom line of a `match`, a `handle` or an `events`, have no height of their own and are `params.invalid`. `layout.arrange` with the terminal removes the entry (\"Remove the fixed position\"); `names.terminal` gives the terminal.",
             object(
                 &[
                     ("file", string(FILE)),
-                    ("terminal", string("The terminal: `input x` or `output x`, or a notch, `input total.k`.")),
+                    (
+                        "terminal",
+                        string(
+                            "The terminal: `input x` or `output x`, a notch, `input total.k`, or an output of a structure, `output scaled.latest`.",
+                        ),
+                    ),
                     ("y", json!({ "type": "integer", "description": "Its position, in canvas units." })),
                     ("expected_revision", revision()),
                 ],

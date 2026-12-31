@@ -1703,6 +1703,7 @@ pub(crate) fn forget_wire(edit: &mut Edit, judge: &dyn Judge, value: Name, node:
         | LayoutKind::Frame { .. }
         | LayoutKind::Terminal { .. }
         | LayoutKind::Notch { .. }
+        | LayoutKind::Output { .. }
         | LayoutKind::Element { .. }
         | LayoutKind::Container { .. } => true,
     });

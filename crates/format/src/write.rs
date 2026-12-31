@@ -1119,6 +1119,14 @@ impl<'a> Writer<'a> {
                 self.push(" at ");
                 self.numeral(*y);
             }
+            LayoutKind::Output { node, output, y, .. } => {
+                self.push("output ");
+                self.node_ref(*node);
+                self.push(".");
+                self.name(*output);
+                self.push(" at ");
+                self.numeral(*y);
+            }
             LayoutKind::Node { node, at, size, view } => {
                 self.push("node ");
                 self.node_ref(*node);

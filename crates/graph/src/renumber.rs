@@ -379,7 +379,7 @@ impl Ids {
                     self.point(size);
                 }
                 LayoutKind::Terminal { .. } => {}
-                LayoutKind::Notch { id, node, .. } => {
+                LayoutKind::Notch { id, node, .. } | LayoutKind::Output { id, node, .. } => {
                     self.next(id);
                     self.node_ref(node);
                 }

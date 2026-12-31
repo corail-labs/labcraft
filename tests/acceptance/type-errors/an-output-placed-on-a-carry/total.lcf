@@ -1,0 +1,19 @@
+labcraft 1
+
+use core
+
+/// The sum of the values, each times the gain, and the last of them.
+fn total(values: [f64], gain: f64) -> (result: f64) {
+    sum, scaled = for each in values, carry acc = 0.0 {
+        value = core.mul(each, gain)
+        next acc = core.add(acc, value)
+        last value
+    }
+    result = core.sub(sum, scaled)
+}
+
+layout {
+    output result at 40
+    output sum.scaled at 96
+    output sum.sum at 48
+}

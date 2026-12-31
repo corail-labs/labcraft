@@ -814,6 +814,14 @@ pub enum LayoutKind {
         value: Name,
         y: Numeral,
     },
+    /// `output scaled.latest at y`: the height of the output `latest` of the structure `scaled`, on its right edge, from the origin of its
+    /// frame (spec 11). `check` judges the coordinate (`LC5005`) on the entry.
+    Output {
+        id: Id,
+        node: NodeRef,
+        output: Name,
+        y: Numeral,
+    },
     /// `node k at (x, y) size (w, h) view standard`, or `node k view standard`. A size comes with a place: it is that of a
     /// named constant that is a text or an array, enlarged by hand (spec 11). `check` judges both (`LC5004`, `LC5005`).
     Node {

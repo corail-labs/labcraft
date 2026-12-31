@@ -311,6 +311,7 @@ pub(crate) fn forget_in_layout(edit: &mut Edit, gone: &HashSet<Name>) -> Result<
             LayoutKind::Frame { node: None, .. }
             | LayoutKind::Terminal { .. }
             | LayoutKind::Notch { .. }
+            | LayoutKind::Output { .. }
             | LayoutKind::Element { .. }
             | LayoutKind::Container { .. } => true,
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => !missing(&node.name),

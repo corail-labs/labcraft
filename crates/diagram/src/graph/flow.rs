@@ -732,6 +732,24 @@ impl<'a> Builder<'a> {
             .collect()
     }
 
+    /// The heights that the entries `output scaled.latest at y` give (spec 11), in hundredths, by the node of the structure, then by output. Of two
+    /// for one output (`LC5007`), the first counts, whether or not it is a coordinate (`LC5005`).
+    pub(super) fn output_entries(&self, flow: &Flow) -> HashMap<usize, HashMap<usize, i64>> {
+        let mut seen = HashSet::new();
+        let mut found: HashMap<usize, HashMap<usize, i64>> = HashMap::new();
+        for item in self.file.file.layout.iter().flat_map(|layout| &layout.items) {
+            let LayoutKind::Output { y, .. } = &item.kind else { continue };
+            let Some(output) = self.resolved().output_at(item.id) else { continue };
+            let Some(&node) = flow.statement_node.get(&output.structure) else { continue };
+            if seen.insert((node, output.place))
+                && let Some(y) = super::coordinate(*y, self.names)
+            {
+                found.entry(node).or_default().insert(output.place, y * 100);
+            }
+        }
+        found
+    }
+
     /// The notches that `layout` places, once every line has read what it reads: one that nothing inside reads is made here, its wire
     /// outside with it, and each takes its height.
     fn place_notches(

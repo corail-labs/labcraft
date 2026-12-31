@@ -1119,8 +1119,8 @@ pub(crate) fn clip(edit: &Edit, judge: &dyn Judge, nodes: &[String], becomes: Be
     for item in layout() {
         match &item.kind {
             LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
-            // A notch goes with its structure, when the text made has its value too (`set_layout`).
-            LayoutKind::Notch { node, .. } => {
+            // A notch goes with its structure, when the text made has its value too (`set_layout`), and an output with its own.
+            LayoutKind::Notch { node, .. } | LayoutKind::Output { node, .. } => {
                 let held = named_by(&entries_of, node).filter(|loc| is_held(loc)).and_then(|loc| scope::statement(function, loc));
                 if let Some(statement) = held {
                     leaves.insert(item.id);
@@ -1647,9 +1647,9 @@ fn rename_all(edit: &mut Edit, judge: &dyn Judge, values: &HashMap<Name, Name>, 
     for item in edit.file.layout.iter_mut().flat_map(|layout| layout.items.iter_mut()) {
         match &mut item.kind {
             LayoutKind::Frame { node: None, .. } | LayoutKind::Terminal { .. } | LayoutKind::Element { .. } | LayoutKind::Container { .. } => {}
-            LayoutKind::Notch { node, value, .. } => {
+            LayoutKind::Notch { node, value: name, .. } | LayoutKind::Output { node, output: name, .. } => {
                 of(node);
-                *value = values.get(value).copied().unwrap_or(*value);
+                *name = values.get(name).copied().unwrap_or(*name);
             }
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => of(node),
             LayoutKind::Wire { from, to, .. } => {
@@ -1816,8 +1816,8 @@ fn prepare(
             }
             LayoutKind::Frame { node: Some(node), .. } | LayoutKind::Node { node, .. } => (named_by(&entries_of, node), None),
             LayoutKind::Wire { from, to, .. } => (end_of(&outputs, &entries_of, from, to).and_then(EntryEnd::node), Some((*from, *to))),
-            LayoutKind::Notch { node, value, .. } => {
-                if named_by(&entries_of, node).is_some() && bound.contains(value) {
+            LayoutKind::Notch { node, value: name, .. } | LayoutKind::Output { node, output: name, .. } => {
+                if named_by(&entries_of, node).is_some() && bound.contains(name) {
                     kept.push((item, false));
                 }
                 continue;
@@ -1872,6 +1872,7 @@ fn prepare(
                 | LayoutKind::Frame { .. }
                 | LayoutKind::Terminal { .. }
                 | LayoutKind::Notch { .. }
+                | LayoutKind::Output { .. }
                 | LayoutKind::Element { .. }
                 | LayoutKind::Container { .. } => {}
                 wire @ (LayoutKind::Wire { .. } | LayoutKind::OpenWire { .. }) => shift_wire(edit, wire, by, "at")?,

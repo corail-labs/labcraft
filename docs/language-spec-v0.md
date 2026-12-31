@@ -727,7 +727,8 @@ has one text:
   signature order, then the others by name in code point order. Arguments keep their written order.
 - **Items of `layout`**: the `frame size` item, the `frame … size` items of the structures by name, the `input` items,
   then the `output` items, each in signature order (an entry that names no terminal after those of its kind), then the
-  `input` items of the notches, by structure then by value in code point order, then the `node` items by name, then the `wire` items by source and destination, the `frame`, `node` and `wire` items in code
+  `input` items of the notches, by structure then by value in code point order, then the `output` items of the structures, by structure
+  then by output in code point order, then the `node` items by name, then the `wire` items by source and destination, the `frame`, `node` and `wire` items in code
   point order on the text of the reference (so `#close` comes before `dmm`; an open wire, whose destination is `?`, by its
   end after that, the smaller x first, then the smaller y), then the `element` items (11.5)
   by name in code point order, then the items kept for the containers (11.5), as written and in their written order.
@@ -1957,6 +1958,21 @@ layout {
     outside, whether or not something reads `k` inside.
   - In a `match`, a `handle` or an `events`, the height holds for the view in tabs. Unfolded, which gives the arms other
     heights, the notch is placed automatically (visual notation 5.2).
+- **`output scaled.latest at y`** is the height of an **output** of a structure, the square by which `latest` leaves
+  `scaled` on its right edge (visual notation 5). The structure is designated as a `node` entry designates it, and the
+  output by the name that the line of the structure gives it: with `scaled, latest = for r in readings { … }`,
+  `output scaled.scaled at 80` and `output scaled.latest at 152`. The name of the structure is always written, so that
+  `output latest at 192`, a terminal of the function, never reads as the output of a structure. `y` is measured from the
+  origin of the frame of the structure, as for a notch. The outputs without an entry keep their order, around those that
+  have one; a file that places two closer than 24 draws them as written.
+  - **A second name is not an output**: with `b = latest`, `output scaled.b` names nothing. Neither does an output that has no
+    name, bound to `_` or to `next x`.
+  - **A carry has no height of its own here**: its two squares are at one height, so `output total.sum` is `LC5006`, by the name
+    of the carry as by that of the output that gives its last value. Another output that has the name of the carry is an
+    output, and has its height.
+  - **The error on the bottom line has none either**: in a `match`, a `handle` or an `events`, the first output of type
+    `error` stays on the axis of the error chain (visual notation 2.1), and an entry for it is `LC5006`.
+  - In a `match`, a `handle` or an `events`, the height holds for the view in tabs, as that of a notch does.
 - Nodes are designated by their label (`#close`) if they have one, or by the name of their line
   (5.2): their first output that is neither `_` nor `next x`. A node that has no such output (all
   its outputs are `_` or `next x`, or a call statement) needs a label to be designated here. A named
@@ -2008,7 +2024,8 @@ layout {
   section 2). An input is a value, so a `wire` entry can start there, and it can end at an output:
   `wire e3 -> err`. A name that is both a node and an output designates the one that the value goes
   to. A `node` entry cannot name an input or an output, and gets the warning below: `input` and
-  `output` place them. An `input` entry names an input of the function, an `output` entry an output.
+  `output` place them. An `input` entry names an input of the function, an `output` entry an output, and with the name of a
+  structure before (`input total.k`, `output scaled.latest`) a notch or an output of that structure.
 - An entry designates the wires that match it. None is a warning: `LC5004` when a name designates
   nothing (no such value, node or input), `LC5006` when both exist and no wire joins them. Several
   are a warning too (`LC5006`), and naming the input settles it, except in four cases that keep an
@@ -2017,11 +2034,14 @@ layout {
   `yield` (`check` gives no warning there yet), and `next s = s0` when `s0` also gives `s` its first
   value. One value
   that reaches a node twice through inputs without a name (`[x, x]`, a variadic parameter) counts as
-  one wire for an entry that does not number its place (above). Two entries for one wire, one terminal, one notch or the frame are an error (`LC5007`).
+  one wire for an entry that does not number its place (above). Two entries for one wire, one terminal, one notch, one output of a structure or the frame are an error (`LC5007`).
 - An `input` entry of a notch is `LC5004` when the structure or the value does not exist, and `LC5006` when both exist and
   the value cannot enter: the frame around does not see it, every body of the structure hides its name, it depends on what
   the structure gives, the notches of the entries before this one included (`input a.b` and `input b.a`), or the name of the
   structure is that of nodes of several bodies.
+- An `output` entry of a structure is `LC5004` when no structure has that name or its line gives no output of that name, and
+  `LC5006` when the output has no height of its own (a carry, the error on the bottom line) or the name of the structure is
+  that of nodes of several bodies.
 - Wires without a route are routed automatically.
 - **An open wire** is a wire that the user left unfinished, `?` in the place of the node it goes to and its end
   after `at`: `wire value -> ? via (110, 56) (110, 96) at (220, 96)`. It starts at a value, named without a terminal,
@@ -2905,6 +2925,7 @@ layout_item    = "frame" [ node_ref ] "size" point       (* the frame of the fun
                                                              a structure named `size`: frame size size (…) *)
                | ( "input" | "output" ) IDENT "at" number  (* a terminal, its height on its edge *)
                | "input" node_ref "." IDENT "at" number    (* a notch, its height on the edge of its structure (11) *)
+               | "output" node_ref "." IDENT "at" number   (* an output of a structure, its height on its edge (11) *)
                | "node" node_ref ( "at" point [ "size" point ] [ view ] | view )   (* size: a constant (11) *)
                | "wire" terminal_ref "->" terminal_ref [ "via" point { point } ]
                | "wire" IDENT "->" "?" [ "via" point { point } ] "at" point   (* an open wire (11) *)

@@ -2026,32 +2026,38 @@ impl<'a> Parser<'a, '_> {
         Ok(LayoutItem { id, comments, kind })
     }
 
-    /// After `input` or `output`: a terminal of the frame of the function, `x at y`, or after `input` the notch of a value on the edge of
-    /// a structure, `total.k at y` (spec 11).
+    /// After `input` or `output`: a terminal of the frame of the function, `x at y`, or on the edge of a structure the notch of a value,
+    /// `total.k at y`, or an output, `scaled.latest at y` (spec 11).
     fn edge_item(&mut self, output: bool) -> Parse<LayoutKind> {
         let start = self.start()?;
-        let is_label = !output && self.eat(T::Hash)?;
-        let (name, _) =
-            self.name(if output { "the name of an output of the function" } else { "the name of an input of the function, or of a structure" })?;
+        let is_label = self.eat(T::Hash)?;
+        let (name, _) = self.name(match output {
+            true => "the name of an output of the function, or of a structure",
+            false => "the name of an input of the function, or of a structure",
+        })?;
         let node = NodeRef { id: self.place(start), is_label, name };
-        let value = if is_label {
+        let of_a_structure = if is_label {
             self.expect(T::Dot, "`.`")?;
             true
         } else {
-            !output && self.eat(T::Dot)?
+            self.eat(T::Dot)?
         };
-        let value = match value {
+        let crossing = match of_a_structure {
             true => {
-                let (value, _) = self.name("the name of the value that enters the structure")?;
+                let (value, _) = self.name(match output {
+                    true => "the name of an output of the structure",
+                    false => "the name of the value that enters the structure",
+                })?;
                 Some((self.place(start), value))
             }
             false => None,
         };
         if !self.eat_word("at")? {
-            return Err(self.unexpected(if output || value.is_some() { "`at`" } else { "`.` or `at`" }));
+            return Err(self.unexpected(if crossing.is_some() { "`at`" } else { "`.` or `at`" }));
         }
         let y = self.numeral()?;
-        Ok(match value {
+        Ok(match crossing {
+            Some((id, value)) if output => LayoutKind::Output { id, node, output: value, y },
             Some((id, value)) => LayoutKind::Notch { id, node, value, y },
             None => LayoutKind::Terminal { output, name, y },
         })
