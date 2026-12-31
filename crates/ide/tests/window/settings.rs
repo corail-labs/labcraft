@@ -362,3 +362,137 @@ fn a_long_folder_ends_before_the_policy_of_its_agent() {
     let remove = buttons.find(|node| node.accesskit_node().label().is_some_and(|name| name.starts_with("Remove: "))).unwrap().rect();
     assert!(folder.right() <= policy.left() && policy.right() <= remove.left(), "{folder:?}, {policy:?}, {remove:?}");
 }
+
+const CONFIG: &str = "/p/.labcraft/config.toml";
+/// A file of the project that holds one key.
+const ONE: &str = "[editor]\ndrag_pans = true\n";
+
+/// `Settings` open with four keys in `User`, one of which is what an agent was allowed, and `project` as the file of `Project`.
+fn opened_with_both_stores(project: &str) -> Harness<'static, State> {
+    WINDOW.set(([1280.0, 800.0], 1.0));
+    let mut prefs = Prefs::default();
+    for (key, value) in [
+        ("appearance.look", json!("lab")),
+        ("view.preview_tabs", json!(false)),
+        ("appearance.library_colors", json!({ "core": "#2563EB" })),
+        ("ai.policies", json!({ "claude": { "/p": "edits" } })),
+    ] {
+        prefs.settings.insert(key.to_owned(), value);
+    }
+    let mut harness = harness_with(fake_with(&[(CONFIG, project)]), prefs);
+    steps(&mut harness, 4);
+    harness.state_mut().ide.ask("ide.settings");
+    steps(&mut harness, 6);
+    assert!(is_open(&harness), "open");
+    harness
+}
+
+fn click(harness: &mut Harness<'_, State>, role: Role, name: &str) {
+    harness.get_by_role_and_label(role, name).click();
+    steps(harness, 6);
+}
+
+/// The keys that `User` holds, in the window and in its session.
+fn held_by_user(harness: &Harness<'_, State>) -> Vec<String> {
+    let window: Vec<String> = harness.state().ide.prefs().settings.keys().cloned().collect();
+    let session: Vec<String> = harness.state().host.snapshot().view.settings.user.keys().cloned().collect();
+    assert_eq!(window, session, "the window and its session");
+    window
+}
+
+fn project_file(harness: &Harness<'_, State>) -> String {
+    harness.state().host.memory.get(CONFIG).map(|bytes| String::from_utf8(bytes).unwrap()).unwrap_or_default()
+}
+
+/// Whether the question of `Reset all…` is there: the only place with a button `Cancel`.
+fn asks(harness: &Harness<'_, State>) -> bool {
+    harness.query_by_role_and_label(Role::Button, "Cancel").is_some()
+}
+
+/// `Reset all…` takes out what the tab shown holds, whatever the search, once its question is answered: `Cancel` changes nothing, the
+/// other store keeps its key, and so does what the agents were allowed.
+#[test]
+fn reset_all_takes_out_what_the_tab_shown_holds() {
+    let mut harness = opened_with_both_stores(ONE);
+    let before = held_by_user(&harness);
+    assert_eq!(before.len(), 4, "CONTROL: {before:?}");
+    harness.get_by_role_and_label(Role::TextInput, "Search settings").type_text("theme");
+    steps(&mut harness, 4);
+    assert!(!is_open(&harness), "CONTROL: the search leaves out the keys held");
+    click(&mut harness, Role::Button, "Reset all…");
+    assert!(asks(&harness) && harness.query_by_label_contains("3 settings of this computer (User)").is_some());
+    shot(&mut harness, "settings-reset-all");
+    click(&mut harness, Role::Button, "Cancel");
+    assert!(!asks(&harness));
+    assert_eq!(held_by_user(&harness), before, "Cancel");
+    click(&mut harness, Role::Button, "Reset all…");
+    click(&mut harness, Role::Button, "Reset");
+    assert!(!asks(&harness));
+    assert_eq!(held_by_user(&harness), ["ai.policies"]);
+    assert_eq!(project_file(&harness), ONE, "the other store");
+
+    click(&mut harness, Role::Tab, "Project");
+    click(&mut harness, Role::Button, "Reset all…");
+    assert!(harness.query_by_label_contains("1 setting goes out of .labcraft/config.toml (Project)").is_some());
+    click(&mut harness, Role::Button, "Reset");
+    assert_eq!(project_file(&harness), "");
+    assert_eq!(held_by_user(&harness), ["ai.policies"]);
+}
+
+/// With nothing to take out, the button is greyed and says why; what the agents were allowed is not for it.
+#[test]
+fn reset_all_is_greyed_when_the_tab_holds_nothing() {
+    for prefs in [Prefs::default(), prefs_with("ai.policies", json!({ "claude": { "/p": "edits" } }))] {
+        let mut harness = opened_in([1280.0, 800.0], 1.0, prefs);
+        for (tab, why) in [("User", "You hold no setting to reset"), ("Project", "The project holds no setting to reset")] {
+            click(&mut harness, Role::Tab, tab);
+            let button = harness.get_by_role_and_label(Role::Button, "Reset all…");
+            assert!(button.accesskit_node().is_disabled(), "{tab}");
+            button.hover();
+            steps(&mut harness, 60);
+            assert!(harness.query_by_label(why).is_some(), "{tab}: {why}");
+        }
+    }
+}
+
+/// The question has the keyboard on `Cancel`. Escape closes it alone and gives the keyboard back to `Reset all…`; after `Reset` it is on
+/// `Close`.
+#[test]
+fn escape_closes_the_question_of_reset_all_alone() {
+    let on = |name: &str| Some((Role::Button, name.to_owned()));
+    let mut harness = opened_with_both_stores(ONE);
+    tab_to(&mut harness, Role::Button, "Reset all…");
+    press(&mut harness, Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(focused(&harness), on("Cancel"));
+    press(&mut harness, Key::Escape);
+    steps(&mut harness, 4);
+    assert!(!asks(&harness) && is_open(&harness), "the dialog stays");
+    assert_eq!(focused(&harness), on("Reset all…"));
+    assert_eq!(held_by_user(&harness).len(), 4);
+    press(&mut harness, Key::Enter);
+    steps(&mut harness, 4);
+    tab_to(&mut harness, Role::Button, "Reset");
+    press(&mut harness, Key::Enter);
+    steps(&mut harness, 4);
+    assert_eq!(held_by_user(&harness), ["ai.policies"]);
+    assert_eq!(focused(&harness), on("Close"));
+    press(&mut harness, Key::Escape);
+    assert!(!is_open(&harness));
+}
+
+/// A file of the project that cannot be written keeps every key, and the window says why.
+#[test]
+fn a_reset_of_a_project_that_cannot_be_written_changes_nothing_and_says_why() {
+    let two = "[editor]\ndrag_pans = true\ndrag_between_frames = \"stay\"\n";
+    let mut harness = opened_with_both_stores(two);
+    harness.state().host.memory.set_read_only(CONFIG, true);
+    click(&mut harness, Role::Tab, "Project");
+    click(&mut harness, Role::Button, "Reset all…");
+    assert!(harness.query_by_label_contains("2 settings go out").is_some(), "CONTROL: two are held");
+    click(&mut harness, Role::Button, "Reset");
+    assert_eq!(project_file(&harness), two);
+    assert_eq!(harness.state().host.snapshot().view.settings.project.len(), 2, "still in force");
+    press(&mut harness, Key::Escape);
+    assert!(harness.query_all_by_label_contains("cannot be written").next().is_some(), "said");
+}

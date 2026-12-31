@@ -335,7 +335,13 @@ the system (`Reduced motion`, and `Theme` on the web page) says “From the syst
 In `Project`, a key that a project may not hold is greyed, with “User only” on hover; in `User`, a key that only a project
 holds (`Operator window`) is greyed, with “Project only”. `Library colors` lists the
 libraries that the project can call (those of `Palette`), each with the colour the user picked, with `Reset`, or “From
-the code” until they pick one. A change applies at once, by `settings.set`;
+the code” until they pick one. A change applies at once, by `settings.set`.
+
+`Reset all…`, at the left end of the last row, takes out every key that the store shown holds, whatever the search, the colours
+of the libraries included. A question comes first, since `Undo` does not bring a setting back: how many settings go and from
+which store, with `Cancel` and `Reset`; Escape closes it alone. What the user allowed the agents (their policies and their
+projects) stays: each has its `Remove`. The button is greyed, with the reason on hover, when that store holds nothing else.
+
 `Close`, the cross at the right of the title or Escape closes the dialog, and what had the keyboard as it opened has it again. The search has the keyboard as the dialog opens, and Enter leaves it there. Tab
 stops once on each control: on a segmented control it stops on the name in force, and an arrow goes to the next name and
 takes it. After `Reset`, or once the list of a combo box is closed, the keyboard is on the control of that setting. A screen reader hears a group of radio buttons with the name of the setting. The menu items that toggle a setting (`View > Appearance > Dark theme`,
