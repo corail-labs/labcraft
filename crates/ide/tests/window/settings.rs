@@ -178,11 +178,11 @@ fn escape_closes_the_dialog_from_each_kind_of_control() {
     }
 }
 
-/// The canvas has the keyboard again once the dialog is closed, by Escape, by a click on `Close` or by its key, also when the dialog
-/// was asked for twice: Ctrl+A selects every node.
+/// The canvas has the keyboard again once the dialog is closed, by Escape, by a click on `Close` or on the cross or by the key of either,
+/// also when the dialog was asked for twice: Ctrl+A selects every node.
 #[test]
 fn the_canvas_has_the_keyboard_again_once_the_dialog_is_closed() {
-    for way in ["Escape", "Escape, asked for twice", "a click", "Enter"] {
+    for way in ["Escape", "Escape, asked for twice", "a click", "Enter", "a click on the cross", "Enter on the cross"] {
         let mut harness = harness(fake());
         steps(&mut harness, 4);
         let (on_a, _) = canvas_element(&harness, "a, core.mul");
@@ -197,6 +197,14 @@ fn the_canvas_has_the_keyboard_again_once_the_dialog_is_closed() {
             "a click" => {
                 harness.get_by_role_and_label(Role::Button, "Close").click();
                 steps(&mut harness, 4);
+            }
+            "a click on the cross" => {
+                harness.get_by_role_and_label(Role::Button, "Close (Esc)").click();
+                steps(&mut harness, 4);
+            }
+            "Enter on the cross" => {
+                tab_to(&mut harness, Role::Button, "Close (Esc)");
+                press(&mut harness, Key::Enter);
             }
             "Enter" => {
                 tab_to(&mut harness, Role::Button, "Close");
@@ -260,7 +268,7 @@ fn the_dialog_keeps_its_width_and_holds_its_controls() {
                 // The edge of the frame is drawn too.
                 assert!((dialog.width() - content - 32.0).abs() <= 2.0, "{case}: {} wide", dialog.width());
                 assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size.into()).contains_rect(dialog), "{case}: {dialog:?} in its window");
-                for (role, name) in [(Role::TextInput, "Search settings"), (Role::Button, "Close")] {
+                for (role, name) in [(Role::TextInput, "Search settings"), (Role::Button, "Close"), (Role::Button, "Close (Esc)")] {
                     let rect = harness.get_by_role_and_label(role, name).rect();
                     assert!(dialog.contains_rect(rect), "{case}: {name} at {rect:?} in {dialog:?}");
                 }

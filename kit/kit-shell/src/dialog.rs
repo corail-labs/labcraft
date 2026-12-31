@@ -75,6 +75,21 @@ pub fn ring(ui: &egui::Ui, response: &egui::Response) {
     }
 }
 
+/// The first line of a dialog: its title, and at its right end the cross that closes it, whether it was pressed.
+pub fn title(ui: &mut egui::Ui, title: &str) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(title).strong().size(TITLE));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Not named as the button `Close` of the last row, so that a reader of the screen tells them apart.
+            let cross = crate::icon::button(ui, crate::icon::Icon::Close, true, "Close (Esc)");
+            ring(ui, &cross);
+            cross.clicked()
+        })
+        .inner
+    })
+    .inner
+}
+
 /// Adds `text` in at most `most` points, cut with `…` and whole on hover: the width it took.
 pub fn cut(ui: &mut egui::Ui, text: egui::RichText, most: f32) -> f32 {
     let label = ui.scope(|ui| {

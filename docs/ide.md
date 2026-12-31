@@ -336,7 +336,7 @@ In `Project`, a key that a project may not hold is greyed, with “User only” 
 holds (`Operator window`) is greyed, with “Project only”. `Library colors` lists the
 libraries that the project can call (those of `Palette`), each with the colour the user picked, with `Reset`, or “From
 the code” until they pick one. A change applies at once, by `settings.set`;
-`Close` or Escape closes the dialog, and what had the keyboard as it opened has it again. The search has the keyboard as the dialog opens, and Enter leaves it there. Tab
+`Close`, the cross at the right of the title or Escape closes the dialog, and what had the keyboard as it opened has it again. The search has the keyboard as the dialog opens, and Enter leaves it there. Tab
 stops once on each control: on a segmented control it stops on the name in force, and an arrow goes to the next name and
 takes it. After `Reset`, or once the list of a combo box is closed, the keyboard is on the control of that setting. A screen reader hears a group of radio buttons with the name of the setting. The menu items that toggle a setting (`View > Appearance > Dark theme`,
 `View > Canvas > Values on the wires`, `Run > Record values` and the others) write the same keys, in the store of the user; one whose key the project
@@ -352,7 +352,7 @@ smaller than 640 × 400; while every function has its own window (section 9), it
 - **Text**: 16 for the title of a dialog, 15 for that of a group, 13.5 for the rest, and 11.5 in grey for a help.
 - **A dialog** has its title, a sentence at most under it, its content, which scrolls alone, and its row of buttons, always in
   view. It is 480 wide for a question or a small form, 720 for a page with a rail and 920 for two columns, less in a narrow
-  window, and keeps its width in all its states. It has no cross. Escape does what `Cancel` or `Close` does.
+  window, and keeps its width in all its states. A cross at the right end of the line of its title and Escape do what `Cancel` or `Close` does.
 - **Its buttons**: the main one, the only one filled, is at the right end, with `Cancel` on its left; any other is at the left end.
   `Close` alone is an ordinary button at the right end. Each is named by a verb that says what happens, never `OK`. Enter in a field of one line does the
   main action, but in `Report a bug`. The question whether an agent may connect, act or reach a device has no filled button, and Enter does not answer it.

@@ -82,7 +82,7 @@ impl Dialog {
         let modal = dialog::show(ctx, modal, |ui| {
             ui.set_width(room.x);
             let top = ui.cursor().top();
-            ui.label(RichText::new(TITLE).strong().size(dialog::TITLE));
+            close = dialog::title(ui, TITLE);
             let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };
             let stores_tabs = [
                 Tab { title: "User", hover: "Writes the settings of this computer", enabled: true },
@@ -131,7 +131,7 @@ impl Dialog {
                 if side == dialog::Side::End {
                     let button = ui.button("Close");
                     dialog::ring(ui, &button);
-                    close = button.clicked();
+                    close |= button.clicked();
                 }
             });
         });
