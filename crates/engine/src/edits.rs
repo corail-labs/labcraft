@@ -4,7 +4,7 @@
 //! `commands.execute` and `history.*`.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -24,6 +24,7 @@ mod library;
 mod manifest;
 mod mask;
 mod members;
+mod moving;
 pub(crate) mod private;
 mod search;
 mod uses;
@@ -32,6 +33,7 @@ pub(crate) use manifest::{set_manifest, set_private};
 pub(crate) use mask::set_mask;
 pub(crate) use members::MAX_USES;
 pub(crate) use members::uses;
+pub(crate) use moving::move_files;
 pub use search::places;
 pub(crate) use search::{KINDS, project_search};
 pub(crate) use uses::{MOST_USES, project_uses};
@@ -746,9 +748,27 @@ fn command_error(error: EditError) -> CommandError {
 struct Overlay<'a> {
     inner: &'a dyn Workspace,
     files: &'a BTreeMap<PathBuf, Vec<u8>>,
+    /// Those that the disk has and that are not there.
+    gone: HashSet<&'a Path>,
+    /// The names of the files that the disk does not have yet, by their folder.
+    made: HashMap<&'a Path, Vec<&'a std::ffi::OsStr>>,
 }
 
-impl Overlay<'_> {
+impl<'a> Overlay<'a> {
+    fn new(inner: &'a dyn Workspace, files: &'a BTreeMap<PathBuf, Vec<u8>>, gone: HashSet<&'a Path>) -> Self {
+        let mut made: HashMap<&Path, Vec<&std::ffi::OsStr>> = HashMap::new();
+        for file in files.keys().filter(|file| inner.link_metadata(file).is_err()) {
+            if let (Some(folder), Some(name)) = (file.parent(), file.file_name()) {
+                made.entry(folder).or_default().push(name);
+            }
+        }
+        Overlay { inner, files, gone, made }
+    }
+
+    fn there<'p>(&self, path: &'p Path) -> io::Result<&'p Path> {
+        if self.gone.contains(path) { Err(io::Error::from(io::ErrorKind::NotFound)) } else { Ok(path) }
+    }
+
     /// What the overlay holds that the disk does not have yet: the new file of `function.extract`.
     fn only_here(&self, path: &Path) -> Option<Metadata> {
         let bytes = self.files.get(path)?;
@@ -763,7 +783,7 @@ impl Overlay<'_> {
 
 impl Workspace for Overlay<'_> {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
-        self.only_here(path).map_or_else(|| self.inner.canonicalize(path), |_| Ok(path.to_path_buf()))
+        self.only_here(path).map_or_else(|| self.inner.canonicalize(self.there(path)?), |_| Ok(path.to_path_buf()))
     }
     fn absolute(&self, path: &Path) -> io::Result<PathBuf> {
         self.inner.absolute(path)
@@ -772,17 +792,19 @@ impl Workspace for Overlay<'_> {
         self.inner.current()
     }
     fn metadata(&self, path: &Path) -> io::Result<Metadata> {
-        self.only_here(path).map_or_else(|| self.inner.metadata(path), Ok)
+        self.only_here(path).map_or_else(|| self.inner.metadata(self.there(path)?), Ok)
     }
     fn link_metadata(&self, path: &Path) -> io::Result<Metadata> {
-        self.only_here(path).map_or_else(|| self.inner.link_metadata(path), Ok)
+        self.only_here(path).map_or_else(|| self.inner.link_metadata(self.there(path)?), Ok)
     }
     fn read_dir(&self, path: &Path, each: &mut dyn FnMut(io::Result<Entry>)) -> io::Result<()> {
-        self.inner.read_dir(path, each)?;
-        for file in self.files.keys().filter(|file| file.parent() == Some(path) && self.only_here(file).is_some()) {
-            if let Some(name) = file.file_name() {
-                each(Ok(Entry { name: name.to_owned(), kind: Ok(crate::workspace::Kind::File) }));
+        self.inner.read_dir(path, &mut |entry| {
+            if self.gone.is_empty() || !entry.as_ref().is_ok_and(|entry| self.gone.contains(path.join(&entry.name).as_path())) {
+                each(entry);
             }
+        })?;
+        for name in self.made.get(path).into_iter().flatten() {
+            each(Ok(Entry { name: (*name).to_owned(), kind: Ok(crate::workspace::Kind::File) }));
         }
         Ok(())
     }
@@ -790,7 +812,7 @@ impl Workspace for Overlay<'_> {
         match self.files.get(path) {
             Some(bytes) if bytes.len() as u64 > max => Ok(Read::TooLarge(bytes.len() as u64)),
             Some(bytes) => Ok(Read::Bytes(bytes.clone())),
-            None => self.inner.read(path, max),
+            None => self.inner.read(self.there(path)?, max),
         }
     }
     fn write(&self, _: &Path, _: &[u8]) -> io::Result<()> {
@@ -1461,9 +1483,19 @@ impl SessionJudge<'_> {
 
 /// A check of the root with these texts in place of those on the disk.
 fn check_root_with(session: &Session, files: &BTreeMap<PathBuf, Vec<u8>>) -> FoldersChecked {
-    let overlay = Overlay { inner: &*session.ws, files };
+    check_root_over(session, &Overlay::new(&*session.ws, files, HashSet::new()), &session.config.limits)
+}
+
+fn check_root_over(session: &Session, ws: &dyn Workspace, limits: &labcraft_types::Limits) -> FoldersChecked {
     let config = &session.config;
-    check_of(&overlay, &config.shipped, &session.root, &session.root, &config.lib_paths, &config.limits)
+    check_of(ws, &config.shipped, &session.root, &session.root, &config.lib_paths, limits)
+}
+
+/// A check of the root as it would be once these changes are made, over a workspace that may show a folder under another name.
+fn check_root_after(session: &Session, inner: &dyn Workspace, changes: &[Change], limits: &labcraft_types::Limits) -> FoldersChecked {
+    let gone = changes.iter().filter(|change| change.after.is_none()).map(|change| change.path.as_path()).collect();
+    let files = changes.iter().filter_map(|change| Some((change.path.clone(), change.after.as_ref()?.to_vec()))).collect();
+    check_root_over(session, &Overlay::new(inner, &files, gone), limits)
 }
 
 /// What the check of the root says of a file to the commands of another (its `use`, its declaration, its panel), as
@@ -1981,7 +2013,7 @@ pub(crate) fn rename_declaration(session: &mut Session, author: &Author, command
     let step = record(session, author, command.label.to_owned(), changes.clone());
     if let Some(number) = step {
         let renamed = crate::history::Renamed { from_file: shown.clone(), from_name: old_name, to_file: new_shown.clone(), to_name: name.clone() };
-        session.history.mark_renamed(number, renamed);
+        session.history.mark_renamed(number, vec![renamed]);
     }
     result(session, step, &changes, false, &before, extra)
 }
@@ -2063,10 +2095,14 @@ pub(crate) fn write_changes(session: &mut Session, changes: &[Change], backwards
         return Ok(());
     }
     session.forget();
-    // Removals first: undoing `file.rename` of `Gain.lcf` to `gain.lcf` removes `gain.lcf`, then writes `Gain.lcf`, which is
-    // one file where names are compared without their case.
+    // Removals last, so that a file that moves is always somewhere on the disk, whenever the process stops. But undoing `file.rename` of
+    // `Gain.lcf` to `gain.lcf` removes `gain.lcf`, then writes `Gain.lcf`, which is one file where names are compared without their case.
     let bytes_of = |change: &Change| if backwards { change.before.is_some() } else { change.after.is_some() };
-    let ordered = changes.iter().filter(|change| !bytes_of(change)).chain(changes.iter().filter(|change| bytes_of(change)));
+    let key = |change: &Change| labcraft_check::case_key(&change.path.to_string_lossy());
+    let (written, removed): (Vec<&Change>, Vec<&Change>) = changes.iter().partition(|change| bytes_of(change));
+    let kept: HashSet<String> = if removed.is_empty() { HashSet::new() } else { written.iter().map(|change| key(change)).collect() };
+    let (first, last): (Vec<&Change>, Vec<&Change>) = removed.into_iter().partition(|change| kept.contains(&key(change)));
+    let ordered = first.into_iter().chain(written).chain(last);
     for change in ordered {
         let bytes = if backwards { &change.before } else { &change.after };
         let unwritable = |error: io::Error| {
@@ -2523,8 +2559,8 @@ pub(crate) fn undo(session: &mut Session, author: &Author, params: &Params) -> R
     }
     let before = folders::document_before(session, folders::moves(&step, true))?;
     let kept_folders = folders::undo(session, &step)?;
-    // A function or a type renamed takes its name back, and its tab and its window with it.
-    if let Some(renamed) = &step.renamed {
+    // A function or a type renamed or moved takes its name back, and its tab and its window with it.
+    for renamed in &step.renamed {
         session.view.declaration_renamed(&renamed.to_file, &renamed.from_name, &renamed.from_file);
     }
     session.history.undo(author.clone());
@@ -2556,7 +2592,7 @@ pub(crate) fn redo(session: &mut Session, author: &Author) -> Result<Value, Comm
     }
     let before = folders::document_before(session, folders::moves(&step, false))?;
     folders::redo(session, &step)?;
-    if let Some(renamed) = &step.renamed {
+    for renamed in &step.renamed {
         session.view.declaration_renamed(&renamed.from_file, &renamed.to_name, &renamed.to_file);
     }
     session.history.redo();

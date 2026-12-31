@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use labcraft_graph::{Id, Path, PathAt};
-use labcraft_types::{Limits, Name};
+use labcraft_graph::{Id, Operand, Path, PathAt, Use};
+use labcraft_types::{Interner, Limits, Name};
 
 use crate::whole::{Parsed, generics_of, set_segment, values_of};
 use crate::{EditError, Files, cut};
@@ -119,4 +119,85 @@ fn rename_in(parsed: &mut Parsed, path: &str, imports: &Imports, renamed: &Libra
         return Err(EditError::new("name.taken", message).of("name"));
     }
     Ok(true)
+}
+
+/// The libraries that one file names after a move of functions and types (`library.move`, commands.md 9.12), for [`write_prefixes`].
+#[derive(Debug, Default)]
+pub struct Prefixes {
+    /// By the id of a path, or of the bracket of an array of one function: how many of its first segments name its library now, and the
+    /// name of its library after, empty for that of the file.
+    pub paths: HashMap<Id, (usize, String)>,
+    /// What each `use` line that changes becomes, `None` for one that goes.
+    pub uses: HashMap<String, Option<String>>,
+    /// The `use` lines that come.
+    pub added: Vec<String>,
+}
+
+/// The text of a file that names its libraries so. The comment of a `use` line that goes stays, above the others.
+pub fn write_prefixes(path: &str, text: &str, prefixes: &Prefixes, limits: &Limits) -> Result<String, EditError> {
+    let mut parsed = Parsed::read(path, text, limits)?;
+    let default = parsed.names.find("default");
+    let Parsed { names, file, .. } = &mut parsed;
+    let mut interned: HashMap<Id, (usize, Vec<Name>)> = HashMap::new();
+    for (id, (count, library)) in &prefixes.paths {
+        interned.insert(*id, (*count, segments_of(library, names)));
+    }
+    let renamed = |id: Id, segments: &mut dyn Iterator<Item = Name>| {
+        let (count, library) = interned.get(&id)?;
+        path_of(id, library.iter().copied().chain(segments.skip(*count)))
+    };
+    file.names_mut(
+        default,
+        &mut |_, found| {
+            let path = renamed(found.id, &mut found.segments());
+            if let Some(path) = path {
+                *found = path;
+            }
+        },
+        &mut |operand| {
+            if let Operand::Bracket(id, unit) = operand
+                && let Some(name) = crate::places::bracket_name(unit)
+                && let Some(path) = renamed(*id, &mut std::iter::once(name))
+            {
+                *operand = Operand::Array(*id, vec![Operand::Path(path)]);
+            }
+        },
+    );
+    let mut present: HashSet<String> = HashSet::new();
+    let mut uses = Vec::new();
+    for mut line in std::mem::take(&mut file.uses) {
+        let called = line.path.segments().map(|segment| names.resolve(segment)).collect::<Vec<_>>().join(".");
+        let now = match prefixes.uses.get(&called) {
+            None => Some(called),
+            Some(now) => now.clone(),
+        };
+        match now {
+            Some(now) if present.insert(now.clone()) => {
+                if let Some(path) = path_of(line.path.id, segments_of(&now, names)) {
+                    line.path = path;
+                }
+                uses.push(line);
+            }
+            _ => file.use_comments.extend(line.line.take()),
+        }
+    }
+    for library in &prefixes.added {
+        if present.insert(library.clone()) {
+            // The text is read again, which gives each its own id.
+            let id = file.decl.id();
+            uses.extend(path_of(id, segments_of(library, names)).map(|path| Use { id, path, line: None }));
+        }
+    }
+    file.uses = uses;
+    parsed.render(limits)
+}
+
+/// The segments of the name of a library: none for that of the file.
+fn segments_of(library: &str, names: &mut Interner) -> Vec<Name> {
+    library.split('.').filter(|segment| !segment.is_empty()).map(|segment| names.intern(segment)).collect()
+}
+
+fn path_of(id: Id, segments: impl IntoIterator<Item = Name>) -> Option<Path> {
+    let mut segments = segments.into_iter();
+    Some(Path { id, first: segments.next()?, rest: segments.collect() })
 }

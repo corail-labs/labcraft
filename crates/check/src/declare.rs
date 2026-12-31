@@ -43,6 +43,8 @@ pub struct DeclaredLibrary {
     pub called: String,
     /// The name that the manifest of the folder given gives it, for the files of its sub-libraries (spec 4.2): `None` for any other.
     pub own_name: Option<String>,
+    /// The name that its manifest gives to its folder, for its files and those below (spec 4.2); `None` for a dependency.
+    pub given_name: Option<String>,
     /// What each `use` of its files names, by its index in `Checked::libraries`: a name depends on the library that writes it
     /// (`docs/cli.md`, section 3), and is the same in all its files. Without the primitives.
     pub imports: HashMap<String, u32>,
@@ -251,6 +253,10 @@ const LANGUAGE_TYPES: &[&str] = &[
     "queue",
     "notifier",
 ];
+
+pub(crate) fn is_language_type(text: &str) -> bool {
+    language_type(text).is_some()
+}
 
 /// A name that the language gives to a type (`LC2022`). `Number` is not one: it appears only as a bound.
 fn language_type(text: &str) -> Option<Lookup> {
@@ -1232,6 +1238,7 @@ impl<'a> Pass<'a> {
             name: source.name.clone(),
             called: source.called.clone(),
             own_name: source.own_name.clone(),
+            given_name: source.given_name.clone(),
             imports: source.imports(),
             seen: source.seen,
             linked: source.linked.clone(),

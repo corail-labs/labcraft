@@ -234,6 +234,27 @@ const MAKING_ERRORS: &[&str] = &[
     "internal",
 ];
 
+/// `library.move`: files that go to another library, and what they leave.
+const MOVING_ERRORS: &[&str] = &[
+    "params.unknown",
+    "params.missing",
+    "params.invalid",
+    "path.outside_project",
+    "path.not_found",
+    "path.invalid",
+    "path.exists",
+    "file.unreadable",
+    "file.unwritable",
+    "file.too_large",
+    "file.unparsed",
+    "file.stale",
+    "name.taken",
+    "name.invalid",
+    "library.left_behind",
+    "library.missing",
+    "internal",
+];
+
 /// `function.extract`: a command that makes a file, and a call that could read its own output.
 const EXTRACT_ERRORS: &[&str] = &[
     "params.unknown",
@@ -1272,6 +1293,25 @@ pub(super) fn catalog() -> Vec<Command> {
                 &["folder", "name"],
             ),
             MAKING_ERRORS,
+            false,
+        ),
+        editing(
+            "library.move",
+            "Move to library",
+            "Move functions and types to another library, every call following",
+            "Moves functions and types of one library of the project, at most 256, to another one, in one step: every call, reference and type written in the project gets its new name, with the `use` it needs, and a `use` that nothing needs any more goes. What the files moved leave behind is named from their new place. When a file could no longer name what it uses, since nothing can use a root without a `name`, or since it is private there, or when two libraries would use each other, it is `library.left_behind`, and nothing is written: `needs` gives the files to move too, or none when that would not do. A private function arrives public, and `made_public` says so. `names.files` gives the new paths. It does not go in a `commands.batch`.",
+            object(
+                &[
+                    (
+                        "files",
+                        json!({ "type": "array", "items": { "type": "string" }, "description": "The `.lcf` and `.lct` files, all of one library: `[\"read_volts.lcf\", \"to_volts.lcf\"]`." }),
+                    ),
+                    ("folder", string("The folder of the library where they go, from the root of the project; `.` for the root.")),
+                    ("expected_revision", revision()),
+                ],
+                &["files", "folder"],
+            ),
+            MOVING_ERRORS,
             false,
         ),
         editing(

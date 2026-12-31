@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::{bytes_now, record_step, write_changes};
+use super::{held_now, record_step, write_changes};
 use crate::error::CommandError;
 use crate::history::{Author, Change, Folder, FolderChange, Step, path_moved, shown_moved};
 use crate::session::Session;
@@ -31,9 +31,6 @@ pub(super) fn write_step(
 
 /// Writes the files of a step again, for redo.
 pub(super) fn redo(session: &mut Session, step: &Step) -> Result<(), CommandError> {
-    if step.folder.is_none() {
-        return write_changes(session, &step.changes, false);
-    }
     forwards(session, step.folder.as_ref(), &step.changes)?;
     follow(session, step.folder.as_ref(), false);
     Ok(())
@@ -41,20 +38,20 @@ pub(super) fn redo(session: &mut Session, step: &Step) -> Result<(), CommandErro
 
 /// Takes a step back: its files, then its folder. The folders it had made and that stay, since they hold something else now.
 pub(super) fn undo(session: &mut Session, step: &Step) -> Result<Vec<String>, CommandError> {
-    let Some(folder) = &step.folder else { return write_changes(session, &step.changes, true).map(|()| Vec::new()) };
     if let Err(error) = write_changes(session, &step.changes, true) {
         return Err(given_back(session, &step.changes, false, error));
     }
     let mut left = Vec::new();
-    match folder {
-        FolderChange::Made(folders) => left = remove(session, folders),
-        FolderChange::Renamed { from, to } => {
+    match &step.folder {
+        None => {}
+        Some(FolderChange::Made(folders)) => left = remove(session, folders),
+        Some(FolderChange::Renamed { from, to }) => {
             if let Err(error) = rename(session, to, from) {
                 return Err(given_back(session, &step.changes, false, error));
             }
         }
     }
-    follow(session, Some(folder), true);
+    follow(session, step.folder.as_ref(), true);
     Ok(left)
 }
 
@@ -99,7 +96,7 @@ fn given_back(session: &mut Session, changes: &[Change], before: bool, error: Co
     let mut lost = Vec::new();
     for change in changes {
         let wanted = if before { &change.before } else { &change.after };
-        let holds = bytes_now(session, &change.path).is_ok_and(|now| now.as_deref() == wanted.as_deref());
+        let holds = held_now(session, &change.path, wanted.is_none()).is_ok_and(|now| now.as_deref() == wanted.as_deref());
         if !holds && write_changes(session, std::slice::from_ref(change), before).is_err() {
             lost.push(format!("`{}`", change.shown));
         }

@@ -497,15 +497,28 @@ impl View {
         }
     }
 
-    /// The function of `file` is renamed `name` in `new_file` (`function.rename`): its tab, its window, its view and its
+    /// The function of `file` is `name` in `new_file` (`function.rename`, `library.move`): its tab, its window, its view and its
     /// zoom follow it, in their places (ide.md 4), before the folder is read again.
     pub(crate) fn function_renamed(&mut self, file: &str, name: &str, new_file: &str) {
         let Some(old) = self.now.functions.iter().find(|listed| listed.file == file).map(|listed| listed.function.clone()) else { return };
-        let new = match old.rsplit_once('.') {
-            Some((library, _)) => format!("{library}.{name}"),
-            None => name.to_owned(),
-        };
+        // The name of a function ends with the folders of its file, from the folder open.
+        let Some((from, to)) = self.folders_of(file).zip(self.folders_of(new_file)) else { return };
+        let mut segments: Vec<&str> = old.split('.').collect();
+        // The name of a folder may hold a `.`.
+        let folders = from.split('.').filter(|folder| !folder.is_empty()).count();
+        segments.truncate(segments.len().saturating_sub(folders + 1));
+        segments.extend(to.split('.').filter(|folder| !folder.is_empty()));
+        segments.push(name);
+        let new = segments.join(".");
         self.function_moved(file, &old, new, new_file);
+    }
+
+    /// The folders that hold a file, from the folder open, separated by `.`, as names write them; `None` for a file outside it.
+    fn folders_of(&self, file: &str) -> Option<String> {
+        let open = self.folder.as_ref().map_or("", |(_, shown)| shown.as_str());
+        let below = if matches!(open, "" | ".") { file } else { file.strip_prefix(open)?.strip_prefix('/')? };
+        let (folders, _) = below.rsplit_once('/').unwrap_or_default();
+        Some(labcraft_types::normalize(folders).replace('/', "."))
     }
 
     /// The function `old` of `file` is `new` in `new_file`: what shows it follows it.
@@ -581,7 +594,7 @@ impl View {
         }
     }
 
-    /// The function or the type of `file` is renamed `name` in `new_file` (`function.rename`, `type.rename`, their undo
+    /// The function or the type of `file` is `name` in `new_file` (`function.rename`, `type.rename`, `library.move`, their undo
     /// and redo).
     pub(crate) fn declaration_renamed(&mut self, file: &str, name: &str, new_file: &str) {
         if file.ends_with(".lct") {

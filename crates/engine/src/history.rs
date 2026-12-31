@@ -87,14 +87,14 @@ pub struct Step {
     /// UTC, in nanoseconds since 1970.
     pub time_ns: i64,
     pub changes: Vec<Change>,
-    /// A function or a type renamed by this step (`function.rename`, `type.rename`): what the tabs and the windows follow
-    /// when it is undone or done again (decision of the owner, 2026-11-19).
-    pub renamed: Option<Renamed>,
+    /// The functions and the types renamed or moved by this step (`function.rename`, `type.rename`, `library.move`): what the
+    /// tabs and the windows follow when it is undone or done again.
+    pub renamed: Vec<Renamed>,
     /// What the step did to a folder (`library.create`, `library.rename`).
     pub folder: Option<FolderChange>,
 }
 
-/// A function or a type renamed: its file and its own name (`settle`) before, and after.
+/// A function or a type renamed or moved: its file and its own name (`settle`) before, and after.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Renamed {
     pub from_file: String,
@@ -125,10 +125,10 @@ pub struct History {
 }
 
 impl History {
-    /// The step just recorded renamed a function or a type.
-    pub fn mark_renamed(&mut self, number: u64, renamed: Renamed) {
+    /// The step just recorded renamed or moved functions or types.
+    pub fn mark_renamed(&mut self, number: u64, renamed: Vec<Renamed>) {
         if let Some(step) = self.done.last_mut().filter(|step| step.number == number) {
-            step.renamed = Some(renamed);
+            step.renamed = renamed;
         }
     }
 
@@ -143,7 +143,7 @@ impl History {
     pub fn record(&mut self, author: Author, label: String, time_ns: i64, changes: Vec<Change>) -> u64 {
         self.undone.clear();
         self.last += 1;
-        self.done.push(Step { number: self.last, author, label, time_ns, changes, renamed: None, folder: None });
+        self.done.push(Step { number: self.last, author, label, time_ns, changes, renamed: Vec::new(), folder: None });
         self.trim();
         self.last
     }

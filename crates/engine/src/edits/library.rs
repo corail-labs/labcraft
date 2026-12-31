@@ -1,7 +1,7 @@
 //! `library.create` and `library.rename` (commands.md 6.7, spec 4 and 4.2): a library is a folder with its manifest, and a rename follows its
 //! name in every file of the project, in one step. What a name of a library means is asked of `check`, never worked out here.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use labcraft_check::manifest::Manifest as Says;
 use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Meaning, PrimitiveLibrary};
@@ -11,13 +11,13 @@ use serde_json::{Map, Value, json};
 
 use super::folders::{self, Moved, write_step};
 use super::manifest::{Manifest, has_key, quoted, with_key};
-use super::{Overlay, Texts, command_error, judge_revisions_of, programs_besides, result, shared_bytes};
+use super::{Texts, check_root_after, command_error, judge_revisions_of, programs_besides, result, shared_bytes};
 use crate::error::CommandError;
 use crate::history::{Author, Change, Folder, FolderChange};
 use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::registry::Command;
-use crate::session::{Session, check_of};
+use crate::session::Session;
 use crate::workspace::Workspace;
 
 /// `library.create`: a folder and its manifest.
@@ -75,7 +75,7 @@ fn named(name: &str, folder: &str) -> Map<String, Value> {
 }
 
 /// A name that a library of LabCraft has, or one of another folder that a manifest of the project names, is `name.taken`.
-fn refuse_taken(session: &mut Session, name: &str, parameter: &str) -> Result<(), CommandError> {
+pub(super) fn refuse_taken(session: &mut Session, name: &str, parameter: &str) -> Result<(), CommandError> {
     let taken = |what: String| Err(CommandError::of("name.taken", parameter, format!("`{name}` is the name of {what}: choose another name")));
     if PrimitiveLibrary::from_name(name).is_some() || session.config.shipped.find(name).is_some() {
         return taken("a library of LabCraft".to_owned());
@@ -99,7 +99,7 @@ fn refuse_taken(session: &mut Session, name: &str, parameter: &str) -> Result<()
     Ok(())
 }
 
-fn checked_of(session: &Session) -> Result<Option<(&Checked, &Interner)>, CommandError> {
+pub(super) fn checked_of(session: &Session) -> Result<Option<(&Checked, &Interner)>, CommandError> {
     let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
     Ok(kept.checked.checked.first().map(|(checked, names)| (checked, names)))
 }
@@ -282,11 +282,9 @@ fn refuse_another_meaning(
     moved: Option<&(Folder, Folder)>,
     changes: &[Change],
 ) -> Result<(), CommandError> {
-    let files: BTreeMap<_, _> = changes.iter().filter_map(|change| Some((change.path.clone(), change.after.as_ref()?.to_vec()))).collect();
     let moving = moved.map(|(from, to)| Moved { inner: &*session.ws, from: &from.path, to: &to.path });
     let inner: &dyn Workspace = moving.as_ref().map_or(&*session.ws, |moving| moving);
-    let config = &session.config;
-    let after = check_of(&Overlay { inner, files: &files }, &config.shipped, &session.root, &session.root, &config.lib_paths, &config.limits);
+    let after = check_root_after(session, inner, changes, &session.config.limits);
     let (Some((now, _)), Some((after, _))) = (checked_of(session)?, after.checked.first()) else { return Ok(()) };
     let replaced = |called: &str, place: usize| -> String {
         called.split('.').enumerate().map(|(at, segment)| if at == place { new } else { segment }).collect::<Vec<_>>().join(".")

@@ -57,6 +57,8 @@ pub(crate) struct Library {
     pub(crate) called: String,
     /// The name that the manifest of the folder given gives it, for its sub-libraries (spec 4.2): `None` for any other library.
     pub(crate) own_name: Option<String>,
+    /// `DeclaredLibrary::given_name`.
+    pub(crate) given_name: Option<String>,
     /// `DeclaredLibrary::seen`.
     pub(crate) seen: bool,
     /// For a library of `dependencies` (spec 4.3).
@@ -329,7 +331,8 @@ impl Loader<'_> {
                 let scope = Some(self.scopes.len() - 1);
                 if let Some(library) = index.and_then(|index| self.loaded.get_mut(index)) {
                     library.scope = scope;
-                    library.own_name = name.filter(|_| up.is_none());
+                    library.own_name = name.clone().filter(|_| up.is_none());
+                    library.given_name = name;
                 }
                 scope
             } else {
@@ -426,6 +429,7 @@ impl Loader<'_> {
                 name,
                 called,
                 own_name: None,
+                given_name: None,
                 seen: true,
                 linked,
                 scope: None,

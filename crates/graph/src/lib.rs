@@ -147,6 +147,24 @@ pub enum Decl {
     Type(TypeDecl),
 }
 
+impl Decl {
+    pub fn id(&self) -> Id {
+        match self {
+            Decl::Function(function) => function.id,
+            Decl::Extern(function) => function.id,
+            Decl::Type(declared) => declared.id,
+        }
+    }
+
+    pub fn name(&self) -> Name {
+        match self {
+            Decl::Function(function) => function.name,
+            Decl::Extern(function) => function.name,
+            Decl::Type(declared) => declared.name,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
     pub id: Id,

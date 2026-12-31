@@ -41,6 +41,7 @@ mod reach;
 mod resolved;
 mod terminals;
 mod uses;
+mod written;
 
 pub use declare::{Align, DeclaredFunction, DeclaredLibrary, DeclaredOutput, DeclaredParam, DeclaredType, Format as FieldFormat, LinkedFrom, Piece};
 pub use declare::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments};
@@ -53,6 +54,7 @@ pub use reach::{Reach, Refusal, Unresolved};
 pub use resolved::{Coercion, Meaning, PlacedNotch, PlacedOutput, PrimitiveLibrary, Resolved, ResolvedCall, Terminal};
 pub use terminals::{MAX_TERMINALS, Terminals, terminals};
 pub use uses::{LineNames, MemberPlaces, Said, TypeName, TypeUses, UnresolvedPlaces, Use, User, Uses, Wanted, Word};
+pub use written::Written;
 
 /// Which rules of `docs/cli.md`, section 3, a library follows when it uses another: a library shipped with LabCraft
 /// sees only the primitives and the others that are shipped.

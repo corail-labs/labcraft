@@ -73,7 +73,7 @@ pub use follow::{Followed, follow_renames};
 pub use form::{Form, FormKind, Member, keep_unit, type_form, with_unit};
 pub use fragment::MAX_FRAGMENT;
 pub use frame::Within;
-pub use library::{Imports, LibraryRename, library_name, rename_library};
+pub use library::{Imports, LibraryRename, Prefixes, library_name, rename_library, write_prefixes};
 pub use members::{members_of, unknown_member, uses_unknown};
 pub use names::{of_function_output, of_type, writes_name};
 pub use route::MAX_VIA;

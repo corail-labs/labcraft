@@ -450,7 +450,7 @@ mod tests {
         ("functions", "list block"),
         ("project", "describe uses search"),
         ("file", "read write rename delete format"),
-        ("library", "check create rename set_manifest set_private set_mask"),
+        ("library", "check create move rename set_manifest set_private set_mask"),
         ("simulation", "describe"),
         ("run", "start wait status panel set_element abort trace queues"),
         ("diagram", "svg export"),

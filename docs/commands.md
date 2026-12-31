@@ -69,7 +69,7 @@ name, `a.b_c` and `a_b.c` ([mcp.md](mcp.md), section 2).
   names the manifest of a library. So `Cargo.toml`, `pyproject.toml` and the manifests of the shipped
   libraries are out of reach, and so is a user library's manifest. The commands
   of a library write it, each its part: `library.create`, `library.set_manifest`, `library.set_private`, `library.rename` and
-  `library.set_mask` (6.7). `function.rename`, `type.rename` and `file.delete` keep its list `private` right (6.2, 6.7).
+  `library.set_mask` (6.7). `function.rename`, `type.rename`, `file.delete` and `library.move` keep its list `private` right (6.2, 6.7).
 - **On every system**, these are refused before any call to the file system, as SolidCraft does on Windows, then
   checked again once the path is resolved, so that a link or a junction cannot lead to them, and a project behaves the
   same wherever it is opened: UNC and device paths
@@ -143,6 +143,8 @@ the text of `message`. These codes are strings, not `LC` codes: they describe a 
 | `wire.type_mismatch` | A value or a constant of a type that the input does not take, without `accept_mismatch`; `message` gives both types |
 | `wire.cycle`, `wire.out_of_scope` | A wire that would close a cycle, or an editing command, with the exceptions of 6.7, that would write a body whose lines wait for one another by the names they read, that of a unit or a category too (spec 5.2); a text that had such a cycle, or a name or a label defined twice, before the command is still edited; a wire from a value that the input cannot see (6.7) |
 | `history.empty`, `history.not_yours` | Nothing to undo or redo, or nowhere to go back or forward (6.7); a step that an agent may not undo, since it is not its own (9.5) |
+| `library.left_behind` | A `library.move` after which a file could not name what it uses, or two libraries would use each other (9.12); `needs` gives the files that would have to move too, an empty list when no move of more files would do |
+| `library.missing` | A `library.move` after which a file moved would not find a library that it uses: one that only the `dependencies` of the library it leaves name (9.12) |
 | `gesture.busy` | An editing command of an agent waited 30 s for the end of a gesture of the user, and changed nothing (9.1) |
 | `agent.not_allowed` | A command of an agent attached to the IDE that its policy does not allow, that the user refused or did not answer in time, or that only the window calls ([ide.md](ide.md), 8) |
 | `internal` | A bug of LabCraft, caught: `message` says where. The session goes on |
@@ -546,6 +548,7 @@ caller (spec 11.2, 11.3, 11.4). A function or a library that the project does no
 | `library.set_manifest` | `folder`, *`version`*, *`description`*, *`license`*, *`expected_revision`* | Writes these keys of the manifest, and keeps the rest as written, byte for byte; `null` removes one, and the manifest goes when nothing is left in it. Makes the manifest when the library has none, with its `name`, but at the root of a project, where a `name` would make a library of it (spec 4.2): it is never written there, nor in a library whose files say that name for another one, which they would no longer find. A `version` not of the form `1.2.3` is `params.invalid`. A manifest that is not TOML or not UTF-8 is `file.unparsed`, as for the three other commands of a manifest |
 | `library.set_private` | `folder`, `name`, `private`, *`expected_revision`* | Puts a function or a type of the library in the list `private` (spec 4.4), as the list is written, or takes it out; the key goes with its last name, and the manifest when nothing else is in it. Makes the manifest, holding the list alone, when the library has none. What calls it from outside is not changed: `check` says so, in the `diagnostics` of the result. A name that the library does not have is `params.invalid`, except to take it out |
 | `library.rename` | `folder`, `name`, *`expected_revision`* | Renames a library of the project, in one step: its folder, with all it holds, what LabCraft does not read included; the `name` of its manifest, when it gives one; and every `use` and every name written with it in the project. A name that `library.create` would refuse is refused as there; one already taken in a file it changes is `name.taken`, as for `function.rename`, and so is one that would make a `use` of the project find another library than before (spec 4.2). A file that does not parse and writes the old name is `file.unparsed`. For each, nothing is written. For a root that has a `name`, a library opened alone, the manifest and the files change, and the folder, which is the project open, keeps its name; a root without one, and a folder that is no library, are `params.invalid`. `names.library` gives its name and `names.folder` its folder after the step; `files` lists the files written, under their new paths, and not those that only moved. The tabs and the windows that show its functions and its types follow it |
+| `library.move` | `files`, `folder`, *`expected_revision`* | Moves functions and types of one library of the project, at most 256 files *(proposed)*, to the library in `folder` (`.` for the root), in one step, every call and every use following (9.12). Files of several libraries are `params.invalid`, and a folder that does not exist is `path.not_found`: `library.create` makes it. One that exists and holds no library becomes one, without a manifest, if a `use` can write its name. `names.files` gives the new paths, `names.library` and `names.folder` where they are, and `made_public` the names that were private. The tabs and the windows that show them follow, at undo and redo too. Files that are in that library already make no step |
 | `library.set_mask` | `folder`, *`band`*, *`band_place`*, *`color`*, *`fill`*, *`stroke`*, *`outline`*, *`expected_revision`* | Writes these fields of the table `[mask]` of the manifest of the library in `folder` (spec 11.3), and makes the manifest, holding the table alone, when the library has none; `null` removes one, the table when nothing is left in it, and the manifest when nothing else is left in it either. The rest of the manifest, its comments and its order are kept as written. A value that the mask refuses (a colour that is not `#RRGGBB`, a `band` that 11.3 refuses, an `outline` that `block.set_outline` would refuse) is `params.invalid`; `outline` is written as a multi-line TOML string. |
 
 **The panel**
@@ -1448,13 +1451,12 @@ The fuzz of `edit` (architecture 12.10) runs the commands that edit with the oth
 ### 9.12 Libraries *(planned)*
 
 Release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md); spec 4.2 to 4.4). `library.create`, `library.set_manifest`,
-`library.set_private` and `library.rename` are in the catalog of 6.7, and these join it when they are built. Each writes a
+`library.set_private`, `library.rename` and `library.move` are in the catalog of 6.7, and these join it when they are built. Each writes a
 part of a `labcraft.toml` and keeps the rest as written, its comments and its order included; `file.write` and the others
 of 6.2 still refuse that name.
 
 | Command | Parameters | What it does |
 |---|---|---|
-| `library.move` | `files`, `folder`, *`expected_revision`* | Moves functions and types to another library of the project (`.` for its root), every call and every use following in the same step |
 | `library.add` | `from`, *`mode`* (`"link"`), *`expected_revision`* | Uses a library of another folder. `mode` is `link` or `copy`: it writes its entry in `dependencies` of the manifest of the project, which it makes when there is none, or copies it into the project. The user's alone |
 | `library.copy_into_project` | `names`, *`expected_revision`* | Replaces libraries of `dependencies` by copies in the project, in one step. The user's alone |
 | `library.set_folder` | `name`, `from`, *`expected_revision`* | Writes another path for a library of `dependencies`. The one found there must have the same name. The user's alone |
@@ -1486,16 +1488,27 @@ another.
 
 - **What follows**: every call and every reference in the project gets its new name (`read_volts` becomes
   `meas.read_volts`, and the other way when it comes home) with the `use` it needs; a `use` that nothing needs any
-  more goes. In the files moved, what stays in the library they leave is named from their new place. The entries of
-  `layout` follow, as for a rename: no block moves.
+  more goes; its comment stays, above the others. In the files moved, what stays in the library they leave is named from
+  their new place. The entries of `layout` do not change: no block moves. A file whose text does not change is moved byte for
+  byte.
 - **What refuses it**, before anything is written: a file that calls what stays in a root without a `name`, which
-  nothing can use, or a private function or type that stays in the library it leaves; a cycle between the two
-  libraries; a function or a type of that name there, case aside (`path.exists`); a name that a changed file already
-  gives to a value, or that a library imported there has (`name.taken`). For what stays behind and for a cycle, the
-  error is `library.left_behind`, with in `needs` the files that would have to come too: the window offers to move
-  them all.
+  nothing can use, or a private function or type that stays in the library it leaves; a file that stays in a library and
+  calls what goes to such a root; a cycle between the two libraries, or through others; a function or a type of that name
+  there, case aside (`path.exists`); a name that a changed file already gives to a value, or that a library imported there
+  has (`name.taken`); a file that does not parse and writes the name of what is moved (`file.unparsed`); a library that
+  only the `dependencies` of the library it leaves name (`library.missing`).
+- **What would have to come too.** For what stays behind and for a cycle, the error is `library.left_behind`, with in `needs`
+  all the files that would have to come too, so that the command with them as well leaves nothing behind: the window offers
+  to move them all. It is empty when no move of more files would do: another library is in the way, one of them cannot go
+  there, or they are more than one command takes. A cycle goes away by moving what the other library uses, or what uses it:
+  `needs` gives the shorter list. A name that one of them would take from a value is said by the command that moves them.
+- **What a manifest lists** in `always`, `atomic` or `resources` is not moved (`params.invalid`), neither out of its library, where
+  what the list says of it would be lost, nor into one whose list has its name.
+- **The project is checked as it would be**, before anything is written: a move that would give a file any other diagnostic
+  that it does not have is `params.invalid`, with that diagnostic.
 - **`private`**: a private function leaves the list of the library it leaves, and arrives public, which the result
-  says.
+  says; its name leaves the list of the library where it arrives, if that one had it.
+- **Each file is written where it goes before it is removed**, so that a computer that stops in the middle loses none.
 - A project that uses the library from another folder is not open here: its calls do not follow, and its `check` names
   what is missing.
 
@@ -1524,7 +1537,7 @@ another.
   `dependencies` held when the project was last open on this computer. When it differs at the next opening, the window
   says so once (ide.md 4). The first opening says nothing.
 
-Two errors join section 3: `library.left_behind` and `library.missing`. The first line of a trace (section 8) gains
+The first line of a trace (section 8) gains
 `libraries`: for each library of `dependencies` that the run read, its `name`, its `version` and its `path`; the
 SHA-256 of its files is in `files` already.
 

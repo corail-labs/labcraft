@@ -232,6 +232,30 @@ impl Checked {
         Some(imported.unwrap_or_else(|| found.own_name.as_deref().unwrap_or(&found.called)))
     }
 
+    /// The names that a file of the folder `from` can write in a `use` for the library of the folder `to`, both by their folders from the
+    /// one given, separated by `.`, the best first (spec 4.2, `docs/cli.md` 3): that of a library above it which names itself, the nearest
+    /// first, then the path from the folder given. None for a folder given without a name. `to` may hold no library yet.
+    pub fn names_between(&self, from: &str, to: &str) -> Vec<String> {
+        let given = |folder: &str| self.libraries.iter().find(|found| found.checked && found.name == folder)?.given_name.as_deref();
+        let (mut found, mut seen) = (Vec::new(), HashSet::new());
+        let mut above = Some(from);
+        while let Some(folder) = above {
+            let below = if folder.is_empty() { Some(to) } else { to.strip_prefix(folder).filter(|rest| rest.is_empty() || rest.starts_with('.')) };
+            // The nearest of those that give one name is meant.
+            if let Some(name) = given(folder).filter(|name| seen.insert(*name))
+                && let Some(below) = below
+            {
+                let below = below.trim_start_matches('.');
+                found.push(if below.is_empty() { name.to_owned() } else { format!("{name}.{below}") });
+            }
+            above = (!folder.is_empty()).then(|| folder.rsplit_once('.').map_or("", |(above, _)| above));
+        }
+        if !to.is_empty() && given("").is_none() {
+            found.push(to.to_owned());
+        }
+        found
+    }
+
     /// What calls this function or passes it by its name, at most `limit`: `function` is a [`Meaning::Function`] or a
     /// [`Meaning::Primitive`].
     pub fn uses_of_function(&self, names: &Interner, function: Meaning, limit: usize) -> Uses {

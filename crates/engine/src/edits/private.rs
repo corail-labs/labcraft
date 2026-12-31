@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use labcraft_graph::Decl;
 use labcraft_types::normalize;
 use toml_edit::{Document, Value};
 
@@ -21,7 +20,7 @@ pub(crate) fn renamed(session: &mut Session, shown: &str, new: &str) -> Result<O
     let (name, only) = declared(session, shown)?;
     // Another file that declares the name, a mistake that `check` says (`LC2013`, `LC2023`), stays private.
     let what = if only { Becomes::Named(new) } else { Becomes::Beside(new) };
-    change(session, manifest, &name, what)
+    change(session, manifest, &[&name], what)
 }
 
 /// What the manifest becomes when the file `shown` goes: nothing when its list does not hold what the file declares, or when
@@ -29,9 +28,16 @@ pub(crate) fn renamed(session: &mut Session, shown: &str, new: &str) -> Result<O
 pub(crate) fn deleted(session: &mut Session, shown: &str) -> Result<Option<Change>, CommandError> {
     let Some(manifest) = manifest_of(session, shown, "path")? else { return Ok(None) };
     match declared(session, shown)? {
-        (name, true) => change(session, manifest, &name, Becomes::Nothing),
+        (name, true) => change(session, manifest, &[&name], Becomes::Nothing),
         _ => Ok(None),
     }
+}
+
+/// What the manifest of the library in `folder` becomes when these names go from its list: nothing when it holds none of them.
+pub(super) fn without(session: &Session, folder: &str, names: &[String]) -> Result<Option<Change>, CommandError> {
+    let Some(manifest) = manifest_in(session, folder, "files")? else { return Ok(None) };
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    change(session, manifest, &names, Becomes::Nothing)
 }
 
 /// The manifest of the library of the program file `shown`; none when it surely has no list `private`, which costs no check of the project.
@@ -39,7 +45,11 @@ fn manifest_of(session: &Session, shown: &str, parameter: &'static str) -> Resul
     if !shown.ends_with(".lcf") && !shown.ends_with(".lct") {
         return Ok(None);
     }
-    let folder = shown.rsplit_once('/').map_or("", |(folder, _)| folder);
+    manifest_in(session, shown.rsplit_once('/').map_or("", |(folder, _)| folder), parameter)
+}
+
+/// [`manifest_of`] for the library in `folder`.
+fn manifest_in(session: &Session, folder: &str, parameter: &'static str) -> Result<Option<Manifest>, CommandError> {
     // A manifest that a link leads out of the project is not read by the check either: nothing is private.
     let given = labcraft_check::manifest::shown(folder);
     let Ok((path, shown, _)) = paths::in_project(&*session.ws, &session.root, &given, parameter, Wanted::Manifest) else { return Ok(None) };
@@ -60,7 +70,7 @@ fn declared(session: &mut Session, shown: &str) -> Result<(String, bool), Comman
     let kept = session.kept_root().ok_or_else(|| CommandError::internal("the check of the root is not kept"))?;
     let declares = kept.checked.checked.iter().find_map(|(checked, names)| {
         let found = checked.files.iter().find(|file| file.shown == shown)?;
-        Some(names.resolve(name_of(&found.file.decl)).to_owned())
+        Some(names.resolve(found.file.decl.name()).to_owned())
     });
     let name = declares.unwrap_or_else(|| normalize(stem).into_owned());
     let folder = shown.strip_suffix(file).unwrap_or_default();
@@ -87,7 +97,7 @@ fn declared_in(session: &Session, prefix: &str, name: &str, except: Option<&str>
     let mut read = HashSet::new();
     for (checked, names) in &kept.checked.checked {
         for file in checked.files.iter().filter(|file| of_the_library(&file.shown)) {
-            if names.resolve(name_of(&file.file.decl)) == name {
+            if names.resolve(file.file.decl.name()) == name {
                 return Ok(true);
             }
             read.insert(file.shown.as_str());
@@ -104,14 +114,6 @@ fn declared_in(session: &Session, prefix: &str, name: &str, except: Option<&str>
     Ok(!name.contains(['/', '\\', '.']) && ["lcf", "lct"].into_iter().map(|extension| format!("{prefix}{name}.{extension}")).any(may))
 }
 
-fn name_of(decl: &Decl) -> labcraft_types::Name {
-    match decl {
-        Decl::Function(function) => function.name,
-        Decl::Extern(function) => function.name,
-        Decl::Type(declared) => declared.name,
-    }
-}
-
 /// What a name of the list becomes.
 #[derive(Clone, Copy)]
 enum Becomes<'a> {
@@ -121,29 +123,28 @@ enum Becomes<'a> {
     Nothing,
 }
 
-fn change(session: &Session, manifest: Manifest, name: &str, what: Becomes<'_>) -> Result<Option<Change>, CommandError> {
-    let refused = |manifest: &Manifest, why: &str| {
-        manifest.refused(&format!("{why}: its list `private` may hold `{}`, and cannot follow. Nothing is written", labcraft_edit::cut(name)))
+/// The manifest once each of `names` of its list becomes `what`.
+fn change(session: &Session, manifest: Manifest, names: &[&str], what: Becomes<'_>) -> Result<Option<Change>, CommandError> {
+    // A manifest that cannot be read, and that writes none of them, has nothing to follow them.
+    let unread = |why: &str| match names.iter().find(|name| labcraft_edit::writes_name(&manifest.lossy(), name)) {
+        Some(name) => {
+            let message = format!("{why}: its list `private` may hold `{}`, and cannot follow. Nothing is written", labcraft_edit::cut(name));
+            Err(manifest.refused(&message))
+        }
+        None => Ok(None),
     };
-    // A manifest that does not write the name has nothing to follow it.
-    let writes = |manifest: &Manifest| labcraft_edit::writes_name(&manifest.lossy(), name);
-    let after = match manifest.text() {
-        Ok(text) => written(text, name, what),
-        Err(_) if writes(&manifest) => return Err(refused(&manifest, "is not UTF-8")),
-        Err(_) => return Ok(None),
-    };
-    match after {
-        Ok(None) => Ok(None),
+    let Ok(text) = manifest.text() else { return unread("is not UTF-8") };
+    match written(text, names, what) {
         Ok(Some(after)) => manifest.becomes(session, after),
-        Err(()) if writes(&manifest) => Err(refused(&manifest, "is not TOML")),
-        Err(()) => Ok(None),
+        Ok(None) => Ok(None),
+        Err(()) => unread("is not TOML"),
     }
 }
 
 /// The manifest with `name` in its list, or out of it: `Err` says why it cannot be, after its name.
 pub(super) fn listed(manifest: &str, name: &str, private: bool) -> Result<String, String> {
     if !private {
-        let after = written(manifest, name, Becomes::Nothing).map_err(|()| "is not TOML, and cannot be written".to_owned())?;
+        let after = written(manifest, &[name], Becomes::Nothing).map_err(|()| "is not TOML, and cannot be written".to_owned())?;
         return Ok(after.unwrap_or_else(|| manifest.to_owned()));
     }
     let document = Document::parse(manifest).map_err(|_| "is not TOML, and cannot be written".to_owned())?;
@@ -178,8 +179,8 @@ pub(super) fn listed(manifest: &str, name: &str, private: bool) -> Result<String
     Ok(after)
 }
 
-/// The manifest with its list changed: `None` when it does not hold the name, and an error when it is not TOML.
-fn written(manifest: &str, name: &str, what: Becomes<'_>) -> Result<Option<String>, ()> {
+/// The manifest with its list changed, where it holds one of `names`: `None` when it holds none, and an error when it is not TOML.
+fn written(manifest: &str, names: &[&str], what: Becomes<'_>) -> Result<Option<String>, ()> {
     // A byte order mark is kept as written.
     let bom = manifest.len() - manifest.trim_start_matches('\u{feff}').len();
     let text = manifest.get(bom..).unwrap_or_default();
@@ -188,7 +189,9 @@ fn written(manifest: &str, name: &str, what: Becomes<'_>) -> Result<Option<Strin
     let Some(list) = item.as_array() else { return Ok(None) };
     let spans: Vec<Range<usize>> = list.iter().map(|value| value.span().unwrap_or_default()).collect();
     let holds = |value: &Value, name: &str| value.as_str().is_some_and(|text| normalize(text) == name);
-    let found: Vec<usize> = list.iter().enumerate().filter(|(_, value)| holds(value, name)).map(|(at, _)| at).collect();
+    let names: HashSet<&str> = names.iter().copied().collect();
+    let is_one = |value: &Value| value.as_str().is_some_and(|text| names.contains(&*normalize(text)));
+    let found: Vec<usize> = list.iter().enumerate().filter(|(_, value)| is_one(value)).map(|(at, _)| at).collect();
     if found.is_empty() {
         return Ok(None);
     }
@@ -279,7 +282,7 @@ mod tests {
     use super::*;
 
     fn becomes(manifest: &str, what: Becomes<'_>) -> String {
-        written(manifest, "f", what).unwrap().unwrap()
+        written(manifest, &["f"], what).unwrap().unwrap()
     }
 
     /// Worked out by hand from commands.md 9.12: the name alone changes, the comments and the order stay.
@@ -311,6 +314,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn several_names_go_at_once() {
+        let several = |manifest: &str, names: &[&str]| written(manifest, names, Becomes::Nothing).unwrap().unwrap();
+        assert_eq!(several("private = [\"f\", \"g\", \"h\", \"i\"]\n", &["g", "h"]), "private = [\"f\", \"i\"]\n");
+        assert_eq!(several("private = [\"f\", \"g\", \"h\"]\n", &["h", "g"]), "private = [\"f\"]\n");
+        assert_eq!(several("version = \"1.0.0\"\nprivate = [\n  \"f\",\n  \"g\",\n]\n", &["f", "g", "x"]), "version = \"1.0.0\"\n");
+    }
+
     /// Worked out by hand from commands.md 6.7: the name joins the list as the list is written, and nothing else changes.
     #[test]
     fn a_name_joins_the_list_as_it_is_written() {
@@ -336,8 +347,8 @@ mod tests {
     #[test]
     fn a_list_without_the_name_stays_and_a_text_that_is_not_toml_is_refused() {
         for manifest in ["", "name = \"f\"\n", "private = [\"g\"]\n", "private = \"f\"\n", "[tool.x]\nprivate = [\"f\"]\n"] {
-            assert_eq!(written(manifest, "f", Becomes::Nothing), Ok(None), "{manifest}");
+            assert_eq!(written(manifest, &["f"], Becomes::Nothing), Ok(None), "{manifest}");
         }
-        assert_eq!(written("private = [\"f\"\nname = ", "f", Becomes::Nothing), Err(()));
+        assert_eq!(written("private = [\"f\"\nname = ", &["f"], Becomes::Nothing), Err(()));
     }
 }

@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Where a path stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PathAt {
     /// A `use` line: a library.
     Use,
@@ -38,7 +38,13 @@ impl File {
     /// them. `default` is the name of that argument in the file, if the file has it; the other arguments (`mode: held`)
     /// name a mode or a bare word, never a function or a type, so they are not walked.
     pub fn paths_mut(&mut self, default: Option<Name>, each: &mut dyn FnMut(PathAt, &mut Path)) {
-        let mut walk = Walk { path: each, field: &mut |_| {} };
+        self.names_mut(default, each, &mut |_| {});
+    }
+
+    /// [`File::paths_mut`], and `bracket` on every [`Operand::Bracket`]: `[f]` can be an array of one function (R-5), which no path
+    /// writes.
+    pub fn names_mut(&mut self, default: Option<Name>, each: &mut dyn FnMut(PathAt, &mut Path), bracket: &mut dyn FnMut(&mut Operand)) {
+        let mut walk = Walk { path: each, field: &mut |_| {}, bracket };
         self.walk(&mut walk);
         self.walk_panel(&mut walk, &|name| default.is_some() && name == default);
     }
@@ -47,7 +53,7 @@ impl File {
     /// [`File::paths_mut`] and those of every argument of the `panel` section, and `field` on every field that a
     /// construction gives (`Step { low: 1 V }`).
     pub fn members_mut(&mut self, path: &mut dyn FnMut(PathAt, &mut Path), field: &mut dyn FnMut(&mut FieldInit)) {
-        let mut walk = Walk { path, field };
+        let mut walk = Walk { path, field, bracket: &mut |_| {} };
         self.walk(&mut walk);
         self.walk_panel(&mut walk, &|_| true);
     }
@@ -100,6 +106,7 @@ impl File {
 struct Walk<'a> {
     path: &'a mut dyn FnMut(PathAt, &mut Path),
     field: &'a mut dyn FnMut(&mut FieldInit),
+    bracket: &'a mut dyn FnMut(&mut Operand),
 }
 
 impl Walk<'_> {
@@ -163,7 +170,8 @@ impl Walk<'_> {
                     self.operand(value);
                 }
             }
-            Operand::Number(..) | Operand::Text(..) | Operand::Bool(..) | Operand::None(_) | Operand::Bracket(..) | Operand::Hole(_) => {}
+            Operand::Bracket(..) => (self.bracket)(operand),
+            Operand::Number(..) | Operand::Text(..) | Operand::Bool(..) | Operand::None(_) | Operand::Hole(_) => {}
         }
     }
 

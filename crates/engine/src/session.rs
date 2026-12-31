@@ -523,6 +523,7 @@ impl Session {
             "project.uses" => crate::edits::project_uses(self, params),
             "project.search" => crate::edits::project_search(self, params),
             "library.create" => crate::edits::create_library(self, author, command, params),
+            "library.move" => crate::edits::move_files(self, author, command, params),
             "library.rename" => crate::edits::rename_library(self, author, command, params),
             "library.set_manifest" => crate::edits::set_manifest(self, author, command, params),
             "library.set_private" => crate::edits::set_private(self, author, command, params),

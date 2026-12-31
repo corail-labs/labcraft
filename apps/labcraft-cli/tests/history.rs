@@ -163,6 +163,49 @@ fn each_library_of_the_examples_takes_another_name_and_back() {
     });
 }
 
+/// Each function and each type of `examples/` moved to a new library, with what must come too: the project still checks, undo gives
+/// every byte back, and so does the way home. What cannot move leaves everything as it was, and `needs` says the truth.
+#[test]
+fn each_file_of_the_examples_moves_to_another_library_and_back() {
+    let root = examples("move");
+    let programs = |held: &BTreeMap<PathBuf, Vec<u8>>| -> Vec<String> {
+        let files = held.keys().filter(|file| file.extension().is_some_and(|extension| extension == "lcf" || extension == "lct"));
+        files.map(|file| file.to_string_lossy().replace('\\', "/")).collect()
+    };
+    let files = programs(&held(&root));
+    let (mut moved, mut stuck) = (0, Vec::new());
+    on(&root, |session| {
+        ok(session, "library.create", json!({ "path": "another_library" }));
+        let before = held(&root);
+        for file in &files {
+            let folder = file.rsplit_once('/').map_or(".", |(folder, _)| folder);
+            let mut given = vec![file.clone()];
+            let mut result = session.execute("library.move", &json!({ "files": given, "folder": "another_library" }));
+            if let Err(error) = &result {
+                assert!(held(&root) == before, "{file}: {}", error.message);
+                let needs = error.needs.as_ref().map(|needs| needs.files.clone()).unwrap_or_default();
+                if needs.is_empty() {
+                    stuck.push(format!("{file}: {}: {}", error.code, error.message));
+                    continue;
+                }
+                given.extend(needs);
+                result = session.execute("library.move", &json!({ "files": given, "folder": "another_library" }));
+            }
+            let result = result.unwrap_or_else(|error| panic!("{given:?}: {}", error.message));
+            assert_eq!((&result["summary"]["errors"], &result["summary"]["warnings"]), (&json!(0), &json!(0)), "{file}: {result}");
+            let after = held(&root);
+            ok(session, "history.undo", json!({}));
+            assert!(held(&root) == before, "{file}: undo");
+            ok(session, "history.redo", json!({}));
+            assert!(held(&root) == after, "{file}: redo");
+            ok(session, "library.move", json!({ "files": result["names"]["files"], "folder": folder }));
+            assert!(held(&root) == before, "{file}: moved back");
+            moved += 1;
+        }
+    });
+    assert!(stuck.is_empty(), "{} moved; {stuck:#?}", moved);
+}
+
 /// The folder of a library made, renamed by its case alone, and taken back, as the disk shows it.
 #[test]
 fn the_folder_of_a_library_is_made_renamed_and_removed_on_the_disk() {
@@ -181,6 +224,28 @@ fn the_folder_of_a_library_is_made_renamed_and_removed_on_the_disk() {
         assert_eq!(names(&root), ["Gain.lcf"]);
         let listed = ok(session, "history.list", json!({}));
         assert!(listed["steps"].as_array().unwrap().iter().all(|step| step["author"] == "user"), "no external write: {listed}");
+    });
+}
+
+/// A redo that the system refuses gives back nothing that was not lost: `gain.lcf`, which reaches `Gain.lcf` where names are compared
+/// without their case, is no file left over.
+#[cfg(windows)]
+#[test]
+fn a_redo_of_a_change_of_case_that_is_refused_keeps_the_file() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = folder("case-held");
+    fs::write(root.join("Gain.lcf"), GAIN).unwrap();
+    on(&root, |session| {
+        ok(session, "file.rename", json!({ "from": "Gain.lcf", "to": "gain.lcf" }));
+        ok(session, "history.undo", json!({}));
+        let open = fs::OpenOptions::new().read(true).share_mode(1).open(root.join("Gain.lcf")).unwrap();
+        let refused = session.execute("history.redo", &json!({})).unwrap_err();
+        assert_eq!(refused.code, "file.unwritable", "{}", refused.message);
+        assert!(!refused.message.contains("could not be given back"), "{}", refused.message);
+        drop(open);
+        assert_eq!((names(&root), fs::read_to_string(root.join("Gain.lcf")).unwrap()), (vec!["Gain.lcf".to_owned()], GAIN.to_owned()));
+        ok(session, "history.redo", json!({}));
+        assert_eq!(names(&root), ["gain.lcf"]);
     });
 }
 

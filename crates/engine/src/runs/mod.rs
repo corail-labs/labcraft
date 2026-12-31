@@ -723,7 +723,7 @@ impl Runs {
                     "run.busy",
                     format!("`{}` is going: one run at a time in a session; follow it with `run.wait`, or stop it with `run.abort`", going.id),
                 );
-                busy.run = Some(going.id.clone());
+                busy.run = Some(going.id.as_str().into());
                 return Err(busy);
             }
             state.count += 1;

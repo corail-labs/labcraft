@@ -42,7 +42,7 @@ const BENCH: [(&str, &str); 9] = [
 ];
 
 /// Every file of the project but what LabCraft keeps for itself, and every folder that holds nothing.
-fn all(memory: &Memory) -> (Vec<(PathBuf, Vec<u8>)>, Vec<PathBuf>) {
+pub(super) fn all(memory: &Memory) -> (Vec<(PathBuf, Vec<u8>)>, Vec<PathBuf>) {
     let own = |path: &PathBuf| !path.starts_with("/p/.labcraft");
     let files = memory.files("/p").into_iter().map(|(path, _)| path).filter(own).map(|path| (path.clone(), memory.get(&path).unwrap_or_default()));
     (files.collect(), memory.empty_folders("/p").into_iter().filter(own).collect())
@@ -50,7 +50,7 @@ fn all(memory: &Memory) -> (Vec<(PathBuf, Vec<u8>)>, Vec<PathBuf>) {
 
 /// Undo gives back every byte and every folder, redo does the step again, and undo once more.
 #[track_caller]
-fn undone_and_redone(session: &mut Session, memory: &Memory, before: &(Vec<(PathBuf, Vec<u8>)>, Vec<PathBuf>)) {
+pub(super) fn undone_and_redone(session: &mut Session, memory: &Memory, before: &(Vec<(PathBuf, Vec<u8>)>, Vec<PathBuf>)) {
     let after = all(memory);
     let undone = ok(session, "history.undo", json!({}));
     assert_eq!(undone.get("kept_folders"), None);
@@ -62,7 +62,7 @@ fn undone_and_redone(session: &mut Session, memory: &Memory, before: &(Vec<(Path
 }
 
 #[track_caller]
-fn refused_with(session: &mut Session, memory: &Memory, id: &str, params: Value, code: &str) -> CommandError {
+pub(super) fn refused_with(session: &mut Session, memory: &Memory, id: &str, params: Value, code: &str) -> CommandError {
     let (before, steps) = (all(memory), session.history.len());
     let error = refused(session, &Author::User, id, params.clone());
     assert_eq!(error.code, code, "{id} {params}: {}", error.message);
@@ -457,7 +457,7 @@ fn these_commands_do_not_go_in_a_batch() {
 }
 
 /// The memory, whose change number `refused` is refused by the system, as when another program holds the file.
-struct Refusing {
+pub(super) struct Refusing {
     memory: Arc<Memory>,
     changes: AtomicUsize,
     refused: AtomicUsize,
@@ -474,8 +474,13 @@ impl Refusing {
         Ok(())
     }
 
+    /// Every change after the one refused is refused too.
+    pub(super) fn last(&self) {
+        self.lasting.store(true, Ordering::SeqCst);
+    }
+
     /// The next change number `at`, from 1, is refused; none for 0.
-    fn refuse(&self, at: usize) {
+    pub(super) fn refuse(&self, at: usize) {
         self.changes.store(0, Ordering::SeqCst);
         self.refused.store(at, Ordering::SeqCst);
     }
@@ -527,7 +532,7 @@ impl Workspace for Refusing {
     }
 }
 
-fn refusing() -> (Session, Arc<Memory>, Arc<Refusing>) {
+pub(super) fn refusing() -> (Session, Arc<Memory>, Arc<Refusing>) {
     let memory = bench().1;
     let refusing =
         Arc::new(Refusing { memory: memory.clone(), changes: AtomicUsize::new(0), refused: AtomicUsize::new(0), lasting: AtomicBool::new(false) });

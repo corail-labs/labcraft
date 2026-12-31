@@ -2026,11 +2026,18 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   `Workspace::rename` moves a folder at once, with what LabCraft does not read, and the session moves what it knew of its files
   with it, so that they are no external write. The changes of the step name its files under the new name; redo looks for them
   under the old one. When the system refuses a change, those before it are given back, and the error names what could not be.
-  `Workspace::remove_folder` removes an empty folder only: nothing is ever removed with what it holds.
+  Undo and redo give back so for a step of files alone too. The files are written before any is removed, but where names
+  differ only by their case. `Workspace::remove_folder` removes an empty folder only: nothing is
+  ever removed with what it holds.
 - **The name of a library** (`library.rename`). What each `use` of a file finds comes from `check` (`DeclaredLibrary::imports`), and
   `labcraft_edit::rename_library` writes the new segment in the `use` lines and in the paths that start with them. When something of
   the project bears the new name already, the project is checked once as it would be, through a `Workspace` that shows the folder
   under its new name, and a `use` that would find another library refuses the rename.
+- **A move to another library** (`library.move`, `engine::edits::moving`). `Checked::written` gives each name of a function or of a
+  type that a file writes, with its library and how many segments name it: `engine` works out from it what each file will write,
+  what would stay behind and the cycles, and `labcraft_edit::write_prefixes` writes it. The project is then checked once as it
+  would be: each name must mean the same thing as before, each `use` find the same library, and no file get a diagnostic that it
+  did not have. The rules of names (R-1) are so asked of `check`, and not written twice.
 - **A rename in the text** (spec 11, commands.md 9.1). `labcraft_edit::follow_renames` takes the bytes of a function
   before and after a write, pairs each name that a line lost with the one another line gained when the two lines are
   the same once those renames are applied (their tokens, comments left out, in the same body), pass by pass, each pass
