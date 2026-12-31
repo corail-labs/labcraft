@@ -148,7 +148,7 @@ fn drawn_toggle(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str, o
     let galley = text.map(|text| ui.painter().layout_no_wrap(text.to_owned(), egui::TextStyle::Button.resolve(ui.style()), colour));
     let size = match &galley {
         Some(galley) => Vec2::new(width_with(galley), height),
-        None => Vec2::new(height + 4.0, height),
+        None => Vec2::new(toggle_width(ui, None), height),
     };
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
@@ -168,6 +168,24 @@ fn drawn_toggle(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, name: &str, o
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
     hover.on(response)
+}
+
+/// `text` as a button writes it.
+fn laid(ui: &egui::Ui, text: &str) -> Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(text.to_owned(), egui::TextStyle::Button.resolve(ui.style()), Color32::PLACEHOLDER)
+}
+
+/// The width of [`toggle`], or of [`toggle_text`] with `text`.
+pub(crate) fn toggle_width(ui: &egui::Ui, text: Option<&str>) -> f32 {
+    text.map_or_else(|| ui.spacing().interact_size.y + 4.0, |text| width_with(&laid(ui, text)))
+}
+
+/// The room at the two sides of the text of a [`text_button`].
+const TEXT_PAD: f32 = 12.0;
+
+/// The width of [`text_button`].
+pub(crate) fn text_button_width(ui: &egui::Ui, text: &str) -> f32 {
+    laid(ui, text).size().x + TEXT_PAD
 }
 
 /// The width of a button showing an icon then `text`.
@@ -233,7 +251,7 @@ pub fn named_button(ui: &mut egui::Ui, icon: Icon, enabled: bool, name: &str, ho
 /// A button showing `text` alone, named by its hover text; greyed when not enabled.
 pub fn text_button(ui: &mut egui::Ui, text: &str, enabled: bool, hover: Hover<'_>) -> Response {
     let galley = ui.painter().layout_no_wrap(text.to_owned(), egui::TextStyle::Button.resolve(ui.style()), Color32::PLACEHOLDER);
-    let size = Vec2::new(galley.size().x + 12.0, ui.spacing().interact_size.y);
+    let size = Vec2::new(galley.size().x + TEXT_PAD, ui.spacing().interact_size.y);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     if ui.is_rect_visible(rect) {

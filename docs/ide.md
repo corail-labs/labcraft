@@ -755,8 +755,10 @@ the operator window (section 9). It is greyed for a function of a shipped librar
 of the canvas do it. In a detached window, the toggles of its own palette and inspector follow (section 9); the window of
 the project has them on its bars of icons (section 2). After a run that wrote no trace, the `Run` panel says so, and says that a trace still shown, with
 the values on the wires, is of an earlier run. The other zooms are in the status bar. On the web, where running a program is
-planned (#599), `Run` is greyed and says why. A toolbar with no room for all its buttons is cut at the edge of the tab,
-and the view under it is as wide as the tab (#1300).
+planned (#599), `Run` is greyed and says why. A toolbar with no room for all its buttons keeps
+the first ones, and the others are in a menu `…` at its end (`More buttons`), in their order: each has its name, `Actual size` for `100 %`, its key, a box checked when it is
+on, and the reason on hover when it is greyed; `Run` that an error stops is lit there, and leads to it. In a very narrow tab, the last views are there too, and
+the menu scrolls when the window is too low for it. The view under the toolbar is as wide as the tab (#1300).
 
 **The view `Type`** (#277) edits a `.lct` as a form, in the tab of the type,
 beside `Text`. A type opens on it; the toggle `Type | Text` keeps its last choice for each file open. A `.lct` that does
@@ -1405,7 +1407,7 @@ them), with their own
 documentation, MIT OR Apache-2.0; when they are stable, they are offered to `craft-libs`:
 
 - the text component (section 7): `kit-text`, with no UI toolkit, and `kit-text-egui`, which paints it;
-- the shell of the window, `kit-shell`: the top bar, the bars of icons, the header of a view, the line of a list or of a
+- the shell of the window, `kit-shell`: the top bar, the bars of icons, the toolbar of a tab, the header of a view, the line of a list or of a
   tree, the caps of the keys, the panel of a feature to come (section 6), a panel at the foot of another and the text to
   read in it (the help, section 4), the start page,
   the command palette and its JSON form, the inspector as a list of fields, what a text field keeps behind a dialog

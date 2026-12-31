@@ -2188,7 +2188,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 
 - **`kit-text`**: the text, the selection, the undo of the field, and two traits, one that colours a line and the
   language service (diagnostics, completions, hover, definitions, in the types of `lsp-types`), with no UI toolkit
-  (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the bars of icons, the
+  (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the bars of icons, the row of buttons
+  of a tab and its menu of what has no room (`toolbar`), the
   header of a panel, the line of a list or of a tree and what the arrows do from it (`lines`), a key drawn as caps
   (`key`), the panel of a feature to come, its sketch included (`planned`), a card (`card`), the start page, the command palette and its JSON form, the
   inspector as a list of fields, the settings view (`settings`), the line of the title, the place, the room, the spaces, the buttons and the keyboard of a dialog (`dialog`),

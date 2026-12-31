@@ -47,6 +47,7 @@ use kit_shell::kinds::{self, Kinds};
 use kit_shell::palette::{self, Chosen, Palette};
 use kit_shell::start::{self, Example, Recent};
 use kit_shell::status::{Entry, Middle, Segment, Slider};
+use kit_shell::toolbar::{self, Look};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
 use labcraft_editor::{Canvas, Helped, Intent, Selection, Shown, Step, Theme};
 use labcraft_engine::bug_report::Machine;
@@ -3193,7 +3194,9 @@ impl Ide {
         let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
         egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                if run_button(ui, function, true, &refused, self.theme().color("mark.invalid"), key(keys::RUN).as_deref()) {
+                let (run_key, why) = (key(keys::RUN), refused.as_ref().err().map(NoRun::said));
+                let (name, hover) = (format!("Run {function}"), run_hover(why.as_deref(), run_key.as_deref()));
+                if run_tool(&name, true, &refused, self.theme().color("mark.invalid"), hover, ()).button(ui).clicked() {
                     asked = Some(panels::Asked::Window(keys::RUN));
                 }
                 let abortable = self.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
@@ -7207,17 +7210,21 @@ fn run_hover<'a>(no_run: Option<&'a str>, key: Option<&'a str>) -> Hover<'a> {
     }
 }
 
-/// The button `Run` of `function`, on a toolbar or in the operator window: greyed when no run can start, with a mark in
-/// `invalid` for an error of the program, where a click leads. Whether it was clicked.
-fn run_button(ui: &mut egui::Ui, function: &str, live: bool, can_run: &Result<(), NoRun>, invalid: egui::Color32, key: Option<&str>) -> bool {
-    let why = can_run.as_ref().err().map(NoRun::said);
-    let hover = run_hover(why.as_deref(), key);
-    let name = format!("Run {function}");
-    let response = match can_run {
-        Err(NoRun::Error(_)) if live => icon::marked_button(ui, Icon::Run, invalid, &name, hover),
-        _ => icon::named_button(ui, Icon::Run, live && can_run.is_ok(), &name, hover),
-    };
-    response.clicked()
+/// The button `Run`, named `name`, on a toolbar or in the operator window: greyed when no run can start, with a mark in
+/// `invalid` for an error of the program, where a click leads.
+fn run_tool<'a, T>(
+    name: &'a str,
+    live: bool,
+    can_run: &Result<(), NoRun>,
+    invalid: egui::Color32,
+    hover: Hover<'a>,
+    does: T,
+) -> toolbar::Tool<'a, T> {
+    let tool = toolbar::Tool::new(Icon::Run, hover, does).named(name);
+    match can_run {
+        Err(NoRun::Error(_)) if live => tool.look(Look::Marked(invalid)),
+        _ => tool.enabled(live && can_run.is_ok()),
+    }
 }
 
 /// The actions of the start page (ide.md 10): what opens a project, then the others, small.
@@ -7360,19 +7367,25 @@ fn no_operator_window(view: &Published, function: &str) -> Option<&'static str> 
 }
 
 /// The row of the toolbar of a tab, over the whole width of the tab: a margin around its buttons, and the line under it.
-/// What follows starts at that line, with no space between: a canvas keeps the whole of its tab. A row with no room is cut at the
-/// edge of the tab, and what follows is no wider for it (#1300).
-fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
+/// What follows starts at that line, with no space between: a canvas keeps the whole of its tab. What has no room is in the menu "…" of
+/// the row; a tab with no room for that button either cuts it, and what follows is no wider for it (#1300). With what it asks, the
+/// widget of the view shown.
+fn toolbar_row(
+    ui: &mut egui::Ui,
+    views: &[toolbar::Tool<'_, panels::Asked>],
+    groups: &[Vec<toolbar::Tool<'_, panels::Asked>>],
+) -> (Option<panels::Asked>, Option<egui::Id>) {
     let gap = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
     let room = ui.available_rect_before_wrap();
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room));
-    egui::Frame::new().inner_margin(TOOLBAR_MARGIN).show(&mut row, |ui| {
+    let shown = egui::Frame::new().inner_margin(TOOLBAR_MARGIN).show(&mut row, |ui| {
         ui.spacing_mut().item_spacing.y = gap;
-        ui.horizontal(buttons);
+        ui.horizontal(|ui| toolbar::show(ui, views, groups)).inner
     });
     ui.advance_cursor_after_rect(row.min_rect().intersect(egui::Rect::everything_left_of(room.right())));
     ui.add(egui::Separator::default().spacing(1.0));
     ui.spacing_mut().item_spacing.y = gap;
+    (shown.inner.chosen, shown.inner.lit)
 }
 
 impl DockPanels<Pane> for Content<'_> {
@@ -7866,139 +7879,106 @@ impl Content<'_> {
     /// window, `Dock` and its side panels too (decisions of the owner, 2026-11-16). With what it asks, the toggle of the view
     /// shown.
     fn toolbar(&mut self, ui: &mut egui::Ui, function: &str, detached: bool) -> (Option<panels::Asked>, Option<egui::Id>) {
+        use panels::Asked;
         let view = self.view;
+        let ide = &*self.ide;
         let live = view.window_of(function).is_some();
         let tab = tab_of(view, function);
+        let shows = |kind: ViewKind| tab.view == kind || tab.split == Some(kind);
         let split = tab.split.is_some();
-        let zoom = self.ide.drawn.get(function).map(|drawn| drawn.canvas.viewport().0);
-        let tokens = kit_shell::theme::Tokens::of(ui.ctx());
-        let mut asked = None;
-        let mut lit_toggle = None;
-        toolbar_row(ui, |ui| {
-            // The views are a mode, one at a time: a group of their own, apart from the actions that follow.
-            egui::Frame::new()
-                .fill(tokens.sunken)
-                .stroke(egui::Stroke::new(1.0, tokens.border))
-                .corner_radius(egui::CornerRadius::same(kit_shell::theme::RADIUS))
-                .inner_margin(egui::Margin::same(2))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let text_split = split && (tab.view == ViewKind::Text || tab.split == Some(ViewKind::Text));
-                    let panel_split = split
-                        && (tab.view == ViewKind::Panel || tab.split == Some(ViewKind::Panel))
-                        && (tab.view == ViewKind::Diagram || tab.split == Some(ViewKind::Diagram));
-                    for shown in self.ide.kinds.views(file_of_tab(view, function).unwrap_or(".lcf")) {
-                        // Each view the tab shows is lit; a split with `Text`, or the panel beside the diagram, is the toggle
-                        // of its split.
-                        let lit = !text_split && !panel_split && (tab.view == shown.id || tab.split == Some(shown.id));
-                        let toggle = icon::toggle(ui, shown.icon, lit, true, hover_of(keys::set_view(shown.id.as_str(), None), None));
-                        if lit {
-                            lit_toggle = Some(toggle.id);
-                        }
-                        if toggle.clicked() {
-                            let params = json!({ "function": function, "view": shown.id.as_str() });
-                            asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
-                        }
-                    }
-                    let toggle = icon::toggle(ui, Icon::Split, text_split, true, hover_of(keys::set_view("text", Some("diagram")), None));
-                    if text_split {
-                        lit_toggle = Some(toggle.id);
-                    }
-                    if toggle.clicked() {
-                        let params = if text_split {
-                            json!({ "function": function, "view": "diagram" })
-                        } else {
-                            json!({ "function": function, "view": "text", "split": "diagram" })
-                        };
-                        asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
-                    }
-                    // The panel beside the diagram (#626).
-                    let toggle = icon::toggle(ui, Icon::PanelSplit, panel_split, true, hover_of(keys::set_view("panel", Some("diagram")), None));
-                    if panel_split {
-                        lit_toggle = Some(toggle.id);
-                    }
-                    if toggle.clicked() {
-                        let params = if panel_split {
-                            json!({ "function": function, "view": "diagram" })
-                        } else {
-                            json!({ "function": function, "view": "panel", "split": "diagram" })
-                        };
-                        asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
-                    }
-                });
-            ui.separator();
-            // The run of the function: Run and Abort.
-            let key = |id: &str| keys::key_of(&self.ide.keymap, &CommandRef::new(id));
-            let can_run = self.ide.can_run(view, Some(function));
-            if run_button(ui, function, live, &can_run, self.ide.theme().color("mark.invalid"), key(keys::RUN).as_deref()) {
-                asked = Some(panels::Asked::Command(keys::RUN.to_owned(), json!({ "function": function })));
-            }
-            let stoppable = self.ide.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
-            if icon::button(ui, Icon::Stop, stoppable, hover_of(keys::STOP, key(keys::STOP).as_deref())).clicked() {
-                asked = Some(panels::Asked::Window(keys::STOP));
-            }
-            let record = self.ide.settings.record_values;
-            let record_hover = if record {
-                "On. The next run writes its trace, and its values show on the wires"
+        let text_split = split && shows(ViewKind::Text);
+        let panel_split = split && shows(ViewKind::Panel) && shows(ViewKind::Diagram);
+
+        // The views are a mode, one at a time: a group of their own, apart from the actions that follow.
+        let set_view = |params: serde_json::Value| Asked::Command("view.set_view".to_owned(), params);
+        let of_view = |shown: &kinds::View<ViewKind>| {
+            // Each view the tab shows is lit; a split with `Text`, or the panel beside the diagram, is the toggle of its split.
+            let lit = !text_split && !panel_split && shows(shown.id);
+            let does = set_view(json!({ "function": function, "view": shown.id.as_str() }));
+            toolbar::Tool::new(shown.icon, hover_of(keys::set_view(shown.id.as_str(), None), None), does).look(Look::Toggle(lit))
+        };
+        let mut views: Vec<_> = ide.kinds.views(file_of_tab(view, function).unwrap_or(".lcf")).iter().map(of_view).collect();
+        // The text, then the panel (#626), beside the diagram: a click on the one lit goes back to the diagram alone.
+        for (icon, beside, lit) in [(Icon::Split, "text", text_split), (Icon::PanelSplit, "panel", panel_split)] {
+            let does = set_view(if lit {
+                json!({ "function": function, "view": "diagram" })
             } else {
-                "Off. The next run writes no trace; the Run panel still gives its outputs"
-            };
-            let record_hover = Hover::new(table::name(keys::RECORD), None).says(record_hover);
-            if icon::toggle(ui, Icon::Record, record, true, record_hover).clicked() {
-                asked = Some(panels::Asked::Window(keys::RECORD));
+                json!({ "function": function, "view": beside, "split": "diagram" })
+            });
+            let hover = hover_of(keys::set_view(beside, Some("diagram")), None);
+            views.push(toolbar::Tool::new(icon, hover, does).look(Look::Toggle(lit)));
+        }
+
+        // The run of the function: Run and Abort.
+        let [run_key, stop_key, fit_key, actual_key] =
+            [keys::RUN, keys::STOP, keys::FIT, keys::ZOOM_ACTUAL].map(|id| keys::key_of(&ide.keymap, &CommandRef::new(id)));
+        let can_run = ide.can_run(view, Some(function));
+        let why = can_run.as_ref().err().map(NoRun::said);
+        let run_name = format!("Run {function}");
+        let does = Asked::Command(keys::RUN.to_owned(), json!({ "function": function }));
+        let hover = run_hover(why.as_deref(), run_key.as_deref());
+        let run = run_tool(&run_name, live, &can_run, ide.theme().color("mark.invalid"), hover, does);
+        let stoppable = ide.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
+        let stop = toolbar::Tool::new(Icon::Stop, hover_of(keys::STOP, stop_key.as_deref()), Asked::Window(keys::STOP)).enabled(stoppable);
+        let record = ide.settings.record_values;
+        let record_hover = if record {
+            "On. The next run writes its trace, and its values show on the wires"
+        } else {
+            "Off. The next run writes no trace; the Run panel still gives its outputs"
+        };
+        let record_hover = Hover::new(table::name(keys::RECORD), None).says(record_hover);
+        let record = toolbar::Tool::new(Icon::Record, record_hover, Asked::Window(keys::RECORD)).look(Look::Toggle(record));
+        // The clock of the run (#578): the toggle always wins; the operator window alone runs in real time whatever it says.
+        let real_time = ide.settings.real_time;
+        let clock_hover = if real_time {
+            "On. A run goes on the real clock: a wait lasts as long, and Real hardware reaches the instruments"
+        } else if reads_live(view, function) {
+            "Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached. This \
+             function reads its panel live: its controls cannot be operated while it runs (real time only)."
+        } else {
+            "Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached."
+        };
+        let clock = table::name(keys::REAL_TIME);
+        let clock_text = if real_time { clock } else { "Simulated" };
+        let clock = toolbar::Tool::new(Icon::Clock, Hover::new(clock, None).says(clock_hover), Asked::Window(keys::REAL_TIME))
+            .look(Look::ToggleText(real_time, clock_text));
+
+        // The actions on the diagram (the other zooms are in the status bar): Fit and 100 %, then the window; arrange and the
+        // tools of editing come with their steps.
+        let drawn = live && ide.drawn.contains_key(function);
+        let fit = toolbar::Tool::new(Icon::Fit, hover_of(keys::FIT, fit_key.as_deref()), Asked::Window(keys::FIT)).enabled(drawn);
+        let actual = toolbar::Tool::new(Icon::Fit, hover_of(keys::ZOOM_ACTUAL, actual_key.as_deref()), Asked::Window(keys::ZOOM_ACTUAL))
+            .look(Look::Text("100 %"))
+            .enabled(drawn);
+        let on_function = |id: &str| Asked::Command(id.to_owned(), json!({ "function": function }));
+        // In every view: it is of the function, as `View > Operator window` is.
+        let refused = no_operator_window(view, function);
+        let hover = hover_of("view.operator_window", None);
+        let hover = refused.map_or(hover, |why| hover.says(why));
+        let operator = toolbar::Tool::new(Icon::DetachedMode, hover, on_function("view.operator_window")).enabled(refused.is_none());
+        let mut of_diagram = vec![fit, actual, operator];
+        let mut of_window = Vec::new();
+        if detached {
+            of_diagram.push(toolbar::Tool::new(Icon::Dock, dock_hover(view), on_function("view.dock")).enabled(!view.in_windows));
+            // In the order of the sides that they show.
+            let sides = ide.sides_of(function, view);
+            for (side, shown, id) in
+                [(Icon::Palette, sides.palette, keys::DETACHED_PALETTE), (Icon::Inspector, sides.inspector, keys::DETACHED_INSPECTOR)]
+            {
+                of_window.push(toolbar::Tool::new(side, hover_of(id, None), Asked::Window(id)).look(Look::Toggle(shown)));
             }
-            // The clock of the run (#578): the toggle always wins; the operator window alone runs in real time whatever it says.
-            let real_time = self.ide.settings.real_time;
-            let clock_hover = if real_time {
-                "On. A run goes on the real clock: a wait lasts as long, and Real hardware reaches the instruments"
-            } else if reads_live(view, function) {
-                "Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached. This \
-                 function reads its panel live: its controls cannot be operated while it runs (real time only)."
-            } else {
-                "Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached."
-            };
-            let clock = table::name(keys::REAL_TIME);
-            let clock_text = if real_time { clock } else { "Simulated" };
-            if icon::toggle_text(ui, Icon::Clock, clock_text, clock, real_time, true, Hover::new(clock, None).says(clock_hover)).clicked() {
-                asked = Some(panels::Asked::Window(keys::REAL_TIME));
-            }
-            ui.separator();
-            // The actions on the diagram (the other zooms are in the status bar): Fit and 100 %, then the window; arrange and the
-            // tools of editing come with their steps.
-            let drawn = live && zoom.is_some();
-            let fit = icon::button(ui, Icon::Fit, drawn, hover_of(keys::FIT, key(keys::FIT).as_deref())).clicked();
-            let actual = icon::text_button(ui, "100 %", drawn, hover_of(keys::ZOOM_ACTUAL, key(keys::ZOOM_ACTUAL).as_deref())).clicked();
-            if fit || actual {
-                self.ide.focus = detached.then(|| Opened::Function(function.to_owned()));
-                asked = Some(panels::Asked::Window(if fit { keys::FIT } else { keys::ZOOM_ACTUAL }));
-            }
-            // In every view: it is of the function, as `View > Operator window` is.
-            let name = table::name("view.operator_window");
-            let refused = no_operator_window(view, function);
-            let hover = refused.map_or_else(|| hover_of("view.operator_window", None), |why| Hover::new(name, None).says(why));
-            if icon::named_button(ui, Icon::DetachedMode, refused.is_none(), name, hover).clicked() {
-                asked = Some(panels::Asked::Command("view.operator_window".to_owned(), json!({ "function": function })));
-            }
-            if detached {
-                if icon::button(ui, Icon::Dock, !self.view.in_windows, dock_hover(self.view)).clicked() {
-                    asked = Some(panels::Asked::Command("view.dock".to_owned(), json!({ "function": function })));
-                }
-                ui.separator();
-                // In the order of the sides that they show.
-                let sides = self.ide.sides_of(function, self.view);
-                for (side, shown, id) in
-                    [(Icon::Palette, sides.palette, keys::DETACHED_PALETTE), (Icon::Inspector, sides.inspector, keys::DETACHED_INSPECTOR)]
-                {
-                    if icon::toggle(ui, side, shown, true, hover_of(id, None)).clicked() {
-                        self.ide.focus = Some(Opened::Function(function.to_owned()));
-                        asked = Some(panels::Asked::Window(id));
-                    }
-                }
-            } else if icon::button(ui, Icon::Detach, true, hover_of("view.detach", None)).clicked() {
-                asked = Some(panels::Asked::Command("view.detach".to_owned(), json!({ "function": function })));
-            }
-        });
-        (asked, lit_toggle)
+        } else {
+            of_diagram.push(toolbar::Tool::new(Icon::Detach, hover_of("view.detach", None), on_function("view.detach")));
+        }
+
+        let shown = toolbar_row(ui, &views, &[vec![run, stop, record, clock], of_diagram, of_window]);
+        // What these act on is the window that has the focus, which the click may not have given yet.
+        match shown.0 {
+            Some(Asked::Window(keys::FIT | keys::ZOOM_ACTUAL)) => self.ide.focus = detached.then(|| Opened::Function(function.to_owned())),
+            Some(Asked::Window(keys::DETACHED_PALETTE | keys::DETACHED_INSPECTOR)) => self.ide.focus = Some(Opened::Function(function.to_owned())),
+            _ => {}
+        }
+        shown
     }
 
     /// The tab of a type (ide.md 3): its toolbar, with its one view and where its window is, and its text. A press in the
@@ -8024,40 +8004,22 @@ impl Content<'_> {
     /// The toolbar of the tab of a type: its views, `Type` and `Text` (`view.set_view`), then `Open in a window` or `Dock`. With
     /// what it asks, the toggle of the view shown.
     fn type_toolbar(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> (Option<panels::Asked>, Option<egui::Id>) {
-        let tokens = kit_shell::theme::Tokens::of(ui.ctx());
-        let mut asked = None;
-        let mut lit_toggle = None;
-        toolbar_row(ui, |ui| {
-            egui::Frame::new()
-                .fill(tokens.sunken)
-                .stroke(egui::Stroke::new(1.0, tokens.border))
-                .corner_radius(egui::CornerRadius::same(kit_shell::theme::RADIUS))
-                .inner_margin(egui::Margin::same(2))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let now = view_of_type(self.view, file);
-                    for shown in self.ide.kinds.views(file) {
-                        let toggle = icon::toggle(ui, shown.icon, shown.id == now, true, hover_of(keys::set_view(shown.id.as_str(), None), None));
-                        if shown.id == now {
-                            lit_toggle = Some(toggle.id);
-                        }
-                        if toggle.clicked() && shown.id != now {
-                            let params = json!({ "file": file, "view": shown.id.as_str() });
-                            asked = Some(panels::Asked::Command("view.set_view".to_owned(), params));
-                        }
-                    }
-                });
-            ui.separator();
-            let (id, icon, enabled, hover) = if detached {
-                ("view.dock", Icon::Dock, !self.view.in_windows, dock_hover(self.view))
-            } else {
-                ("view.detach", Icon::Detach, true, hover_of("view.detach", None))
-            };
-            if icon::button(ui, icon, enabled, hover).clicked() {
-                asked = Some(panels::Asked::Command(id.to_owned(), json!({ "file": file })));
-            }
-        });
-        (asked, lit_toggle)
+        let now = view_of_type(self.view, file);
+        let of_view = |shown: &kinds::View<ViewKind>| {
+            let does = panels::Asked::Command("view.set_view".to_owned(), json!({ "file": file, "view": shown.id.as_str() }));
+            toolbar::Tool::new(shown.icon, hover_of(keys::set_view(shown.id.as_str(), None), None), does).look(Look::Toggle(shown.id == now))
+        };
+        let views: Vec<_> = self.ide.kinds.views(file).iter().map(of_view).collect();
+        let (id, icon, enabled, hover) = if detached {
+            ("view.dock", Icon::Dock, !self.view.in_windows, dock_hover(self.view))
+        } else {
+            ("view.detach", Icon::Detach, true, hover_of("view.detach", None))
+        };
+        let window = toolbar::Tool::new(icon, hover, panels::Asked::Command(id.to_owned(), json!({ "file": file }))).enabled(enabled);
+        let (asked, lit) = toolbar_row(ui, &views, &[vec![window]]);
+        // A click on the view shown asks for nothing.
+        let same = |asked: &panels::Asked| views.iter().any(|view| view.look == Look::Toggle(true) && view.does == *asked);
+        (asked.filter(|asked| !same(asked)), lit)
     }
 
     /// The view `Type` of the tab of a type (ide.md 3): its form, made from the text that the view `Text` reads of its file.

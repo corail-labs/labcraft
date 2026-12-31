@@ -574,18 +574,7 @@ fn every_dialog_of_the_code_is_tried() {
 
 /// What does not fit and is known: what it is in, at which width, a part of what the test says of it, and the issue that will correct it. An entry that nothing
 /// needs any more fails the test.
-const EXCEPTIONS: &[(&str, u32, &str, u32)] = &[
-    // The toolbar of a tab, in a small window with an area open.
-    ("the panel ", 640, ": the Button `Record values` goes", TOOLBAR),
-    ("the panel ", 640, ": the Button `Real time` goes", TOOLBAR),
-    ("the panel ", 640, ": the Button `Fit` goes", TOOLBAR),
-    ("the panel ", 640, ": the Button `Actual size` goes", TOOLBAR),
-    ("the panel ", 640, ": the Button `Operator window` goes", TOOLBAR),
-    ("the panel ", 640, ": the Button `Open in a window` goes", TOOLBAR),
-    ("the view ", 640, ": the Button `Operator window` goes", TOOLBAR),
-    ("the view ", 640, ": the Button `Open in a window` goes", TOOLBAR),
-];
-const TOOLBAR: u32 = 1436;
+const EXCEPTIONS: &[(&str, u32, &str, u32)] = &[];
 
 /// The large window, the smallest one, and the column of the mode where every function has its window (ide.md 2 and 9), which only
 /// the app of the desktop has.

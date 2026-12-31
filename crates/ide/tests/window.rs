@@ -6384,6 +6384,8 @@ mod start_page;
 mod structures;
 #[path = "window/theme.rs"]
 mod theme;
+#[path = "window/toolbar.rs"]
+mod toolbar;
 #[path = "window/type_names.rs"]
 mod type_names;
 #[path = "window/types.rs"]

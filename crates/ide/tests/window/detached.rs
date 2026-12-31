@@ -72,6 +72,8 @@ thread_local! {
     pub(super) static PLACES: RefCell<BTreeMap<String, Pos2>> = const { RefCell::new(BTreeMap::new()) };
     /// Whether the windows of the system are minimized.
     pub(super) static MINIMIZED: Cell<bool> = const { Cell::new(false) };
+    /// How wide the windows of the system are.
+    static WIDTH: Cell<f32> = const { Cell::new(SIZE.x) };
 }
 
 /// The two toggles of the toolbar of a detached window.
@@ -83,7 +85,7 @@ const SIZE: egui::Vec2 = egui::vec2(900.0, 600.0);
 /// What the system says of the window of this title.
 fn info_of(title: &str) -> ViewportInfo {
     let at = PLACES.with_borrow(|places| places.get(title).copied()).unwrap_or(egui::pos2(100.0, 100.0));
-    let place = Rect::from_min_size(at, SIZE);
+    let place = Rect::from_min_size(at, egui::vec2(WIDTH.get(), SIZE.y));
     ViewportInfo {
         parent: Some(ViewportId::ROOT),
         inner_rect: Some(place),
@@ -122,7 +124,7 @@ pub(super) fn open_windows(ctx: &egui::Context) {
         });
         let mut input = egui::RawInput {
             viewport_id: id,
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(WIDTH.get(), SIZE.y))),
             time: Some(ctx.input(|input| input.time)),
             events,
             ..egui::RawInput::default()
@@ -429,6 +431,30 @@ fn the_zoom_of_a_detached_window_changes_that_window_alone() {
     let project = bar_of_project(&harness);
     assert!(project.iter().any(|text| text == "helper.lcf · saved") && project.iter().any(|text| text.starts_with("Types in")), "{project:?}");
     assert!(!bar_of("helper").iter().any(|text| text.contains("saved") || text.starts_with("Types in")), "{:?}", bar_of("helper"));
+}
+
+/// The toolbar of a narrow detached window has its last buttons in the menu "…", `Dock` and its two sides among them (#1436).
+#[test]
+fn a_narrow_detached_window_has_the_menu_of_its_toolbar() {
+    let mut harness = detached();
+    let has = |text: &str| in_window("helper", |elements| elements.iter().any(|element| element.text.as_deref() == Some(text)));
+    assert!(!has("More buttons") && has("Dock") && has(INSPECTOR), "CONTROL: a wide one has them in its row");
+    WIDTH.set(360.0);
+    steps(&mut harness, 4);
+    assert!(has("More buttons") && !has("Dock") && !has(INSPECTOR));
+    let shows = |harness: &Harness<'_, State>| {
+        let host = &harness.state().host;
+        harness.state().ide.viewport("helper").is_some() && host.snapshot().view.window_of("helper").is_some()
+    };
+    assert!(shows(&harness));
+    click_in(&mut harness, "helper", place_in("helper", "More buttons"));
+    steps(&mut harness, 3);
+    let [zoom, dock, palette, inspector] = ["Actual size Ctrl+1", "Dock", PALETTE, INSPECTOR].map(|text| place_in("helper", text).y);
+    assert!(zoom < dock && dock < palette && palette < inspector, "{zoom} {dock} {palette} {inspector}");
+    click_in(&mut harness, "helper", place_in("helper", "Dock"));
+    steps(&mut harness, 4);
+    WIDTH.set(SIZE.x);
+    assert_eq!(sent(&harness, "view.dock"), 1);
 }
 
 /// In the view `Text`, the place of the cursor is in the bar of the window that shows the text.
