@@ -19,7 +19,7 @@ Values marked *proposed* are starting points, to adjust when the scenarios are a
 - **The two projects.** `bench_a` holds `check_charger`, `quick_look`, `read_volts`, `to_volts` and `within` at its
   root; `read_volts` calls `to_volts`, `check_charger` calls `read_volts` and `within`, `quick_look` calls `to_volts`.
   `bench_b`, beside it, holds `check_supply`. Both run on the simulator.
-- **A program that a release before ran without a warning still runs**, but in the two cases of scenario 9.
+- **A program that a release before ran without a warning still runs**, but in the cases of scenario 9, point 4.
 - **Automated** in the tests of the workspace, except what a person plays: scenario 1, and the look.
 
 ## Scenario 1: a library, from one project to another
@@ -170,8 +170,10 @@ hand, on Windows.
    give nothing.
 3. `dsp = { git = "https://…" }` is `LC0108` and says that it needs a newer LabCraft. An absolute path, `\` and
    `//server` are `LC0108`.
-4. What changes for a manifest of before, said in the notes of the release: a list `dependencies = ["visa"]` is a
-   warning; a folder opened alone whose manifest gives a `name` writes the whole name of its sub-libraries.
+4. What changes for a program of before, said in the notes of the release: a list `dependencies = ["visa"]` is a
+   warning; an entry that is not a table, `visa = "0.1.0"`, was not read and is an error, `LC0108`; a folder opened
+   alone whose manifest gives a `name` writes the whole name of its sub-libraries; and when that `name` is the one of
+   a shipped library, `use visa` in the folder finds the folder itself, `LC2021`, and no longer the shipped library.
 5. The fuzzing of the manifest finds no crash.
 
 **Verified** in CI by tests of `check`; the fuzzing before the tag.
