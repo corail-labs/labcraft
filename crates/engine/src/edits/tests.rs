@@ -16,6 +16,7 @@ mod entering;
 mod entries;
 mod given_names;
 mod kept_entries;
+mod library;
 mod members;
 mod next_outputs;
 mod notches;

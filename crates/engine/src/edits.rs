@@ -19,11 +19,16 @@ use labcraft_edit::{
 use labcraft_types::{Diagnostic, Interner, Report, Severity, Ty, WireName};
 use serde_json::{Map, Value, json};
 
+mod folders;
+mod library;
+mod manifest;
 mod mask;
 mod members;
 pub(crate) mod private;
 mod search;
 mod uses;
+pub(crate) use library::{create_library, rename_library};
+pub(crate) use manifest::{set_manifest, set_private};
 pub(crate) use mask::set_mask;
 pub(crate) use members::MAX_USES;
 pub(crate) use members::uses;
@@ -241,7 +246,7 @@ fn judge_revisions(session: &Session, params: &Params) -> Result<(), CommandErro
     judge_revisions_of(session, params, false)
 }
 
-/// As [`judge_revisions`]; `manifests`: a manifest `labcraft.toml` may be named, for `library.set_mask`.
+/// As [`judge_revisions`]; `manifests`: a manifest `labcraft.toml` may be named, for the commands that write one.
 fn judge_revisions_of(session: &Session, params: &Params, manifests: bool) -> Result<(), CommandError> {
     let Some(expected) = params.get("expected_revision") else { return Ok(()) };
     if expected.is_null() {
@@ -2029,7 +2034,15 @@ pub(crate) fn shared_bytes(session: &Session, path: &Path, bytes: Vec<u8>) -> Ar
 
 /// A step of history for what a command wrote, unless it wrote nothing or the session keeps no history. Its number.
 pub(crate) fn record(session: &mut Session, author: &Author, label: String, changes: Vec<Change>) -> Option<u64> {
-    if changes.is_empty() || !session.keeps_history {
+    if changes.is_empty() {
+        return None;
+    }
+    record_step(session, author, label, changes)
+}
+
+/// [`record`] for a step that may change a folder alone.
+fn record_step(session: &mut Session, author: &Author, label: String, changes: Vec<Change>) -> Option<u64> {
+    if !session.keeps_history {
         return None;
     }
     let time = session.config.clock.utc_ns();
@@ -2156,8 +2169,8 @@ pub(crate) fn batch(session: &mut Session, author: &Author, params: &Params) -> 
             registry::command(id).ok_or_else(|| at(CommandError::of("command.unknown", "commands", format!("no command has the id `{id}`"))))?;
         // The commands that edit, built or planned; a planned one is not enabled yet. The commands of files make steps too,
         // but write the disk at once: they are not commands of 6.7.
-        let alone = ["commands.batch", "function.create", "function.extract", "function.rename", "type.create", "type.rename", "library.set_mask"];
-        if !command.undoable || alone.contains(&id) || id.starts_with("file.") {
+        let alone = ["commands.batch", "function.create", "function.extract", "function.rename", "type.create", "type.rename"];
+        if !command.undoable || alone.contains(&id) || id.starts_with("file.") || id.starts_with("library.") {
             return Err(at(CommandError::of(
                 "params.invalid",
                 "commands",
@@ -2499,14 +2512,17 @@ pub(crate) fn undo(session: &mut Session, author: &Author, params: &Params) -> R
     if author.is_agent() && step.author != *author {
         return Err(CommandError::new("history.not_yours", format!("the last step is not yours: {}", step_text(&step))));
     }
+    if !folders::is_in_place(session, &step, true) {
+        return Err(CommandError::new("file.stale", format!("the folder of a library was moved or replaced since {}", step_text(&step))));
+    }
     for change in &step.changes {
         let now = held_now(session, &change.path, change.after.is_none())?;
         if now.as_deref() != change.after.as_deref() {
             return Err(CommandError::new("file.stale", format!("`{}` changed since {}", change.shown, step_text(&step))));
         }
     }
-    let before = session.root_check_document()?;
-    write_changes(session, &step.changes, true)?;
+    let before = folders::document_before(session, folders::moves(&step, true))?;
+    let kept_folders = folders::undo(session, &step)?;
     // A function or a type renamed takes its name back, and its tab and its window with it.
     if let Some(renamed) = &step.renamed {
         session.view.declaration_renamed(&renamed.to_file, &renamed.from_name, &renamed.from_file);
@@ -2515,7 +2531,10 @@ pub(crate) fn undo(session: &mut Session, author: &Author, params: &Params) -> R
     let mut extra = Map::new();
     extra.insert("author".to_owned(), json!(step.author.name()));
     extra.insert("label".to_owned(), json!(step.label));
-    result(session, Some(step.number), &step.changes, true, &before, extra)
+    if !kept_folders.is_empty() {
+        extra.insert("kept_folders".to_owned(), json!(kept_folders));
+    }
+    result(session, Some(step.number), &folders::before_the_step(&step), true, &before, extra)
 }
 
 /// `history.redo`: the last step undone; for an agent, only one it undid itself (9.5).
@@ -2526,14 +2545,17 @@ pub(crate) fn redo(session: &mut Session, author: &Author) -> Result<Value, Comm
     if author.is_agent() && by != *author {
         return Err(CommandError::new("history.not_yours", format!("{} was undone by {}, not by you", step_text(&step), by.name())));
     }
-    for change in &step.changes {
+    if !folders::is_in_place(session, &step, false) {
+        return Err(CommandError::new("file.stale", format!("the folder of a library was moved or replaced since {} was undone", step_text(&step))));
+    }
+    for change in &folders::before_the_step(&step) {
         let now = held_now(session, &change.path, change.before.is_none())?;
         if now.as_deref() != change.before.as_deref() {
             return Err(CommandError::new("file.stale", format!("`{}` changed since {} was undone", change.shown, step_text(&step))));
         }
     }
-    let before = session.root_check_document()?;
-    write_changes(session, &step.changes, false)?;
+    let before = folders::document_before(session, folders::moves(&step, false))?;
+    folders::redo(session, &step)?;
     if let Some(renamed) = &step.renamed {
         session.view.declaration_renamed(&renamed.from_file, &renamed.to_name, &renamed.to_file);
     }

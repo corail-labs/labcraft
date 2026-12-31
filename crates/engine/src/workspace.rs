@@ -64,8 +64,13 @@ pub trait Workspace: Send + Sync {
     fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
     /// Makes the folder and those above it.
     fn create_folders(&self, path: &Path) -> io::Result<()>;
+    /// Renames a file, or a folder with all it holds, at once.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn remove_file(&self, path: &Path) -> io::Result<()>;
+    /// Removes a folder that holds nothing: one that holds something is an error, and nothing of it is removed.
+    fn remove_folder(&self, _path: &Path) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
     /// Creates a file, or empties it, to write as it goes: the `.partial` of a trace, which can be followed while a run
     /// writes it (`docs/commands.md`, section 8). Not atomic. Its folder exists.
     fn create(&self, _path: &Path) -> io::Result<Box<dyn io::Write + Send>> {
@@ -132,6 +137,9 @@ impl Workspace for ReadOnly {
         Err(refused())
     }
     fn remove_file(&self, _path: &Path) -> io::Result<()> {
+        Err(refused())
+    }
+    fn remove_folder(&self, _path: &Path) -> io::Result<()> {
         Err(refused())
     }
     fn create(&self, _path: &Path) -> io::Result<Box<dyn io::Write + Send>> {
@@ -517,14 +525,25 @@ impl Workspace for Memory {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         let mut nodes = self.lock();
         let (from, node) = nodes.at(from).map(|(real, node)| (real, node.clone()))?;
-        if matches!(node, Node::Folder) {
-            return Err(io::Error::other("renaming a folder is not supported here"));
-        }
         let absolute = nodes.absolute(to);
         let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else { return Err(io::Error::other("no file name")) };
         let to = nodes.resolve(parent)?.join(name);
         if let Some(Node::Folder) = nodes.by_path.get(&to) {
             return Err(io::Error::other("is a directory"));
+        }
+        if matches!(node, Node::Folder) {
+            if to.starts_with(&from) || nodes.by_path.contains_key(&to) {
+                return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            }
+            let held: Vec<PathBuf> =
+                nodes.by_path.range(from.clone()..).map(|(path, _)| path).take_while(|path| path.starts_with(&from)).cloned().collect();
+            for path in held {
+                if let (Ok(rest), Some(node)) = (path.strip_prefix(&from), nodes.by_path.remove(&path)) {
+                    let path = if rest.as_os_str().is_empty() { to.clone() } else { to.join(rest) };
+                    nodes.by_path.insert(path, node);
+                }
+            }
+            return Ok(());
         }
         nodes.by_path.remove(&from);
         nodes.by_path.insert(to, node);
@@ -536,6 +555,19 @@ impl Workspace for Memory {
         let (real, node) = nodes.at(path)?;
         if matches!(node, Node::Folder) {
             return Err(io::Error::other("is a directory"));
+        }
+        nodes.by_path.remove(&real);
+        Ok(())
+    }
+
+    fn remove_folder(&self, path: &Path) -> io::Result<()> {
+        let mut nodes = self.lock();
+        let (real, node) = nodes.at(path)?;
+        if !matches!(node, Node::Folder) {
+            return Err(io::Error::other("not a directory"));
+        }
+        if nodes.by_path.keys().any(|held| held.parent() == Some(real.as_path())) {
+            return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
         }
         nodes.by_path.remove(&real);
         Ok(())
@@ -665,6 +697,24 @@ mod tests {
         let after = memory.files("/p");
         let changed: Vec<&Path> = after.iter().filter(|seen| !before.contains(seen)).map(|(path, _)| path.as_path()).collect();
         assert_eq!(changed, [Path::new("/p/a.lcf"), Path::new("/p/b.lcf")], "a write and a rename are both seen");
+    }
+
+    #[test]
+    fn a_folder_is_renamed_with_all_it_holds_and_removed_only_when_empty() {
+        let memory = Memory::new();
+        memory.put("/p/a/x.lcf", "x");
+        memory.put("/p/a/sub/y.png", "y");
+        memory.put("/p/ab/z.lcf", "z");
+        memory.put_folder("/p/taken");
+        assert!(memory.rename(Path::new("/p/a"), Path::new("/p/taken")).is_err());
+        memory.rename(Path::new("/p/a"), Path::new("/p/b")).unwrap();
+        let paths: Vec<PathBuf> = memory.files("/p").into_iter().map(|(path, _)| path).collect();
+        assert_eq!(paths, ["/p/ab/z.lcf", "/p/b/sub/y.png", "/p/b/x.lcf"].map(PathBuf::from));
+        assert!(memory.metadata(Path::new("/p/a")).is_err());
+        assert!(memory.remove_folder(Path::new("/p/b")).is_err());
+        assert_eq!(memory.get("/p/b/x.lcf").as_deref(), Some(&b"x"[..]));
+        memory.remove_folder(Path::new("/p/taken")).unwrap();
+        assert!(memory.metadata(Path::new("/p/taken")).is_err());
     }
 
     #[test]

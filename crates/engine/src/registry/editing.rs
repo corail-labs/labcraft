@@ -1205,6 +1205,76 @@ pub(super) fn catalog() -> Vec<Command> {
             false,
         ),
         editing(
+            "library.create",
+            "Create library",
+            "Make a library: its folder and its manifest",
+            "Makes a library: its folder, with those above it that are missing, and its manifest `labcraft.toml`, with `name` and `version = \"0.1.0\"`. A folder that exists is `path.exists`; the name of a library of LabCraft, or of one of `dependencies`, is `name.taken`. `names.library` gives its name, and `names.folder` its folder. Undo removes the folders it made that hold nothing else. It does not go in a `commands.batch`.",
+            object(
+                &[
+                    ("path", string("The new folder, from the root of the project, written with `/`; its last name is that of the library.")),
+                    ("description", string("One sentence that says what the library is for.")),
+                    ("expected_revision", revision()),
+                ],
+                &["path"],
+            ),
+            MAKING_ERRORS,
+            false,
+        ),
+        editing(
+            "library.set_manifest",
+            "Set library manifest",
+            "Write the version, the description or the licence of a library",
+            "Writes these keys of the manifest of the library in `folder`, and keeps the rest as written, its comments and its order included; `null` removes one, and the manifest goes when nothing is left in it. Makes the manifest when the library has none, with its `name`, but at the root of a project, where a `name` would make a library of it. It does not go in a `commands.batch`.",
+            object(
+                &[
+                    ("folder", string("The folder of the library, from the root of the project.")),
+                    ("version", json!({ "type": ["string", "null"], "description": "Three numbers, `1.2.0`; `null` removes it." })),
+                    (
+                        "description",
+                        json!({ "type": ["string", "null"], "description": "One sentence that says what the library is for; `null` removes it." }),
+                    ),
+                    ("license", json!({ "type": ["string", "null"], "description": "Its licence, `MIT`; `null` removes it." })),
+                    ("expected_revision", revision()),
+                ],
+                &["folder"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "library.set_private",
+            "Set private",
+            "Keep a function or a type for its library alone, or make it public",
+            "Puts a function or a type of the library in the list `private` of its manifest, or takes it out; the key goes with its last name, and the manifest when nothing else is in it. What calls it from outside is not changed: `diagnostics` says so. A name that the library does not have is `params.invalid`, except to take it out. It does not go in a `commands.batch`.",
+            object(
+                &[
+                    ("folder", string("The folder of the library, from the root of the project.")),
+                    ("name", string("The function or the type, by its own name: `to_volts`.")),
+                    ("private", json!({ "type": "boolean", "description": "Whether only the files of the library can name it." })),
+                    ("expected_revision", revision()),
+                ],
+                &["folder", "name", "private"],
+            ),
+            EDIT_ERRORS,
+            false,
+        ),
+        editing(
+            "library.rename",
+            "Rename library",
+            "Rename a library, its folder, and every name written with it",
+            "Renames a library of the project: its folder with all it holds, the `name` of its manifest, and every `use` and every name written with it in the project, in one step. A name that `library.create` would refuse is refused as there; one that a file it changes already gives to something else, or that would make a `use` find another library, is `name.taken`, and nothing is written. For the root, a library opened alone whose manifest gives a `name`, the folder keeps its name; a root without one is `params.invalid`. `names.folder` gives its new folder. It does not go in a `commands.batch`.",
+            object(
+                &[
+                    ("folder", string("The folder of the library, from the root of the project; `.` for the root.")),
+                    ("name", string("Its new name.")),
+                    ("expected_revision", revision()),
+                ],
+                &["folder", "name"],
+            ),
+            MAKING_ERRORS,
+            false,
+        ),
+        editing(
             "library.set_mask",
             "Set library mask",
             "Write fields of the `[mask]` table of a library manifest",

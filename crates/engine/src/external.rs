@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::history::Change;
+use crate::history::{Change, Folder, path_moved, shown_moved};
 use crate::session::Session;
 use crate::workspace::{Kind, Read};
 
@@ -86,6 +86,18 @@ impl Known {
         let len = bytes.as_ref().map_or(0, |bytes| bytes.len() as u64);
         let content = if self.fits(path, len) { Content::of(bytes) } else { Content::Unheld };
         self.put(path.to_path_buf(), Seen { shown: shown.to_owned(), content, stamp: None });
+    }
+
+    /// The session renamed the folder `from`: each file of it is as it was, under its new path.
+    pub(crate) fn folder_renamed(&mut self, from: &Folder, to: &Folder) {
+        let held: Vec<PathBuf> = self.files.keys().filter(|path| path.starts_with(&from.path)).cloned().collect();
+        for path in held {
+            let Some(moved) = path_moved(&path, &from.path, &to.path) else { continue };
+            let Some(seen) = self.files.remove(&path) else { continue };
+            self.kept = self.kept.saturating_sub(seen.content.len());
+            let shown = shown_moved(&seen.shown, &from.shown, &to.shown).unwrap_or_else(|| seen.shown.clone());
+            self.put(moved, Seen { shown, ..seen });
+        }
     }
 
     /// The bytes it last saw of the file, when they are `bytes`: shared with the history rather than copied.

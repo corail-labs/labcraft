@@ -192,7 +192,8 @@ fn placed_strings(value: &DeValue<'_>, key: &str, lines: &Lines<'_>) -> Result<V
     Ok(texts.into_iter().zip(places).collect())
 }
 
-fn three_numbers(version: &str) -> bool {
+/// Whether a `version` is of the form that a manifest gives, `1.2.0` (spec 4.2).
+pub fn three_numbers(version: &str) -> bool {
     let mut parts = version.split('.');
     let mut number = || parts.next().is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
     number() && number() && number() && parts.next().is_none()

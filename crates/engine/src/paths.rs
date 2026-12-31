@@ -58,7 +58,7 @@ pub enum Wanted {
     Trace,
     /// The picture of a diagram: a `.png` or a `.svg`.
     Picture,
-    /// The manifest `labcraft.toml` of a library, which only `library.set_mask` writes (commands.md 6.7).
+    /// The manifest `labcraft.toml` of a library, which only the commands of a library write (commands.md 6.7).
     Manifest,
 }
 

@@ -210,7 +210,7 @@ The server reads hostile requests as `check` reads hostile files (scenario 4, fa
 - **Files:** the server writes only `.lcf`, `.lct` and simulation files under the root of the project, and
   its traces under `.labcraft/` ([commands.md](commands.md), section 2). It never writes a shipped library. It
   also writes, through the commands of commands.md 9, the manifest `labcraft.toml` of a library of the project
-  (`library.set_mask`), the settings of the project (`.labcraft/config.toml`) and of the user (`settings.set`, which
+  (the commands `library.*`), whose folder it can make and rename, the settings of the project (`.labcraft/config.toml`) and of the user (`settings.set`, which
   ide.md 8 bounds), and the journal of its commands (`.labcraft/journal/`, [architecture.md](architecture.md) 12.5).
 - **Instruments and devices:** a real instrument can switch on a supply, so a run of the agent reaches a real
   endpoint (`tcp:10.0.0.5:5025`, `serial:COM3`) only if the human allowed it when starting the server, by

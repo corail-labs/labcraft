@@ -3,7 +3,7 @@
 //! or removed), shared from one step to the next. It is not kept on disk: closing the project ends it, and git keeps the
 //! rest.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// At most this many steps *(proposed)*: the oldest go.
@@ -50,6 +50,35 @@ pub struct Change {
     pub after: Option<Arc<[u8]>>,
 }
 
+/// A folder of the project: where it is, and how commands show it, from the root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder {
+    pub path: PathBuf,
+    pub shown: String,
+}
+
+/// What a step did to a folder, before it wrote its files: undo takes it back after them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FolderChange {
+    /// Folders made, each inside the one before it: undo removes those that hold nothing.
+    Made(Vec<Folder>),
+    /// A folder renamed on the disk with all it holds, read by LabCraft or not. The changes of the step name its files under
+    /// the new name.
+    Renamed { from: Folder, to: Folder },
+}
+
+/// `path` once the folder `from` is `to`: `None` when it is neither that folder nor in it.
+pub(crate) fn path_moved(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let rest = path.strip_prefix(from).ok()?;
+    Some(if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) })
+}
+
+/// [`path_moved`] for paths as commands show them.
+pub(crate) fn shown_moved(shown: &str, from: &str, to: &str) -> Option<String> {
+    let rest = shown.strip_prefix(from)?;
+    (rest.is_empty() || rest.starts_with('/')).then(|| format!("{to}{rest}"))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     pub number: u64,
@@ -61,6 +90,8 @@ pub struct Step {
     /// A function or a type renamed by this step (`function.rename`, `type.rename`): what the tabs and the windows follow
     /// when it is undone or done again (decision of the owner, 2026-11-19).
     pub renamed: Option<Renamed>,
+    /// What the step did to a folder (`library.create`, `library.rename`).
+    pub folder: Option<FolderChange>,
 }
 
 /// A function or a type renamed: its file and its own name (`settle`) before, and after.
@@ -94,7 +125,6 @@ pub struct History {
 }
 
 impl History {
-    /// A new step. It drops what redo would replay. Its number.
     /// The step just recorded renamed a function or a type.
     pub fn mark_renamed(&mut self, number: u64, renamed: Renamed) {
         if let Some(step) = self.done.last_mut().filter(|step| step.number == number) {
@@ -102,10 +132,18 @@ impl History {
         }
     }
 
+    /// The step just recorded made or renamed a folder.
+    pub fn mark_folder(&mut self, number: u64, folder: FolderChange) {
+        if let Some(step) = self.done.last_mut().filter(|step| step.number == number) {
+            step.folder = Some(folder);
+        }
+    }
+
+    /// A new step. It drops what redo would replay. Its number.
     pub fn record(&mut self, author: Author, label: String, time_ns: i64, changes: Vec<Change>) -> u64 {
         self.undone.clear();
         self.last += 1;
-        self.done.push(Step { number: self.last, author, label, time_ns, changes, renamed: None });
+        self.done.push(Step { number: self.last, author, label, time_ns, changes, renamed: None, folder: None });
         self.trim();
         self.last
     }

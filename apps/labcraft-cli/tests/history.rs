@@ -1,6 +1,7 @@
 //! The history of a session on the disk (commands.md 9.1, architecture 12.5), and the names of its folders: what
 //! `Memory`, whose names are compared exactly, cannot show. Expected values are written by hand.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -111,4 +112,95 @@ fn a_write_by_another_program_is_a_step_on_the_disk() {
         ok(session, "history.undo", json!({}));
     });
     assert_eq!(fs::read_to_string(root.join("Gain.lcf")).unwrap(), GAIN);
+}
+
+/// Every file under a folder with its bytes, by its path from it, but those of `.labcraft`.
+fn held(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() && !path.ends_with(".labcraft") {
+                folders.push(path);
+            } else if path.is_file() {
+                found.insert(path.strip_prefix(root).unwrap().to_path_buf(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+/// A copy of `examples/`, which the tests may change.
+fn examples(name: &str) -> PathBuf {
+    let root = folder(name);
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("examples");
+    for (file, bytes) in held(&from) {
+        fs::create_dir_all(root.join(&file).parent().unwrap()).unwrap();
+        fs::write(root.join(file), bytes).unwrap();
+    }
+    root
+}
+
+/// Each library of `examples/` renamed: the project still checks, undo gives every byte back, and so does the name before.
+#[test]
+fn each_library_of_the_examples_takes_another_name_and_back() {
+    let root = examples("rename");
+    let before = held(&root);
+    let libraries: Vec<String> = names(&root).into_iter().filter(|name| root.join(name).is_dir()).collect();
+    assert!(libraries.len() >= 7, "{libraries:?}");
+    on(&root, |session| {
+        for library in &libraries {
+            let renamed = ok(session, "library.rename", json!({ "folder": library, "name": "another_name" }));
+            assert_eq!(renamed["summary"]["errors"], 0, "{library}: {renamed}");
+            assert!(!root.join(library).exists() && root.join("another_name").is_dir(), "{library}");
+            ok(session, "history.undo", json!({}));
+            assert!(held(&root) == before, "{library}: undo");
+            ok(session, "history.redo", json!({}));
+            ok(session, "library.rename", json!({ "folder": "another_name", "name": library }));
+            assert!(held(&root) == before, "{library}: renamed back");
+        }
+    });
+}
+
+/// The folder of a library made, renamed by its case alone, and taken back, as the disk shows it.
+#[test]
+fn the_folder_of_a_library_is_made_renamed_and_removed_on_the_disk() {
+    let root = folder("library-folder");
+    fs::write(root.join("Gain.lcf"), GAIN).unwrap();
+    on(&root, |session| {
+        ok(session, "library.create", json!({ "path": "bench/meas" }));
+        ok(session, "library.rename", json!({ "folder": "bench/meas", "name": "Meas" }));
+        assert_eq!(names(&root.join("bench")), ["Meas"]);
+        ok(session, "history.undo", json!({}));
+        assert_eq!(names(&root.join("bench")), ["meas"]);
+        ok(session, "history.redo", json!({}));
+        assert_eq!(names(&root.join("bench")), ["Meas"]);
+        ok(session, "history.undo", json!({}));
+        ok(session, "history.undo", json!({}));
+        assert_eq!(names(&root), ["Gain.lcf"]);
+        let listed = ok(session, "history.list", json!({}));
+        assert!(listed["steps"].as_array().unwrap().iter().all(|step| step["author"] == "user"), "no external write: {listed}");
+    });
+}
+
+/// A file that another program holds, on Windows: a rename of the library that must write it changes nothing.
+#[cfg(windows)]
+#[test]
+fn a_file_held_by_another_program_stops_the_rename_and_nothing_changes() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = examples("held");
+    let before = held(&root);
+    // A caller outside the folder, and a file inside it: the folder itself is then the one that is held.
+    for file in ["run_step.lcf", "relays/apply.lcf"] {
+        on(&root, |session| {
+            ok(session, "library.check", json!({}));
+            let open = fs::OpenOptions::new().read(true).share_mode(1).open(root.join(file)).unwrap();
+            let refused = session.execute("library.rename", &json!({ "folder": "relays", "name": "switches" })).unwrap_err();
+            assert_eq!(refused.code, "file.unwritable", "{}", refused.message);
+            drop(open);
+            assert!(held(&root) == before, "{file}");
+            assert_eq!(ok(session, "history.list", json!({}))["steps"], json!([]), "{file}");
+        });
+    }
 }

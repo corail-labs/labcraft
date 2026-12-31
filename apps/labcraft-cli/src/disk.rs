@@ -87,6 +87,10 @@ impl Workspace for Disk {
         fs::remove_file(path)
     }
 
+    fn remove_folder(&self, path: &Path) -> io::Result<()> {
+        fs::remove_dir(path)
+    }
+
     fn create(&self, path: &Path) -> io::Result<Box<dyn io::Write + Send>> {
         Ok(Box::new(File::create(path)?))
     }

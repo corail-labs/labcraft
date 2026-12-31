@@ -2021,6 +2021,16 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   rename of the case alone, where the system compares names without their case, takes the old name for missing when
   the system reaches it only through the new one. In `labcraft-cli`, which runs one command per process, there is no
   history (commands.md 9.5).
+- **A folder in a step** (`engine::edits::folders`). `library.create` makes folders and `library.rename` renames one, so a step
+  can hold a change of a folder beside those of its files (`history::FolderChange`), done before them and taken back after them.
+  `Workspace::rename` moves a folder at once, with what LabCraft does not read, and the session moves what it knew of its files
+  with it, so that they are no external write. The changes of the step name its files under the new name; redo looks for them
+  under the old one. When the system refuses a change, those before it are given back, and the error names what could not be.
+  `Workspace::remove_folder` removes an empty folder only: nothing is ever removed with what it holds.
+- **The name of a library** (`library.rename`). What each `use` of a file finds comes from `check` (`DeclaredLibrary::imports`), and
+  `labcraft_edit::rename_library` writes the new segment in the `use` lines and in the paths that start with them. When something of
+  the project bears the new name already, the project is checked once as it would be, through a `Workspace` that shows the folder
+  under its new name, and a `use` that would find another library refuses the rename.
 - **A rename in the text** (spec 11, commands.md 9.1). `labcraft_edit::follow_renames` takes the bytes of a function
   before and after a write, pairs each name that a line lost with the one another line gained when the two lines are
   the same once those renames are applied (their tokens, comments left out, in the same body), pass by pass, each pass

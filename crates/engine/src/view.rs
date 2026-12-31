@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 
 use crate::drawings::{self, Function, Loaded, TracePart};
 use crate::error::CommandError;
-use crate::history::Author;
+use crate::history::{Author, Folder, path_moved, shown_moved};
 use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::session::Session;
@@ -505,8 +505,13 @@ impl View {
             Some((library, _)) => format!("{library}.{name}"),
             None => name.to_owned(),
         };
+        self.function_moved(file, &old, new, new_file);
+    }
+
+    /// The function `old` of `file` is `new` in `new_file`: what shows it follows it.
+    fn function_moved(&mut self, file: &str, old: &str, new: String, new_file: &str) {
         let follow = |function: &mut String| {
-            if *function == old {
+            if function == old {
                 function.clone_from(&new);
             }
         };
@@ -515,14 +520,14 @@ impl View {
                 follow(function);
             }
         }
-        self.jumps.renamed(&Opened::Function(old.clone()), &Opened::Function(new.clone()));
-        if let Some(tab) = self.now.tabs.remove(&old) {
+        self.jumps.renamed(&Opened::Function(old.to_owned()), &Opened::Function(new.clone()));
+        if let Some(tab) = self.now.tabs.remove(old) {
             self.now.tabs.insert(new.clone(), tab);
         }
         if let Some(operator) = &mut self.now.operator {
             follow(&mut operator.function);
         }
-        if let Some(zoom) = self.zooms.remove(&old) {
+        if let Some(zoom) = self.zooms.remove(old) {
             self.zooms.insert(new.clone(), zoom);
         }
         for window in std::iter::once(&mut self.main).chain(self.detached.iter_mut()) {
@@ -544,6 +549,36 @@ impl View {
             listed.file = new_file.to_owned();
         }
         self.publish();
+    }
+
+    /// The folder `from` is renamed (`library.rename`, its undo and redo): the functions and the types it holds keep their
+    /// tabs, their windows and their views under their new names, and so does the folder open.
+    pub(crate) fn folder_renamed(&mut self, from: &Folder, to: &Folder) {
+        if let Some((path, shown)) = &mut self.folder
+            && let (Some(new_path), Some(new_shown)) = (path_moved(path, &from.path, &to.path), shown_moved(shown, &from.shown, &to.shown))
+        {
+            (*path, *shown) = (new_path, new_shown);
+        }
+        let depth = from.shown.split('/').count();
+        let name = to.shown.rsplit('/').next().unwrap_or_default();
+        let functions: Vec<(String, String)> = self.now.functions.iter().map(|listed| (listed.file.clone(), listed.function.clone())).collect();
+        for (file, old) in functions {
+            let Some(new_file) = shown_moved(&file, &from.shown, &to.shown) else { continue };
+            // The name of a function ends with the folders of its file, as many as there are from the folder open.
+            let mut segments: Vec<&str> = old.split('.').collect();
+            let place = (segments.len() + depth).checked_sub(file.split('/').count() + 1);
+            if let Some(segment) = place.and_then(|place| segments.get_mut(place)) {
+                *segment = name;
+            }
+            let new = segments.join(".");
+            self.function_moved(&file, &old, new, &new_file);
+        }
+        let types: Vec<String> = self.now.types.iter().map(|listed| listed.file.clone()).collect();
+        for file in types {
+            if let Some(new_file) = shown_moved(&file, &from.shown, &to.shown) {
+                self.type_renamed(&file, &new_file);
+            }
+        }
     }
 
     /// The function or the type of `file` is renamed `name` in `new_file` (`function.rename`, `type.rename`, their undo

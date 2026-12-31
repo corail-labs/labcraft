@@ -444,8 +444,8 @@ fn spectrum(samples: [f64[V]], rate: f64[Hz]) -> (magnitude: [f64[V]], err: erro
 
 ### 4.2 The manifest of a library
 
-`check` reads what follows ([cli.md](cli.md) 3). The commands and the pages of the window that write a manifest are planned for
-release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)).
+`check` reads what follows ([cli.md](cli.md) 3), and the commands of a library write it ([commands.md](commands.md) 6.7). The
+pages of the window that do are planned for release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)).
 
 A folder with a manifest alone is a library too, with nothing in it yet.
 
