@@ -529,6 +529,7 @@ mod tests {
                         let modal = egui::Modal::new(egui::Id::unique("longer")).frame(dialog::frame(&ctx));
                         let shown = dialog::show(&ctx, modal, |ui| {
                             ui.set_width(room.x);
+                            dialog::title(ui, &long, &mut dialog::Place::default());
                             view.show(ui, room.y, &groups, "", &mut |ui, id| match find(id).map(|key| (key, key.kind)) {
                                 Some((_, Kind::LibraryColors)) => library_colors(ui, &mut None, &json!({ &long: "#2563EB" }), &[], &mut Vec::new()),
                                 Some((key, Kind::Clients(leaf))) => kept(ui, key, leaf, &json!({ &long: { &long: "edits" } }), &mut Vec::new()),
@@ -546,7 +547,11 @@ mod tests {
                 assert!(given > 0.0 && (given - taken).abs() < 0.5, "{size:?}, {scale}: {taken} in {given}");
                 let (left, right) = ((size[0] - given) / 2.0 - 0.5, (size[0] + given) / 2.0 + 0.5);
                 for node in harness
-                    .query_all_by(|node| matches!(node.role(), Role::Label | Role::Button | Role::CheckBox | Role::RadioButton | Role::ComboBox))
+                    // The cross is partly in the margin.
+                    .query_all_by(|node| {
+                        node.label().as_deref() != Some("Close (Esc)")
+                            && matches!(node.role(), Role::Label | Role::Button | Role::CheckBox | Role::RadioButton | Role::ComboBox)
+                    })
                 {
                     let rect = node.rect();
                     assert!(

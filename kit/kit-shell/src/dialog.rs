@@ -1,4 +1,4 @@
-//! A dialog: the edges of its controls, and its room and that of its last row: it stays in its window, which may be as narrow
+//! A dialog: the line of its title, its place, the edges of its controls, and its room and that of its last row: it stays in its window, which may be as narrow
 //! as a column (ide.md 9).
 
 use crate::theme::{RADIUS, Tokens};
@@ -102,26 +102,29 @@ impl Place {
     /// Follows a drag that begins in `handle`.
     fn follow(&mut self, ui: &egui::Ui, handle: egui::Rect) {
         let response = ui.interact(handle, ui.scope_id().with("move the dialog"), egui::Sense::DRAG);
-        if response.drag_started() {
+        if response.drag_started_by(egui::PointerButton::Primary) {
             self.from = self.moved;
         }
         // From where the drag began, so that the dialog is under the pointer again when it comes back from beyond an edge.
-        if let Some(dragged) = response.total_drag_delta() {
+        if response.dragged_by(egui::PointerButton::Primary)
+            && let Some(dragged) = response.total_drag_delta()
+        {
             self.moved = self.from + dragged;
             ui.ctx().request_repaint();
         }
     }
 }
 
-/// The first line of a dialog: its title, and at its right end the cross that closes it, whether it was pressed. A drag of the
+/// The first line of a dialog: its title, cut with `…` when it is too long, and at its right end the cross that closes it: whether it was pressed. A drag of the
 /// line, or of the margin around it, moves the dialog.
 pub fn title(ui: &mut egui::Ui, title: &str, place: &mut Place) -> bool {
     let line = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), ui.spacing().interact_size.y));
     // Before the cross, which is over it.
     place.follow(ui, egui::Rect::from_min_max(line.min - egui::vec2(MARGIN, TITLE_MARGIN), line.max + egui::vec2(MARGIN, 0.0)));
     ui.horizontal(|ui| {
+        ui.set_max_width((line.width() - line.height()).max(0.0));
         // Selectable, its words would take the drag.
-        ui.add(egui::Label::new(egui::RichText::new(title).strong().size(TITLE)).selectable(false));
+        ui.add(egui::Label::new(egui::RichText::new(title).strong().size(TITLE)).selectable(false).truncate());
     });
     // Partly in the margin, which must not make the dialog wider: a child that its parent does not count.
     let corner = egui::Rect::from_min_max(line.min, line.max + egui::vec2(MARGIN - TITLE_MARGIN, 0.0));
