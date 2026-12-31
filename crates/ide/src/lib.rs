@@ -7917,7 +7917,8 @@ impl Content<'_> {
         let run_name = format!("Run {function}");
         let does = Asked::Command(keys::RUN.to_owned(), json!({ "function": function }));
         let hover = run_hover(why.as_deref(), run_key.as_deref());
-        let run = run_tool(&run_name, live, &can_run, ide.theme().color("mark.invalid"), hover, does);
+        // Its hover says why it cannot run in place of its key, which the menu keeps.
+        let run = run_tool(&run_name, live, &can_run, ide.theme().color("mark.invalid"), hover, does).keyed(run_key.as_deref());
         let stoppable = ide.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
         let stop = toolbar::Tool::new(Icon::Stop, hover_of(keys::STOP, stop_key.as_deref()), Asked::Window(keys::STOP)).enabled(stoppable);
         let record = ide.settings.record_values;

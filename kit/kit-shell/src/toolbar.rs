@@ -38,7 +38,8 @@ impl Look<'_> {
     }
 }
 
-/// A button of the row, and what it does for the host. In the menu it has the words of its hover, and its key when it is not a toggle.
+/// A button of the row, and what it does for the host. In the menu it has the words of its hover, and its key when it is
+/// not a toggle.
 #[derive(Clone, Copy, Debug)]
 pub struct Tool<'a, T> {
     pub icon: Icon,
@@ -47,13 +48,15 @@ pub struct Tool<'a, T> {
     pub name: &'a str,
     pub enabled: bool,
     pub hover: Hover<'a>,
+    /// The key that does the same, in the menu.
+    pub key: Option<&'a str>,
     pub does: T,
 }
 
 impl<'a, T> Tool<'a, T> {
     /// A button named by its hover.
     pub fn new(icon: Icon, hover: Hover<'a>, does: T) -> Tool<'a, T> {
-        Tool { icon, look: Look::Button, name: hover.text, enabled: true, hover, does }
+        Tool { icon, look: Look::Button, name: hover.text, enabled: true, hover, key: hover.key, does }
     }
 
     pub fn look(self, look: Look<'a>) -> Tool<'a, T> {
@@ -66,6 +69,11 @@ impl<'a, T> Tool<'a, T> {
 
     pub fn named(self, name: &'a str) -> Tool<'a, T> {
         Tool { name, ..self }
+    }
+
+    /// Its key in the menu, where its hover does not say it.
+    pub fn keyed(self, key: Option<&'a str>) -> Tool<'a, T> {
+        Tool { key, ..self }
     }
 
     fn width(&self, ui: &egui::Ui) -> f32 {
@@ -102,7 +110,7 @@ impl<'a, T> Tool<'a, T> {
             // One that leads to why it cannot be done stays lit, as in the menus of the window: it can be chosen.
             let marked = matches!(self.look, Look::Marked(_));
             let button = egui::Button::new(name);
-            let button = if let Some(key) = self.hover.key { button.shortcut_text(key) } else { button };
+            let button = if let Some(key) = self.key { button.shortcut_text(key) } else { button };
             ui.add_enabled(self.enabled || marked, button)
         };
         // Reached by the arrows in a menu that scrolls.

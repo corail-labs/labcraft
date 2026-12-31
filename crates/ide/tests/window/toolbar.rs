@@ -173,6 +173,20 @@ fn an_entry_of_the_menu_does_what_its_button_does() {
     assert_eq!(sent(&harness, "view.detach"), 1);
 }
 
+/// `Run`, greyed since `x` has no default, keeps its key in the menu, as `Abort` does. The tab is narrower than any that the window
+/// gives, so that `Run` leaves the row.
+#[test]
+fn an_action_that_is_greyed_keeps_its_key_in_the_menu() {
+    let mut harness = small("light");
+    harness.set_size(egui::vec2(480.0, 400.0));
+    steps(&mut harness, 6);
+    open_menu(&mut harness);
+    let entries = menu(&harness);
+    for name in ["Run F5", "Abort Shift+F5"] {
+        assert!(entries.contains(&(name.to_owned(), false, None)), "{name}: {entries:?}");
+    }
+}
+
 /// Escape closes it, and the keyboard alone opens it, goes down it and chooses.
 #[test]
 fn the_keyboard_reaches_the_menu() {
