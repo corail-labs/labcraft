@@ -79,6 +79,8 @@ pub struct Notice {
     /// LabCraft opens again once the update is installed.
     pub opens_again: bool,
     dialog: Dialog,
+    /// What a check found while `Install now` went, for when it stops.
+    meanwhile: Option<Found>,
 }
 
 impl Notice {
@@ -94,8 +96,11 @@ impl Notice {
         // Only an answer that the dialog shows: one that nobody waits for any more unskips nothing.
         let shown = asked && self.dialog == Dialog::Checking;
         let unskip = matches!(&found, Found::Newer(release) if shown && same_version(skipped, &release.version));
-        // While `Install now` goes, its release stays: a check of the day changes nothing under it.
+        // While `Install now` goes, its release stays: a check of the day changes nothing under it, until it stops.
         if self.is_installing() {
+            if matches!(found, Found::Newer(_) | Found::UpToDate) {
+                self.meanwhile = Some(found);
+            }
             return false;
         }
         let answer = match found {
@@ -142,8 +147,13 @@ impl Notice {
         self.dialog = Dialog::Starting;
     }
 
-    /// Why the update stopped: said in the dialog, which offers the release page.
+    /// Why the update stopped: said in the dialog, which offers to try again and the release page.
     pub fn install_failed(&mut self, why: Said) {
+        match self.meanwhile.take() {
+            Some(Found::Newer(release)) => self.newer = Some(release),
+            Some(Found::UpToDate) => self.newer = None,
+            _ => {}
+        }
         self.dialog = Dialog::InstallFailed(why);
     }
 
@@ -288,14 +298,26 @@ impl Notice {
                     ui.add_space(8.0);
                     ui.label(tf!("The update stopped: {why}.", why));
                     ui.add_space(12.0);
-                    kit_shell::dialog::end(ui, &[Last::Main, Last::Back], |ui, last| {
-                        if matches!(last, Last::Back) {
-                            close |= ui.button(tl!("Close")).clicked();
-                        } else if let Some(release) = newer
-                            && primary_button(ui, tl!("Open the release page")).clicked()
-                        {
-                            asked = Some(Asked::Open(release.page.clone()));
+                    let buttons: &[Last] = match newer {
+                        Some(release) if release.installs => &[Last::Main, Last::Page, Last::Back],
+                        Some(_) => &[Last::Page, Last::Back],
+                        None => &[Last::Back],
+                    };
+                    kit_shell::dialog::buttons(ui, &[], buttons, |ui, last| match (last, newer) {
+                        // Asked again what it stops, which may have changed.
+                        (Last::Main, _) => {
+                            if primary_button(ui, tl!("Try again")).clicked() {
+                                next = Some(Dialog::Confirm);
+                            }
                         }
+                        (Last::Page, Some(release)) => {
+                            let page = tl!("Open the release page");
+                            let page = if release.installs { ui.button(page) } else { primary_button(ui, page) };
+                            if page.clicked() {
+                                asked = Some(Asked::Open(release.page.clone()));
+                            }
+                        }
+                        _ => close |= ui.button(tl!("Close")).clicked(),
                     });
                 }
                 (Dialog::Checking, _) => {
@@ -340,6 +362,8 @@ impl Notice {
 #[derive(Clone, Copy)]
 enum Last {
     Main,
+    /// The page of the release, beside `Try again` or in its place.
+    Page,
     /// Leaves what the dialog offers for now.
     Back,
     /// Leaves this version for good.
@@ -403,6 +427,18 @@ mod tests {
         assert!(notice.offered("").is_some(), "a failure changes nothing");
         notice.found(Found::UpToDate, false, "");
         assert!(notice.offered("").is_none());
+    }
+
+    #[test]
+    fn a_release_found_while_an_update_goes_is_the_one_to_try_again() {
+        let mut notice = Notice::default();
+        notice.found(Found::Newer(release("0.8.0")), false, "");
+        notice.dialog = Dialog::Confirm;
+        notice.found(Found::Newer(release("0.8.1")), false, "");
+        notice.found(Found::Failed(says!("offline")), false, "");
+        assert_eq!(notice.offered("").map(|release| release.version.as_str()), Some("0.8.0"), "nothing changes under the update");
+        notice.install_failed(says!("LabCraft 0.8.0 is no longer the newest release"));
+        assert_eq!(notice.offered("").map(|release| release.version.as_str()), Some("0.8.1"));
     }
 
     #[test]

@@ -418,9 +418,12 @@ the latest) and the operator window (section 9: an operator sees their panel and
   progress and `Cancel`, and checks its SHA-256 against
   the line of `SHA256SUMS` of the same release (architecture 8) and its size against the release. A download that
   does not match, or a release with no such file or no such line, is deleted and said in the dialog, and the update
-  stops: `Open the release page` remains. A download that matches starts
+  stops. The dialog of an update that stopped has, once the newer release is known, `Try again`, which asks as before and downloads what is missing, and
+  `Open the release page`. A download that matches starts
   `msiexec /i FILE /passive REBOOT=ReallySuppress /l*v LOG`, its log beside the MSI, which asks Windows for the rights
   of an administrator (the MSI is for every account of the computer) and shows its progress, and LabCraft closes, its runs stopped.
+  The SHA-256 is checked again as the installer starts, and from then until it ends no other program can write, rename or
+  delete the file, only read it. A file that changed since its download is not run: the dialog says so, and the window stays open.
   **LabCraft opens again** once the installer has ended, on the same project, with the tabs and the windows that `Reopen tabs and
   windows` gives back: the new version, or the one that was there when the installer was cancelled, which the window says, or failed, which the
   dialog says with the folder of the log. A copy of `labcraft.exe` beside the MSI starts the installer, waits for it and opens the

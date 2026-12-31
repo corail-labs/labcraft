@@ -3,6 +3,9 @@
 //! project: the new version, or the one that was there when the installer was cancelled or failed. The copy has the
 //! rights of the window that started it, never those of `msiexec`; a window that runs as an administrator starts none.
 //! It stays in that folder, which the download of another version empties (`install`).
+//!
+//! The MSI that `msiexec` opens is the one that was checked (#1418): its SHA-256 is checked again as `msiexec` starts, and from
+//! then until `msiexec` ends no other program can write, rename or delete it, whoever started it (`start_held`).
 
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -13,10 +16,10 @@ use std::time::Duration;
 use kit_i18n::says;
 
 use crate::args::{self, Asked, Options};
-use crate::install;
+use crate::install::{self, Downloaded};
 
-/// The first argument of the copy that waits: then the process of the window, the MSI, the installed program, and the
-/// options to open it again with. LabCraft alone gives it.
+/// The first argument of the copy that waits: then the process of the window, the MSI, its SHA-256, the installed program, and
+/// the options to open it again with. LabCraft alone gives it.
 pub const FINISH: &str = "--finish-update";
 /// How long the copy waits for Windows Installer *(proposed)*: past it, it starts nothing.
 const INSTALLER_BOUND: Duration = Duration::from_secs(30 * 60);
@@ -24,15 +27,13 @@ const INSTALLER_BOUND: Duration = Duration::from_secs(30 * 60);
 const WINDOW_BOUND: Duration = Duration::from_secs(60);
 /// What the copy writes on its standard output once `msiexec` runs; any other line is why it does not.
 const STARTED: &str = "started";
-/// `ERROR_SHARING_VIOLATION`: the copy is there and runs, waiting for an installer.
-const SHARING_VIOLATION: i32 = 32;
 
 /// The copy, as its command line says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finish {
     /// The process of the window that closes.
     pub window: u32,
-    pub msi: PathBuf,
+    pub downloaded: Downloaded,
     /// The installed program, as it was before the installation.
     pub exe: PathBuf,
     /// What the window opens again with.
@@ -41,47 +42,50 @@ pub struct Finish {
 
 impl Finish {
     fn command_line(&self) -> Vec<OsString> {
-        let mut line = vec![FINISH.into(), self.window.to_string().into(), self.msi.clone().into(), self.exe.clone().into()];
+        let Downloaded { msi, sha256 } = &self.downloaded;
+        let mut line = vec![FINISH.into(), self.window.to_string().into(), msi.into(), sha256.into(), self.exe.clone().into()];
         line.extend(self.options.command_line());
         line
     }
 
-    /// Reads [`Finish::command_line`]; none for another command line, or one cut short.
+    /// Reads [`Finish::command_line`]; none for another command line, one cut short, or a SHA-256 that is not 64
+    /// hexadecimal digits.
     pub fn read(line: &[OsString]) -> Option<Finish> {
-        let [flag, window, msi, exe, options @ ..] = line else { return None };
+        let [flag, window, msi, sha256, exe, options @ ..] = line else { return None };
         if flag != FINISH {
             return None;
         }
+        let sha256 = sha256.to_str().filter(|hex| hex.len() == 64 && hex.bytes().all(|digit| digit.is_ascii_hexdigit()))?;
         let Ok(Asked::Open(options)) = args::parse(options.iter().cloned()) else { return None };
-        Some(Finish { window: window.to_str()?.parse().ok()?, msi: msi.into(), exe: exe.into(), options })
+        let downloaded = Downloaded { msi: msi.into(), sha256: sha256.to_owned() };
+        Some(Finish { window: window.to_str()?.parse().ok()?, downloaded, exe: exe.into(), options })
     }
 }
 
-/// Starts `msiexec` on `msi`: done once it runs, so that the window may close. A copy of this program, beside `msi`, starts
+/// Starts `msiexec` on the MSI `downloaded`: done once it runs, so that the window may close. A copy of this program, beside the MSI, starts
 /// it, waits for its end, then opens LabCraft again with `options`; but for a window that runs as an administrator, whose
 /// rights that copy would have: it starts `msiexec` itself, and nothing opens again. So it does where the copy cannot be
 /// written or started, as under a policy that refuses the programs of the temporary folder: the update counts more. It blocks: off the thread of the window.
-pub fn hand_over(msi: &Path, options: Options) -> Result<(), kit_i18n::Said> {
+pub fn hand_over(downloaded: Downloaded, options: Options) -> Result<(), kit_i18n::Said> {
     if is_administrator() {
-        return installer(msi).map(drop);
+        return installer(&downloaded).map(drop);
     }
     let exe = std::env::current_exe().map_err(|error| says!("this program is not found ({error})", error = error.to_string()))?;
-    let folder = msi.parent().ok_or_else(|| says!("the installer is in no folder"))?;
+    let folder = downloaded.msi.parent().ok_or_else(|| says!("the installer is in no folder"))?.to_path_buf();
     let copy = folder.join(exe.file_name().ok_or_else(|| says!("this program has no name"))?);
     match std::fs::copy(&exe, &copy) {
         Ok(_) => {}
-        Err(error) if error.raw_os_error() == Some(SHARING_VIOLATION) => {
-            return Err(says!("another window of LabCraft is installing this update"));
-        }
-        Err(_) => return installer(msi).map(drop),
+        // The copy is there and runs, waiting for an installer.
+        Err(error) if error.raw_os_error() == Some(install::SHARING_VIOLATION) => return Err(install::busy()),
+        Err(_) => return installer(&downloaded).map(drop),
     }
-    let finish = Finish { window: std::process::id(), msi: msi.to_path_buf(), exe, options };
+    let finish = Finish { window: std::process::id(), downloaded, exe, options };
     let mut command = Command::new(&copy);
     // Not in the installed folder, which the installer replaces.
     command.args(finish.command_line()).current_dir(folder).stdin(Stdio::null()).stdout(Stdio::piped());
     match command.spawn() {
         Ok(copy) => started(copy),
-        Err(_) => installer(msi).map(drop),
+        Err(_) => installer(&finish.downloaded).map(drop),
     }
 }
 
@@ -98,18 +102,56 @@ fn started(mut copy: Child) -> Result<(), kit_i18n::Said> {
     }
 }
 
-/// Starts `msiexec` on `msi`.
-fn installer(msi: &Path) -> Result<Child, kit_i18n::Said> {
-    let mut command = install::msiexec(msi);
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    command.spawn().map_err(|error| says!("the Windows Installer cannot start ({error})", error = error.to_string()))
+/// The MSI, held by this process too until it is dropped.
+#[cfg(windows)]
+type Held = craft_update::install::windows::HeldMsi;
+#[cfg(not(windows))]
+type Held = ();
+
+/// Starts `msiexec` on the MSI `downloaded`, if it is still the file that was checked.
+#[cfg(windows)]
+fn installer(downloaded: &Downloaded) -> Result<(Child, Held), kit_i18n::Said> {
+    start_held(downloaded, install::msiexec)
+}
+
+/// Never outside Windows, where nothing is downloaded.
+#[cfg(not(windows))]
+fn installer(_: &Downloaded) -> Result<(Child, Held), kit_i18n::Said> {
+    Err(says!("the Windows Installer is on Windows alone"))
+}
+
+/// Checks the MSI again, then starts the `command` of its path. Its standard input, which `msiexec` does not read, is the
+/// MSI opened a second time: Windows refuses any change of the file until the process that has it ends, even when this one
+/// ends first. The copy that waits keeps `Held` too, which asks nothing of `msiexec`.
+#[cfg(windows)]
+fn start_held(downloaded: &Downloaded, command: impl FnOnce(&Path) -> Command) -> Result<(Child, Held), kit_i18n::Said> {
+    use std::os::windows::fs::OpenOptionsExt;
+    /// `FILE_SHARE_READ` alone: the others may read the file, not write, rename or delete it.
+    const SHARE_READ: u32 = 1;
+    let held = Held::open(&downloaded.msi, &downloaded.sha256).map_err(kit_i18n::Said::message)?;
+    // The same file: `held` keeps it, and its path, as they are.
+    let again = std::fs::File::options().read(true).share_mode(SHARE_READ).open(held.path());
+    let again = again.map_err(|error| says!("the installer cannot be read ({error})", error = error.to_string()))?;
+    let mut command = command(&ordinary(held.path()));
+    command.stdin(again).stdout(Stdio::null()).stderr(Stdio::null());
+    let child = command.spawn().map_err(|error| says!("the Windows Installer cannot start ({error})", error = error.to_string()))?;
+    Ok((child, held))
+}
+
+/// `path` as Windows Installer reads it: a file of the network without the prefix `\\?\UNC`, which `HeldMsi` leaves.
+#[cfg(windows)]
+fn ordinary(path: &Path) -> PathBuf {
+    match path.to_str().and_then(|path| path.strip_prefix(r"\\?\UNC\")) {
+        Some(share) => PathBuf::from(format!(r"\\{share}")),
+        None => path.to_path_buf(),
+    }
 }
 
 /// The work of the copy: whether it did all of it.
 pub fn finish(finish: &Finish) -> bool {
     let mut out = std::io::stdout();
-    let mut installer = match installer(&finish.msi) {
-        Ok(installer) => installer,
+    let (mut installer, _held) = match installer(&finish.downloaded) {
+        Ok(started) => started,
         Err(why) => {
             let _ = writeln!(out, "{}", why.english());
             return false;
@@ -222,7 +264,8 @@ mod tests {
 
     fn finish_of(exe: &Path) -> Finish {
         let options = Options { lib_paths: vec![r"D:\mes libs".into()], folder: Some(r"D:\Équipe A\banc d'essai".into()), ..Options::default() };
-        Finish { window: 4321, msi: r"C:\Temp\labcraft-update\0.10.0\labcraft-windows-x64.msi".into(), exe: exe.to_path_buf(), options }
+        let downloaded = Downloaded { msi: r"C:\Temp\labcraft-update\0.10.0\labcraft-windows-x64.msi".into(), sha256: "0aF9".repeat(16) };
+        Finish { window: 4321, downloaded, exe: exe.to_path_buf(), options }
     }
 
     fn line(command: &Command) -> Vec<String> {
@@ -235,9 +278,12 @@ mod tests {
         let written = finish.command_line();
         assert_eq!(written.first().unwrap(), "--finish-update");
         assert_eq!(Finish::read(&written), Some(finish));
-        assert_eq!(Finish::read(&written[..3]), None, "cut short");
-        assert_eq!(Finish::read(&["--".into(), "1".into(), "a".into(), "b".into()]), None);
-        assert_eq!(Finish::read(&[FINISH.into(), "x".into(), "a".into(), "b".into()]), None, "no process");
+        assert_eq!(Finish::read(&written[..4]), None, "cut short");
+        for (at, wrong) in [(0, "--"), (1, "x"), (3, ""), (3, &"0".repeat(63)), (3, &"0".repeat(65)), (3, &"g".repeat(64)), (3, &"é".repeat(32))] {
+            let mut line = written.clone();
+            line[at] = wrong.into();
+            assert_eq!(Finish::read(&line), None, "{wrong:?} at {at}");
+        }
     }
 
     #[test]
@@ -307,6 +353,77 @@ mod tests {
         let mut command = Command::new("cmd");
         command.args(["/D", "/C", script]).stdin(Stdio::null()).stdout(Stdio::piped());
         command
+    }
+
+    /// A file that plays the MSI, with its true SHA-256.
+    #[cfg(windows)]
+    fn downloaded(folder: &Path) -> Downloaded {
+        use sha2::Digest;
+        let msi = folder.join(install::MSI);
+        std::fs::write(&msi, b"the installer").unwrap();
+        let sha256 = sha2::Sha256::digest(b"the installer").iter().map(|byte| format!("{byte:02x}")).collect();
+        Downloaded { msi, sha256 }
+    }
+
+    /// Never `msiexec` in a test: `start_held` is given another program.
+    #[cfg(windows)]
+    #[test]
+    fn an_msi_changed_after_its_download_starts_nothing() {
+        let folder = scratch("changed");
+        let downloaded = downloaded(&folder);
+        let never = |_: &Path| -> Command { panic!("the installer starts") };
+
+        // Another program could still write it.
+        let writer = std::fs::File::options().write(true).open(&downloaded.msi).unwrap();
+        assert!(start_held(&downloaded, never).is_err());
+        drop(writer);
+
+        // Of the same size: only its SHA-256 tells.
+        std::fs::write(&downloaded.msi, b"The installer").unwrap();
+        let why = start_held(&downloaded, never).unwrap_err();
+        assert_eq!(why.english(), "a download changed after it was checked, so nothing was installed");
+
+        std::fs::remove_file(&downloaded.msi).unwrap();
+        assert!(start_held(&downloaded, never).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_installer_gets_an_ordinary_path() {
+        assert_eq!(ordinary(Path::new(r"\\?\UNC\server\Équipe\labcraft.msi")), Path::new(r"\\server\Équipe\labcraft.msi"));
+        assert_eq!(ordinary(Path::new(r"C:\Temp\labcraft.msi")), Path::new(r"C:\Temp\labcraft.msi"));
+    }
+
+    /// `ping` plays the installer, for a minute at most.
+    #[cfg(windows)]
+    #[test]
+    fn the_msi_cannot_be_changed_until_the_installer_ends() {
+        let folder = scratch("held");
+        let downloaded = downloaded(&folder);
+        let (mut installer, held) = start_held(&downloaded, |_| {
+            let mut command = Command::new("ping");
+            command.args(["-n", "60", "127.0.0.1"]);
+            command
+        })
+        .unwrap();
+        // As after the end of the window that started it as an administrator: the installer alone holds the file.
+        drop(held);
+        let msi = &downloaded.msi;
+        let other = folder.join("other.msi");
+        std::fs::write(&other, "other").unwrap();
+        assert!(std::fs::write(msi, "other").is_err(), "written");
+        assert!(std::fs::rename(&other, msi).is_err(), "replaced");
+        assert!(std::fs::rename(msi, folder.join("away.msi")).is_err(), "renamed");
+        assert!(std::fs::remove_file(msi).is_err(), "deleted");
+        assert!(std::fs::rename(&folder, folder.with_extension("away")).is_err(), "its folder renamed");
+        assert_eq!(std::fs::read(msi).unwrap(), b"the installer", "Windows Installer and an antivirus read it");
+        assert!(installer.try_wait().unwrap().is_none(), "the installer still runs");
+
+        installer.kill().unwrap();
+        installer.wait().unwrap();
+        std::fs::write(msi, "other").unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// `cmd` plays the installer: it installs, is cancelled, fails, then never ends.

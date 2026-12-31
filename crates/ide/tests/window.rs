@@ -6215,8 +6215,8 @@ fn a_newer_version_shows_a_button_whose_dialog_skips_it() {
 }
 
 /// `Install now` (ide.md 2; decisions of the owner, 2026-12-12): only for a release that this copy installs; it says
-/// first what closing stops, then asks the app for the download, shows its progress, and says why it stopped, with the
-/// release page; `Cancel` while it downloads asks the app to stop it.
+/// first what closing stops, then asks the app for the download, shows its progress, and says why it stopped, with
+/// `Try again` and the release page; `Cancel` while it downloads asks the app to stop it.
 #[test]
 fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     use labcraft_ide::updates::{Found, Release};
@@ -6285,9 +6285,21 @@ fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     assert!(harness.query_by_label("The update stopped: the download does not match its published SHA-256.").is_some());
     harness.get_by_label("Close").focus();
     steps(&mut harness, 2);
-    harness.key_press(egui::Key::Tab);
+    for next in ["Open the release page", "Try again"] {
+        harness.key_press(egui::Key::Tab);
+        steps(&mut harness, 2);
+        assert!(harness.get_by_label(next).is_focused(), "Tab goes from left to right: {next}");
+    }
+    shot(&mut harness, "update-stopped");
+    harness.state_mut().outward.clear();
+    harness.get_by_label("Try again").click();
     steps(&mut harness, 2);
-    assert!(harness.get_by_label("Open the release page").is_focused(), "Tab goes from left to right");
+    assert!(harness.state().outward.is_empty(), "it says what closing stops, and asks, once more");
+    harness.get_by_label("Install and close LabCraft").click();
+    steps(&mut harness, 2);
+    assert_eq!(harness.state().outward, [Outward::InstallUpdate("9.1.0".to_owned())]);
+    harness.state_mut().ide.update_failed(kit_i18n::says!("the connection was lost"));
+    steps(&mut harness, 2);
     harness.state_mut().outward.clear();
     harness.get_by_label("Open the release page").click();
     steps(&mut harness, 2);
