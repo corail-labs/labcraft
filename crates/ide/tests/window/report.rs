@@ -39,6 +39,12 @@ fn is_open(harness: &Harness<'_, State>) -> bool {
     harness.query_by_label(SENT).is_some()
 }
 
+/// Opens the form with the keyboard in its description.
+pub(super) fn describe(harness: &mut Harness<'_, State>) {
+    open(harness);
+    write(harness, "Description", "");
+}
+
 /// The text of a field, by its name.
 fn holds(harness: &Harness<'_, State>, name: &str) -> String {
     let nodes: Vec<_> = harness.query_all_by_label(name).filter(|node| node.accesskit_node().is_text_input()).collect();

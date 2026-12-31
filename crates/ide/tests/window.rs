@@ -3119,6 +3119,114 @@ fn altgr_still_types() {
     assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}F")));
 }
 
+/// What AltGr types, with the key of the layout that types it and the key at its place: on a French keyboard, then on a
+/// Polish one, where Ctrl+A and Ctrl+Z are keys of a text.
+const FRENCH: [(Key, Key, &str); 5] = [
+    (Key::Num0, Key::Num0, "@"),
+    (Key::Num3, Key::Num3, "#"),
+    (Key::OpenCurlyBracket, Key::Num4, "{"),
+    (Key::OpenBracket, Key::Num5, "["),
+    (Key::Pipe, Key::Num6, "|"),
+];
+const POLISH: [(Key, Key, &str); 2] = [(Key::A, Key::A, "ą"), (Key::Z, Key::Z, "ż")];
+/// On a Hungarian keyboard, the brace is on the key of `Show the right area` (Ctrl+Alt+B).
+const HUNGARIAN: [(Key, Key, &str); 1] = [(Key::B, Key::B, "{")];
+
+/// Types `keys` on Windows with AltGr held, as egui-winit reports them: the right Alt, then each press with no modifier and
+/// its text. The Craft runtime reads such a press as Ctrl+Alt where it sees no text field.
+fn type_with_altgr(harness: &mut Harness<'_, State>, keys: &[(Key, Key, &str)]) {
+    harness.ctx.set_os(egui::os::OperatingSystem::Windows);
+    let event = |key, physical, pressed| egui::Event::Key { key, physical_key: Some(physical), pressed, repeat: false, modifiers: Modifiers::NONE };
+    harness.input_mut().events.push(event(Key::AltRight, Key::AltRight, true));
+    steps(harness, 1);
+    for (key, physical, text) in keys {
+        harness.input_mut().events.push(event(*key, *physical, true));
+        harness.input_mut().events.push(egui::Event::Text((*text).to_owned()));
+        steps(harness, 1);
+        harness.input_mut().events.push(event(*key, *physical, false));
+        steps(harness, 1);
+    }
+    harness.input_mut().events.push(event(Key::AltRight, Key::AltRight, false));
+    steps(harness, 1);
+}
+
+/// In the view `Text`, a character that AltGr types goes in the text, and is no key of it: read as Ctrl+Alt+A, `ą` would
+/// select the whole text and take its place.
+#[test]
+fn altgr_types_its_characters_in_the_text() {
+    let mut harness = text_of_main();
+    type_with_altgr(&mut harness, &FRENCH);
+    type_with_altgr(&mut harness, &POLISH);
+    type_with_altgr(&mut harness, &HUNGARIAN);
+    steps(&mut harness, 5);
+    assert_eq!(file(&harness, "/p/.labcraft/recovery/main.lcf"), Some(format!("{MAIN}@#{{[|ąż{{")));
+    assert!(folded(&harness).is_empty(), "no area folded");
+}
+
+/// Ctrl and the right Alt of a keyboard without AltGr, such as the American one, are Ctrl and Alt: the key runs its command
+/// while the view `Text` types.
+#[test]
+fn ctrl_and_the_right_alt_without_altgr_run_a_command() {
+    let mut harness = text_of_main();
+    harness.ctx.set_os(egui::os::OperatingSystem::Windows);
+    let held = Modifiers::CTRL | Modifiers::ALT | Modifiers::COMMAND;
+    harness.input_mut().events.push(egui::Event::ModifiersChanged(held));
+    for key in [Key::AltRight, Key::B] {
+        harness.input_mut().events.push(egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: held });
+    }
+    steps(&mut harness, 3);
+    assert_eq!(folded(&harness), [labcraft_ide::areas::Area::Right], "Ctrl+Alt+B folds the right area");
+    assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN));
+}
+
+/// The same in a field: the search of quick insertion on the canvas, that of the command palette, and the description of
+/// `Report a bug`. Nothing runs.
+#[test]
+fn altgr_types_its_characters_in_a_field() {
+    use egui_kittest::kittest::NodeT as _;
+    for name in ["quick insertion", "the palette", "the report"] {
+        let mut harness = harness(fake());
+        steps(&mut harness, 4);
+        match name {
+            "quick insertion" => locked::quick(&mut harness, ""),
+            "the palette" => dialogs::open_palette(&mut harness),
+            _ => report::describe(&mut harness),
+        }
+        type_with_altgr(&mut harness, &FRENCH);
+        type_with_altgr(&mut harness, &POLISH);
+        type_with_altgr(&mut harness, &HUNGARIAN);
+        let lines = harness.query_all_by_role(egui::accesskit::Role::MultilineTextInput);
+        let fields: Vec<_> =
+            harness.query_all_by_role(egui::accesskit::Role::TextInput).chain(lines).filter_map(|field| field.accesskit_node().value()).collect();
+        assert!(fields.iter().any(|value| value == "@#{[|ąż{"), "{name}: {fields:?}");
+        assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN), "{name}");
+        assert!(folded(&harness).is_empty(), "{name}: no area folded");
+    }
+}
+
+/// On the canvas, with no field open, the characters that AltGr types on a French keyboard run nothing.
+#[test]
+fn altgr_on_the_canvas_runs_nothing() {
+    let mut harness = harness(fake());
+    steps(&mut harness, 4);
+    locked::quick(&mut harness, "");
+    harness.key_press(Key::Escape);
+    steps(&mut harness, 4);
+    let steps_of = |harness: &Harness<'_, State>| {
+        let history = harness.state().host.session.borrow_mut().execute("history.list", &json!({})).unwrap();
+        history["steps"].as_array().map(Vec::len)
+    };
+    let (before, fields) = (steps_of(&harness), harness.query_all_by_role(egui::accesskit::Role::TextInput).count());
+    type_with_altgr(&mut harness, &FRENCH);
+    assert_eq!(steps_of(&harness), before, "nothing edited");
+    assert_eq!(harness.query_all_by_role(egui::accesskit::Role::TextInput).count(), fields, "no field opened");
+    assert_eq!(file(&harness, "/p/main.lcf").as_deref(), Some(MAIN));
+    assert!(folded(&harness).is_empty(), "no area folded");
+    harness.key_press(Key::Space);
+    steps(&mut harness, 3);
+    assert!(dialogs::quick_insertion_open(&harness), "CONTROL: the canvas had the keyboard");
+}
+
 /// A diagnostic of the check is underlined in the view, and its message and code show under the pointer at rest (ide.md
 /// 7): `nowhere`, which no line binds, in `broken`.
 #[test]

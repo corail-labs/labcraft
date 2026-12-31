@@ -40,25 +40,25 @@ kit-text = { path = "kit/kit-text" }
 kit-text-egui = { path = "kit/kit-text-egui" }
 
 # Every crate of craft-libs comes from one revision, as in the Craft apps.
-craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-host = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893", features = ["egui"] }
-craft-menu = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
+craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-host = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea", features = ["egui"] }
+craft-menu = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
 # The crates of `craft-ui`, not its facade, which brings `craft-cloud-ui` (#463).
-craft-ui-contract = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893", features = ["system_fonts"] }
-craft-ui-panels = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-ui-patterns = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-ui-shell = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-ui-widgets = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
+craft-ui-contract = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea", features = ["system_fonts"] }
+craft-ui-panels = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-ui-patterns = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-ui-shell = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-ui-widgets = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
 # What `#[derive(PlainData)]` names when the facade is not there.
-craft-tracked = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-platform = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893", default-features = false }
-craft-update = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893" }
-craft-window = { git = "https://github.com/storytold/craft-libs", rev = "ff8a123a22505de2853f6a9331390632c1b8e893", features = ["ui"] }
+craft-tracked = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-platform = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea", default-features = false }
+craft-update = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-window = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea", features = ["ui"] }
 
 # The suite's fork of egui, at the revision that craft-libs pins (`[patch.crates-io]` below). No default fonts:
 # the canvas and the app install their own (architecture 11.5).
@@ -158,13 +158,15 @@ lto = "thin"
 
 # The egui of the Craft suite: the fork at the revision of craft-libs (architecture 11.4).
 [patch.crates-io]
-ecolor = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-emath = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-eframe = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-winit = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_extras = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_extras = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+# craft-pathops, which craft-svg brings, builds only on the copy of linesweeper that craft-libs keeps (vendor/linesweeper/README.craft.md).
+linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "b760984a9ed185e0ad3458b5f958f03a05a4cc61" }

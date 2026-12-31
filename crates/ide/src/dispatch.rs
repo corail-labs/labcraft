@@ -58,9 +58,13 @@ impl Dispatcher {
         let now = input.time;
         let frame_mods = Mods::from_egui(&input.modifiers, platform);
         let mut hits = Vec::new();
-        let events = std::mem::take(&mut input.events);
+        let mut events = std::mem::take(&mut input.events);
         let text_of = text_of_press(&events, TEXT_FIRST && !active.typing);
         let altgr = self.learn(&events, &text_of, platform);
+        // Ctrl and Alt that are really held show in the modifiers of the frame, also with the right Alt of a layout without AltGr.
+        if active.typing && platform == Platform::Windows && !input.modifiers.ctrl {
+            events.iter_mut().zip(&altgr).filter(|(_, held)| **held).for_each(|(event, _)| types_with_altgr(event));
+        }
         let mut kept = Vec::with_capacity(events.len());
         let mut drop = vec![false; events.len()];
         // The web build sends both a clipboard key press and the clipboard event it causes. The press decides: its
@@ -166,6 +170,18 @@ impl Dispatcher {
     ) -> Option<CommandRef> {
         let press = Press { input, repeat: false, now, active, outer: &[] };
         self.matcher.press_where(&self.layout, keymap, &press, accept).map(|hit| hit.command)
+    }
+}
+
+/// Gives back a press of AltGr as egui-winit reports it on Windows, with neither Ctrl nor Alt. The Craft runtime reads it as
+/// Ctrl+Alt where it sees no text field, and the view `Text` is none for it: with Ctrl, `ą` of a Polish keyboard would select
+/// the whole text before it is typed.
+fn types_with_altgr(event: &mut Event) {
+    if let Event::Key { pressed: true, modifiers, .. } = event
+        && modifiers.ctrl
+        && modifiers.alt
+    {
+        *modifiers = egui::Modifiers { shift: modifiers.shift, ..egui::Modifiers::NONE };
     }
 }
 

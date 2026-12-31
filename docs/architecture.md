@@ -406,7 +406,8 @@ their actions pinned by commit.
 
 **Where `craft-libs` comes from.** Every crate of `craft-libs` comes from upstream,
 [`storytold/craft-libs`](https://github.com/storytold/craft-libs), pinned to one revision for all of them
-(`Cargo.toml`), so that no crate is built twice; the egui fork of the suite moves with it (section 11.4). LabCraft takes
+(`Cargo.toml`), so that no crate is built twice; the forks of egui (section 11.4) and winit, and the copy of `linesweeper` that
+`craft-svg` needs, move with it, by `[patch.crates-io]`. LabCraft takes
 the crates it uses directly (`craft-ui-contract`, `craft-ui-shell`, `craft-ui-panels`, `craft-ui-patterns`,
 `craft-ui-widgets`, `craft-menu`, `craft-keymap`…), not the facades `craft-ui` and `craft`; the facade `craft-ui`, and
 `craft-cloud-ui` with it, still come in through `craft-menu`, which depends on it. The revision moves to upstream `main`

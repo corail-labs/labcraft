@@ -522,12 +522,17 @@ mod tests {
     const LOOKS: [Look; 3] = [Look::Studio, Look::Lab, Look::LabCraft];
 
     /// The colour tokens of the runtime that no part of the window paints: it has no canvas of the runtime, no control of
-    /// its own that takes an accent, a status or a selection, no field, table, chart or bevel. A part that comes into the
-    /// window brings its tokens to [`Tokens::runtime_colours`], and the test below fails on a token that craft-libs adds.
+    /// its own that takes an accent, a status or a selection, no field, table, chart or bevel, and its title bar takes the
+    /// colour of the chrome. A part that comes into the window brings its tokens to [`Tokens::runtime_colours`], and the test
+    /// below fails on a token that craft-libs adds.
     const UNPAINTED: &[&str] = &[
         "surface.canvas",
         "surface.canvas_pattern",
         "surface.page",
+        "surface.menu_bar",
+        "surface.options_bar",
+        "surface.tool_bar",
+        "surface.status_bar",
         "surface.lane",
         "surface.title",
         "surface.raised",

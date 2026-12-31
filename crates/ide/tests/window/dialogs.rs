@@ -1511,7 +1511,7 @@ fn the_sources_of_a_field_refused_leave_the_arrows_to_a_list_in_use() {
 }
 
 /// Whether quick insertion is open: its search is empty, and says what goes there.
-fn quick_insertion_open(harness: &Harness<'_, State>) -> bool {
+pub(super) fn quick_insertion_open(harness: &Harness<'_, State>) -> bool {
     use egui_kittest::kittest::NodeT as _;
     let hints = ["A function, a type or a value: 240 V", "What gives this input its value", "What takes this value", "What goes into this wire"];
     let mut fields = harness.query_all_by_role(egui::accesskit::Role::TextInput);
