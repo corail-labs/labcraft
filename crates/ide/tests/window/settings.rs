@@ -1,0 +1,233 @@
+//! The dialog `Settings` (ide.md 2): the keyboard, what a reader of the screen hears, and its room.
+
+use super::project_lines::press;
+use super::*;
+use egui::accesskit::{Role, Toggled};
+use egui_kittest::kittest::NodeT as _;
+
+/// `Settings`, opened by its command in a window of `size` points, `scale` pixels each.
+fn opened_in(size: [f32; 2], scale: f32, prefs: Prefs) -> Harness<'static, State> {
+    WINDOW.set((size, scale));
+    let mut harness = harness_with(fake(), prefs);
+    steps(&mut harness, 4);
+    harness.state_mut().ide.ask("ide.settings");
+    steps(&mut harness, 6);
+    assert!(is_open(&harness), "open");
+    harness
+}
+
+fn opened() -> Harness<'static, State> {
+    opened_in([1280.0, 800.0], 1.0, Prefs::default())
+}
+
+fn is_open(harness: &Harness<'_, State>) -> bool {
+    harness.query_by_role_and_label(Role::Label, "Block fill").is_some()
+}
+
+/// The role and the name of what has the keyboard.
+fn focused(harness: &Harness<'_, State>) -> Option<(Role, String)> {
+    let node = harness.root().children_recursive().find(|node| node.accesskit_node().is_focused())?;
+    let node = node.accesskit_node();
+    Some((node.role(), node.label().unwrap_or_default()))
+}
+
+/// Tab, until what has the keyboard is of `role` and named `name`: how many times.
+fn tab_to(harness: &mut Harness<'_, State>, role: Role, name: &str) -> usize {
+    for tabs in 0..100 {
+        if focused(harness).is_some_and(|(its_role, its_name)| its_role == role && its_name == name) {
+            return tabs;
+        }
+        harness.key_press(Key::Tab);
+        steps(harness, 2);
+    }
+    panic!("Tab never comes to {role:?} {name}");
+}
+
+/// What the settings of the user hold for `key`.
+fn user(harness: &Harness<'_, State>, key: &str) -> Option<Value> {
+    harness.state().ide.prefs().settings.get(key).cloned()
+}
+
+/// What is typed as the dialog opens goes in the search, and Enter leaves the keyboard there.
+#[test]
+fn the_search_has_the_keyboard_as_the_dialog_opens_and_after_enter() {
+    let search = Some((Role::TextInput, "Search settings".to_owned()));
+    let mut harness = opened();
+    assert_eq!(focused(&harness), search);
+    for text in ["mot", "ion"] {
+        harness.input_mut().events.push(egui::Event::Text(text.to_owned()));
+        steps(&mut harness, 4);
+        press(&mut harness, Key::Enter);
+        assert_eq!(focused(&harness), search, "after Enter");
+    }
+    assert!(harness.query_by_role_and_label(Role::CheckBox, "Reduced motion").is_some(), "holds `motion`");
+    assert!(!is_open(&harness), "a row that does not hold it is gone");
+}
+
+/// Tab stops once on each control: the seven groups of the rail, then the keys of commands.md 9.7 that `User` can change. That is
+/// 6 of `Appearance` and a colour for each library, 9 of `View`, 12 of `Editor`, 2 of `Run`, 1 of `AI` and 1 of `Updates`; then `Close`.
+#[test]
+fn tab_stops_once_on_each_control_from_the_search_to_close() {
+    let mut harness = opened();
+    let libraries =
+        harness.query_all_by_role(Role::ColorWell).filter(|node| node.accesskit_node().label().is_some_and(|name| name.ends_with(": color"))).count();
+    assert!(libraries > 0, "CONTROL: the project calls libraries");
+    assert_eq!(tab_to(&mut harness, Role::Button, "Close"), 7 + 6 + libraries + 9 + 12 + 2 + 1 + 1 + 1);
+}
+
+/// What gets the keyboard is brought into view.
+#[test]
+fn a_control_that_gets_the_keyboard_is_in_view() {
+    let mut harness = opened();
+    tab_to(&mut harness, Role::CheckBox, "Check for updates");
+    steps(&mut harness, 40);
+    let close = harness.get_by_role_and_label(Role::Button, "Close").rect().top();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Search settings").rect().bottom();
+    let at = harness.get_by_role_and_label(Role::CheckBox, "Check for updates").rect();
+    assert!(field <= at.top() && at.bottom() <= close, "{at:?} between {field} and {close}");
+}
+
+/// An arrow goes to the next name of a choice and writes it, around the ends; Tab then leaves the choice.
+#[test]
+fn an_arrow_takes_the_next_name_of_a_choice() {
+    let mut harness = opened();
+    tab_to(&mut harness, Role::RadioButton, "Studio");
+    for (key, name, written) in [
+        (Key::ArrowRight, "Lab", "lab"),
+        (Key::ArrowDown, "LabCraft", "labcraft"),
+        (Key::ArrowRight, "Studio", "studio"),
+        (Key::ArrowLeft, "LabCraft", "labcraft"),
+        (Key::ArrowUp, "Lab", "lab"),
+    ] {
+        press(&mut harness, key);
+        assert_eq!(focused(&harness), Some((Role::RadioButton, name.to_owned())), "{key:?}");
+        assert_eq!(user(&harness, "appearance.look"), Some(json!(written)), "{key:?}");
+    }
+    // Its `Reset`, which it has since the user holds it, then the next row.
+    press(&mut harness, Key::Tab);
+    assert_eq!(focused(&harness), Some((Role::Button, "Reset: Look".to_owned())));
+    press(&mut harness, Key::Tab);
+    assert_eq!(focused(&harness), Some((Role::CheckBox, "Reduced motion".to_owned())));
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    steps(&mut harness, 4);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    steps(&mut harness, 4);
+    assert_eq!(focused(&harness), Some((Role::RadioButton, "Lab".to_owned())), "back on the name in force");
+}
+
+/// Escape closes the dialog at once from each kind of control.
+#[test]
+fn escape_closes_the_dialog_from_each_kind_of_control() {
+    for (role, name) in [
+        (Role::TextInput, "Search settings"),
+        (Role::Tab, "User"),
+        (Role::Button, "View"),
+        (Role::RadioButton, "Light"),
+        (Role::CheckBox, "Reduced motion"),
+        (Role::ColorWell, "Channel color"),
+        (Role::Button, "Close"),
+    ] {
+        let mut harness = opened();
+        tab_to(&mut harness, role, name);
+        press(&mut harness, Key::Escape);
+        assert!(!is_open(&harness), "from {role:?} {name}");
+    }
+}
+
+/// The canvas has the keyboard again once the dialog is closed, by Escape, by a click on `Close` or by its key, also when the dialog
+/// was asked for twice: Ctrl+A selects every node.
+#[test]
+fn the_canvas_has_the_keyboard_again_once_the_dialog_is_closed() {
+    for way in ["Escape", "Escape, asked for twice", "a click", "Enter"] {
+        let mut harness = harness(fake());
+        steps(&mut harness, 4);
+        let (on_a, _) = canvas_element(&harness, "a, core.mul");
+        click_at(&mut harness, on_a, Modifiers::NONE);
+        harness.state_mut().ide.ask("ide.settings");
+        steps(&mut harness, 6);
+        if way.ends_with("twice") {
+            harness.state_mut().ide.ask("ide.settings");
+            steps(&mut harness, 6);
+        }
+        match way {
+            "a click" => {
+                harness.get_by_role_and_label(Role::Button, "Close").click();
+                steps(&mut harness, 4);
+            }
+            "Enter" => {
+                tab_to(&mut harness, Role::Button, "Close");
+                press(&mut harness, Key::Enter);
+            }
+            _ => press(&mut harness, Key::Escape),
+        }
+        assert!(!is_open(&harness));
+        assert_eq!(selection(&harness).nodes.len(), 1, "CONTROL: one node is selected");
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        steps(&mut harness, 3);
+        assert!(selection(&harness).nodes.len() > 1, "by {way}");
+    }
+}
+
+/// A choice is a group of radio buttons that has the name of its setting, and each control has a name of its own.
+#[test]
+fn a_reader_of_the_screen_hears_what_each_control_is_and_sets() {
+    let harness = opened();
+    let look = harness.get_by_role_and_label(Role::RadioGroup, "Look");
+    let names: Vec<_> = look
+        .query_all_by_role(Role::RadioButton)
+        .map(|node| (node.accesskit_node().label().unwrap_or_default(), node.accesskit_node().toggled()))
+        .collect();
+    let off = Some(Toggled::False);
+    assert_eq!(names, [("Studio".to_owned(), Some(Toggled::True)), ("Lab".to_owned(), off), ("LabCraft".to_owned(), off)]);
+    let motion = harness.get_by_role_and_label(Role::CheckBox, "Reduced motion");
+    assert_eq!(motion.accesskit_node().toggled(), off);
+    harness.get_by_role_and_label(Role::ColorWell, "Channel color");
+    harness.get_by_role_and_label(Role::ColorWell, "core: color");
+    let nameless: Vec<_> = harness
+        .query_all_by(|node| matches!(node.role(), Role::ColorWell | Role::RadioGroup | Role::RadioButton | Role::CheckBox | Role::Tab))
+        .filter(|node| node.accesskit_node().label().is_none_or(|name| name.is_empty() || name == "Color"))
+        .map(|node| node.accesskit_node().role())
+        .collect();
+    assert!(nameless.is_empty(), "{nameless:?}");
+}
+
+/// The dialog is as wide in `User`, in `Project` and with a search, and all that it holds is within its edges: in a window of
+/// 1,280 x 720 and in the smallest one, in both themes and at 200 %.
+#[test]
+fn the_dialog_keeps_its_width_and_holds_its_controls() {
+    // 720 of content, or what a window of 640 leaves: 16 of margin at each side of the dialog, and 16 around it.
+    for (size, content) in [([1280.0, 720.0], 720.0), ([640.0, 400.0], 592.0)] {
+        for (theme, scale) in [("light", 1.0), ("dark", 1.0), ("light", 2.0)] {
+            let mut harness = opened_in(size, scale, prefs_with("appearance.theme", json!(theme)));
+            for state in ["User", "Project", "a search"] {
+                match state {
+                    "Project" => harness.get_by_role_and_label(Role::Tab, "Project").click(),
+                    "a search" => {
+                        let field = harness.get_by_role_and_label(Role::TextInput, "Search settings");
+                        field.focus();
+                        field.type_text("wire");
+                    }
+                    _ => {}
+                }
+                steps(&mut harness, 6);
+                let case = format!("{size:?}, {theme}, {scale}, {state}");
+                let dialog = harness.ctx.memory(|memory| memory.area_rect(egui::Id::unique("ide-settings"))).unwrap();
+                // The edge of the frame is drawn too.
+                assert!((dialog.width() - content - 32.0).abs() <= 2.0, "{case}: {} wide", dialog.width());
+                assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size.into()).contains_rect(dialog), "{case}: {dialog:?} in its window");
+                for (role, name) in [(Role::TextInput, "Search settings"), (Role::Button, "Close")] {
+                    let rect = harness.get_by_role_and_label(role, name).rect();
+                    assert!(dialog.contains_rect(rect), "{case}: {name} at {rect:?} in {dialog:?}");
+                }
+                for node in harness.query_all_by(|node| matches!(node.role(), Role::RadioButton | Role::CheckBox | Role::ColorWell)) {
+                    let across = node.rect().x_range();
+                    assert!(
+                        dialog.x_range().contains(across.min) && dialog.x_range().contains(across.max),
+                        "{case}: {:?}",
+                        node.accesskit_node().label()
+                    );
+                }
+            }
+        }
+    }
+}

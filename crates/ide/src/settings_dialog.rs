@@ -4,6 +4,7 @@
 //! what to set, and the window sets it, by `settings.set` with a project, in its settings without one.
 
 use egui::RichText;
+use kit_shell::dialog;
 use kit_shell::settings::{Answer, Control, Group, Row, Tab, View};
 use labcraft_engine::settings::{
     GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Leaf, Stores, find, forget_policy, forget_project, kept_policies, kept_projects,
@@ -12,8 +13,15 @@ use serde_json::{Map, Value, json};
 
 /// The width of the dialog, less in a narrow window.
 const WIDTH: f32 = 720.0;
-/// The room between the page and `Close`.
-const FOOTER_GAP: f32 = 6.0;
+/// The name of the field that searches, and what it says while it is empty.
+const SEARCH: &str = "Search settings";
+/// The part of the height of the window that the dialog takes.
+const SHARE: f32 = 0.8;
+/// The width of the names in the list under a row, so that what follows them is aligned; a longer name takes what it needs.
+const NAMES: f32 = 120.0;
+
+/// The room kept at the end of a line of a list under a row, for its colour or its policy, and its button.
+const AFTER_NAME: f32 = 160.0;
 
 /// The dialog, open or not.
 #[derive(Debug, Default)]
@@ -25,6 +33,7 @@ pub struct Dialog {
     project: bool,
     /// The colour of a library being picked, sent once the pointer lets go: a drag in the picker is one write.
     picking: Option<(String, [u8; 3])>,
+    keyboard: dialog::Keyboard,
 }
 
 /// A setting to write: `value` null takes the key out of the store.
@@ -37,6 +46,7 @@ pub struct Set {
 
 impl Dialog {
     pub fn open(&mut self) {
+        self.keyboard.open(self.open);
         self.open = true;
         self.search.clear();
         self.view.reset();
@@ -44,6 +54,11 @@ impl Dialog {
 
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// At a frame without the dialog: what had the keyboard before it has it again.
+    pub fn give_back(&mut self, ctx: &egui::Context) {
+        self.keyboard.give_back(ctx);
     }
 
     /// Shows the dialog when it is open: what to set. `project`: a project is open, whose store can be written;
@@ -56,13 +71,15 @@ impl Dialog {
         if !project {
             self.project = false;
         }
+        self.keyboard.before(ctx);
         let mut close = false;
-        let screen = ctx.content_rect().size();
-        let height = (screen.y * 0.8).max(240.0);
-        let modal = kit_shell::dialog::show(ctx, egui::Modal::new(egui::Id::unique("ide-settings")), |ui| {
-            ui.set_width(kit_shell::dialog::width(ctx, WIDTH));
+        let room = dialog::room(ctx, WIDTH, SHARE);
+        let height = room.y;
+        let modal = egui::Modal::new(egui::Id::unique("ide-settings")).frame(dialog::frame(ctx));
+        let modal = dialog::show(ctx, modal, |ui| {
+            ui.set_width(room.x);
             let top = ui.cursor().top();
-            ui.label(RichText::new("Settings").strong().size(16.0));
+            ui.label(RichText::new("Settings").strong().size(dialog::TITLE));
             let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };
             let stores_tabs = [
                 Tab { title: "User", hover: "Writes the settings of this computer", enabled: true },
@@ -72,18 +89,21 @@ impl Dialog {
                 self.project = chosen == 1;
                 self.picking = None;
             }
-            ui.add_space(4.0);
-            let field = egui::TextEdit::singleline(&mut self.search).hint_text("Search settings").desired_width(f32::INFINITY);
+            dialog::gap(ui, dialog::GROUP);
+            // Enter leaves the keyboard in it: the search follows what is typed.
+            let field = egui::TextEdit::singleline(&mut self.search).hint_text(SEARCH).desired_width(f32::INFINITY).return_key(None);
+            let field = ui.add(field).accessible_name(SEARCH);
+            self.keyboard.enter(&field);
             // The first keys that a search keeps would else be above a page scrolled down.
-            if ui.add(field).changed() {
+            if field.changed() {
                 self.view.reset();
             }
-            ui.add_space(4.0);
+            dialog::gap(ui, dialog::GROUP);
             let in_project = self.project;
             let groups = groups(stores, in_project, &self.search.to_lowercase(), functions);
             let picking = &mut self.picking;
             // The page takes what the header above it and `Close` under it leave.
-            let footer = FOOTER_GAP + ui.spacing().interact_size.y + 2.0 * ui.spacing().item_spacing.y;
+            let footer = dialog::FOOTER + ui.spacing().interact_size.y;
             let page = (height - (ui.cursor().top() - top) - footer).max(0.0);
             let answers = self.view.show(ui, page, &groups, "No setting holds what is typed", &mut |ui, id| {
                 let Some(key) = find(id) else { return };
@@ -103,14 +123,19 @@ impl Dialog {
                 self.picking = None;
             }
             asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project, functions)));
-            ui.add_space(FOOTER_GAP);
-            ui.horizontal(|ui| {
-                close = ui.button("Close").clicked();
+            dialog::gap(ui, dialog::FOOTER);
+            dialog::buttons(ui, |ui, side| {
+                if side == dialog::Side::End {
+                    let button = ui.button("Close");
+                    dialog::ring(ui, &button);
+                    close = button.clicked();
+                }
             });
         });
         if close || modal.should_close() {
             self.open = false;
             self.picking = None;
+            self.keyboard.close(ctx);
         }
         asked
     }
@@ -245,7 +270,7 @@ fn colour(ui: &mut egui::Ui, key: &'static Key, picking: &mut Option<(String, [u
             Some((picking, colour)) if picking == key.id => *colour,
             _ => written.unwrap_or(theme),
         };
-        if egui::color_picker::color_edit_button_srgb(ui, &mut shown).changed() {
+        if color_button(ui, &mut shown, key.title.to_owned()).changed() {
             *picking = Some((key.id.to_owned(), shown));
         }
         if written.is_none() {
@@ -270,18 +295,20 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
     for name in &names {
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            ui.label(name.as_str());
+            named(ui, name);
             let written = given.get(name).and_then(Value::as_str).and_then(rgb);
             let mut colour = match picking {
                 Some((picking, colour)) if picking == name => *colour,
                 _ => written.unwrap_or([0x64, 0x74, 0x8B]),
             };
-            if egui::color_picker::color_edit_button_srgb(ui, &mut colour).changed() {
+            if color_button(ui, &mut colour, format!("{name}: color")).changed() {
                 *picking = Some((name.clone(), colour));
             }
             match written {
                 Some(_) => {
-                    if ui.small_button("Reset").clicked() {
+                    let reset = ui.small_button("Reset").accessible_name(format!("Reset: {name}"));
+                    dialog::ring(ui, &reset);
+                    if reset.clicked() {
                         let mut libraries = given.clone();
                         libraries.remove(name);
                         asked.push(colours(libraries));
@@ -323,14 +350,18 @@ fn kept(ui: &mut egui::Ui, key: &'static Key, leaf: Leaf, value: &Value, asked: 
     for (client, folder, kept) in rows {
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            ui.label(RichText::new(client).strong());
+            // An agent chooses its name, and a folder may be deep: both are cut before what is at the end of the line.
+            let room = ui.available_width() - AFTER_NAME;
+            let name = dialog::cut(ui, RichText::new(client).strong(), room * 0.4);
             let shown = match leaf {
                 Leaf::Policy => crate::agents::shown_folder(folder).to_owned(),
                 Leaf::Project => format!("{} → {}", crate::agents::shown_folder(folder), crate::agents::shown_folder(kept)),
             };
-            ui.add(egui::Label::new(RichText::new(shown).weak()).truncate());
+            dialog::cut(ui, RichText::new(shown).weak(), room - name);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Remove").on_hover_text(again).clicked() {
+                let remove = ui.small_button("Remove").on_hover_text(again).accessible_name(format!("Remove: {client}, {folder}"));
+                dialog::ring(ui, &remove);
+                if remove.clicked() {
                     let forgotten = match leaf {
                         Leaf::Policy => forget_policy(value, client, folder),
                         Leaf::Project => forget_project(value, client, folder),
@@ -343,6 +374,20 @@ fn kept(ui: &mut egui::Ui, key: &'static Key, leaf: Leaf, value: &Value, asked: 
             });
         });
     }
+}
+
+/// A button of `colour`, which opens the picker; `name` says of what, to a screen reader.
+fn color_button(ui: &mut egui::Ui, colour: &mut [u8; 3], name: String) -> egui::Response {
+    let button = egui::color_picker::color_edit_button_srgb(ui, colour).accessible_name(name);
+    dialog::ring(ui, &button);
+    button
+}
+
+/// The name of a line of a list under a row, in a column of [`NAMES`]; cut where it would push what follows it out of the dialog.
+fn named(ui: &mut egui::Ui, name: &str) {
+    let most = ui.available_width() - AFTER_NAME;
+    let taken = dialog::cut(ui, RichText::new(name), most);
+    ui.add_space((NAMES - taken).max(0.0));
 }
 
 /// `appearance.library_colors` as `libraries` hold it: none left takes the key out.
@@ -419,6 +464,92 @@ mod tests {
         stores.user.insert(key.id.to_owned(), json!(false));
         assert_eq!(shown(&stores), (Control::Toggle(false), true, None));
     }
+
+    /// `text` with 30 % more letters, as another language may need.
+    fn longer(text: &str) -> String {
+        let more = (text.chars().count() * 3).div_ceil(10);
+        text.chars().chain(text.chars().filter(char::is_ascii_lowercase).cycle().take(more)).collect()
+    }
+
+    /// The groups with every text longer, and every row held, with its `Reset` and a note.
+    fn longer_groups(project: bool) -> Vec<Group> {
+        let mut groups = groups(&Stores::of_user(&Map::new()), project, "", &["main".to_owned()]);
+        for group in &mut groups {
+            group.title = longer(&group.title);
+            for row in &mut group.rows {
+                row.title = longer(&row.title);
+                row.help = longer(&row.help);
+                row.held = Some(longer("From the project"));
+                row.reset = true;
+                row.note = Some(longer("From your settings"));
+                if let Control::Choice { names, .. } = &mut row.control {
+                    names.iter_mut().for_each(|name| *name = longer(name));
+                }
+            }
+        }
+        groups
+    }
+
+    /// With texts 30 % longer, the page keeps the width that the dialog gives it, and nothing goes past it.
+    #[test]
+    fn longer_texts_keep_the_width_of_the_dialog() {
+        use egui::accesskit::Role;
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+        for (size, scale) in [([1280.0, 720.0], 1.0), ([1280.0, 720.0], 2.0), ([640.0, 400.0], 1.0), ([640.0, 400.0], 2.0)] {
+            for project in [false, true] {
+                let groups = longer_groups(project);
+                let long = "a-name-with-no-end".repeat(12);
+                let mut view = View::default();
+                let mut fonts = false;
+                let harness = egui_kittest::Harness::builder().with_size(egui::Vec2::from(size)).with_pixels_per_point(scale);
+                let mut harness = harness.build_ui_state(
+                    |ui, widths: &mut (f32, f32)| {
+                        // egui is built without its fonts: the text is drawn from the frame after they are given.
+                        if !std::mem::replace(&mut fonts, true) {
+                            let mut given = egui::FontDefinitions::empty();
+                            given.font_data.insert("Inter".to_owned(), egui::FontData::from_static(INTER).into());
+                            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                                given.families.insert(family, vec!["Inter".to_owned()]);
+                            }
+                            ui.ctx().set_fonts(given);
+                            return;
+                        }
+                        let ctx = ui.ctx().clone();
+                        let room = dialog::room(&ctx, WIDTH, SHARE);
+                        let modal = egui::Modal::new(egui::Id::unique("longer")).frame(dialog::frame(&ctx));
+                        let shown = dialog::show(&ctx, modal, |ui| {
+                            ui.set_width(room.x);
+                            view.show(ui, room.y, &groups, "", &mut |ui, id| match find(id).map(|key| (key, key.kind)) {
+                                Some((_, Kind::LibraryColors)) => library_colors(ui, &mut None, &json!({ &long: "#2563EB" }), &[], &mut Vec::new()),
+                                Some((key, Kind::Clients(leaf))) => kept(ui, key, leaf, &json!({ &long: { &long: "edits" } }), &mut Vec::new()),
+                                _ => {}
+                            });
+                            ui.min_rect().width()
+                        });
+                        *widths = (room.x, shown.inner);
+                    },
+                    (0.0, 0.0),
+                );
+                harness.run_steps(6);
+                assert!(harness.query_all_by_label_contains("Remove: a-name").next().is_some(), "CONTROL: the lists are drawn");
+                let (given, taken) = *harness.state();
+                assert!(given > 0.0 && (given - taken).abs() < 0.5, "{size:?}, {scale}: {taken} in {given}");
+                let (left, right) = ((size[0] - given) / 2.0 - 0.5, (size[0] + given) / 2.0 + 0.5);
+                for node in harness
+                    .query_all_by(|node| matches!(node.role(), Role::Label | Role::Button | Role::CheckBox | Role::RadioButton | Role::ComboBox))
+                {
+                    let rect = node.rect();
+                    assert!(
+                        rect.left() >= left && rect.right() <= right,
+                        "{size:?}: {:?} at {rect:?} in {left}..{right}",
+                        node.accesskit_node().label()
+                    );
+                }
+            }
+        }
+    }
+
+    const INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
 
     /// `panel.operator_window` (commands.md 9.9): `None`, then the functions of the project; the choice writes the name, and
     /// `None` writes `""`.

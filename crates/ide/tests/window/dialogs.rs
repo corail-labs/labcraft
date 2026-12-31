@@ -1052,7 +1052,10 @@ fn enter_and_a_click_elsewhere_write_a_field() {
 fn a_field_goes_on_once_a_dialog_is_closed() {
     let clicked = |dialog: &str| dialog == "Settings";
     let by_escape: Dialog = ("the question of consent, closed by Escape", consent, "claude wants to reach real hardware", None);
-    for (dialog, open, shows, close) in DIALOGS.into_iter().filter(|(dialog, ..)| !clicked(dialog)).chain([by_escape]) {
+    // `Settings` by its command: its search takes the keyboard, and gives it back.
+    let settings = |close| -> Dialog { ("Settings, by its command", |harness| harness.state_mut().ide.ask("ide.settings"), "Block fill", close) };
+    let more = [by_escape, settings(Some("Close")), settings(None)];
+    for (dialog, open, shows, close) in DIALOGS.into_iter().filter(|(dialog, ..)| !clicked(dialog)).chain(more) {
         for (end, value) in ENDS {
             let case = format!("{dialog}, {end:?}");
             let mut harness = typed_in_its_box("3.1");

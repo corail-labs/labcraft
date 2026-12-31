@@ -326,7 +326,7 @@ keys of [commands.md](commands.md) 9.7 on one page, by group, with a **rail** of
 one that the search leaves without a key is greyed. In a narrow window the rail is a strip above the page, and in a
 narrower one each control goes under its title and help. Every key has the same **row**: its title with its line of help
 under it, in a block of one width, then its control (a checkbox; a segmented control for a choice of up to three names,
-a combo box for more); `Library colors` and the policies list theirs under the row. A key that the store shown holds has
+on several lines when they do not fit on one; a combo box for more); `Library colors` and the policies list theirs under the row. A key that the store shown holds has
 a **marker**, a bar in the accent colour on the left of its row, and `Reset` beside its control, which takes it out of
 that store; a key at its default shows neither. The bar says on hover where the value comes from, `User` or `Project`,
 and in `User` that the project hides it. Beside its control, in `User` a key that the project holds says the project’s
@@ -336,12 +336,33 @@ In `Project`, a key that a project may not hold is greyed, with “User only” 
 holds (`Operator window`) is greyed, with “Project only”. `Library colors` lists the
 libraries that the project can call (those of `Palette`), each with the colour the user picked, with `Reset`, or “From
 the code” until they pick one. A change applies at once, by `settings.set`;
-`Close` or Escape closes the dialog. The menu items that toggle a setting (`View > Appearance > Dark theme`,
+`Close` or Escape closes the dialog, and what had the keyboard as it opened has it again. The search has the keyboard as the dialog opens, and Enter leaves it there. Tab
+stops once on each control: on a segmented control it stops on the name in force, and an arrow goes to the next name and
+takes it. A screen reader hears a group of radio buttons with the name of the setting. The menu items that toggle a setting (`View > Appearance > Dark theme`,
 `View > Canvas > Values on the wires`, `Run > Record values` and the others) write the same keys, in the store of the user; one whose key the project
 holds shows the project's value, greyed, and the dialog changes it. `View` keeps four of them, `Values on the
 wires`, `Color wires by type`, `Standard view everywhere` and `Dark theme`; the others are in this dialog and in the
 command palette. The window opens at 1,400 × 860 and is never
 smaller than 640 × 400; while every function has its own window (section 9), it may be 280 wide.
+
+**The layout of dialogs and panels.** `Settings` follows these rules; *(planned)* the other dialogs and the panels follow them too.
+
+- **Spaces**, in points: 4 between a title and its help, 6 between two rows of a group (12 when each has its help under its title), 12 between two groups, 16 between the
+  content of a dialog and its buttons, and 16 inside its edges; 8 inside a panel of text or of fields.
+- **Text**: 16 for the title of a dialog, 15 for that of a group, 13.5 for the rest, and 11.5 in grey for a help.
+- **A dialog** has its title, a sentence at most under it, its content, which scrolls alone, and its row of buttons, always in
+  view. It is 480 wide for a question or a small form, 720 for a page with a rail and 920 for two columns, less in a narrow
+  window, and keeps its width in all its states. It has no cross. Escape does what `Cancel` or `Close` does.
+- **Its buttons**: the main one, the only one filled, is at the right end, with `Cancel` on its left; any other is at the left end.
+  `Close` alone is an ordinary button at the right end. Each is named by a verb that says what happens, never `OK`. Enter in a field of one line does the
+  main action, but in `Report a bug`. The question whether an agent may connect, act or reach a device has no filled button, and Enter does not answer it.
+- **A form** has its labels all on the left, in a column of one width, or all above their fields. A choice is a segmented control up to three
+  short names, a list for more. What is of no use now is greyed, with the reason on hover. An error is under its field.
+- **A panel** has the header of every panel, then its search, over its whole width. Empty, it says what is missing and what to do.
+- **Room**: a name, a path or a title is cut with `…`, whole on hover; a button, an error or a question never is. No width is
+  that of an English word: a text 30 % longer fits.
+- **Keyboard**: everything is reached in the order it is read, what has the keyboard shows it, and each control has a name that
+  starts with the label beside it.
 
 **A newer version** (#331). The desktop window says when a newer
 release of LabCraft is out; it never updates by itself. `labcraft-cli` (scripts, the CI), the web page (it always serves

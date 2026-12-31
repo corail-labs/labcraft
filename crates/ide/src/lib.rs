@@ -1439,6 +1439,7 @@ impl Ide {
     /// The `Settings` dialog, when it is open (ide.md 2).
     fn show_settings(&mut self, ctx: &egui::Context, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
         if !self.settings_dialog.is_open() {
+            self.settings_dialog.give_back(ctx);
             return;
         }
         let stores = match host {

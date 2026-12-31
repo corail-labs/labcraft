@@ -241,6 +241,8 @@ fn install_fonts(ctx: &egui::Context, frame: Option<craft_window::policy::Decisi
 }
 
 thread_local! {
+    /// The size of the window in points, and its pixels per point, for the harnesses built next on this thread.
+    static WINDOW: std::cell::Cell<([f32; 2], f32)> = const { std::cell::Cell::new(([1280.0, 800.0], 1.0)) };
     /// The screens of the desktop: none, but for the tests of the windows of the system.
     static SCREENS: RefCell<Vec<craft_behavior::Monitor>> = const { RefCell::new(Vec::new()) };
 }
@@ -333,7 +335,7 @@ fn harness_built(
     let mut ide = Ide::new(&ctx, prefs);
     setup(&ctx, &mut ide, &host);
     ide.before_input(&ctx);
-    harness_of(ctx, ide, host, egui::vec2(1280.0, 800.0), show)
+    harness_of(ctx, ide, host, egui::Vec2::from(WINDOW.get().0), show)
 }
 
 /// A frame of the app in `ui`.
@@ -351,7 +353,12 @@ fn harness_of(
     size: egui::Vec2,
     app: impl FnMut(&mut egui::Ui, &mut State) + 'static,
 ) -> Harness<'static, State> {
-    let builder = Harness::builder().with_size(size).with_context(ctx).allow_missing_glyphs().renderer(OneAtATime(Some(LazyRenderer::default())));
+    let builder = Harness::builder()
+        .with_size(size)
+        .with_pixels_per_point(WINDOW.get().1)
+        .with_context(ctx)
+        .allow_missing_glyphs()
+        .renderer(OneAtATime(Some(LazyRenderer::default())));
     builder.build_ui_state(app, State { ide, host, outward: Vec::new(), start: StartList::default(), closed: false })
 }
 
@@ -2343,7 +2350,7 @@ fn the_settings_dialog_writes_the_store_of_the_user_or_of_the_project() {
     // The gear of the top bar.
     harness.get_by_label("Settings…").click();
     steps(&mut harness, 4);
-    assert!(harness.query_by_label("Block fill").is_some(), "open");
+    assert!(harness.query_by_role_and_label(egui::accesskit::Role::Label, "Block fill").is_some(), "open");
     shot(&mut harness, "settings");
     harness.get_by_label("Neutral").click();
     steps(&mut harness, 4);
@@ -2362,13 +2369,13 @@ fn the_settings_dialog_writes_the_store_of_the_user_or_of_the_project() {
     assert!(!harness.state().ide.prefs().settings.contains_key("editor.drag_pans"), "the user's store is not written");
     shot(&mut harness, "settings-project");
     // `Reset` takes the key out of the store shown.
-    harness.get_by_label("Reset").click_accesskit();
+    harness.get_by_label("Reset: Drag on the empty canvas pans").click_accesskit();
     steps(&mut harness, 4);
     let written = harness.state().host.memory.get("/p/.labcraft/config.toml").map(|bytes| String::from_utf8(bytes).unwrap());
     assert_eq!(written.as_deref(), Some(""));
     harness.get_by_label("Close").click();
     steps(&mut harness, 3);
-    assert!(harness.query_by_label("Block fill").is_none(), "closed");
+    assert!(harness.query_by_role_and_label(egui::accesskit::Role::Label, "Block fill").is_none(), "closed");
 }
 
 /// A search shows the first keys it keeps, from the top of a page scrolled down (ide.md 2).
@@ -2378,7 +2385,7 @@ fn a_search_of_the_settings_starts_at_the_top_of_the_page() {
     steps(&mut harness, 4);
     harness.get_by_label("Settings…").click();
     steps(&mut harness, 4);
-    let top = harness.get_by_label("Theme").rect().top();
+    let top = harness.get_by_role_and_label(egui::accesskit::Role::Label, "Theme").rect().top();
     harness.get_by_role_and_label(egui::accesskit::Role::Button, "AI").click();
     steps(&mut harness, 4);
     let field = harness.query_all_by_role(egui::accesskit::Role::TextInput).last().unwrap();
@@ -6363,6 +6370,8 @@ mod run_refused;
 mod save;
 #[path = "window/search.rs"]
 mod search;
+#[path = "window/settings.rs"]
+mod settings;
 #[cfg(feature = "native-windows")]
 #[path = "window/sides.rs"]
 mod sides;

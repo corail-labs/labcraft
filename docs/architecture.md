@@ -2189,8 +2189,10 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the bars of icons, the
   header of a panel, the line of a list or of a tree and what the arrows do from it (`lines`), a key drawn as caps
   (`key`), the panel of a feature to come, its sketch included (`planned`), a card (`card`), the start page, the command palette and its JSON form, the
-  inspector as a list of fields, what a text field keeps behind a dialog (`behind`), the window of one document (`document`), the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui
-  and `craft-ui`. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached tab is a
+  inspector as a list of fields, the settings view (`settings`), the room, the spaces, the buttons and the keyboard of a dialog (`dialog`),
+  what a text field keeps behind a dialog (`behind`), the window of one document (`document`), the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui
+  and `craft-ui`. The content of a dialog or of a panel is made of the widgets of `kit-*`, laid out by the rules of ide.md 2, whose sizes have
+  their names in `kit_shell::dialog`; `craft-libs` gives the docking, the windows, the menus and the keys. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached tab is a
   floating window of the dock, which keeps its place; with the feature `native-windows` of `ide`, which the desktop app
   turns on, `ide` draws it in a window of the system of its own, `kit_shell::document` (a `DocumentWindow` of
   `craft-ui-shell` with a bar like the top bar), and the dock does not draw it; on the web the dock floats it in the

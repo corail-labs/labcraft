@@ -6,8 +6,9 @@
 //! The layout follows the settings of Craft Anything (`storytold/craft-anything`, `settings_ui.rs`): a rail that
 //! turns into a strip of tabs when the view is narrow, and labels of one width.
 
-use egui::{Align, Label, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Key, Label, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
+use crate::dialog::{GROUP, GROUP_TITLE, ROW, TIGHT, gap, ring};
 use crate::theme::{RADIUS, Tokens};
 
 /// Under this width, the rail is a strip of tabs above the page.
@@ -42,12 +43,15 @@ pub fn tabs(ui: &mut Ui, tabs: &[Tab<'_>], chosen: usize) -> Option<usize> {
     let mut clicked = None;
     let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
+        // Side by side in the narrowest window.
+        let width = TAB.min(ui.available_width() / tabs.len().max(1) as f32);
         for (index, tab) in tabs.iter().enumerate() {
             let shown = index == chosen;
             let text = if shown { RichText::new(tab.title).strong() } else { RichText::new(tab.title).color(tokens.text_weak) };
-            let button = egui::Button::new(text).frame_when_inactive(false).min_size(vec2(TAB, 30.0));
+            let button = egui::Button::new(text).frame_when_inactive(false).min_size(vec2(width, 30.0));
             let response = ui.add_enabled(tab.enabled, button);
             response.widget_info(|| WidgetInfo::selected(Role::Tab, tab.enabled, shown, tab.title));
+            ring(ui, &response);
             if shown {
                 let line = Rect::from_min_max(pos2(response.rect.left(), response.rect.bottom() - 2.0), response.rect.right_bottom());
                 ui.painter().rect_filled(line, 0.0, tokens.accent);
@@ -156,7 +160,9 @@ impl View {
         for (index, group) in groups.iter().enumerate() {
             let enabled = !group.rows.is_empty();
             let marked = enabled && index == self.current;
-            if ui.add_enabled(enabled, egui::Button::selectable(marked, &group.title)).clicked() {
+            let entry = ui.add_enabled(enabled, egui::Button::selectable(marked, &group.title));
+            ring(ui, &entry);
+            if entry.clicked() {
                 self.wanted = Some(index);
             }
         }
@@ -184,12 +190,12 @@ impl View {
             let mut last = None;
             for (index, group) in groups.iter().enumerate().filter(|(_, group)| !group.rows.is_empty()) {
                 if last.is_some() {
-                    ui.add_space(12.0);
+                    gap(ui, GROUP);
                 }
                 let heading = ui
                     .horizontal(|ui| {
                         ui.add_space(GUTTER);
-                        ui.heading(&group.title);
+                        ui.label(RichText::new(&group.title).strong().size(GROUP_TITLE));
                     })
                     .response
                     .rect;
@@ -200,9 +206,12 @@ impl View {
                 if in_view.is_none() || heading.top() <= top + heading.height() {
                     in_view = Some(index);
                 }
-                for row in &group.rows {
+                for (nth, row) in group.rows.iter().enumerate() {
+                    if nth > 0 {
+                        // Twice the room of two rows: a row is a title and its help, which must not read as two rows.
+                        gap(ui, 2.0 * ROW);
+                    }
                     show_row(ui, row, list, answers);
-                    ui.add_space(10.0);
                 }
                 last = Some(ui.cursor().top() - heading.top());
             }
@@ -263,6 +272,7 @@ fn show_row(ui: &mut Ui, row: &Row, list: &mut dyn FnMut(&mut Ui, &'static str),
 fn labels(ui: &mut Ui, row: &Row, width: f32, answers: &mut Vec<Answer>) {
     ui.allocate_ui_with_layout(vec2(width, 0.0), egui::Layout::top_down(Align::Min), |ui| {
         ui.set_width(width);
+        ui.spacing_mut().item_spacing.y = TIGHT;
         let toggle = match row.control {
             Control::Toggle(on) => Some(on),
             _ => None,
@@ -275,7 +285,7 @@ fn labels(ui: &mut Ui, row: &Row, width: f32, answers: &mut Vec<Answer>) {
         {
             answers.push(Answer::Toggle { key: row.key, on: !on });
         }
-        locked(ui.add(Label::new(&row.help).wrap()), row);
+        locked(ui.add(Label::new(RichText::new(&row.help).weak().small()).wrap()), row);
     });
 }
 
@@ -285,42 +295,106 @@ fn control(ui: &mut Ui, row: &Row, answers: &mut Vec<Answer>) {
         Control::Toggle(on) => {
             let mut now = *on;
             let response = ui.checkbox(&mut now, "");
+            ring(ui, &response);
             response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, now, &row.title));
             if locked(response, row).changed() {
                 answers.push(Answer::Toggle { key: row.key, on: now });
             }
         }
+        Control::Choice { names, chosen } if names.len() <= SEGMENTS => segments(ui, row, names, *chosen, answers),
         Control::Choice { names, chosen } => {
-            let mut options = |ui: &mut Ui| {
+            let shown = chosen.and_then(|index| names.get(index)).map_or("", String::as_str);
+            let combo = egui::ComboBox::from_id_salt("choice").selected_text(shown).show_ui(ui, |ui| {
+                ring_alone(ui);
                 for (index, name) in names.iter().enumerate() {
                     let on = *chosen == Some(index);
-                    if locked(ui.selectable_label(on, name), row).clicked() && !on {
+                    let option = ui.selectable_label(on, name);
+                    ring(ui, &option);
+                    if option.clicked() && !on {
                         answers.push(Answer::Choice { key: row.key, chosen: index });
                     }
                 }
-            };
-            if names.len() <= SEGMENTS {
-                egui::Frame::new().stroke(ui.visuals().widgets.inactive.bg_stroke).corner_radius(RADIUS).inner_margin(1).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 1.0;
-                        options(ui);
-                    });
-                });
-            } else {
-                let shown = chosen.and_then(|index| names.get(index)).map_or("", String::as_str);
-                let combo = egui::ComboBox::from_id_salt("choice").selected_text(shown).show_ui(ui, options);
-                combo.response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, enabled, &row.title));
-                locked(combo.response, row);
-            }
+            });
+            combo.response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, enabled, &row.title));
+            ring(ui, &combo.response);
+            locked(combo.response, row);
         }
         Control::List => {}
     }
-    if row.reset && ui.button("Reset").clicked() {
-        answers.push(Answer::Reset { key: row.key });
+    if row.reset {
+        let reset = ui.button("Reset").accessible_name(format!("Reset: {}", row.title));
+        ring(ui, &reset);
+        if reset.clicked() {
+            answers.push(Answer::Reset { key: row.key });
+        }
     }
     if let Some(note) = &row.note {
         ui.label(RichText::new(note).weak().small());
     }
+}
+
+/// The name that has the keyboard has its ring alone: with the fill of what is selected, two would look chosen.
+fn ring_alone(ui: &mut Ui) {
+    let hover = ui.visuals().widgets.hovered.weak_bg_fill;
+    let active = &mut ui.visuals_mut().widgets.active;
+    (active.bg_fill, active.weak_bg_fill) = (hover, hover);
+}
+
+/// A choice among a few names, a group of radio buttons: one stop of Tab, on the name in force, from which an arrow goes to the
+/// next name and takes it, around the ends. Names too long for one line go on several.
+fn segments(ui: &mut Ui, row: &Row, names: &[String], chosen: Option<usize>, answers: &mut Vec<Answer>) {
+    let kept = ui.scope_id().with("keyboard");
+    // The name that the keyboard is on stays the stop until the host gives back the choice that an arrow made.
+    let stop = ui.data(|data| data.get_temp::<usize>(kept)).or(chosen).filter(|&index| index < names.len()).unwrap_or_default();
+    let group = egui::UiBuilder::new().accessibility_role(Role::RadioGroup).accessibility_label(&row.title);
+    let edge = egui::Frame::new().stroke(ui.visuals().widgets.inactive.bg_stroke).corner_radius(RADIUS).inner_margin(1);
+    let mut options = Vec::with_capacity(names.len());
+    ui.scope_builder(group, |ui| {
+        edge.show(ui, |ui| {
+            ring_alone(ui);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(1.0, 1.0);
+                for (index, name) in names.iter().enumerate() {
+                    let on = chosen == Some(index);
+                    let sense = if index == stop { Sense::click() } else { Sense::CLICK };
+                    let option = ui.add(egui::Button::selectable(on, name).sense(sense));
+                    option.widget_info(|| WidgetInfo::selected(Role::RadioButton, row.locked.is_none(), on, name));
+                    ring(ui, &option);
+                    options.push(option.id);
+                    if locked(option, row).clicked() && !on {
+                        answers.push(Answer::Choice { key: row.key, chosen: index });
+                    }
+                }
+            });
+        });
+    });
+    // The memory is asked, since `Response::has_focus` is false while another window has the focus.
+    let focused = ui.memory(|memory| options.iter().copied().enumerate().find(|&(_, id)| memory.has_focus(id)));
+    let mut at = focused.map(|(from, _)| from);
+    if let Some((from, focused)) = focused {
+        let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..egui::EventFilter::default() };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(focused, arrows));
+        let (back, on) = ui.input_mut(|input| {
+            let mut pressed = |key| input.count_and_consume_key(egui::Modifiers::NONE, key);
+            (pressed(Key::ArrowLeft) + pressed(Key::ArrowUp), pressed(Key::ArrowRight) + pressed(Key::ArrowDown))
+        });
+        let count = options.len();
+        // Back by `back` is on by what is left of a turn.
+        let to = (from + on + (count - back % count)) % count;
+        if to != from
+            && let Some(&next) = options.get(to)
+        {
+            ui.memory_mut(|memory| memory.request_focus_with_filter(next, arrows));
+            answers.push(Answer::Choice { key: row.key, chosen: to });
+            at = Some(to);
+        }
+    }
+    ui.data_mut(|data| match at {
+        Some(at) => {
+            data.insert_temp(kept, at);
+        }
+        None => data.remove::<usize>(kept),
+    });
 }
 
 /// The reason of a locked row, on hover.
@@ -445,11 +519,11 @@ mod tests {
         let mut harness = harness(800.0, groups);
         assert!(harness.query_by_label("a: changed").is_none());
         assert!(harness.query_by_label("b: changed").is_some());
-        assert_eq!(harness.query_all_by_label("Reset").count(), 1);
+        assert_eq!(harness.query_all_by_label_contains("Reset").count(), 1);
         harness.get_by_label("b: changed").hover();
         harness.run_steps(40);
         assert!(harness.query_by_label("From the user").is_some(), "where it comes from, on hover");
-        harness.get_by_label("Reset").click();
+        harness.get_by_label("Reset: b").click();
         harness.run_steps(2);
         assert_eq!(harness.state().answers, vec![Answer::Reset { key: "b" }]);
     }
@@ -477,6 +551,69 @@ mod tests {
         let toggled = Answer::Toggle { key: "a", on: true };
         let expected = vec![toggled.clone(), toggled, Answer::Choice { key: "few", chosen: 1 }, Answer::Choice { key: "many", chosen: 2 }];
         assert_eq!(harness.state().answers, expected);
+    }
+
+    fn choice(key: &'static str, names: &[&str], chosen: usize) -> Row {
+        row(key, Control::Choice { names: names.iter().map(|name| (*name).to_owned()).collect(), chosen: Some(chosen) })
+    }
+
+    /// The name of the radio button that has the keyboard.
+    fn on(harness: &Harness<'_, State>) -> Option<String> {
+        harness.query_all_by_role(Role::RadioButton).find(|node| node.is_focused()).and_then(|node| node.accesskit_node().label())
+    }
+
+    #[test]
+    fn a_choice_is_one_stop_of_tab_and_an_arrow_takes_the_next_name() {
+        let rows = vec![choice("first", &["A", "B", "C"], 1), choice("second", &["D", "E"], 0)];
+        let mut harness = harness(800.0, vec![Group { title: "Group".to_owned(), rows }]);
+        // The rail, then the name in force.
+        for _ in 0..2 {
+            harness.key_press(Key::Tab);
+            harness.run_steps(2);
+        }
+        assert_eq!(on(&harness).as_deref(), Some("B"));
+        // The host has not given the choice back: the next arrow starts from the name that the one before it took all the same.
+        for name in ["C", "A", "B"] {
+            harness.key_press(Key::ArrowRight);
+            harness.run_steps(2);
+            assert_eq!(on(&harness).as_deref(), Some(name));
+        }
+        harness.key_press(Key::ArrowUp);
+        harness.run_steps(2);
+        let taken: Vec<_> = [2, 0, 1, 0].map(|chosen| Answer::Choice { key: "first", chosen }).into();
+        assert_eq!(harness.state().answers, taken);
+        harness.key_press(Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(on(&harness).as_deref(), Some("D"), "out of the choice by one Tab");
+    }
+
+    #[test]
+    fn names_too_long_for_a_line_go_on_another_one_within_the_page() {
+        let long = "A name that a language writes with more words";
+        for width in [800.0, 640.0, 300.0] {
+            let mut held = choice("held", &[long, long, long], 0);
+            held.reset = true;
+            held.note = Some(format!("Project: {long}"));
+            let mut harness = harness(width, vec![Group { title: "Group".to_owned(), rows: vec![held] }]);
+            harness.run_steps(4);
+            for node in harness.query_all_by(|node| matches!(node.role(), Role::RadioButton | Role::Button | Role::Label)) {
+                let rect = node.rect();
+                assert!(rect.left() >= 0.0 && rect.right() <= width, "{:?} at {rect:?} in {width}", node.accesskit_node().label());
+            }
+        }
+    }
+
+    /// The spaces of the rules (ide.md 2): 12 between two rows that have a help, and between two groups.
+    #[test]
+    fn rows_and_groups_are_at_the_spaces_of_the_rules() {
+        let harness = harness(800.0, three());
+        let help = |key: &str| harness.get_by_label(&format!("The help of {key}.")).rect().bottom();
+        let row = harness.get_by_role_and_label(Role::Label, "b").rect().top() - help("a");
+        let heading = harness.get_by_role_and_label(Role::Label, "Second").rect().top() - help("d");
+        // A row is as high as its box, which may go under its help by a few points.
+        for (what, space) in [("rows", row), ("groups", heading)] {
+            assert!((12.0..15.0).contains(&space), "{what}: {space}");
+        }
     }
 
     #[test]
