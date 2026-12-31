@@ -494,6 +494,22 @@ fn dialogs() -> Vec<(String, Open)> {
         let tab = harness.query_all_by_label("Project").map(|node| node.rect()).find(|rect| dialog.contains_rect(*rect)).expect("its tab");
         click_at(harness, tab.center(), Modifiers::NONE);
     });
+    more("Settings, moved to a corner", |harness| {
+        harness.get_by_label("Settings…").click();
+        steps(harness, 4);
+        let dialog = look(harness).dialog.expect("the dialog");
+        // The line of its title.
+        let from = dialog.min + vec2(200.0, 20.0);
+        harness.drag_at(from);
+        steps(harness, 2);
+        harness.hover_at(from - vec2(3000.0, 3000.0));
+        steps(harness, 2);
+        harness.drop_at(from - vec2(3000.0, 3000.0));
+        steps(harness, 2);
+        let moved = look(harness);
+        assert!(moved.dialog.expect("the dialog").min.to_vec2().length() < 1.5, "in the corner");
+        assert!(moved.controls.iter().any(|control| control.name.contains("Close (Esc)")), "the cross is looked at");
+    });
     more("Connect an AI agent, done", |harness| {
         harness.state_mut().ide.set_connects_agents(true);
         harness.state_mut().ide.ask("ide.connect_agent");
@@ -568,10 +584,8 @@ const EXCEPTIONS: &[(&str, u32, &str, u32)] = &[
     ("the panel ", 640, ": the Button `Open in a window` goes", TOOLBAR),
     ("the view ", 640, ": the Button `Operator window` goes", TOOLBAR),
     ("the view ", 640, ": the Button `Open in a window` goes", TOOLBAR),
-    ("Settings, ", 1280, ": a line pushes its dialog", SETTINGS),
 ];
 const TOOLBAR: u32 = 1436;
-const SETTINGS: u32 = 1437;
 
 /// The large window, the smallest one, and the column of the mode where every function has its window (ide.md 2 and 9), which only
 /// the app of the desktop has.

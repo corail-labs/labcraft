@@ -340,3 +340,25 @@ fn close_is_at_the_right_end_in_a_wide_window_and_in_a_column() {
         assert!((dialog.right() - close.right() - 16.0).abs() <= 1.5, "{size:?}: {close:?} in {dialog:?}");
     }
 }
+
+/// The folder of a policy kept is cut before the policy and `Remove`, however long it is.
+#[test]
+fn a_long_folder_ends_before_the_policy_of_its_agent() {
+    let folder = format!("/benches/{}", "a_folder_with_a_long_name/".repeat(12));
+    let mut harness = opened_in([1280.0, 720.0], 1.0, prefs_with("ai.policies", json!({ "claude": { &folder: "edits" } })));
+    let field = harness.get_by_role_and_label(Role::TextInput, "Search settings");
+    field.type_text("policies");
+    steps(&mut harness, 6);
+    let label = |says: &str| {
+        let nodes = harness.query_all_by_role(Role::Label);
+        let said =
+            nodes.filter(|node| node.accesskit_node().value().is_some_and(|text| text == says || text.contains("a_folder") && says == "a_folder"));
+        let found: Vec<_> = said.map(|node| node.rect()).collect();
+        assert_eq!(found.len(), 1, "{says}");
+        found[0]
+    };
+    let (folder, policy) = (label("a_folder"), label("Edits"));
+    let mut buttons = harness.query_all_by_role(Role::Button);
+    let remove = buttons.find(|node| node.accesskit_node().label().is_some_and(|name| name.starts_with("Remove: "))).unwrap().rect();
+    assert!(folder.right() <= policy.left() && policy.right() <= remove.left(), "{folder:?}, {policy:?}, {remove:?}");
+}
