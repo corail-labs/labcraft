@@ -22,6 +22,8 @@ const PARALLEL: i64 = 800;
 /// How far a wire may run into the box of the node it reaches: a terminal is on the edge of its node (notation 3.2), and
 /// a terminal is 10 across.
 const TERMINAL: i64 = 600;
+/// How far above or below its terminal a wire goes past the pill of another one there (notation 2.2).
+const PAST_A_PILL: i64 = 1600;
 
 #[derive(Clone, Copy, Debug)]
 struct Segment {
@@ -166,8 +168,13 @@ pub fn faults(drawing: &Drawing) -> Vec<String> {
                                     Some(&(x, y)) => end.is_some_and(|end| end.0 == x && end.1 < y && on_a_bottom_edge(drawing, body, end)),
                                     None => false,
                                 };
+                                // And the last three of a wire that goes past the pill of another one there: beside it, then
+                                // to the height of the terminal, then into it.
+                                let past_a_pill = points
+                                    .last_chunk::<4>()
+                                    .is_some_and(|&[a, b, c, d]| a.1 == b.1 && b.0 == c.0 && c.1 == d.1 && (b.1 - c.1).abs() == PAST_A_PILL);
                                 for (index, segment) in wire_segments(points, net).into_iter().enumerate() {
-                                    let into = index + 1 == last || (from_above && index + 2 == last);
+                                    let into = index + 1 == last || (from_above && index + 2 == last) || (past_a_pill && index + 3 >= last);
                                     let reaches = if into { end } else { None };
                                     segments.push(Segment { reaches, under: from_below && index + 3 >= last, ..segment });
                                 }
@@ -778,11 +785,12 @@ fn main(x: f64) -> () {{
     /// way they share into it; and four that it found around the tag of 0.8.0, an `errors.raise_if` given arguments that take
     /// every place of its left side, an unknown name, too many, one twice, a category cut in two, where the box of the
     /// category stood on the wire of the condition (#883); and a list of values written in an argument, a `yield` and a
-    /// `collect`, whose wires ran over its box (#1012). Each
+    /// `collect`, whose wires ran over its box (#1012); and one that the fuzzing found after 0.9.0, values bound to one output
+    /// of which one alone is converted, whose wires ran on that of its pill (#1411), with a second such output under it. Each
     /// is drawn in both views and checked, whatever `check` says of it (a cycle is an error there, and still a drawing).
     #[test]
     fn the_hard_cases_keep_the_rules() {
-        const CASES: [(&str, &str); 29] = [
+        const CASES: [(&str, &str); 30] = [
             ("s.lcf", include_str!("../routing-cases/s.lcf")),
             ("t.lcf", include_str!("../routing-cases/t.lcf")),
             ("swap.lcf", include_str!("../routing-cases/swap.lcf")),
@@ -807,6 +815,7 @@ fn main(x: f64) -> () {{
             ("set_point.lcf", include_str!("../routing-cases/set_point.lcf")),
             ("match_without_arms.lcf", include_str!("../routing-cases/match_without_arms.lcf")),
             ("two_conversions_into_one.lcf", include_str!("../routing-cases/two_conversions_into_one.lcf")),
+            ("one_conversion_of_three.lcf", include_str!("../routing-cases/one_conversion_of_three.lcf")),
             ("unknown_argument.lcf", include_str!("../routing-cases/unknown_argument.lcf")),
             ("arguments_too_many.lcf", include_str!("../routing-cases/arguments_too_many.lcf")),
             ("argument_twice.lcf", include_str!("../routing-cases/argument_twice.lcf")),
@@ -1095,6 +1104,42 @@ fn main(x: f64) -> () {{
         };
         assert_eq!(faults_of(&on_its_lane), below);
         assert_eq!(faults_of(&|_| ()), Vec::<String>::new());
+    }
+
+    /// Of two values into one output, the one that is not converted does not go through the pill of the other: it goes past it, above or below,
+    /// and into the output between the pill and its name (notation 2.2), whichever of the two comes first in the text and in the frame.
+    #[test]
+    fn a_value_not_converted_goes_past_the_pill_of_another() {
+        for (a, b, past) in [
+            ("f32", "f32", None),
+            ("f32", "f64", Some(("b", "a"))),
+            ("f64", "f32", Some(("a", "b"))),
+            ("f32", "Missing", Some(("b", "a"))),
+            ("Missing", "f32", Some(("a", "b"))),
+            ("f64", "Missing", None),
+            ("Missing", "f64", None),
+        ] {
+            for lines in ["    y = a\n    y = b\n", "    y = b\n    y = a\n"] {
+                let text = format!("labcraft 1\n\nfn two(a: {a}, b: {b}) -> (y: f64) {{\n{lines}}}\n");
+                let mut drawing = drawn_text(&text);
+                assert_eq!(super::faults(&drawing), Vec::<String>::new(), "{text}");
+                let Some((plain, converted)) = past else { continue };
+                let shapes = group_of(&mut drawing, converted).shapes.clone();
+                let pill = shapes.iter().find_map(|shape| match shape {
+                    Shape::Rect { x, y, width, height, .. } => Some((*x, *y, x + width, y + height)),
+                    _ => None,
+                });
+                let (_, top, right, bottom) = pill.expect("a pill");
+                let way = group_of(&mut drawing, plain).shapes.iter().find_map(|shape| match shape {
+                    Shape::Wire { points, .. } => points.last_chunk::<4>().copied(),
+                    _ => None,
+                });
+                let [from, beside, turn, end] = way.expect("a way past the pill");
+                assert!(from.1 == beside.1 && beside.0 == turn.0 && turn.1 == end.1, "{way:?}\n{text}");
+                assert!(beside.1 + 800 <= top || beside.1 - 800 >= bottom, "{way:?}\n{text}");
+                assert!(turn.0 >= right + 800 && top < turn.1 && turn.1 < bottom, "{way:?}\n{text}");
+            }
+        }
     }
 
     /// Two values that reach one terminal share only the way into it: the pill of the one, moved off its own way onto a

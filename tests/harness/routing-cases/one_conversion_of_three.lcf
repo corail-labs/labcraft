@@ -1,0 +1,9 @@
+labcraft 1
+
+fn one_conversion_of_three(a: f32, b: f64, c: f64, d: f32) -> (y: f64, z: f64) {
+    y = a
+    y = b
+    y = c
+    z = b
+    z = d
+}

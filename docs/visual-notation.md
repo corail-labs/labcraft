@@ -235,7 +235,11 @@ are the nodes that a `layout` section does not place (spec 11).
   a secondary error wire runs below the chain, when a node of the chain is on its way (in a body where the file
   places a node, see "The main chain in a placed body" below).
 - Two wires never share a segment: parallel wires are 8 units apart. Two values that reach one terminal share the
-  way into it: an input that reads several values, or a value bound twice, which `check` refuses.
+  way into it: an input that reads several values, or a value bound twice, which `check` refuses. A value bound twice
+  that is converted once (4.2) goes through its pill alone: the wire that is not converted goes past the pill, 16
+  above its middle, or below it when it comes from lower, and joins the way into the terminal between the pill and the
+  name. The pill then stands 8 further from the name, and the next terminal on that side of it 32 away, or 40 when a wire
+  goes past a pill there too.
 - **Narrow channels**. The channel between two columns is as wide as its vertical segments need,
   8 apart, with the conversion and field pills of its wires, the pills of the inline constants of the blocks
   it leads to, and a margin of 8 on each side: 16 with no vertical segment or one, 8 more for each other; beside a
@@ -864,7 +868,8 @@ colours are the developer's. The guidance, for whoever draws one:
   outward past the one before, 8 from it, or 4 above or below a block (3.2), so that each reads whole, in room that the
   block or the frame keeps for all of them. Between two pills, the wire is the one that enters the inner pill, that of the
   struct before a field, which says that this pill too reads a struct; past the nearest one, it is that of the field or of
-  the converted value ([2.7](diagram-editing.md)). A wire without a pill that ends there too stops at the outermost pill.
+  the converted value ([2.7](diagram-editing.md)). A wire without a pill that ends there too stops at the outermost pill;
+  that of a value bound twice goes past the pills instead (2.2).
 - **The wires of an array written at a terminal** (`station(bench, [a, b])`, `yield [a, b]`, `collect [a, b]`): the array is
   one box (2.7), and the wires of its elements end at its outer edge, at the height of the terminal, on whichever side of a
   block it stands. From the box to the terminal goes one short piece in the style of the array (4.1). The pill of a field or

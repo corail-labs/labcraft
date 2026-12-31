@@ -1314,6 +1314,8 @@ fn on_the_axis(graph: &Graph<'_>, node: Option<&usize>, sized: &Sized, (input, o
 /// The state of a body while it is placed: local indices are positions in the canonical order of the body.
 struct Body<'g> {
     graph: &'g Graph<'g>,
+    /// Its place in [`Graph::bodies`].
+    index: usize,
     nodes: &'g [usize],
     local: HashMap<usize, usize>,
     sized: Vec<&'g Sized>,
@@ -1427,6 +1429,14 @@ impl Body<'_> {
         }
     }
 
+    /// By wire: those that go into a terminal on the right past the pill of another one ([`crate::past_pills`]), with that terminal, and the
+    /// side of the pill they pass: under it when they start lower than the wire of the pill, so that the two do not cross.
+    fn past_pills(&self, wires: &[crate::graph::Wire]) -> BTreeMap<usize, (usize, Side)> {
+        let starts = |wire: usize| wires.get(wire).map_or(0, |wire| self.start_y(&wire.from));
+        let side = |wire: usize, other: usize| if starts(wire) > starts(other) { Side::Bottom } else { Side::Top };
+        crate::past_pills(self.graph, self.index).into_iter().map(|(wire, (terminal, first))| (wire, (terminal, side(wire, first)))).collect()
+    }
+
     /// How far the wires go up and down, summed: what the sweeps make small.
     fn score(&self, wires: &[crate::graph::Wire]) -> i64 {
         wires.iter().fold(0i64, |sum, wire| sum.saturating_add((self.start_y(&wire.from) - self.end_y(&wire.to)).abs()))
@@ -1450,6 +1460,7 @@ fn layout_body(
     let empty = Sized::new(0, 0, Vec::new());
     let mut body = Body {
         graph,
+        index,
         nodes,
         local: nodes.iter().enumerate().map(|(local, &node)| (node, local)).collect(),
         sized: nodes.iter().map(|&node| sized.get(node).unwrap_or(&empty)).collect(),
@@ -1835,6 +1846,14 @@ fn vertical(
             *slot = Some(index);
         }
     }
+    // By terminal on the right: whether a wire goes past its pill, above and below it.
+    let past_pills = body.past_pills(wires);
+    let mut passed = vec![(false, false); frame.right.len()];
+    for &(terminal, side) in past_pills.values() {
+        if let Some((above, below)) = passed.get_mut(terminal) {
+            *if side == Side::Bottom { below } else { above } = true;
+        }
+    }
     for list in slots {
         let prefer: Vec<Option<i64>> = list
             .iter()
@@ -1867,7 +1886,9 @@ fn vertical(
                 (has_axis && !any_error).then_some(-style::slot())
             })
             .collect();
-        let heights = resolve(&prefer, &pinned, &caps);
+        let passed_at = |slot: &crate::graph::Slot| slot.right.and_then(|right| passed.get(right).copied()).unwrap_or_default();
+        let gaps: Vec<i64> = list.iter().zip(list.iter().skip(1)).map(|(upper, lower)| slots_apart(passed_at(upper).1, passed_at(lower).0)).collect();
+        let heights = resolve(&prefer, &pinned, &caps, &gaps);
         for (slot, y) in list.iter().zip(heights) {
             if let Some(at) = slot.left.and_then(|index| left.get_mut(index)) {
                 *at = y;
@@ -1886,7 +1907,7 @@ fn vertical(
         Some(((column, column), (0, *ys.get(local)?)))
     });
     let axis = has_axis.then_some(0);
-    let plan = route::plan(&route::BodyIn {
+    let mut plan = route::plan(&route::BodyIn {
         ends: &ends,
         sources,
         columns: column_count,
@@ -1898,6 +1919,10 @@ fn vertical(
         vias,
         origin: 0,
     });
+    // The frame holds the way past a pill as it holds a track.
+    for ends in past_pills.keys().filter_map(|&wire| ends.get(wire).copied().flatten()) {
+        plan.hold((ends.to.approach, ends.to.approach));
+    }
     (members, left, right, plan)
 }
 
@@ -2264,10 +2289,12 @@ fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Ve
             End::Left(_) => None,
         }
     };
+    let past_pills = body.past_pills(&frame.wires);
     frame
         .wires
         .iter()
-        .map(|wire| {
+        .enumerate()
+        .map(|(index, wire)| {
             let (from_anchor, from) = wire_start(body, frame, left, &wire.from)?;
             let (to_anchor, mut to) = finish(&wire.to)?;
             // The end of a range whose two bounds are wires enters a place below its start (notation 5.1).
@@ -2280,6 +2307,11 @@ fn wire_ends(body: &Body<'_>, frame: &BodyOf, left: &[i64], right: &[i64]) -> Ve
             {
                 to.y += style::compact_pitch();
                 to.approach += style::compact_pitch();
+            }
+            // Past the pill of another wire, beside it, then to the height of the terminal between the two (notation 2.2).
+            if let Some(&(_, side)) = past_pills.get(&index) {
+                let approach = if side == Side::Bottom { to.y + beside_pill() } else { to.y - beside_pill() };
+                to = At { approach, foot: Some((to.x, to.y)), ..At::side(to.x - style::grid(), to.y, side) };
             }
             Some((from_anchor, from, to_anchor, to))
         })
@@ -2477,10 +2509,27 @@ fn ranks(members: &[Vec<usize>], chain_of: &[Option<(usize, i64)>]) -> HashMap<u
     ranks
 }
 
-/// The heights of the terminals of one list, from the top: each where it prefers, at least `SLOT` below the one before,
-/// a pinned one on the axis, none lower than its cap.
-pub(crate) fn resolve(prefer: &[Option<i64>], pinned: &[bool], caps: &[Option<i64>]) -> Vec<i64> {
+/// How far above or below a pill a wire of another value goes past it, from the middle of the pill: 8 from it, on the grid of 8.
+fn beside_pill() -> i64 {
+    size::up(style::pill_height() / 2 + style::wire_gap())
+}
+
+/// Between two terminals of one list, one above the other: more when a wire goes past the pill of the upper one `under` it, or past that of the
+/// lower one `over` it, so that it keeps 8 from what stands at the height of the other, and from the wire past the pill there.
+fn slots_apart(under: bool, over: bool) -> i64 {
+    let room = match (under, over) {
+        (false, false) => 0,
+        (true, true) => 2 * beside_pill() + style::wire_gap(),
+        _ => 2 * beside_pill(),
+    };
+    style::slot().max(room)
+}
+
+/// The heights of the terminals of one list, from the top: each where it prefers, at least as far below the one before as `gaps` says of
+/// the two, a pinned one on the axis, none lower than its cap.
+pub(crate) fn resolve(prefer: &[Option<i64>], pinned: &[bool], caps: &[Option<i64>], gaps: &[i64]) -> Vec<i64> {
     let count = prefer.len();
+    let gap = |above: usize| gaps.get(above).copied().unwrap_or_else(style::slot);
     // What has no preference goes after the one before it, or before the one after: the nearest known on each side,
     // found in one pass each way.
     let mut before: Vec<Option<(usize, i64)>> = vec![None; count];
@@ -2521,7 +2570,7 @@ pub(crate) fn resolve(prefer: &[Option<i64>], pinned: &[bool], caps: &[Option<i6
         if let Some(y) = heights.get_mut(index)
             && !pinned.get(index).copied().unwrap_or(false)
         {
-            *y = (*y).max(before + style::slot());
+            *y = (*y).max(before + gap(index - 1));
         }
     }
     // None lower than its cap: those above it go up with it.
@@ -2533,7 +2582,7 @@ pub(crate) fn resolve(prefer: &[Option<i64>], pinned: &[bool], caps: &[Option<i6
     for index in (0..count.saturating_sub(1)).rev() {
         let after = heights.get(index + 1).copied().unwrap_or(0);
         if let Some(y) = heights.get_mut(index) {
-            *y = (*y).min(after - style::slot());
+            *y = (*y).min(after - gap(index));
         }
     }
     heights

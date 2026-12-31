@@ -2084,10 +2084,12 @@ fn wire_groups(
     // outermost pill, and the piece between two pills is that of the wire that enters the inner one: so no wire is over the pill of another. Where
     // it is an element of an array written there, none is over the box of the array either: what enters it stops at its outer edge.
     let arrays = array_boxes(graph, body, sized);
+    let past_them = past_pills(graph, body);
     let no_pills = BTreeMap::new();
     for routed in routes {
         for (&wire, branch) in routed.wires.iter().zip(&routed.branches) {
-            let Some(&end) = branch.last() else { continue };
+            // One that goes past the pills reaches the terminal itself.
+            let Some(&end) = branch.last().filter(|_| !past_them.contains_key(&wire)) else { continue };
             let (row, array) = (rows.get(&end).unwrap_or(&no_pills), arrays.get(&wire).copied());
             let alone = row.len() == 1 && row.contains_key(&wire);
             if alone && array.is_none() {
@@ -2498,8 +2500,29 @@ fn overlapping(graph: &Graph<'_>, sized: &[size::Sized], placement: &place::Plac
         .collect()
 }
 
+/// By wire: those of `body` without a pill into a terminal on the right edge of its frame where another wire has one, with that terminal and the
+/// first wire of a pill there: a value bound twice, which `check` refuses, and converted once. They go into the terminal past the pills, which
+/// are not theirs (notation 2.2). Not those of an array written there, which all stop before its box (3.3).
+pub(crate) fn past_pills(graph: &Graph<'_>, body: usize) -> BTreeMap<usize, (usize, usize)> {
+    let Some(of) = graph.bodies.get(body) else { return BTreeMap::new() };
+    let mut first: HashMap<usize, usize> = HashMap::new();
+    let mut without = Vec::new();
+    for (index, wire) in of.wires.iter().enumerate() {
+        let graph::End::Right(terminal) = wire.to else { continue };
+        if of.right.get(terminal).is_none_or(|found| found.terminal.constant.is_some()) {
+            continue;
+        }
+        if graph.pills.contains_key(&(body, index)) {
+            first.entry(terminal).or_insert(index);
+        } else {
+            without.push((index, terminal));
+        }
+    }
+    without.into_iter().filter_map(|(index, terminal)| Some((index, (terminal, *first.get(&terminal)?)))).collect()
+}
+
 /// How far left of its terminal the pill of each wire into the right edge of the frame of `body` starts, by wire. The pills of the wires into
-/// one terminal (`yield [s.low, s.high]`) stand as those into one input do ([`size::beside`]).
+/// one terminal (`yield [s.low, s.high]`) stand as those into one input do ([`size::beside`]), 8 further where another wire comes in past them.
 pub(crate) fn right_pills(graph: &Graph<'_>, body: usize) -> BTreeMap<usize, i64> {
     let mut into: BTreeMap<usize, Vec<(usize, &graph::Pill)>> = BTreeMap::new();
     for (index, wire) in graph.bodies.get(body).into_iter().flat_map(|of| &of.wires).enumerate() {
@@ -2508,8 +2531,10 @@ pub(crate) fn right_pills(graph: &Graph<'_>, body: usize) -> BTreeMap<usize, i64
         }
     }
     let near = -style::terminal() / 2 - style::grid();
-    into.into_values()
-        .flat_map(|pills| {
+    let passed: HashSet<usize> = past_pills(graph, body).into_values().map(|(terminal, _)| terminal).collect();
+    into.into_iter()
+        .flat_map(|(terminal, pills)| {
+            let near = if passed.contains(&terminal) { near - style::grid() } else { near };
             let sizes = pills.iter().map(|(_, pill)| size::pill_size(&pill.text));
             let starts = size::beside(&mut Vec::new(), 0, near, sizes, labcraft_graph::BlockSide::Left);
             pills.into_iter().zip(starts).map(|((wire, _), start)| (wire, -start))

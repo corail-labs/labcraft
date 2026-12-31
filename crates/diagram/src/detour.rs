@@ -1155,7 +1155,7 @@ mod tests {
                 wires: vec![wire],
                 branches: vec![points.iter().map(|&(x, y)| (100 * x, 100 * y)).collect()],
                 junctions: Vec::new(),
-                right: vec![false],
+                right: vec![0],
                 via: false,
             };
             let (found, _) = around_nodes(scene, routes.iter().enumerate().map(routed).collect(), |routes| routes);
@@ -1332,7 +1332,7 @@ mod tests {
             wires: wires.to_vec(),
             branches: ways.iter().map(|way| hundredths(way)).collect(),
             junctions: hundredths(junctions),
-            right: vec![false; wires.len()],
+            right: vec![0; wires.len()],
             via: false,
         };
         let right = [(300, 150), (308, 150), (308, 216), (400, 216)];
@@ -1359,7 +1359,7 @@ mod tests {
                 wires: vec![0, 1],
                 branches: ways.iter().map(|way| hundredths(way)).collect(),
                 junctions: hundredths(&[junction]),
-                right: vec![false; 2],
+                right: vec![0; 2],
                 via: false,
             };
             let over = heights.map(|y| vec![(300, 150), (308, 150), (308, 84), (92, 84), (92, y), (292, y)]);
@@ -1442,7 +1442,7 @@ mod tests {
             wires: vec![0, 1],
             branches: vec![ahead.clone(), under],
             junctions: hundredths(&[leaves]),
-            right: vec![false; 2],
+            right: vec![0; 2],
             via: false,
         };
         let (found, _) = around_nodes(&case.scene(), vec![routed(over, (316, 150))], |routes| routes);
@@ -1461,7 +1461,7 @@ mod tests {
         let over = [(300, 150), (320, 150), (320, 84), (92, 84), (92, 252), (292, 252)];
         let short = [(300, 150), (312, 150), (312, 216), (284, 216), (284, 252), (292, 252)];
         let hundredths = |points: &[(i64, i64)]| -> Vec<(i64, i64)> { points.iter().map(|&(x, y)| (100 * x, 100 * y)).collect() };
-        let routed = Routed { wires: vec![0, 1], branches: vec![hundredths(&ahead), hundredths(&over)], right: vec![false; 2], ..Routed::default() };
+        let routed = Routed { wires: vec![0, 1], branches: vec![hundredths(&ahead), hundredths(&over)], right: vec![0; 2], ..Routed::default() };
         let (found, _) = around_nodes(&case.scene(), vec![routed], |routes| routes);
         assert_eq!(found[0].branches, [hundredths(&ahead), hundredths(&short)]);
     }

@@ -46,7 +46,8 @@ pub struct At {
     /// A terminal off its default side (spec 11.2): the wire leaves an output on the left or the top edge of its block by
     /// these points, around the block, to where the routing takes it, `(x, y)` on the right edge.
     pub head: Option<[(i64, i64); 3]>,
-    /// An input on the right edge of its block: the routing brings the wire down beside that edge, then into it here.
+    /// An input on the right edge of its block: the routing brings the wire down beside that edge, then into it here. Or a terminal on the
+    /// right edge of the frame that the wire reaches past the pill of another one (notation 2.2): it comes to its height between the two.
     pub foot: Option<(i64, i64)>,
     /// An input on the left, with the pills of its wires before it (notation 3.3).
     #[cfg_attr(feature = "serde", serde(default))]
@@ -254,8 +255,9 @@ pub struct Routed {
     pub wires: Vec<usize>,
     pub branches: Vec<Vec<(i64, i64)>>,
     pub junctions: Vec<(i64, i64)>,
-    /// By branch: whether it ends on the right edge of the frame.
-    pub right: Vec<bool>,
+    /// By branch: how many of its last points go with the right edge of the frame: the end of one that ends there, and the turn before it of
+    /// one that comes to its height past a pill ([`At::foot`]).
+    pub right: Vec<usize>,
     /// Whether it goes through the waypoints of the file.
     pub via: bool,
 }
@@ -266,10 +268,23 @@ impl Routed {
         if dx == 0 {
             return self;
         }
+        let mut turned = false;
         for (branch, &right) in self.branches.iter_mut().zip(&self.right) {
-            if let (true, Some(last)) = (right, branch.last_mut()) {
-                last.0 += dx;
+            let from = branch.len().saturating_sub(right);
+            branch.iter_mut().skip(from).for_each(|point| point.0 += dx);
+            // The turn past a pill goes with the pill: the wire goes on beside it to there.
+            if right > 1
+                && let Some(&(_, beside)) = from.checked_sub(1).and_then(|before| branch.get(before))
+                && let Some(&(turn, _)) = branch.get(from)
+            {
+                let kept = turns(branch);
+                branch.insert(from, (turn, beside));
+                *branch = simplify_keeping(std::mem::take(branch), &kept);
+                turned = true;
             }
+        }
+        if turned {
+            self.junctions = junctions(&self.branches);
         }
         self
     }
@@ -1670,7 +1685,7 @@ pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &dyn Channels) ->
             tail(&found.to, &mut points);
             out.wires.push(wire);
             out.branches.push(simplify(points));
-            out.right.push(found.to.side == Side::Left && found.to_column == plan.slots.len().saturating_sub(1));
+            out.right.push(on_the_right_edge(&found, plan.slots.len().saturating_sub(1)));
         }
         out.junctions = junctions(&out.branches);
         routed.push(out);
@@ -1695,7 +1710,7 @@ pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &dyn Channels) ->
             points.push((x, to.approach));
         }
         tail(&to, &mut points);
-        let right = found.to_column == plan.slots.len().saturating_sub(1);
+        let right = on_the_right_edge(&found, plan.slots.len().saturating_sub(1));
         // Into the net of its value, or the group of those of its value that go back.
         let at = match joins {
             Some(net) if net < plan.nets.len() => Some(net),
@@ -1723,6 +1738,11 @@ pub fn automatic(plan: &Plan, ends: &[Option<Ends>], channels: &dyn Channels) ->
         }
     }
     routed
+}
+
+/// How many of the last points of a wire go with the right edge of the frame, whose column is `last` ([`Routed::right`]).
+fn on_the_right_edge(ends: &Ends, last: usize) -> usize {
+    if ends.to_column == last { 1 + usize::from(ends.to.foot.is_some()) } else { 0 }
 }
 
 /// The routes of `automatic`, with the wires that the file gives waypoints, which turn clear of `walls` where they may,
@@ -1801,7 +1821,7 @@ fn through(plan: &Plan, ends: &[Option<Ends>], routed: &mut Vec<Routed>, walls: 
     let mut touched = std::collections::BTreeSet::new();
     let mut join = |routed: &mut Vec<Routed>, hosts: &mut std::collections::HashMap<(i64, i64), usize>, wire: usize, found: &Ends, points| {
         let source = (found.from.x, found.from.y);
-        let right = found.to_column == last_column;
+        let right = on_the_right_edge(found, last_column);
         match hosts.get(&source).copied().and_then(|at| Some((at, routed.get_mut(at)?))) {
             Some((at, other)) => {
                 other.wires.push(wire);
@@ -2350,6 +2370,17 @@ fn parts_of(mut first: usize, last: usize, mut each: impl FnMut(usize)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A frame drawn wider than its routes reach: the wire that goes past a pill turns where the pill then stands, and no other wire
+    /// moves its turn.
+    #[test]
+    fn a_turn_past_a_pill_goes_with_the_right_edge() {
+        let past = |turn: i64| vec![(0, 40), (24, 40), (24, 16), (turn, 16), (turn, 0), (turn + 8, 0)];
+        let level = |end: i64| vec![(0, 16), (end - 8, 16), (end - 8, 0), (end, 0)];
+        let plain = |end: i64| vec![(0, 20), (92, 20), (92, 0), (end, 0)];
+        let routed = Routed { wires: vec![0, 1, 2], branches: vec![past(92), level(100), plain(100)], right: vec![2, 2, 1], ..Routed::default() };
+        assert_eq!(routed.stretched(20).branches, [past(112), level(120), plain(120)]);
+    }
 
     #[test]
     fn a_jog_takes_the_free_height_nearest_its_middle() {
