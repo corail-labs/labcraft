@@ -219,7 +219,7 @@ mod tests {
     /// command line.
     #[test]
     fn the_programs_of_scenario_2_give_their_one_diagnostic() {
-        assert_eq!(TYPE_ERRORS.len(), 28);
+        assert_eq!(TYPE_ERRORS.len(), 29);
         for case in TYPE_ERRORS {
             let expected: serde_json::Value = serde_json::from_str(case.expected).unwrap();
             let mut names = Interner::new();

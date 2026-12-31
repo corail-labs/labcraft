@@ -137,13 +137,14 @@ fn the_nearest_name_is_one_that_the_file_can_write() {
     let fix = |inside: &str| {
         let found = folder.check(inside);
         let at = found.iter().find(|one| one["code"] == "LC2004").unwrap_or_else(|| panic!("{inside}: {found:?}"));
-        at["fixes"].as_array().unwrap().iter().map(|fix| fix["edits"][0]["text"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+        at["fixes"].as_array().into_iter().flatten().map(|fix| fix["edits"][0]["text"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
     };
     folder.file("meas/typed.lcf", caller("typed", "meas.rav", "scale"));
     assert_eq!(fix("meas"), ["meas.raw"]);
     // `raw` alone names nothing in a folder that has a name.
     folder.file("meas/typed.lcf", caller("typed", "rawe", "scale"));
     assert_eq!(fix("meas"), Vec::<String>::new());
+    folder.file("meas/typed.lcf", caller("typed", "meas.raw", "scale"));
     folder.file("bench_b/typed.lcf", caller("typed", "meass", "read_volts"));
     assert_eq!(fix("bench_b"), ["meas"]);
 }
