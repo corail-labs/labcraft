@@ -494,6 +494,21 @@ fn dialogs() -> Vec<(String, Open)> {
         let tab = harness.query_all_by_label("Project").map(|node| node.rect()).find(|rect| dialog.contains_rect(*rect)).expect("its tab");
         click_at(harness, tab.center(), Modifiers::NONE);
     });
+    more("the question of Reset all", |harness| {
+        // With each line that it can say.
+        for (key, value) in [
+            ("appearance.library_colors", json!({ "core": "#2563EB" })),
+            ("ai.policies", json!({ "claude": { "/benches/zz_bench": "edits" } })),
+            ("ai.enabled", json!(false)),
+        ] {
+            let set = json!({ "key": key, "value": value });
+            harness.state().host.session.borrow_mut().execute("settings.set", &set).unwrap();
+        }
+        steps(harness, 2);
+        harness.get_by_label("Settings…").click();
+        steps(harness, 4);
+        harness.get_by_label("Reset all…").click();
+    });
     more("Settings, moved to a corner", |harness| {
         harness.get_by_label("Settings…").click();
         steps(harness, 4);
@@ -536,7 +551,8 @@ const MODALS: [(&str, usize); 8] = [
     ("palette.rs", 1),
     // The form, and what holds the keys while it takes a picture, where nothing shows.
     ("report.rs", 2),
-    ("settings_dialog.rs", 1),
+    // The dialog, and the question of `Reset all…`.
+    ("settings_dialog.rs", 2),
     ("updates.rs", 1),
 ];
 

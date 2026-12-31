@@ -7,7 +7,7 @@ use egui::RichText;
 use kit_shell::dialog;
 use kit_shell::settings::{Answer, Control, Group, Row, Tab, View};
 use labcraft_engine::settings::{
-    GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Leaf, Stores, find, forget_policy, forget_project, kept_policies, kept_projects,
+    AI_ENABLED, GROUPS, KEYS, Key, Kind, LIBRARY_COLORS, Leaf, Stores, find, forget_policy, forget_project, kept_policies, kept_projects,
 };
 use serde_json::{Map, Value, json};
 
@@ -78,14 +78,23 @@ impl Dialog {
     }
 
     /// Shows the dialog when it is open: what to set. `project`: a project is open, whose store can be written;
-    /// `libraries`: those that `Library colors` lists; `functions`, those of the project, which a key that names one offers.
-    pub fn show(&mut self, ctx: &egui::Context, stores: &Stores, project: bool, libraries: &[String], functions: &[String]) -> Vec<Set> {
+    /// `libraries`: those that `Library colors` lists; `functions`, those of the project, which a key that names one offers;
+    /// `refused`: why the last write was refused, while the window says it: the dialog may hide its status bar.
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        stores: &Stores,
+        project: bool,
+        libraries: &[String],
+        functions: &[String],
+        refused: Option<&str>,
+    ) -> Vec<Set> {
         let mut asked = Vec::new();
         if !self.open {
             return asked;
         }
-        if !project {
-            self.project = false;
+        if !project && std::mem::take(&mut self.project) {
+            self.asking = false;
         }
         self.keyboard.before(ctx);
         // What `Reset all…` takes out of the store shown; none left, its question has nothing to ask.
@@ -123,7 +132,12 @@ impl Dialog {
             let groups = groups(stores, in_project, &self.search.to_lowercase(), functions);
             let picking = &mut self.picking;
             // The page takes what the header above it and `Close` under it leave.
-            let footer = dialog::FOOTER + ui.spacing().interact_size.y;
+            let refused = refused.map(|why| {
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                ui.painter().layout(why.to_owned(), font, kit_shell::theme::Tokens::of(ui.ctx()).danger, room.x)
+            });
+            let error = refused.as_ref().map_or(0.0, |why| dialog::GROUP + why.size().y);
+            let footer = error + dialog::FOOTER + ui.spacing().interact_size.y;
             let page = (height - (ui.cursor().top() - top) - footer).max(0.0);
             let answers = self.view.show(ui, page, &groups, "No setting holds what is typed", &mut |ui, id| {
                 let Some(key) = find(id) else { return };
@@ -143,12 +157,20 @@ impl Dialog {
                 self.picking = None;
             }
             asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project, functions)));
+            if let Some(why) = refused {
+                dialog::gap(ui, dialog::GROUP);
+                ui.label(why);
+            }
             dialog::gap(ui, dialog::FOOTER);
             // One line in a narrow window too: the two are short, and the page above has the room of one.
             ui.horizontal(|ui| {
                 // The other tab may be shown since the frame began.
                 let held = resets(stores, self.project);
-                let nothing = if self.project { "The project holds no setting to reset" } else { "You hold no setting to reset" };
+                let nothing = match (self.project, &stores.unread) {
+                    (false, _) => "You hold no setting to reset",
+                    (true, None) => "The project holds no setting to reset",
+                    (true, Some(_)) => "The settings of the project do not read: Problems says why",
+                };
                 let reset = ui.add_enabled(!held.is_empty(), egui::Button::new("Reset all…")).on_disabled_hover_text(nothing);
                 dialog::ring(ui, &reset);
                 if reset.clicked() {
@@ -238,14 +260,18 @@ fn resets(stores: &Stores, project: bool) -> Vec<&'static Key> {
 /// does not tell.
 fn question(keys: &[&Key], stores: &Stores, project: bool) -> Vec<String> {
     let first = match (keys.len(), project) {
-        (1, false) => "1 setting of this computer (User) goes back to its default.".to_owned(),
-        (many, false) => format!("{many} settings of this computer (User) go back to their defaults."),
-        (1, true) => "1 setting goes out of .labcraft/config.toml (Project): yours applies again, else its default.".to_owned(),
-        (many, true) => format!("{many} settings go out of .labcraft/config.toml (Project): yours apply again, else their defaults."),
+        (1, false) => "1 setting of this computer (User) will be reset.".to_owned(),
+        (many, false) => format!("{many} settings of this computer (User) will be reset."),
+        (1, true) => "1 setting of this project (Project) will be reset: yours applies again, else its default.".to_owned(),
+        (many, true) => format!("{many} settings of this project (Project) will be reset: yours apply again, else their defaults."),
     };
     let mut lines = vec![first];
     if keys.iter().any(|key| key.kind == Kind::LibraryColors) {
         lines.push("The colors you picked for the libraries go too.".to_owned());
+    }
+    // What the user allowed the agents is then in force again.
+    if keys.iter().any(|key| key.id == AI_ENABLED && shown(key, stores, project) == json!(false)) {
+        lines.push("AI agents, which you turned off, are on again.".to_owned());
     }
     let is_kept = |key: &Key| matches!(key.kind, Kind::Clients(_)) && stores.user.contains_key(key.id);
     if !project && KEYS.iter().any(is_kept) {
@@ -704,15 +730,22 @@ mod tests {
         stores.user.insert("ai.policies".to_owned(), json!({ "claude": { "/p": "edits" } }));
         assert!(resets(&stores, false).is_empty(), "only what the agents were allowed");
         stores.user.insert(labcraft_engine::settings::THEME.to_owned(), json!("dark"));
-        let one = "1 setting of this computer (User) goes back to its default. What you allowed the agents stays. This cannot be undone.";
+        let one = "1 setting of this computer (User) will be reset. What you allowed the agents stays. This cannot be undone.";
         assert_eq!(says(&stores, false), one);
+        stores.user.insert(AI_ENABLED.to_owned(), json!(false));
+        let off = "2 settings of this computer (User) will be reset. AI agents, which you turned off, are on again. \
+                   What you allowed the agents stays. This cannot be undone.";
+        assert_eq!(says(&stores, false), off);
+        stores.user.insert(AI_ENABLED.to_owned(), json!(true));
+        assert!(!says(&stores, false).contains("on again"), "on already");
+        stores.user.remove(AI_ENABLED);
         stores.user.remove("ai.policies");
         stores.user.insert(LIBRARY_COLORS.to_owned(), json!({ "core": "#2563EB", "io": "#2563EB" }));
-        let two = "2 settings of this computer (User) go back to their defaults. The colors you picked for the libraries go too. \
+        let two = "2 settings of this computer (User) will be reset. The colors you picked for the libraries go too. \
                    This cannot be undone.";
         assert_eq!(says(&stores, false), two);
         stores.project.insert(labcraft_engine::settings::DRAG_PANS.to_owned(), json!(true));
-        let project = "1 setting goes out of .labcraft/config.toml (Project): yours applies again, else its default. This cannot be undone.";
+        let project = "1 setting of this project (Project) will be reset: yours applies again, else its default. This cannot be undone.";
         assert_eq!(says(&stores, true), project);
         // A key in the store that may not hold it is not one that the command takes out.
         stores.user.insert(labcraft_engine::settings::OPERATOR_WINDOW.to_owned(), json!("main"));

@@ -340,7 +340,12 @@ the code” until they pick one. A change applies at once, by `settings.set`.
 `Reset all…`, at the left end of the last row, takes out every key that the store shown holds, whatever the search, the colours
 of the libraries included. A question comes first, since `Undo` does not bring a setting back: how many settings go and from
 which store, with `Cancel` and `Reset`; Escape closes it alone. What the user allowed the agents (their policies and their
-projects) stays: each has its `Remove`. The button is greyed, with the reason on hover, when that store holds nothing else.
+projects) stays: each has its `Remove`; when `AI agents` was off, the question says that it is on again. The question opens with the
+keyboard on `Cancel`, and `Close` has it after `Reset`. The button is greyed, with the reason on hover, when that store holds
+nothing else.
+
+A write that is refused (a `config.toml` that cannot be written) is said above the last row of the dialog, as in the status bar,
+which the dialog may hide.
 
 `Close`, the cross at the right of the title or Escape closes the dialog, and what had the keyboard as it opened has it again. The search has the keyboard as the dialog opens, and Enter leaves it there. Tab
 stops once on each control: on a segmented control it stops on the name in force, and an arrow goes to the next name and
