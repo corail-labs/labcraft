@@ -329,3 +329,14 @@ fn a_drag_of_the_title_moves_the_dialog_within_its_window() {
         assert!((at(&harness).min - centre.min).length() <= 1.0, "opens at the centre again");
     }
 }
+
+/// `Close` is at the right end, 16 from the edge, also in a window as narrow as the column of the project.
+#[test]
+fn close_is_at_the_right_end_in_a_wide_window_and_in_a_column() {
+    for size in [[1280.0, 720.0], [340.0, 800.0], [280.0, 800.0]] {
+        let harness = opened_in(size, 1.0, prefs_with("appearance.theme", json!("light")));
+        let dialog = harness.ctx.memory(|memory| memory.area_rect(egui::Id::unique("ide-settings"))).unwrap();
+        let close = harness.get_by_role_and_label(Role::Button, "Close").rect();
+        assert!((dialog.right() - close.right() - 16.0).abs() <= 1.5, "{size:?}: {close:?} in {dialog:?}");
+    }
+}

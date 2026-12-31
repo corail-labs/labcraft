@@ -131,12 +131,10 @@ impl Dialog {
             }
             asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project, functions)));
             dialog::gap(ui, dialog::FOOTER);
-            dialog::buttons(ui, |ui, side| {
-                if side == dialog::Side::End {
-                    let button = ui.button("Close");
-                    dialog::ring(ui, &button);
-                    close |= button.clicked();
-                }
+            dialog::end(ui, |ui| {
+                let button = ui.button("Close");
+                dialog::ring(ui, &button);
+                close |= button.clicked();
             });
         });
         if close || modal.should_close() {
