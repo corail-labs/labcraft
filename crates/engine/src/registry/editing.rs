@@ -1731,7 +1731,10 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.add_yield",
             "Add yield",
             "Add an output to a `match`, a `handle` or an `events`, that one arm yields",
-            "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, a constant, or `?`, a hole in that arm too; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `y` is its height, in tabs; an `error` that is the first one of the structure stays on the bottom line and takes none (`params.invalid`). `names.output` gives its output.",
+            imports_its_library!(
+                "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, a constant, or `?`, a hole in that arm too; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `y` is its height, in tabs; an `error` that is the first one of the structure stays on the bottom line and takes none (`params.invalid`). `names.output` gives its output.",
+                "constant"
+            ),
             object(
                 &[
                     ("file", string(FILE)),

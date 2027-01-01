@@ -312,3 +312,55 @@ fn a_collect_or_a_last_of_a_constant_of_a_library_brings_its_use() {
         "use serial\n\nfn f(xs: [f64]) -> () {\n    #l: a, stop = for v in xs, carry a = 0 {\n        last serial.StopBits.Two\n    }\n}\n",
     );
 }
+
+fn add_yield(value: &str, name: Option<&str>) -> Op {
+    Op::StructureAddYield {
+        file: FILE.to_owned(),
+        structure: "#m".to_owned(),
+        arm: "true".to_owned(),
+        value: value.to_owned(),
+        name: name.map(str::to_owned),
+        y: None,
+    }
+}
+
+#[test]
+fn a_yield_of_a_constant_of_a_library_brings_its_use() {
+    // `structure.add_yield` takes a constant as `structure.add_collect` does (#1476).
+    let before = "fn f(c: bool) -> () {\n    #m: _ = match c {\n        true => {\n        }\n        false => {\n        }\n    }\n}\n";
+    gives(
+        before,
+        add_yield("serial.StopBits.Two", None),
+        "use serial\n\nfn f(c: bool) -> () {\n    #m: value = match c {\n        true => yield serial.StopBits.Two\n        false => yield ?\n    }\n}\n",
+    );
+    gives(
+        before,
+        add_yield("visa.read", None),
+        "use visa\n\nfn f(c: bool) -> () {\n    #m: value = match c {\n        true => yield visa.read\n        false => yield ?\n    }\n}\n",
+    );
+    // A name that the caller gives is never renamed behind their back.
+    refused(before, add_yield("serial.StopBits.Two", Some("serial")), "name.taken");
+}
+
+#[test]
+fn a_value_named_after_the_library_of_a_yield_is_renamed() {
+    // R-1, on the output of the structure itself, with its reader.
+    let before = "fn f(c: bool, x: f64) -> (y: f64) {\n    #m: serial = match c {\n        true => yield x\n        false => yield x\n    }\n    y = serial\n}\n";
+    let edited = gives(
+        before,
+        add_yield("serial.StopBits.Two", None),
+        "use serial\n\nfn f(c: bool, x: f64) -> (y: f64) {\n    #m: serial2, value = match c {\n        true => yield (x, serial.StopBits.Two)\n        false => yield (x, ?)\n    }\n    y = serial2\n}\n",
+    );
+    assert_eq!(renamed(&edited), [("serial", "serial2")]);
+    // The name that the command gives comes first (commands.md 9.2).
+    let edited = gives(
+        before,
+        add_yield("serial.StopBits.Two", Some("serial2")),
+        "use serial\n\nfn f(c: bool, x: f64) -> (y: f64) {\n    #m: serial3, serial2 = match c {\n        true => yield (x, serial.StopBits.Two)\n        false => yield (x, ?)\n    }\n    y = serial3\n}\n",
+    );
+    assert_eq!(renamed(&edited), [("serial", "serial3")]);
+    // An input keeps its name, so the command is refused.
+    let input = "fn f(c: bool, serial: f64) -> () {\n    #m: _ = match c {\n        true => {\n        }\n        false => {\n        }\n    }\n}\n";
+    let error = refused(input, add_yield("serial.StopBits.Two", None), "name.taken");
+    assert!(error.message.contains("signature.rename"), "{}", error.message);
+}

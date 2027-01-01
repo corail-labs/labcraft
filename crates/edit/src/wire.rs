@@ -615,6 +615,9 @@ pub(crate) fn add_yield(
         (Operand::Hole(edit.id()), "value".to_owned())
     } else {
         let constant = crate::add::read_short_constant(edit, judge, text)?;
+        // A constant that names a library brings its `use`, and renames a value of that name (commands.md 9.2).
+        // This comes first: until then, the path reads that value.
+        crate::imports::import_operand(edit, judge, &constant, name.map(str::trim), edited)?;
         // A path that reads a value of the function (`w.v`, `x.volts`) is no constant: as `constant.set`, refused.
         if crate::constant::reads_a_value(edit.body_function()?, &constant) {
             return Err(EditError::invalid(
