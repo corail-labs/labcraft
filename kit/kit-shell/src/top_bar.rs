@@ -10,6 +10,7 @@
 //! menus are data (`craft-menu`), laid out by the host for its platform and drawn here; an entry chosen comes back
 //! through the command queue of the runtime, not from the bar.
 
+use kit_i18n::{en, text, tf, tl};
 use std::hash::{Hash as _, Hasher as _};
 
 use craft_menu::{MenuBar, MenuBarUi};
@@ -358,7 +359,7 @@ pub fn column(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
             answers.extend(bar.tools.iter().filter_map(|tool| self::tool(ui, tool)));
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(0.0), COLUMN_FIELD_HEIGHT), egui::Sense::hover());
             // The project is over it already.
-            if Hover::new(SEARCH, bar.palette_key).on(field(ui, rect, None, bar.palette_key)).clicked() {
+            if Hover::new(text(SEARCH), bar.palette_key).on(field(ui, rect, None, bar.palette_key)).clicked() {
                 answers.push(Answer::OpenPalette);
             }
         });
@@ -384,10 +385,10 @@ pub fn column(ui: &mut egui::Ui, bar: &Bar) -> Vec<Answer> {
 
 /// Undo and redo.
 fn history(ui: &mut egui::Ui, bar: &Bar, answers: &mut Vec<Answer>) {
-    if icon::button(ui, Icon::Undo, bar.undo.0, &hover("Undo", bar.undo.1.as_deref())).clicked() {
+    if icon::button(ui, Icon::Undo, bar.undo.0, &hover(tl!("Undo"), bar.undo.1.as_deref(), tl!("Nothing to undo"))).clicked() {
         answers.push(Answer::Undo);
     }
-    if icon::button(ui, Icon::Redo, bar.redo.0, &hover("Redo", bar.redo.1.as_deref())).clicked() {
+    if icon::button(ui, Icon::Redo, bar.redo.0, &hover(tl!("Redo"), bar.redo.1.as_deref(), tl!("Nothing to redo"))).clicked() {
         answers.push(Answer::Redo);
     }
 }
@@ -404,7 +405,7 @@ fn jumps(ui: &mut egui::Ui, bar: &Bar, answers: &mut Vec<Answer>) {
 
 /// The mark of the IDE, 20 points square as the icons of the bars at the sides, named `NAME logo` for the readers of the screen.
 pub(crate) fn mark(ui: &mut egui::Ui, mark: &egui::ImageSource<'_>, name: &str) {
-    ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(20.0)).alt_text(format!("{name} logo")));
+    ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(20.0)).alt_text(tf!("{name} logo", name)));
 }
 
 /// The start of the bar: the mark, the name, the house, the menus, undo and redo, Back and Forward; then, in
@@ -424,7 +425,7 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
             ui.label(RichText::new(bar.name).strong());
         });
         drawn.part(ui, Part::Home, |ui| {
-            if icon::button(ui, Icon::Home, true, "Start page").clicked() {
+            if icon::button(ui, Icon::Home, true, tl!("Start page")).clicked() {
                 answers.push(Answer::Home);
             }
         });
@@ -441,7 +442,7 @@ fn leading(ui: &mut egui::Ui, bar: &Bar, drawn: &mut Drawn) -> Vec<Answer> {
         drawn.leading = ui.cursor().left() - from;
         // The middle: the project, and the field of the palette.
         // Centred on the window as in VS Code, and narrow enough to leave empty bar on both sides to move the window.
-        let hover = Hover { says: bar.path, ..Hover::new(SEARCH, bar.palette_key) };
+        let hover = Hover { says: bar.path, ..Hover::new(text(SEARCH), bar.palette_key) };
         let room = ui.available_rect_before_wrap();
         // An icon too where the field has no room, in a window that is not narrow: the search is always on the bar.
         let clicked = match field_rect(room, ui.ctx().content_rect().center().x).filter(|_| whole && !bar.narrow) {
@@ -470,7 +471,7 @@ fn field(ui: &mut egui::Ui, rect: egui::Rect, project: Option<&str>, key: Option
     let font = egui::TextStyle::Body.resolve(ui.style());
     let width = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), tokens.text_weak).size().x;
     // What it does is never cut: said shorter, else by the magnifying glass alone. Its hover says it whole, with the key.
-    let says = [SEARCH, SEARCH_SHORT].into_iter().find(|says| width(says) <= room.width()).unwrap_or_default();
+    let says = [SEARCH, SEARCH_SHORT].into_iter().map(text).find(|says| width(says) <= room.width()).unwrap_or_default();
     let (text, colour) = project.map_or((says, tokens.text_weak), |project| (project, tokens.text));
     if let Some(key) = key {
         // The project keeps a third of the field at least, and what the field does its whole width.
@@ -481,7 +482,7 @@ fn field(ui: &mut egui::Ui, rect: egui::Rect, project: Option<&str>, key: Option
     line.wrap = egui::text::TextWrapping::truncate_at_width(room.width().max(0.0));
     let galley = ui.painter().layout_job(line);
     ui.painter().galley(egui::pos2(room.left(), room.center().y - galley.size().y / 2.0), galley, colour);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, SEARCH));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kit_i18n::text(SEARCH)));
     response
 }
 
@@ -573,17 +574,17 @@ fn field_rect(free: egui::Rect, window_centre: f32) -> Option<egui::Rect> {
     Some(egui::Rect::from_center_size(egui::pos2(centre, free.center().y), Vec2::new(width, FIELD_HEIGHT)))
 }
 
-fn hover(what: &str, detail: Option<&str>) -> String {
+fn hover(what: &str, detail: Option<&str>, nothing: &str) -> String {
     match detail {
-        Some(detail) => format!("{what}: {detail}"),
-        None => format!("Nothing to {}", what.to_lowercase()),
+        Some(detail) => tf!("{what}: {detail}", what, detail),
+        None => nothing.to_owned(),
     }
 }
 
 /// What the field of the palette does.
-const SEARCH: &str = "Search or run a command";
+const SEARCH: &str = en!("Search or run a command");
 /// The same, in a field too narrow for it.
-const SEARCH_SHORT: &str = "Search";
+const SEARCH_SHORT: &str = en!("Search");
 /// The empty bar kept to move the window, however narrow it is.
 const LEAST_DRAG_ROOM: f32 = 32.0;
 /// The field of the palette: its widest, its narrowest before it is an icon, its height.

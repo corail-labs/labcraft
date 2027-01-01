@@ -4,6 +4,7 @@
 //! gives the actions as palette entries, and runs what comes back.
 
 use egui::{Align, Layout, RichText, Vec2};
+use kit_i18n::{tf, tl};
 
 use crate::key::Hover;
 use crate::palette::{Entry, State};
@@ -144,7 +145,7 @@ pub(crate) fn cell(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui
 fn side(ui: &mut egui::Ui, page: &Page, chosen: &mut Option<Chosen>) {
     ui.horizontal(|ui| {
         if let Some(mark) = &page.mark {
-            ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(28.0)).alt_text(format!("{} logo", page.title)));
+            ui.add(egui::Image::new(mark.clone()).fit_to_exact_size(Vec2::splat(28.0)).alt_text(tf!("{title} logo", title = page.title)));
         }
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -222,15 +223,15 @@ fn main(ui: &mut egui::Ui, page: &Page, chosen: &mut Option<Chosen>) {
         ui.add_space(16.0);
     }
     if !page.recent.is_empty() {
-        heading(ui, "Recent");
+        heading(ui, tl!("Recent"));
         ui.add_space(4.0);
         recent(ui, page.recent, chosen);
         ui.add_space(16.0);
     }
     if !page.learn.is_empty() {
         ui.horizontal_wrapped(|ui| {
-            heading(ui, "Learn");
-            ui.label(RichText::new("short pages, in the browser").weak());
+            heading(ui, tl!("Learn"));
+            ui.label(RichText::new(tl!("short pages, in the browser")).weak());
         });
         ui.add_space(4.0);
         learn(ui, page.learn, chosen);
@@ -239,7 +240,7 @@ fn main(ui: &mut egui::Ui, page: &Page, chosen: &mut Option<Chosen>) {
     if page.examples.is_empty() {
         return;
     }
-    heading(ui, "Examples");
+    heading(ui, tl!("Examples"));
     ui.add_space(4.0);
     for (index, example) in page.examples.iter().enumerate() {
         ui.horizontal_wrapped(|ui| {
@@ -287,7 +288,7 @@ fn recent(ui: &mut egui::Ui, recent: &[Recent], chosen: &mut Option<Chosen>) {
                 *chosen = Some(Chosen::Recent(index));
             }
             if gone {
-                ui.label(RichText::new("not found").small().italics().weak());
+                ui.label(RichText::new(tl!("not found")).small().italics().weak());
             }
         });
         ui.add(egui::Label::new(RichText::new(&project.path).small().weak()).truncate());

@@ -2,6 +2,7 @@
 //! panel, and a menu ⋮ of them, which a right click opens too. The header may be dragged: the host makes of it a move of the panel.
 
 use egui::{Id, Rect, Sense, Vec2};
+use kit_i18n::tf;
 
 use crate::icon::{self, Icon};
 use crate::key::Hover;
@@ -39,15 +40,23 @@ pub struct Add<'a> {
     pub rows: &'a mut dyn FnMut(&mut egui::Ui),
 }
 
-/// Draws the ground and the header of the panel `title` in the whole of `ui`. `keyed`: the panel has the keyboard. `rows` draws the
+/// Draws the ground and the header of the panel `title` in the whole of `ui`; `id` tells it from the others, whatever the language. `keyed`: the panel has the keyboard. `rows` draws the
 /// rows of its menu.
-pub fn show(ui: &mut egui::Ui, title: &str, keyed: bool, actions: &[Action<'_>], add: Option<Add<'_>>, mut rows: impl FnMut(&mut egui::Ui)) -> Shown {
+pub fn show(
+    ui: &mut egui::Ui,
+    id: &str,
+    title: &str,
+    keyed: bool,
+    actions: &[Action<'_>],
+    add: Option<Add<'_>>,
+    mut rows: impl FnMut(&mut egui::Ui),
+) -> Shown {
     // As the other panels, inside the line that the dock draws.
     let room = ui.max_rect().shrink(EDGE);
     let tokens = Tokens::of(ui.ctx());
     ui.painter().rect_filled(room, f32::from(RADIUS), tokens.chrome);
     let band = Rect::from_min_size(room.min, Vec2::new(room.width(), HEIGHT));
-    let response = ui.interact(band, ui.scope_id().with(("header", title)), Sense::click_and_drag());
+    let response = ui.interact(band, ui.scope_id().with(("header", id)), Sense::click_and_drag());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
     // The buttons, from the end of the header.
     let button = Rect::from_center_size(egui::pos2(band.right() - 18.0, band.center().y), Vec2::splat(ui.spacing().interact_size.y));
@@ -82,7 +91,7 @@ pub fn show(ui: &mut egui::Ui, title: &str, keyed: bool, actions: &[Action<'_>],
         egui::Popup::menu(&opens).show(add.rows);
     }
     let mut place = ui.new_child(egui::UiBuilder::new().max_rect(button));
-    let menu = icon::button(&mut place, Icon::Menu, true, &format!("Menu of {title}"));
+    let menu = icon::button(&mut place, Icon::Menu, true, &tf!("Menu of {title}", title));
     buttons.push(menu.id);
     ui.data_mut(|data| data.insert_temp(own, buttons));
     egui::Popup::menu(&menu).show(&mut rows);
@@ -108,7 +117,7 @@ mod tests {
                 let action = |icon, name, enabled| Action { icon, name, hover: name.into(), enabled };
                 let actions = [action(Icon::CollapseAll, "Collapse", true), action(Icon::Fold, "Fold", false)];
                 let mut rows = |_: &mut egui::Ui| {};
-                let shown = show(&mut panel, TITLE, *keyed, &actions, Some(Add { hover: "Add", rows: &mut rows }), |_| {});
+                let shown = show(&mut panel, "project", TITLE, *keyed, &actions, Some(Add { hover: "Add", rows: &mut rows }), |_| {});
                 *chosen = chosen.or(shown.chosen);
                 // A field of the panel, whose id must not change with the icons.
                 panel.scope_builder(egui::UiBuilder::new().max_rect(shown.body), |ui| {

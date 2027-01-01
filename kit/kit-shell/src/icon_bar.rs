@@ -3,6 +3,7 @@
 //! folds its area; so is a drag of an icon, which the host makes a move of the view.
 
 use egui::{Rect, Response, Sense, Vec2};
+use kit_i18n::{tf, tl};
 
 use crate::icon::{self, Icon};
 use crate::key::Hover;
@@ -20,6 +21,8 @@ const LEAST: f32 = 24.0;
 /// A view that the bar serves.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
+    /// What tells it from the others of its bar, whatever the language of its name.
+    pub id: String,
     pub icon: Icon,
     pub name: String,
     /// What it shows, in a sentence.
@@ -100,7 +103,7 @@ pub fn show(ui: &mut egui::Ui, name: &str, items: &[Item], reset: bool) -> Optio
 }
 
 fn one(ui: &mut egui::Ui, item: &Item, rect: Rect) -> Response {
-    let response = ui.interact(rect, ui.scope_id().with(("icon", item.name.as_str())), Sense::click_and_drag());
+    let response = ui.interact(rect, ui.scope_id().with(("icon", item.id.as_str())), Sense::click_and_drag());
     let tokens = Tokens::of(ui.ctx());
     button(ui, &response, rect, item.icon, item.shown, &tokens);
     if let Some(badge) = &item.badge {
@@ -138,7 +141,7 @@ fn button(ui: &egui::Ui, response: &Response, rect: Rect, icon: Icon, shown: boo
 fn more(ui: &mut egui::Ui, bar: &str, rect: Rect) -> Response {
     let response = ui.interact(rect, ui.scope_id().with("more"), Sense::click());
     button(ui, &response, rect, Icon::More, false, &Tokens::of(ui.ctx()));
-    let name = format!("Icons of the {}", bar.to_lowercase());
+    let name = tf!("Icons of the {bar}", bar = bar.to_lowercase());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     response.on_hover_text(name)
 }
@@ -155,7 +158,7 @@ fn choose(ui: &mut egui::Ui, items: &[Item], reset: bool, answer: &mut Option<An
     if !items.is_empty() {
         ui.separator();
     }
-    if ui.add_enabled(reset, egui::Button::new("Reset the bar")).clicked() {
+    if ui.add_enabled(reset, egui::Button::new(tl!("Reset the bar"))).clicked() {
         *answer = Some(Answer::Reset);
         ui.close();
     }

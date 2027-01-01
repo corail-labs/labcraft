@@ -6,6 +6,7 @@
 //! readers of the screen.
 
 use egui::{Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
+use kit_i18n::{en, text, tf, tl};
 
 use crate::icon::{self, Icon};
 use crate::key::Hover;
@@ -96,7 +97,7 @@ const BETWEEN: f32 = 6.0;
 pub fn show(ui: &mut egui::Ui, planned: &Planned<'_>) -> Option<Asked> {
     let mut asked = None;
     let low = ui.available_height() < LOW;
-    egui::ScrollArea::vertical().id_salt(("kit-shell-planned", planned.name)).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("kit-shell-planned", planned.link)).auto_shrink([false, false]).show(ui, |ui| {
         let width = ui.available_width();
         if width < if low { WIDE_FOR_TWO } else { WIDE } {
             will(ui, planned);
@@ -145,10 +146,10 @@ fn will(ui: &mut egui::Ui, planned: &Planned<'_>) {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
         icon::paint(ui, rect, planned.icon, tokens.text);
         ui.label(RichText::new(planned.name).heading().strong());
-        pill(ui, "Planned");
+        pill(ui, tl!("Planned"));
     });
     ui.add_space(6.0);
-    ui.label("What it will do:");
+    ui.label(tl!("What it will do:"));
     for will in planned.will {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -163,7 +164,7 @@ fn will(ui: &mut egui::Ui, planned: &Planned<'_>) {
 /// What works today, its buttons, and the link.
 fn today(ui: &mut egui::Ui, planned: &Planned<'_>) -> Option<Asked> {
     let mut asked = None;
-    ui.label(RichText::new("Today").strong());
+    ui.label(RichText::new(tl!("Today")).strong());
     if !planned.today.is_empty() {
         ui.label(planned.today);
     }
@@ -175,7 +176,7 @@ fn today(ui: &mut egui::Ui, planned: &Planned<'_>) -> Option<Asked> {
         }
     });
     ui.add_space(10.0);
-    if prose::link(ui, "Follow it on GitHub", planned.link) {
+    if prose::link(ui, tl!("Follow it on GitHub"), planned.link) {
         asked = Some(Asked::Follow);
     }
     asked
@@ -215,11 +216,11 @@ fn pill(ui: &mut egui::Ui, word: &str) {
 fn sketch(ui: &mut egui::Ui, sketch: &Sketch<'_>, width: f32) {
     let tokens = Tokens::of(ui.ctx());
     let faint = tokens.text_weak.gamma_multiply(0.8);
-    let title = ui.painter().layout_no_wrap(NOT_REAL.to_owned(), egui::TextStyle::Small.resolve(ui.style()), tokens.text_weak);
+    let title = ui.painter().layout_no_wrap(text(NOT_REAL).to_owned(), egui::TextStyle::Small.resolve(ui.style()), tokens.text_weak);
     let rows: f32 = sketch.rows.iter().map(|row| height(ui, row) + BETWEEN).sum();
     let size = vec2(width, title.size().y / 2.0 + 2.0 * INSIDE.y + rows - BETWEEN);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("{NOT_REAL}: {}", sketch.says)));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tf!("A sketch, not the real panel: {says}", says = sketch.says)));
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -231,15 +232,15 @@ fn sketch(ui: &mut egui::Ui, sketch: &Sketch<'_>, width: f32) {
     ui.painter().rect(on_line, on_line.height() / 2.0, tokens.chrome, Stroke::new(1.0, tokens.border), StrokeKind::Inside);
     ui.painter().galley(on_line.center() - title.size() / 2.0, title.clone(), tokens.text_weak);
     let mut top = rect.top() + title.size().y / 2.0 + INSIDE.y;
-    for row in sketch.rows {
+    for (at, row) in sketch.rows.iter().enumerate() {
         let place = Rect::from_min_size(pos2(rect.left() + INSIDE.x, top), vec2(rect.width() - 2.0 * INSIDE.x, height(ui, row)));
-        paint(ui, place, row, &tokens, faint);
+        paint(ui, at, place, row, &tokens, faint);
         top = place.bottom() + BETWEEN;
     }
 }
 
 /// What a sketch says of itself.
-const NOT_REAL: &str = "A sketch, not the real panel";
+const NOT_REAL: &str = en!("A sketch, not the real panel");
 /// The height of a bar that stands for a text.
 const BAR: f32 = 9.0;
 
@@ -254,8 +255,8 @@ fn height(ui: &egui::Ui, row: &Row<'_>) -> f32 {
     }
 }
 
-/// Paints a row of a sketch in `place`.
-fn paint(ui: &egui::Ui, place: Rect, row: &Row<'_>, tokens: &Tokens, faint: Color32) {
+/// Paints the row `at` of a sketch in `place`.
+fn paint(ui: &egui::Ui, at: usize, place: Rect, row: &Row<'_>, tokens: &Tokens, faint: Color32) {
     let painter = ui.painter().with_clip_rect(place.intersect(ui.clip_rect()));
     let line = Stroke::new(1.0, tokens.border);
     let text = |at: Pos2, align: egui::Align2, text: &str, style: egui::TextStyle| {
@@ -290,7 +291,7 @@ fn paint(ui: &egui::Ui, place: Rect, row: &Row<'_>, tokens: &Tokens, faint: Colo
             };
             let (over, under) = (laid(name, egui::TextStyle::Body), laid(detail, egui::TextStyle::Small));
             if over.elided || under.elided {
-                ui.interact(place, ui.scope_id().with(("card", name)), Sense::hover()).on_hover_text(format!("{name}\n{detail}"));
+                ui.interact(place, ui.scope_id().with(("card", at)), Sense::hover()).on_hover_text(format!("{name}\n{detail}"));
             }
             let lowest = place.bottom() - 6.0 - under.size().y;
             painter.galley(place.left_top() + vec2(10.0, 6.0), over, faint);

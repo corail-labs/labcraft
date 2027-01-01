@@ -6,6 +6,7 @@
 //! The window is placed when it opens, at the place the caller gives; from then on its place and its size are the
 //! user's. A window placed at every pass would not stay maximized: the runtime would send it its place back.
 
+use kit_i18n::tf;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -94,7 +95,7 @@ pub fn show(ui: &mut egui::Ui, salt: impl Hash + Debug, document: &Document<'_>,
 
 /// The button that leads back to the main window, named `name`, whose text is at most `most` wide.
 fn back_to(ui: &mut egui::Ui, name: &str, most: f32) -> egui::Response {
-    let says = format!("Bring the window of {name} to the front");
+    let says = tf!("Bring the window of {name} to the front", name);
     icon::button_text(ui, Icon::Back, name, most, says.as_str().into())
 }
 

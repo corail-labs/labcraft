@@ -15,6 +15,7 @@ craft-ui-contract = { workspace = true }
 craft-ui-shell = { workspace = true }
 egui = { workspace = true }
 egui_extras = { workspace = true }
+kit-i18n = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]

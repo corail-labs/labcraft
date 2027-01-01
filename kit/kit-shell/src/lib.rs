@@ -42,3 +42,4 @@ pub mod status;
 pub mod theme;
 pub mod toolbar;
 pub mod top_bar;
+pub mod words;

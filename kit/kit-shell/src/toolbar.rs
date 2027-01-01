@@ -2,13 +2,14 @@
 //! room for are in a menu "…" at its end, in their order, with their names and their keys.
 
 use egui::{Response, UiBuilder};
+use kit_i18n::{en, text};
 
 use crate::icon::{self, Icon};
 use crate::key::Hover;
 use crate::theme::Tokens;
 
 /// The name of the button of the menu, for its hover and the readers of the screen.
-pub const MORE: &str = "More buttons";
+pub const MORE: &str = en!("More buttons");
 /// The room that a line between two groups takes.
 const APART: f32 = 6.0;
 /// Between two views, and around them inside the line of their group.
@@ -198,7 +199,7 @@ pub fn show<T: Clone>(ui: &mut egui::Ui, views: &[Tool<'_, T>], groups: &[Vec<To
     }
     // Its id does not go by the number of buttons before it: the menu stays open while the row gets wider or narrower.
     let id = ui.scope_id().with("more");
-    let more = ui.scope_builder(UiBuilder::new().scope_id(id), |ui| icon::button(ui, Icon::More, true, MORE)).inner;
+    let more = ui.scope_builder(UiBuilder::new().scope_id(id), |ui| icon::button(ui, Icon::More, true, text(MORE))).inner;
     if in_menu.iter().any(|view| view.look.on() == Some(true)) {
         lit = Some(more.id);
     }

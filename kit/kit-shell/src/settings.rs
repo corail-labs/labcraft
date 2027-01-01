@@ -7,6 +7,7 @@
 //! turns into a strip of tabs when the view is narrow, and labels of one width.
 
 use egui::{Align, Key, Label, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use kit_i18n::{tf, tl};
 
 use crate::dialog::{GROUP, GROUP_TITLE, ROW, TIGHT, gap, ring};
 use crate::theme::{RADIUS, Tokens};
@@ -263,7 +264,7 @@ fn show_row(ui: &mut Ui, row: &Row, list: &mut dyn FnMut(&mut Ui, &'static str),
         ui.painter().rect_filled(bar, 1.0, tokens.accent);
         // Wider than the bar, to be reached by the pointer.
         let reach = ui.interact(bar.expand2(vec2(3.0, 0.0)), ui.scope_id().with((row.key, "held")), Sense::hover());
-        reach.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("{}: changed", row.title)));
+        reach.widget_info(|| WidgetInfo::labeled(Role::Image, true, tf!("{title}: changed", title = row.title)));
         reach.on_hover_text(held);
     }
 }
@@ -339,7 +340,7 @@ fn control(ui: &mut Ui, row: &Row, answers: &mut Vec<Answer>) {
         Control::List => None,
     };
     if row.reset {
-        let reset = ui.button("Reset").accessible_name(format!("Reset: {}", row.title));
+        let reset = ui.button(tl!("Reset")).accessible_name(tf!("Reset: {title}", title = row.title));
         ring(ui, &reset);
         if reset.clicked() {
             if reset.has_focus()

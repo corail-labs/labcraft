@@ -1,6 +1,8 @@
 //! A dialog: the line of its title, its place, the edges of its controls, and its room and that of its last row: it stays in its window, which may be as narrow
 //! as a column (ide.md 9).
 
+use kit_i18n::tl;
+
 use crate::theme::{RADIUS, Tokens};
 
 /// The room kept between a dialog and the edges of its window, its margins included.
@@ -138,7 +140,7 @@ pub(crate) fn title_line(ui: &mut egui::Ui, title: &str, crossed: bool, follow: 
     let corner = egui::Rect::from_min_max(line.min, line.max + egui::vec2(MARGIN - TITLE_MARGIN, 0.0));
     let mut end = ui.new_child(egui::UiBuilder::new().max_rect(corner).layout(egui::Layout::right_to_left(egui::Align::Center)));
     // Not named as the button `Close` of the last row, so that a reader of the screen tells them apart.
-    let cross = crate::icon::button(&mut end, crate::icon::Icon::Close, true, "Close (Esc)");
+    let cross = crate::icon::button(&mut end, crate::icon::Icon::Close, true, tl!("Close (Esc)"));
     ring(&end, &cross);
     cross.clicked()
 }

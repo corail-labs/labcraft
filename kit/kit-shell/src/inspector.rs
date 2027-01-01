@@ -285,8 +285,9 @@ fn header(ui: &mut egui::Ui, name: &str, what: &str) {
     cut(ui, right, weak);
 }
 
-/// The title of a section: a click folds it, or opens it again.
+/// The title of a section, given in English and shown in the language of the window: a click folds it, or opens it again.
 fn fold(ui: &mut egui::Ui, id: Id, title: &str, open: bool) -> Response {
+    let title = kit_i18n::text(title);
     let rect = row(ui);
     let tokens = Tokens::of(ui.ctx());
     let response = ui.interact(rect, id, Sense::click());

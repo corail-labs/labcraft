@@ -1,5 +1,7 @@
 //! A key of the keyboard as the window shows it (ide.md 2): each of its keys with its own cap (`Ctrl` + `Shift` + `P`), in the
 //! field of the command palette, the status bar, the hovers and the panels. The menus keep it as a text.
+//!
+//! A key is given by its English name, which is how the code knows it; its cap has its name in the language of the window.
 
 use egui::{FontId, Galley, Response, Sense, TextStyle, Vec2};
 use std::sync::Arc;
@@ -69,10 +71,28 @@ enum Part {
     Cap(String),
 }
 
+impl Part {
+    fn text(&self) -> &str {
+        match self {
+            Part::Text(text) | Part::Cap(text) => text,
+        }
+    }
+}
+
 /// The modifiers of macOS, which are written together with no sign between them (`⇧⌘P`).
 const GLYPHS: [char; 4] = ['⌃', '⌥', '⇧', '⌘'];
 /// The modifiers that have a cap where they are written before a gesture (`Alt+drag`).
 pub const MODIFIERS: [&str; 5] = ["Ctrl", "Alt", "Shift", "Cmd", "Option"];
+
+/// The parts as a text, each key by its name in the language of the window.
+fn written(parts: &[Part]) -> String {
+    parts.iter().map(|part| if let Part::Cap(key) = part { kit_i18n::key(key) } else { part.text() }).collect()
+}
+
+/// A key in a sentence, by the names of its keys in the language of the window: `Ctrl+Shift+P`.
+pub fn name(key: &str) -> String {
+    written(&of_key(key))
+}
 
 /// The parts of a key as the platform writes it: `Ctrl+Shift+P`, or `⇧⌘P`.
 fn of_key(key: &str) -> Vec<Part> {
@@ -131,10 +151,10 @@ fn lay_out(ui: &egui::Ui, parts: &[Part]) -> Vec<(bool, Arc<Galley>, f32)> {
     let font: FontId = TextStyle::Small.resolve(ui.style());
     let one = |part: &Part| {
         let (capped, text, colour) = match part {
-            Part::Text(text) => (false, text, tokens.text_weak),
-            Part::Cap(text) => (true, text, tokens.text),
+            Part::Text(text) => (false, text.as_str(), tokens.text_weak),
+            Part::Cap(key) => (true, kit_i18n::key(key), tokens.text),
         };
-        let galley = ui.painter().layout_no_wrap(text.clone(), font.clone(), colour);
+        let galley = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), colour);
         let height = galley.size().y + 2.0 * PAD.y;
         // A cap is never narrower than it is high.
         let width = if capped { (galley.size().x + 2.0 * PAD.x).max(height) } else { galley.size().x };
@@ -177,8 +197,10 @@ fn paint(ui: &egui::Ui, laid: &[(bool, Arc<Galley>, f32)], rect: egui::Rect) {
 
 /// Shows a key, each of its keys with its own cap.
 pub fn show(ui: &mut egui::Ui, key: &str) {
-    if draw(ui, &of_key(key), key).is_none() {
-        ui.weak(key);
+    let parts = of_key(key);
+    let name = written(&parts);
+    if draw(ui, &parts, &name).is_none() {
+        ui.weak(name);
     }
 }
 
@@ -201,7 +223,9 @@ pub fn paint_at_end(ui: &egui::Ui, key: &str, rect: egui::Rect, most: f32) -> f3
 /// Shows a line of gestures (`Alt+drag: branch · click: select`), the modifiers held with their caps; as plain text, cut,
 /// where there is not the room.
 pub fn gestures(ui: &mut egui::Ui, line: &str) -> Response {
-    match draw(ui, &of_gestures(line), line) {
+    let parts = of_gestures(line);
+    let line = written(&parts);
+    match draw(ui, &parts, &line) {
         Some(response) => response,
         None => ui.add(egui::Label::new(egui::RichText::new(line).small()).truncate().show_tooltip_when_elided(false)),
     }
@@ -219,9 +243,9 @@ pub fn legend(ui: &mut egui::Ui, does: &[(&str, &str)]) {
         parts.extend(of_key(key));
         parts.push(Part::Text((*what).to_owned()));
     }
-    let name = does.iter().map(|(key, what)| format!("{key} {what}")).collect::<Vec<_>>().join("   ");
-    if draw(ui, &parts, &name).is_none() {
-        ui.label(egui::RichText::new(name).small().weak());
+    let said = does.iter().map(|(key, what)| format!("{} {what}", name(key))).collect::<Vec<_>>().join("   ");
+    if draw(ui, &parts, &said).is_none() {
+        ui.label(egui::RichText::new(said).small().weak());
     }
 }
 
@@ -229,7 +253,7 @@ pub fn legend(ui: &mut egui::Ui, does: &[(&str, &str)]) {
 mod tests {
     use super::*;
 
-    fn written(parts: &[Part]) -> String {
+    fn with_caps(parts: &[Part]) -> String {
         let one = |part: &Part| match part {
             Part::Text(text) => text.clone(),
             Part::Cap(text) => format!("[{text}]"),
@@ -248,7 +272,8 @@ mod tests {
             ("⌥⌘B", "[⌥][⌘][B]"),
             ("Shift+Alt+Left", "[Shift]+[Alt]+[Left]"),
         ] {
-            assert_eq!(written(&of_key(key)), caps, "{key}");
+            assert_eq!(with_caps(&of_key(key)), caps, "{key}");
+            assert_eq!(name(key), key, "its English, whole");
         }
     }
 
@@ -259,7 +284,8 @@ mod tests {
             ("Shift+Alt+drag: branch · Shift+click: add", "[Shift]+[Alt]+drag: branch · [Shift]+click: add"),
             ("click the first point, then the second", "click the first point, then the second"),
         ] {
-            assert_eq!(written(&of_gestures(line)), caps, "{line}");
+            assert_eq!(with_caps(&of_gestures(line)), caps, "{line}");
+            assert_eq!(written(&of_gestures(line)), line, "its English, whole");
         }
     }
 }

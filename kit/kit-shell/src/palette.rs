@@ -7,6 +7,7 @@
 //! The palette knows no command: the host gives the list each time it opens it, and runs what comes back.
 
 use egui::{Color32, Key, RichText};
+use kit_i18n::{Said, says, tf, tl};
 use serde_json::{Map, Value};
 
 use crate::behind::in_front;
@@ -77,7 +78,7 @@ pub struct Chosen {
 struct Form {
     entry: usize,
     values: Vec<String>,
-    problem: Option<String>,
+    problem: Option<Said>,
 }
 
 /// The state of the palette between frames.
@@ -97,7 +98,7 @@ pub struct Palette {
 pub enum Typed<'a> {
     Search(&'a str),
     /// The id, and the object or why it is not one.
-    Call(&'a str, Result<Map<String, Value>, String>),
+    Call(&'a str, Result<Map<String, Value>, Said>),
 }
 
 /// Reads the query: `id {…}` is a call, anything else a search.
@@ -111,33 +112,33 @@ pub fn read_query(query: &str) -> Typed<'_> {
     }
     let parsed = match serde_json::from_str::<Value>(object) {
         Ok(Value::Object(map)) => Ok(map),
-        Ok(_) => Err("not a JSON object".to_owned()),
-        Err(error) => Err(format!("not JSON: {error}")),
+        Ok(_) => Err(says!("not a JSON object")),
+        Err(error) => Err(says!("not JSON: {error}", error = error.to_string())),
     };
     Typed::Call(id, parsed)
 }
 
 /// Whether these parameters suit this command: each required one given, none it does not name.
-pub fn judge(entry: &Entry, params: &Map<String, Value>) -> Result<(), String> {
+pub fn judge(entry: &Entry, params: &Map<String, Value>) -> Result<(), Said> {
     if let State::Disabled(why) = &entry.state {
-        return Err(why.clone());
+        return Err(Said::as_it_is(why.clone()));
     }
     if let Some(unknown) = params.keys().find(|name| !entry.params.iter().any(|param| param.name == **name)) {
         let known: Vec<&str> = entry.params.iter().map(|param| param.name.as_str()).collect();
         return Err(if known.is_empty() {
-            format!("`{}` takes no parameter, not `{unknown}`", entry.id)
+            says!("`{id}` takes no parameter, not `{unknown}`", id = &entry.id, unknown)
         } else {
-            format!("`{}` has no parameter `{unknown}`: {}", entry.id, known.join(", "))
+            says!("`{id}` has no parameter `{unknown}`: {known}", id = &entry.id, unknown, known = known.join(", "))
         });
     }
     if let Some(missing) = entry.params.iter().find(|param| param.required && !params.contains_key(&param.name)) {
-        return Err(format!("`{}` is required", missing.name));
+        return Err(says!("`{name}` is required", name = &missing.name));
     }
     Ok(())
 }
 
 /// The parameters of a form: a text as typed, the rest as JSON; an empty field that is not required is left out.
-fn form_params(entry: &Entry, values: &[String]) -> Result<Map<String, Value>, String> {
+fn form_params(entry: &Entry, values: &[String]) -> Result<Map<String, Value>, Said> {
     let mut map = Map::new();
     for (param, value) in entry.params.iter().zip(values) {
         if value.is_empty() && !param.required {
@@ -146,7 +147,7 @@ fn form_params(entry: &Entry, values: &[String]) -> Result<Map<String, Value>, S
         let value = if param.text {
             Value::String(value.clone())
         } else {
-            serde_json::from_str(value).map_err(|error| format!("`{}` is not JSON: {error}", param.name))?
+            serde_json::from_str(value).map_err(|error| says!("`{name}` is not JSON: {error}", name = &param.name, error = error.to_string()))?
         };
         map.insert(param.name.clone(), value);
     }
@@ -225,7 +226,9 @@ impl Palette {
 
     fn show_list(&mut self, ui: &mut egui::Ui, entries: &[Entry]) -> Option<Chosen> {
         let field = ui.add(
-            egui::TextEdit::singleline(&mut self.query).hint_text("Search a command, or type an id and a JSON object").desired_width(f32::INFINITY),
+            egui::TextEdit::singleline(&mut self.query)
+                .hint_text(tl!("Search a command, or type an id and a JSON object"))
+                .desired_width(f32::INFINITY),
         );
         if std::mem::take(&mut self.focus) {
             field.request_focus();
@@ -238,13 +241,13 @@ impl Palette {
         // The badge of a call typed as JSON.
         if let Typed::Call(id, object) = &typed {
             let verdict = match (entries.iter().find(|entry| entry.takes(id)), object) {
-                (None, _) => Err(format!("no command `{id}`")),
+                (None, _) => Err(says!("no command `{id}`", id = *id)),
                 (Some(_), Err(why)) => Err(why.clone()),
                 (Some(entry), Ok(map)) => judge(entry, map),
             };
             let (text, color) = match &verdict {
-                Ok(()) => ("valid: Enter runs it".to_owned(), ui.visuals().text_color()),
-                Err(why) => (why.clone(), ui.visuals().warn_fg_color),
+                Ok(()) => (tl!("valid: Enter runs it").to_owned(), ui.visuals().text_color()),
+                Err(why) => (why.to_string(), ui.visuals().warn_fg_color),
             };
             ui.label(RichText::new(text).color(color));
         }
@@ -274,7 +277,7 @@ impl Palette {
                 }
             }
             if rows.is_empty() {
-                ui.label(RichText::new("No command matches").weak());
+                ui.label(RichText::new(tl!("No command matches")).weak());
             }
         });
         let at = clicked.or_else(|| enter.then_some(self.selected))?;
@@ -302,9 +305,9 @@ impl Palette {
         let mut first = true;
         egui::Grid::new("kit-shell-palette-form").num_columns(2).show(ui, |ui| {
             for (param, value) in entry.params.iter().zip(form.values.iter_mut()) {
-                let name = if param.required { param.name.clone() } else { format!("{} (optional)", param.name) };
+                let name = if param.required { param.name.clone() } else { tf!("{name} (optional)", name = param.name) };
                 ui.label(name);
-                let hint = if param.text { "text" } else { "JSON" };
+                let hint = if param.text { tl!("text") } else { "JSON" };
                 let field = ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(320.0_f32.min(ui.available_width())));
                 if first && std::mem::take(&mut self.focus) {
                     field.request_focus();
@@ -314,12 +317,12 @@ impl Palette {
             }
         });
         if let Some(problem) = &form.problem {
-            ui.label(RichText::new(problem).color(ui.visuals().warn_fg_color));
+            ui.label(RichText::new(problem.to_string()).color(ui.visuals().warn_fg_color));
         }
         let mut run = in_front(ui) && ui.input(|input| input.key_pressed(Key::Enter));
         ui.horizontal(|ui| {
-            run |= ui.button("Run").clicked();
-            if ui.button("Back").clicked() {
+            run |= ui.button(tl!("Run")).clicked();
+            if ui.button(tl!("Back")).clicked() {
                 self.focus = true;
                 form.values.clear();
             }
@@ -437,11 +440,12 @@ mod tests {
     fn the_badge_names_what_is_wrong() {
         let entry = add();
         assert_eq!(judge(&entry, json!({"call": "core.ge"}).as_object().unwrap()), Ok(()));
-        assert_eq!(judge(&entry, &Map::new()), Err("`call` is required".to_owned()));
-        let unknown = judge(&entry, json!({"call": "x", "colour": 1}).as_object().unwrap()).unwrap_err();
+        assert_eq!(judge(&entry, &Map::new()).map_err(|why| why.english()), Err("`call` is required".to_owned()));
+        let unknown = judge(&entry, json!({"call": "x", "colour": 1}).as_object().unwrap()).unwrap_err().english();
         assert!(unknown.contains("no parameter `colour`: call, at"), "{unknown}");
         let disabled = Entry { state: State::Disabled("open a project first".to_owned()), ..add() };
-        assert_eq!(judge(&disabled, json!({"call": "x"}).as_object().unwrap()), Err("open a project first".to_owned()));
+        let why = judge(&disabled, json!({"call": "x"}).as_object().unwrap()).map_err(|why| why.english());
+        assert_eq!(why, Err("open a project first".to_owned()));
     }
 
     #[test]
@@ -451,7 +455,7 @@ mod tests {
         assert_eq!(Value::Object(map), json!({"call": "core.ge", "at": [10, 20]}));
         let map = form_params(&entry, &["core.ge".to_owned(), String::new()]).unwrap();
         assert_eq!(Value::Object(map), json!({"call": "core.ge"}));
-        assert!(form_params(&entry, &["core.ge".to_owned(), "[10,".to_owned()]).unwrap_err().contains("`at` is not JSON"));
+        assert!(form_params(&entry, &["core.ge".to_owned(), "[10,".to_owned()]).unwrap_err().english().contains("`at` is not JSON"));
     }
 
     #[test]

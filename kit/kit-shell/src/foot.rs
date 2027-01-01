@@ -3,6 +3,7 @@
 //! it holds: a longer body scrolls.
 
 use egui::{Align, CursorIcon, EventFilter, Id, Key, Rect, RichText, Role, Sense, Stroke, StrokeKind, UiBuilder, WidgetInfo};
+use kit_i18n::tf;
 
 use crate::theme::Tokens;
 use crate::{key, lines};
@@ -143,7 +144,7 @@ pub fn show(ui: &mut egui::Ui, foot: &Foot<'_>) -> Shown {
     if !foot.folded {
         let grip = Rect::from_x_y_ranges(room.x_range(), top - GRIP / 2.0..=top + GRIP / 2.0);
         let line = ui.interact(grip, foot.id.with("line"), Sense::click_and_drag());
-        line.widget_info(|| WidgetInfo::labeled(Role::Splitter, true, format!("Height of {}", foot.title)));
+        line.widget_info(|| WidgetInfo::labeled(Role::Splitter, true, tf!("Height of {title}", title = foot.title)));
         if line.hovered() || line.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
             stroke = Stroke::new(2.0, tokens.accent);
