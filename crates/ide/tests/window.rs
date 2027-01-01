@@ -14,6 +14,7 @@ use craft_behavior::dock::PanelState;
 use egui::{FontData, Key, Modifiers};
 use egui_kittest::kittest::{By, Queryable};
 use egui_kittest::{Harness, LazyRenderer, TestRenderer};
+use kit_i18n::Said;
 use labcraft_engine::view::Opened;
 use labcraft_engine::{Config, Memory, Session, Shipped, Still};
 use labcraft_ide::{Host, Ide, Outward, Prefs, Reply, Snapshot, StartList};
@@ -6186,7 +6187,7 @@ fn a_newer_version_shows_a_button_whose_dialog_skips_it() {
     steps(&mut harness, 2);
     harness.state_mut().ide.ask("ide.check_updates");
     steps(&mut harness, 2);
-    harness.state_mut().ide.update_found(Found::Failed("couldn't reach GitHub (dns failed)".to_owned()), true);
+    harness.state_mut().ide.update_found(Found::Failed(kit_i18n::says!("couldn't reach GitHub (dns failed)")), true);
     steps(&mut harness, 2);
     assert!(harness.query_by_label("The check failed: couldn't reach GitHub (dns failed).").is_some(), "a failure asked for is said");
     harness.get_by_label("Close").click();
@@ -6268,7 +6269,7 @@ fn install_now_says_what_it_stops_then_asks_the_app_for_the_download() {
     steps(&mut harness, 2);
     assert!(harness.query_by_label("Starting the Windows Installer…").is_some(), "Escape leaves it");
     assert_eq!(harness.state().outward.len(), asked);
-    harness.state_mut().ide.update_failed("the download does not match its published SHA-256".to_owned());
+    harness.state_mut().ide.update_failed(kit_i18n::says!("the download does not match its published SHA-256"));
     steps(&mut harness, 2);
     assert!(harness.query_by_label("The update stopped: the download does not match its published SHA-256.").is_some());
     harness.state_mut().outward.clear();
@@ -6393,6 +6394,8 @@ mod structures;
 mod theme;
 #[path = "window/toolbar.rs"]
 mod toolbar;
+#[path = "window/translated.rs"]
+mod translated;
 #[path = "window/type_names.rs"]
 mod type_names;
 #[path = "window/types.rs"]

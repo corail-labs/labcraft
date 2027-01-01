@@ -34,8 +34,8 @@ fn wider(face: &[u8], by: f32) -> Vec<u8> {
 
 /// A text as egui would paint it: its rows on the screen, and what clips them.
 #[derive(Clone, Debug)]
-struct Text {
-    text: String,
+pub(super) struct Text {
+    pub(super) text: String,
     rows: Vec<Rect>,
     clip: Rect,
     elided: bool,
@@ -61,8 +61,8 @@ enum Kind {
 }
 
 /// What a frame shows, in front: with a dialog open, the dialog alone.
-struct Seen {
-    texts: Vec<Text>,
+pub(super) struct Seen {
+    pub(super) texts: Vec<Text>,
     controls: Vec<Control>,
     /// The dialog in front, with its margins.
     dialog: Option<Rect>,
@@ -104,7 +104,7 @@ fn is_control(role: Role) -> bool {
     matches!(role, Button | CheckBox | ComboBox | Link | MultilineTextInput | RadioButton | Slider | SpinButton | Tab | TextInput)
 }
 
-fn look(harness: &Harness<'_, State>) -> Seen {
+pub(super) fn look(harness: &Harness<'_, State>) -> Seen {
     let window = harness.ctx.content_rect();
     let front = harness.ctx.memory(egui::Memory::top_modal_layer);
     let shapes = &harness.output().shapes;
@@ -326,7 +326,7 @@ const TYPE: &str = "labcraft 1\n\n/// A step.\ntype zz_Step = struct { zz_low: f
 
 /// The window at this size, with no margin around it, its words `by` times as wide, and what `more` shows over it. In the `column`,
 /// every function has its window.
-fn window(size: Vec2, by: f32, column: bool, more: fn(&egui::Context)) -> Harness<'static, State> {
+pub(super) fn window(size: Vec2, by: f32, column: bool, more: fn(&egui::Context)) -> Harness<'static, State> {
     let host = fake_with(&[("/p/zz_measure_the_voltage_of_the_first_supply.lcf", NAMED), ("/p/main.lcf", PANEL), ("/p/zz_Step.lct", TYPE)]);
     let mut prefs = simulated(Prefs::default());
     let ctx = egui::Context::default();
@@ -366,7 +366,7 @@ fn window(size: Vec2, by: f32, column: bool, more: fn(&egui::Context)) -> Harnes
     harness
 }
 
-type Open = Box<dyn Fn(&mut Harness<'_, State>)>;
+pub(super) type Open = Box<dyn Fn(&mut Harness<'_, State>)>;
 
 /// A key pressed and released in one frame, which the window of the project has before those of the functions.
 fn key(harness: &mut Harness<'_, State>, key: Key, modifiers: Modifiers) {
@@ -375,7 +375,7 @@ fn key(harness: &mut Harness<'_, State>, key: Key, modifiers: Modifiers) {
     steps(harness, 6);
 }
 
-fn panels(column: bool) -> Vec<(String, Open)> {
+pub(super) fn panels(column: bool) -> Vec<(String, Open)> {
     let mut all: Vec<(String, Open)> = Vec::new();
     for (_, id, title) in labcraft_ide::pane::PANELS {
         // The column has no `Inspector` (ide.md 9).
@@ -423,7 +423,7 @@ fn panels(column: bool) -> Vec<(String, Open)> {
     all
 }
 
-fn views() -> Vec<(String, Open)> {
+pub(super) fn views() -> Vec<(String, Open)> {
     let mut all: Vec<(String, Open)> = Vec::new();
     for view in labcraft_engine::view::views_of(&Opened::Function(String::new())) {
         let view = view.as_str();
@@ -461,7 +461,7 @@ fn newer(harness: &mut Harness<'_, State>, buttons: &[&str]) {
 }
 
 /// Every dialog, by the file that shows it, in each of the states that change what it holds.
-fn dialogs() -> Vec<(String, Open)> {
+pub(super) fn dialogs() -> Vec<(String, Open)> {
     use labcraft_engine::consent::{Asked, Reaches};
     use labcraft_ide::agents::Asks;
     let mut all: Vec<(String, Open)> = Vec::new();
@@ -529,14 +529,14 @@ fn dialogs() -> Vec<(String, Open)> {
         harness.state_mut().ide.set_connects_agents(true);
         harness.state_mut().ide.ask("ide.connect_agent");
         steps(harness, 2);
-        harness.state_mut().ide.connected_clients(vec!["Claude Code: connected, in its settings of the user".to_owned()]);
+        harness.state_mut().ide.connected_clients(vec![Said::message("Claude Code: connected, in its settings of the user".to_owned())]);
     });
     more("the update dialog, a newer version", |harness| newer(harness, &[]));
     more("the update dialog, to confirm", |harness| newer(harness, &["Install now"]));
     more("the update dialog, installing", |harness| newer(harness, &["Install now", "Install and close LabCraft"]));
     more("the update dialog, stopped", |harness| {
         newer(harness, &["Install now", "Install and close LabCraft"]);
-        harness.state_mut().ide.update_failed("the installer is not the one that the release names".to_owned());
+        harness.state_mut().ide.update_failed(kit_i18n::says!("the installer is not the one that the release names"));
     });
     all
 }

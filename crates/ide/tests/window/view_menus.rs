@@ -835,7 +835,7 @@ fn copy_of_a_text_that_does_not_read_gives_its_file_and_message() {
 fn copy_of_a_problem_of_labcraft_gives_its_file_and_message() {
     let mut harness = harness(fake());
     harness.state_mut().ide.set_lasting(labcraft_ide::Lasting::Settings, Some(settings_unread()));
-    harness.state().host.notices.borrow_mut().push("the folder cannot be watched".to_owned().into());
+    harness.state().host.notices.borrow_mut().push(kit_i18n::says!("the folder cannot be watched").into());
     steps(&mut harness, 3);
     let copied = copy_line(&mut harness, "cannot be read", None);
     assert_eq!(copied.as_deref(), Some("/config/settings.toml: settings.toml cannot be read: line 3"));

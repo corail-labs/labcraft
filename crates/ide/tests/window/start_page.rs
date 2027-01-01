@@ -2,7 +2,7 @@
 
 use egui::accesskit::Role;
 use kit_shell::start::Recent;
-use labcraft_ide::catalog::{EXAMPLES, HELP_PAGES, folders};
+use labcraft_ide::catalog::{EXAMPLES, HELP_PAGES};
 
 use super::*;
 
@@ -12,7 +12,7 @@ fn page(recent: Vec<Recent>) -> Harness<'static, State> {
     let state = harness.state_mut();
     state.closed = true;
     state.ide.set_connects_agents(true);
-    state.start.examples = folders(false);
+    state.start.examples = true;
     state.start.recent = recent;
     steps(&mut harness, 4);
     harness
@@ -124,7 +124,7 @@ fn learn_and_the_menu_help_open_the_help_pages() {
 #[test]
 fn nothing_is_cut_beside_the_areas_of_a_project() {
     let mut harness = harness(fake());
-    harness.state_mut().start.examples = folders(false);
+    harness.state_mut().start.examples = true;
     harness.state_mut().start.recent = vec![recent("supply_test", Some(true)), recent("old_bench", Some(false))];
     run_in_palette(&mut harness, "ide.home {}");
     let project = harness.get_by_label("Shipped libraries").rect().right();
@@ -142,7 +142,7 @@ fn nothing_is_cut_beside_the_areas_of_a_project() {
 fn on_the_web_the_page_speaks_of_no_copy() {
     let mut harness = page(Vec::new());
     assert!(harness.query_by_label_contains("copied into your documents").is_some());
-    harness.state_mut().start.examples = folders(true);
+    harness.state_mut().start.in_memory = true;
     steps(&mut harness, 2);
     assert!(harness.query_by_label_contains("copied").is_none());
     assert!(harness.query_by_label_contains("in memory").is_some());

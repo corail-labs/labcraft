@@ -340,7 +340,7 @@ fn the_form_opens_on_the_last_error() {
     open(&mut harness);
     assert_eq!(holds(&harness, "Description"), "", "no error, nothing");
     press(&mut harness, Modifiers::NONE, Key::Escape);
-    harness.state_mut().ide.say("a bug of LabCraft in `node.add`, caught: /home/me/x");
+    harness.state_mut().ide.say(Said::message("a bug of LabCraft in `node.add`, caught: /home/me/x".to_owned()));
     steps(&mut harness, 2);
     open(&mut harness);
     assert_eq!(holds(&harness, "Description"), "The error:\na bug of LabCraft in `node.add`, caught: /home/me/x");
@@ -349,7 +349,7 @@ fn the_form_opens_on_the_last_error() {
     assert_eq!(harness.state().ide.prefs().report, labcraft_ide::report::Kept::default(), "nobody wrote about it");
 
     // LabCraft closed on the open form: the error is not taken for what the user typed.
-    harness.state_mut().ide.say("a bug of LabCraft in `node.add`, caught: old");
+    harness.state_mut().ide.say(Said::message("a bug of LabCraft in `node.add`, caught: old".to_owned()));
     steps(&mut harness, 2);
     open(&mut harness);
     let mut again = restarted(&harness);
@@ -358,7 +358,7 @@ fn the_form_opens_on_the_last_error() {
     press(&mut harness, Modifiers::NONE, Key::Escape);
 
     // The message itself opens the form.
-    harness.state_mut().ide.say("a bug of LabCraft in `node.move`, caught: y");
+    harness.state_mut().ide.say(Said::message("a bug of LabCraft in `node.move`, caught: y".to_owned()));
     steps(&mut harness, 2);
     let message = harness.query_all_by_label_contains("a bug of LabCraft in `node.move`").next().expect("the message").rect().center();
     click_at(&mut harness, message, Modifiers::NONE);
@@ -549,7 +549,7 @@ fn a_report_not_sent_stays() {
         assert_eq!(send(&mut harness, button), [Outward::SendReport(Sending { text: text.clone(), picture: None })], "{why:?}");
         end(&mut harness, Err(why));
         button = "Try again";
-        assert!(harness.query_by_label(why.says()).is_some(), "{why:?}");
+        assert!(harness.query_by_label(&why.says().english()).is_some(), "{why:?}");
         assert!(harness.query_by_label("Open GitHub Issue is public: everyone can read it.").is_some(), "the way that is left");
         assert!(harness.get_by_label(button).accesskit_node().is_focused(), "the keyboard is on it");
         assert!((harness.get_by_label(button).rect().top() - at.top()).abs() < 1.0, "the button stays under the pointer");
@@ -564,7 +564,7 @@ fn a_report_not_sent_stays() {
 /// The form may close while a report is on its way: the status bar says what it came to, and what was typed stays unless it arrived.
 #[test]
 fn a_form_closed_meanwhile_hears_the_end() {
-    for (came_to, says, title) in [(Err(NotSent::NoAnswer), NotSent::NoAnswer.says(), "Seen"), (Ok(()), ARRIVED, "")] {
+    for (came_to, says, title) in [(Err(NotSent::NoAnswer), NotSent::NoAnswer.says().english(), "Seen"), (Ok(()), ARRIVED.to_owned(), "")] {
         let mut harness = ready();
         tick(&mut harness, JOURNAL);
         let text = holds(&harness, SENT);
@@ -576,7 +576,7 @@ fn a_form_closed_meanwhile_hears_the_end() {
         assert!(harness.get_by_role_and_label(Role::Button, "Sending…").accesskit_node().is_disabled());
         press(&mut harness, Modifiers::NONE, Key::Escape);
         end(&mut harness, came_to);
-        assert!(harness.query_all_by_label_contains(says).next().is_some(), "{says}");
+        assert!(harness.query_all_by_label_contains(&says).next().is_some(), "{says}");
         open(&mut harness);
         assert_eq!(holds(&harness, "Title"), title);
     }
@@ -592,11 +592,11 @@ fn a_click_on_a_report_not_sent_opens_it_again() {
     let first = send(&mut harness, "Send");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     end(&mut harness, Err(NotSent::Unknown));
-    let says = NotSent::Unknown.says();
-    let message = harness.query_all_by_label_contains(says).next().expect("the message").rect().center();
+    let says = NotSent::Unknown.says().english();
+    let message = harness.query_all_by_label_contains(&says).next().expect("the message").rect().center();
     click_at(&mut harness, message, Modifiers::NONE);
     steps(&mut harness, 4);
-    assert!(is_open(&harness) && harness.query_by_label(says).is_some());
+    assert!(is_open(&harness) && harness.query_by_label(&says).is_some());
     assert_eq!(send(&mut harness, "Try again"), first, "its picture too");
     end(&mut harness, Err(NotSent::Unknown));
     // Closed by hand, what is ticked goes, as ever.

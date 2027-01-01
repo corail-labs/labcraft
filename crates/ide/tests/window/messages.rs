@@ -44,7 +44,7 @@ pub(super) fn announced(harness: &Harness<'_, State>) -> Vec<String> {
 /// A command that the session refuses, and the message.
 fn refuse(harness: &mut Harness<'_, State>) -> &'static str {
     let unknown = "node.add: unknown function `core.nope`";
-    harness.state_mut().ide.say(unknown);
+    harness.state_mut().ide.say(Said::message(unknown.to_owned()));
     steps(harness, 1);
     unknown
 }
@@ -543,7 +543,7 @@ fn a_run_of_an_agent_leaves_the_panels_as_they_are() {
 }
 
 pub(super) fn settings_unread() -> Notice {
-    Notice::open_file("settings.toml cannot be read: line 3", PathBuf::from("/config/settings.toml"))
+    Notice::open_file(kit_i18n::says!("settings.toml cannot be read: line 3"), PathBuf::from("/config/settings.toml"))
 }
 
 /// Whether the icon of `Problems` says `said`: its count is in its name.
@@ -559,7 +559,7 @@ fn a_problem_that_lasts_is_the_first_line_of_problems_until_it_is_solved() {
         let mut harness = harness_with(fake(), prefs_with("appearance.theme", json!(theme)));
         let before = canvas(&mut harness);
         harness.state_mut().ide.set_lasting(Lasting::Settings, Some(settings_unread()));
-        harness.state().host.notices.borrow_mut().push("the folder cannot be watched".to_owned().into());
+        harness.state().host.notices.borrow_mut().push(kit_i18n::says!("the folder cannot be watched").into());
         steps(&mut harness, 3);
         assert_eq!(canvas(&mut harness), before);
         assert!(badge(&harness, "Problems, 1 error, 2 LabCraft problems"));
@@ -654,7 +654,7 @@ fn a_long_message_is_cut_between_the_two_sides() {
     let before = (shown_in_bar(&harness, left), shown_in_bar(&harness, zoom));
     assert!(before.0.is_some() && before.1.is_some(), "{before:?}");
     let long = "The wire is refused:\n".to_owned() + &"a text far longer than the bar ".repeat(20);
-    harness.state_mut().ide.say(long.clone());
+    harness.state_mut().ide.say(Said::message(long.clone()));
     steps(&mut harness, 1);
     let rect = shown_in_bar(&harness, &long).unwrap();
     assert_eq!((shown_in_bar(&harness, left), shown_in_bar(&harness, zoom)), before, "the sides stay");

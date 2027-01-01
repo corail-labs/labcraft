@@ -602,7 +602,7 @@ fn settings_of_the_user_that_are_not_kept_are_said_in_user() {
         harness.query_all_by_label_contains(why).any(|node| (node.rect().left() - under.left()).abs() < 1.0 && node.rect().bottom() <= under.top())
     };
     assert!(!says(&harness), "CONTROL");
-    harness.state_mut().ide.set_lasting(labcraft_ide::Lasting::Settings, Some(why.to_owned().into()));
+    harness.state_mut().ide.set_lasting(labcraft_ide::Lasting::Settings, Some(kit_i18n::Said::message(why.to_owned()).into()));
     steps(&mut harness, 4);
     assert!(says(&harness), "User");
     click(&mut harness, Role::Tab, "Project");
