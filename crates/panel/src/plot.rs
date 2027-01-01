@@ -8,6 +8,7 @@
 //! and the last of the points behind each column (architecture 13.4), so a display list has the size of the widget, not of
 //! the history.
 
+use kit_i18n::{tf, tn};
 use labcraft_types::panel::{self, Argument, Takes, kind};
 use serde_json::Value;
 
@@ -102,8 +103,8 @@ pub fn last_value(history: &Value) -> String {
 pub fn summary(shown: &Value) -> String {
     let plot = curves(Some(shown));
     let points: usize = plot.curves.iter().map(|curve| curve.points.iter().filter(|point| drawn(point)).count()).sum();
-    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
-    format!("{}, {}", plural(plot.curves.len(), "curve"), plural(points, "point"))
+    let curves = tn!(plot.curves.len(), "{n} curve", "{n} curves");
+    tf!("{curves}, {points}", curves, points = tn!(points, "{n} point", "{n} points"))
 }
 
 /// Whether a point is drawn: its x and its y are numbers.

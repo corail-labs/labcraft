@@ -8,6 +8,7 @@ use common::{element, harness, named, named_as, taken, with};
 use egui::Key;
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::NodeT;
+use kit_i18n::{Said, says};
 use labcraft_panel::{Act, Intent, Theme};
 use serde_json::{Value, json};
 
@@ -206,7 +207,14 @@ fn a_value_typed_is_entered() {
     // A unit typed in any case, without its space, goes as the language writes it; one that spells two is said, not sent.
     for (typed, asked) in [
         ("500mv", operate("voltage", Act::Set(json!("500 mV")))),
-        ("2 pa", Intent::Say("Voltage: `pa` may be `Pa` or `pA`: type the unit as it is written".to_owned())),
+        (
+            "2 pa",
+            Intent::Say(says!(
+                "{element}: {why}",
+                element = "Voltage",
+                why = Said::message("`pa` may be `Pa` or `pA`: type the unit as it is written".to_owned())
+            )),
+        ),
     ] {
         named(&harness, "Voltage").focus();
         harness.run_steps(2);

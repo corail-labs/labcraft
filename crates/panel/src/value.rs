@@ -1,5 +1,6 @@
 //! The value of an element as `run.panel` gives it, in the JSON of commands.md 5, read against what each widget shows.
 
+use kit_i18n::{Said, tf};
 use serde_json::Value;
 
 /// The text that an element shows of its value: the text the runtime wrote with its `format:` when it has one (spec 10),
@@ -121,7 +122,7 @@ pub fn error_text(value: &Value) -> String {
     }
     let left_out = left_out(fields);
     if left_out > 0 {
-        written.push_str(&format!("; and {left_out} more"));
+        written = tf!("{errors}; and {count} more", errors = written, count = left_out);
     }
     written
 }
@@ -239,7 +240,7 @@ pub fn typed_number(typed: &str) -> Value {
 /// number and a unit go as `types` reads them typed into a control (`6v` is `"6 V"`, `500mv` is `"500 mV"`), which the run
 /// converts or refuses, and a unit that spells two is refused here, with the text that names them; anything else goes as
 /// typed, for the run to judge.
-pub fn typed_value(element: &crate::Element, typed: &str) -> Result<Value, String> {
+pub fn typed_value(element: &crate::Element, typed: &str) -> Result<Value, Said> {
     let value = typed_number(typed);
     let unit = element.unit.as_deref();
     let text = match &value {
@@ -253,7 +254,7 @@ pub fn typed_value(element: &crate::Element, typed: &str) -> Result<Value, Strin
     }
     match labcraft_types::typed_quantity(text) {
         Some(Ok(read)) => Ok(Value::String(read)),
-        Some(Err(ambiguous)) => Err(ambiguous.to_string()),
+        Some(Err(ambiguous)) => Err(Said::message(ambiguous.to_string())),
         None => Ok(value),
     }
 }

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use kit_i18n::Said;
 use labcraft_types::panel::{Rect, Size};
 use serde_json::{Value, json};
 
@@ -366,7 +367,7 @@ fn a_number_typed_alone_takes_the_unit_the_numeric_shows() {
     assert_eq!(value::typed_value(&volts, "2 MV"), Ok(json!("2 MV")));
     assert_eq!(value::typed_value(&shown(None, Some(json!(12.5)), None), "6 HZ"), Ok(json!("6 Hz")));
     // A unit that spells two is refused here, with both; a name that is no unit goes as typed, for the run to refuse.
-    assert_eq!(value::typed_value(&volts, "2 pa"), Err("`pa` may be `Pa` or `pA`: type the unit as it is written".to_owned()));
+    assert_eq!(value::typed_value(&volts, "2 pa"), Err(Said::message("`pa` may be `Pa` or `pA`: type the unit as it is written".to_owned())));
     assert_eq!(value::typed_value(&volts, "6 volts"), Ok(json!("6 volts")));
 }
 

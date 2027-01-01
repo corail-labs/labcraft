@@ -28,6 +28,7 @@ pub mod value;
 pub mod widgets;
 
 use egui::{Color32, Event, EventFilter, Id, Key, Rect, Sense, Ui, Vec2, vec2};
+use kit_i18n::{Said, says};
 use labcraft_diagram::style;
 use labcraft_types::panel::{Role, Widget};
 use serde_json::Value;
@@ -105,7 +106,7 @@ pub enum Intent {
     /// A name typed in the field of the name of an element: `panel.rename`.
     Rename { element: String, name: String },
     /// What the host says to the user, as a command refused is said: a value typed that the panel refuses (ide.md 3).
-    Say(String),
+    Say(Said),
 }
 
 /// What is written to a control.
@@ -611,7 +612,7 @@ fn entered(element: &Element, typed: &str) -> Option<Intent> {
     }
     Some(match value::typed_value(element, typed) {
         Ok(value) => element.intent(Act::Set(value)),
-        Err(said) => Intent::Say(format!("{}: {said}", element.label())),
+        Err(why) => Intent::Say(says!("{element}: {why}", element = element.label(), why)),
     })
 }
 

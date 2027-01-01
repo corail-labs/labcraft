@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 egui = { workspace = true }
+kit-i18n = { workspace = true }
 labcraft-diagram = { workspace = true }
 labcraft-types = { workspace = true }
 serde_json = { workspace = true }
