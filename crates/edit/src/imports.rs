@@ -170,15 +170,69 @@ fn paths_of_operand(edit: &Edit, operand: &Operand, paths: &mut BTreeSet<String>
 }
 
 fn push_path(edit: &Edit, path: &Path, paths: &mut BTreeSet<String>) {
-    if path.rest.is_empty() {
-        return;
+    if !path.rest.is_empty() {
+        paths.insert(text_of(edit, path));
     }
+}
+
+fn text_of(edit: &Edit, path: &Path) -> String {
     let mut text = edit.text(path.first).to_owned();
     for name in &path.rest {
         text.push('.');
         text.push_str(edit.text(*name));
     }
-    paths.insert(text);
+    text
+}
+
+/// Writes short each name of a constant that is of the library of the file, before its libraries
+/// are imported: no file imports its own library (spec 4). Says whether it changed one.
+pub(crate) fn shorten_operand(edit: &mut Edit, judge: &dyn Judge, operand: &mut Operand) -> bool {
+    match operand {
+        Operand::Path(path) => shorten(edit, judge, path),
+        Operand::Array(_, values) => {
+            let mut changed = false;
+            for value in values {
+                changed |= shorten_operand(edit, judge, value);
+            }
+            changed
+        }
+        Operand::Number(..) | Operand::Text(..) | Operand::Bool(..) | Operand::None(_) | Operand::Bracket(..) | Operand::Hole(_) => false,
+    }
+}
+
+/// `shorten_operand` for the default value of an input: a variant with its values and a struct too.
+pub(crate) fn shorten_constant(edit: &mut Edit, judge: &dyn Judge, constant: &mut Constant) {
+    match constant {
+        Constant::Operand(operand) => {
+            shorten_operand(edit, judge, operand);
+        }
+        Constant::Call(call) => {
+            shorten(edit, judge, &mut call.callee);
+            for arg in &mut call.args {
+                if let Arg::Value { value, .. } = arg {
+                    shorten_operand(edit, judge, value);
+                }
+            }
+        }
+        Constant::Struct(built) => {
+            shorten(edit, judge, &mut built.path);
+            for field in &mut built.fields {
+                shorten_operand(edit, judge, &mut field.value);
+            }
+        }
+    }
+}
+
+fn shorten(edit: &mut Edit, judge: &dyn Judge, path: &mut Path) -> bool {
+    if path.rest.is_empty() {
+        return false;
+    }
+    let Some(short) = judge.own_name(&edit.path, &text_of(edit, path)) else { return false };
+    let mut names = short.split('.').map(|name| edit.intern(name));
+    let Some(first) = names.next() else { return false };
+    path.first = first;
+    path.rest = names.collect();
+    true
 }
 
 /// Adds the `use` line of each library that a path of `paths` names (`Judge::library_of_path`) and that the file does

@@ -828,8 +828,8 @@ becomes a cross with the mark of the structure, for one structure.
   its arms: `true` and `false`, or each variant of an enumeration. The nodes of `other` stay in the first. It is the
   same step as the wire, whether the wire is drawn, brought there by Ctrl and a drag, or comes with a node inserted from
   the hole.
-- **A refusal** is said at the second corner, in the band of messages at the top of the window, as every refusal, and
-  writes nothing: the refusals of `structure.surround` ([commands.md](commands.md), 9.6).
+- **A refusal** is said at the second corner, in the middle of the status bar, as every refusal
+  ([ide.md](ide.md)), and writes nothing: the refusals of `structure.surround` ([commands.md](commands.md), 9.6).
 
 **Constants.** The shape of a constant says its type, and its color doubles it ([4.3](visual-notation.md)). It holds for every constant:
 written on a terminal, named ([3.1](visual-notation.md)), the default of an input of the function, the first value of a register.

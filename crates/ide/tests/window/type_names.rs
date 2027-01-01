@@ -1,7 +1,7 @@
 //! The list of types names each type as the file that it goes into writes it (notation 2.4, 2.6). Each text expected is worked
 //! out by hand from spec 4, "Scope": a type of the library of the file has its short name, a type of any other library is
 //! qualified and has its `use`, and nothing uses the root; then from the canonical form of spec 5.2: the `use` lines in code
-//! point order, `{}` for an empty body.
+//! point order, `{}` for an empty body. Quick insertion names a function by the same rule.
 
 use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT as _;
@@ -159,6 +159,29 @@ fn the_type_of_a_queue_inserted_is_named_as_its_file_writes_it() {
     // An insertion leaves the required input `capacity` to wire, whatever the type: `LC2101`.
     let found = wrong(&mut harness, title, ("mode", "driver.Mode"), ("/p/main.lcf", text), &["LC2101"]);
     assert_eq!(found, None);
+}
+
+/// A function of the library of the file, inserted by its short name: the call is short, without a `use`, and
+/// it draws.
+#[test]
+fn a_function_inserted_in_its_own_library_has_its_short_name() {
+    let to_volts = "labcraft 1\n\nfn to_volts(raw: f64) -> (volts: f64) {\n    volts = raw\n}\n";
+    let read_volts = "labcraft 1\n\nfn read_volts(raw: f64) -> (volts: f64) {\n    volts = to_volts(raw)\n}\n";
+    let mut harness = bench(&[("/p/meas/to_volts.lcf", to_volts), ("/p/meas/read_volts.lcf", read_volts)]);
+    show(&mut harness, "meas/read_volts.lcf");
+    let (on_call, _) = canvas_element(&harness, "volts, to_volts");
+    click_at(&mut harness, on_call + egui::vec2(40.0, 200.0), Modifiers::NONE);
+    harness.key_press(Key::Space);
+    steps(&mut harness, 3);
+    type_then_enter(&mut harness, "to_volts");
+    settle(&mut harness);
+    let expected = "labcraft 1\n\nfn read_volts(raw: f64) -> (volts: f64) {\n    volts = to_volts(raw)\n    volts2 = to_volts()\n}\n";
+    let written = text_of(&harness, "/p/meas/read_volts.lcf");
+    assert_eq!(written.split("\nlayout {").next(), Some(expected));
+    // The insertion leaves the required input `raw` to wire.
+    let codes: Vec<Value> = errors(&harness).iter().map(|error| error["code"].clone()).collect();
+    assert_eq!(codes, ["LC2101"]);
+    canvas_element(&harness, "volts2, to_volts");
 }
 
 /// `New type ▸ Alias…` in the folder `driver`: an alias of a type of that folder.

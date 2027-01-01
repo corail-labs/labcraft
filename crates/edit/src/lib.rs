@@ -1029,6 +1029,14 @@ pub trait Judge {
         let _ = (file, path, of_a_value);
         None
     }
+
+    /// The short name of what `path` names in the library of `file` itself, where it is in scope
+    /// without `use` (spec 4): `to_volts` for `meas.to_volts` seen from a file of `meas`. None for a
+    /// name already short, one of another library, and one that the library does not hold.
+    fn own_name(&self, file: &str, path: &str) -> Option<String> {
+        let _ = (file, path);
+        None
+    }
 }
 
 /// `name.taken` of `parameter`: a function cannot bear the name of a library that a file of its library imports (R-1).

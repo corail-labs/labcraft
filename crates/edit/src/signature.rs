@@ -296,7 +296,7 @@ fn default_of(edit: &mut Edit, judge: &dyn Judge, text: &str, input: Option<&str
         return Err(EditError::invalid("default", format!("`{shown}` is not one constant of the language")));
     }
     let limits = edit.limits().clone();
-    let default = crate::default::param_default(trimmed, &mut edit.names, &limits).map_err(|why| {
+    let mut default = crate::default::param_default(trimmed, &mut edit.names, &limits).map_err(|why| {
         // A number mistyped is said as such, with the two ways to write what was meant (notation 2.6, #827).
         if crate::default::opens_like_a_number(trimmed) {
             let quoted = quoted(&shown);
@@ -310,6 +310,9 @@ fn default_of(edit: &mut Edit, judge: &dyn Judge, text: &str, input: Option<&str
             EditError::invalid("default", format!("`{shown}` does not read: {why}"))
         }
     })?;
+    if let Some(constant) = &mut default {
+        crate::imports::shorten_constant(edit, judge, constant);
+    }
     match &default {
         // A bare name is a function reference when it names a function (commands.md 9.11): a default reads no value.
         Some(Constant::Operand(operand @ Operand::Path(path))) if path.rest.is_empty() && !crate::add::names_a_function(edit, judge, operand) => {

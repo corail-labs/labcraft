@@ -26,6 +26,9 @@ pub(crate) fn node(
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     let (call, type_text) = crate::type_args::split(call)?;
+    // A name of the library of the file is in scope without `use` (spec 4).
+    let own = judge.own_name(&edit.path, call);
+    let call = own.as_deref().unwrap_or(call);
     let segments: Vec<&str> = call.split('.').collect();
     if call.is_empty() || !segments.iter().all(|segment| is_name(segment)) {
         return Err(EditError::invalid("call", format!("`{call}` is not the name of a function, a struct type or a variant: names joined by `.`")));
@@ -378,7 +381,16 @@ pub(crate) fn read_constant(edit: &mut Edit, value: &str) -> Result<Operand, Edi
 /// name of a function), and keeps the refusal of `read_constant`, as does any other bare name.
 pub(crate) fn read_named_constant(edit: &mut Edit, judge: &dyn Judge, value: &str) -> Result<Operand, EditError> {
     let refusal = match read_constant(edit, value) {
-        Ok(operand) => return Ok(operand),
+        Ok(mut operand) => {
+            // Written short, a name of the library of the file is one that a value may bear.
+            if crate::imports::shorten_operand(edit, judge, &mut operand) && crate::constant::reads_a_value(edit.body_function()?, &operand) {
+                return Err(EditError::invalid(
+                    "value",
+                    format!("`{}` names something that a value of the function hides", crate::cut(value.trim())),
+                ));
+            }
+            return Ok(operand);
+        }
         Err(refusal) => refusal,
     };
     let text = value.trim();

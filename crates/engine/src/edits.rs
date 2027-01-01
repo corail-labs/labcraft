@@ -1256,6 +1256,20 @@ impl Judge for SessionJudge<'_> {
         None
     }
 
+    fn own_name(&self, file: &str, path: &str) -> Option<String> {
+        let (checked, names) = self.checked()?;
+        let own = checked.files.iter().find(|found| found.shown == file)?.library as usize;
+        // The prefixes, the longest first, as `library_of_path` takes them.
+        let mut prefix = path;
+        while let Some((shorter, _)) = prefix.rsplit_once('.') {
+            if library_named(checked, file, shorter).is_some_and(|(index, _)| index == own) && holds(checked, names, file, shorter, path) {
+                return path.get(shorter.len() + 1..).map(str::to_owned);
+            }
+            prefix = shorter;
+        }
+        None
+    }
+
     fn errors(&self, file: &str, text: &str) -> Vec<Diagnostic> {
         let mut files = self.memory.clone();
         files.insert(self.session.root.join(file), text.as_bytes().to_vec());
