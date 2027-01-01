@@ -78,6 +78,18 @@ pub(crate) fn room((top, bottom): (i64, i64), taken: &[i64], origin: i64) -> ((i
     ((low, high), taken.iter().map(|y| crate::rerouting::unit(y - origin)).collect())
 }
 
+/// The one of `found` whose edge, at the place across that `edge` gives in hundredths, is within `reach` of `at`, both in units: the nearest, the
+/// innermost of two at one place.
+pub(crate) fn nearest_edge<'d, T>(
+    found: impl Iterator<Item = (T, &'d Placed)>,
+    edge: impl Fn(&Placed) -> i64,
+    (at, reach): (Pos2, f32),
+) -> Option<(T, &'d Placed)> {
+    let away = |node: &Placed| (at.x - edge(node) as f32 / 100.0).abs();
+    let near = |node: &Placed| away(node) <= reach && (node.y as f32 / 100.0..=(node.y + node.height) as f32 / 100.0).contains(&at.y);
+    found.filter(|(_, node)| near(node)).min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)).then(a.width.cmp(&b.width)))
+}
+
 /// The left edge that a wire from `source` is over at `at`, within `reach`, both in units, among `entrances`: the nearest one shown, the
 /// innermost of two at one place.
 pub(crate) fn under(
@@ -87,12 +99,9 @@ pub(crate) fn under(
     (at, reach): (Pos2, f32),
     visible: &dyn Fn(Option<usize>) -> bool,
 ) -> Option<Entry> {
-    let away = |node: &Placed| (at.x - node.x as f32 / 100.0).abs();
-    let near = |node: &Placed| away(node) <= reach && (node.y as f32 / 100.0..=(node.y + node.height) as f32 / 100.0).contains(&at.y);
-    let found = entrances.iter().filter_map(|entrance| Some((entrance, drawing.placed.get(entrance.structure)?)));
-    let (entrance, node) = found
-        .filter(|(entrance, node)| near(node) && visible(entrance.within))
-        .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)).then(a.width.cmp(&b.width)))?;
+    let shown = entrances.iter().filter(|entrance| visible(entrance.within));
+    let found = shown.filter_map(|entrance| Some((entrance, drawing.placed.get(entrance.structure)?)));
+    let (entrance, node) = nearest_edge(found, |node| node.x, (at, reach))?;
     let held = node.holds.first().and_then(|&body| drawing.bodies.get(body));
     let each = held.is_some_and(|body| body.each) && source.is_array();
     let origin = node.corner().1;
@@ -125,8 +134,7 @@ pub(crate) fn paint(
     }
     let ink = theme.color("select.stroke");
     let line = |width: f32| egui::Stroke::new((width * zoom).max(1.0), ink);
-    let edge = [entry.span.0, entry.span.1].map(|y| screen(Pos2::new(entry.at.x, y)));
-    painter.line_segment(edge, egui::Stroke::new((3.0 * zoom).max(2.0), ink));
+    light_edge(painter, [entry.span.0, entry.span.1].map(|y| screen(Pos2::new(entry.at.x, y))), ink, zoom);
     if let Does::Already(port) = does {
         if let Some((area, radius)) = lit::around_a_square(drawing, port) {
             let area = Rect::from_min_max(screen(area.min), screen(area.max));
@@ -135,13 +143,25 @@ pub(crate) fn paint(
         return None;
     }
     let sign: &[_] = if does == Does::Clause { &labcraft_diagram::CLAUSE_SIGN } else { &[] };
-    paint_square(painter, screen(entry.at), sign, (theme, zoom));
+    paint_square(painter, screen(entry.at), sign, Side::Left, (theme, zoom));
     entry.says(alt)
 }
 
+/// The edge of a structure that takes a wire, from its first point to its second on the screen.
+pub(crate) fn light_edge(painter: &egui::Painter, edge: [Pos2; 2], ink: egui::Color32, zoom: f32) {
+    painter.line_segment(edge, egui::Stroke::new((3.0 * zoom).max(2.0), ink));
+}
+
+/// The side of a square where the wire that makes it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Left,
+    Right,
+}
+
 /// The square to come on the edge of a structure, its middle at `middle` on the screen: full, or with the lines of its `sign`, in hundredths from
-/// there; the wire reaches its terminal on the left, and nothing takes the one on the right yet.
-pub(crate) fn paint_square(painter: &egui::Painter, middle: Pos2, sign: &[&[(i64, i64)]], (theme, zoom): (Theme, f32)) {
+/// there; the wire reaches its terminal on the side `wired`, and nothing has the other one yet.
+pub(crate) fn paint_square(painter: &egui::Painter, middle: Pos2, sign: &[&[(i64, i64)]], wired: Side, (theme, zoom): (Theme, f32)) {
     let (ink, ground) = (theme.color("select.stroke"), theme.color("node.fill"));
     let line = |width: f32| egui::Stroke::new((width * zoom).max(1.0), ink);
     let box_of = Rect::from_center_size(middle, Vec2::splat(style::crossing() as f32 / 100.0 * zoom));
@@ -151,7 +171,7 @@ pub(crate) fn paint_square(painter: &egui::Painter, middle: Pos2, sign: &[&[(i64
         let points = points.iter().map(|&(x, y)| middle + Vec2::new(x as f32, y as f32) / 100.0 * zoom);
         painter.add(egui::Shape::line(points.collect(), line(1.2)));
     }
-    let away = Vec2::new(terminal_at() * zoom, 0.0);
+    let away = Vec2::new(if wired == Side::Left { terminal_at() * zoom } else { -terminal_at() * zoom }, 0.0);
     painter.circle_filled(middle - away, 3.0 * zoom, ink);
     painter.circle(middle + away, 2.5 * zoom, ground, line(1.2));
 }

@@ -181,6 +181,16 @@ fn made_base(port: &Port, input: bool) -> &str {
     }
 }
 
+/// The name of the output that a structure gives the input `port` when a wire drawn back from it asks for one (notation 2.6): that of the input,
+/// numbered when taken (N-14). To an output of the function, whose name is taken, `wire.connect` then gives its own (notation 2.4).
+pub(crate) fn asked_name(drawing: &Drawing, port: &Port) -> String {
+    let base = match made_base(port, true) {
+        "input" if port.caption.is_empty() => "value",
+        base => base,
+    };
+    fresh(base_name(base, "value"), &names_taken(drawing))
+}
+
 /// "Make an input of the function", "Make an output of the function": `signature.add` and `wire.connect` in one step,
 /// the terminal named after the terminal of the node, or of the structure, whose constant becomes its default. None when
 /// it cannot be made, its type is not known, or its constant is cut.

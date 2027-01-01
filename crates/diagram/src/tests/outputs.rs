@@ -3,7 +3,7 @@
 //! that of the entry, or a place (24) from another one, by the rule of notation 5.
 
 use super::drawing_seen;
-use crate::{Drawing, Port, Shape, ViewState, preview_slide};
+use crate::{Drawing, Port, Shape, Verdict, ViewState, exits, preview_slide, wiring};
 
 const FOR: &str = "for v in xs {
         collect v
@@ -371,4 +371,60 @@ fn wires_of(preview: &[(usize, Vec<Shape>)]) -> impl Iterator<Item = &Vec<(i64, 
         Shape::Wire { points, .. } => Some(points),
         _ => None,
     })
+}
+
+/// What each structure says of an output that an input asks of it is what `wiring` says of an output that it has: the structures in the bodies that
+/// the input is in, refused where the wire closes a cycle, and no other. An `after:` and an output ask nothing.
+#[test]
+fn an_asked_output_is_judged_as_one_that_is_there() {
+    let program = "labcraft 1
+
+use core
+
+fn main(xs: [f64], x: f64) -> (y: f64) {
+    a = core.abs(1.0)
+    first = for v in xs {
+        s = core.add(v, a)
+        last s
+    }
+    b = core.neg(first)
+    second = loop {
+        inner = for w in xs {
+            last w
+        }
+        c = core.add(inner, b)
+        last c
+        until true
+    }
+    y = core.mul(second, x)
+}
+";
+    let drawing = seen(program, true);
+    let of = |name: &str| drawing.ports.iter().position(|port| port.input && port.name == name).unwrap_or_else(|| panic!("no input `{name}`"));
+    let says = |name: &str| -> Vec<(String, bool)> {
+        let mut found: Vec<_> =
+            exits(&drawing, of(name)).iter().map(|exit| (drawing.placed[exit.structure].name.clone(), exit.refusal.is_none())).collect();
+        found.sort();
+        found
+    };
+    let expected = |found: &[(&str, bool)]| found.iter().map(|&(name, takes)| (name.to_owned(), takes)).collect::<Vec<_>>();
+    // By hand: `a` feeds `first`, `b` and, through it, `second`; `s` and `c` are inside one; `inner` is seen only inside `second`.
+    assert_eq!(says("a.x"), expected(&[("first", false), ("second", false)]));
+    assert_eq!(says("b.x"), expected(&[("first", true), ("second", false)]));
+    assert_eq!(says("y.b"), expected(&[("first", true), ("second", true)]));
+    assert_eq!(says("s.b"), expected(&[("first", false), ("second", false)]));
+    assert_eq!(says("c.b"), expected(&[("first", true), ("inner", true), ("second", false)]));
+    assert_eq!(says("output y"), expected(&[("first", true), ("second", true)]));
+    for name in ["a.x", "b.x", "y.b", "s.b", "c.b"] {
+        let verdicts = wiring(&drawing, of(name));
+        for exit in exits(&drawing, of(name)) {
+            let there =
+                drawing.ports.iter().position(|port| port.placed == Some(exit.structure) && !port.input && !port.frame && !port.name.is_empty());
+            let takes = matches!(verdicts[there.unwrap()], Some(Verdict::Takes { .. }));
+            assert_eq!(takes, exit.refusal.is_none(), "{name}, {}", drawing.placed[exit.structure].name);
+        }
+    }
+    let after = drawing.ports.iter().position(|port| port.order).expect("an `after:`");
+    let output = drawing.ports.iter().position(|port| !port.input && port.name == "first").unwrap();
+    assert!(exits(&drawing, after).is_empty() && exits(&drawing, output).is_empty());
 }

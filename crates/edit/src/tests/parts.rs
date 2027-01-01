@@ -1243,7 +1243,6 @@ fn a_yield_refuses_what_the_arm_cannot_give() {
     let after = "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    #m: y = match n {\n        1 => yield 1.0\n        _ => yield x\n    }\n    z = core.abs(y)\n}\n";
     refused(after, add_yield("#m", "1", "z", None), "wire.cycle", "value");
     refused(GIVES, add_yield("#m", "1", "nothing", None), "edit.unknown", "value");
-    refused(GIVES, add_yield("#m", "1", "?", None), "params.invalid", "value");
     // A path that reads a value is no constant (commands.md 6.7, `structure.add_yield`).
     refused(GIVES, add_yield("#m", "1", "x.volts", None), "params.invalid", "value");
     // `d` is a node: `d.volts` names an output it does not have.

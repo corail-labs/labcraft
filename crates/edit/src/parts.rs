@@ -637,7 +637,8 @@ pub(crate) fn add_clause(
     Ok(())
 }
 
-/// `structure.add_collect` and `structure.add_last`, whose output is `name`, at the height `y` when it is given.
+/// `structure.add_collect` and `structure.add_last`, whose output is `name`, at the height `y` when it is given. A `value` of `?` is a hole, which
+/// a wire from inside fills later.
 pub(crate) fn add_gather(
     edit: &mut Edit,
     judge: &dyn Judge,
@@ -650,7 +651,8 @@ pub(crate) fn add_gather(
     let (loc, mut statement) = structure_at(edit, structure)?;
     clauses_of(&mut statement, structure)?;
     let value = crate::wire::output_or_text(edit, judge, value, edited).map_err(|error| error.of("value"))?;
-    let collected = operand_of(edit, judge, &value, &loc.sub(0), &loc, "value")?;
+    let collected =
+        if value == labcraft_graph::HOLE { Operand::Hole(edit.id()) } else { operand_of(edit, judge, &value, &loc.sub(0), &loc, "value")? };
     // A constant that names a library brings its `use` (commands.md 9.2); a value read, a bare name, names none.
     crate::imports::import_operand(edit, judge, &collected, name.map(str::trim), edited)?;
     let name = match name {

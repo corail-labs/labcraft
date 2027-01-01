@@ -589,6 +589,8 @@ pub(crate) struct OutEdge {
 pub(crate) enum Sign {
     Collect,
     Last,
+    /// Of a loop, for an `error` asked from outside ([`crate::asking`]), which goes on the bottom line.
+    Carry,
     /// Of an arm, which gives its value as it is; `bottom_line`, the error that its frame draws there, at no height of its own.
     Yield {
         bottom_line: bool,
@@ -601,7 +603,7 @@ impl Sign {
         match self {
             Sign::Collect => &labcraft_diagram::COLLECT_SIGN,
             Sign::Last => &labcraft_diagram::LAST_SIGN,
-            Sign::Yield { .. } => &[],
+            Sign::Carry | Sign::Yield { .. } => &[],
         }
     }
 
@@ -610,6 +612,7 @@ impl Sign {
         match self {
             Sign::Collect => crate::wiring::passage_marks(&["collect"]),
             Sign::Last => crate::wiring::passage_marks(&["last"]),
+            Sign::Carry => crate::wiring::passage_marks(&["carry"]),
             Sign::Yield { .. } => Sign::Yield { bottom_line: false }.says().to_owned(),
         }
     }
@@ -619,6 +622,7 @@ impl Sign {
         match self {
             Sign::Collect => "≡ collect. Alt: ⇥ last value",
             Sign::Last => "⇥ last value",
+            Sign::Carry => "↻ carry",
             Sign::Yield { bottom_line: true } => "New output, on the bottom line",
             Sign::Yield { .. } => "New output",
         }
@@ -690,11 +694,12 @@ fn heights_of_the_edge(drawing: &Drawing, body: &labcraft_diagram::BodyDrawn, no
     (y as f32 / 100.0, (y + height) as f32 / 100.0)
 }
 
-/// The height that an output of the value of `source`, dropped at the height `at`, in units, takes on the right edge of the structure `structure`,
-/// from the origin of its frame, by the rules of the left edge ([`crate::entering::room`]); none where no entry of `layout` holds it.
-fn height_of_a_drop(drawing: &Drawing, structure: usize, source: &Port, at: f32) -> Option<i64> {
+/// The height that an output of the value of `end`, or asked by that input, dropped at the height `at`, in units, takes on the right edge of the
+/// structure `structure`, from the origin of its frame, by the rules of the left edge ([`crate::entering::room`]); none where no entry of `layout`
+/// holds it.
+pub(crate) fn height_of_a_drop(drawing: &Drawing, structure: usize, end: &Port, at: f32) -> Option<i64> {
     let node = drawing.placed.get(structure).filter(|node| takes_heights(drawing, node))?;
-    if goes_on_the_bottom_line(drawing, structure, source) {
+    if goes_on_the_bottom_line(drawing, structure, end) {
         return None;
     }
     let ((_, top, bottom), taken) = right_edge(drawing, structure, None)?;

@@ -46,7 +46,12 @@ pub(super) fn drawing(harness: &Harness<'_, State>) -> std::sync::Arc<labcraft_d
 }
 
 pub(super) fn to_screen(harness: &Harness<'_, State>) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
-    screen_of(harness, "gain", "gain, core.abs")
+    screen_from(harness, "core.abs")
+}
+
+/// [`to_screen`], for a `gain` that `call` gives.
+pub(super) fn screen_from(harness: &Harness<'_, State>, call: &str) -> impl Fn(egui::Pos2) -> egui::Pos2 + use<> {
+    screen_of(harness, "gain", &format!("gain, {call}"))
 }
 
 /// The first terminal that `wanted` takes, on the screen.

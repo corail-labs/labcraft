@@ -25,6 +25,7 @@ use labcraft_diagram::style;
 use labcraft_diagram::{Choice, Detail, Drawing, Leaving, Overlay, Reframing, Series, Shape, TabKind, Trace};
 
 mod arrays;
+mod asking;
 mod blockdrag;
 mod blockview;
 mod clip;
@@ -214,6 +215,19 @@ pub enum NoType {
     Offered,
     /// First in the list, greyed, with the reason as its tooltip: the initial value has another type.
     Refused(String),
+}
+
+/// What a structure gives by a new output asked from outside ([`Intent::AskOutput`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Made {
+    /// `collect ?`.
+    Collect,
+    /// `last ?`.
+    Last,
+    /// A carry of an `error` from `none`, whose `next` is still to give.
+    Carry,
+    /// `yield ?` in each arm, `arm` being one of them, by its patterns.
+    Yield { arm: String },
 }
 
 /// What a gesture asks for (architecture 12.6): the host makes it a command.
@@ -460,6 +474,19 @@ pub enum Intent {
         arm: String,
         value: String,
         y: Option<i64>,
+    },
+    /// A wire drawn back from the input `to` dropped on the right edge of a structure (notation 2.6, "An output asked from outside"): the output
+    /// `name`, whose value is a hole, at the height `y` when the drawing takes one, then `wire.connect` from it, in one `commands.batch`. `arm`: that
+    /// of the `yield` that `to` is.
+    AskOutput {
+        structure: String,
+        made: Made,
+        name: String,
+        y: Option<i64>,
+        to: String,
+        arm: Option<String>,
+        replace: bool,
+        accept_mismatch: bool,
     },
     /// `structure.add_until` of a `for` (notation 2.6, commands.md 9.10): "Add until" of its menu, with a hole; a wire of a
     /// `bool` dropped in the corner of its inner right edge, with `value`.
@@ -3019,6 +3046,14 @@ impl Canvas {
             }
             return;
         }
+        // So does the right edge of a structure that a wire drawn back from an input asks an output of.
+        if let Some(does) = wiring.asking.as_ref().and_then(|asking| Some(asking.does(drawing.ports.get(from)?, rules))) {
+            match does {
+                Err(refusal) => input.intents.push(Intent::Say(refusal.message)),
+                Ok(_) => self.drop_wire(drawing, rules, input, &visible),
+            }
+            return;
+        }
         // An edge that takes it: what `drop_wire` does there (the edges of a structure, its `until`, the frame of the function).
         let reach = (6.0 / zoom).max(4.0);
         // An open wire taken up ends on a terminal: the part that an edge adds has a name that the command gives.
@@ -3129,6 +3164,23 @@ impl Canvas {
                     self.wiring = Some(wiring);
                 }
             }
+            return;
+        }
+        if let Some(asking) = &wiring.asking {
+            let Some(port) = drawing.ports.get(wiring.from) else { return };
+            let intent = match asking.intent(drawing, port, rules) {
+                Some(Ok(intent)) => intent,
+                Some(Err(refusal)) => return input.intents.push(Intent::Say(refusal.message)),
+                None => return,
+            };
+            if !wiring.bends.is_empty() {
+                input.intents.push(Intent::Tip(bends_left_out(wiring.bends.len())));
+            }
+            let retracts = asking.replaces_a_wire(port) && !self.reduced_motion;
+            self.retract = retracts.then(|| Retract::of(drawing, wiring.from)).flatten();
+            input.intents.push(intent);
+            wiring.state = wiring::State::Asked;
+            self.wiring = Some(wiring);
             return;
         }
         let Some(over) = wiring.over else {
@@ -3502,7 +3554,7 @@ impl Canvas {
                 (None, true) => takers.first(),
                 (None, false) => takers.last(),
             };
-            (wiring.over, wiring.notch, wiring.entry, wiring.exit) = (next.copied(), None, None, None);
+            (wiring.over, wiring.notch, wiring.entry, wiring.exit, wiring.asking) = (next.copied(), None, None, None, None);
             self.edge_scroll.keys_lead();
             if let Some(port) = wiring.over.and_then(|over| drawing.ports.get(over)) {
                 wiring.at = wiring::centre(port);
@@ -4501,11 +4553,11 @@ impl Canvas {
             let near = wiring.over.is_none() && edge.holds(wiring.at, (6.0 / zoom).max(4.0));
             let ink = if near { select } else { select.gamma_multiply(0.7) };
             let (top, bottom) = (screen(Pos2::new(edge.x, edge.top)), screen(Pos2::new(edge.x, edge.bottom)));
-            painter.line_segment([top, bottom], egui::Stroke::new((3.0 * zoom).max(2.0), ink));
+            entering::light_edge(painter, [top, bottom], ink, zoom);
             let on_the_bottom_line = near && edge.sign == (parts::Sign::Yield { bottom_line: true });
             // Its square to come, at the height of the drop, or what it makes where the placement chooses that height.
             if let Some(at) = wiring.exit {
-                entering::paint_square(painter, screen(at), edge.sign.lines(), (theme, zoom));
+                entering::paint_square(painter, screen(at), edge.sign.lines(), entering::Side::Left, (theme, zoom));
             }
             if wiring.exit.is_some() || on_the_bottom_line {
                 paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), edge.sign.says().to_owned(), select);
@@ -4526,6 +4578,14 @@ impl Canvas {
         {
             paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), says.to_owned(), select);
         }
+        // The right edge of a structure that it asks an output of (notation 2.6, "An output asked from outside").
+        let asking = wiring.asking.as_ref().zip(drawing.ports.get(wiring.from));
+        if wiring.state != wiring::State::Asked
+            && let Some((asking, input)) = asking
+            && let Some(says) = asking::paint(painter, asking, input, rules, (theme, zoom), &screen)
+        {
+            paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), says, select);
+        }
         let dropped = wiring.over.and_then(|over| wiring.drop_on(drawing, over, rules));
         // Out of loops, the mark of what each makes, beside the pointer (notation 2.6).
         let passing = match &dropped {
@@ -4544,7 +4604,7 @@ impl Canvas {
             Some(wiring::Drop::Refused(refusal)) => Some(refusal),
             _ => match wiring.entry.as_ref().map(|entry| entry.does(rules.alt)) {
                 Some(entering::Does::Refused(refusal)) => Some(refusal.clone()),
-                _ => None,
+                _ => asking.and_then(|(asking, input)| asking.does(input, rules).err()),
             },
         };
         let carried = carried.filter(|_| refused.is_none());

@@ -6293,6 +6293,8 @@ mod add_input;
 mod areas;
 #[path = "window/arms.rs"]
 mod arms;
+#[path = "window/asking.rs"]
+mod asking;
 #[path = "window/back_forward.rs"]
 mod back_forward;
 #[path = "window/bars.rs"]

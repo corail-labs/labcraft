@@ -10,10 +10,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_diagram::{
-    Drawing, Entrance, FieldFit, FieldOf, Holds, Port, Refusal, Verdict, constant_wiring, entrances, field_wiring, fields_for, occupied, refusal_of,
-    value_of, wiring,
+    Drawing, Entrance, Exit, FieldFit, FieldOf, Holds, Port, Refusal, Verdict, Wants, constant_wiring, entrances, exits, field_wiring, fields_for,
+    occupied, refusal_of, value_of, wants, wiring,
 };
 
+use crate::asking::{self, Asking};
 use crate::entering::{self, Does, Entry};
 
 /// A terminal within this many units of the pointer takes a wire dropped there *(proposed)*, or 10 points on the screen
@@ -93,6 +94,10 @@ pub(crate) struct Wiring {
     pub exit: Option<Pos2>,
     /// What each structure would do with it there, asked at the first left edge that the pointer meets.
     pub entrances: OnceCell<Vec<Entrance>>,
+    /// The right edge of a structure under the pointer that a wire drawn back from an input asks an output of ([`crate::asking`]).
+    pub asking: Option<Asking>,
+    /// What each structure would do with it there, worked out once, the first time that it goes off the terminals.
+    pub askable: OnceCell<Vec<Exit>>,
 }
 
 /// The fields of a struct offered to a terminal, in the order of their declaration.
@@ -365,6 +370,8 @@ impl Wiring {
             entry: None,
             exit: None,
             entrances: OnceCell::new(),
+            asking: None,
+            askable: OnceCell::new(),
         })
     }
 
@@ -384,6 +391,20 @@ impl Wiring {
         if let Some(exit) = self.exit {
             self.notch = Some(exit - Vec2::new(entering::terminal_at(), 0.0));
         }
+        self.asking = self.find_asking(drawing, reach, visible);
+        if let Some(asking) = &self.asking {
+            self.notch = asking.end();
+        }
+    }
+
+    /// The right edge of a structure under the pointer that a new wire from an input asks an output of; not beside a terminal, which takes the wire
+    /// first.
+    fn find_asking(&self, drawing: &Drawing, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Asking> {
+        let input = drawing.ports.get(self.from).filter(|port| port.input)?;
+        if self.over.is_some() || self.taken != Taken::Nothing {
+            return None;
+        }
+        asking::under(drawing, self.askable.get_or_init(|| exits(drawing, self.from)), input, (self.at, reach), visible)
     }
 
     /// The left edge of a structure under the pointer, within `reach`, that a new wire from an output, or a branch, can go to; not beside a
@@ -568,6 +589,8 @@ impl Wiring {
             entry: None,
             exit: None,
             entrances: OnceCell::new(),
+            asking: None,
+            askable: OnceCell::new(),
         })
     }
 
@@ -600,6 +623,8 @@ impl Wiring {
                 entry: None,
                 exit: None,
                 entrances: OnceCell::new(),
+                asking: None,
+                askable: OnceCell::new(),
             });
         }
         let named = |at: &usize| drawing.ports.get(*at).is_some_and(|reader| !reader.name.is_empty());
@@ -651,6 +676,8 @@ impl Wiring {
             entry: None,
             exit: None,
             entrances: OnceCell::new(),
+            asking: None,
+            askable: OnceCell::new(),
         })
     }
 
@@ -1239,9 +1266,25 @@ pub(crate) fn passages(drawing: &Drawing, source: &Port, input: &Port, exits: &[
     } else if !found.is_empty() && wanted == format!("{}{found}{}", "[".repeat(count), "]".repeat(count)) {
         vec!["collect"; count]
     } else {
-        exits.iter().map(|at| if drawing.bodies.get(*at).is_some_and(|found| found.each) { "collect" } else { "last" }).collect()
+        exits.iter().map(|at| by_default(drawing, *at)).collect()
     };
     taken_out(drawing, &found, chosen, exits, alt)
+}
+
+/// How the loop `body` takes a value out when its type chooses nothing: a `for` by a `collect`, a `loop` by a `last`.
+fn by_default(drawing: &Drawing, body: usize) -> &'static str {
+    if drawing.bodies.get(body).is_some_and(|found| found.each) { "collect" } else { "last" }
+}
+
+/// How the loop `body` takes out the value that `input` asks of it from outside, as [`passages`] chooses for a value that is there: by the type of
+/// the input.
+pub(crate) fn passage_asked(drawing: &Drawing, input: &Port, body: usize, alt: bool) -> &'static str {
+    let chosen = match wants(drawing, input) {
+        Wants::Array => "collect",
+        Wants::Single => "last",
+        Wants::Anything => by_default(drawing, body),
+    };
+    taken_out(drawing, type_text(drawing, input), vec![chosen], &[body], alt).pop().unwrap_or(chosen)
 }
 
 /// How each of the loops `exits` takes out a value that leaves them when nodes move (notation 2.4): what reads the value took its type, that of the

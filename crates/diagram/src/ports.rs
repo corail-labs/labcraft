@@ -922,7 +922,12 @@ pub fn fields_for(drawing: &Drawing, source: &Port, target: &Port) -> Vec<FieldF
 }
 
 fn wiring_as(drawing: &Drawing, from: usize, field: Option<&FieldOf>) -> Vec<Option<Verdict>> {
-    let Some(start) = drawing.ports.get(from) else { return vec![None; drawing.ports.len()] };
+    judged(drawing, from, field, &drawing.ports)
+}
+
+/// What each of `ends`, ports of the drawing or that it would have, would do with a wire drawn from the port `from`, as [`wiring`] says.
+fn judged(drawing: &Drawing, from: usize, field: Option<&FieldOf>, ends: &[Port]) -> Vec<Option<Verdict>> {
+    let Some(start) = drawing.ports.get(from) else { return vec![None; ends.len()] };
     let reading = field.filter(|_| !start.input);
     let graph = Dependencies::of(drawing);
     let values = Values::of(drawing);
@@ -939,12 +944,9 @@ fn wiring_as(drawing: &Drawing, from: usize, field: Option<&FieldOf>) -> Vec<Opt
     };
     // What each structure reads, deep, once each.
     let mut upstream: HashMap<usize, HashSet<usize>> = HashMap::new();
-    drawing
-        .ports
-        .iter()
-        .enumerate()
-        .map(|(index, port)| {
-            if index == from || port.input == start.input || start.name.is_empty() || port.name.is_empty() {
+    ends.iter()
+        .map(|port| {
+            if port.input == start.input || start.name.is_empty() || port.name.is_empty() {
                 return None;
             }
             let (source, target) = if start.input { (port, start) } else { (start, port) };
@@ -1080,9 +1082,10 @@ pub fn stays_on_the_bottom_line(drawing: &Drawing, output: usize) -> bool {
     structure.is_some_and(|structure| error_on_the_bottom_line(drawing, structure) == Some(output))
 }
 
-/// Whether a new output of the structure `structure` that takes the value of `source` would be that error: the first one that its arms give.
-pub fn goes_on_the_bottom_line(drawing: &Drawing, structure: usize, source: &Port) -> bool {
-    let is_error = source.family == family_key(graph::Family::ERROR);
+/// Whether a new output of the structure `structure` that takes the value of `end`, or gives it to that input, would be that error: the first one
+/// that its arms give.
+pub fn goes_on_the_bottom_line(drawing: &Drawing, structure: usize, end: &Port) -> bool {
+    let is_error = end.family == family_key(graph::Family::ERROR) || end.ty.and_then(|ty| drawing.types.get(ty)).is_some_and(|ty| ty == "error");
     is_error && gives_by_arms(drawing, structure) && error_on_the_bottom_line(drawing, structure).is_none()
 }
 
@@ -1134,14 +1137,13 @@ pub fn entrances(drawing: &Drawing, from: usize) -> Vec<Entrance> {
             already.entry(structure).or_insert(index);
         }
     }
-    let structures = drawing.placed.iter().enumerate().filter(|(_, node)| !node.holds.is_empty() && !node.name.is_empty());
     // A notch inside a structure is one of its bodies, whatever body binds its value.
     let entered = source.placed.filter(|_| source.notch && source.frame);
     let holds_it = |structure: usize, holds: &[usize]| {
         let start = entered.and_then(|entered| drawing.placed.get(entered)).map_or(source.body, |node| node.body);
         entered == Some(structure) || holds.iter().any(|&body| drawing.body_within(start, body))
     };
-    structures
+    named_structures(drawing)
         .filter(|(structure, node)| !holds_it(*structure, &node.holds))
         .map(|(structure, node)| {
             let closes = || {
@@ -1167,7 +1169,94 @@ pub fn entrances(drawing: &Drawing, from: usize) -> Vec<Entrance> {
             };
             let edge = left_edge(drawing, node);
             let taken = heights.get(&structure).into_iter().flatten().copied().filter(|&y| y >= edge.1).collect();
-            Entrance { structure, edge, taken, within: outward(drawing, node.body).find_map(|body| shown_by(drawing, body)), refusal, notch }
+            Entrance { structure, edge, taken, within: arm_around(drawing, node), refusal, notch }
+        })
+        .collect()
+}
+
+/// The structures that a command names, each with its index in [`Drawing::placed`].
+fn named_structures(drawing: &Drawing) -> impl Iterator<Item = (usize, &crate::Placed)> {
+    drawing.placed.iter().enumerate().filter(|(_, node)| !node.holds.is_empty() && !node.name.is_empty())
+}
+
+/// The arm in tabs that holds `node`, the nearest one, by its index in [`Drawing::arms`].
+fn arm_around(drawing: &Drawing, node: &crate::Placed) -> Option<usize> {
+    outward(drawing, node.body).find_map(|body| shown_by(drawing, body))
+}
+
+/// What an input takes, as far as its type tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wants {
+    Array,
+    Single,
+    /// A generic input, or one of no type yet.
+    Anything,
+}
+
+/// What the input `input` takes: the type of a value that is not there yet.
+pub fn wants(drawing: &Drawing, input: &Port) -> Wants {
+    let ty = input.ty.and_then(|ty| drawing.types.get(ty)).map_or("", String::as_str);
+    if input.is_array() || ty.starts_with('[') {
+        Wants::Array
+    } else if ty.is_empty() && input.family.is_empty() {
+        Wants::Anything
+    } else {
+        Wants::Single
+    }
+}
+
+/// Why the array that a `collect` not wired yet gives does not go to `input`, as `wire.connect` refuses it; none when it goes, or can.
+pub fn refusal_of_an_array(drawing: &Drawing, input: &Port) -> Option<Refusal> {
+    (wants(drawing, input) == Wants::Single).then(|| Refusal {
+        code: "wire.type_mismatch",
+        message: format!("a `collect` gives an array, and `{}` takes a single value", input.caption_or_name()),
+    })
+}
+
+/// What a structure would do with a wire drawn back from an input and dropped on its right edge: a new output, which gives that input
+/// (notation 2.6, "An output asked from outside").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exit {
+    /// The structure, by its index in [`Drawing::placed`].
+    pub structure: usize,
+    /// The arm in tabs that holds the structure, by its index in [`Drawing::arms`]: it shows only when that arm does.
+    pub within: Option<usize>,
+    /// Whether the input holds a wire or a constant, which the wire replaces.
+    pub replaces: bool,
+    /// Why no output of the structure goes there: the structure depends on what the input feeds, or holds the input.
+    pub refusal: Option<Refusal>,
+}
+
+/// What each structure whose outputs the input `from` sees would do with a wire drawn back from it, as `wire.connect` judges one from a new
+/// output of that structure. One inside a structure that the input is not in is left out: its outputs do not reach the input by themselves. So is
+/// every structure for an `after:`, which takes no value.
+pub fn exits(drawing: &Drawing, from: usize) -> Vec<Exit> {
+    let Some(input) = drawing.ports.get(from).filter(|port| port.input && !port.order && !port.name.is_empty()) else { return Vec::new() };
+    let seen = chain(drawing, input.body);
+    let found: Vec<(usize, &crate::Placed)> = named_structures(drawing).filter(|(_, node)| seen.contains(&node.body)).collect();
+    // The output to come: of no type yet, under a name that nothing binds.
+    let to_come = |&(structure, node): &(usize, &crate::Placed)| Port {
+        input: false,
+        frame: false,
+        placed: Some(structure),
+        body: node.body,
+        name: labcraft_graph::HOLE.to_owned(),
+        ty: None,
+        family: String::new(),
+        holds: Holds::Nothing,
+        ..input.clone()
+    };
+    let outputs: Vec<Port> = found.iter().map(to_come).collect();
+    let verdicts = judged(drawing, from, None, &outputs);
+    found
+        .into_iter()
+        .zip(verdicts)
+        .filter_map(|((structure, node), verdict)| {
+            let (replaces, refusal) = match verdict? {
+                Verdict::Takes { replaces, .. } => (replaces, None),
+                Verdict::Refused { refusal, .. } => (false, Some(refusal)),
+            };
+            Some(Exit { structure, within: arm_around(drawing, node), replaces, refusal })
         })
         .collect()
 }

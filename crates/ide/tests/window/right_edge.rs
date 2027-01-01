@@ -7,9 +7,9 @@ use super::entering::{PATH, drag_with_alt, drawing, placed, to_screen, window};
 use super::structures::redrawn;
 use super::*;
 
-const STILL: [bool; 3] = [false; 3];
+pub(super) const STILL: [bool; 3] = [false; 3];
 /// Each structure, which gives `out` and holds `w`; the same once `w` leaves by a second output, `w2`.
-const EACH: [(&str, &str, &str); 5] = [
+pub(super) const EACH: [(&str, &str, &str); 5] = [
     (
         "for",
         "    out = for v in xs {\n        w = core.neg(v)\n        collect w\n    }\n",
@@ -207,7 +207,7 @@ fn delete_takes_the_entry_with_the_output_of_a_loop() {
 }
 
 /// A drag from `from` to `to` that Escape ends before the drop.
-fn given_up(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2) {
+pub(super) fn given_up(harness: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2) {
     let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     for events in
         [vec![egui::Event::PointerMoved(from), button(from, true)], vec![egui::Event::PointerMoved(to)], vec![egui::Event::PointerMoved(to)]]

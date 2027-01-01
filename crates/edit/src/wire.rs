@@ -584,7 +584,7 @@ fn closes(function: &Function, start: &Start, reader: &Loc) -> bool {
 /// `structure.add_yield` (commands.md 6.7): the `match` or `handle` at `loc` gives `value` from its arm `arm`, as a new
 /// output after the others, the other arms a hole for it (9.1). A value is found as `wire.connect` finds the start of a
 /// wire into that `yield`: out of the structures of the arm that hold it ("Out of an arm"), a cycle refused. The output
-/// is `name`, or named after the value (N-14), `value` for a constant: `names.output`, and what this gives.
+/// is `name`, or named after the value (N-14), `value` for a constant: `names.output`, and what this gives. A `value` of `?` is a hole there too.
 pub(crate) fn add_yield(
     edit: &mut Edit,
     judge: &dyn Judge,
@@ -611,10 +611,9 @@ pub(crate) fn add_yield(
             .of("value"));
         }
         (Operand::Path(Path { id: edit.id(), first, rest: Box::new([]) }), from)
+    } else if text == labcraft_graph::HOLE {
+        (Operand::Hole(edit.id()), "value".to_owned())
     } else {
-        if text == labcraft_graph::HOLE {
-            return Err(EditError::invalid("value", "a `yield` gives a value or a constant, never `?`: the other arms get the holes"));
-        }
         let constant = crate::add::read_short_constant(edit, judge, text)?;
         // A path that reads a value of the function (`w.v`, `x.volts`) is no constant: as `constant.set`, refused.
         if crate::constant::reads_a_value(edit.body_function()?, &constant) {

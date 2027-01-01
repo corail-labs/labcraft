@@ -1678,7 +1678,7 @@ pub(super) fn catalog() -> Vec<Command> {
                 &[
                     ("file", string(FILE)),
                     ("structure", string("The loop.")),
-                    ("value", string("The value to collect.")),
+                    ("value", string("The value to collect, a constant, or `?`, a hole that a wire fills later.")),
                     ("name", string("The name of the output; by default, from the value.")),
                     ("y", height_of_the_output()),
                     ("expected_revision", revision()),
@@ -1700,7 +1700,7 @@ pub(super) fn catalog() -> Vec<Command> {
                 &[
                     ("file", string(FILE)),
                     ("structure", string("The loop.")),
-                    ("value", string("The value whose last one the loop gives.")),
+                    ("value", string("The value whose last one the loop gives, a constant, or `?`, a hole that a wire fills later.")),
                     ("name", string("The name of the output; by default, from the value.")),
                     ("y", height_of_the_output()),
                     ("expected_revision", revision()),
@@ -1731,13 +1731,13 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.add_yield",
             "Add yield",
             "Add an output to a `match`, a `handle` or an `events`, that one arm yields",
-            "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `y` is its height, in tabs; an `error` that is the first one of the structure stays on the bottom line and takes none (`params.invalid`). `names.output` gives its output.",
+            "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, a constant, or `?`, a hole in that arm too; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `y` is its height, in tabs; an `error` that is the first one of the structure stays on the bottom line and takes none (`params.invalid`). `names.output` gives its output.",
             object(
                 &[
                     ("file", string(FILE)),
                     ("structure", string("The `match` or the `handle`.")),
                     ("arm", string("The arm that yields the value, by its patterns: `true`, `_`, `1, 3..=5`.")),
-                    ("value", string("The value that the arm yields, or a constant.")),
+                    ("value", string("The value that the arm yields, a constant, or `?`, a hole.")),
                     ("name", string("The name of the output; by default, from the value.")),
                     ("y", height_of_the_output()),
                     ("expected_revision", revision()),

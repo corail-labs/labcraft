@@ -75,7 +75,7 @@ fn take(harness: &mut Harness<'_, State>) {
 }
 
 /// The errors that `check` finds in `main.lcf` (the project of the window tests holds a broken file of its own).
-fn errors(harness: &Harness<'_, State>) -> Vec<String> {
+pub(super) fn errors(harness: &Harness<'_, State>) -> Vec<String> {
     let report = harness.state().host.session.borrow_mut().execute("library.check", &json!({})).unwrap();
     let diagnostics = report["diagnostics"].as_array().cloned().unwrap_or_default();
     let in_main = |diagnostic: &&Value| diagnostic["severity"] == "error" && diagnostic["file"] == "main.lcf";

@@ -8601,6 +8601,14 @@ impl Content<'_> {
                     let params = at_the_height(json!({ "structure": structure, "arm": arm, "value": value }), y);
                     self.ide.send_edit(self.host, view, function, "structure.add_yield", params);
                 }
+                // A wire drawn back from an input dropped on the right edge of a structure (notation 2.6): one step.
+                Intent::AskOutput { structure, made, name, y, to, arm, replace, accept_mismatch } => {
+                    if let Some(file) = file_of(view, function) {
+                        let wire = (to.as_str(), arm.as_deref(), replace, accept_mismatch);
+                        let reply = self.host.send("commands.batch", asked_output_batch(&file, (&structure, &made), (&name, y), wire));
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
                 // The `until` of a `for` (notation 2.6): a hole from its menu, a value from a wire.
                 Intent::AddUntil { structure, value } => {
                     let params = match value {
@@ -9220,6 +9228,30 @@ fn at_the_height(mut params: Value, y: Option<i64>) -> Value {
         object.insert("y".to_owned(), json!(y));
     }
     params
+}
+
+/// The output `name` that `structure` gives with a hole, then its wire to the input `to` (of the arm, replacing, its type accepted), in one step.
+fn asked_output_batch(
+    file: &str,
+    (structure, made): (&str, &labcraft_editor::Made),
+    (name, y): (&str, Option<i64>),
+    (to, arm, replace, accept_mismatch): (&str, Option<&str>, bool, bool),
+) -> Value {
+    use labcraft_editor::Made;
+    let hole = json!({ "file": file, "structure": structure, "name": name, "value": "?" });
+    let (id, add) = match made {
+        Made::Collect => ("structure.add_collect", hole),
+        Made::Last => ("structure.add_last", hole),
+        Made::Yield { arm } => ("structure.add_yield", insert::with_arm(hole, Some(arm))),
+        // So that a `loop` stops on it (spec 6.3); its `next` is the hole.
+        Made::Carry => ("structure.add_carry", json!({ "file": file, "structure": structure, "name": name, "initial": "none" })),
+    };
+    let connect = json!({ "file": file, "from": name, "to": to, "replace": replace, "accept_mismatch": accept_mismatch });
+    let commands = json!([
+        { "id": id, "params": at_the_height(add, y) },
+        { "id": "wire.connect", "params": insert::with_arm(connect, arm) },
+    ]);
+    json!({ "commands": commands, "label": "Add output" })
 }
 
 /// A gesture of the canvas, as the session names it (architecture 12.5).

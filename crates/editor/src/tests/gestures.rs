@@ -1124,3 +1124,21 @@ fn the_type_of_a_carry_is_changed_from_its_terminal() {
     let (menu, chosen) = terminal_menu(&drawing(collect, &ViewState::default()), "y", "y", "Type");
     assert!(chosen.is_none(), "{menu:?}");
 }
+
+/// A wire drawn back from an input onto the right edge of a structure whose arms are unfolded asks it an output, where the placement puts it; in
+/// tabs, at the height of the drop. The first arm names the command (notation 2.6, "An output asked from outside").
+#[test]
+fn an_input_asks_unfolded_arms_an_output_without_a_height() {
+    let text = "labcraft 1\n\nuse core\n\nfn main(k: i32, x: f64) -> (y: f64) {\n    n = core.neg(?)\n    y = match k {\n        1 => yield x\n        _ => yield 2.0\n    }\n}\n";
+    for tabs in [false, true] {
+        let drawn = drawing(text, &ViewState { tabs, ..ViewState::default() });
+        let node = drawn.placed.iter().find(|node| node.name == "y").expect("the structure");
+        let to = Pos2::new((node.x + node.width) as f32, (node.y + node.height) as f32) / 100.0 - Vec2::new(0.0, 14.0);
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "n.x", true), to), 1.0, &Shown::default());
+        let [Intent::AskOutput { structure, made, name, y, to, .. }] = intents.as_slice() else { panic!("{intents:?}") };
+        assert_eq!((structure.as_str(), name.as_str(), to.as_str()), ("y", "x2", "n.x"));
+        assert_eq!(*made, crate::Made::Yield { arm: "1".to_owned() });
+        assert_eq!(y.is_some(), tabs);
+    }
+}

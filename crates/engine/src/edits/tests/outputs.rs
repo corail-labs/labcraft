@@ -322,3 +322,49 @@ fn the_height_of_a_new_output_is_judged() {
         assert_eq!(of(y.clone()), ("params.invalid".to_owned(), Some("y".to_owned())), "{y}");
     }
 }
+
+/// `?` as the value of the three commands: a hole, in the arm named too, under the name given or one that says nothing of it.
+#[test]
+fn a_new_output_takes_a_hole() {
+    for (id, line) in [("structure.add_collect", "collect"), ("structure.add_last", "last")] {
+        for (name, given) in [("asked", Some("asked")), ("collected", None)] {
+            let mut params = json!({ "structure": "total", "value": "?", "y": 200 });
+            if let Some(given) = given {
+                params["name"] = json!(given);
+            }
+            let (after, result) = makes(SUM, id, params);
+            let program = SUM
+                .replace("all, low = for", &format!("all, low, {name} = for"))
+                .replace("        last s\n", &format!("        last s\n        {line} ?\n"));
+            assert_eq!(after, with(&program, &[&format!("output total.{name} at 200")]));
+            assert_eq!(result["names"]["output"], name);
+            assert_eq!(codes(&check(&after)), ["LC2101"]);
+        }
+        // Only the hole itself: a path that holds one, and a hole for a clause, stay refused.
+        assert_eq!(refuses(SUM, id, json!({ "structure": "total", "value": "??" })), ("params.invalid".to_owned(), Some("value".to_owned())));
+    }
+    let armed = "labcraft 1\n\nfn h(on: bool) -> (y: f64) {\n    y = match on {\n        true => yield 1.0\n        false => yield 2.0\n    }\n}\n";
+    let (after, _) = makes(armed, "structure.add_yield", json!({ "structure": "y", "arm": "true", "value": "?", "y": 120 }));
+    let program = armed.replace("y = match", "y, value = match").replace("yield 1.0", "yield (1.0, ?)").replace("yield 2.0", "yield (2.0, ?)");
+    assert_eq!(after, with(&program, &["output y.value at 120"]));
+}
+
+/// The output that an input asks for, then its wire, in one batch: when the wire is refused, the output goes too; else one undo takes both back.
+#[test]
+fn an_asked_output_and_its_wire_are_one_step() {
+    let (mut session, memory) = session();
+    memory.put("/p/h.lcf", SUM);
+    let batch = |from: &str| {
+        json!({ "commands": [
+            { "id": "structure.add_last", "params": { "file": "h.lcf", "structure": "total", "value": "?", "name": "a", "y": 200 } },
+            { "id": "wire.connect", "params": { "file": "h.lcf", "from": from, "to": "y.a", "replace": true } },
+        ] })
+    };
+    assert!(session.execute("commands.batch", &batch("nowhere")).is_err());
+    assert_eq!(text(&memory, "/p/h.lcf"), SUM);
+    ok(&mut session, "commands.batch", batch("a"));
+    let program = SUM.replace("all, low = for", "all, low, a = for").replace("        last s\n", "        last s\n        last ?\n");
+    assert_eq!(text(&memory, "/p/h.lcf"), with(&program.replace("core.add(total, low)", "core.add(a, low)"), &["output total.a at 200"]));
+    ok(&mut session, "history.undo", json!({}));
+    assert_eq!(text(&memory, "/p/h.lcf"), SUM);
+}
