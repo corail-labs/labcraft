@@ -5,6 +5,7 @@
 use craft_keymap::{Active, CommandRef};
 use craft_ui_contract::runtime::measure;
 use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
+use craft_window::native::{Corners, NativeWindow};
 use kit_shell::{dialog, dialog_window};
 use labcraft_engine::settings::Stores;
 use labcraft_engine::view::Published;
@@ -25,6 +26,8 @@ pub(crate) struct Window {
     from: egui::ViewportId,
     /// It comes to the front, with the keyboard, once the windows that open with it are there.
     front: bool,
+    /// Windows was asked to round its corners.
+    rounded: bool,
     /// The window of a function was to take the keyboard at the frame before.
     waits: bool,
 }
@@ -36,7 +39,7 @@ impl Window {
             let most = dialog_window::size(egui::vec2(WIDTH, HEIGHT.min(screen.y * SHARE)));
             egui::vec2(most.x.min(screen.x), most.y)
         };
-        Window { place: detached::centred(ctx, size), open: false, from: WindowHost::of(ctx).key_window(), front: true, waits: false }
+        Window { place: detached::centred(ctx, size), open: false, from: WindowHost::of(ctx).key_window(), front: true, rounded: false, waits: false }
     }
 }
 
@@ -92,7 +95,9 @@ impl Ide {
         let (mut asked, mut close, mut stops) = (Vec::new(), false, false);
         // Out of the window while it is drawn, which has its keys and its messages.
         let mut settings = std::mem::take(&mut self.settings_dialog);
+        let mut rounded = window.rounded;
         let shown = dialog_window::show(ui, "settings", TITLE, window.place, window.open, |ui| {
+            rounded = rounded || round_corners(ui.ctx());
             self.messages.follow_input(ui.ctx(), None);
             stops |= self.stop_pressed(ui.ctx());
             // After a click, nothing in the dialog has the keyboard: the runtime keeps Escape for itself.
@@ -101,6 +106,7 @@ impl Ide {
         });
         self.settings_dialog = settings;
         window.open = shown.viewport.is_some();
+        window.rounded = rounded;
         if close || shown.close {
             self.settings_dialog.close(&ctx);
             let there = ctx.input(|input| input.raw.viewports.contains_key(&window.from));
@@ -133,4 +139,17 @@ impl Ide {
         let stop = |command: &CommandRef| command.id == keys::STOP;
         !ctx.input_mut(|input| self.dispatcher.dispatch(input, &self.keymap, &active, &stop)).is_empty()
     }
+}
+
+/// Asks Windows to round the corners of the window of `ctx`, whether it took it. Windows 11 rounds by itself only a window whose edges
+/// resize it, and this one has a fixed size. Asked while the window draws: once the runtime has its edges, it is no longer found.
+fn round_corners(ctx: &egui::Context) -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    let Some(facts) = WindowHost::of(ctx).facts(ctx.viewport_id()) else { return false };
+    let Some(scale) = facts.scale else { return false };
+    let origin = facts.inner.min * scale * ctx.zoom_factor();
+    let window = NativeWindow::titled(TITLE, Some([origin.x.round() as i32, origin.y.round() as i32]));
+    window.is_some_and(|window| window.round_corners(Corners::Round))
 }
