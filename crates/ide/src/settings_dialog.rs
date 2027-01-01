@@ -1,7 +1,7 @@
-//! The `Settings` dialog (ide.md 2; decision of the owner, 2026-11-20): modal over the window, the store it writes
-//! (`User` or `Project`), a field that keeps the keys of commands.md 9.7 whose name or help holds what is typed, and
-//! the view of `kit_shell::settings`, which this module gives those keys by group. It writes nothing itself: it says
-//! what to set, and the window sets it, by `settings.set` with a project, in its settings without one.
+//! The `Settings` dialog (ide.md 2; decision of the owner, 2026-11-20): modal over the window, or in one of its own
+//! (`settings_window.rs`), the store it writes (`User` or `Project`), a field that keeps the keys of commands.md 9.7 whose name or
+//! help holds what is typed, and the view of `kit_shell::settings`, which this module gives those keys by group. It writes nothing
+//! itself: it says what to set, and the window sets it, by `settings.set` with a project, in its settings without one.
 
 use egui::RichText;
 use kit_shell::dialog;
@@ -12,13 +12,13 @@ use labcraft_engine::settings::{
 use serde_json::{Map, Value, json};
 
 /// The width of the dialog, less in a narrow window.
-const WIDTH: f32 = 720.0;
+pub const WIDTH: f32 = 720.0;
 /// The title of the dialog, and its name to a screen reader.
-const TITLE: &str = "Settings";
+pub const TITLE: &str = "Settings";
 /// The name of the field that searches, and what it says while it is empty.
 const SEARCH: &str = "Search settings";
 /// The part of the height of the window that the dialog takes.
-const SHARE: f32 = 0.8;
+pub const SHARE: f32 = 0.8;
 /// The width of the names in the list under a row, so that what follows them is aligned; a longer name takes what it needs.
 const NAMES: f32 = 120.0;
 
@@ -40,6 +40,8 @@ pub struct Dialog {
     picking: Option<(String, [u8; 3])>,
     keyboard: dialog::Keyboard,
     place: dialog::Place,
+    /// Asked for while it was open.
+    again: bool,
     /// The question of `Reset all…`, over the dialog.
     asking: bool,
     asking_keyboard: dialog::Keyboard,
@@ -56,9 +58,25 @@ pub struct Set {
     pub project: bool,
 }
 
+/// What the dialog shows, and what it can set.
+#[derive(Clone, Copy)]
+pub struct Given<'a> {
+    pub stores: &'a Stores,
+    /// A project is open, whose store can be written.
+    pub project: bool,
+    /// Those that `Library colors` lists.
+    pub libraries: &'a [String],
+    /// Those of the project, which a key that names one offers.
+    pub functions: &'a [String],
+    /// Why the last write was refused, while the window says it, or why the settings of the user are not kept: the dialog may hide
+    /// where the window says it.
+    pub refused: Option<&'a str>,
+}
+
 impl Dialog {
     pub fn open(&mut self) {
         self.keyboard.open(self.open);
+        self.again = self.open;
         if !self.open {
             self.place = dialog::Place::default();
         }
@@ -82,137 +100,174 @@ impl Dialog {
         self.keyboard.give_back(ctx);
     }
 
-    /// Shows the dialog when it is open: what to set. `project`: a project is open, whose store can be written;
-    /// `libraries`: those that `Library colors` lists; `functions`, those of the project, which a key that names one offers;
-    /// `refused`: why the last write was refused, while the window says it, or why the settings of the user are not kept: the dialog
-    /// may hide where the window says it.
-    pub fn show(
-        &mut self,
-        ctx: &egui::Context,
-        stores: &Stores,
-        project: bool,
-        libraries: &[String],
-        functions: &[String],
-        refused: Option<&str>,
-    ) -> Vec<Set> {
-        let mut asked = Vec::new();
-        if !self.open {
-            return asked;
-        }
-        if !project && std::mem::take(&mut self.project) {
-            self.asking = false;
-        }
+    /// It was asked for again while it was open.
+    pub fn take_again(&mut self) -> bool {
+        std::mem::take(&mut self.again)
+    }
+
+    /// Before it is drawn, in the window that has the keyboard as it opens.
+    pub fn before(&mut self, ctx: &egui::Context) {
         self.keyboard.before(ctx);
-        // What `Reset all…` takes out of the store shown; none left, its question has nothing to ask.
-        let held = resets(stores, self.project);
-        self.asking &= !held.is_empty();
+    }
+
+    /// It goes to a window of its own, as it opens or from the window of the project.
+    pub fn moves(&mut self) {
+        self.keyboard.moves();
+    }
+
+    /// It closes; `ctx`, in the window that has the keyboard again.
+    pub fn close(&mut self, ctx: &egui::Context) {
+        self.open = false;
+        self.asking = false;
+        self.picking = None;
+        self.keyboard.close(ctx);
+    }
+
+    /// Shows the dialog, open, over the window of `ctx`: what to set.
+    pub fn show(&mut self, ctx: &egui::Context, given: &Given<'_>) -> Vec<Set> {
+        let mut asked = Vec::new();
+        self.before(ctx);
         let mut close = false;
         let room = dialog::room(ctx, WIDTH, SHARE);
-        let height = room.y;
         let id = egui::Id::unique("ide-settings");
         let modal = egui::Modal::new(id).area(self.place.area(ctx, id, TITLE)).frame(dialog::frame(ctx));
         let modal = dialog::show(ctx, modal, |ui| {
             ui.set_width(room.x);
-            let top = ui.cursor().top();
+            let bottom = ui.cursor().top() + room.y;
             close = dialog::title(ui, TITLE, &mut self.place);
-            let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };
-            let stores_tabs = [
-                Tab { title: "User", hover: "Writes the settings of this computer", enabled: true },
-                Tab { title: "Project", hover, enabled: project },
-            ];
-            if let Some(chosen) = kit_shell::settings::tabs(ui, &stores_tabs, usize::from(self.project)) {
-                self.project = chosen == 1;
-                self.picking = None;
-            }
-            dialog::gap(ui, dialog::GROUP);
-            // Enter leaves the keyboard in it: the search follows what is typed.
-            let field = egui::TextEdit::singleline(&mut self.search).hint_text(SEARCH).desired_width(f32::INFINITY).return_key(None);
-            let field = ui.add(field).accessible_name(SEARCH);
-            self.keyboard.enter(&field);
-            // The first keys that a search keeps would else be above a page scrolled down.
-            if field.changed() {
-                self.view.reset();
-            }
-            dialog::gap(ui, dialog::GROUP);
-            let in_project = self.project;
-            let groups = groups(stores, in_project, &self.search.to_lowercase(), functions);
-            let picking = &mut self.picking;
-            // The page takes what the header above it and `Close` under it leave.
-            let refused = refused.map(|why| {
-                let font = egui::TextStyle::Body.resolve(ui.style());
-                ui.painter().layout(why.to_owned(), font, kit_shell::theme::Tokens::of(ui.ctx()).danger, room.x)
-            });
-            let error = refused.as_ref().map_or(0.0, |why| dialog::GROUP + why.size().y);
-            let footer = error + dialog::FOOTER + ui.spacing().interact_size.y;
-            let page = (height - (ui.cursor().top() - top) - footer).max(0.0);
-            let answers = self.view.show(ui, page, &groups, "No setting holds what is typed", &mut |ui, id| {
-                let Some(key) = find(id) else { return };
-                let value = shown(key, stores, in_project);
-                match key.kind {
-                    Kind::LibraryColors => library_colors(ui, picking, &value, libraries, &mut asked),
-                    Kind::Clients(leaf) => kept(ui, key, leaf, &value, &mut asked),
-                    Kind::Colour => colour(ui, key, picking, &value, &mut asked),
-                    Kind::Version => {
-                        ui.label(RichText::new(value.as_str().filter(|version| !version.is_empty()).unwrap_or(NONE)).weak());
-                    }
-                    _ => {}
-                }
-            });
-            // A pick that no row took at the release (its row gone or scrolled away) is dropped, never written later.
-            if !ui.input(|input| input.pointer.any_down()) {
-                self.picking = None;
-            }
-            asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project, functions)));
-            if let Some(why) = refused {
-                dialog::gap(ui, dialog::GROUP);
-                ui.label(why);
-            } else {
-                // The buttons under it keep their ids, and the keyboard, when it comes or goes.
-                ui.skip_ahead_auto_ids(1);
-            }
-            dialog::gap(ui, dialog::FOOTER);
-            // One line in a narrow window too: the two are short, and the page above has the room of one.
-            ui.horizontal(|ui| {
-                // The other tab may be shown since the frame began.
-                let held = resets(stores, self.project);
-                let nothing = match (self.project, &stores.unread) {
-                    (false, _) if keeps_agents(stores) => "You hold no setting to reset. What you allowed the agents stays",
-                    (false, _) => "You hold no setting to reset",
-                    (true, None) => "The project holds no setting to reset",
-                    (true, Some(_)) => "The settings of the project do not read: Problems says why",
-                };
-                let reset = ui.add_enabled(!held.is_empty(), egui::Button::new("Reset all…")).on_disabled_hover_text(nothing);
-                dialog::ring(ui, &reset);
-                if reset.clicked() {
-                    self.asking = true;
-                    self.asking_place = dialog::Place::default();
-                    self.asking_keyboard.open(false);
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let button = ui.button("Close");
-                    if std::mem::take(&mut self.to_close) {
-                        button.request_focus();
-                    }
-                    dialog::ring(ui, &button);
-                    close |= button.clicked();
-                });
-            });
+            close |= self.content(ui, bottom, given, &mut asked);
         });
-        // Once its button is drawn: at the first frame without the question, egui still takes the keyboard from what was behind it.
+        self.give_back_from_question(ctx);
+        if close || modal.should_close() {
+            self.close(ctx);
+        } else {
+            self.question(ctx, given.stores, &mut asked);
+        }
+        asked
+    }
+
+    /// Shows the dialog in `ui`, the room under its title in a window of its own: whether `Close` or Escape closes it.
+    pub fn show_in(&mut self, ui: &mut egui::Ui, given: &Given<'_>, asked: &mut Vec<Set>) -> bool {
+        let ctx = ui.ctx().clone();
+        // As a modal does: Escape closes what is in front alone, a list or the question.
+        let behind = egui::Popup::is_any_open(&ctx) || ctx.memory(egui::Memory::top_modal_layer).is_some();
+        let close = self.content(ui, ui.max_rect().bottom(), given, asked);
+        self.give_back_from_question(&ctx);
+        if close || (!behind && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))) {
+            return true;
+        }
+        self.question(&ctx, given.stores, asked);
+        false
+    }
+
+    /// Once the button of the question is drawn: at the first frame without the question, egui still takes the keyboard from what was
+    /// behind it.
+    fn give_back_from_question(&mut self, ctx: &egui::Context) {
         if !self.asking {
             self.asking_keyboard.give_back(ctx);
         }
-        if close || modal.should_close() {
-            self.open = false;
-            self.asking = false;
-            self.picking = None;
-            self.keyboard.close(ctx);
-        } else if self.asking && self.ask_reset(ctx, stores) {
+    }
+
+    /// The question of `Reset all…`, while it is asked, and what its answer sets.
+    fn question(&mut self, ctx: &egui::Context, stores: &Stores, asked: &mut Vec<Set>) {
+        if self.asking && self.ask_reset(ctx, stores) {
             let project = self.project;
             asked.extend(resets(stores, project).into_iter().map(|key| Set { key: key.id, value: Value::Null, project }));
             self.picking = None;
         }
-        asked
+    }
+
+    /// What is under the title, down to `bottom`: whether `Close` was pressed.
+    fn content(&mut self, ui: &mut egui::Ui, bottom: f32, given: &Given<'_>, asked: &mut Vec<Set>) -> bool {
+        let Given { stores, project, libraries, functions, refused } = *given;
+        let width = ui.available_width();
+        if !project && std::mem::take(&mut self.project) {
+            self.asking = false;
+        }
+        // What `Reset all…` takes out of the store shown; none left, its question has nothing to ask.
+        self.asking &= !resets(stores, self.project).is_empty();
+        let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };
+        let stores_tabs =
+            [Tab { title: "User", hover: "Writes the settings of this computer", enabled: true }, Tab { title: "Project", hover, enabled: project }];
+        if let Some(chosen) = kit_shell::settings::tabs(ui, &stores_tabs, usize::from(self.project)) {
+            self.project = chosen == 1;
+            self.picking = None;
+        }
+        dialog::gap(ui, dialog::GROUP);
+        // Enter leaves the keyboard in it: the search follows what is typed.
+        let field = egui::TextEdit::singleline(&mut self.search).hint_text(SEARCH).desired_width(f32::INFINITY).return_key(None);
+        let field = ui.add(field).accessible_name(SEARCH);
+        self.keyboard.enter(&field);
+        // The first keys that a search keeps would else be above a page scrolled down.
+        if field.changed() {
+            self.view.reset();
+        }
+        dialog::gap(ui, dialog::GROUP);
+        let in_project = self.project;
+        let groups = groups(stores, in_project, &self.search.to_lowercase(), functions);
+        let picking = &mut self.picking;
+        // The page takes what the header above it and `Close` under it leave.
+        let refused = refused.map(|why| {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            ui.painter().layout(why.to_owned(), font, kit_shell::theme::Tokens::of(ui.ctx()).danger, width)
+        });
+        let error = refused.as_ref().map_or(0.0, |why| dialog::GROUP + why.size().y);
+        let footer = error + dialog::FOOTER + ui.spacing().interact_size.y;
+        let page = (bottom - ui.cursor().top() - footer).max(0.0);
+        let answers = self.view.show(ui, page, &groups, "No setting holds what is typed", &mut |ui, id| {
+            let Some(key) = find(id) else { return };
+            let value = shown(key, stores, in_project);
+            match key.kind {
+                Kind::LibraryColors => library_colors(ui, picking, &value, libraries, asked),
+                Kind::Clients(leaf) => kept(ui, key, leaf, &value, asked),
+                Kind::Colour => colour(ui, key, picking, &value, asked),
+                Kind::Version => {
+                    ui.label(RichText::new(value.as_str().filter(|version| !version.is_empty()).unwrap_or(NONE)).weak());
+                }
+                _ => {}
+            }
+        });
+        // A pick that no row took at the release (its row gone or scrolled away) is dropped, never written later.
+        if !ui.input(|input| input.pointer.any_down()) {
+            self.picking = None;
+        }
+        asked.extend(answers.into_iter().filter_map(|answer| set(answer, in_project, functions)));
+        if let Some(why) = refused {
+            dialog::gap(ui, dialog::GROUP);
+            ui.label(why);
+        } else {
+            // The buttons under it keep their ids, and the keyboard, when it comes or goes.
+            ui.skip_ahead_auto_ids(1);
+        }
+        dialog::gap(ui, dialog::FOOTER);
+        let mut close = false;
+        // One line in a narrow window too: the two are short, and the page above has the room of one.
+        ui.horizontal(|ui| {
+            // The other tab may be shown since the frame began.
+            let held = resets(stores, self.project);
+            let nothing = match (self.project, &stores.unread) {
+                (false, _) if keeps_agents(stores) => "You hold no setting to reset. What you allowed the agents stays",
+                (false, _) => "You hold no setting to reset",
+                (true, None) => "The project holds no setting to reset",
+                (true, Some(_)) => "The settings of the project do not read: Problems says why",
+            };
+            let reset = ui.add_enabled(!held.is_empty(), egui::Button::new("Reset all…")).on_disabled_hover_text(nothing);
+            dialog::ring(ui, &reset);
+            if reset.clicked() {
+                self.asking = true;
+                self.asking_place = dialog::Place::default();
+                self.asking_keyboard.open(false);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let button = ui.button("Close");
+                if std::mem::take(&mut self.to_close) {
+                    button.request_focus();
+                }
+                dialog::ring(ui, &button);
+                close |= button.clicked();
+            });
+        });
+        close
     }
 
     /// The question of `Reset all…`, over the dialog: whether the answer is `Reset`. Escape, the cross and `Cancel` close it alone.

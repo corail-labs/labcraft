@@ -20,7 +20,7 @@ pub(super) struct Element {
     pub(super) text: Option<String>,
     announced: bool,
     /// It has the keyboard.
-    keyed: bool,
+    pub(super) keyed: bool,
     /// Where it is in its window.
     pub(super) rect: Rect,
 }
@@ -56,6 +56,9 @@ pub(super) struct Child {
     pub(super) id: Option<ViewportId>,
     pub(super) events: Vec<Event>,
     pub(super) elements: Vec<Element>,
+    /// Where it asked to open, and its size when the user cannot change it.
+    pub(super) at: Option<Pos2>,
+    pub(super) fixed: Option<egui::Vec2>,
     /// Where the mark of its bar was in each of its passes: the window of the project may draw it more than once in a frame.
     marks: Vec<Rect>,
 }
@@ -72,6 +75,8 @@ thread_local! {
     pub(super) static PLACES: RefCell<BTreeMap<String, Pos2>> = const { RefCell::new(BTreeMap::new()) };
     /// Whether the windows of the system are minimized.
     pub(super) static MINIMIZED: Cell<bool> = const { Cell::new(false) };
+    /// The title of the window that the system asks to close.
+    pub(super) static CLOSES: RefCell<Option<String>> = const { RefCell::new(None) };
     /// How wide the windows of the system are.
     static WIDTH: Cell<f32> = const { Cell::new(SIZE.x) };
 }
@@ -82,10 +87,15 @@ pub(super) const INSPECTOR: &str = "Inspector in this window";
 
 const SIZE: egui::Vec2 = egui::vec2(900.0, 600.0);
 
+fn size_of(title: &str) -> egui::Vec2 {
+    let fixed = CHILDREN.with_borrow(|children| children.get(title).and_then(|child| child.fixed));
+    fixed.unwrap_or(egui::vec2(WIDTH.get(), SIZE.y))
+}
+
 /// What the system says of the window of this title.
 fn info_of(title: &str) -> ViewportInfo {
     let at = PLACES.with_borrow(|places| places.get(title).copied()).unwrap_or(egui::pos2(100.0, 100.0));
-    let place = Rect::from_min_size(at, egui::vec2(WIDTH.get(), SIZE.y));
+    let place = Rect::from_min_size(at, size_of(title));
     ViewportInfo {
         parent: Some(ViewportId::ROOT),
         inner_rect: Some(place),
@@ -93,6 +103,7 @@ fn info_of(title: &str) -> ViewportInfo {
         native_pixels_per_point: Some(1.0),
         minimized: Some(MINIMIZED.get()),
         focused: Some(FOCUSED.with_borrow(|focused| focused.as_deref() == Some(title))),
+        events: CLOSES.with_borrow(|closes| closes.as_deref() == Some(title)).then_some(egui::ViewportEvent::Close).into_iter().collect(),
         ..ViewportInfo::default()
     }
 }
@@ -120,11 +131,13 @@ pub(super) fn open_windows(ctx: &egui::Context) {
         let events = CHILDREN.with_borrow_mut(|children| {
             let child = children.entry(title.clone()).or_default();
             child.id = Some(id);
+            child.at = viewport.builder.position.or(child.at);
+            child.fixed = viewport.builder.max_inner_size.filter(|most| Some(*most) == viewport.builder.min_inner_size);
             std::mem::take(&mut child.events)
         });
         let mut input = egui::RawInput {
             viewport_id: id,
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(WIDTH.get(), SIZE.y))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size_of(&title))),
             time: Some(ctx.input(|input| input.time)),
             events,
             ..egui::RawInput::default()

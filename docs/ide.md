@@ -319,7 +319,7 @@ the tab shown has the colour of what is selected and an edge in the accent colou
 the background and on the panels, in each look and theme. The close button of the window keeps the red of the system under the pointer.
 
 **The `Settings` dialog**, opened by the gear of the top bar, `File > Settings` and the start page, is modal over the
-window. Under its title, two tabs choose the store it writes, `User` or `Project`
+window; while every function has its window, it has one too (section 9). Under its title, two tabs choose the store it writes, `User` or `Project`
 (greyed without a project open); under them, a field keeps the keys whose name or help holds what is typed. It shows the
 keys of [commands.md](commands.md) 9.7 on one page, by group, with a **rail** of the groups on its left (`Appearance`,
 `View`, `Editor`, `Run`, `Panel`, and `AI` and `Updates` on the desktop): a click scrolls the page to a group, the group in view is marked, and
@@ -365,7 +365,8 @@ smaller than 640 × 400; while every function has its own window (section 9), it
 - **A dialog** has its title, a sentence at most under it, its content, which scrolls alone, and its row of buttons, always in
   view. It is 480 wide for a question or a small form, 720 for a page with a rail and 920 for two columns, less in a narrow
   window, and keeps its width in all its states. A cross at the right end of the line of its title and Escape do what `Cancel` or `Close` does.
-  It opens at the centre of its window, and a drag of the line of its title moves it, never out of the window.
+  It opens at the centre of its window, and a drag of the line of its title moves it, never out of the window. `Settings` in a window of its
+  own (section 9) is that window: it opens at the centre of the screen, and the drag moves it anywhere.
 - **Its buttons**: the main one, the only one filled, is at the right end, with `Cancel` on its left; any other is at the left end.
   `Close` alone is an ordinary button at the right end. Each is named by a verb that says what happens, never `OK`. Enter in a field of one line does the
   main action, but in `Report a bug`. The question whether an agent may connect, act or reach a device has no filled button, and Enter does not answer it.
@@ -1328,6 +1329,13 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
     interface. The button of a newer version, as long as the row allows, and an agent attached, when there are, have a row under them. The house and the
     three toggles of the areas are not there. Its status bar says how many windows are open, then, where it has the room and no message needs
     it, the file of the function where the user works, and where a run of it would go.
+  - **`Settings`** (section 2) opens in a window of the system of its own, since the column has no room for it: 720 wide inside its edges, at the
+    centre of the screen of the window of the project, and less high on a low screen. It keeps its size, and has the line of its title, with
+    the cross alone, in place of a bar; a drag of that line moves it anywhere, another screen included. While it is
+    open, the window of the project takes no click and no key, as behind any dialog, and a click in it brings `Settings`
+    to the front; the windows of the functions stay in use. In its window, the key of `Abort` is the only one of the window of the project that acts. Asked for again, from any window, it comes to the
+    front. `Close`, the cross, Escape or the system closes it, and the window that had the keyboard as it opened has it again.
+    Turned on from `Settings`, the mode moves it to its window at once, with its search; turned off from there, it leaves it in its window until it is closed.
   - **`Dock`** is greyed in these windows, with the reason on hover: a function is a tab again when the mode is off. The start
     page, opened by `File > Start page`, gives the window of the project its width back until a function is opened.
   - **Off again**, every window is a tab, the function where the user works shown, and the window of the project takes back its

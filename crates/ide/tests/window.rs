@@ -6376,6 +6376,9 @@ mod search;
 #[path = "window/settings.rs"]
 mod settings;
 #[cfg(feature = "native-windows")]
+#[path = "window/settings_window.rs"]
+mod settings_window;
+#[cfg(feature = "native-windows")]
 #[path = "window/sides.rs"]
 mod sides;
 #[path = "window/sliding_notch.rs"]

@@ -108,6 +108,7 @@ mod running;
 mod search;
 pub mod service;
 mod settings_dialog;
+mod settings_window;
 mod split;
 mod structures;
 pub mod table;
@@ -470,6 +471,8 @@ pub struct Ide {
     /// The keys of the user that `settings` was computed from on the start page.
     settings_kept: Option<Map<String, Value>>,
     settings_dialog: settings_dialog::Dialog,
+    /// Its window of the system, while it has one.
+    settings_window: Option<settings_window::Window>,
     /// How many messages were said before the dialog `Settings` was open: a refusal said since is said in it too.
     settings_since: u64,
     /// What the app asks the user about the agents attached (ide.md 8).
@@ -815,6 +818,7 @@ impl Ide {
             settings_due: 0,
             settings_kept: None,
             settings_dialog: settings_dialog::Dialog::default(),
+            settings_window: None,
             settings_since: 0,
             agent_questions: agents::Questions::default(),
             consent_questions: agents::Consents::default(),
@@ -1440,29 +1444,6 @@ impl Ide {
         }
     }
 
-    /// The `Settings` dialog, when it is open (ide.md 2).
-    fn show_settings(&mut self, ctx: &egui::Context, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
-        if !self.settings_dialog.is_open() {
-            self.settings_dialog.give_back(ctx);
-            self.settings_since = self.messages.said();
-            return;
-        }
-        let stores = match host {
-            Some(_) if view.settings.given > 0 => self.over_system(Stores::clone(&view.settings)),
-            _ => self.window_stores(view),
-        };
-        let mut libraries: Vec<String> =
-            self.callables.list.iter().map(|callable| callable.library.clone()).filter(|library| !library.is_empty()).collect();
-        libraries.sort();
-        libraries.dedup();
-        let functions: Vec<String> = view.functions.iter().map(|listed| listed.function.clone()).collect();
-        let unkept = self.messages.settings_problem().filter(|_| !self.settings_dialog.writes_project());
-        let refused = self.messages.refusal_since(self.settings_since).or(unkept);
-        for set in self.settings_dialog.show(ctx, &stores, host.is_some(), &libraries, &functions, refused) {
-            self.write_setting(set.key, set.value, set.project, host, view, outward);
-        }
-    }
-
     fn theme(&self) -> Theme {
         if self.settings.dark { Theme::Dark } else { Theme::Light }
     }
@@ -2039,7 +2020,7 @@ impl Ide {
         if let Some(link) = self.card.show(ui.ctx()) {
             outward.push(Outward::OpenLink(link));
         }
-        self.show_settings(ui.ctx(), host, &view, &mut outward);
+        self.show_settings(ui, host, &view, &mut outward);
         self.connect.show(ui.ctx());
         let kept = export::Last { format: if self.prefs.export_svg { Format::Svg } else { Format::Png }, dark: self.prefs.export_dark };
         let mut last = kept;

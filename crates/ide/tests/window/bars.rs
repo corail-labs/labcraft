@@ -402,7 +402,7 @@ fn a_narrow_window_shows_one_area_at_a_time() {
 }
 
 /// The frame that the app draws under Windows, whatever runs the test.
-fn windows_frame() -> craft_window::policy::Decision {
+pub(super) fn windows_frame() -> craft_window::policy::Decision {
     use craft_host::target::{Backend, Os, Runtime};
     use craft_window::policy::{TitleBarPref, WindowKind, decide};
     let desktop = craft_window::desktop::Desktop::detect(Backend::default());

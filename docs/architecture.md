@@ -2219,7 +2219,7 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   of a tab and its menu of what has no room (`toolbar`), the
   header of a panel, the line of a list or of a tree and what the arrows do from it (`lines`), a key drawn as caps
   (`key`), the panel of a feature to come, its sketch included (`planned`), a card (`card`), the start page, the command palette and its JSON form, the
-  inspector as a list of fields, the settings view (`settings`), the line of the title, the place, the room, the spaces, the buttons and the keyboard of a dialog (`dialog`),
+  inspector as a list of fields, the settings view (`settings`), the line of the title, the place, the room, the spaces, the buttons and the keyboard of a dialog (`dialog`), a dialog in a window of the system of its own (`dialog_window`),
   what a text field keeps behind a dialog (`behind`), the window of one document (`document`), the kinds of file that open in a tab and their views (`kinds`; ide.md 3 and 11), on egui
   and `craft-ui`. The content of a dialog or of a panel is made of the widgets of `kit-*`, laid out by the rules of ide.md 2, whose sizes have
   their names in `kit_shell::dialog`; `craft-libs` gives the docking, the windows, the menus and the keys. Docking and detached windows come from `craft-ui-panels` and `craft-ui-patterns` (a detached tab is a
@@ -2229,7 +2229,9 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   page). While every function has its window (ide.md 9), the session opens each in its own (`view::window::open_in_window`,
   where `Session::with_windows` said that the app has windows of the system), never by way of the tabs; `ide` makes the window
   of the project a column (module `column`): when it is one depends on the mode and on the tabs, never on a width, and the
-  layout of the column is made at each frame from the areas, so that the one the user has stays as it is. The frame of the window and its title bar from the Craft runtime (`craft-ui-shell`: `ShellRegion::window()` and
+  layout of the column is made at each frame from the areas, so that the one the user has stays as it is.
+  `Settings` has then its own window too (module `settings_window`): its content is that of the dialog, and a dialog that is not seen
+  takes the clicks and the keys of the window of the project. The frame of the window and its title bar from the Craft runtime (`craft-ui-shell`: `ShellRegion::window()` and
   `TitleBar`), what `craft-window` decides of it on each desktop, menus from `craft-menu`.
 - **`ide`** is the window of LabCraft on these pieces: the views of a tab (`Diagram`, `Text`, `Block`, `Split`), the
   panels (`Project`, `Palette`, `Search`, `Inspector`, `Problems`, `Run`, and those to come, a list of data in `planned`), the language service of `kit-text` made of the lexer

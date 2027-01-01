@@ -192,6 +192,20 @@ pub(crate) fn landing(ctx: &egui::Context, kept: &Placement, size: egui::Vec2) -
     place(Some(kept), &WindowHost::of(ctx).monitors(), None, &Defaults::new(size.into(), [1.0; 2]))
 }
 
+/// Where a window of the system that holds `size` points opens, at the centre of the screen of the window of the project, and no larger
+/// than its room there; of the window that has the keyboard when that one is in the taskbar.
+pub(crate) fn centred(ctx: &egui::Context, size: impl FnOnce(egui::Vec2) -> egui::Vec2) -> egui::Rect {
+    let system = WindowHost::of(ctx);
+    let screen = |viewport| {
+        let facts = system.facts(viewport).filter(|facts| facts.state != WindowState::Minimized)?;
+        Some(system.monitor_of(viewport)?.work_points_at(facts.scale?))
+    };
+    // A system that does not list its screens: over the window of the project.
+    let project = || system.facts(egui::ViewportId::ROOT).map_or_else(|| ctx.content_rect(), |facts| facts.inner);
+    let room = screen(egui::ViewportId::ROOT).or_else(|| screen(system.key_window())).unwrap_or_else(project);
+    egui::Rect::from_center_size(room.center(), size(room.size()))
+}
+
 /// What the user asked for in one window.
 pub(crate) struct Wanted {
     /// The tab of the detached window; none, the window of the project.
@@ -512,7 +526,7 @@ pub(crate) fn bring_project(ctx: &egui::Context) {
 }
 
 /// Brings a window to the front by `action`, out of the taskbar first.
-fn bring(ctx: &egui::Context, viewport: egui::ViewportId, action: WindowAction) {
+pub(crate) fn bring(ctx: &egui::Context, viewport: egui::ViewportId, action: WindowAction) {
     let system = WindowHost::of(ctx);
     if is_minimized(ctx, viewport) {
         system.act(viewport, WindowAction::Restore);

@@ -542,7 +542,7 @@ fn dialogs() -> Vec<(String, Open)> {
 }
 
 /// The dialogs that the code shows, by file: [`dialogs`] opens each of them.
-const MODALS: [(&str, usize); 8] = [
+const MODALS: [(&str, usize); 9] = [
     // The question of an agent, and that of consent.
     ("agents.rs", 2),
     ("card.rs", 1),
@@ -553,6 +553,8 @@ const MODALS: [(&str, usize); 8] = [
     ("report.rs", 2),
     // The dialog, and the question of `Reset all…`.
     ("settings_dialog.rs", 2),
+    // What holds the window of the project while `Settings` is in its own, where nothing shows.
+    ("settings_window.rs", 1),
     ("updates.rs", 1),
 ];
 
@@ -585,7 +587,7 @@ fn every_dialog_of_the_code_is_tried() {
         steps(&mut harness, 6);
         opened.insert(harness.ctx.memory(egui::Memory::top_modal_layer).unwrap_or_else(|| panic!("{name}: open")).id.value());
     }
-    assert_eq!(opened.len() + 1, MODALS.iter().map(|(_, count)| count).sum::<usize>(), "each but the one of `Report a bug` where nothing shows");
+    assert_eq!(opened.len() + 2, MODALS.iter().map(|(_, count)| count).sum::<usize>(), "each but the two where nothing shows");
 }
 
 /// What does not fit and is known: what it is in, at which width, a part of what the test says of it, and the issue that will correct it. An entry that nothing

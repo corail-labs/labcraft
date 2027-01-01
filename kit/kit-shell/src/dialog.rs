@@ -18,7 +18,7 @@ pub const FOOTER: f32 = 16.0;
 pub const MARGIN: f32 = 16.0;
 /// Above the line of the title of a dialog, and at the right of its cross: with the room that this line has around its words and
 /// around the cross, what is seen is about [`MARGIN`] from the edges.
-const TITLE_MARGIN: f32 = 8.0;
+pub(crate) const TITLE_MARGIN: f32 = 8.0;
 /// The size of the title of a dialog.
 pub const TITLE: f32 = 16.0;
 /// The size of the title of a group.
@@ -118,14 +118,22 @@ impl Place {
 /// The first line of a dialog: its title, cut with `…` when it is too long, and at its right end the cross that closes it: whether it was pressed. A drag of the
 /// line, or of the margin around it, moves the dialog.
 pub fn title(ui: &mut egui::Ui, title: &str, place: &mut Place) -> bool {
+    title_line(ui, title, true, |ui, handle| place.follow(ui, handle))
+}
+
+/// [`title`], with its cross or not; `follow` takes the drag of the handle it is given.
+pub(crate) fn title_line(ui: &mut egui::Ui, title: &str, crossed: bool, follow: impl FnOnce(&egui::Ui, egui::Rect)) -> bool {
     let line = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), ui.spacing().interact_size.y));
     // Before the cross, which is over it.
-    place.follow(ui, egui::Rect::from_min_max(line.min - egui::vec2(MARGIN, TITLE_MARGIN), line.max + egui::vec2(MARGIN, 0.0)));
+    follow(ui, egui::Rect::from_min_max(line.min - egui::vec2(MARGIN, TITLE_MARGIN), line.max + egui::vec2(MARGIN, 0.0)));
     ui.horizontal(|ui| {
         ui.set_max_width((line.width() - line.height()).max(0.0));
         // Selectable, its words would take the drag.
         ui.add(egui::Label::new(egui::RichText::new(title).strong().size(TITLE)).selectable(false).truncate());
     });
+    if !crossed {
+        return false;
+    }
     // Partly in the margin, which must not make the dialog wider: a child that its parent does not count.
     let corner = egui::Rect::from_min_max(line.min, line.max + egui::vec2(MARGIN - TITLE_MARGIN, 0.0));
     let mut end = ui.new_child(egui::UiBuilder::new().max_rect(corner).layout(egui::Layout::right_to_left(egui::Align::Center)));
@@ -152,19 +160,27 @@ pub struct Keyboard {
     /// dialog is in front of it.
     enter: Option<u8>,
     before: Option<egui::Id>,
+    /// What had it before is known: a dialog in a window of its own is drawn a frame or more after what is behind it lost it.
+    known: bool,
 }
 
 impl Keyboard {
     /// The dialog opens. `again`: it was open already, and still gives the keyboard back to what had it before.
     pub fn open(&mut self, again: bool) {
         self.enter = Some(if again { 0 } else { 1 });
+        self.known &= again;
     }
 
     /// Before the dialog is drawn: what is behind it loses the keyboard from its second frame on.
     pub fn before(&mut self, ctx: &egui::Context) {
-        if self.enter == Some(1) {
+        if !std::mem::replace(&mut self.known, true) {
             self.before = ctx.memory(|memory| memory.focused());
         }
+    }
+
+    /// The dialog goes to another window: its first field takes the keyboard there.
+    pub fn moves(&mut self) {
+        self.enter.get_or_insert(0);
     }
 
     /// Follows `field`, the first one of the dialog.
