@@ -39,6 +39,7 @@ const KEY: &str = "key";
 /// entry of `File`, the buttons of the window, the dock and its tabs. The others that they have are not for a window of LabCraft.
 const WIDGETS: &[&str] = &[
     "Exit",
+    "Click to show {panel}",
     "Quit",
     "Quit {app}",
     "Minimize",

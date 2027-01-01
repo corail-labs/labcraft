@@ -234,6 +234,7 @@
 	Click to report this bug	Cliquer pour signaler ce bug
 	Click to show Run	Cliquer pour afficher Exécution
 	Click to show this function	Cliquer pour afficher cette fonction
+	Click to show {panel}	Cliquer pour afficher {panel}
 	Close	Fermer
 	Close (Esc)	Fermer (Échap)
 	Close Panel	Fermer le panneau
@@ -705,7 +706,7 @@
 	No control or notifier without an arm	Aucun contrôle ni notifier sans arm
 	No control or notifier without an arm: type a source, or timeout 1 s	Aucun contrôle ni notifier sans arm : saisir une source, ou timeout 1 s
 	No element on the panel.	Aucun élément sur le panneau.
-	No element on the panel. Drag one from the {palette}.	Aucun élément sur le panneau. En faire glisser un depuis {palette}.
+	No element on the panel. Drag one from the {palette}.	Aucun élément sur le panneau. En faire glisser un depuis la {palette}.
 	No error here	Aucune erreur ici
 	No file that LabCraft can show defines it: a primitive of the language, or a function of a folder outside the project	Aucun fichier que LabCraft peut montrer ne la définit : une primitive du langage, ou une fonction d’un dossier hors du projet
 	No folder open	Aucun dossier ouvert
@@ -1158,10 +1159,10 @@
 	Slate and teal, in place of graphite and indigo	Ardoise et sarcelle, à la place de graphite et indigo
 	Standard	Standard
 	Standard view everywhere	Vue standard partout
-	Start	Page de départ
+	Start	Accueil
 	Start a wire	Commencer un wire
 	Start a wire from the terminal in focus	Commencer un wire depuis le terminal qui a le focus
-	Start page	Page de départ
+	Start page	Accueil
 	Start run	Lancer une exécution
 	Starting the Windows Installer…	Démarrage de Windows Installer…
 	Stay	Rester
@@ -1572,6 +1573,7 @@
 	enlarge	agrandir
 	error, not written{at}  {message}	erreur, non écrite{at}  {message}
 	events…	events…
+	external	extérieur
 	focus its terminal	aller à son terminal
 	for…	for…
 	from the mask of its library	du masque de sa bibliothèque
@@ -1645,7 +1647,7 @@
 	selection	sélection
 	short pages, in the browser	pages courtes, dans le navigateur
 	simulated	simulé
-	slide along its edge	glisser le long de son bord
+	slide along its edge	déplacer le long du bord
 	start a wire	commencer un wire
 	structure	structure
 	take it up	le reprendre
@@ -1703,6 +1705,7 @@
 	type {name}	type {name}
 	type {ty}	type {ty}
 	type {ty}, line {line}	type {ty}, ligne {line}
+	user	utilisateur
 	valid: Enter runs it	valide : Entrée l’exécute
 	web page only: here the files are on the disk	réservé à la page web : ici les fichiers sont sur le disque
 	wire	tirer un wire

@@ -407,7 +407,13 @@ impl History {
 /// The label of a step and its author, as the status bar names it, from an answer of the session that has both.
 fn step_named(step: &Value) -> Option<Said> {
     let text = |key: &str| step.get(key).and_then(Value::as_str);
-    Some(says!("{step} · {author}", step = Said::message(text("label")?.to_owned()), author = text("author")?))
+    // An agent has the name that it gave itself.
+    let author = match text("author")? {
+        "user" => says!("user"),
+        "external" => says!("external"),
+        name => Said::as_it_is(name.to_owned()),
+    };
+    Some(says!("{step} · {author}", step = Said::message(text("label")?.to_owned()), author))
 }
 
 /// A `run.set_element` sent from a panel, whose answer is to come.

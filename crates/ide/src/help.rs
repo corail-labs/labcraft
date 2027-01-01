@@ -169,7 +169,14 @@ impl<'a> Subject<'a> {
                     unit,
                 };
             }
-            Selected::Terminal(terminal) => return says(terminal, help_texts::terminal(terminal.starts_with("input "))),
+            Selected::Terminal(terminal) => {
+                let about = match terminal.split_once(' ') {
+                    Some(("input", name)) => tf!("input {name}", name),
+                    Some(("output", name)) => tf!("output {name}", name),
+                    _ => terminal.to_string(),
+                };
+                return says(about, help_texts::terminal(terminal.starts_with("input ")));
+            }
             // A selection of what the drawing has no more.
             Selected::Several(0, 0, 0) => return Subject::Other,
             Selected::Several(..) => return says(tl!("selection"), help_texts::SEVERAL),
