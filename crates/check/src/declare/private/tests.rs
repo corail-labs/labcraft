@@ -3,7 +3,7 @@ use std::borrow::Cow;
 
 use labcraft_types::{Code, Diagnostic, Interner, Limits};
 
-use crate::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check};
+use crate::{Content, Found, Libraries, LibrarySource, Origin, SourceFile, check, kept_by};
 
 struct Nothing;
 
@@ -122,6 +122,7 @@ fn a_private_name_says_where_the_list_is() {
     let [diagnostic] = found.as_slice() else { panic!("{found:?}") };
     let [related] = diagnostic.related.as_slice() else { panic!("{diagnostic:?}") };
     assert_eq!((related.file.as_str(), related.span.map(|span| (span.start.line, span.start.column))), ("meas/labcraft.toml", Some((1, 12))));
+    assert_eq!(kept_by(diagnostic), Some(("to_volts", "meas/labcraft.toml")));
 }
 
 #[test]

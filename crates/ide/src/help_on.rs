@@ -9,7 +9,7 @@ use std::sync::Arc;
 use egui::{Context, Event, Id, Key, Pos2, Rect, Ui};
 use labcraft_diagram::StructureKind;
 use labcraft_editor::OfNode;
-use labcraft_engine::view::{Selection, Shown, ViewKind};
+use labcraft_engine::view::{Opened, Selection, Shown, ViewKind};
 use labcraft_types::{Code, Diagnostic};
 
 use crate::help::panel_id;
@@ -144,8 +144,7 @@ struct Pin {
     /// The window, as [`panel_id`] takes it.
     window: Option<String>,
     topic: Arc<Topic>,
-    function: Option<String>,
-    type_file: Option<String>,
+    tab: Option<Opened>,
     selection: Selection,
     /// The terminal of a node that had the focus, which no selection names.
     terminal: Option<Topic>,
@@ -240,8 +239,7 @@ impl Follow {
         self.pin = topic.map(|topic| Pin {
             window: window.map(str::to_owned),
             topic: Arc::new(topic),
-            function: shown.function.clone(),
-            type_file: shown.type_file.clone(),
+            tab: shown.tab(),
             selection: shown.selection.clone(),
             terminal,
         });
@@ -252,7 +250,7 @@ impl Follow {
     pub fn pinned(&mut self, window: Option<&str>, shown: &Shown, terminal: Option<&Topic>) -> Option<Arc<Topic>> {
         let of_window = |pin: &Pin| pin.window.as_deref() == window;
         if self.pin.as_ref().is_some_and(|pin| {
-            let same = pin.function == shown.function && pin.type_file == shown.type_file && pin.selection == shown.selection;
+            let same = pin.tab == shown.tab() && pin.selection == shown.selection;
             of_window(pin) && !(same && pin.terminal.as_ref() == terminal)
         }) {
             self.pin = None;

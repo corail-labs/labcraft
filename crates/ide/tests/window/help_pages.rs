@@ -172,7 +172,7 @@ fn the_second_page_draws_load_power_and_the_third_gives_it_its_panel() {
     // Step 1: `New project…` makes this function, and shows it.
     said(DRAW, "New project…");
     let mut harness = project(&[("/p/main.lcf", "labcraft 1\n\nfn main() -> () {}\n")], "main");
-    let at = with_role(&harness, "New function or type", Role::Button).expect("the + of `Project`").rect().center();
+    let at = with_role(&harness, "New function, type or library", Role::Button).expect("the + of `Project`").rect().center();
     click_at(&mut harness, at, Modifiers::NONE);
     let at = harness.query_all_by_label_contains(said(DRAW, "New function…")).next().expect("its menu").rect().center();
     click_at(&mut harness, at, Modifiers::NONE);

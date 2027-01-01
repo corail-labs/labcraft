@@ -65,7 +65,8 @@ impl Jumps {
 #[derive(Clone, Copy, Debug)]
 enum Views {
     Function(Tab),
-    Type(ViewKind),
+    /// Of a type or of a library.
+    File(ViewKind),
 }
 
 /// Where a jump started, or what Back or Forward left.
@@ -152,6 +153,7 @@ pub(super) fn exists(now: &Published, tab: &Opened) -> bool {
     match tab {
         Opened::Function(name) => now.functions.iter().chain(&now.shipped).any(|listed| listed.function == *name),
         Opened::Type(file) => now.types.iter().chain(&now.shipped_types).any(|listed| listed.file == *file),
+        Opened::Library(file) => now.library_of(file).is_some(),
     }
 }
 
@@ -177,7 +179,7 @@ fn place_of(view: &View, tab: &Opened) -> Place {
         tab: tab.clone(),
         views: match tab {
             Opened::Function(name) => Views::Function(window::tab_of(&view.now, name)),
-            Opened::Type(file) => Views::Type(window::view_of_type(&view.now, file)),
+            Opened::Type(file) | Opened::Library(file) => Views::File(window::view_of_file(&view.now, file)),
         },
         keys: by_line.filter_map(key).collect(),
         selection,
@@ -286,8 +288,8 @@ fn land(session: &mut Session, place: &Place) {
         (Opened::Function(name), Views::Function(tab)) if !open && tab != Tab::default() => {
             view.now.tabs.insert(name.clone(), tab);
         }
-        (Opened::Type(file), Views::Type(kind)) if !open => {
-            view.now.type_views.insert(file.clone(), kind);
+        (Opened::Type(file) | Opened::Library(file), Views::File(kind)) if !open => {
+            view.now.file_views.insert(file.clone(), kind);
         }
         _ => {}
     }
@@ -295,7 +297,7 @@ fn land(session: &mut Session, place: &Place) {
         Opened::Function(name) => {
             super::show_a_function(view, name, preview);
         }
-        Opened::Type(file) => super::show_a_type(view, file, preview),
+        Opened::Type(_) | Opened::Library(_) => super::show_a_file(view, &place.tab, preview),
     }
     if let Some(name) = place.tab.function()
         && let Some(which) = view.which_shows(name)

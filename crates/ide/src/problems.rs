@@ -7,9 +7,10 @@ use egui::{Id, Key, RichText};
 use kit_i18n::{says, tf, tl};
 use kit_shell::icon::Icon;
 use kit_shell::lines::{self, Line, Place, Step, Tone};
-use labcraft_engine::view::{Published, Shown};
+use labcraft_engine::view::{ListedLibrary, Opened, Published, Shown};
 use labcraft_types::printed::{diagnostic_line, printable_line};
 use labcraft_types::{Diagnostic, Node, Severity};
+use serde_json::json;
 
 use crate::context::{OfLine, line_clicked, line_from, line_menu, right_clicked};
 use crate::help_on::{self, On, Said, Topic};
@@ -37,6 +38,11 @@ enum What<'a> {
     File(usize),
     Typed(&'a Unparsed<'a>),
     Found(&'a Diagnostic),
+    /// Under an `LC2027`, what makes its name public, in a library of the project.
+    Public {
+        name: &'a str,
+        library: &'a ListedLibrary,
+    },
 }
 
 /// A line of the list.
@@ -87,8 +93,14 @@ fn line_of<'a>(files: &Files<'a>, fault: &Fault) -> Option<Held<'a>> {
     Some(Held { file, nth: Some(nth), what: *problems.get(nth)? })
 }
 
-/// Where an error leads by its file and its place, as a click on its line does; none when its file is that of no function nor type
-/// of the project.
+/// The page of the library of this manifest, on its text.
+fn text_of(published: &Published, manifest: &str) -> Option<Asked> {
+    let listed = published.library_of(manifest)?;
+    Some(Asked::ShowManifest { tab: Opened::Library(listed.file.clone()) })
+}
+
+/// Where an error leads by its file and its place, as a click on its line does; none when its file is that of no function, type or
+/// library of the project.
 fn leads_to(published: &Published, fault: &Fault) -> Option<Asked> {
     if let Some(function) = function_of(published, &fault.file) {
         return Some(match fault.place {
@@ -97,7 +109,7 @@ fn leads_to(published: &Published, fault: &Fault) -> Option<Asked> {
         });
     }
     let of_a_type = published.types.iter().any(|listed| listed.file == fault.file);
-    of_a_type.then(|| Asked::ShowTypeAt { file: fault.file.clone(), at: fault.place })
+    of_a_type.then(|| Asked::ShowTypeAt { file: fault.file.clone(), at: fault.place }).or_else(|| text_of(published, &fault.file))
 }
 
 /// Whether the window can go to `fault`: that of a manifest goes to the function that it names.
@@ -124,10 +136,15 @@ impl<'a> Held<'a> {
         id_of(self.file, self.nth)
     }
 
+    /// A problem or its file: what the keyboard goes through, and not what a problem offers under it.
+    fn is_line(&self) -> bool {
+        !matches!(self.what, What::Public { .. })
+    }
+
     /// Where a click or Enter on it goes.
     fn leads(&self, published: &Published) -> Option<Asked> {
         match self.what {
-            What::File(_) => None,
+            What::File(_) | What::Public { .. } => None,
             What::Typed(text) => {
                 let function = function_of(published, self.file)?;
                 Some(Asked::ShowAt { function, file: self.file.to_owned(), line: text.line.unwrap_or(1), column: 1, node: None })
@@ -149,7 +166,9 @@ impl<'a> Held<'a> {
                 }
                 // A problem of a type: its tab, at its place.
                 let at = diagnostic.span.map(|span| (span.start.line, span.start.column));
-                published.types.iter().any(|listed| listed.file == self.file).then(|| Asked::ShowTypeAt { file: self.file.to_owned(), at })
+                let of_a_type = published.types.iter().any(|listed| listed.file == self.file);
+                // That of a manifest: its text, where the user reads the line that it names.
+                of_a_type.then(|| Asked::ShowTypeAt { file: self.file.to_owned(), at }).or_else(|| text_of(published, self.file))
             }
         }
     }
@@ -160,6 +179,7 @@ impl<'a> Held<'a> {
             What::File(count) => Some(count.to_string()),
             What::Typed(text) => text.line.map(|line| line.to_string()),
             What::Found(diagnostic) => diagnostic.span.map(|span| format!("{}:{}", span.start.line, span.start.column)),
+            What::Public { .. } => None,
         }
     }
 
@@ -170,6 +190,7 @@ impl<'a> Held<'a> {
             What::Typed(text) => says!("The text typed does not read: {why}", why = text.message),
             // The message of a diagnostic stays in English.
             What::Found(diagnostic) => kit_i18n::Said::as_it_is(diagnostic.message.clone()),
+            What::Public { name, library } => says!("Make {name} public in {library}", name, library = &library.name),
         }
     }
 
@@ -182,19 +203,20 @@ impl<'a> Held<'a> {
                 printable_line(&format!("{}{at}: error: {}", self.file, self.message().english()))
             }
             What::Found(diagnostic) => diagnostic_line(diagnostic),
+            What::Public { .. } => self.message().english(),
         }
     }
 
     fn names(&self) -> Option<&'a Node> {
         match self.what {
             What::Found(diagnostic) => diagnostic.node.as_ref(),
-            What::File(_) | What::Typed(_) => None,
+            What::File(_) | What::Typed(_) | What::Public { .. } => None,
         }
     }
 
     fn topic(&self) -> Topic {
         match self.what {
-            What::File(_) => Topic::Panel(Pane::Problems),
+            What::File(_) | What::Public { .. } => Topic::Panel(Pane::Problems),
             What::Typed(text) => Topic::said(Said::Unwritten, kit_i18n::Said::as_it_is(text.message.to_owned())),
             What::Found(diagnostic) => Topic::diagnostic(diagnostic),
         }
@@ -302,7 +324,7 @@ impl Problems {
             if diagnostics.is_empty() && files.is_empty() && lasting.is_empty() {
                 ui.label(RichText::new(tl!("No problem")).weak());
             }
-            let mut held = self.lines(&files);
+            let mut held = self.lines(&files, published);
             let mut reveal = self.follow(ui, &held);
             if std::mem::take(&mut self.stepped) {
                 reveal = true;
@@ -325,6 +347,13 @@ impl Problems {
             for nth in seen.chain(out_of_sight) {
                 let Some(line) = held.get(nth) else { continue };
                 let rect = lines::place(room, nth);
+                if let What::Public { name, library } = line.what {
+                    if offered(ui, rect, line) {
+                        let params = json!({ "folder": library.folder, "name": name, "private": false });
+                        asked = Some(Asked::Command("library.set_private".to_owned(), params));
+                    }
+                    continue;
+                }
                 if self.one(ui, rect, line)
                     && let Some(to) = line.leads(published)
                 {
@@ -365,20 +394,28 @@ impl Problems {
         files
     }
 
-    /// The lines of `files`, without those of a file folded.
-    fn lines<'a>(&self, files: &Files<'a>) -> Vec<Held<'a>> {
+    /// The lines of `files`, without those of a file folded, and what a problem offers under it.
+    fn lines<'a>(&self, files: &Files<'a>, published: &'a Published) -> Vec<Held<'a>> {
         let mut lines = Vec::new();
         for (&file, problems) in files {
             lines.push(Held { file, nth: None, what: What::File(problems.len()) });
             if !self.folded.contains(file) {
-                lines.extend(problems.iter().enumerate().map(|(nth, what)| Held { file, nth: Some(nth), what: *what }));
+                for (nth, what) in problems.iter().enumerate() {
+                    lines.push(Held { file, nth: Some(nth), what: *what });
+                    if let What::Found(diagnostic) = *what
+                        && let Some((name, manifest)) = labcraft_engine::kept_by(diagnostic)
+                        && let Some(library) = published.library_of(manifest)
+                    {
+                        lines.push(Held { file, nth: Some(nth), what: What::Public { name, library } });
+                    }
+                }
             }
         }
         lines
     }
 
     fn is_at(&self, line: &Held<'_>) -> bool {
-        self.at.as_ref().is_some_and(|(file, nth)| file == line.file && *nth == line.nth)
+        line.is_line() && self.at.as_ref().is_some_and(|(file, nth)| file == line.file && *nth == line.nth)
     }
 
     /// The keyboard is on `line` from now on.
@@ -394,8 +431,8 @@ impl Problems {
     fn follow(&mut self, ui: &egui::Ui, lines: &[Held<'_>]) -> bool {
         let Some((file, _)) = self.at.as_ref().filter(|_| !lines.iter().any(|line| self.is_at(line))) else { return false };
         let had = self.has_keyboard(ui.ctx());
-        let of_file = lines.iter().rfind(|line| line.file == file);
-        let next = of_file.or_else(|| lines.iter().find(|line| line.file > file.as_str())).or(lines.last());
+        let of_file = lines.iter().rfind(|line| line.file == file && line.is_line());
+        let next = of_file.or_else(|| lines.iter().find(|line| line.file > file.as_str())).or(lines.iter().rfind(|line| line.is_line()));
         self.at = None;
         self.about = None;
         self.names = None;
@@ -417,7 +454,7 @@ impl Problems {
     }
 
     /// The keys, while a line has the keyboard. `true`: that line changed, and is scrolled to.
-    fn keys<'a>(&mut self, ui: &egui::Ui, published: &Published, files: &Files<'a>, held: &mut Vec<Held<'a>>, asked: &mut Option<Asked>) -> bool {
+    fn keys<'a>(&mut self, ui: &egui::Ui, published: &'a Published, files: &Files<'a>, held: &mut Vec<Held<'a>>, asked: &mut Option<Asked>) -> bool {
         let Some(mut at) = held.iter().position(|line| self.is_at(line)) else { return false };
         // Nor behind a dialog.
         if !self.has_keyboard(ui.ctx()) || !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
@@ -449,7 +486,7 @@ impl Problems {
                 }
                 Some(Step::Turn) => {
                     self.turn(line.file);
-                    *held = self.lines(files);
+                    *held = self.lines(files, published);
                 }
                 None => {}
             }
@@ -459,7 +496,7 @@ impl Problems {
 
     fn place(&self, line: &Held<'_>) -> Place {
         let holds = line.nth.is_none();
-        Place { depth: usize::from(!holds), open: holds.then(|| !self.folded.contains(line.file)), stop: true }
+        Place { depth: usize::from(!holds), open: holds.then(|| !self.folded.contains(line.file)), stop: line.is_line() }
     }
 
     /// Draws a line. Whether it is a problem that was clicked: a file folds or unfolds.
@@ -488,6 +525,7 @@ impl Problems {
                 let (icon, tone) = if severity == Severity::Error { (Icon::Problems, Tone::ErrorIcon) } else { (Icon::Warning, Tone::WarningIcon) };
                 Line { icon, code: Some(code), tone, says: Some(&says), ..line }
             }
+            What::Public { .. } => line,
         };
         let id = held.id();
         let mut response = lines::show(ui, id, rect, &line);
@@ -511,6 +549,14 @@ impl Problems {
         }
         response.clicked()
     }
+}
+
+/// What a problem offers, as a button under it, where its message starts; whether it is pressed.
+fn offered(ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>) -> bool {
+    let from = egui::pos2(rect.left() + lines::indent(2), rect.top());
+    let builder = egui::UiBuilder::new().id_salt(("problem-offer", held.file, held.nth)).max_rect(egui::Rect::from_min_max(from, rect.max));
+    let mut ui = ui.new_child(builder.layout(egui::Layout::left_to_right(egui::Align::Center)));
+    ui.add(egui::Button::new(held.message().to_string()).small().truncate()).clicked()
 }
 
 /// The problems of LabCraft itself, at the top of `Problems` whatever its filters (ide.md 4): each with what it offers.

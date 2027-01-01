@@ -2,6 +2,7 @@
 //! nothing tells, and `type.uses`, which only reads. Both ask `check` (architecture 15.2).
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 
 use labcraft_check::{Checked, MemberPlaces, TypeName, TypeUses, UnresolvedPlaces};
 use labcraft_types::Interner;
@@ -68,8 +69,12 @@ pub(super) fn add_unresolved(session: &Session, params: &Params, result: &mut Va
 
 /// The programs of the project that the check did not read, which say nothing of what they use.
 pub(super) fn unread(session: &Session, checked: Option<&Checked>) -> Vec<String> {
-    let root = &session.root;
-    let walked = crate::walk::walk(&*session.ws, std::slice::from_ref(root), Some(root), &session.config.limits);
+    unread_under(session, &session.root, checked)
+}
+
+/// [`unread`], of those of this folder of the project and of the folders under it.
+pub(super) fn unread_under(session: &Session, folder: &PathBuf, checked: Option<&Checked>) -> Vec<String> {
+    let walked = crate::walk::walk(&*session.ws, std::slice::from_ref(folder), Some(&session.root), &session.config.limits);
     let read: HashSet<&str> = checked
         .into_iter()
         .flat_map(|checked| checked.files.iter().map(|file| file.shown.as_str()).chain(checked.block_files.iter().map(String::as_str)))

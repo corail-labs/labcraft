@@ -101,7 +101,7 @@ fn the_tabs_come_back_in_their_order_with_their_views_and_the_one_shown() {
     let view = harness.state().host.snapshot().view;
     assert_eq!(view.tabs.get("main"), Some(&Tab { view: ViewKind::Diagram, split: Some(ViewKind::Text), divider: 0.3 }));
     assert_eq!(view.tabs.get("helper"), None);
-    assert_eq!(view.type_views.get("Volts.lct"), Some(&ViewKind::Type));
+    assert_eq!(view.file_views.get("Volts.lct"), Some(&ViewKind::Type));
     assert_eq!(view.preview, None);
     // The dock has a tab for each.
     for name in ["main", "helper", "Volts"] {

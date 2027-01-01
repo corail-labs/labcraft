@@ -537,6 +537,7 @@ impl Session {
             "library.set_folder" => crate::edits::set_folder(self, author, command, params),
             "library.unlink" => crate::edits::unlink(self, author, command, params),
             "library.create" => crate::edits::create_library(self, author, command, params),
+            "library.describe" => crate::edits::describe_library(self, params),
             "library.move" => crate::edits::move_files(self, author, command, params),
             "library.rename" => crate::edits::rename_library(self, author, command, params),
             "library.set_manifest" => crate::edits::set_manifest(self, author, command, params),

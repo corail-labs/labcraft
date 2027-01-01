@@ -476,7 +476,7 @@ itself: a report leaves by the hand of the user, who sees all of it first. The o
 
 ## 3. The tabs of a function
 
-A tab shows one function, or one type (below). A double click on a call, on a file of `Project`, or `Open` in the command palette opens it.
+A tab shows one function, one type or one library (below). A double click on a call, on a file of `Project`, or `Open` in the command palette opens it.
 A single click on a file opens it as a **preview**: its title says so, `station ◇`, replaced by the next preview, kept when the
 user edits it or double-clicks its title. The sign goes when the preview is kept, and a tab that an agent edited keeps its `●`
 after it (`station ◇ ●`). Preview tabs are a setting of the user, on by default. There is none while every
@@ -485,7 +485,7 @@ function has its window (section 9).
 **Closing tabs and moving between them** (#445):
 
 - **The menu of a tab**, a right click on its title: Close the tab (Ctrl+W), Close others, Close to the right, Close all, then
-  `Find every use` (section 4) of its function or its type. Each of the first four
+  `Find every use` (section 4) of its function or its type, which that of a library does not have. Each of the first four
   closes the tabs as Ctrl+W closes one; the tabs of the detached windows are not among them. *(planned)* The menu is
   `Close`, `Close others`, `Close to the right`, `Close all`, then, apart, `Open in a window`
   (`view.detach`).
@@ -805,22 +805,26 @@ not read opens on `Text`.
   A rename breaks nothing, since every use follows.
 - **A type of a shipped library** shows in the same view, read only.
 
-**The page of a library** *(planned)*, release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)).
-
-A library of the project or of `dependencies` opens in a tab, as a function does, with two views, `Page` and `Text`,
-the text of its manifest. A click on its line in `Project` folds it, as today; a double click, Enter or
-`Open its page` opens the page.
+**The page of a library.** A library of the project opens in a tab, as a function does, named by the library, with two views, `Page` and
+`Text`, the text of its manifest `labcraft.toml`. A click on its line in `Project` folds it, as that of any folder; a double click, Enter or
+`Open its page` opens the page. A library without a manifest has its page too: the first field written makes one.
 
 - **The head**: `Name`, `Description`, `Version`, `Licence`, and `Blocks`, the band and the colour of its mask. Each
-  field is written when it is left, one step of undo. `Name` renames the library (`library.rename`). The root of a
+  field is written when it is left, one step of undo, and changes its own key alone (`library.set_manifest`, `library.set_mask`);
+  Escape gives back what the manifest says, and a field emptied takes its key out.
+  A text typed when its tab closes or is hidden is written too, unless the manifest got another one meanwhile: the status bar says so. `Name` renames the library (`library.rename`), and the
+  tab follows; a name that is refused stays in the field, with why under it. The root of a
   project has no page; a library opened alone has one, from its root line, where `Name` leaves the folder as it is.
-- **`Functions`**, then `Types`: each with its block, its name, the first line of its documentation and the box
-  `Private`. Under a private one that something outside calls, in red, who does and the number of errors.
-  `New function…` is beside the title.
-- **`Inspector`** says its folder, what it calls and who calls it.
-- **A library of `dependencies`** has its page read only, with where it is and `Edit the original in its window`.
+- **`Functions`**, then `Types`: each with its block, as the other libraries see it, its name, the first line of its documentation and the box
+  `Private` (`library.set_private`). A click on the name opens it. Under a private one that something outside names, in red, who does and the
+  number of errors, three at most *(proposed)*, then how many more `Problems` has. `New function…`, beside the title, opens the field of a new
+  function in `Project`, in the folder of the library. Only the lines that show are drawn.
+- **`Text`** is read only: `Open the file` opens it in the editor of the system, but on the web, and the page follows when it is saved.
+- **`Inspector`** says its folder, what it calls, from where (this project, a linked library and its folder, LabCraft), and who calls it.
 - **A copy** says `Copied from ../bench_a/meas, version 1.2.0`.
-- A manifest that does not read opens on `Text`, with why.
+- A manifest that does not read opens on `Text`, with why. One that stops reading while its tab is open keeps its view, as a type
+  does: `Page` says why, and offers the text.
+- **A library of `dependencies`** *(planned)* has its page read only, with where it is and `Edit the original in its window`.
 
 ## 4. The panels
 
@@ -873,7 +877,7 @@ the text of its manifest. A click on its line in `Project` folds it, as today; a
 
   The panel does with the mouse all that a file needs:
   - the right click of a function has `Run` (F5), `Open in a window` (`Dock` for one that has a window of its own), `Rename…` (F2) and `Delete`, then `New function…` and
-    `New type ▸`, then `Find every use` (Shift+F12) and `Help` (F1); that of a type has no `Run`; that of a function or a type of a shipped library has `Open`,
+    `New type ▸` and `New library…`, then `Find every use` (Shift+F12) and `Help` (F1); that of a type has no `Run`; that of a function or a type of a shipped library has `Open`,
     `Open in a window`, `Find every use` and `Help`, and that of a primitive the last two. The line clicked takes the keyboard;
   - `Run` opens the function and runs it as `Run` of its tab does (section 3), greyed when that one is (an input with no
     default, the web), with the reason on hover; for an error of the program, it leads there. On the line of a function that has the keyboard, F5 runs that function; on any
@@ -884,7 +888,7 @@ the text of its manifest. A click on its line in `Project` folds it, as today; a
     line before; the key held deletes one file. A function that runs is not deleted until its run ends, since its tab has `Abort`, nor
     is a file over the size limit (`LC0006`), which undo could not put back: the entry is greyed, with the reason on hover. A text
     typed that does not read yet stays in the recovery folder ([commands.md](commands.md) 9.1);
-  - a `+` in the header of the panel, in the left or the right area, has `New function…` and `New type ▸`, in the folder of the
+  - a `+` in the header of the panel, in the left or the right area, has `New function…`, `New type ▸` and `New library…`, in the folder of the
     line that has the keyboard or had it last, else at the root;
   - the header and its menu have `Show the current function` too, which opens the folders above the function or the type of the tab
     shown, gives the keyboard to its line and scrolls to it (`view.show_in_project`), greyed when no tab is shown, with the reason on
@@ -1078,15 +1082,20 @@ the text of its manifest. A click on its line in `Project` folds it, as today; a
   with `…`, in the row and in the copy. Moved to another area, it leaves
   `Run` in front where it was, and shows the lines while `Run` shows how the run ends.
 
-**Libraries** *(planned)*, release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md); spec 4.2 to 4.4,
-[commands.md](commands.md) 9.12). In `Project`:
+**Libraries** (spec 4.2 to 4.4, [commands.md](commands.md) 9.12). In `Project`:
 
-- **`New library…`**, in the `+`, in the menu of a folder and of the root line, opens a field in place in the tree, as
-  `New function…` does; Enter makes the library (`library.create`) and opens its page. No function is made in it.
+- **`New library…`**, in the `+`, in the menus of the tree and in the command palette, opens a field in place in the tree, as
+  `New function…` does; Enter makes the library (`library.create`) and opens its page. No function is made in it, and it has its line
+  while it is empty. A name that is taken, that is one of LabCraft or that no library can have is said under the field as it is typed, and
+  Enter writes nothing then.
+- The menu of a library has `Open its page` (Enter) and `Open in a window` (`Dock` for one that has a window of its own) first.
+- A private function or type is in weak text, with a padlock after its name; what the padlock means is on hover, and said to a screen reader.
+
+Planned for release 0.10.0 ([acceptance-0.10.0.md](acceptance-0.10.0.md)):
+
 - **`Move to ▸`**, in the menu of a function or a type, lists the libraries of the project and its root, then
   `New library…`. When what it calls would stay behind, a dialog names it and offers `Move both` (`Move all 3`), or
   `Cancel`.
-- A private function has a padlock after its name, in the colour of weak text.
 - **`Added libraries`**, a group between the project and `Shipped libraries`, there when the project has some: a line
   each, with its version and `linked`, or `not found` in red. Under it, its functions and its types, read only, as
   those of a shipped library. Its menu: `Open its page`, `Edit the original in its window`, `Copy into the project`,
@@ -1112,11 +1121,12 @@ On the web, the entry is greyed, with why: the page cannot read a folder outside
 page is read with its manifests `labcraft.toml`, which `Download` puts in the zip (section 12 names them beside the
 program files).
 
-In `Problems` *(planned)*:
+In `Problems`:
 
-- `LC0109` has `Choose its folder…` and `Remove the link`, and under it
+- `LC2027` has `Make to_volts public in meas` under it when `meas` is a library of the project, one step of undo (`library.set_private`);
+  none when it is linked. A click on a problem of the manifest of a library opens its text, unless it names a function.
+- *(planned)* `LC0109` has `Choose its folder…` and `Remove the link`, and under it
   `Ask whoever gave you this project for the folder meas, then choose it here.`
-- `LC2027` has `Make to_volts public in meas` when `meas` is a library of the project; none when it is linked.
 
 ## 5. The command palette
 

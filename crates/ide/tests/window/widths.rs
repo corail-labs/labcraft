@@ -324,10 +324,12 @@ const NAMED: &str = "labcraft 1\n\nuse core\n\n/// Measures.\nfn zz_measure_the_
 const PANEL: &str = "labcraft 1\n\nuse core\n\nfn main(x: f64 = 1.0) -> (y: f64) {\n    a = core.mul(x, 2.0)\n    y = core.add(a, 1.0)\n}\n\npanel {\n    control x: numeric\n    indicator y: numeric\n}\n";
 const TYPE: &str = "labcraft 1\n\n/// A step.\ntype zz_Step = struct { zz_low: f64[V], zz_high: f64[V] }\n";
 
+const LIBRARY: (&str, &str) = ("/p/zz_meas/labcraft.toml", "name = \"zz_meas\"\nversion = \"1.2.0\"\ndescription = \"zz_readings_of_each_supply\"\n");
+
 /// The window at this size, with no margin around it, its words `by` times as wide, and what `more` shows over it. In the `column`,
 /// every function has its window.
 pub(super) fn window(size: Vec2, by: f32, column: bool, more: fn(&egui::Context)) -> Harness<'static, State> {
-    let host = fake_with(&[("/p/zz_measure_the_voltage_of_the_first_supply.lcf", NAMED), ("/p/main.lcf", PANEL), ("/p/zz_Step.lct", TYPE)]);
+    let host = fake_with(&[("/p/zz_measure_the_voltage_of_the_first_supply.lcf", NAMED), ("/p/main.lcf", PANEL), ("/p/zz_Step.lct", TYPE), LIBRARY]);
     let mut prefs = simulated(Prefs::default());
     let ctx = egui::Context::default();
     if column {
@@ -437,6 +439,14 @@ pub(super) fn views() -> Vec<(String, Open)> {
             execute(harness, "view.set_view", &json!({ "file": "zz_Step.lct", "view": view }));
         });
         all.push((format!("the view {view} of a type"), open));
+    }
+    for view in labcraft_engine::view::views_of(&Opened::Library(String::new())) {
+        let view = view.as_str();
+        let open: Open = Box::new(move |harness| {
+            execute(harness, "view.show_file", &json!({ "file": "zz_meas/labcraft.toml" }));
+            execute(harness, "view.set_view", &json!({ "file": "zz_meas/labcraft.toml", "view": view }));
+        });
+        all.push((format!("the view {view} of a library"), open));
     }
     all.push(("the start page".to_owned(), Box::new(|harness| harness.state_mut().ide.ask("ide.home"))));
     all

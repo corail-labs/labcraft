@@ -18,7 +18,7 @@ use labcraft_editor::sources::in_front;
 use labcraft_editor::{ConstantKind, Dragged, own_name};
 use labcraft_engine::drawings::TracePart;
 use labcraft_engine::settings::Stores;
-use labcraft_engine::view::{Opened, Shown};
+use labcraft_engine::view::{Opened, Published, Shown};
 use labcraft_types::listing::Typed;
 use labcraft_types::normalize;
 use serde_json::{Value, json};
@@ -40,8 +40,8 @@ use crate::{keys, table};
 pub enum Asked {
     /// Show this function: in preview after a single click, kept after a double one (ide.md 3).
     Show { function: String, preview: bool },
-    /// Show the type of this file in its tab, in the view the tab has (ide.md 3), in preview or not as `Show`.
-    ShowFile { file: String, preview: bool },
+    /// Show this type or this library in its tab, in the view the tab has (ide.md 3), in preview or not as `Show`.
+    ShowFile { tab: Opened, preview: bool },
     /// Bring this tab to the front: a press in it, seen beside the one shown. No jump: the user was there.
     Front(Opened),
     /// Show this tab, kept, and give it the keyboard: Enter or a double click on its line in `Project` (ide.md 4).
@@ -83,6 +83,10 @@ pub enum Asked {
     RevealRun(String),
     /// `function.create` of `path`, then the function shown once the session lists it (ide.md 4).
     NewFunction { path: String },
+    /// Show the page of this library on its view `Text`.
+    ShowManifest { tab: Opened },
+    /// `library.create` of the folder `path`, then its page shown once the session lists it (ide.md 4).
+    NewLibrary { path: String },
     /// `type.create` of `path` with `definition` (ide.md 4; decision of the owner, 2026-11-19).
     NewType { path: String, definition: String },
     /// The list of types, for the definition of the new type of `path`: an alias of the type chosen.
@@ -106,7 +110,7 @@ impl Asked {
     pub(crate) fn show(tab: &Opened, preview: bool) -> Asked {
         match tab {
             Opened::Function(function) => Asked::Show { function: function.clone(), preview },
-            Opened::Type(file) => Asked::ShowFile { file: file.clone(), preview },
+            Opened::Type(_) | Opened::Library(_) => Asked::ShowFile { tab: tab.clone(), preview },
         }
     }
 
@@ -137,7 +141,7 @@ fn corners_of_a_line(ui: &mut egui::Ui) {
     }
 }
 
-/// The field of "New function" or "New type" in the tree of `Project` (ide.md 4): the folder it writes in, from the
+/// The field of "New function", "New type" or "New library" in the tree of `Project` (ide.md 4): the folder it writes in, from the
 /// root of the project, the name typed, what it makes, and why the last one was refused.
 #[derive(Clone, Debug, Default)]
 pub struct NewFunction {
@@ -151,6 +155,9 @@ pub struct NewFunction {
     entered: bool,
     focused: bool,
     behind: Behind,
+    /// Why the name typed cannot be that of a library, and the name that this is about.
+    wrong: Option<Said>,
+    judged: String,
 }
 
 /// What the field of a name makes.
@@ -162,6 +169,8 @@ pub enum Makes {
     Type(&'static str),
     /// An alias of a type, chosen in the list of types once the name is given.
     Alias,
+    /// A library: a folder with its manifest.
+    Library,
 }
 
 /// The first definition of a struct and of an enum: the grammar wants a member in each (spec 14).
@@ -206,9 +215,26 @@ impl NewFunction {
         self.error = Some(message);
     }
 
+    /// Says under the field, as it is typed, why the name of a library cannot be that one.
+    pub(crate) fn judge(&mut self, view: &Published, callables: &Callables) {
+        let Some(folder) = self.folder.as_deref().filter(|_| self.makes == Makes::Library && self.judged != self.name) else { return };
+        let files = view.functions.iter().map(|listed| &listed.file).chain(view.types.iter().map(|listed| &listed.file));
+        let files = files.chain(view.libraries.iter().map(|listed| &listed.file)).map(String::as_str);
+        let shipped = callables.list.iter().filter(|callable| callable.shipped()).map(|callable| callable.library.as_str());
+        let typed = !self.name.trim().is_empty();
+        let wrong = typed.then(|| labcraft_engine::new_library_refused(&self.path(folder), files, shipped)).flatten();
+        self.wrong = wrong.map(Said::message);
+        self.judged.clone_from(&self.name);
+        self.error = None;
+    }
+
     /// The path of the file of the name typed, in its folder.
     fn path(&self, folder: &str) -> String {
-        let extension = if self.makes == Makes::Function { ".lcf" } else { ".lct" };
+        let extension = match self.makes {
+            Makes::Function => ".lcf",
+            Makes::Type(_) | Makes::Alias => ".lct",
+            Makes::Library => "",
+        };
         let name = self.name.trim();
         let file = format!("{}{extension}", name.strip_suffix(extension).unwrap_or(name));
         if folder.is_empty() { file } else { format!("{folder}/{file}") }
@@ -223,6 +249,7 @@ impl NewFunction {
             let (glyph, hint) = match self.makes {
                 Makes::Function => (Icon::Diagram, tl!("name of the function")),
                 Makes::Type(_) | Makes::Alias => (Icon::File, tl!("name of the type")),
+                Makes::Library => (Icon::Folder, tl!("name of the library")),
             };
             let output = name_field(ui, glyph, &mut self.name, hint, !self.pending);
             let response = &output.response.response;
@@ -242,6 +269,8 @@ impl NewFunction {
                 let name = self.name.trim();
                 if ui.input(|input| input.key_pressed(egui::Key::Escape)) || name.is_empty() {
                     self.close();
+                } else if let Some(wrong) = self.wrong.clone() {
+                    self.refused(wrong);
                 } else if entered || self.makes != Makes::Alias || ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                     // A click elsewhere, or the command palette, opens no list of types over itself: the name of an alias waits.
                     let path = self.path(&folder);
@@ -251,11 +280,12 @@ impl NewFunction {
                         Makes::Function => Asked::NewFunction { path },
                         Makes::Type(definition) => Asked::NewType { path, definition: definition.to_owned() },
                         Makes::Alias => Asked::PickDefinition { path },
+                        Makes::Library => Asked::NewLibrary { path },
                     });
                 }
             }
         });
-        if let Some(error) = &self.error {
+        if let Some(error) = self.error.as_ref().or(self.wrong.as_ref()) {
             ui.label(RichText::new(error.to_string()).small().color(ui.visuals().error_fg_color));
         }
         asked
@@ -433,7 +463,9 @@ pub struct Callables {
     pub search: String,
     /// The catalog of quick insertion and of the palette, read from the list (notation 2.6).
     pub catalog: Arc<Catalog>,
-    /// The folders whose library keeps a function or a type of the list private.
+    /// The files of the functions and of the types of the list that their library keeps private, and the folders of these
+    /// libraries.
+    private: HashSet<String>,
     keepers: HashSet<String>,
     /// [`Callables::seen_from`] by folder of `keepers`, and for all the others together, made as they are asked for.
     seen: RefCell<HashMap<Option<String>, Arc<Catalog>>>,
@@ -462,12 +494,12 @@ fn same(one: &DrawnFor, other: &DrawnFor) -> bool {
     one.0 == other.0 && one.1 == other.1 && (Arc::ptr_eq(&one.2, &other.2) || *one.2 == *other.2)
 }
 
-/// The drawings of the grid of the palette (ide.md 4), by call, as `functions.block` with `names` draws them in
+/// The drawings of the grid of the palette (ide.md 4), or of the page of a library, by call, as `functions.block` with `names` draws them in
 /// `file`: those of the cells shown, asked at the next frame, a batch at a time, and asked again after a check, a change
 /// of the settings or of the file, the drawing before still shown until the new one comes. Until a drawing comes, its
 /// cell is a box; the frame never waits for it (architecture 12.7).
 #[derive(Default)]
-struct Blocks {
+pub(crate) struct Blocks {
     /// The file they are drawn in, as the palette gave it at this frame, or else the list of quick insertion.
     file: Option<String>,
     /// What the drawings of `fresh` were drawn for.
@@ -483,16 +515,27 @@ struct Blocks {
     wanted: Vec<String>,
     /// The batch asked, its calls, and what it was asked for.
     asked: Option<(Reply, Vec<String>, DrawnFor)>,
+    /// Drawn as another library than that of the file draws them: with their bands.
+    outside: bool,
 }
 
 impl Blocks {
+    /// The blocks of a library as the others see them, drawn in a file of its own.
+    pub(crate) fn from_outside() -> Blocks {
+        Blocks { outside: true, ..Blocks::default() }
+    }
+
+    fn drawing(&self, call: &str, function: bool) -> Option<&Drawing> {
+        self.drawn.get(call).and_then(Option::as_ref).filter(|_| function)
+    }
+
     /// The drawing of the block of `entry`: none until it comes, and for a type.
     fn of(&self, entry: &insertion::Entry) -> Option<&Drawing> {
-        self.drawn.get(&entry.call).and_then(Option::as_ref).filter(|_| entry.kind == EntryKind::Function)
+        self.drawing(&entry.call, entry.kind == EntryKind::Function)
     }
 
     /// The reply of the batch asked, once it comes; then the next batch, of the cells shown whose drawing is not fresh.
-    fn refresh(&mut self, host: &dyn Host, checks: u64, settings: &Arc<Stores>) {
+    pub(crate) fn refresh(&mut self, host: &dyn Host, checks: u64, settings: &Arc<Stores>) {
         let wanted = std::mem::take(&mut self.wanted);
         let Some(file) = self.file.take() else { return };
         let now = (file.clone(), checks, settings.clone());
@@ -526,7 +569,8 @@ impl Blocks {
         }
         let calls: Vec<String> = wanted.into_iter().filter(|call| !self.fresh.contains(call) && !self.failed.contains(call)).take(BATCH).collect();
         if !calls.is_empty() {
-            self.asked = Some((host.send("functions.block", json!({ "names": calls, "file": file })), calls, now));
+            let params = json!({ "names": calls, "file": file, "outside": self.outside });
+            self.asked = Some((host.send("functions.block", params), calls, now));
         }
     }
 
@@ -540,6 +584,33 @@ impl Blocks {
     /// A call whose cell shows waits for a batch that no frame will ask, unless one comes: the next frame asks it.
     fn waiting(&self) -> bool {
         self.asked.is_none() && self.wanted.iter().any(|call| !self.fresh.contains(call) && !self.failed.contains(call))
+    }
+
+    /// Paints the block of `call` in `area`, as large as it holds, as its call draws it in `file`: a box until its drawing comes,
+    /// for what is no function, and with no file to draw it in.
+    pub(crate) fn paint(&mut self, ui: &egui::Ui, call: &str, function: bool, area: egui::Rect, file: Option<&str>, theme: labcraft_editor::Theme) {
+        if let Some(file) = file.filter(|_| self.file.is_none()) {
+            self.file = Some(file.to_owned());
+        }
+        let drawing = self.drawing(call, function);
+        let size = labcraft_editor::call_size(drawing);
+        match drawing {
+            Some(drawing) => {
+                let zoom = (area.width() / size.x).min(area.height() / size.y).min(1.0);
+                labcraft_editor::paint_call(ui.painter(), ui.ctx(), theme, zoom, area.center() - size * zoom / 2.0, drawing);
+            }
+            None => {
+                let stroke = egui::Stroke::new(1.0, theme.color("node.stroke"));
+                let side = egui::Rect::from_center_size(area.center(), egui::Vec2::splat(area.height() - 4.0));
+                ui.painter().rect(side, 2.0, theme.color("node.fill"), stroke, egui::StrokeKind::Inside);
+            }
+        }
+        if function && file.is_some() {
+            self.want(call);
+        }
+        if self.waiting() {
+            ui.ctx().request_repaint();
+        }
     }
 }
 
@@ -583,8 +654,8 @@ impl Callables {
                     .map(|entries| entries.iter().filter_map(Callable::read).collect())
                     .unwrap_or_default();
                 self.catalog = Arc::new(Catalog::new(&self.listed()));
-                let private = self.list.iter().filter(|callable| callable.private).filter_map(|callable| callable.file.as_deref());
-                self.keepers = private.map(|file| split_file(file).0.to_owned()).collect();
+                self.private = self.list.iter().filter(|callable| callable.private).filter_map(|callable| callable.file.clone()).collect();
+                self.keepers = self.private.iter().map(|file| split_file(file).0.to_owned()).collect();
                 self.seen.get_mut().clear();
             }
             Err(error) => self.failure = Some(error.message),
@@ -642,29 +713,7 @@ impl Callables {
     /// Paints the block of `entry` in `area`, as large as it holds, as its call draws it in `file` (notation 2.7, a row of the
     /// list of quick insertion): a box until its drawing comes, and for a type.
     pub fn paint_small(&mut self, ui: &egui::Ui, entry: &insertion::Entry, area: egui::Rect, file: &str, theme: labcraft_editor::Theme) {
-        let blocks = &mut self.blocks;
-        if blocks.file.is_none() {
-            blocks.file = Some(file.to_owned());
-        }
-        let drawing = blocks.of(entry);
-        let size = labcraft_editor::call_size(drawing);
-        match drawing {
-            Some(drawing) => {
-                let zoom = (area.width() / size.x).min(area.height() / size.y).min(1.0);
-                labcraft_editor::paint_call(ui.painter(), ui.ctx(), theme, zoom, area.center() - size * zoom / 2.0, drawing);
-            }
-            None => {
-                let stroke = egui::Stroke::new(1.0, theme.color("node.stroke"));
-                let side = egui::Rect::from_center_size(area.center(), egui::Vec2::splat(area.height() - 4.0));
-                ui.painter().rect(side, 2.0, theme.color("node.fill"), stroke, egui::StrokeKind::Inside);
-            }
-        }
-        if entry.kind == EntryKind::Function {
-            blocks.want(&entry.call);
-        }
-        if blocks.waiting() {
-            ui.ctx().request_repaint();
-        }
+        self.blocks.paint(ui, &entry.call, entry.kind == EntryKind::Function, area, Some(file), theme);
     }
 
     /// Asks for the drawing of the block of `call`, as its call draws it in `file`, for [`Callables::block_of`].
@@ -681,6 +730,11 @@ impl Callables {
     /// session refused.
     pub fn block_of(&self, call: &str) -> Option<Option<&Drawing>> {
         self.blocks.drawn.get(call).map(Option::as_ref).or_else(|| self.blocks.failed.contains(call).then_some(None))
+    }
+
+    /// Whether the library of this file keeps what it declares private (spec 4.4).
+    pub fn is_private(&self, file: &str) -> bool {
+        self.private.contains(file)
     }
 
     /// Whether the list has come, with every function in it.

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use labcraft_check::manifest::Manifest as Says;
-use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Meaning};
+use labcraft_check::{Checked, CheckedFile, DeclaredLibrary, Meaning, PrimitiveLibrary};
 use labcraft_edit::{Files, Imports, LibraryRename};
 use labcraft_types::{Interner, normalize};
 use serde_json::{Map, Value, json};
@@ -25,7 +25,7 @@ pub(crate) fn create_library(session: &mut Session, author: &Author, command: &C
     judge_revisions_of(session, params, true)?;
     let (path, shown, exists) = paths::in_project(&*session.ws, &session.root, params.text("path")?, "path", Wanted::Folder)?;
     if exists {
-        return Err(CommandError::of("path.exists", "path", format!("the folder `{shown}` exists already: choose another name")));
+        return Err(CommandError::of("path.exists", "path", exists_already(&shown)));
     }
     // As the disk writes the folders that are there, whatever their case in `path`.
     let shown = path.strip_prefix(&session.root).map(crate::walk::slashed).unwrap_or(shown);
@@ -66,6 +66,41 @@ pub(crate) fn create_library(session: &mut Session, author: &Author, command: &C
     result(session, step, &changes, false, &before, named(&name, &shown))
 }
 
+fn exists_already(folder: &str) -> String {
+    format!("the folder `{folder}` exists already: choose another name")
+}
+
+fn of_labcraft(name: &str) -> String {
+    format!("`{name}` is the name of a library of LabCraft: choose another name")
+}
+
+/// Why `library.create` would refuse the new folder `path` for its name alone, as it is typed: `files`, those of the project, their
+/// folders taken; `shipped`, the libraries of LabCraft. The command judges it again, on the folders as they are then.
+pub fn new_library_refused<'a>(path: &str, files: impl IntoIterator<Item = &'a str>, shipped: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let (above, own) = path.rsplit_once('/').unwrap_or(("", path));
+    let name = normalize(own);
+    if let Err(error) = labcraft_edit::library_name(&name, "path") {
+        return Some(error.message);
+    }
+    if PrimitiveLibrary::from_name(&name).is_some() || shipped.into_iter().any(|library| library.split('.').next() == Some(&*name)) {
+        return Some(of_labcraft(&name));
+    }
+    let key = labcraft_check::case_key(own);
+    let mut twin = None;
+    for file in files {
+        // The folder of `file` that would be beside the new one.
+        let under = if above.is_empty() { Some(file) } else { file.strip_prefix(above).and_then(|rest| rest.strip_prefix('/')) };
+        let Some((beside, _)) = under.and_then(|rest| rest.split_once('/')) else { continue };
+        if beside == own {
+            return Some(exists_already(path));
+        }
+        if labcraft_check::case_key(beside) == key {
+            twin = Some(crate::files::case_twin(path, beside));
+        }
+    }
+    twin
+}
+
 /// `names` of the result: the library, and its folder after the step.
 fn named(name: &str, folder: &str) -> Map<String, Value> {
     said(json!({ "library": name, "folder": folder }))
@@ -83,7 +118,7 @@ pub(super) fn said(names: Value) -> Map<String, Value> {
 pub(super) fn refuse_taken(session: &mut Session, name: &str, parameter: &str) -> Result<(), CommandError> {
     let taken = |what: String| Err(CommandError::of("name.taken", parameter, format!("`{name}` is the name of {what}: choose another name")));
     if super::linking::of_labcraft(session, name) {
-        return taken("a library of LabCraft".to_owned());
+        return Err(CommandError::of("name.taken", parameter, of_labcraft(name)));
     }
     // The entries of every manifest of the project, those that lead nowhere too, and what the libraries of other folders bring.
     let root = session.root.clone();

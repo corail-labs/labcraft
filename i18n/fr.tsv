@@ -188,6 +188,7 @@
 	Bench PC	PC de banc
 	Block	Bloc
 	Block fill	Fond des blocs
+	Blocks	Blocs
 	Blocks and names	Blocs et noms
 	Bottom area	Zone du bas
 	Branch	Branche
@@ -198,9 +199,11 @@
 	Bring wire into structure	Faire entrer un wire dans une structure
 	Bug	Bug
 	Build	Build
+	Called by	Appelée par
 	Calls	Appelle
 	Cancel	Annuler
 	Canvas	Canvas
+	Change it when you give the library to someone	À changer quand la bibliothèque est donnée à quelqu’un
 	Change kind	Changer la sorte
 	Change the kind and the direction of an element of the panel	Changer la sorte et la direction d’un élément du panneau
 	Change the patterns of an arm	Changer les patterns d’un arm
@@ -248,7 +251,7 @@
 	Close the operator window	Fermer la fenêtre opérateur
 	Close the other tabs of the window of the project	Fermer les autres onglets de la fenêtre du projet
 	Close the tab	Fermer l’onglet
-	Close the tab of a function or of a type	Fermer l’onglet d’une fonction ou d’un type
+	Close the tab of a function, of a type or of a library	Fermer l’onglet d’une fonction, d’un type ou d’une bibliothèque
 	Close the tabs after a tab of the window of the project	Fermer les onglets situés après un onglet de la fenêtre du projet
 	Close to the right	Fermer à droite
 	Close {name}	Fermer {name}
@@ -274,6 +277,8 @@
 	Continue on error	Continuer en cas d’erreur
 	Control	Contrôle
 	Controls	Contrôles
+	Copied from {path}	Copiée de {path}
+	Copied from {path}, version {version}	Copiée de {path}, version {version}
 	Copy	Copier
 	Copy fragment	Copier un fragment
 	Copy into the project	Copier dans le projet
@@ -284,7 +289,6 @@
 	Copy, cut and duplicate take the nodes selected: select one or more nodes	Copier, couper et dupliquer portent sur les nodes sélectionnés : sélectionner un ou plusieurs nodes
 	Correct the file at the place that the message gives.	Corriger le fichier à l’endroit qu’indique le message.
 	Correct the text in the view `Text`, at the place that the message gives, or undo your last change ({key:history.undo}).	Corriger le texte dans la vue `Texte`, à l’endroit qu’indique le message, ou annuler la dernière modification ({key:history.undo}).
-	Create library	Créer une bibliothèque
 	Ctrl and a drag does not add an output to a structure: draw a new wire from the value	Ctrl et glisser n’ajoute pas de sortie à une structure : tirer un nouveau wire depuis la valeur
 	Ctrl and a drag does not take a value out of a loop: draw a new wire from it	Ctrl et glisser ne sort pas une valeur d’une loop : tirer un nouveau wire depuis elle
 	Cut	Couper
@@ -310,6 +314,7 @@
 	Deleted {file}. {undo} puts it back	{file} supprimé. {undo} le rétablit
 	Describe a command in full: its parameters, result, errors and effects	Décrire une commande en détail : paramètres, résultat, erreurs et effets
 	Describe command	Décrire une commande
+	Describe library	Décrire une bibliothèque
 	Describe project	Décrire le projet
 	Describe simulation	Décrire une simulation
 	Describe the bug first	Décrire d’abord le bug
@@ -428,7 +433,7 @@
 	Find every use: open a project first	Trouver toutes les utilisations : ouvrir d’abord un projet
 	Find every use: select one call on the diagram, or nothing for the function shown	Trouver toutes les utilisations : sélectionner un appel sur le diagramme, ou rien pour la fonction affichée
 	Find every use: select one element of the panel, or none for the function shown	Trouver toutes les utilisations : sélectionner un élément du panneau, ou aucun pour la fonction affichée
-	Find in the panel Project the function or the type of the tab shown	Trouver dans le panneau Projet la fonction ou le type de l’onglet affiché
+	Find in the panel Project what the tab shown holds	Trouver dans le panneau Projet ce que contient l’onglet affiché
 	Find uses	Trouver les utilisations
 	Find: it looks in a diagram or in a text: show the view {text}, or the diagram of a function	Rechercher se fait dans un diagramme ou dans un texte : afficher la vue {text}, ou le diagramme d’une fonction
 	Find…	Rechercher…
@@ -499,7 +504,9 @@
 	Icons of the {bar}	Icônes : {bar}
 	Idea	Idée
 	If the function calls itself on purpose, make sure that it stops. Else, call another function.	Si la fonction s’appelle elle-même exprès, s’assurer qu’elle s’arrête. Sinon, appeler une autre fonction.
+	In a folder of libraries given to LabCraft	Dans un dossier de bibliothèques donné à LabCraft
 	In its right-click menu, `{entry:InsertNode}` puts a node in it, and `{entry:BranchToNode}` takes its value to one more.	Dans son menu contextuel, `{entry:InsertNode}` y place un node, et `{entry:BranchToNode}` amène sa valeur à un node de plus.
+	In this project	Dans ce projet
 	Indicator	Indicateur
 	Indicators	Indicateurs
 	Inline carry	Intégrer un carry
@@ -514,6 +521,7 @@
 	Install and close LabCraft	Installer et fermer LabCraft
 	Install and run an example	Installer LabCraft et lancer un exemple
 	Install now	Installer maintenant
+	It calls	Elle appelle
 	It carries no value: the node at its end waits for the one at its start.	Il ne porte aucune valeur : le node à son arrivée attend celui à son départ.
 	It changes files of the project, and runs a program.	Modifie des fichiers du projet et exécute un programme.
 	It changes files of the project.	Modifie des fichiers du projet.
@@ -542,6 +550,7 @@
 	Its settings show above, its help here.	Ses réglages s’affichent au-dessus, son aide ici.
 	Its size is automatic already	Sa taille est déjà automatique
 	Its structure has no name that a command gives	Sa structure n’a aucun nom qu’une commande donne
+	Its text does not read	Son texte ne se lit pas
 	Its type is not known	Son type n’est pas connu
 	Its type is not known: add the terminal from the edge of the frame	Son type n’est pas connu : ajouter le terminal depuis le bord du frame
 	Its value is of a type whose fields are not known	Sa valeur est d’un type dont les champs ne sont pas connus
@@ -579,6 +588,7 @@
 	Let the loop selected go on after an error, or stop at it	Laisser la loop sélectionnée continuer après une erreur, ou l’y arrêter
 	Libraries	Bibliothèques
 	Library colors	Couleurs des bibliothèques
+	Licence	Licence
 	Light	Clair
 	Light theme	Thème clair
 	Line	Ligne
@@ -610,6 +620,7 @@
 	Make a function: select the nodes to move into it	Créer une fonction : sélectionner les nodes à y déplacer
 	Make a function: the nodes selected are not drawn, or a field waits for its answer	Créer une fonction : les nodes sélectionnés ne sont pas dessinés, ou un champ attend sa réponse
 	Make a function…	Créer une fonction…
+	Make a library: a folder of the project with its page, and no function yet	Créer une bibliothèque : un dossier du projet avec sa page, encore sans fonction
 	Make a library: its folder and its manifest	Créer une bibliothèque : son dossier et son manifeste
 	Make a program that starts without LabCraft.	Créer un programme qui démarre sans LabCraft.
 	Make a type that holds fields, each with its name and its type	Créer un type qui contient des champs, chacun avec son nom et son type
@@ -628,6 +639,7 @@
 	Make output	Créer une sortie
 	Make required	Rendre obligatoire
 	Make the body read an input as its type now says	Faire lire une entrée par le corps selon son type actuel
+	Make {name} public in {library}	Rendre {name} public dans {library}
 	Mark the fixed nodes	Marquer les nodes fixés
 	Match case	Respecter la casse
 	Maximize	Agrandir
@@ -663,7 +675,7 @@
 	Move tab group	Déplacer le groupe d’onglets
 	Move terminal	Déplacer un terminal
 	Move the nodes selected into a new function, and call it in their place	Déplacer les nodes sélectionnés dans une nouvelle fonction, et l’appeler à leur place
-	Move the tab of a function or of a type into a window of its own	Déplacer l’onglet d’une fonction ou d’un type dans sa propre fenêtre
+	Move the tab of a function, of a type or of a library into a window of its own	Déplacer l’onglet d’une fonction, d’un type ou d’une bibliothèque dans sa propre fenêtre
 	Move to	Déplacer vers
 	Move to library	Déplacer vers une bibliothèque
 	Move up	Monter
@@ -683,9 +695,11 @@
 	Neutral draws every block in the neutral colours, whatever its file writes.	Neutre dessine tous les blocs dans les couleurs neutres, quoi qu’écrive leur fichier.
 	New enum type…	Nouveau type enum…
 	New function	Nouvelle fonction
-	New function or type	Nouvelle fonction ou nouveau type
+	New function, type or library	Nouvelle fonction, nouveau type ou nouvelle bibliothèque
 	New function…	Nouvelle fonction…
 	New input	Nouvelle entrée
+	New library	Nouvelle bibliothèque
+	New library…	Nouvelle bibliothèque…
 	New name of {name}	Nouveau nom de {name}
 	New output	Nouvelle sortie
 	New output, on the bottom line	Nouvelle sortie, sur la ligne du bas
@@ -716,6 +730,7 @@
 	No function is shown: click one in `{project}` to open it.	Aucune fonction n’est affichée : en cliquer une dans `{project}` pour l’ouvrir.
 	No function of this name is found: it is gone, its library is not in the `use` lines of the file, or its own file does not read. `{problems}` says which.	Aucune fonction de ce nom n’est trouvée : elle a disparu, sa bibliothèque n’est pas dans les lignes `use` du fichier, ou son propre fichier ne se lit pas. `{problems}` dit laquelle de ces causes.
 	No function shown	Aucune fonction affichée
+	No function yet	Pas encore de fonction
 	No glide when nodes move.	Pas de glissement quand les nodes bougent.
 	No indicator of the front panel shows a value of this type	Aucun indicateur du panneau ne montre une valeur de ce type
 	No library to call yet	Aucune bibliothèque à appeler pour l’instant
@@ -747,6 +762,7 @@
 	None kept: a client started in a folder that no window shows asks each time	Aucun conservé : un client démarré dans un dossier qu’aucune fenêtre n’affiche pose la question à chaque fois
 	None kept: the first connection of each client to a project asks	Aucune conservée : la première connexion de chaque client à un projet pose la question
 	Not drawn since the last change	Pas redessiné depuis le dernier changement
+	Not found	Introuvable
 	Not read, so back to the default: {keys}, in `{file}`	Non lu, donc retour aux valeurs par défaut : {keys}, dans `{file}`
 	Not run	Non lancée
 	Not run: {why}	Non lancée : {why}
@@ -769,6 +785,7 @@
 	Nothing to redo	Rien à rétablir
 	Nothing to undo	Rien à annuler
 	Nothing uses it yet	Rien ne l’utilise encore
+	Nothing yet	Rien pour l’instant
 	Notifiers	Notifiers
 	Off	Désactivé
 	Off, a drag on the empty canvas selects with a rectangle.	Désactivé, un glisser sur le canvas vide sélectionne avec un rectangle.
@@ -783,10 +800,12 @@
 	One element is made an input or an output at a time	Les éléments deviennent des entrées ou des sorties un à la fois
 	One element is renamed at a time	Les éléments se renomment un à la fois
 	One instrument	Un instrument
+	One sentence that says what it is for	Une phrase qui dit à quoi elle sert
 	One value of a list. A `match` chooses an arm by it.	Une valeur d’une liste. Un `match` choisit un arm selon elle.
 	One value per turn, in an array. The body gives it a value at each turn, and the array goes out once the loop has ended.	Une valeur par tour, dans un tableau. Le corps lui donne une valeur à chaque tour, et le tableau sort une fois la loop terminée.
 	Only nodes are cut, copied and duplicated	Seuls les nodes se coupent, se copient et se dupliquent
 	Only the drawing is concerned, not what the program does.	Seul le dessin est concerné, pas ce que fait le programme.
+	Only the functions of {library} can call a private function.	Seules les fonctions de {library} peuvent appeler une fonction privée.
 	Only the square of an outer value or of an output slides along its edge: {what} stays where the placement puts it	Seul le carré d’une valeur extérieure ou d’une sortie glisse le long de son bord : {what} reste là où le placement le met
 	Open	Ouvrir
 	Open GitHub Issue	Ouvrir une issue GitHub
@@ -802,6 +821,7 @@
 	Open folder…	Ouvrir un dossier…
 	Open in a window	Ouvrir dans une fenêtre
 	Open in a window of its own	Ouvrir dans sa propre fenêtre
+	Open its page	Ouvrir sa page
 	Open the file	Ouvrir le fichier
 	Open the front panel in a window of its own: the person who runs the bench sees the panel, and nothing else.	Ouvrir le panneau dans sa propre fenêtre : la personne qui fait tourner le banc voit le panneau, et rien d’autre.
 	Open the function of the call selected, or show where the name at the cursor is defined	Ouvrir la fonction de l’appel sélectionné, ou montrer où est défini le nom sous le curseur
@@ -812,6 +832,7 @@
 	Ordinary	Ordinaire
 	Outline	Forme
 	Outputs	Sorties
+	Page	Page
 	Palette	Palette
 	Palette in this window	Palette dans cette fenêtre
 	Pane options	Options du panneau
@@ -842,6 +863,9 @@
 	Previous problem	Problème précédent
 	Previous result (Shift+Enter)	Résultat précédent (Maj+Entrée)
 	Primitive	Primitive
+	Private	Privé
+	Private: only its library can use it	Privé : seule sa bibliothèque peut l’utiliser
+	Private: {name}	Privé : {name}
 	Problems	Problèmes
 	Project	Projet
 	Project only	Projet seulement
@@ -872,6 +896,7 @@
 	Read it with ui.get	Le lire avec ui.get
 	Read it without ui.get	Le lire sans ui.get
 	Read more on GitHub	En savoir plus sur GitHub
+	Read only here: the page follows when the file is saved	En lecture seule ici : la page suit quand le fichier est enregistré
 	Read the guide	Lire le guide
 	Read the settings, with where each comes from	Lire les réglages, avec la provenance de chacun
 	Read the skills that teach the language, starting with the one that writes a program	Lire les skills qui enseignent le langage, à commencer par celui qui écrit un programme
@@ -1029,6 +1054,7 @@
 	Samples at a regular interval, with the time of the first and the interval.	Des échantillons à intervalle régulier, avec l’instant du premier et l’intervalle.
 	Save	Enregistrer
 	Save the project held in memory as a zip	Enregistrer dans un zip le projet gardé en mémoire
+	Say what a library of the project holds, what it uses and what uses it	Dire ce que contient une bibliothèque du projet, ce qu’elle utilise et ce qui l’utilise
 	Scroll bars	Barres de défilement
 	Search	Rechercher
 	Search a command, or type an id and a JSON object	Rechercher une commande, ou saisir un id et un objet JSON
@@ -1106,9 +1132,10 @@
 	Several values together, each with its name. `{entry:TakeField}`, in its right-click menu, reads one.	Plusieurs valeurs ensemble, chacune avec son nom. `{entry:TakeField}`, dans son menu contextuel, en lit une.
 	Shift+Alt in place of Alt	Maj+Alt à la place d’Alt
 	Shipped libraries	Bibliothèques fournies
+	Shipped with LabCraft	Fournies avec LabCraft
 	Show	Afficher
-	Show a function or a type of the open folder in its tab	Afficher dans son onglet une fonction ou un type du dossier ouvert
 	Show a function with a view, and a second one beside it	Afficher une fonction avec une vue, et une seconde à côté
+	Show a function, a type or a library of the open folder in its tab	Afficher dans son onglet une fonction, un type ou une bibliothèque du dossier ouvert
 	Show a panel of the window, or fold its area	Afficher un panneau de la fenêtre, ou replier sa zone
 	Show an area of the window, or fold it	Afficher une zone de la fenêtre, ou la replier
 	Show constant names	Afficher le nom des constantes
@@ -1137,6 +1164,7 @@
 	Show the help under the Inspector, or fold it	Afficher l’aide sous l’Inspecteur, ou la replier
 	Show the left area, or fold it	Afficher la zone de gauche, ou la replier
 	Show the lines that a run writes with console.write_line	Afficher les lignes qu’une exécution écrit avec console.write_line
+	Show the page of the library: its fields, its functions and its types	Afficher la page de la bibliothèque : ses champs, ses fonctions et ses types
 	Show the recent projects and the examples	Afficher les projets récents et les exemples
 	Show the right area, or fold it	Afficher la zone de droite, ou la replier
 	Show the runs and their results	Afficher les exécutions et leurs résultats
@@ -1209,6 +1237,7 @@
 	The check failed: {why}.	La vérification a échoué : {why}.
 	The colors you picked for the libraries go too.	Les couleurs choisies pour les bibliothèques disparaissent aussi.
 	The colour of a library's blocks, in place of the colour of its mask.	La couleur des blocs d’une bibliothèque, à la place de la couleur de son masque.
+	The colour of its blocks	La couleur de ses blocs
 	The colour of the wires of a queue or a notifier, in place of the theme's.	La couleur des wires d’une queue ou d’un notifier, à la place de celle du thème.
 	The data wires, their terminals and their names in the colour of their family.	Les wires de données, leurs terminaux et leurs noms dans la couleur de leur famille.
 	The desktop app exports a diagram: the web page writes no file	L’application de bureau exporte les diagrammes : la page web n’écrit aucun fichier
@@ -1235,6 +1264,7 @@
 	The last lines of the journal	Les dernières lignes du journal
 	The last step of the history	La dernière étape de l’historique
 	The layout of the window and the recent projects are not kept in `{folder}`: {why}	La disposition de la fenêtre et les projets récents ne sont pas conservés dans `{folder}` : {why}
+	The library has more than this page shows.	La bibliothèque contient plus que ce que cette page affiche.
 	The lines that the last run of the function wrote with `console.write_line`, as they come, each with its time. `Copy` in the menu of a right click copies a line.	Les lignes que la dernière exécution de la fonction a écrites avec `console.write_line`, à mesure qu’elles arrivent, chacune avec son heure. `Copier` dans le menu d’un clic droit copie une ligne.
 	The list is cut: search to narrow it	La liste est coupée : rechercher pour la réduire
 	The list of the functions does not have it, or not yet. Open it to see what it is.	La liste des fonctions ne le contient pas, ou pas encore. L’ouvrir pour voir ce que c’est.
@@ -1331,8 +1361,11 @@
 	This is about LabCraft, not your program. The button of the line, when it has one, opens what to correct.	Ceci concerne LabCraft, pas le programme. Le bouton de la ligne, quand elle en a un, ouvre ce qu’il faut corriger.
 	This is about the front panel, the layout or the block. Correct it in the view `Panel`, `Block` or `Diagram`, or in `Text`.	Ceci concerne le panneau, la disposition ou le bloc. Corriger dans la vue `Panneau`, `Bloc` ou `Diagramme`, ou dans `Texte`.
 	This key acts on the diagram: click it first	Cette touche agit sur le diagramme : cliquer d’abord dessus
+	This library has no manifest: a field of its {view} makes one	Cette bibliothèque n’a pas de manifeste : un champ de sa vue {view} en crée un
 	This loop no longer stops on the first error: only a carry of an `error` stops it (spec 6.3)	Cette loop ne s’arrête plus à la première erreur : seul un carry d’une `error` l’arrête (spec 6.3)
 	This loop will stop on the first error that the carry holds (spec 6.3)	Cette loop s’arrêtera à la première erreur que contient le carry (spec 6.3)
+	This manifest does not read, so its page cannot be shown:	Ce manifeste ne se lit pas, sa page ne peut donc pas être affichée :
+	This manifest does not read: {why}	Ce manifeste ne se lit pas : {why}
 	This node is no longer there: search again	Ce node n’est plus là : relancer la recherche
 	This output has no name: name it in `{view}` first	Cette sortie n’a pas de nom : la nommer d’abord dans `{view}`
 	This project	Ce projet
@@ -1364,6 +1397,7 @@
 	Type it…	Le saisir…
 	Type of {name}: {ty}	Type de {name} : {ty}
 	Type uses	Utilisations d’un type
+	Types	Types
 	Types in colour	Types en couleur
 	Types in one ink	Types en une seule encre
 	Type…	Type…
@@ -1396,6 +1430,7 @@
 	Variant	Variante
 	Variant {member}	Variante {member}
 	Variants	Variantes
+	Version	Version
 	Version skipped	Version ignorée
 	View	Affichage
 	W	L
@@ -1429,6 +1464,7 @@
 	What you did, what happened, what you expected.\nKeep it generic: no name of a client or of a real project.	Ce qui a été fait, ce qui s’est passé, ce qui était attendu.\nRester générique : aucun nom de client ni de projet réel.
 	What you do now acts on all that is selected. The right-click menu can arrange these nodes, put them in a structure, or make a function of them.	Ce qui est fait maintenant agit sur toute la sélection. Le menu contextuel peut ranger ces nodes, les mettre dans une structure, ou en faire une fonction.
 	What you typed is not written yet: the file keeps its last text that reads. Correct it in the view `Text`.	Ce qui a été tapé n’est pas encore écrit : le fichier garde son dernier texte lisible. Le corriger dans la vue `Texte`.
+	What your library is: its name, its version, its functions. Tick `Private` to keep a function for the library alone.	Ce qu’est la bibliothèque : son nom, sa version, ses fonctions. Cocher `Privé` pour réserver une fonction à la bibliothèque.
 	Where the cursor is in the text	La position du curseur dans le texte
 	Where the project says a text: in a name, a constant or the documentation. Or every use of a function, a type or an element of a front panel: {key:ide.find_uses} lists those of the call selected, or of what the tab shows. Click a line to go to its node. {key:ide.find} finds a text in the function shown alone.	Les endroits du projet qui contiennent un texte : dans un nom, une constante ou la documentation. Ou chaque utilisation d’une fonction, d’un type ou d’un élément d’un panneau : {key:ide.find_uses} liste ceux de l’appel sélectionné, ou de ce que montre l’onglet. Cliquer sur une ligne pour aller à son node. {key:ide.find} cherche un texte dans la seule fonction affichée.
 	While every function has its window, a single click in Project on one that is open brings its window to the front; the keyboard stays in Project.	Quand chaque fonction a sa fenêtre, un simple clic dans Projet sur une fonction ouverte met sa fenêtre au premier plan ; le clavier reste dans Projet.
@@ -1488,6 +1524,7 @@
 	Writes `.labcraft/config.toml`, versioned with the project	Écrit `.labcraft/config.toml`, versionné avec le projet
 	Writes the settings of this computer	Écrit les réglages de cet ordinateur
 	Writing…	Écriture…
+	Written on its blocks, and their colour	Écrit sur ses blocs, et leur couleur
 	Written outside LabCraft	Écrit hors de LabCraft
 	You have {version}.	Version actuelle : {version}.
 	You hold no setting to reset	Aucun réglage à réinitialiser
@@ -1499,7 +1536,7 @@
 	`{entry:MakeLast}`, in its right-click menu, keeps only the value of the last turn. {key:ide.delete} removes it.	`{entry:MakeLast}`, dans son menu contextuel, ne garde que la valeur du dernier tour. {key:ide.delete} la retire.
 	`{file}` does not read ({why}): the settings of the project are not used	`{file}` ne se lit pas ({why}) : les réglages du projet ne sont pas utilisés
 	`{file}` holds {size} bytes, over {limit} MiB: its settings are left out	`{file}` contient {size} octets, plus de {limit} MiB : ses réglages sont ignorés
-	`{file}` is no function and no type of the project	`{file}` n’est ni une fonction ni un type du projet
+	`{file}` is no function, no type and no library of the project	`{file}` n’est ni une fonction, ni un type, ni une bibliothèque du projet
 	`{file}`: colours below the contrasts of notation 8: {problems}	`{file}` : couleurs sous les contrastes de la notation 8 : {problems}
 	`{file}`: {problem}; the values before stay	`{file}` : {problem} ; les valeurs précédentes restent
 	`{folder}` has no function `{asked}`	`{folder}` n’a pas de fonction `{asked}`
@@ -1596,6 +1633,7 @@
 	label `{label}` removed	label `{label}` supprimé
 	later	plus tard
 	library	bibliothèque
+	library of {project}	bibliothèque de {project}
 	library {path}	bibliothèque {path}
 	loop	loop
 	match…	match…
@@ -1607,6 +1645,7 @@
 	move off its terminal	détacher de son terminal
 	move the end of its wire	déplacer le bout de son wire
 	name of the function	nom de la fonction
+	name of the library	nom de la bibliothèque
 	name of the type	nom du type
 	name the agent: {names}	nommer l’agent : {names}
 	name, or name = 12 V	nom, ou nom = 12 V
@@ -1745,6 +1784,7 @@
 	{errors}, {warnings}	{errors}, {warnings}
 	{errors}, {warnings}, {problems}	{errors}, {warnings}, {problems}
 	{errors}; and {count} more	{errors} ; et {count} de plus
+	{field} changed in the manifest meanwhile: `{text}` is not written	{field} a changé entre-temps dans le manifeste : `{text}` n’est pas écrit
 	{file} changed since this search: search again to find this node	{file} a changé depuis cette recherche : relancer la recherche pour trouver ce node
 	{file} does not read	{file} ne se lit pas
 	{file} is larger than {limit} bytes	{file} dépasse {limit} octets
@@ -1780,6 +1820,8 @@
 	{list} and {last}	{list} et {last}
 	{list}, {next}	{list}, {next}
 	{made}. Alt: {other}	{made}. Alt : {other}
+	{names}, which are private	{names}, qui sont privés
+	{names}, which is private	{names}, qui est privé
 	{name} (optional)	{name} (facultatif)
 	{name} is not of the type of this parameter	{name} n’est pas du type de ce paramètre
 	{name} logo	Logo de {name}
@@ -1911,6 +1953,8 @@
 @plural	{n} wire|{n} wires	{n} wire|{n} wires
 @plural	{n}+ results|{n}+ results	{n}+ résultats|{n}+ résultats
 @plural	{said}; and {n} more|{said}; and {n} more	{said} ; et {n} de plus|{said} ; et {n} de plus
+@plural	{who} calls it and is not in {library}: {n} error|{who} calls it and is not in {library}: {n} errors	{who} l’appelle et n’est pas dans {library} : {n} erreur|{who} l’appelle et n’est pas dans {library} : {n} erreurs
+@plural	{who} names it and is not in {library}: {n} error|{who} names it and is not in {library}: {n} errors	{who} le nomme et n’est pas dans {library} : {n} erreur|{who} le nomme et n’est pas dans {library} : {n} erreurs
 @plural	{word} around {n} node: click the second corner · Esc|{word} around {n} nodes: click the second corner · Esc	{word} autour de {n} node : cliquer le deuxième coin · Échap|{word} autour de {n} nodes : cliquer le deuxième coin · Échap
 @plural	● {n} agent|● {n} agents	● {n} agent|● {n} agents
 a button	Run	Lancer

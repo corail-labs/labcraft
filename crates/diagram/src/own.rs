@@ -259,8 +259,22 @@ pub fn hole_to_come(x: i64, y: i64) -> Vec<Shape> {
     crate::place::OutsideConstant::hole().shapes(x, y).into_iter().map(inserted).collect()
 }
 
+/// The function or the primitive of a call drawn alone, as a call names it, and whether it is drawn as another library than that of
+/// its file draws it: with the band of its library.
+#[derive(Clone, Copy, Debug)]
+pub struct Called<'a> {
+    pub name: &'a str,
+    pub outside: bool,
+}
+
+impl<'a> From<&'a str> for Called<'a> {
+    fn from(name: &'a str) -> Self {
+        Called { name, outside: false }
+    }
+}
+
 /// One call of `call`, a function of the check or a primitive named as `node.add` names it (`core.add`, `visa.write`,
-/// `settle`), alone, as a function of `file` draws it once added, in `view` (the view of a node, the reader's
+/// `settle`; a name alone is one of the library of `file`, as in its text, or else one of the root), alone, as a function of `file` draws it once added, in `view` (the view of a node, the reader's
 /// appearance): the ghost of a function dragged from the palette (notation 2.5). None for a name that is neither, a type,
 /// or a call with more terminals than [`crate::draw`] draws (`LC7002`). `into`: the call once a wire goes into each of
 /// its inputs too, one drawing per input, which only the ghost needs; without it, [`CallBlock::into`] is empty.
@@ -268,7 +282,7 @@ pub(crate) fn call(
     checked: &Checked,
     file: &CheckedFile,
     names: &Interner,
-    call: &str,
+    Called { name: call, outside }: Called<'_>,
     view: &ViewState,
     limits: &DiagramLimits,
     into: bool,
@@ -284,12 +298,13 @@ pub(crate) fn call(
     let name = names.intern(short);
     let callee = match PrimitiveLibrary::from_name(library).filter(|primitive| !checked.replaces_in(file.library, *primitive)) {
         Some(primitive) => Meaning::Primitive { library: primitive, name },
-        None => {
-            let (index, _) = checked.library_from(file.library, library)?;
-            Meaning::Function { library: index, name }
+        None if library.is_empty() && checked.libraries.get(file.library as usize).is_some_and(|own| own.functions.contains_key(&name)) => {
+            Meaning::Function { library: file.library, name }
         }
+        None => Meaning::Function { library: checked.library_from(file.library, library)?.0, name },
     };
-    let (mut graph, wires, params) = Builder::new(checked, file, &names).appearing(&view.appearance).call_alone(callee, statement)?;
+    let (mut graph, wires, params) =
+        Builder::new(checked, file, &names).appearing(&view.appearance).seen_from_outside(outside).call_alone(callee, statement)?;
     let terminals = graph.nodes.first().map_or(0, |node| (node.inputs.len() + node.outputs.len()) as u64);
     if terminals > limits.max_nodes.saturating_mul(5) {
         return None;

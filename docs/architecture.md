@@ -2310,6 +2310,13 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   included. A line of the view `Type` is a widget of egui over its cells, named by the file and its member (`TypeView::line`):
   the form reads its keys while a line has the keyboard, and `TypeView::take_back` gives it back once a field, a list or a dialog that
   took it is closed, unless another widget has it.
+- **The page of a library** (ide.md 3) is `library_page` of `ide`. Its tab is `Opened::Library`, named by the manifest of the library,
+  there or not, as a type is by its file; `Published::libraries` lists those that have a page. `Pages` keeps one `LibraryPage` for each tab,
+  which asks `library.describe` once for each check and after each of its own writes: everything that the page and its `Inspector` say
+  comes from there, and who breaks a private name is what `check` found. A field holds its text while it is typed, sent, or refused, and
+  gives it up once an answer asked for after the write has it, so that the old value never flashes. The ids of its widgets are made from a
+  number of its own, which a rename keeps, and the keyboard with it. What `Problems` offers for an `LC2027` is asked of
+  `labcraft_check::kept_by`, never read in the message by the window.
 - **What the window says** (ide.md 2, "The messages") goes through the module `messages` of `ide`, which draws nothing.
   `Messages` holds the message that passes, one at a time for all the windows, with the window that says it and its kind (a refusal, a tip, the end of a run, the answer
   of `Save`, the step that an undo undid), which says how long it stays and what takes it away; the canvas gives a refusal as `Intent::Say` and a tip

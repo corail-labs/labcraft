@@ -105,6 +105,8 @@ pub enum Icon {
     CollapseAll,
     /// A target: find in a tree what the window shows.
     Locate,
+    /// A closed padlock: kept for the files beside it.
+    Lock,
     /// Two small letters: a name, among the results of a search.
     Name,
     /// Quotation marks: a constant.
@@ -372,6 +374,7 @@ const LUCIDE: &[(&str, &[u8])] = &[
     ("house", include_bytes!("../../../assets/icons/lucide/house.svg")),
     ("layout-grid", include_bytes!("../../../assets/icons/lucide/layout-grid.svg")),
     ("locate-fixed", include_bytes!("../../../assets/icons/lucide/locate-fixed.svg")),
+    ("lock", include_bytes!("../../../assets/icons/lucide/lock.svg")),
     ("message-square-warning", include_bytes!("../../../assets/icons/lucide/message-square-warning.svg")),
     ("minus", include_bytes!("../../../assets/icons/lucide/minus.svg")),
     ("moon", include_bytes!("../../../assets/icons/lucide/moon.svg")),
@@ -466,6 +469,7 @@ impl Icon {
             Icon::Fold => "minus",
             Icon::CollapseAll => "chevrons-down-up",
             Icon::Locate => "locate-fixed",
+            Icon::Lock => "lock",
             Icon::Name => "case-lower",
             Icon::Constant => "quote",
             Icon::Documentation => "pilcrow",

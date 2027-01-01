@@ -32,6 +32,8 @@ pub enum Pane {
     Function(String),
     /// The tab of a type, by its file (`Step.lct`), in the view `Type` or `Text` (ide.md 3).
     Type(String),
+    /// The tab of a library, by its manifest (`meas/labcraft.toml`), there or not, in the view `Page` or `Text` (ide.md 3).
+    Library(String),
 }
 
 /// The views, which `View` shows and folds (`view.toggle_panel`), by the names of commands.md 6.7. Those of an area are in its
@@ -71,10 +73,23 @@ impl Pane {
             Pane::Centre => says!("No tab open"),
             Pane::Function(function) => Said::as_it_is(function.clone()),
             Pane::Type(file) => Said::as_it_is(crate::search::type_of_file(file)),
+            // The last name of its folder; that of a library opened alone is in its manifest ([`Pane::title_in`]).
+            Pane::Library(file) => {
+                let folder = file.rsplit_once('/').map_or(file.as_str(), |(folder, _)| folder);
+                Said::as_it_is(folder.rsplit('/').next().unwrap_or(folder).to_owned())
+            }
             panel => {
                 let title = PANELS.iter().find(|(pane, _, _)| pane == panel).map_or("", |(_, _, title)| *title);
                 Said::kept_english(title)
             }
+        }
+    }
+
+    /// [`Pane::title`], a library by its own name.
+    pub fn title_in(&self, view: &labcraft_engine::view::Published) -> String {
+        match self {
+            Pane::Library(file) => view.library_of(file).map_or_else(|| self.title(), |listed| listed.name.clone()),
+            _ => self.title(),
         }
     }
 
@@ -90,6 +105,7 @@ impl Pane {
         match tab {
             Opened::Function(function) => Pane::Function(function.clone()),
             Opened::Type(file) => Pane::Type(file.clone()),
+            Opened::Library(file) => Pane::Library(file.clone()),
         }
     }
 
@@ -98,6 +114,7 @@ impl Pane {
         match self {
             Pane::Function(function) => Some(Opened::Function(function.clone())),
             Pane::Type(file) => Some(Opened::Type(file.clone())),
+            Pane::Library(file) => Some(Opened::Library(file.clone())),
             _ => None,
         }
     }
@@ -106,7 +123,7 @@ impl Pane {
     pub fn is(&self, tab: &Opened) -> bool {
         match (self, tab) {
             (Pane::Function(pane), Opened::Function(function)) => pane == function,
-            (Pane::Type(pane), Opened::Type(file)) => pane == file,
+            (Pane::Type(pane), Opened::Type(file)) | (Pane::Library(pane), Opened::Library(file)) => pane == file,
             _ => false,
         }
     }
@@ -116,9 +133,9 @@ impl Pane {
         self.is_tab() || matches!(self, Pane::Start | Pane::Centre)
     }
 
-    /// Whether the pane is the tab of a file, a function or a type, which the session holds.
+    /// Whether the pane is the tab of a file, a function, a type or a library, which the session holds.
     pub fn is_tab(&self) -> bool {
-        matches!(self, Pane::Function(_) | Pane::Type(_))
+        matches!(self, Pane::Function(_) | Pane::Type(_) | Pane::Library(_))
     }
 }
 

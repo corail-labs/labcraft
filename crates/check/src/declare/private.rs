@@ -25,6 +25,17 @@ pub(super) fn lists(loaded: &[Library], names: &Interner) -> Vec<HashMap<Name, S
     loaded.iter().map(list).collect()
 }
 
+/// What follows the name, in the place of the list that `LC2027` gives.
+const IN_THE_LIST: &str = "` is in the list `private` here";
+
+/// The name that an `LC2027` is about, and the manifest that keeps it, as its message and its place in the list say them: none for
+/// another code, and for a name too long for a report.
+pub fn kept_by(diagnostic: &Diagnostic) -> Option<(&str, &str)> {
+    let related = diagnostic.related.first().filter(|_| diagnostic.code() == Code::Lc2027)?;
+    let name = related.message.strip_prefix('`')?.strip_suffix(IN_THE_LIST)?;
+    (!labcraft_types::is_cut(name)).then_some((name, related.file.as_str()))
+}
+
 impl Pass<'_> {
     /// Why a file of another library cannot write `path`, which names `name` of `library`, with its place in the list.
     pub(super) fn kept_private(&self, library: usize, name: Name, from: &Scope<'_>, path: &Path) -> Option<(String, Vec<Related>)> {
@@ -40,11 +51,8 @@ impl Pass<'_> {
             cut_text(source.names_itself()),
             cut_text(private)
         );
-        let related = Related {
-            message: format!("`{}` is in the list `private` here", cut_text(private)),
-            file: crate::manifest::shown(&source.shown),
-            span: Some(span),
-        };
+        let related =
+            Related { message: format!("`{}{IN_THE_LIST}", cut_text(private)), file: crate::manifest::shown(&source.shown), span: Some(span) };
         Some((message, vec![related]))
     }
 

@@ -163,7 +163,8 @@ fn split(name: &str) -> (&str, &str) {
     name.rsplit_once('.').unwrap_or(("", name))
 }
 
-fn joined(library: &str, name: &str) -> String {
+/// The name of a function or of a type from the root, in the library that a file of the root calls `library`.
+pub(super) fn joined(library: &str, name: &str) -> String {
     if library.is_empty() { name.to_owned() } else { format!("{library}.{name}") }
 }
 

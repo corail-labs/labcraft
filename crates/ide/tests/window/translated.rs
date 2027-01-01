@@ -28,6 +28,9 @@ const SAME_EVERYWHERE: &[(&str, &str)] = &[
     ("A step.", "what the user wrote of a type"),
     ("Adds one.", "what the user wrote of a function"),
     ("Measures.", "what the user wrote of a function"),
+    ("name = ", "a key of `labcraft.toml`, shown as its text"),
+    ("version = ", "a key of `labcraft.toml`, shown as its text"),
+    ("description = ", "a key of `labcraft.toml`, shown as its text"),
 ];
 
 /// Words that stand in a text with no mark, and why.

@@ -336,7 +336,7 @@ fn a_text_that_does_not_read_is_there_after_the_undo() {
 fn the_plus_of_the_header_writes_in_the_folder_of_the_line_chosen() {
     let mut harness = bench();
     let add = |harness: &mut Harness<'_, State>, entry: &str| {
-        harness.get_by_label("New function or type").click();
+        harness.get_by_label("New function, type or library").click();
         steps(harness, 3);
         harness.get_by_label(entry).click();
         steps(harness, 3);
@@ -346,7 +346,7 @@ fn the_plus_of_the_header_writes_in_the_folder_of_the_line_chosen() {
     assert!(field_top(&harness).is_some_and(|field| field > top(&harness, "p") && field < top(&harness, "caller")), "at the root");
     press(&mut harness, Key::Escape);
     choose(&mut harness, "set_voltage");
-    harness.get_by_label("New function or type").click();
+    harness.get_by_label("New function, type or library").click();
     steps(&mut harness, 3);
     super::types::new_type(&mut harness, "Struct…");
     assert!(field_top(&harness).is_some_and(|field| field > top(&harness, "psu") && field < top(&harness, "level")), "in psu");

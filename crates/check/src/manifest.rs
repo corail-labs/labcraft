@@ -176,7 +176,7 @@ impl Manifest {
     }
 
     /// The name that the manifest gives to its folder in its files (spec 4.2): `None` for one that no `use` can write.
-    pub(crate) fn own_name(&self) -> Option<String> {
+    pub fn own_name(&self) -> Option<String> {
         self.name.as_deref().map(|name| normalize(name).into_owned()).filter(|name| is_name(name))
     }
 }
@@ -258,6 +258,11 @@ fn path_refused(path: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+/// Whether a file, as reports show it, is the manifest of a library.
+pub fn is_one(file: &str) -> bool {
+    file.rsplit('/').next() == Some("labcraft.toml")
 }
 
 /// The manifest of a library as reports show it, as a host shows a file of the folder: `labcraft.toml` alone in the

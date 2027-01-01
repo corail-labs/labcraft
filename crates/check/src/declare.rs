@@ -31,6 +31,7 @@ pub use self::body::{
     path_segments,
 };
 pub(crate) use self::body::{format_mistake, format_unit, read_escapes, template_fields, template_pieces, template_read};
+pub use self::private::kept_by;
 #[cfg(test)]
 mod tests;
 

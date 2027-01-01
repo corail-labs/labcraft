@@ -1111,6 +1111,14 @@ impl<'a> Builder<'a> {
         self
     }
 
+    /// Draws as a file of another library would: a call of its own library has its band.
+    pub fn seen_from_outside(mut self, outside: bool) -> Self {
+        if outside {
+            self.own = "";
+        }
+        self
+    }
+
     fn resolved(&self) -> &'a Resolved {
         &self.file.resolved
     }

@@ -8,10 +8,11 @@ use std::collections::{HashMap, HashSet};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use labcraft_check::{Checked, check};
+use labcraft_check::manifest::{self, Manifest};
+use labcraft_check::{Checked, LibrarySource, check};
 use labcraft_diagram::{Appearance, DiagramLimits, Drawing, Drawn, MAX_LINES, Overlay, Theme, ViewState, draw, mark, svg_with, undrawn};
 use labcraft_trace::Trace;
-use labcraft_types::{CheckCounts, CheckSummary, Code, Diagnostic, Fix, Interner, Limits, Report, Status, cut_text};
+use labcraft_types::{CheckCounts, CheckSummary, Code, Diagnostic, Fix, Interner, Limits, Report, Status, cut_text, normalize};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -23,6 +24,7 @@ use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::session::Session;
 use crate::shipped::Shipped;
+use crate::view::ListedLibrary;
 use crate::walk::{self, slashed};
 use crate::workspace::Workspace;
 
@@ -51,6 +53,8 @@ pub struct Loaded {
     /// Every `.lct` file under the folder, read or not, by its name in reports: a type has its tab even when its file
     /// does not read (ide.md 3).
     pub type_files: Vec<String>,
+    /// The libraries of the folder that have a page (ide.md 3), whatever the check says of them.
+    pub libraries: Vec<ListedLibrary>,
     /// The folder, as reports show it; none when it could not be read.
     pub root: Option<String>,
     /// The SHA-256 of each file of the folder that `check` read, by its name in reports: what a trace is judged
@@ -85,8 +89,9 @@ pub fn load_following(
     let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: None, hashes: None, links };
     let mut names = shipped.names();
     let Some(root) = roots(ws, &folders, current).into_iter().next() else {
-        let (functions, type_files) = (Vec::new(), Vec::new());
-        return Loaded { report, counts: CheckCounts::default(), checked: None, names, functions, type_files, root: None, hashes: Vec::new() };
+        let (functions, type_files, libraries) = (Vec::new(), Vec::new(), Vec::new());
+        let counts = CheckCounts::default();
+        return Loaded { report, counts, checked: None, names, functions, type_files, libraries, root: None, hashes: Vec::new() };
     };
     let mut functions = functions_of(&root.real, &walked);
     let type_files: Vec<String> = walked
@@ -100,9 +105,11 @@ pub fn load_following(
     let has_types = walked.files.iter().any(|found| found.path.extension().is_some_and(|extension| extension == "lct"));
     let mut counts = CheckCounts::default();
     let mut hashes = Vec::new();
+    let mut libraries = Vec::new();
     let checked = match library_of(ws, &root.real, &root.shown, &mut walked, limits, None) {
         Some(source) => {
             crate::folders::hash_files(&source, &mut hashes, false);
+            libraries = with_a_page(&source);
             let work = || check(source, &host, &mut names, limits);
             match panic::catch_unwind(AssertUnwindSafe(work)) {
                 Ok(mut checked) => {
@@ -130,7 +137,37 @@ pub fn load_following(
         let message = if has_types { "no function to draw here, only types" } else { "no function to draw here" };
         report.push(Diagnostic::new(Code::Lc7003, message, root.shown.as_str()));
     }
-    Loaded { report, counts, checked, names, functions, type_files, root: Some(root.shown), hashes }
+    Loaded { report, counts, checked, names, functions, type_files, libraries, root: Some(root.shown), hashes }
+}
+
+/// A manifest as `check` reads it, or why it does not read: what its tab and its page say.
+pub(crate) fn manifest_read(text: &str) -> Result<Manifest, String> {
+    Manifest::read(text).map(|(manifest, _)| manifest).map_err(|why| format!("it is not TOML: {why}"))
+}
+
+/// The libraries of a folder that have a page (ide.md 3), by their folders: each that holds a program or a manifest, but the folder
+/// itself when its manifest gives it no name, which is the root of a project (spec 4.2). One whose manifest does not read, and may give
+/// one, has its page, which says why.
+fn with_a_page(root: &LibrarySource) -> Vec<ListedLibrary> {
+    let mut found = Vec::new();
+    let mut pending = vec![root];
+    while let Some(library) = pending.pop() {
+        pending.extend(&library.sub_libraries);
+        let (given, unread) = match &library.manifest {
+            None => (None, None),
+            Some(Err(why)) => (None, Some(why.to_string())),
+            Some(Ok(text)) => manifest_read(text).map_or_else(|why| (None, Some(why)), |manifest| (manifest.own_name(), None)),
+        };
+        let is_root = std::ptr::eq(library, root);
+        if if is_root { given.is_some() || unread.is_some() } else { library.manifest.is_some() || !library.files.is_empty() } {
+            let folder_name = || library.place.file_name().map(|name| normalize(&name.to_string_lossy()).into_owned()).unwrap_or_default();
+            // The folder given is shown `.`, and those below from it (`./meas`) or without it, as their files are.
+            let folder = library.shown.strip_prefix("./").unwrap_or(&library.shown).to_owned();
+            found.push(ListedLibrary { name: given.unwrap_or_else(folder_name), file: manifest::shown(&folder), folder, unread });
+        }
+    }
+    found.sort_by(|a, b| a.folder.cmp(&b.folder));
+    found
 }
 
 /// A shipped library as the window shows it, read only (ide.md 4): its functions and its types, from `checked`, a check
@@ -163,7 +200,7 @@ pub fn shipped_loaded(mut checked: Checked, names: Interner, folder: &str, limit
     functions.sort_by(|a, b| a.name.cmp(&b.name));
     let type_files = checked.files.iter().filter(|file| ours(&file.shown) && file.shown.ends_with(".lct")).map(|file| file.shown.clone()).collect();
     let counts = checked.counts;
-    Loaded { report, counts, checked: Some(checked), names, functions, type_files, root: None, hashes: Vec::new() }
+    Loaded { report, counts, checked: Some(checked), names, functions, type_files, libraries: Vec::new(), root: None, hashes: Vec::new() }
 }
 
 /// Every `.lcf` file under the folder, read or not, named from the folder by its path: `dmm_driver/measure.lcf` is

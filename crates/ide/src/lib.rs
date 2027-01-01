@@ -56,8 +56,8 @@ use labcraft_engine::settings::{self as keyed, Stores, Values};
 use labcraft_engine::view::export::{Export, Format};
 use labcraft_engine::view::jumps::{self, Way};
 use labcraft_engine::view::{
-    Opened, Published, Shown as WindowShown, Tab, ViewKind, views_of,
-    window::{file_of_opened, file_of_tab, tab_of, view_of_type},
+    Opened, Published, Shown as WindowShown, Tab, VIEWS_OF_A_FUNCTION, ViewKind, views_of,
+    window::{file_of_opened, file_of_tab, tab_of, view_of_file},
 };
 use messages::{Kind, REPORT_SAID, REVEAL_RUN, REVEAL_RUN_SAID, SEND_SAID};
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,7 @@ mod insert;
 mod inspect;
 pub mod keys;
 mod language;
+mod library_page;
 mod list;
 mod messages;
 mod operator;
@@ -597,6 +598,8 @@ pub struct Ide {
     texts: HashMap<String, text::Editing>,
     /// The view `Type` of each type whose tab showed it (ide.md 3).
     type_views: HashMap<String, type_view::TypeView>,
+    /// The tabs of the libraries, by their manifests.
+    pages: library_page::Pages,
     /// `text.recovered`, asked once a project is open (architecture 12.6).
     recovery: Option<Reply>,
     recovery_asked: bool,
@@ -899,6 +902,7 @@ impl Ide {
             panels: HashMap::new(),
             texts: HashMap::new(),
             type_views: HashMap::new(),
+            pages: library_page::Pages::default(),
             recovery: None,
             recovery_asked: false,
             callables: panels::Callables::default(),
@@ -1505,10 +1509,12 @@ impl Ide {
         window_of(view, self.working())
     }
 
-    /// Before the app ends, once no frame comes any more: the documentation typed in a view `Type` is written, as when its tab closes.
+    /// Before the app ends, once no frame comes any more: the documentation typed in a view `Type`, and a field of the page of a
+    /// library, are written, as when their tab closes.
     /// Waits for the session to read its file, which a thread of the web cannot do.
     pub fn before_exit(&mut self, host: &dyn Host) {
         self.type_views.values_mut().for_each(|form| form.finish(host));
+        self.pages.finish(host);
     }
 
     /// Before each frame, from eframe's `raw_input_hook` (the desktop app, the web page, and the tests between frames):
@@ -1780,6 +1786,7 @@ impl Ide {
         if let Some(host) = host {
             self.take_replies(host, &view);
             self.follow_type_views(host, &view, ui.ctx());
+            self.follow_pages(host, &view, ui.ctx());
             self.search.stays(ui.ctx(), self.now);
             if self.search.follow(host, view.checks, self.now) {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
@@ -2182,6 +2189,7 @@ impl Ide {
             || self.blocks.values().any(block::BlockPane::typing)
             || self.renaming.typing()
             || self.new_function.typing()
+            || self.pages.in_gesture()
             || inspector;
         let gesture = self.canvas_gesture.or(typing.then_some(labcraft_engine::Gesture::Field));
         if let Some(host) = host
@@ -2313,6 +2321,7 @@ impl Ide {
         self.panels.clear();
         self.texts.clear();
         self.type_views.clear();
+        self.pages.clear();
         // Their files are those of the project before.
         self.renaming = panels::Renaming::default();
         self.new_function = panels::NewFunction::default();
@@ -2372,6 +2381,20 @@ impl Ide {
         }
         if waiting {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    /// The pages of the libraries: the answers that came, and what they say in the status bar.
+    fn follow_pages(&mut self, host: &dyn Host, view: &Published, ctx: &egui::Context) {
+        let (said, waiting) = self.pages.follow(host, view);
+        if !said.is_empty() {
+            self.drop_save();
+        }
+        for (window, why) in said {
+            self.messages.say_in(window, Kind::Refusal, why);
+        }
+        if waiting {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 
@@ -3700,8 +3723,8 @@ impl Ide {
             in_windows: self.functions_in_windows(),
             hardware: self.reaches_hardware,
             updates: self.checks_updates,
-            tab_shown: shown.function.is_some() || shown.type_file.is_some(),
-            type_shown: shown.function.is_none() && shown.type_file.is_some(),
+            tab_shown: shown.tab().is_some(),
+            views: shown.tab().map_or(VIEWS_OF_A_FUNCTION, |tab| views_of(&tab)),
             back: view.jumps.next(Way::Back, from.as_ref()).is_some(),
             forward: view.jumps.next(Way::Forward, from.as_ref()).is_some(),
             no_export: self.exportable(shown).err(),
@@ -3723,7 +3746,8 @@ impl Ide {
         let mut bar = Tracked::new(craft_menu::layout(&menus, Target::current(), &LayoutOptions::new("LabCraft").label(&added)).bar);
         craft_menu::apply_keymap(&mut bar, &self.keymap);
         let shown = self.target(view).function.as_deref();
-        let type_shown = self.target(view).type_file.as_deref().filter(|_| offers.type_shown);
+        // The tab of a file with views of its own: a type, or a library.
+        let file_shown = self.target(view).tab().filter(|tab| tab.function().is_none());
         let tab = shown.map(|function| tab_of(view, function)).unwrap_or_default();
         let zones = self.areas.zones(self.workspace.layout());
         craft_menu::apply_state(&mut bar, |command| {
@@ -3767,8 +3791,8 @@ impl Ide {
                 },
                 "view.set_view" => {
                     let asked = (param("view"), param("split"));
-                    let now = match type_shown {
-                        Some(file) => (Some(view_of_type(view, file).as_str().to_owned()), None),
+                    let now = match &file_shown {
+                        Some(tab) => (Some(view_of_file(view, tab.name()).as_str().to_owned()), None),
                         None => (Some(tab.view.as_str().to_owned()), tab.split.map(|split| split.as_str().to_owned())),
                     };
                     item_state(offers.tab_shown, Some(asked == now))
@@ -3944,7 +3968,8 @@ impl Ide {
 
     /// The file that a window shows, and whether it is written.
     fn file_segment(&self, view: &Published, target: &WindowShown) -> Option<Segment> {
-        let file = target.function.as_deref().and_then(|function| file_of_tab(view, function)).or(target.type_file.as_deref())?;
+        let of_library = target.library.as_deref().map(|file| view.library_of(file).map_or(file, |listed| listed.name.as_str()));
+        let file = target.function.as_deref().and_then(|function| file_of_tab(view, function)).or(target.type_file.as_deref()).or(of_library)?;
         Some(if self.in_memory {
             Segment::new(tf!("{file} · in memory", file)).hover(tl!("The page holds the project in memory: nothing leaves your browser"))
         } else {
@@ -4473,6 +4498,7 @@ impl Ide {
             Opened::Type(file) => {
                 view.types.iter().chain(&view.shipped_types).find(|listed| listed.file == *file).map_or(file, |listed| &listed.name)
             }
+            Opened::Library(file) => view.library_of(file).map_or(file, |listed| &listed.name),
         };
         (true, tf!("To `{name}`", name))
     }
@@ -4578,9 +4604,8 @@ impl Ide {
                     self.ask_select(host, &function, selection);
                 }
             }
-            panels::Asked::ShowFile { file, preview } => {
-                let tab = Opened::Type(file);
-                // A detached type comes to the front in its window.
+            panels::Asked::ShowFile { tab, preview } => {
+                // A detached type or library comes to the front in its window.
                 if view.is_tab_detached(&tab) {
                     self.go_to_window(tab, preview, host, view);
                     return;
@@ -4600,10 +4625,15 @@ impl Ide {
                     editing.reveal = Some(editing.place_of(line, column));
                 }
                 let params = json!({ "file": file, "view": "text" });
-                self.panel_asked(panels::Asked::ShowFile { file, preview: false }, host, view, outward);
+                self.panel_asked(panels::Asked::ShowFile { tab: Opened::Type(file), preview: false }, host, view, outward);
                 if at.is_some() {
                     self.run(CommandRef::with_params("view.set_view", params), host, view, outward);
                 }
+            }
+            panels::Asked::ShowManifest { tab } => {
+                let params = json!({ "file": tab.name(), "view": "text" });
+                self.panel_asked(panels::Asked::ShowFile { tab, preview: false }, host, view, outward);
+                self.run(CommandRef::with_params("view.set_view", params), host, view, outward);
             }
             // A text kept: its tab, on the view Text, whose banner takes it back.
             panels::Asked::ShowText { file } => {
@@ -4668,6 +4698,10 @@ impl Ide {
             }
             panels::Asked::NewFunction { path } => match host {
                 Some(host) => self.creating = Some(host.send("function.create", json!({ "path": path }))),
+                None => self.new_function.refused(says!("open a project first")),
+            },
+            panels::Asked::NewLibrary { path } => match host {
+                Some(host) => self.creating = Some(host.send("library.create", json!({ "path": path }))),
                 None => self.new_function.refused(says!("open a project first")),
             },
             panels::Asked::NewType { path, definition } => match host {
@@ -4836,8 +4870,9 @@ impl Ide {
         match function_of_file(file) {
             Some(function) if view.functions.iter().any(|listed| listed.function == function) => Some(Opened::Function(function)),
             _ if view.types.iter().any(|listed| listed.file == file) => Some(Opened::Type(file.to_owned())),
+            _ if view.library_of(file).is_some() => Some(Opened::Library(file.to_owned())),
             _ => {
-                self.say(says!("`{file}` is no function and no type of the project", file));
+                self.say(says!("`{file}` is no function, no type and no library of the project", file));
                 None
             }
         }
@@ -5478,7 +5513,7 @@ impl Ide {
                 let tab = tab_of(view, function);
                 tab.view == kind || tab.split == Some(kind)
             }
-            Opened::Type(file) => view_of_type(view, file) == kind,
+            tab => view_of_file(view, tab.name()) == kind,
         };
         let in_text = shows(ViewKind::Text);
         if in_text {
@@ -5586,7 +5621,7 @@ impl Ide {
             LastView::Text(file) => {
                 let name = self.texts.get_mut(&file).and_then(text::Editing::name_at_cursor);
                 let named = name.and_then(|name| search::named(&name, &file, view, &self.callables.list));
-                named.or_else(|| view.tab_of_file(&file).as_ref().map(search::Sought::of_tab))
+                named.or_else(|| view.tab_of_file(&file).as_ref().and_then(search::Sought::of_tab))
             }
             LastView::Canvas(Some(function)) => {
                 let selection = self.selection_of(view, &function).unwrap_or_default();
@@ -5596,7 +5631,7 @@ impl Ide {
             LastView::Canvas(None) => None,
         };
         found
-            .or_else(|| self.target(view).tab().as_ref().map(search::Sought::of_tab))
+            .or_else(|| self.target(view).tab().as_ref().and_then(search::Sought::of_tab))
             .ok_or_else(|| says!("Find every use: open a function or a type first, or right-click one in {project}", project = says!("Project")))
     }
 
@@ -5890,7 +5925,8 @@ impl Ide {
     fn text_shown(&self, view: &Published, shown: &WindowShown) -> Option<String> {
         // The tab of a type, on its text.
         if let Some(file) = shown.type_file.as_ref().filter(|_| shown.function.is_none()) {
-            return Some(file.clone()).filter(|file| view_of_type(view, file) == ViewKind::Text && self.texts.contains_key(file));
+            let on_text = view_of_file(view, file) == ViewKind::Text;
+            return Some(file.clone()).filter(|file| on_text && self.texts.contains_key(file));
         }
         let function = shown.function.as_deref()?;
         let tab = tab_of(view, function);
@@ -5909,6 +5945,7 @@ impl Ide {
         if let Some(form) = self.target(view).type_file.as_ref().and_then(|file| self.type_views.get_mut(file)) {
             form.enter_name(true);
         }
+        self.pages.enter(true);
         self.renaming.enter(true);
         self.new_function.enter(true);
     }
@@ -5918,6 +5955,7 @@ impl Ide {
         self.drawn.values_mut().for_each(|drawn| drawn.canvas.enter_field(false));
         self.panels.values_mut().for_each(|panel| panel.enter_name(false));
         self.type_views.values_mut().for_each(|form| form.enter_name(false));
+        self.pages.enter(false);
         self.renaming.enter(false);
         self.new_function.enter(false);
     }
@@ -5931,6 +5969,7 @@ impl Ide {
             || !self.edits.is_empty()
             || !self.inspector_renames.is_empty()
             || self.type_views.values().any(type_view::TypeView::writing)
+            || self.pages.writing()
             || self.renaming.waiting()
             || self.new_function.waiting()
     }
@@ -5942,6 +5981,7 @@ impl Ide {
         self.drawn.values().any(|drawn| drawn.canvas.typing())
             || self.panels.values().any(labcraft_panel::Panel::typing)
             || self.type_views.values().any(type_view::TypeView::typing)
+            || self.pages.typing()
             || self.renaming.typing()
             || self.new_function.typing()
             || self.types.as_ref().is_some_and(types::TypeList::holds)
@@ -6069,6 +6109,7 @@ impl Ide {
             keys::NEW_STRUCT => self.open_new(panels::STRUCT),
             keys::NEW_ENUM => self.open_new(panels::ENUM),
             keys::NEW_ALIAS => self.open_new(panels::Makes::Alias),
+            "library.create" if !params.contains_key("path") => self.open_new(panels::Makes::Library),
             // With no path, the field of a new function, or of a new struct; with no file, "Rename" of the function shown, there.
             "function.create" | "type.create" | "function.rename" if !params.contains_key("path") && !params.contains_key("file") => {
                 match id.as_str() {
@@ -6658,10 +6699,10 @@ impl Ide {
                     if let Some(function) = &shown {
                         params.insert("function".to_owned(), json!(function));
                     } else if id != "view.open_trace"
-                        && let Some(file) = &self.target(view).type_file
+                        && let Some(tab) = self.target(view).tab()
                     {
-                        // The tab of a type shown, by its file.
-                        params.insert("file".to_owned(), json!(file));
+                        // The tab of a type or of a library shown, by its file.
+                        params.insert("file".to_owned(), json!(tab.name()));
                     }
                 }
                 if id == "view.set_standard_view" {
@@ -6885,8 +6926,8 @@ const EDITS: &[&str] = &[
     "block.reset",
 ];
 
-/// The kinds of file that open in a tab (ide.md 3; #364): a function, with the views of the session for it, and a
-/// type, with its form and its text; each view with its icon.
+/// The kinds of file that open in a tab (ide.md 3; #364): a function, with the views of the session for it, a type, with its
+/// form and its text, and the manifest of a library, with its page and its text; each view with its icon.
 fn kinds() -> Kinds<ViewKind> {
     let view = |id: &ViewKind| {
         let icon = match id {
@@ -6895,12 +6936,14 @@ fn kinds() -> Kinds<ViewKind> {
             ViewKind::Block => Icon::Block,
             ViewKind::Panel => Icon::Panel,
             ViewKind::Type => Icon::Table,
+            ViewKind::Page => Icon::Folder,
         };
         kinds::View { id: *id, icon }
     };
     let mut kinds = Kinds::new();
     kinds.add("lcf", views_of(&Opened::Function(String::new())).iter().map(view).collect());
     kinds.add("lct", views_of(&Opened::Type(String::new())).iter().map(view).collect());
+    kinds.add("toml", views_of(&Opened::Library(String::new())).iter().map(view).collect());
     kinds
 }
 
@@ -7535,7 +7578,7 @@ impl DockPanels<Pane> for Content<'_> {
                 let keyed = self.ide.keyboard.as_ref() == Some(view);
                 let (tree, new) = (&self.ide.project_tree, &mut self.ide.new_function);
                 let mut rows = |ui: &mut egui::Ui| project::new_menu(ui, &tree.folder(), new);
-                let add = makes.then_some(kit_shell::panel_header::Add { hover: tl!("New function or type"), rows: &mut rows });
+                let add = makes.then_some(kit_shell::panel_header::Add { hover: tl!("New function, type or library"), rows: &mut rows });
                 let body = bars::header(ui, view, area, &self.ide.areas, bars::Head { keyed, add, own }, &mut self.commands);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(body));
                 inside.shrink_clip_rect(body);
@@ -7577,7 +7620,7 @@ impl DockPanels<Pane> for Content<'_> {
                 PanelRow::Command(CommandRef::new("view.close_all")),
             ]);
         }
-        rows.push(PanelRow::Command(CommandRef::with_params(keys::USES, search::Sought::of_tab(&tab).params())));
+        rows.extend(search::Sought::of_tab(&tab).map(|sought| PanelRow::Command(CommandRef::with_params(keys::USES, sought.params()))));
         rows
     }
 }
@@ -7612,8 +7655,8 @@ fn item_state(enabled: bool, checked: Option<bool>) -> ItemState {
 
 /// The title of a pane: a tab in preview says it before the dot of an agent edit that was not shown (ide.md 3 and 8):
 /// `station ◇` on its tab, and `station ◇ ●` beside the dot of an agent.
-fn titled(pane: &Pane, dot: bool, mark: &str) -> String {
-    let title = format!("{}{mark}", pane.title());
+fn titled(name: &str, dot: bool, mark: &str) -> String {
+    let title = format!("{name}{mark}");
     if dot { format!("{title} ●") } else { title }
 }
 
@@ -7651,6 +7694,8 @@ struct Specs {
     lines: usize,
     /// The tab that is a preview, replaced by the next one (ide.md 3).
     preview: Option<Pane>,
+    /// The name of each library that has a tab: its manifest gives it, and its folder does not always.
+    libraries: Vec<(Pane, String)>,
     /// The language of the titles.
     language: String,
 }
@@ -7661,7 +7706,10 @@ impl Specs {
         let layout = ide.workspace.layout();
         let lines = ide.console_of(ide.followed(view).function.as_deref()).lines.len();
         let (preview, language) = (view.preview.as_ref().map(Pane::of), format!("{:?}", kit_i18n::language()));
-        Specs { rules: ide.areas.rules(layout), floating: pane::floating(layout), dots, lines, preview, language }
+        let detached = view.detached.iter().filter_map(WindowShown::tab);
+        let named = |tab: Opened| Some((Pane::of(&tab), view.library_of(tab.library_file()?)?.name.clone()));
+        let libraries = view.opened.iter().cloned().chain(detached).filter_map(named).collect();
+        Specs { rules: ide.areas.rules(layout), floating: pane::floating(layout), dots, lines, preview, libraries, language }
     }
 }
 
@@ -7669,7 +7717,10 @@ impl PanelSpecs<Pane> for Specs {
     fn spec(&self, pane: &Pane) -> PanelSpec {
         let title = match pane {
             Pane::Console if self.lines > 0 => format!("{} ({})", pane.title(), self.lines),
-            _ => titled(pane, self.dots.contains(pane), if self.preview.as_ref() == Some(pane) { " ◇" } else { "" }),
+            _ => {
+                let name = self.libraries.iter().find(|(library, _)| library == pane).map_or_else(|| pane.title(), |(_, name)| name.clone());
+                titled(&name, self.dots.contains(pane), if self.preview.as_ref() == Some(pane) { " ◇" } else { "" })
+            }
         };
         PanelSpec::new(title).host_body()
     }
@@ -7687,8 +7738,8 @@ impl Content<'_> {
         let ((), stops) = craft_ui_contract::runtime::focus::stops_in(&ctx, || {
             // The panels have a margin; the tab of a function gives its canvas the whole of it.
             let margin = match pane {
-                Pane::Function(_) | Pane::Type(_) if floating => return self.detached_body(ui, pane),
-                Pane::Function(_) | Pane::Type(_) => return self.body_inside(ui, pane),
+                pane if pane.is_tab() && floating => return self.detached_body(ui, pane),
+                pane if pane.is_tab() => return self.body_inside(ui, pane),
                 // Its lines are lit from edge to edge.
                 Pane::Project | Pane::Search => egui::Margin::symmetric(4, 6),
                 Pane::Inspector => INSPECTOR_MARGIN,
@@ -7753,6 +7804,10 @@ impl Content<'_> {
                 let asked = self.type_tab(ui, file, true);
                 self.asked.extend(asked);
             }
+            Pane::Library(file) => {
+                let asked = self.library_tab(ui, file, true);
+                self.asked.extend(asked);
+            }
             _ => {}
         }
         if let Some(tab) = own {
@@ -7777,7 +7832,7 @@ impl Content<'_> {
             Some(native::restore(&ctx, &window))
         };
         let dot = pane.function().is_some_and(|function| self.ide.agent_view.dots.contains(function));
-        let title = titled(pane, dot, "");
+        let title = titled(&pane.title_in(self.view), dot, "");
         let project = self.ide.project_name();
         let document = kit_shell::document::Document { mark: brand_mark(), name: "labcraft", title: &title, back: project.as_deref(), place };
         // Named by its place in the layout, not by its tab: the window stays when its function is renamed.
@@ -7989,6 +8044,7 @@ impl Content<'_> {
             Pane::Centre => None,
             Pane::Function(function) => self.function(ui, function),
             Pane::Type(file) => self.type_tab(ui, file, false),
+            Pane::Library(file) => self.library_tab(ui, file, false),
         };
         self.asked.extend(asked);
     }
@@ -8103,27 +8159,73 @@ impl Content<'_> {
     /// The tab of a type (ide.md 3): its toolbar, with its one view and where its window is, and its text. A press in the
     /// tab of a type that is not shown shows it, as in the tab of a function.
     fn type_tab(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
-        let (asked, toggle) = self.type_toolbar(ui, file, detached);
-        let at = if view_of_type(self.view, file) == ViewKind::Type {
+        let tab = Opened::Type(file.to_owned());
+        let (asked, toggle) = self.file_toolbar(ui, &tab, detached);
+        let at = if view_of_file(self.view, file) == ViewKind::Type {
             self.type_form(ui, file)
         } else {
             let theme = self.ide.theme();
             self.text(ui, None, file, theme)
         };
-        let shown = self.view.main.type_file.as_deref() == Some(file);
+        self.file_tab_shown(ui, tab, detached, (at, toggle), asked)
+    }
+
+    /// The end of the tab of a type or of a library: the keyboard it was asked to take, and a press in one that is not shown, which
+    /// shows it.
+    fn file_tab_shown(
+        &mut self,
+        ui: &egui::Ui,
+        tab: Opened,
+        detached: bool,
+        (at, toggle): (KeysAt, Option<egui::Id>),
+        asked: Option<panels::Asked>,
+    ) -> Option<panels::Asked> {
+        let shown = self.view.main.shows(&tab);
         if detached || shown {
-            self.give_keys(ui, &Opened::Type(file.to_owned()), at, toggle);
+            self.give_keys(ui, &tab, at, toggle);
         }
         if !detached && !shown && ui.ui_contains_pointer() && ui.input(|input| input.pointer.primary_pressed()) {
-            return asked.or(Some(panels::Asked::Front(Opened::Type(file.to_owned()))));
+            return asked.or(Some(panels::Asked::Front(tab)));
         }
         asked
     }
 
-    /// The toolbar of the tab of a type: its views, `Type` and `Text` (`view.set_view`), then `Open in a window` or `Dock`. With
-    /// what it asks, the toggle of the view shown.
-    fn type_toolbar(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> (Option<panels::Asked>, Option<egui::Id>) {
-        let now = view_of_type(self.view, file);
+    /// The tab of a library (ide.md 3): its toolbar, then its page or the text of its manifest, read only.
+    fn library_tab(&mut self, ui: &mut egui::Ui, file: &str, detached: bool) -> Option<panels::Asked> {
+        use library_page::Wanted;
+        let tab = Opened::Library(file.to_owned());
+        let (asked, toggle) = self.file_toolbar(ui, &tab, detached);
+        let project = project::root_of(self.ide.project.as_deref(), self.view.folder.as_deref().unwrap_or(".")).0;
+        let given = library_page::Given { host: self.host, view: self.view, project: &project, theme: self.ide.theme() };
+        // A file of the project open on the disk, and not one in the memory of a page of the web.
+        let on_disk = self.ide.project.as_deref().filter(|_| !self.ide.in_memory).map(|project| std::path::Path::new(project).join(file));
+        let on_page = view_of_file(self.view, file) == ViewKind::Page;
+        let page = self.ide.pages.of(file);
+        // The page keeps the room of its bar itself.
+        let margin = egui::Margin { left: 16, right: if on_page { 0 } else { 12 }, top: 4, bottom: 4 };
+        let wanted =
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| if on_page { page.show(ui, &given) } else { page.text(ui, &given, on_disk) }).inner;
+        for wanted in wanted {
+            match wanted {
+                Wanted::Show(tab) => self.asked.push(panels::Asked::show(&tab, false)),
+                Wanted::NewFunction(folder) => {
+                    self.ide.new_function.open(&folder, panels::Makes::Function);
+                    self.ide.show_view(&Pane::Project);
+                }
+                Wanted::ShowText => {
+                    let params = json!({ "file": file, "view": "text" });
+                    self.asked.push(panels::Asked::Command("view.set_view".to_owned(), params));
+                }
+                Wanted::OpenFile(path) => self.asked.push(panels::Asked::OpenFile(path)),
+            }
+        }
+        self.file_tab_shown(ui, tab, detached, (KeysAt::Nowhere, toggle), asked)
+    }
+
+    /// The toolbar of the tab of a type or of a library: its views (`view.set_view`), then `Open in a window` or `Dock`. With what
+    /// it asks, the toggle of the view shown.
+    fn file_toolbar(&mut self, ui: &mut egui::Ui, tab: &Opened, detached: bool) -> (Option<panels::Asked>, Option<egui::Id>) {
+        let (now, file) = (view_of_file(self.view, tab.name()), tab.name());
         let of_view = |shown: &kinds::View<ViewKind>| {
             let does = panels::Asked::Command("view.set_view".to_owned(), json!({ "file": file, "view": shown.id.as_str() }));
             toolbar::Tool::new(shown.icon, hover_of(keys::set_view(shown.id.as_str(), None), None), does).look(Look::Toggle(shown.id == now))
@@ -8182,7 +8284,7 @@ impl Content<'_> {
                             self.asked.push(panels::Asked::Command("view.select".to_owned(), params));
                         }
                     }
-                    None => self.asked.push(panels::Asked::ShowFile { file: found.file.clone(), preview: false }),
+                    None => self.asked.push(panels::Asked::ShowFile { tab: Opened::Type(found.file.clone()), preview: false }),
                 },
             }
         }
@@ -8284,6 +8386,15 @@ impl Content<'_> {
     fn inspector(&mut self, ui: &mut egui::Ui, shown: &WindowShown, editable_panel: bool) -> Vec<panels::Asked> {
         let folded = &mut self.ide.prefs.folded_sections;
         let before = folded.len();
+        if let Some(file) = &shown.library {
+            let folder = self.view.library_of(file).map_or(".", |listed| listed.folder.as_str());
+            let path = project::root_of(self.ide.project.as_deref(), folder).1;
+            // As the system writes it.
+            let path = if path.contains('\\') { path.replace('/', "\\") } else { path };
+            self.ide.pages.inspector(ui, file, &path, folded);
+            self.ide.prefs_changed |= before != self.ide.prefs.folded_sections.len();
+            return Vec::new();
+        }
         let inspected = &mut self.ide.inspected;
         // A text typed for a function never goes to the one of its name in the next project.
         let asked = ui.push_id(("session", self.ide.session), |ui| {
@@ -8414,8 +8525,8 @@ impl Content<'_> {
         theme: Theme,
     ) -> KeysAt {
         match kind {
-            // A function has no view `Type` (`view.set_view` refuses it): its diagram.
-            ViewKind::Diagram | ViewKind::Type => self.diagram(ui, function, theme),
+            // A function has no view `Type` nor `Page` (`view.set_view` refuses them): its diagram.
+            ViewKind::Diagram | ViewKind::Type | ViewKind::Page => self.diagram(ui, function, theme),
             ViewKind::Text => match file {
                 Some(file) => self.text(ui, Some(function), file, theme),
                 None => {
@@ -9165,7 +9276,7 @@ impl Content<'_> {
         match said.definition.and_then(|found| going(self.view, file, found)) {
             Some(Going::Here(at)) => editing.reveal = Some(kit_text::offset_of(&editing.code.field, at)),
             Some(Going::Function(function)) => self.asked.push(panels::Asked::Show { function, preview: false }),
-            Some(Going::Type { file }) => self.asked.push(panels::Asked::ShowFile { file, preview: false }),
+            Some(Going::Type { file }) => self.asked.push(panels::Asked::ShowFile { tab: Opened::Type(file), preview: false }),
             None if said.nowhere => self.ide.say(says!("Go to definition: no definition of a value, a function or a type of the project there")),
             None => {}
         }
@@ -9492,17 +9603,17 @@ mod prefs_tests {
 
 #[cfg(test)]
 mod titled_tests {
-    use super::{Pane, titled};
+    use super::titled;
 
     /// ide.md 3 and 8 (#1097), worked out by hand from the rule: a tab in preview says `◇` before the dot of an agent
     /// that edited it while it was not shown.
     #[test]
     fn a_preview_says_so_before_the_dot_of_an_agent() {
-        let station = Pane::Function("station".to_owned());
-        assert_eq!(titled(&station, false, ""), "station", "a tab that stays, untouched by an agent");
-        assert_eq!(titled(&station, true, ""), "station ●", "the dot of an agent");
-        assert_eq!(titled(&station, false, " ◇"), "station ◇", "a preview on its tab");
-        assert_eq!(titled(&station, true, " ◇"), "station ◇ ●", "the preview, then the dot");
+        let station = "station";
+        assert_eq!(titled(station, false, ""), "station", "a tab that stays, untouched by an agent");
+        assert_eq!(titled(station, true, ""), "station ●", "the dot of an agent");
+        assert_eq!(titled(station, false, " ◇"), "station ◇", "a preview on its tab");
+        assert_eq!(titled(station, true, " ◇"), "station ◇ ●", "the preview, then the dot");
     }
 }
 

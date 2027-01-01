@@ -521,7 +521,7 @@ fn a_function_that_the_user_makes_takes_the_keyboard() {
     let (mut harness, mut desktop) = in_windows();
     to_project(&mut harness, "helper");
     desktop.focused.clear();
-    let at = with_role(&harness, "New function or type", Role::Button).expect("the + of `Project`").rect().center();
+    let at = with_role(&harness, "New function, type or library", Role::Button).expect("the + of `Project`").rect().center();
     click_at(&mut harness, &mut desktop, at, 1);
     let at = harness.query_all_by_label_contains("New function…").next().expect("its menu").rect().center();
     click_at(&mut harness, &mut desktop, at, 1);

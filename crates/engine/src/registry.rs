@@ -241,7 +241,7 @@ fn catalog() -> Vec<Command> {
             id: "functions.block",
             label: "Function block",
             summary: "Draw one call of a function or a primitive alone, as the canvas would draw it once added",
-            description: "One call of `name`, named as `node.add` names it (`core.add`, `visa.write`, `settle`), alone, as the function of `file` in the folder open draws it once added there: its block, its terminals and where they are, in the view of a node that the settings give (compact, or standard with `view.standard_everywhere`), and the same call once a wire goes into each of its inputs, the required inputs it leaves unwired drawn as holes. A library that the folder does not use yet is found as `node.add` finds it. Returns `{ \"block\": { \"drawing\", \"inputs\", \"outputs\", \"into\" } }`, the drawings as `labcraft-diagram` writes them, or `null` for a name that gives no block. With `names` in place of `name`, `{ \"drawings\": { name: … } }`, the drawing of the call of each name alone, without what going into a wire changes, `null` for one that gives none: what the grid of the palette shows. The IDE draws the ghost of a function dragged from the palette with it (visual notation 2.5).",
+            description: "One call of `name`, named as `node.add` names it (`core.add`, `visa.write`, `settle`), alone, as the function of `file` in the folder open draws it once added there: its block, its terminals and where they are, in the view of a node that the settings give (compact, or standard with `view.standard_everywhere`), and the same call once a wire goes into each of its inputs, the required inputs it leaves unwired drawn as holes. A library that the folder does not use yet is found as `node.add` finds it. Returns `{ \"block\": { \"drawing\", \"inputs\", \"outputs\", \"into\" } }`, the drawings as `labcraft-diagram` writes them, or `null` for a name that gives no block. With `names` in place of `name`, `{ \"drawings\": { name: … } }`, the drawing of the call of each name alone, without what going into a wire changes, `null` for one that gives none: what the grid of the palette shows. A name alone is a function of the library of `file`, or else of the project; with `outside`, it is drawn as another library draws it, with its band: what the page of a library shows. The IDE draws the ghost of a function dragged from the palette with it (visual notation 2.5).",
             params: object(
                 &[
                     ("name", string("The function or the primitive, as a call names it: `core.add`, `visa.write`, `settle`.")),
@@ -250,6 +250,7 @@ fn catalog() -> Vec<Command> {
                         "names",
                         json!({ "type": "array", "items": { "type": "string" }, "maxItems": 256, "description": "In place of `name`, at most 256 functions or primitives: the drawing of the call of each alone, as `drawings`." }),
                     ),
+                    ("outside", boolean("As another library than that of `file` draws it: with the band of its library.", false)),
                 ],
                 &["file"],
             ),
@@ -849,14 +850,14 @@ fn catalog() -> Vec<Command> {
         Command {
             id: "view.show_file",
             label: "Show file",
-            summary: "Show a function or a type of the open folder in its tab",
-            description: "Shows the function or the type of a file of the open folder, or of a shipped library read only, in its tab: a function as `view.show_function` shows it, a type in the view it had while its tab was open, else in its form, the view `type`, or in `text` when its file does not read. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`.",
+            summary: "Show a function, a type or a library of the open folder in its tab",
+            description: "Shows the function or the type of a file of the open folder, or of a shipped library read only, in its tab: a function as `view.show_function` shows it, a type in the view it had while its tab was open, else in its form, the view `type`, or in `text` when its file does not read, and the library of a manifest in the same way, on its view `page`. Returns, for a function, its entry of `diagrams` in `labcraft-diagram/1`; for a type, `{ \"type\", \"file\" }`; for a library, `{ \"library\", \"file\" }`.",
             params: object(
                 &[
                     (
                         "file",
                         string(
-                            "A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`; or of a shipped library (`<labcraft>/visa/Address.lct`), shown read only.",
+                            "A `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`; or of a shipped library (`<labcraft>/visa/Address.lct`), shown read only; or the `labcraft.toml` of a library of the folder, there or not.",
                         ),
                     ),
                     (

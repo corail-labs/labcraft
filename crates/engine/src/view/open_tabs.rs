@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::window::{self, HALVES, Tab, ViewKind, view_of_type, views_of};
+use super::window::{self, HALVES, Tab, ViewKind, view_of_file, views_of};
 use super::{Opened, Published, View, Which, choose_tab, draw_one, jumps, open_library_of};
 use crate::session::Session;
 
@@ -26,7 +26,7 @@ pub struct OpenTabs {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OpenTab {
     pub tab: Opened,
-    /// The view of a type; that of a function when it shows more than its diagram.
+    /// The view of a type or of a library; that of a function when it shows more than its diagram.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<ViewKind>,
     /// The second view of a split, and where its line stands.
@@ -63,7 +63,7 @@ fn entry(published: &Published, tab: &Opened) -> OpenTab {
     let how = tab.function().and_then(|function| published.tabs.get(function));
     let view = match tab {
         Opened::Function(_) => how.map(|how| how.view),
-        Opened::Type(file) => Some(view_of_type(published, file)),
+        Opened::Type(file) | Opened::Library(file) => Some(view_of_file(published, file)),
     };
     let split = how.and_then(|how| how.split);
     OpenTab { tab: tab.clone(), view, split, divider: split.and(how.map(|how| how.divider)) }
@@ -128,9 +128,9 @@ fn put_view(view: &mut View, entry: &OpenTab) {
                 view.now.tabs.insert(function.clone(), how);
             }
         }
-        Opened::Type(file) => {
-            let kind = first.unwrap_or_else(|| view_of_type(&view.now, file));
-            view.now.type_views.insert(file.clone(), kind);
+        Opened::Type(file) | Opened::Library(file) => {
+            let kind = first.unwrap_or_else(|| view_of_file(&view.now, file));
+            view.now.file_views.insert(file.clone(), kind);
         }
     }
 }

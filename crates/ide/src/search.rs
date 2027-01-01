@@ -93,11 +93,12 @@ impl Sought {
         }
     }
 
-    /// The function or the type of a tab. A type is named after its file, as a program of the root writes it.
-    pub fn of_tab(tab: &Opened) -> Sought {
+    /// The function or the type of a tab, none for a library. A type is named after its file, as a program of the root writes it.
+    pub fn of_tab(tab: &Opened) -> Option<Sought> {
         match tab {
-            Opened::Function(function) => Sought::Function(function.clone()),
-            Opened::Type(file) => Sought::Type(type_of_file(file)),
+            Opened::Function(function) => Some(Sought::Function(function.clone())),
+            Opened::Type(file) => Some(Sought::Type(type_of_file(file))),
+            Opened::Library(_) => None,
         }
     }
 
@@ -283,7 +284,7 @@ impl Found {
             let shipped = labcraft_engine::shipped::is_shipped_file(&found.file);
             let key = match &found.tab {
                 Opened::Function(function) => (shipped, false, function.clone()),
-                Opened::Type(file) => (shipped, true, type_of_file(file)),
+                Opened::Type(file) | Opened::Library(file) => (shipped, true, type_of_file(file)),
             };
             groups.entry(key).or_default().push(found);
         }

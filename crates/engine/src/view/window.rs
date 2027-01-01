@@ -93,10 +93,12 @@ pub enum ViewKind {
     Panel,
     /// The form of a type (0.8.0, #277).
     Type,
+    /// The page of a library.
+    Page,
 }
 
 /// The names of the views, for the message of a view that is none.
-const VIEW_NAMES: [&str; 5] = ["diagram", "text", "block", "panel", "type"];
+const VIEW_NAMES: [&str; 6] = ["diagram", "text", "block", "panel", "type", "page"];
 
 impl ViewKind {
     pub fn as_str(self) -> &'static str {
@@ -106,6 +108,7 @@ impl ViewKind {
             ViewKind::Block => "block",
             ViewKind::Panel => "panel",
             ViewKind::Type => "type",
+            ViewKind::Page => "page",
         }
     }
 
@@ -116,6 +119,7 @@ impl ViewKind {
             "block" => Some(ViewKind::Block),
             "panel" => Some(ViewKind::Panel),
             "type" => Some(ViewKind::Type),
+            "page" => Some(ViewKind::Page),
             _ => None,
         }
     }
@@ -128,11 +132,13 @@ impl ViewKind {
     }
 }
 
-/// What a tab shows (ide.md 3): a function, by its name, or a type, by its file (`Step.lct`), in its form or its text.
+/// What a tab shows (ide.md 3): a function, by its name; a type, by its file (`Step.lct`), in its form or its text; or a
+/// library of the project, by its manifest (`meas/labcraft.toml`), there or not, in its page or the text of its manifest.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Opened {
     Function(String),
     Type(String),
+    Library(String),
 }
 
 impl Opened {
@@ -140,7 +146,7 @@ impl Opened {
     pub fn function(&self) -> Option<&str> {
         match self {
             Opened::Function(function) => Some(function),
-            Opened::Type(_) => None,
+            Opened::Type(_) | Opened::Library(_) => None,
         }
     }
 
@@ -148,14 +154,22 @@ impl Opened {
     pub fn type_file(&self) -> Option<&str> {
         match self {
             Opened::Type(file) => Some(file),
-            Opened::Function(_) => None,
+            Opened::Function(_) | Opened::Library(_) => None,
         }
     }
 
-    /// What names the tab: the name of its function, or the file of its type.
+    /// The manifest of the library of the tab, when it shows one.
+    pub fn library_file(&self) -> Option<&str> {
+        match self {
+            Opened::Library(file) => Some(file),
+            Opened::Function(_) | Opened::Type(_) => None,
+        }
+    }
+
+    /// What names the tab: the name of its function, the file of its type, or the manifest of its library.
     pub fn name(&self) -> &str {
         match self {
-            Opened::Function(name) | Opened::Type(name) => name,
+            Opened::Function(name) | Opened::Type(name) | Opened::Library(name) => name,
         }
     }
 
@@ -163,7 +177,7 @@ impl Opened {
     pub fn parameter(&self) -> &'static str {
         match self {
             Opened::Function(_) => "function",
-            Opened::Type(_) => "file",
+            Opened::Type(_) | Opened::Library(_) => "file",
         }
     }
 
@@ -174,11 +188,11 @@ impl Opened {
         Value::Object(params)
     }
 
-    /// The command that shows the tab: `view.show_function` for a function, `view.show_file` for a type.
+    /// The command that shows the tab: `view.show_function` for a function, `view.show_file` for a type and a library.
     pub fn show_command(&self) -> &'static str {
         match self {
             Opened::Function(_) => "view.show_function",
-            Opened::Type(_) => "view.show_file",
+            Opened::Type(_) | Opened::Library(_) => "view.show_file",
         }
     }
 
@@ -198,20 +212,27 @@ impl PartialEq<&str> for Opened {
     }
 }
 
+/// The views of the tab of a function.
+pub const VIEWS_OF_A_FUNCTION: &[ViewKind] = &[ViewKind::Diagram, ViewKind::Text, ViewKind::Block, ViewKind::Panel];
+
 /// The views of a tab, by what it shows (ide.md 3): a function has the three of M1 and its panel, a type its form and its
-/// text, without a split.
+/// text, a library its page and the text of its manifest, both without a split.
 pub fn views_of(opened: &Opened) -> &'static [ViewKind] {
     match opened {
-        Opened::Function(_) => &[ViewKind::Diagram, ViewKind::Text, ViewKind::Block, ViewKind::Panel],
+        Opened::Function(_) => VIEWS_OF_A_FUNCTION,
         Opened::Type(_) => &[ViewKind::Type, ViewKind::Text],
+        Opened::Library(_) => &[ViewKind::Page, ViewKind::Text],
     }
 }
 
-/// The view of the tab of the type of `file` (ide.md 3): the last one chosen while its tab is open; else its form, or its
-/// text when the file does not read.
-pub fn view_of_type(published: &Published, file: &str) -> ViewKind {
-    if let Some(chosen) = published.type_views.get(file) {
+/// The view of the tab of the type of `file`, or of the library of this manifest (ide.md 3): the last one chosen while its
+/// tab is open; else its form or its page, or its text when the file does not read.
+pub fn view_of_file(published: &Published, file: &str) -> ViewKind {
+    if let Some(chosen) = published.file_views.get(file) {
         return *chosen;
+    }
+    if let Some(library) = published.library_of(file) {
+        return if library.unread.is_none() { ViewKind::Page } else { ViewKind::Text };
     }
     let reads = published.types.iter().chain(&published.shipped_types).find(|listed| listed.file == file).is_some_and(|listed| listed.reads);
     if reads { ViewKind::Type } else { ViewKind::Text }
@@ -277,8 +298,8 @@ pub(super) fn forget_closed(view: &mut View) {
     let opened = &now.opened;
     let open = |function: &String| opened.iter().any(|opened| opened.is_function(function)) || detached.contains(function);
     now.tabs.retain(|function, _| open(function));
-    let detached_types: Vec<String> = view.detached.iter().filter_map(|window| window.shown.type_file.clone()).collect();
-    now.type_views.retain(|file, _| opened.iter().any(|opened| opened.is_type(file)) || detached_types.contains(file));
+    let in_windows: Vec<Opened> = view.detached.iter().filter_map(|window| window.shown.tab()).collect();
+    now.file_views.retain(|file, _| opened.iter().chain(&in_windows).any(|tab| tab.function().is_none() && tab.name() == file));
     view.zooms.retain(|function, _| open(function));
     if now.preview.as_ref().is_some_and(|preview| !opened.contains(preview)) {
         now.preview = None;
@@ -321,14 +342,23 @@ pub(crate) struct Edited {
     revision: String,
 }
 
-/// The tab in preview, when `command`, run by the user, names its file to change it: by `file`, by `path`, or by the `file` of a
-/// command of a batch. A file that a command changes besides the one it names (a caller, for `function.rename`) does not count.
+/// The tab in preview, when `command`, run by the user, names its file to change it: by `file`, by `path`, by the `folder` of a
+/// library, or by the `file` of a command of a batch. A file that a command changes besides the one it names (a caller, for
+/// `function.rename`) does not count.
 pub(crate) fn preview_named(session: &Session, author: &Author, command: &str, params: &Value) -> Option<Edited> {
     let preview = session.view.now.preview.as_ref()?;
     if *author != Author::User || !registry::command(command).is_some_and(|command| command.undoable) {
         return None;
     }
     let file = file_of_opened(&session.view.now, preview)?;
+    if let Opened::Library(_) = preview {
+        let (_, folder) = paths::existing_in_project(&*session.ws, &session.root, params.get("folder")?.as_str()?, "folder", Wanted::Folder).ok()?;
+        let (path, shown, _) =
+            paths::in_project(&*session.ws, &session.root, &labcraft_check::manifest::shown(&folder), "folder", Wanted::Manifest).ok()?;
+        // A library may have no manifest yet.
+        let bytes = bytes_now(session, &path).ok()?.unwrap_or_default();
+        return (shown == file).then(|| Edited { file: shown, revision: revision(&bytes) });
+    }
     let of_batch = params.get("commands").and_then(Value::as_array).into_iter().flatten().filter_map(|command| command.get("params")?.get("file"));
     // Each path judged once: the commands of a batch mostly name the same file.
     let named: BTreeSet<&str> = params.get("file").into_iter().chain(params.get("path")).chain(of_batch).filter_map(Value::as_str).collect();
@@ -344,7 +374,9 @@ pub(crate) fn preview_named(session: &Session, author: &Author, command: &str, p
 /// new name after a rename. A file deleted keeps no tab.
 pub(crate) fn keep_edited(view: &mut View, before: &Edited, wrote: &[(String, Option<String>)]) {
     let changed = wrote.iter().any(|(file, now)| *file == before.file && now.as_ref() != Some(&before.revision));
-    if !changed || wrote.iter().all(|(_, now)| now.is_none()) {
+    // A library renamed takes its manifest with its folder: the tab has followed it, and the file is not written at its old place.
+    let moved = matches!(&view.now.preview, Some(Opened::Library(file)) if *file != before.file);
+    if !(changed || moved) || wrote.iter().all(|(_, now)| now.is_none()) {
         return;
     }
     if let Some(tab) = view.now.preview.take() {
@@ -412,24 +444,25 @@ fn window_for(view: &View, tab: &Opened) -> Window {
             ..Window::default()
         },
         Opened::Type(file) => Window { shown: super::Shown { type_file: Some(file.clone()), ..super::Shown::default() }, ..Window::default() },
+        Opened::Library(file) => Window { shown: super::Shown { library: Some(file.clone()), ..super::Shown::default() }, ..Window::default() },
     }
 }
 
-/// Draws what the window of a tab shows: a type has no drawing.
+/// Draws what the window of a tab shows: a type and a library have no drawing.
 fn draw_detached(view: &mut View, tab: &Opened) {
     match tab {
         Opened::Function(name) => {
             draw(view, &Which::Detached(name.clone()), false);
         }
-        Opened::Type(_) => {
+        Opened::Type(_) | Opened::Library(_) => {
             compose_report(view);
             view.publish();
         }
     }
 }
 
-/// The tab that a command of the window names, by `function` or by `file` (one of them): a function of the folder, or a
-/// type by its file (`view.show_file`, `view.close_function`, `view.set_view`, `view.detach`, `view.dock`).
+/// The tab that a command of the window names, by `function` or by `file` (one of them): a function of the folder, a type by
+/// its file, or a library by its manifest (`view.show_file`, `view.close_function`, `view.set_view`, `view.detach`, `view.dock`).
 pub(super) fn named(view: &View, params: &Params) -> Result<Opened, CommandError> {
     match (params.str("function"), params.str("file")) {
         (Some(_), Some(_)) => Err(CommandError::of("params.invalid", "file", "a tab is named by `function` or by `file`, not both")),
@@ -439,7 +472,7 @@ pub(super) fn named(view: &View, params: &Params) -> Result<Opened, CommandError
     }
 }
 
-/// The tab of a file of the folder open: the function it gives, or its type.
+/// The tab of a file of the folder open: the function it gives, its type, or the library of its manifest.
 fn tab_of_file(view: &View, file: &str) -> Result<Opened, CommandError> {
     if let Some(tab) = view.now.tab_of_file(file) {
         return Ok(tab);
@@ -452,7 +485,12 @@ fn tab_of_file(view: &View, file: &str) -> Result<Opened, CommandError> {
         .chain(view.now.types.iter().map(|listed| listed.file.as_str()))
         .take(10)
         .collect();
-    Err(CommandError::of("params.invalid", "file", format!("`{file}` is no function and no type of the folder open")).expecting(&files))
+    let why = if labcraft_check::manifest::is_one(file) {
+        "is the manifest of no library of the folder open: the root of a project has no page"
+    } else {
+        "is no function and no type of the folder open"
+    };
+    Err(CommandError::of("params.invalid", "file", format!("`{file}` {why}")).expecting(&files))
 }
 
 /// Whether the tab is open, among the tabs of the window of the project or in a window of its own.
@@ -466,11 +504,11 @@ pub fn file_of_tab<'a>(published: &'a Published, function: &str) -> Option<&'a s
     file_for(&published.functions, function).or_else(|| file_for(&published.shipped, function))
 }
 
-/// The file that a tab shows: that of its function, as [`file_of_tab`] gives it, or that of its type.
+/// The file that a tab shows: that of its function, as [`file_of_tab`] gives it, that of its type, or the manifest of its library.
 pub fn file_of_opened<'a>(published: &'a Published, tab: &'a Opened) -> Option<&'a str> {
     match tab {
         Opened::Function(function) => file_of_tab(published, function),
-        Opened::Type(file) => Some(file),
+        Opened::Type(file) | Opened::Library(file) => Some(file),
     }
 }
 
@@ -486,7 +524,7 @@ fn show_next(view: &mut View, at: usize) {
 }
 
 /// What `view.close_function`, `view.detach` and `view.dock` return: the function that the window of the project shows,
-/// or `null` when it shows the start page or a type (`view.get_state` says which).
+/// or `null` when it shows the start page, a type or a library (`view.get_state` says which).
 fn shown_now(view: &View) -> Value {
     json!({ "shown": view.main.shown.function })
 }
@@ -519,6 +557,7 @@ fn named_open(view: &View, params: &Params) -> Result<Opened, CommandError> {
     named(view, params).or_else(|error| match (params.str("function"), params.str("file")) {
         (Some(name), None) => Ok(Opened::Function(name.to_owned())),
         (None, Some(file)) if file.ends_with(".lct") => Ok(Opened::Type(file.to_owned())),
+        (None, Some(file)) if labcraft_check::manifest::is_one(file) => Ok(Opened::Library(file.to_owned())),
         _ => Err(error),
     })
 }
@@ -785,7 +824,7 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
     }
     let name = match &named {
         Opened::Function(name) => name,
-        Opened::Type(file) => return set_type_view(view, file, first, second.is_some()),
+        Opened::Type(file) | Opened::Library(file) => return set_file_view(view, file, first, second.is_some()),
     };
     let name = name.as_str();
     // The same split asked again keeps its line; another split, or one view, starts at the halves.
@@ -810,13 +849,14 @@ pub fn set_view(session: &mut Session, params: &Params) -> Result<Value, Command
     )
 }
 
-/// `view.set_view` on the tab of a type: its form or its text, never both (ide.md 3), kept while its tab is open.
-fn set_type_view(view: &mut View, file: &str, kind: ViewKind, split: bool) -> Result<Value, CommandError> {
+/// `view.set_view` on the tab of a type or of a library: its form or its page, or its text, never both (ide.md 3), kept while
+/// its tab is open.
+fn set_file_view(view: &mut View, file: &str, kind: ViewKind, split: bool) -> Result<Value, CommandError> {
     if split {
-        return Err(CommandError::of("params.invalid", "split", format!("the tab of a type shows its form or its text, not both: `{file}`")));
+        return Err(CommandError::of("params.invalid", "split", format!("the tab of a type or of a library shows one view: `{file}`")));
     }
-    let before = view_of_type(&view.now, file);
-    view.now.type_views.insert(file.to_owned(), kind);
+    let before = view_of_file(&view.now, file);
+    view.now.file_views.insert(file.to_owned(), kind);
     if before != kind {
         view.publish();
     }
@@ -891,8 +931,9 @@ pub fn get_state(session: &Session) -> Value {
             let file = file_of_tab(now, function);
             json!({ "kind": "function", "function": function, "file": file, "view": tab.view.as_str(), "split": tab.split.map(ViewKind::as_str), "divider": tab.split.map(|_| tab.divider) })
         }
-        Opened::Type(file) => {
-            json!({ "kind": "type", "function": null, "file": file, "view": view_of_type(now, file).as_str(), "split": null, "divider": null })
+        Opened::Type(file) | Opened::Library(file) => {
+            let kind = if opened.library_file().is_some() { "library" } else { "type" };
+            json!({ "kind": kind, "function": null, "file": file, "view": view_of_file(now, file).as_str(), "split": null, "divider": null })
         }
     };
     let selected = |list: &[String]| list.iter().take(MAX_SELECTED).cloned().collect::<Vec<_>>();

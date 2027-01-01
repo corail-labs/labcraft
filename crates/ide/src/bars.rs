@@ -36,7 +36,7 @@ pub(crate) fn icon_of(view: &Pane) -> Icon {
         Pane::Run => Icon::Runs,
         Pane::Console => Icon::Console,
         // No view: it has no icon on a bar.
-        Pane::Start | Pane::Centre | Pane::Function(_) | Pane::Type(_) => Icon::File,
+        Pane::Start | Pane::Centre | Pane::Function(_) | Pane::Type(_) | Pane::Library(_) => Icon::File,
     }
 }
 

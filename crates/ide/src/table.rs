@@ -182,6 +182,7 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
             .in_submenu(en!("Struct…")),
         row(keys::NEW_ENUM, en!("New enum type…"), en!("Make a type that is one of a few names")).in_submenu(en!("Enum…")),
         row(keys::NEW_ALIAS, en!("New type alias…"), en!("Give a name to a type, chosen in a list")).in_submenu(en!("Alias…")),
+        row("library.create", en!("New library…"), en!("Make a library: a folder of the project with its page, and no function yet")),
         // Editing.
         session("history.undo").keyed(&["Cmd+Z"]),
         session("history.redo").keyed(&["Cmd+Y", "Cmd+Shift+Z"]),
@@ -246,6 +247,7 @@ static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| {
         row(set_view("block", None), en!("Block"), en!("Show the block that a call of the function draws")),
         row(set_view("panel", None), en!("Panel"), en!("Show the front panel of the function")),
         row(set_view("type", None), en!("Type"), en!("Show the form of the type")),
+        row(set_view("page", None), en!("Page"), en!("Show the page of the library: its fields, its functions and its types")),
         row(set_view("text", Some("diagram")), en!("Text beside the diagram"), en!("Show the text and the diagram side by side")),
         row(set_view("panel", Some("diagram")), en!("Panel beside the diagram"), en!("Show the front panel and the diagram side by side")),
         row(FIT, en!("Fit"), en!("Show the whole diagram in the view")).keyed(&["Cmd+0"]),
@@ -488,6 +490,7 @@ mod tests {
 
     use super::*;
     use crate::keys::Offers;
+    use labcraft_engine::view::{Opened, views_of};
 
     /// The commands in no menu and no setting, by their domain (ide.md 2): an agent, a script, a gesture of the canvas or a
     /// panel runs them, and the command palette lists them.
@@ -497,7 +500,7 @@ mod tests {
         ("functions", "list block"),
         ("project", "describe uses search"),
         ("file", "read write rename delete format"),
-        ("library", "add check copy_into_project create move rename set_folder set_manifest set_private set_mask unlink"),
+        ("library", "add check copy_into_project describe move rename set_folder set_manifest set_private set_mask unlink"),
         ("simulation", "describe"),
         ("run", "start wait status panel set_element abort trace queues"),
         ("diagram", "svg export"),
@@ -540,12 +543,14 @@ mod tests {
         keys::NEW_STRUCT,
         keys::NEW_ENUM,
         keys::NEW_ALIAS,
+        "library.create",
         "function.rename",
         "type.rename",
     ];
 
-    fn all_offers() -> [Offers; 2] {
-        [false, true].map(|type_shown| Offers {
+    /// Over the tab of a function, of a type and of a library.
+    fn all_offers() -> [Offers; 3] {
+        [Opened::Function, Opened::Type, Opened::Library].map(|tab| Offers {
             ai: true,
             agents: true,
             in_memory: true,
@@ -554,7 +559,7 @@ mod tests {
             hardware: true,
             updates: true,
             tab_shown: true,
-            type_shown,
+            views: views_of(&tab(String::new())),
             back: true,
             forward: true,
             no_export: None,

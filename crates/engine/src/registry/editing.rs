@@ -318,7 +318,7 @@ fn tab_left() -> super::Params {
     object(
         &[
             ("function", string("The function left, shown in a window; by default, the tab that the window of the project shows.")),
-            ("file", string("The `.lcf` or the `.lct` of the tab left, in place of `function`.")),
+            ("file", string("The `.lcf`, the `.lct` or the `labcraft.toml` of the tab left, in place of `function`.")),
         ],
         &[],
     )
@@ -1257,7 +1257,7 @@ pub(super) fn catalog() -> Vec<Command> {
         ),
         editing(
             "library.create",
-            "Create library",
+            "New library",
             "Make a library: its folder and its manifest",
             "Makes a library: its folder, with those above it that are missing, and its manifest `labcraft.toml`, with `name` and `version = \"0.1.0\"`. A folder that exists is `path.exists`; the name of a library of LabCraft, or of one of `dependencies`, is `name.taken`. `names.library` gives its name, and `names.folder` its folder. Undo removes the folders it made that hold nothing else. It does not go in a `commands.batch`.",
             object(
@@ -1271,6 +1271,18 @@ pub(super) fn catalog() -> Vec<Command> {
             MAKING_ERRORS,
             false,
         ),
+        Command {
+            result: "`{ \"name\", \"folder\", \"file\", \"manifest\", \"text\", \"unread\", \"version\", \"description\", \"license\", \"band\", \"color\", \"copied_from\": { \"path\", \"version\" }, \"functions\": [{ \"name\", \"file\", \"doc\", \"private\", \"reads\", \"outside\": [{ \"function\" or \"type\", \"file\", \"errors\" }] }], \"types\": […], \"uses\": [{ \"library\", \"from\", \"folder\" }], \"used_by\": [{ \"function\" or \"type\", \"file\", \"names\", \"private\" }], \"truncated\" }`",
+            ..plain(
+                "library.describe",
+                "Describe library",
+                "Say what a library of the project holds, what it uses and what uses it",
+                "Returns what the page of the library in `folder` shows. What its manifest says, `null` for what it does not: `manifest` says whether there is one, `text` is its text, 1 MiB of it at most, `unread` why it does not read, and `copied_from` where a copy comes from, its `path` from the root of the project. Its functions and its types, each with its file, whether it reads, and the first line of its documentation; `outside`, of a private one, lists the files that are not directly in its folder and name it, each with its number of errors (`LC2027`). `uses` gives the libraries that it uses, but for those of the primitives: `from` is `project`, `linked` (a library of `dependencies`), `labcraft`, `lib_path` or `missing`. `used_by` gives the files outside that name something of it, its private names apart. At most 5000 functions and 5000 types, and 200 of each other list, then `truncated`. A folder that is no library is `params.invalid`. It changes nothing.",
+                object(&[("folder", string("The folder of the library, from the root of the project; `.` for the root."))], &["folder"]),
+                EDIT_ERRORS,
+                &[],
+            )
+        },
         editing(
             "library.set_manifest",
             "Set library manifest",
@@ -2292,12 +2304,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.set_view",
             "Set view",
             "Show a function with a view, and a second one beside it",
-            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `type`, its form, and `text`, without a split: another view, or a split, is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`. `divider` places the line between the two views, as a drag of it does. Returns `{ \"before\" }`: the `view`, `split` and `divider` the tab had.",
+            "Shows the function in its tab with that view, and with `split` the second view beside it: `text` with `diagram`, `block` or `panel`, or `panel` with `diagram`. The tab of a type, named by its `file`, has `type`, its form, and `text`, and that of a library, named by its manifest, `page` and `text`, without a split: another view, or a split, is `params.invalid`. `panel` shows the front panel, alone or with `diagram` or `text`; another pair is `params.invalid`. `divider` places the line between the two views, as a drag of it does. Returns `{ \"before\" }`: the `view`, `split` and `divider` the tab had.",
             object(
                 &[
                     ("function", string("The function, or `file`.")),
-                    ("file", string("The `.lcf` or the `.lct` of the tab, in place of `function`.")),
-                    ("view", json!({ "type": "string", "description": "The view.", "enum": ["diagram", "text", "block", "panel", "type"] })),
+                    ("file", string("The `.lcf`, the `.lct` or the `labcraft.toml` of the tab, in place of `function`.")),
+                    ("view", json!({ "type": "string", "description": "The view.", "enum": ["diagram", "text", "block", "panel", "type", "page"] })),
                     (
                         "split",
                         json!({ "type": ["string", "null"], "description": "The second view, beside the first; `null` for none.", "enum": ["diagram", "text", "block", "panel", null], "default": null }),
@@ -2314,10 +2326,13 @@ pub(super) fn catalog() -> Vec<Command> {
         window(
             "view.close_function",
             "Close the tab",
-            "Close the tab of a function or of a type",
-            "Closes the tab of the function, or of the type of `file`; when it was shown, the next tab is shown, else the one before it. Returns `{ \"shown\" }`, the function shown after, `null` for the start page or a type.",
+            "Close the tab of a function, of a type or of a library",
+            "Closes the tab of the function, or of the type or the library of `file`; when it was shown, the next tab is shown, else the one before it. Returns `{ \"shown\" }`, the function shown after, `null` for the start page, a type or a library.",
             object(
-                &[("function", string("The function whose tab is open, or `file`.")), ("file", string("The `.lcf` or the `.lct` of the tab."))],
+                &[
+                    ("function", string("The function whose tab is open, or `file`.")),
+                    ("file", string("The `.lcf`, the `.lct` or the `labcraft.toml` of the tab.")),
+                ],
                 &[],
             ),
             WINDOW_ERRORS,
@@ -2328,7 +2343,10 @@ pub(super) fn catalog() -> Vec<Command> {
             "Close the other tabs of the window of the project",
             "Closes every tab of the window of the project but that of the function, or of the type of `file`, which is shown when the tab shown was closed; the detached windows stay. Returns `{ \"shown\" }`.",
             object(
-                &[("function", string("The function whose tab is kept, or `file`.")), ("file", string("The `.lcf` or the `.lct` of the tab kept."))],
+                &[
+                    ("function", string("The function whose tab is kept, or `file`.")),
+                    ("file", string("The `.lcf`, the `.lct` or the `labcraft.toml` of the tab kept.")),
+                ],
                 &[],
             ),
             WINDOW_ERRORS,
@@ -2363,7 +2381,7 @@ pub(super) fn catalog() -> Vec<Command> {
             object(
                 &[
                     ("function", string("The function whose tab moves, or `file`.")),
-                    ("file", string("The `.lcf` or the `.lct` of the tab.")),
+                    ("file", string("The `.lcf`, the `.lct` or the `labcraft.toml` of the tab.")),
                     ("to", integer("Its new place, 0 for the first; at most the number of tabs less one.", 0, MAX_TABS, None)),
                 ],
                 &["to"],
@@ -2389,10 +2407,13 @@ pub(super) fn catalog() -> Vec<Command> {
         window(
             "view.detach",
             "Open in a window",
-            "Move the tab of a function or of a type into a window of its own",
-            "Moves the tab of the function, or of the type of `file`, into a window of its own, with what it shows; on the web, a floating panel. The window of the project shows its next tab. A tab already in a window of its own stays there. Returns `{ \"shown\" }`, the function that the window of the project shows.",
+            "Move the tab of a function, of a type or of a library into a window of its own",
+            "Moves the tab of the function, or of the type or the library of `file`, into a window of its own, with what it shows; on the web, a floating panel. The window of the project shows its next tab. A tab already in a window of its own stays there. Returns `{ \"shown\" }`, the function that the window of the project shows.",
             object(
-                &[("function", string("The function whose tab is open, or `file`.")), ("file", string("The `.lcf` or the `.lct` of the tab."))],
+                &[
+                    ("function", string("The function whose tab is open, or `file`.")),
+                    ("file", string("The `.lcf`, the `.lct` or the `labcraft.toml` of the tab.")),
+                ],
                 &[],
             ),
             WINDOW_ERRORS,
@@ -2401,9 +2422,12 @@ pub(super) fn catalog() -> Vec<Command> {
             "view.dock",
             "Dock",
             "Move a detached tab back among the tabs of the project",
-            "Moves the tab of the function, or of the type of `file`, back among the tabs of the window of the project, as its last tab, and shows it there. A tab there already stays. With the setting `view.functions_in_windows`, it is `command.not_enabled`. Returns `{ \"shown\" }`.",
+            "Moves the tab of the function, or of the type or the library of `file`, back among the tabs of the window of the project, as its last tab, and shows it there. A tab there already stays. With the setting `view.functions_in_windows`, it is `command.not_enabled`. Returns `{ \"shown\" }`.",
             object(
-                &[("function", string("The function in a window of its own, or `file`.")), ("file", string("The `.lcf` or the `.lct` of the tab."))],
+                &[
+                    ("function", string("The function in a window of its own, or `file`.")),
+                    ("file", string("The `.lcf`, the `.lct` or the `labcraft.toml` of the tab.")),
+                ],
                 &[],
             ),
             WINDOW_ERRORS,
@@ -2499,8 +2523,8 @@ pub(super) fn catalog() -> Vec<Command> {
         window(
             "view.show_in_project",
             "Show the current function",
-            "Find in the panel Project the function or the type of the tab shown",
-            "Selects the function or the type of the tab shown in the panel `Project`, which shows: the folders above its line open, and the panel scrolls to it.",
+            "Find in the panel Project what the tab shown holds",
+            "Selects the function, the type or the library of the tab shown in the panel `Project`, which shows: the folders above its line open, and the panel scrolls to it.",
             object(&[], &[]),
             WINDOW_ERRORS,
         ),

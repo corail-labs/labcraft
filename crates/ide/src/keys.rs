@@ -7,7 +7,7 @@
 use craft_keymap::{Binding, CommandDef, CommandRef, Keymap, Platform, Scope, Scopes};
 use craft_menu::{Item, Menu, MenuBar, MenuRole, Node};
 use kit_i18n::{text, tl};
-use labcraft_engine::view::{Opened, ViewKind, views_of};
+use labcraft_engine::view::ViewKind;
 use serde_json::json;
 
 use crate::areas::AREAS;
@@ -403,10 +403,10 @@ pub struct Offers {
     pub hardware: bool,
     /// It asks for a newer release: the desktop (ide.md 2).
     pub updates: bool,
-    /// A tab is shown, of a function or of a type.
+    /// A tab is shown, of a function, of a type or of a library.
     pub tab_shown: bool,
-    /// The tab shown is that of a type, which has views of its own (ide.md 3).
-    pub type_shown: bool,
+    /// The views of the tab shown, by what it is of (ide.md 3); those of a function with none.
+    pub views: &'static [ViewKind],
     /// Back and Forward have somewhere to go from there (ide.md 3).
     pub back: bool,
     pub forward: bool,
@@ -417,11 +417,6 @@ pub struct Offers {
 }
 
 impl Offers {
-    /// The views of the tab shown.
-    fn views(&self) -> &'static [ViewKind] {
-        views_of(&if self.type_shown { Opened::Type(String::new()) } else { Opened::Function(String::new()) })
-    }
-
     /// Whether this window has the command.
     pub fn has(&self, command: &CommandRef) -> bool {
         match command.id.as_str() {
@@ -431,9 +426,9 @@ impl Offers {
             CHECK_UPDATES => self.updates,
             "view.set_view" => {
                 let param = |name: &str| command.params.get(name).and_then(serde_json::Value::as_str);
-                // The tab of a type has no split.
-                param("view").is_none_or(|view| self.views().iter().any(|kind| kind.as_str() == view))
-                    && !(self.type_shown && param("split").is_some())
+                // The tab of a type, or of a library, has no split: only that of a function has a diagram.
+                param("view").is_none_or(|view| self.views.iter().any(|kind| kind.as_str() == view))
+                    && (param("split").is_none() || self.views.contains(&ViewKind::Diagram))
             }
             _ => true,
         }
@@ -501,7 +496,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
         Node::Item(item) if offers.in_windows => Node::Item(item.tooltip(text(crate::catalog::DOCKED_BY_THE_MODE))),
         node => node,
     };
-    let views = offers.views().iter().map(|view| entry(set_view(view.as_str(), None))).collect();
+    let views = offers.views.iter().map(|view| entry(set_view(view.as_str(), None))).collect();
     let panels = |names: &[&str]| -> Vec<Node> { names.iter().map(|name| entry(toggle_panel(name))).collect() };
     let view = vec![
         entries(&[PALETTE]),
@@ -555,6 +550,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
 mod tests {
 
     use super::*;
+    use labcraft_engine::view::{Opened, VIEWS_OF_A_FUNCTION, views_of};
 
     const DESKTOP: Offers = Offers {
         ai: true,
@@ -565,7 +561,7 @@ mod tests {
         hardware: true,
         updates: true,
         tab_shown: true,
-        type_shown: false,
+        views: VIEWS_OF_A_FUNCTION,
         back: true,
         forward: true,
         no_export: None,
@@ -766,8 +762,10 @@ mod tests {
             "Operator window",
         ];
         assert_eq!(view, expected);
-        let of_a_type: Vec<String> =
-            paths(&Offers { type_shown: true, ..DESKTOP }, "View").into_iter().filter(|path| path.starts_with("Editor")).collect();
+        let of_a_type: Vec<String> = paths(&Offers { views: views_of(&Opened::Type(String::new())), ..DESKTOP }, "View")
+            .into_iter()
+            .filter(|path| path.starts_with("Editor"))
+            .collect();
         assert_eq!(of_a_type, ["Editor > Type", "Editor > Text"]);
     }
 

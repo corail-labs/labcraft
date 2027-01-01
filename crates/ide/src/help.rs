@@ -137,6 +137,9 @@ impl<'a> Subject<'a> {
     /// What `selection` is, in the window `shown`.
     fn selected(selection: &'a Selection, published: &'a Published, shown: &'a Shown, callables: &'a Callables) -> Subject<'a> {
         let Some(function) = shown.function.as_deref() else {
+            if let Some(file) = &shown.library {
+                return says(Pane::Library(file.clone()).title_in(published), help_texts::PAGE);
+            }
             let Some(file) = &shown.type_file else { return Subject::Nothing };
             return says(Pane::Type(file.clone()).title(), help_texts::TYPE);
         };

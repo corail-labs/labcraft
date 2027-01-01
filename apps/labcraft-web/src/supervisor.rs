@@ -584,6 +584,7 @@ impl Supervisor {
                 .iter()
                 .map(|(name, file, reads)| view::ListedType { name: name.clone(), file: file.clone(), reads: *reads })
                 .collect(),
+            libraries: self.listing.libraries.clone(),
             shipped: seen.shipped.iter().map(listed).collect(),
             shipped_types: seen
                 .shipped_types
@@ -600,7 +601,7 @@ impl Supervisor {
             standard_everywhere: seen.standard_everywhere,
             constant_names: seen.constant_names,
             tabs,
-            type_views: seen.type_views.iter().filter_map(|(file, kind)| Some((file.clone(), ViewKind::parse(kind)?))).collect(),
+            file_views: seen.file_views.iter().filter_map(|(file, kind)| Some((file.clone(), ViewKind::parse(kind)?))).collect(),
             settings: Arc::new(stores_of(&seen.settings)),
             preview: seen.preview.clone(),
             jumps: seen.jumps.clone(),
@@ -641,6 +642,7 @@ impl Supervisor {
         Shown {
             function: window.function.clone(),
             type_file: window.type_file.clone(),
+            library: window.library.clone(),
             kept: window.kept || (trapped && drawing.is_some()),
             drawing,
             drawing_generation,

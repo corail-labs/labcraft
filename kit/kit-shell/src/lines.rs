@@ -56,6 +56,8 @@ pub struct Line<'a> {
     pub found: Option<(usize, usize)>,
     /// After the name, never cut.
     pub note: Option<&'a str>,
+    /// A weak icon after the name, and what it means, for the readers of the screen.
+    pub badge: Option<(Icon, &'a str)>,
     /// Weak, after them, and cut before the name is.
     pub aside: Option<&'a str>,
     pub tone: Tone,
@@ -82,6 +84,7 @@ impl<'a> Line<'a> {
             name,
             found: None,
             note: None,
+            badge: None,
             aside: None,
             tone: Tone::Plain,
             strong: false,
@@ -215,8 +218,9 @@ pub fn show(ui: &mut egui::Ui, id: Id, rect: Rect, line: &Line<'_>) -> Response 
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_level(line.depth + 1);
         node.set_selected(line.shown);
-        if let Some((_, means)) = line.mark {
-            node.set_description(means);
+        let means: Vec<&str> = [line.badge, line.mark].into_iter().flatten().map(|(_, means)| means).collect();
+        if !means.is_empty() {
+            node.set_description(means.join(". "));
         }
         if let Some(open) = line.open {
             node.set_expanded(open);
@@ -298,12 +302,16 @@ fn paint(ui: &egui::Ui, rect: Rect, line: &Line<'_>, lit: bool, keyboard: bool) 
         end -= MARGIN;
     }
     let note = line.note.map(|note| layout(note, ink, f32::INFINITY));
-    let kept = note.as_ref().map_or(0.0, |note| note.size().x + MARGIN);
+    let kept = note.as_ref().map_or(0.0, |note| note.size().x + MARGIN) + line.badge.map_or(0.0, |_| ICON);
     let room = (end - left - kept).max(0.0);
     let name =
         line.found.map_or_else(|| layout(line.name, ink, room), |found| marked(ui, line.name, found, (ink, tokens.found, tokens.on_found), room));
     let mut after = left + name.size().x + MARGIN;
     painter.galley(egui::pos2(left, y - name.size().y / 2.0), name, ink);
+    if let Some((badge, _)) = line.badge {
+        icon::paint(ui, Rect::from_center_size(egui::pos2(after + 7.0, y), Vec2::splat(13.0)), badge, tokens.text_weak);
+        after += ICON;
+    }
     if let Some(note) = note {
         let width = note.size().x;
         painter.galley(egui::pos2(after, y - note.size().y / 2.0), note, ink);

@@ -25,6 +25,12 @@ use crate::{keys, table};
 /// What the mark at the end of a line means.
 const IN_ITS_WINDOW: &str = en!("Open in a window of its own");
 
+/// What the padlock of a line means (spec 4.4).
+const PRIVATE: &str = en!("Private: only its library can use it");
+/// The entry that opens the page of a library, and its key, which its line reads.
+const OPEN_ITS_PAGE: &str = en!("Open its page");
+const PAGE_KEY: &str = "Enter";
+
 /// The key of the line **Shipped libraries**, which starts those of the lines that it holds.
 const SHIPPED: &str = "<shipped>";
 /// The name of that group.
@@ -108,7 +114,7 @@ pub struct Given<'a> {
     pub click_raises_window: bool,
     /// What `functions.list` gives, for the shipped libraries.
     pub callables: &'a Callables,
-    /// The field of "New function" or "New type".
+    /// The field of "New function", "New type" or "New library".
     pub new: &'a mut NewFunction,
     /// The field of "Rename".
     pub renaming: &'a mut Renaming,
@@ -206,6 +212,7 @@ impl Tree {
                 && made.view.folder == given.view.folder
                 && made.view.functions == given.view.functions
                 && made.view.types == given.view.types
+                && made.view.libraries == given.view.libraries
             {
                 made.view = given.view.clone();
             }
@@ -253,6 +260,10 @@ impl Tree {
         }
         for (at, listed) in view.types.iter().enumerate() {
             tree.entry(parts(split_file(&listed.file).0)).or_default().1.push((at, listed));
+        }
+        // A library with no file yet has its line too; the folder open is the root line.
+        for listed in view.libraries.iter().filter(|listed| listed.folder != folder) {
+            tree.entry(parts(&listed.folder)).or_default();
         }
         let (name, path) = root_of(project, folder);
         // Its own state for each project.
@@ -377,8 +388,9 @@ impl Tree {
         let to = match wanted {
             Wanted::Folded => {
                 let files = view.functions.iter().map(|listed| &listed.file).chain(view.types.iter().map(|listed| &listed.file));
-                self.turned
-                    .extend(files.map(|file| split_file(file).0).filter(|folder| !folder.is_empty()).map(|folder| key_of_folder(&root, folder)));
+                let libraries = view.libraries.iter().filter(|listed| listed.folder != *folder).map(|listed| listed.folder.as_str());
+                let folders = files.map(|file| split_file(file).0).chain(libraries).filter(|folder| !folder.is_empty());
+                self.turned.extend(folders.map(|folder| key_of_folder(&root, folder)));
                 // A line that goes gives way to its folder.
                 let above = self.chosen().and_then(Held::file).map(|file| split_file(file).0).filter(|folder| !folder.is_empty());
                 let above = above.map(|folder| key_of_folder(&root, folder));
@@ -395,8 +407,12 @@ impl Tree {
                 let file = match &tab {
                     Opened::Function(function) => view.functions.iter().find(|listed| listed.function == *function).map(|listed| &listed.file),
                     Opened::Type(file) => view.types.iter().find(|listed| listed.file == *file).map(|listed| &listed.file),
+                    Opened::Library(_) => None,
                 };
-                if let Some(file) = file {
+                if matches!(tab, Opened::Library(_)) {
+                    // Its line is that of its folder, or the root line, open or not.
+                    self.turned.remove(&root);
+                } else if let Some(file) = file {
                     self.turned.remove(&root);
                     self.turned.remove(&key_of_folder(&root, split_file(file).0));
                 } else {
@@ -508,11 +524,12 @@ impl Tree {
             let Some(held) = self.held.get(at) else { break };
             let file = file_of(&held.what, given.view);
             match key {
+                // A library opens its page, and the arrows fold its line; a folder that is no library folds.
                 Key::Enter => {
-                    if held.place.open.is_some() {
-                        self.turn(at);
-                    } else if let Some(tab) = tab_of(&held.what, given) {
+                    if let Some(tab) = tab_of(&held.what, given) {
                         asked.push(Asked::Enter(tab));
+                    } else if held.place.open.is_some() {
+                        self.turn(at);
                     }
                     break;
                 }
@@ -590,7 +607,10 @@ impl Tree {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = gap;
                     let answer = match field {
-                        Field::New => given.new.ui(ui),
+                        Field::New => {
+                            given.new.judge(view, given.callables);
+                            given.new.ui(ui)
+                        }
                         Field::Rename => {
                             let old = file_of(&held.what, view).map_or("", |(_, name)| name);
                             given.renaming.ui(ui, held.icon, old)
@@ -639,15 +659,19 @@ impl Tree {
         let shown = match &tab {
             Some(Opened::Function(function)) => given.focused == Some(function.as_str()),
             Some(Opened::Type(file)) => view.main.type_file.as_deref() == Some(file.as_str()),
+            Some(Opened::Library(file)) => view.main.library.as_deref() == Some(file.as_str()),
             None => false,
         };
+        let private = held.file().is_some_and(|file| given.callables.is_private(file));
+        let means = kit_i18n::text(PRIVATE);
         let detached = tab.as_ref().is_some_and(|tab| view.is_tab_detached(tab));
         let (name, note) = (held.name.to_string(), held.note.as_ref().map(Said::to_string));
         let in_its_window = kit_i18n::text(IN_ITS_WINDOW);
         let line = Line {
             depth: held.place.depth,
             note: note.as_deref(),
-            tone: held.tone,
+            badge: private.then_some((Icon::Lock, means)),
+            tone: if private && held.tone == Tone::Plain { Tone::Weak } else { held.tone },
             strong: held.strong,
             open: held.place.open,
             shown,
@@ -664,8 +688,8 @@ impl Tree {
         if response.hovered()
             && let Some(mut says) = says(&held.what, given)
         {
-            if detached {
-                says = format!("{says}\n{in_its_window}");
+            for more in [private.then_some(means), detached.then_some(in_its_window)].into_iter().flatten() {
+                says = format!("{says}\n{more}");
             }
             response = response.on_hover_text(says);
         }
@@ -683,7 +707,16 @@ impl Tree {
         match &held.what {
             What::Root | What::Folder(_) => {
                 let folder = folder_of(&held.what).unwrap_or_default();
-                response.context_menu(|ui| new_menu(ui, folder, given.new));
+                response.context_menu(|ui| {
+                    if let Some(tab) = &tab {
+                        if named(ui, kit_i18n::text(OPEN_ITS_PAGE), Some(PAGE_KEY), Ok(())) {
+                            asked.push(Asked::Enter(tab.clone()));
+                        }
+                        asked.extend(window_entry(ui, tab, detached, view));
+                        ui.separator();
+                    }
+                    new_menu(ui, folder, given.new);
+                });
             }
             What::Function(_) | What::Type(_) => {
                 if let Some((file, name)) = file_of(&held.what, view) {
@@ -747,7 +780,15 @@ impl Tree {
             What::Other => {}
         }
         if let Some(tab) = tab {
-            if response.double_clicked() {
+            if held.place.open.is_some() {
+                // The line of a library: a click folds it, as that of any folder, and two open its page, the fold as it was.
+                if response.double_clicked() {
+                    asked.push(Asked::Enter(tab));
+                }
+                if response.clicked() {
+                    self.turn(at);
+                }
+            } else if response.double_clicked() {
                 asked.push(Asked::Enter(tab));
             } else if response.clicked() && !detached && !view.in_windows {
                 asked.push(Asked::show(&tab, given.preview_tabs));
@@ -811,7 +852,7 @@ fn topic_of(held: &Held, view: &Published, callables: &Callables) -> Topic {
     }
 }
 
-/// `New function…` and `New type ▸`, in `folder`.
+/// `New function…`, `New type ▸` and `New library…`, in `folder`.
 pub fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
     if entry(ui, "function.create", None, Ok(())) {
         new.open(folder, Makes::Function);
@@ -823,6 +864,9 @@ pub fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
             }
         }
     });
+    if entry(ui, "library.create", None, Ok(())) {
+        new.open(folder, Makes::Library);
+    }
 }
 
 /// The lines of the project where the keyboard can go from the line `at`: those after it, then those before it, the nearest first.
@@ -849,9 +893,12 @@ fn file_of<'a>(what: &What, view: &'a Published) -> Option<(&'a str, &'a str)> {
     }
 }
 
-/// The tab that a line opens.
+/// The tab that a line opens: that of a folder which is a library is its page.
 fn tab_of(what: &What, given: &Given<'_>) -> Option<Opened> {
+    let page = |folder: &str| given.view.libraries.iter().find(|listed| listed.folder == folder).map(|listed| Opened::Library(listed.file.clone()));
     match what {
+        What::Root => page(given.view.folder.as_deref()?),
+        What::Folder(folder) => page(folder),
         What::Function(at) => given.view.functions.get(*at).map(|listed| Opened::Function(listed.function.clone())),
         What::Type(at) => given.view.types.get(*at).map(|listed| Opened::Type(listed.file.clone())),
         What::Callable(at) => {

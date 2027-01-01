@@ -25,7 +25,7 @@ use crate::types::Purpose;
 use crate::{keys, search, table};
 
 /// How long the close of LabCraft waits for the session to read a file *(proposed)*.
-const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+pub(crate) const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// The width of the grip at the head of a line.
 const GRIP: f32 = 18.0;
 

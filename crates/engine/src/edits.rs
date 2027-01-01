@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 
 mod compared;
 mod dependencies;
+mod described;
 mod folders;
 mod library;
 mod linking;
@@ -31,6 +32,8 @@ mod moving;
 pub(crate) mod private;
 mod search;
 mod uses;
+pub(crate) use described::describe_library;
+pub use library::new_library_refused;
 pub(crate) use library::{create_library, rename_library};
 pub(crate) use linking::{add_library, copy_libraries, set_folder, unlink};
 pub(crate) use manifest::{set_manifest, set_private};

@@ -280,7 +280,7 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
         constant_names: view.constant_names,
         settings: settings_json(&view.settings).to_string(),
         tabs,
-        type_views: type_views(view),
+        file_views: file_views(view),
         preview: view.preview.clone(),
         jumps: view.jumps.clone(),
         operator: view.operator.as_ref().map(|operator| {
@@ -298,9 +298,9 @@ fn seen(view: &Published, operator_sent: &mut Option<u64>) -> Seen {
     }
 }
 
-/// The view chosen for the tab of each type, by its file, in order.
-fn type_views(view: &view::Published) -> Vec<(String, String)> {
-    let mut chosen: Vec<(String, String)> = view.type_views.iter().map(|(file, kind)| (file.clone(), kind.as_str().to_owned())).collect();
+/// The view chosen for the tab of each type and of each library, by its file, in order.
+fn file_views(view: &view::Published) -> Vec<(String, String)> {
+    let mut chosen: Vec<(String, String)> = view.file_views.iter().map(|(file, kind)| (file.clone(), kind.as_str().to_owned())).collect();
     chosen.sort();
     chosen
 }
@@ -335,6 +335,7 @@ fn seen_window(shown: &Shown) -> SeenWindow {
     SeenWindow {
         function: shown.function.clone(),
         type_file: shown.type_file.clone(),
+        library: shown.library.clone(),
         glide: shown.glide,
         kept: shown.kept,
         arms,
@@ -352,6 +353,7 @@ fn listing(view: &Published, report: &Report) -> Listing {
     Listing {
         functions: view.functions.iter().map(listed).collect(),
         types: view.types.iter().map(|listed| (listed.name.clone(), listed.file.clone(), listed.reads)).collect(),
+        libraries: view.libraries.clone(),
         problems: report
             .diagnostics()
             .iter()

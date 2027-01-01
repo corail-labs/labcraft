@@ -38,6 +38,13 @@ pub struct Integer {
     pub value: i64,
 }
 
+/// A text under a name: weak, or in the colour of an error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub text: String,
+    pub wrong: bool,
+}
+
 /// What a field shows. One that edits has a `key`, which names it in the [`Answer`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shows {
@@ -46,6 +53,8 @@ pub enum Shows {
     Code(String),
     /// Code shown whole, in a box under its name.
     Boxed(String),
+    /// Under the name, which has the whole width, what is said of it: a text each, whole.
+    Noted(Vec<Note>),
     /// Code, whose click opens a list of the host.
     Opens {
         key: String,
@@ -105,6 +114,11 @@ impl Field {
     /// Code to read whole, a signature.
     pub fn boxed(label: impl Into<String>, value: impl Into<String>) -> Field {
         Field::of(label, Shows::Boxed(value.into()))
+    }
+
+    /// A name over the whole width, and under it what is said of it.
+    pub fn noted(label: impl Into<String>, notes: Vec<Note>) -> Field {
+        Field::of(label, Shows::Noted(notes))
     }
 
     /// An integer that the user types.
@@ -364,6 +378,15 @@ fn show_field(ui: &mut egui::Ui, id: Id, field: &Field) -> Option<Answer> {
             boxed(ui, value);
             None
         }
+        Shows::Noted(notes) => {
+            let name = row(ui);
+            cut(ui, name, RichText::new(label));
+            let (weak, wrong) = (Tokens::of(ui.ctx()).text_weak, Tokens::of(ui.ctx()).danger);
+            for note in notes {
+                ui.add(egui::Label::new(RichText::new(&note.text).color(if note.wrong { wrong } else { weak })).wrap());
+            }
+            None
+        }
         Shows::Lines { key, value, hint } => {
             let id = id.with(("text", key));
             let answer = text(ui, id, (key, value, true), hint);
@@ -400,6 +423,8 @@ fn show_value(ui: &mut egui::Ui, id: Id, rect: Rect, (label, shows): (&str, &Sho
             cut(ui, rect, faced(value, true));
             None
         }
+        // Shown by [`show_field`], on rows of its own.
+        Shows::Noted(_) => None,
         Shows::Integers(integers) => show_integers(ui, id, rect, (label, integers)),
         Shows::Choice { key, options, chosen } => {
             let id = id.with(("choice", key));
@@ -663,6 +688,7 @@ mod tests {
                 Field::code(LONG, LONG),
                 Field::opens("Type", "type", LONG),
                 Field::boxed("Signature", format!("fn {LONG}(x: f64) -> (y: f64)")),
+                Field::noted(LONG, vec![Note { text: LONG.to_owned(), wrong: false }, Note { text: format!("{LONG} is private"), wrong: true }]),
             ]),
             Section {
                 title: Some("Documentation".to_owned()),

@@ -43,6 +43,7 @@ mod terminals;
 mod uses;
 mod written;
 
+pub use declare::kept_by;
 pub use declare::{Align, DeclaredFunction, DeclaredLibrary, DeclaredOutput, DeclaredParam, DeclaredType, Format as FieldFormat, LinkedFrom, Piece};
 pub use declare::{ICON_GRIDS, ICON_STROKE, ICON_WIDTHS, MAX_ICON_SHAPES, PathSegment, icon_box, icon_grid, icon_refused, icon_width, path_segments};
 pub use fields::{FIELD_DEPTH, Field, Fields, MOST_FIELDS};

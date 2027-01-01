@@ -121,7 +121,7 @@ pub enum Asked {
     Say(Said),
 }
 
-fn hex(colour: Color32) -> String {
+pub(crate) fn hex(colour: Color32) -> String {
     style::written(u32::from_be_bytes([0, colour.r(), colour.g(), colour.b()]))
 }
 
@@ -314,17 +314,7 @@ impl BlockPane {
         let colour = picking.map(|picking| picking.colour).or_else(|| shown.and_then(|hex| swatch(hex)));
         let response = ui
             .horizontal(|ui| {
-                let (area, response) = ui.allocate_exact_size(egui::vec2(36.0, 18.0), egui::Sense::click());
-                let stroke = ui.visuals().widgets.inactive.fg_stroke;
-                match colour {
-                    Some(colour) => {
-                        ui.painter().rect_filled(area, 3.0, colour);
-                    }
-                    None => {
-                        ui.painter().line_segment([area.left_bottom(), area.right_top()], stroke);
-                    }
-                }
-                ui.painter().rect_stroke(area, 3.0, stroke, egui::StrokeKind::Inside);
+                let response = swatch_of(ui, colour);
                 let text = match (own, inherited) {
                     (Some(hex), _) => RichText::new(hex),
                     (None, Some(hex)) => RichText::new(format!("{hex} \u{2022}")).weak(),
@@ -340,45 +330,87 @@ impl BlockPane {
             if let Some(before) = self.picking.take().filter(|before| before.changed) {
                 asked.push(Asked::Command(before.role.command(), json!({ before.role.word(): hex(before.colour) })));
             }
-            self.picking = Some(Picking { role, colour: colour.unwrap_or(Color32::from_rgb(0x64, 0x74, 0x8B)), changed: false });
+            self.picking = Some(Picking { role, colour: colour.unwrap_or(FIRST_COLOUR), changed: false });
         }
         let Some(picking) = self.picking.as_mut().filter(|picking| picking.role == role) else { return };
-        let mut close = false;
-        let mut remove = false;
-        let area = egui::Area::new(ui.make_persistent_id(("ide-block-picker", role.word())))
-            .order(egui::Order::Foreground)
-            .fixed_pos(response.rect.left_bottom() + egui::vec2(0.0, 4.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    if egui::color_picker::color_picker_color32(ui, &mut picking.colour, egui::color_picker::Alpha::Opaque) {
-                        picking.changed = true;
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label(hex(picking.colour));
-                        if ui.button(tl!("Done")).clicked() {
-                            close = true;
-                        }
-                        if own.is_some() && ui.button(if role.of(mask).is_some() { tl!("Follow the mask") } else { tc!("a mask", "None") }).clicked()
-                        {
-                            remove = true;
-                        }
-                    });
-                });
-            });
-        let swatch_again = open && response.clicked();
-        let on_the_swatch = ui.ctx().input(|input| input.pointer.interact_pos().is_some_and(|at| response.rect.contains(at)));
-        let elsewhere = clicked_elsewhere(ui.ctx(), &area.response) && !on_the_swatch;
-        // Behind a dialog, Escape is the dialog's.
-        let escape = in_front(ui.ctx(), area.response.layer_id) && ui.ctx().input(|input| input.key_pressed(egui::Key::Escape));
-        if remove {
-            asked.push(Asked::Command(role.command(), json!({ role.word(): Value::Null })));
-            self.picking = None;
-        } else if close || swatch_again || elsewhere || escape {
-            if picking.changed && !escape {
-                asked.push(Asked::Command(role.command(), json!({ role.word(): hex(picking.colour) })));
+        let id = ui.make_persistent_id(("ide-block-picker", role.word()));
+        let removes = own.map(|_| if role.of(mask).is_some() { tl!("Follow the mask") } else { tc!("a mask", "None") });
+        if let Picked::Closed(chosen) = picker(ui, id, &response, open, (&mut picking.colour, &mut picking.changed), removes) {
+            if let Some(colour) = chosen {
+                asked.push(Asked::Command(role.command(), json!({ role.word(): colour })));
             }
             self.picking = None;
         }
+    }
+}
+
+/// The colour that a picker starts from, where none is written.
+pub(crate) const FIRST_COLOUR: Color32 = Color32::from_rgb(0x64, 0x74, 0x8B);
+
+/// A swatch of `colour`, crossed when there is none: a click opens its [`picker`].
+pub(crate) fn swatch_of(ui: &mut egui::Ui, colour: Option<Color32>) -> egui::Response {
+    let (area, response) = ui.allocate_exact_size(egui::vec2(36.0, 18.0), egui::Sense::click());
+    let stroke = ui.visuals().widgets.inactive.fg_stroke;
+    match colour {
+        Some(colour) => {
+            ui.painter().rect_filled(area, 3.0, colour);
+        }
+        None => {
+            ui.painter().line_segment([area.left_bottom(), area.right_top()], stroke);
+        }
+    }
+    ui.painter().rect_stroke(area, 3.0, stroke, egui::StrokeKind::Inside);
+    response
+}
+
+/// What a [`picker`] did in this frame.
+pub(crate) enum Picked {
+    Open,
+    /// It closes: with the colour to write, none to remove it; with nothing when nothing changed.
+    Closed(Option<Option<String>>),
+}
+
+/// The picker of a colour, under its `swatch`, `was_open` before this frame: what it changes is written when it closes, and Escape
+/// leaves it as it was. `removes`: the button that takes the colour out, when one is written.
+pub(crate) fn picker(
+    ui: &egui::Ui,
+    id: egui::Id,
+    swatch: &egui::Response,
+    was_open: bool,
+    (colour, changed): (&mut Color32, &mut bool),
+    removes: Option<&str>,
+) -> Picked {
+    let mut close = false;
+    let mut remove = false;
+    let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(swatch.rect.left_bottom() + egui::vec2(0.0, 4.0)).show(ui.ctx(), |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            if egui::color_picker::color_picker_color32(ui, colour, egui::color_picker::Alpha::Opaque) {
+                *changed = true;
+            }
+            ui.horizontal(|ui| {
+                ui.label(hex(*colour));
+                if ui.button(tl!("Done")).clicked() {
+                    close = true;
+                }
+                if let Some(removes) = removes
+                    && ui.button(removes).clicked()
+                {
+                    remove = true;
+                }
+            });
+        });
+    });
+    let swatch_again = was_open && swatch.clicked();
+    let on_the_swatch = ui.ctx().input(|input| input.pointer.interact_pos().is_some_and(|at| swatch.rect.contains(at)));
+    let elsewhere = clicked_elsewhere(ui.ctx(), &area.response) && !on_the_swatch;
+    // Behind a dialog, Escape is the dialog's.
+    let escape = in_front(ui.ctx(), area.response.layer_id) && ui.ctx().input(|input| input.key_pressed(egui::Key::Escape));
+    if remove {
+        Picked::Closed(Some(None))
+    } else if close || swatch_again || elsewhere || escape {
+        Picked::Closed((*changed && !escape).then(|| Some(hex(*colour))))
+    } else {
+        Picked::Open
     }
 }
 

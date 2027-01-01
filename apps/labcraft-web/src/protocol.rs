@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use labcraft_diagram::Drawing;
-use labcraft_engine::view::Opened;
+use labcraft_engine::view::{ListedLibrary, Opened};
 use serde::{Deserialize, Serialize};
 
 /// A folder as the page read it: its name, as the window shows it, its program files, and the folders that no file
@@ -125,9 +125,9 @@ pub struct Seen {
     /// The view of each tab whose view is not the diagram alone: the function, its view, the second view of a split, and
     /// the share of the tab given to the first view of the split (ide.md 3).
     pub tabs: Vec<(String, String, Option<String>, f64)>,
-    /// The view chosen for the tab of each type open: its file and its view (`type` or `text`).
+    /// The view chosen for the tab of each type and of each library open: its file and its view (`type`, `page` or `text`).
     #[serde(default)]
-    pub type_views: Vec<(String, String)>,
+    pub file_views: Vec<(String, String)>,
     pub preview: Option<Opened>,
     /// Where Back and Forward go (ide.md 3).
     #[serde(default)]
@@ -160,6 +160,9 @@ pub struct SeenWindow {
     pub function: Option<String>,
     /// The file of the type it shows, when it shows one.
     pub type_file: Option<String>,
+    /// The manifest of the library it shows, when it shows one.
+    #[serde(default)]
+    pub library: Option<String>,
     pub glide: bool,
     pub kept: bool,
     /// The arm shown of each structure in tabs, by its key.
@@ -175,6 +178,9 @@ pub struct Listing {
     /// The types of the folder, by name and file, and whether the check read them.
     #[serde(default)]
     pub types: Vec<(String, String, bool)>,
+    /// The libraries of the folder that have a page.
+    #[serde(default)]
+    pub libraries: Vec<ListedLibrary>,
     pub problems: Vec<Problem>,
     pub errors: u64,
     pub warnings: u64,

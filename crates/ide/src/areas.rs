@@ -97,8 +97,9 @@ impl Area {
         match view {
             Pane::Inspector | Pane::Agent => Area::Right,
             Pane::Problems | Pane::Run | Pane::Console | Pane::Debug => Area::Bottom,
-            // The last four are of the centre: no area is theirs.
-            Pane::Project | Pane::Palette | Pane::Search | Pane::Build | Pane::Start | Pane::Centre | Pane::Function(_) | Pane::Type(_) => Area::Left,
+            Pane::Project | Pane::Palette | Pane::Search | Pane::Build => Area::Left,
+            // These are of the centre: no area is theirs.
+            Pane::Start | Pane::Centre | Pane::Function(_) | Pane::Type(_) | Pane::Library(_) => Area::Left,
         }
     }
 }

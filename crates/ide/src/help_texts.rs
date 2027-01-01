@@ -237,6 +237,9 @@ pub(crate) const ELEMENT: Text =
 pub(crate) const TYPE: Text =
     text(en!("What a type of the project is made of: the fields of a struct, or the values of an enumeration. Click one to change it."), VIEWS);
 
+pub(crate) const PAGE: Text =
+    text(en!("What your library is: its name, its version, its functions. Tick `Private` to keep a function for the library alone."), VIEWS);
+
 /// A view of a tab: none for the diagram, whose help is that of a canvas with nothing selected.
 pub(crate) fn view(kind: ViewKind) -> Option<Text> {
     Some(match kind {
@@ -251,6 +254,7 @@ pub(crate) fn view(kind: ViewKind) -> Option<Text> {
             "docs/language-spec-v0.md#112-terminals-of-the-block-terminals-section",
         ),
         ViewKind::Type => TYPE,
+        ViewKind::Page => PAGE,
     })
 }
 
@@ -414,7 +418,9 @@ mod tests {
         let mut texts: Vec<(String, Text)> = StructureKind::ALL.map(|kind| (kind.keyword().to_owned(), structure(kind))).into();
         texts.extend(["carry x", "collect x", "last x", "in x"].map(|on| (on.to_owned(), part(on).unwrap())));
         texts.extend(KINDS.map(|carries| (format!("{carries:?}"), wire(carries))));
-        texts.extend([ViewKind::Text, ViewKind::Panel, ViewKind::Block, ViewKind::Type].map(|kind| (format!("{kind:?}"), view(kind).unwrap())));
+        texts.extend(
+            [ViewKind::Text, ViewKind::Panel, ViewKind::Block, ViewKind::Type, ViewKind::Page].map(|kind| (format!("{kind:?}"), view(kind).unwrap())),
+        );
         texts.extend(crate::pane::PANELS.iter().filter_map(|(pane, name, _)| Some(((*name).to_owned(), panel(pane)?))));
         texts.extend([true, false].map(|input| (format!("terminal {input}"), terminal(input))));
         texts.extend([true, false].map(|enlarges| (format!("constant {enlarges}"), constant(enlarges))));

@@ -791,6 +791,28 @@ fn functions_block_with_names_gives_the_drawing_of_each_once() {
     assert_eq!(ok(&mut session, "functions.block", json!({ "names": [], "file": "double.lcf" }))["drawings"], json!({}));
 }
 
+/// A name alone is a function of the library of `file`, as in its text, and has the block that a file of the project draws for
+/// `meas.to_volts`; one that the library does not have is of the project.
+#[test]
+fn functions_block_reads_a_name_alone_in_the_library_of_its_file() {
+    let (mut session, counting) = session();
+    counting.memory.put("/p/meas/to_volts.lcf", "labcraft 1\n\nfn to_volts(raw: f64) -> (volts: f64) {\n    volts = raw\n}\n");
+    ok(&mut session, "view.open", json!({ "folder": "." }));
+    let mut block = |name: &str, file: &str, outside: bool| {
+        ok(&mut session, "functions.block", json!({ "names": [name], "file": file, "outside": outside }))["drawings"][name].clone()
+    };
+    let outside = block("to_volts", "meas/to_volts.lcf", true);
+    let mut drawn = |name: &str, file: &str| block(name, file, false);
+    let own = drawn("to_volts", "meas/to_volts.lcf");
+    assert!(own.is_object(), "{own}");
+    let of_the_project = drawn("meas.to_volts", "double.lcf");
+    assert_eq!(own["placed"][0]["callee"], json!("meas/to_volts.lcf"));
+    // The band is for the others: `outside` draws the block that they see.
+    assert!(outside == of_the_project && own != of_the_project, "{outside}");
+    // The palette lists those of the project over a function of `meas` too.
+    assert_eq!(drawn("double", "meas/to_volts.lcf")["placed"], drawn("double", "double.lcf")["placed"]);
+}
+
 /// Over a wire, the required inputs that the insertion leaves unwired are holes, placed as the block places a constant
 /// of that input (notation 2.5, 3.2): left of a left input, its right end one step of the grid (8) before the dot of the
 /// terminal (6 across, `node.terminal`), 3 + 8 = 11 left of the terminal, 12 high (2.7), centred on it; above a terminal

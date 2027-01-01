@@ -279,7 +279,7 @@ fn a_type_is_gone_to_as_a_function() {
     ok(&mut session, "view.close_function", json!({ "file": "Volts.lct" }));
     ok(&mut session, "type.rename", json!({ "file": "Volts.lct", "name": "Level" }));
     assert_eq!(ok(&mut session, "view.back", json!({})), json!({ "file": "Level.lct" }));
-    assert_eq!(window::view_of_type(session.view(), "Level.lct"), ViewKind::Text);
+    assert_eq!(window::view_of_file(session.view(), "Level.lct"), ViewKind::Text);
     assert_eq!(back(&mut session), "a");
 }
 

@@ -553,7 +553,7 @@ fn a_file_given_shows_its_function_in_a_tab_that_stays() {
     let state = harness.state_mut();
     state.ide.show_file(&state.host, "nowhere.lcf");
     steps(&mut harness, 4);
-    let said = "`nowhere.lcf` is no function and no type of the project";
+    let said = "`nowhere.lcf` is no function, no type and no library of the project";
     assert!(harness.query_by_label_contains(said).is_some(), "{said}");
 }
 
@@ -6358,6 +6358,8 @@ mod inward;
 mod kinds;
 #[path = "window/language.rs"]
 mod language;
+#[path = "window/libraries.rs"]
+mod libraries;
 #[path = "window/lit.rs"]
 mod lit;
 #[path = "window/locked.rs"]
