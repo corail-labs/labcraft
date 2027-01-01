@@ -187,68 +187,136 @@ fn written(manifest: &str, names: &[&str], what: Becomes<'_>) -> Result<Option<S
     let document = Document::parse(text).map_err(|_| ())?;
     let Some((key, item)) = document.as_table().get_key_value("private") else { return Ok(None) };
     let Some(list) = item.as_array() else { return Ok(None) };
-    let spans: Vec<Range<usize>> = list.iter().map(|value| value.span().unwrap_or_default()).collect();
     let holds = |value: &Value, name: &str| value.as_str().is_some_and(|text| normalize(text) == name);
     let names: HashSet<&str> = names.iter().copied().collect();
     let is_one = |value: &Value| value.as_str().is_some_and(|text| names.contains(&*normalize(text)));
-    let found: Vec<usize> = list.iter().enumerate().filter(|(_, value)| is_one(value)).map(|(at, _)| at).collect();
-    if found.is_empty() {
-        return Ok(None);
-    }
+    let places: Vec<(bool, Range<usize>)> = list.iter().map(|value| (is_one(value), value.span().unwrap_or_default())).collect();
+    let found = || places.iter().filter(|(is_one, _)| *is_one).map(|(_, place)| place);
+    let Some(last) = found().next_back() else { return Ok(None) };
     let what = match what {
         // The new name is there already: the old one goes.
         Becomes::Named(new) if list.iter().any(|value| holds(value, new)) => Becomes::Nothing,
         Becomes::Beside(new) if list.iter().any(|value| holds(value, new)) => return Ok(None),
         what => what,
     };
-    let mut after = text.to_owned();
-    match what {
-        Becomes::Nothing if found.len() == list.len() => {
+    let quote = |place: &Range<usize>| {
+        if text.get(place.start..).is_some_and(|text| text.starts_with('\'')) { '\'' } else { '"' }
+    };
+    let after = match what {
+        Becomes::Nothing if found().count() == list.len() => {
             let (Some(key), Some(end)) = (key.span(), list.span().map(|span| span.end)) else { return Ok(None) };
+            let mut after = text.to_owned();
             after.replace_range(line_start(text, key.start)..line_end(text, end), "");
+            after
         }
-        // From the last one, so that the places of the others stay.
-        _ => {
-            for at in found.into_iter().rev() {
-                let Some(span) = spans.get(at).cloned() else { continue };
-                let quote = if after.get(span.start..).is_some_and(|text| text.starts_with('\'')) { '\'' } else { '"' };
-                match what {
-                    Becomes::Named(new) => after.replace_range(span, &format!("{quote}{new}{quote}")),
-                    Becomes::Beside(new) => {
-                        after.insert_str(span.end, &format!(", {quote}{new}{quote}"));
-                        break;
-                    }
-                    Becomes::Nothing => {
-                        let before = at.checked_sub(1).and_then(|at| spans.get(at)).map(|span| span.end);
-                        let range = range_of(&after, span, before);
-                        after.replace_range(range, "");
-                    }
-                }
+        Becomes::Nothing => without_places(text, &places),
+        Becomes::Named(new) => {
+            let mut after = String::with_capacity(text.len());
+            let mut done = 0;
+            for place in found() {
+                let quote = quote(place);
+                after.push_str(text.get(done..place.start).unwrap_or_default());
+                after.push_str(&format!("{quote}{new}{quote}"));
+                done = place.end;
             }
+            after.push_str(text.get(done..).unwrap_or_default());
+            after
         }
-    }
+        Becomes::Beside(new) => {
+            let quote = quote(last);
+            let mut after = text.to_owned();
+            after.insert_str(last.end, &format!(", {quote}{new}{quote}"));
+            after
+        }
+    };
     Ok(Some(format!("{}{after}", manifest.get(..bom).unwrap_or_default())))
 }
 
-/// What goes with a name of the list: its line when it is alone on it, with the comment after it; else its comma. `before` is the
-/// end of the name before it.
-pub(super) fn range_of(text: &str, name: Range<usize>, before: Option<usize>) -> Range<usize> {
-    let comma = comma_after(text, name.end);
-    let end = comma.map_or(name.end, |comma| comma + 1);
-    let (start_of_line, end_of_line) = (line_start(text, name.start), line_end(text, end));
-    let between = |range: Range<usize>| text.get(range).unwrap_or_default().trim();
-    let rest = between(end..end_of_line);
-    if between(start_of_line..name.start).is_empty() && !between(name.end..end).contains('\n') && (rest.is_empty() || rest.starts_with('#')) {
-        return start_of_line..end_of_line;
+/// The text without the marked ones of the places of a list, in their order. Each goes with its line when it is alone
+/// on it, with the comment after it; else with its comma. The time is linear in the text, however many go.
+pub(super) fn without_places(text: &str, places: &[(bool, Range<usize>)]) -> String {
+    let of = |range: Range<usize>| text.get(range).unwrap_or_default();
+    // From the last one, each in the text that those after it leave: `text` up to `cut`, then `rest`.
+    let (mut cut, mut rest) = (text.len(), Rest::default());
+    // Whether the one after took the comma between the two.
+    let mut comma_taken = false;
+    for (at, (goes, place)) in places.iter().enumerate().rev() {
+        let taken = std::mem::take(&mut comma_taken);
+        if !goes {
+            continue;
+        }
+        let comma = if taken { None } else { comma_after(text, place.end) };
+        let end = comma.map_or(place.end, |comma| comma + 1);
+        rest.put_before(of(end..cut));
+        let above = of(0..place.start).trim_end_matches(BLANK);
+        let starts_line = above.is_empty() || above.ends_with('\n');
+        if starts_line && !of(place.end..end).trim().contains('\n') && rest.ends_line() {
+            rest.drop_line();
+            cut = above.len();
+            continue;
+        }
+        cut = place.start;
+        if comma.is_some() {
+            rest.drop_blank();
+            continue;
+        }
+        // The last one of a line: the comma before it, when nothing but spaces stands between.
+        let before = at.checked_sub(1).and_then(|at| places.get(at)).map(|(_, place)| place.end);
+        if let Some(comma) = before.and_then(|before| comma_after(text, before))
+            && comma < place.start
+            && of(comma + 1..place.start).trim().is_empty()
+        {
+            cut = comma;
+            comma_taken = true;
+        }
     }
-    if comma.is_some() {
-        let spaces = text.get(end..).unwrap_or_default().bytes().take_while(|byte| matches!(byte, b' ' | b'\t')).count();
-        return name.start..end + spaces;
+    let mut after = of(0..cut).to_owned();
+    after.extend(rest.pieces.iter().rev().map(|(piece, _)| *piece));
+    after
+}
+
+/// What stands between two values on a line.
+const BLANK: [char; 2] = [' ', '\t'];
+
+/// The text that stays after a place, in pieces, the first one at the end. Each says whether its line has nothing more
+/// than a comment from its start on: no piece is read again for it.
+#[derive(Default)]
+struct Rest<'a> {
+    pieces: Vec<(&'a str, bool)>,
+}
+
+impl<'a> Rest<'a> {
+    fn put_before(&mut self, piece: &'a str) {
+        if !piece.is_empty() {
+            let ends_line = match piece.trim_start_matches([' ', '\t', '\r']).chars().next() {
+                Some(c) => matches!(c, '\n' | '#'),
+                None => self.ends_line(),
+            };
+            self.pieces.push((piece, ends_line));
+        }
     }
-    // The last one of a line: the comma before it, when nothing but spaces stands between.
-    match before.and_then(|before| comma_after(text, before)) {
-        Some(comma) if comma < name.start && between(comma + 1..name.start).is_empty() => comma..name.end,
-        _ => name,
+
+    fn ends_line(&self) -> bool {
+        self.pieces.last().is_none_or(|(_, ends_line)| *ends_line)
+    }
+
+    /// Takes out the text up to the next line.
+    fn drop_line(&mut self) {
+        while let Some((piece, _)) = self.pieces.pop() {
+            if let Some((_, next)) = piece.split_once('\n') {
+                return self.put_before(next);
+            }
+        }
+    }
+
+    /// Takes out the spaces at the start.
+    fn drop_blank(&mut self) {
+        while let Some((piece, ends_line)) = self.pieces.pop() {
+            let piece = piece.trim_start_matches(BLANK);
+            if !piece.is_empty() {
+                return self.pieces.push((piece, ends_line));
+            }
+        }
     }
 }
 
@@ -307,6 +375,7 @@ mod tests {
             ("private = [\r\n  \"g\",\r\n  \"f\"\r\n]\r\n", "private = [\r\n  \"g\",\r\n]\r\n"),
             ("name = \"m\"\n# kept\nprivate = [\"f\"] # gone\nversion = \"1.0.0\"\n", "name = \"m\"\n# kept\nversion = \"1.0.0\"\n"),
             ("private = [\n  \"f\",\n]", ""),
+            ("private = [\n  \"f\"\n  ,\n  \"g\"\n]\n", "private = [\n  \"g\"\n]\n"),
         ] {
             let now = becomes(before, Becomes::Nothing);
             assert_eq!(now, after, "{before}");
@@ -320,6 +389,24 @@ mod tests {
         assert_eq!(several("private = [\"f\", \"g\", \"h\", \"i\"]\n", &["g", "h"]), "private = [\"f\", \"i\"]\n");
         assert_eq!(several("private = [\"f\", \"g\", \"h\"]\n", &["h", "g"]), "private = [\"f\"]\n");
         assert_eq!(several("version = \"1.0.0\"\nprivate = [\n  \"f\",\n  \"g\",\n]\n", &["f", "g", "x"]), "version = \"1.0.0\"\n");
+    }
+
+    /// Each name that goes moved the whole text after it once.
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "a native test, never built for WASM, where the clock traps")]
+    fn a_name_that_the_list_repeats_many_times_goes_in_linear_time() {
+        let many = |name: &str| name.repeat(200_000);
+        let start = std::time::Instant::now();
+        for (before, after) in [
+            (format!("private = [{}\"g\"]\n", many("\"f\", ")), "private = [\"g\"]\n"),
+            (format!("private = [\"g\"{}]\n", many(", \"f\"")), "private = [\"g\"]\n"),
+            (format!("private = [\n{}  \"g\",\n]\n", many("  \"f\",\n")), "private = [\n  \"g\",\n]\n"),
+        ] {
+            assert!(becomes(&before, Becomes::Nothing) == after, "{after}");
+        }
+        let list = |name: &str| format!("private = [{}]\n", many(name));
+        assert!(becomes(&list("'f', "), Becomes::Named("long")) == list("'long', "));
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
     }
 
     /// Worked out by hand from commands.md 6.7: the name joins the list as the list is written, and nothing else changes.

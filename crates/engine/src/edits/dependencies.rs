@@ -11,7 +11,7 @@ use labcraft_types::normalize;
 use toml_edit::{Document, Item, Key, TableLike, Value};
 
 use super::manifest::{line_ending, quoted};
-use super::private::{line_end, line_start, range_of};
+use super::private::{line_end, line_start, without_places};
 
 const KEY: &str = "dependencies";
 
@@ -152,13 +152,7 @@ pub(super) fn without_entries(text: &str, names: &BTreeSet<&str>) -> Result<Stri
         let places = entries.iter().map(|(key, held)| Some((goes(key), key.span()?.start..held.span()?.end)));
         let mut places: Vec<(bool, Range<usize>)> = places.collect::<Option<_>>().ok_or_else(unknown)?;
         places.sort_by_key(|(_, place)| place.start);
-        // From the last one, so that the places of the others stay.
-        for at in (0..places.len()).rev() {
-            let Some((true, place)) = places.get(at).cloned() else { continue };
-            let before = at.checked_sub(1).and_then(|at| places.get(at)).map(|(_, place)| place.end);
-            let range = range_of(&after, place, before);
-            after.replace_range(range, "");
-        }
+        let after = without_places(text, &places);
         return judged(after, &names.iter().map(|name| (*name, None)).collect());
     }
     let mut gone: Vec<Range<usize>> = Vec::new();
