@@ -37,6 +37,7 @@ const WRITTEN: &[(&str, &[&str])] = &[
     ("shipped libraries", &["core", "string", "array", "bytes", "errors", "notifier", "queue", "time", "ui", "windows"]),
     ("what the line of a diagnostic starts with", &["error"]),
     ("the title of the issue of a report, which the maintainers read", &["Bug"]),
+    ("the system, as the text of a report names it", &[std::env::consts::OS]),
 ];
 
 /// The keys that `craft-menu` writes in the menus: what is left of a text is one of them, alone or after others that are held.
