@@ -1065,7 +1065,7 @@ pub enum Holds {
     Constant(String),
     /// Its default, as the text writes it.
     Default(String),
-    /// A hole, `?` (spec 5.1).
+    /// A hole, `?` (spec 5.1). On an output, that of a hole on a line of its own (`b = ?`), which a wire fills.
     Hole,
     /// A required input that the call leaves out (`LC2101`).
     Missing,

@@ -8679,6 +8679,14 @@ impl Content<'_> {
                         self.ide.edits.push((function.to_owned(), reply, None));
                     }
                 }
+                // A wire drawn back from an input dropped on the left edge of the structure that holds it (notation 2.6): one step.
+                Intent::AskInput { structure, within, name, y, to, arm, replace } => {
+                    if let Some(file) = file_of(view, function) {
+                        let wire = (to.as_str(), arm.as_deref(), replace);
+                        let reply = self.host.send("commands.batch", asked_input_batch(&file, (&structure, &within), (&name, y), wire));
+                        self.ide.edits.push((function.to_owned(), reply, None));
+                    }
+                }
                 // The `until` of a `for` (notation 2.6): a hole from its menu, a value from a wire.
                 Intent::AddUntil { structure, value } => {
                     let params = match value {
@@ -9324,6 +9332,24 @@ fn asked_output_batch(
         { "id": "wire.connect", "params": insert::with_arm(connect, arm) },
     ]);
     json!({ "commands": commands, "label": "Add output" })
+}
+
+/// The hole `name = ?` in the frame `within`, which enters `structure` at the height `y`, then its wire to the input `to` (of the arm, replacing),
+/// in one step.
+fn asked_input_batch(
+    file: &str,
+    (structure, within): (&str, &labcraft_editor::InFrame),
+    (name, y): (&str, i64),
+    (to, arm, replace): (&str, Option<&str>, bool),
+) -> Value {
+    let hole = insert::within(json!({ "file": file, "name": name, "value": "?" }), within);
+    let connect = json!({ "file": file, "from": name, "to": to, "replace": replace });
+    let commands = json!([
+        { "id": "constant.add", "params": hole },
+        { "id": "wire.enter", "params": { "file": file, "from": name, "structure": structure, "y": y } },
+        { "id": "wire.connect", "params": insert::with_arm(connect, arm) },
+    ]);
+    json!({ "commands": commands, "label": "Add input" })
 }
 
 /// A gesture of the canvas, as the session names it (architecture 12.5).

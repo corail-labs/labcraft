@@ -55,7 +55,7 @@ pub(super) fn screen_from(harness: &Harness<'_, State>, call: &str) -> impl Fn(e
 }
 
 /// The first terminal that `wanted` takes, on the screen.
-fn terminal(harness: &Harness<'_, State>, wanted: impl Fn(&labcraft_diagram::Port) -> bool) -> egui::Pos2 {
+pub(super) fn terminal(harness: &Harness<'_, State>, wanted: impl Fn(&labcraft_diagram::Port) -> bool) -> egui::Pos2 {
     let drawing = drawing(harness);
     let port = drawing.ports.iter().find(|port| wanted(port)).expect("the terminal");
     to_screen(harness)(egui::pos2(port.x as f32, port.y as f32) / 100.0)
@@ -80,7 +80,7 @@ fn scale(harness: &Harness<'_, State>) -> f32 {
 }
 
 /// The middle of the longest level segment of the wire that leaves the output `name`, in units.
-fn on_the_wire(drawing: &labcraft_diagram::Drawing, name: &str) -> egui::Pos2 {
+pub(super) fn on_the_wire(drawing: &labcraft_diagram::Drawing, name: &str) -> egui::Pos2 {
     let output = drawing.ports.iter().find(|port| !port.input && !port.notch && port.name == name).expect("the output");
     let wire = output.group.and_then(|group| drawing.groups[group].wire.as_ref()).expect("its wire");
     let level = wire.readers[0].1.windows(2).filter(|pair| pair[0].1 == pair[1].1);

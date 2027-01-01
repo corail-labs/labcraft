@@ -15,6 +15,7 @@ use crate::{CommandError, Config, Memory, Session, Shipped, Still, Workspace};
 mod entering;
 mod entries;
 mod given_names;
+mod holes;
 mod kept_entries;
 mod library;
 mod linking;

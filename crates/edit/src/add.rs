@@ -147,7 +147,8 @@ pub(crate) fn constant(
     body: &[Step],
     edited: &mut Edited,
 ) -> Result<(), EditError> {
-    let operand = read_named_constant(edit, judge, value)?;
+    // A hole with a name, which a wire fills later (9.1).
+    let operand = if value.trim() == labcraft_graph::HOLE { Operand::Hole(edit.id()) } else { read_named_constant(edit, judge, value)? };
     crate::imports::import_operand(edit, judge, &operand, name, edited)?;
     let named = match name {
         Some(text) => given(text, &taken(edit), "name")?,

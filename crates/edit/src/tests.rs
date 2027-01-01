@@ -420,7 +420,6 @@ fn a_constant_is_one_constant_of_the_language() {
     refused(EMPTY, constant("x"), "params.invalid");
     refused(EMPTY, constant("1 +"), "params.invalid");
     refused(EMPTY, constant("1\n    z = 2"), "params.invalid");
-    refused(EMPTY, constant("?"), "params.invalid");
     refused(EMPTY, constant("Point { x: 1, y: 2 }"), "params.invalid");
 }
 
@@ -3384,6 +3383,7 @@ fn a_junction_follows_the_trunk_and_not_another_branch() {
 
 mod block;
 mod fields;
+mod fill;
 mod fragment;
 mod frames;
 mod imports;

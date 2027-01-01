@@ -116,6 +116,35 @@ pub(crate) fn renamed(edit: &mut Edit, from: Name, to: Name) {
     }
 }
 
+/// The structures where an entry brings in the value `value` of `function`, by its id.
+pub(crate) fn of_value(edit: &Edit, function: &Function, value: Id) -> Vec<Loc> {
+    let entered: HashSet<Id> = edit.notches.values().filter(|notch| notch.value == value).map(|notch| notch.structure).collect();
+    if entered.is_empty() {
+        return Vec::new();
+    }
+    locs_by_id(function).into_iter().filter(|(id, _)| entered.contains(id)).map(|(_, loc)| loc).collect()
+}
+
+/// The notches of the value `from` are those of `to` from now on, at their heights; where `to` has an entry of its own, that one stays and the
+/// other goes.
+pub(crate) fn give(edit: &mut Edit, from: Id, (to, name): (Id, Name)) {
+    let own: HashSet<Id> = edit.notches.values().filter(|notch| notch.value == to && notch.name == name).map(|notch| notch.structure).collect();
+    let mut gone = HashSet::new();
+    for (item, notch) in &mut edit.notches {
+        if notch.value != from {
+            continue;
+        }
+        if own.contains(&notch.structure) {
+            gone.insert(*item);
+        }
+        (notch.value, notch.name) = (to, name);
+    }
+    edit.notches.retain(|item, _| !gone.contains(item));
+    if let Some(layout) = &mut edit.file.layout {
+        layout.items.retain(|item| !gone.contains(&item.id));
+    }
+}
+
 /// The value of the entry `item` has the name `to` where its structure is now: a command took the value out of structures.
 pub(crate) fn now_reads(edit: &mut Edit, item: Id, to: Name) {
     if let Some(notch) = edit.notches.get_mut(&item) {

@@ -283,6 +283,9 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 None if !structure && !name.is_empty() && !terminal.name.is_empty() => format!("{name}.{}", terminal.name),
                 None => String::new(),
             };
+            // Of a hole with a name, which a wire fills: not that of a line that gives an output of the function, which is an end by itself.
+            let is_hole = matches!(&node.kind, Kind::Constant { value, .. } if value.is_hole())
+                && bound.as_ref().is_some_and(|name| node.body != 0 || !context.function_outputs.contains(name.as_str()));
             let end = graph::End::Node { node: index, terminal: rank };
             let group = leaving.get(&(node.body, end)).copied().filter(|_| !from.is_empty());
             let port = Port {
@@ -313,7 +316,7 @@ pub(crate) fn build(context: &Context<'_, '_>, drawing: &mut Drawing) {
                 in_box: None,
                 opening: crate::Opening::Field,
                 enlarges: false,
-                holds: Holds::Nothing,
+                holds: if is_hole { Holds::Hole } else { Holds::Nothing },
                 value: bound.unwrap_or_default(),
                 in_parts: Vec::new(),
                 group,
@@ -871,10 +874,10 @@ pub fn wiring(drawing: &Drawing, from: usize) -> Vec<Option<Verdict>> {
 
 /// [`wiring`] of a wire that reads the field `field` of the value of the output `from` (notation 2.7, "A field of a
 /// struct"): each input judged as for a wire of the type of the field, as `wire.connect` judges a path (commands.md 9.11).
-/// Only an input that [`takes_field`] is an end of it.
+/// Only an input that [`takes_field`] is an end of it, or a hole with a name.
 pub fn field_wiring(drawing: &Drawing, from: usize, field: &FieldOf) -> Vec<Option<Verdict>> {
     let verdicts = wiring_as(drawing, from, Some(field));
-    verdicts.into_iter().zip(&drawing.ports).map(|(verdict, port)| verdict.filter(|_| takes_field(port))).collect()
+    verdicts.into_iter().zip(&drawing.ports).map(|(verdict, port)| verdict.filter(|_| takes_field(port) || crate::holes::is_hole(port))).collect()
 }
 
 /// Whether a field can go to `target` (commands.md 9.11): an input of a node, a carry or a value of an array included.
@@ -922,11 +925,13 @@ pub fn fields_for(drawing: &Drawing, source: &Port, target: &Port) -> Vec<FieldF
 }
 
 fn wiring_as(drawing: &Drawing, from: usize, field: Option<&FieldOf>) -> Vec<Option<Verdict>> {
-    judged(drawing, from, field, &drawing.ports)
+    let mut verdicts = judged(drawing, from, field, &drawing.ports);
+    crate::holes::judge_holes(drawing, from, field, &mut verdicts);
+    verdicts
 }
 
 /// What each of `ends`, ports of the drawing or that it would have, would do with a wire drawn from the port `from`, as [`wiring`] says.
-fn judged(drawing: &Drawing, from: usize, field: Option<&FieldOf>, ends: &[Port]) -> Vec<Option<Verdict>> {
+pub(crate) fn judged(drawing: &Drawing, from: usize, field: Option<&FieldOf>, ends: &[Port]) -> Vec<Option<Verdict>> {
     let Some(start) = drawing.ports.get(from) else { return vec![None; ends.len()] };
     let reading = field.filter(|_| !start.input);
     let graph = Dependencies::of(drawing);
@@ -1038,8 +1043,19 @@ fn stands_on_the_left(port: &Port) -> bool {
     if port.frame { !port.input } else { port.input && !port.order }
 }
 
+/// The heights of what [`stands_on_the_left`] of each structure, by the structure and its [`left_edge`]: that under the header and the tabs.
+pub(crate) fn heights_on_the_left(drawing: &Drawing) -> impl Fn(usize, (i64, i64, i64)) -> Vec<i64> + use<> {
+    let mut heights: HashMap<usize, Vec<i64>> = HashMap::new();
+    for port in drawing.ports.iter().filter(|port| stands_on_the_left(port)) {
+        if let Some(structure) = port.placed {
+            heights.entry(structure).or_default().push(port.y);
+        }
+    }
+    move |structure, (_, top, _)| heights.get(&structure).into_iter().flatten().copied().filter(|&y| y >= top).collect()
+}
+
 /// The left edge of the structure `node` under its header and its tabs, in hundredths: across, from the top down to the bottom.
-fn left_edge(drawing: &Drawing, node: &crate::Placed) -> (i64, i64, i64) {
+pub(crate) fn left_edge(drawing: &Drawing, node: &crate::Placed) -> (i64, i64, i64) {
     let in_tabs = drawing.arms.iter().any(|arm| arm.structure == node.key);
     let top = node.y + style::frame_header() + if in_tabs { style::tab_row() } else { 0 };
     (node.x, top, node.y + node.height)
@@ -1116,13 +1132,7 @@ pub fn entrances(drawing: &Drawing, from: usize) -> Vec<Entrance> {
     let made_by = values.made_by(source, &mut HashMap::new());
     let ahead = made_by.map(|node| (node, Dependencies::of(drawing).reaching(node)));
     let read = read_as(source);
-    // What stands on the left edge of each structure.
-    let mut heights: HashMap<usize, Vec<i64>> = HashMap::new();
-    for port in drawing.ports.iter().filter(|port| stands_on_the_left(port)) {
-        if let Some(structure) = port.placed {
-            heights.entry(structure).or_default().push(port.y);
-        }
-    }
+    let heights = heights_on_the_left(drawing);
     // The notch of the name on each structure.
     let mut already: HashMap<usize, usize> = HashMap::new();
     for (index, port) in drawing.ports.iter().enumerate() {
@@ -1168,19 +1178,19 @@ pub fn entrances(drawing: &Drawing, from: usize) -> Vec<Entrance> {
                 None => Notched::Not,
             };
             let edge = left_edge(drawing, node);
-            let taken = heights.get(&structure).into_iter().flatten().copied().filter(|&y| y >= edge.1).collect();
+            let taken = heights(structure, edge);
             Entrance { structure, edge, taken, within: arm_around(drawing, node), refusal, notch }
         })
         .collect()
 }
 
 /// The structures that a command names, each with its index in [`Drawing::placed`].
-fn named_structures(drawing: &Drawing) -> impl Iterator<Item = (usize, &crate::Placed)> {
+pub(crate) fn named_structures(drawing: &Drawing) -> impl Iterator<Item = (usize, &crate::Placed)> {
     drawing.placed.iter().enumerate().filter(|(_, node)| !node.holds.is_empty() && !node.name.is_empty())
 }
 
 /// The arm in tabs that holds `node`, the nearest one, by its index in [`Drawing::arms`].
-fn arm_around(drawing: &Drawing, node: &crate::Placed) -> Option<usize> {
+pub(crate) fn arm_around(drawing: &Drawing, node: &crate::Placed) -> Option<usize> {
     outward(drawing, node.body).find_map(|body| shown_by(drawing, body))
 }
 
@@ -1333,13 +1343,13 @@ pub fn constant_wiring(drawing: &Drawing, from: usize) -> Vec<Option<Verdict>> {
 
 /// The values of a drawing that a name gives in each body: the ports where a wire starts, notches left out, by body and
 /// name. The names of the lines that draw no node have no port: [`Values::made_by`] and [`Values::hides`] ask the drawing for them.
-struct Values<'a> {
+pub(crate) struct Values<'a> {
     drawing: &'a Drawing,
     by_name: HashMap<(usize, &'a str), Vec<&'a Port>>,
 }
 
 impl<'a> Values<'a> {
-    fn of(drawing: &'a Drawing) -> Values<'a> {
+    pub(crate) fn of(drawing: &'a Drawing) -> Values<'a> {
         let mut by_name: HashMap<(usize, &str), Vec<&Port>> = HashMap::new();
         for port in drawing.ports.iter().filter(|port| !port.input && !port.notch && !port.name.is_empty()) {
             by_name.entry((port.body, port.name.as_str())).or_default().push(port);
@@ -1594,6 +1604,11 @@ fn seen_from(chain: &[usize], values: &Values<'_>, source: &Port) -> Option<Resu
     let refusal =
         || Refusal { code: "wire.out_of_scope", message: format!("`{read}` cannot be seen from there: a value of the same name hides it (R-3)") };
     Some(if hidden { Err(refusal()) } else { Ok(()) })
+}
+
+/// Why `body` cannot read the value of `source` by its name, where it is in scope: a value of the same name hides it (R-3).
+pub(crate) fn judge_hidden(drawing: &Drawing, values: &Values<'_>, source: &Port, body: usize) -> Option<Refusal> {
+    seen_from(&chain(drawing, body), values, source)?.err()
 }
 
 /// The name by which a body reads `source`: a notch shows a path (`step.low`), which is read by its first name; `node.output` is no path.

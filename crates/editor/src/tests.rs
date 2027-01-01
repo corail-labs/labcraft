@@ -27,6 +27,7 @@ mod function_edge;
 mod gestures;
 mod hints;
 mod in_its_box;
+mod inward;
 mod lit;
 mod menus;
 mod named;

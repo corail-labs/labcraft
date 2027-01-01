@@ -21,7 +21,7 @@ use crate::{EditError, Edited, Judge, StructureOption};
 mod carry_type;
 mod inline;
 pub(crate) use carry_type::set_carry_type;
-pub(crate) use inline::inline_carry;
+pub(crate) use inline::{bodies_of, inline_carry, read_instead};
 
 /// The structure that `structure` names, and its statement.
 fn structure_at(edit: &Edit, text: &str) -> Result<(Loc, Statement), EditError> {

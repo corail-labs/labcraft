@@ -1148,6 +1148,15 @@ fn a_wire_with_a_unit_writes_the_unit_of_a_unitless() {
     gives_units(&unitless(""), connect("probe.volts", "n.x"), &unitless("probe.volts, [mV]"));
 }
 
+/// The same through a hole on a line of its own, which the wire fills (9.1).
+#[test]
+fn a_wire_to_a_hole_writes_the_unit_of_the_unitless_that_reads_it() {
+    let hole = |args: &str| unitless(args).replace("    n =", "    b = ?\n    n =");
+    gives_units(&hole("b"), connect("raw", "b"), &unitless("raw, [V]"));
+    gives_units(&hole("b"), connect("probe.volts", "b"), &unitless("probe.volts, [mV]"));
+    gives_units(&hole("b"), connect("bare", "b"), &unitless("bare"));
+}
+
 /// Issue #833: a unit already written is never changed, by its position or by its name.
 #[test]
 fn a_unit_already_written_stays() {

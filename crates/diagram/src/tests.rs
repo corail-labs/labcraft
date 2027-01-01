@@ -11,6 +11,7 @@ mod discs;
 mod entries;
 mod fields;
 mod function_edge;
+mod holes;
 mod leftward;
 mod notches;
 mod open;

@@ -516,7 +516,7 @@ pub(crate) struct Ends {
 }
 
 /// [`rename_in_layout`], where `renamed` says which ends of an entry follow.
-fn rename_ends(edit: &mut Edit, (from, to): (Name, Name), is_label: bool, renamed: impl Fn(Id) -> Ends) {
+pub(crate) fn rename_ends(edit: &mut Edit, (from, to): (Name, Name), is_label: bool, renamed: impl Fn(Id) -> Ends) {
     let Some(layout) = &mut edit.file.layout else { return };
     for item in &mut layout.items {
         let Ends { starts, ends } = renamed(item.id);

@@ -41,6 +41,7 @@ mod framing;
 mod ghost;
 mod hints;
 pub mod insertion;
+mod inward;
 mod lifting;
 mod lit;
 mod marked;
@@ -488,6 +489,18 @@ pub enum Intent {
         arm: Option<String>,
         replace: bool,
         accept_mismatch: bool,
+    },
+    /// A wire drawn back from the input `to` dropped on the left edge of a structure that holds it (notation 2.6, "A value asked from inside"): the
+    /// hole `name = ?` in the frame `within`, which enters the structure at the height `y`, then `wire.connect` from it, in one `commands.batch`.
+    /// `arm`: that of the `yield` that `to` is.
+    AskInput {
+        structure: String,
+        within: InFrame,
+        name: String,
+        y: i64,
+        to: String,
+        arm: Option<String>,
+        replace: bool,
     },
     /// `structure.add_until` of a `for` (notation 2.6, commands.md 9.10): "Add until" of its menu, with a hole; a wire of a
     /// `bool` dropped in the corner of its inner right edge, with `value`.
@@ -3047,11 +3060,11 @@ impl Canvas {
             }
             return;
         }
-        // So does the right edge of a structure that a wire drawn back from an input asks an output of.
-        if let Some(does) = wiring.asking.as_ref().and_then(|asking| Some(asking.does(drawing.ports.get(from)?, rules))) {
-            match does {
-                Err(refusal) => input.intents.push(Intent::Say(Said::message(refusal.message))),
-                Ok(_) => self.drop_wire(drawing, rules, input, &visible),
+        // So does the edge of a structure that a wire drawn back from an input asks for its value.
+        if let Some(refusal) = wiring.asks.as_ref().and_then(|asks| Some(asks.refusal(drawing.ports.get(from)?, rules))) {
+            match refusal {
+                Some(refusal) => input.intents.push(Intent::Say(Said::message(refusal.message))),
+                None => self.drop_wire(drawing, rules, input, &visible),
             }
             return;
         }
@@ -3167,9 +3180,9 @@ impl Canvas {
             }
             return;
         }
-        if let Some(asking) = &wiring.asking {
+        if let Some(asks) = &wiring.asks {
             let Some(port) = drawing.ports.get(wiring.from) else { return };
-            let intent = match asking.intent(drawing, port, rules) {
+            let intent = match asks.intent(drawing, port, rules) {
                 Some(Ok(intent)) => intent,
                 Some(Err(refusal)) => return input.intents.push(Intent::Say(Said::message(refusal.message))),
                 None => return,
@@ -3177,7 +3190,7 @@ impl Canvas {
             if !wiring.bends.is_empty() {
                 input.intents.push(Intent::Tip(bends_left_out(wiring.bends.len())));
             }
-            let retracts = asking.replaces_a_wire(port) && !self.reduced_motion;
+            let retracts = asks.replaces_a_wire(port) && !self.reduced_motion;
             self.retract = retracts.then(|| Retract::of(drawing, wiring.from)).flatten();
             input.intents.push(intent);
             wiring.state = wiring::State::Asked;
@@ -3555,10 +3568,10 @@ impl Canvas {
                 (None, true) => takers.first(),
                 (None, false) => takers.last(),
             };
-            (wiring.over, wiring.notch, wiring.entry, wiring.exit, wiring.asking) = (next.copied(), None, None, None, None);
+            (wiring.over, wiring.notch, wiring.entry, wiring.exit, wiring.asks) = (next.copied(), None, None, None, None);
             self.edge_scroll.keys_lead();
-            if let Some(port) = wiring.over.and_then(|over| drawing.ports.get(over)) {
-                wiring.at = wiring::centre(port);
+            if let Some(at) = wiring.over.and_then(|over| wiring.reaches(drawing, over)) {
+                wiring.at = at;
             }
             return true;
         }
@@ -4547,7 +4560,7 @@ impl Canvas {
                 if port.latent {
                     paint_latent_order(painter, drawing, port, zoom, muted, &screen);
                 }
-                painter.circle_stroke(screen(wiring::centre(port)), 5.0 * zoom, ring);
+                painter.circle_stroke(screen(wiring.reaches(drawing, at).unwrap_or(wiring::centre(port))), 5.0 * zoom, ring);
             }
         }
         // The inner right edge of the frame that holds the value: what a drop there would make (notation 2.7).
@@ -4584,11 +4597,11 @@ impl Canvas {
         {
             paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), says.to_owned(), select);
         }
-        // The right edge of a structure that it asks an output of (notation 2.6, "An output asked from outside").
-        let asking = wiring.asking.as_ref().zip(drawing.ports.get(wiring.from));
+        // The edge of a structure that it asks for its value (notation 2.6, "An output asked from outside" and "A value asked from inside").
+        let asks = wiring.asks.as_ref().zip(drawing.ports.get(wiring.from));
         if wiring.state != wiring::State::Asked
-            && let Some((asking, input)) = asking
-            && let Some(says) = asking::paint(painter, asking, input, rules, (theme, zoom), &screen)
+            && let Some((asks, input)) = asks
+            && let Some(says) = asks.paint(painter, input, rules, (theme, zoom), &screen)
         {
             paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), says, select);
         }
@@ -4610,7 +4623,7 @@ impl Canvas {
             Some(wiring::Drop::Refused(refusal)) => Some(refusal),
             _ => match wiring.entry.as_ref().map(|entry| entry.does(rules.alt)) {
                 Some(entering::Does::Refused(refusal)) => Some(refusal.clone()),
-                _ => asking.and_then(|(asking, input)| asking.does(input, rules).err()),
+                _ => asks.and_then(|(asks, input)| asks.refusal(input, rules)),
             },
         };
         let carried = carried.filter(|_| refused.is_none());
@@ -4800,6 +4813,7 @@ fn describe_port(drawing: &Drawing, port: &labcraft_diagram::Port, node: &str) -
         Holds::Wire if port.input => tf!("wired from {value}", value = port.value),
         Holds::Constant(constant) => tf!("constant {constant}", constant),
         Holds::Default(default) => tf!("default {default}", default),
+        Holds::Hole if !port.input => tl!("a hole, which a wire fills").to_owned(),
         Holds::Hole | Holds::Missing => tl!("required input, not wired").to_owned(),
         Holds::Wire | Holds::Nothing => String::new(),
     };

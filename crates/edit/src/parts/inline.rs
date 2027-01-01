@@ -1,7 +1,7 @@
 //! `structure.inline_carry` (#808): the way back of "Make it a carry" (#785). A carry of a loop gives way to its initial
 //! value, which what read the carry in the body reads.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use labcraft_check::{NoNotch, carry_is_no_notch};
 use labcraft_graph::{ClauseKind, Id, LayoutKind, NodeRef, Operand, OrderRef, Path, Rhs, Statement, StatementKind, Target, Terminal, TerminalRef};
@@ -12,7 +12,7 @@ use crate::delete::{Reader, forget_in_layout, label_readers, readers, take_out};
 use crate::fragment::{Asked, of_these_wires, one_per_wire};
 use crate::model::Edit;
 use crate::names::{fresh, rename_after, rename_sources, taken_for_a_value};
-use crate::places::{args_mut, operand_mut, reads, rename_read, slots};
+use crate::places::{Slot, args_mut, operand_mut, reads, rename_read, slots};
 use crate::scope::{self, Bound, Loc, Value};
 use crate::{EditError, Edited, Judge};
 
@@ -160,6 +160,22 @@ fn is_a_value(function: &labcraft_graph::Function, name: Name, loc: &Loc) -> boo
         || function.signature.outputs.iter().any(|output| output.name == name)
 }
 
+/// The bodies that the readers `found` see from, as [`seen_from`] gives that of one: the slots of each statement are listed once.
+pub(crate) fn bodies_of(function: &labcraft_graph::Function, found: &[Reader]) -> HashSet<scope::BodyPath> {
+    let mut known: HashMap<&Loc, HashMap<Slot, scope::BodyPath>> = HashMap::new();
+    let mut body_of = |reader| match reader {
+        &Reader::Slot(ref at, slot) => {
+            let listed = known.entry(at).or_insert_with(|| {
+                let statement = scope::statement(function, at);
+                statement.map(|statement| slots(statement, at).into_iter().collect()).unwrap_or_default()
+            });
+            listed.get(&slot).unwrap_or(&at.body).clone()
+        }
+        Reader::After(at) | Reader::Source(at, _) => at.body.clone(),
+    };
+    found.iter().map(&mut body_of).collect()
+}
+
 /// The body that a reader sees from: that of its statement, or for a `yield` that of its arm.
 fn seen_from(function: &labcraft_graph::Function, reader: &Reader) -> Vec<scope::Step> {
     match reader {
@@ -197,8 +213,8 @@ fn refuse_hidden(
     Err(EditError::invalid("carry", carry_is_no_notch(&crate::cut(edit.text(name)), NoNotch::Hidden(&outer))))
 }
 
-/// Each reader of the carry `name` reads `to` instead: `acc` becomes `k`, or `step.low`, and `acc.margin` `step.low.margin`.
-fn read_instead(edit: &mut Edit, found: &[Reader], name: Name, to: &Path) -> Result<(), EditError> {
+/// Each reader `found` of the value `name`, a carry or a hole, reads `to` instead: `acc` becomes `k`, or `step.low`, and `acc.margin` `step.low.margin`.
+pub(crate) fn read_instead(edit: &mut Edit, found: &[Reader], name: Name, to: &Path) -> Result<(), EditError> {
     let mut fits = true;
     let function = edit.body_function_mut()?;
     for reader in found {

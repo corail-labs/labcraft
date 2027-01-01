@@ -6342,6 +6342,8 @@ mod help_pages;
 mod in_its_box;
 #[path = "window/inspector.rs"]
 mod inspector;
+#[path = "window/inward.rs"]
+mod inward;
 #[path = "window/kinds.rs"]
 mod kinds;
 #[path = "window/lit.rs"]

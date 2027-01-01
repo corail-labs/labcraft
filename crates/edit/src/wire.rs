@@ -43,6 +43,8 @@ pub(crate) enum End {
     NewArg { loc: Loc, param: usize, variadic: Option<usize> },
     /// The `after:` of a call (R-15).
     After(Loc),
+    /// A hole on a line of its own, `b = ?`, which the wire fills ([`crate::fill`]).
+    Hole(Loc),
     /// A field of the template of a `string.format` that the call does not give yet, by its name (spec 5.4).
     Field { loc: Loc, field: String },
     /// An output of the function, a terminal of its frame.
@@ -63,6 +65,7 @@ impl End {
             End::Slot(loc, _)
             | End::NewArg { loc, .. }
             | End::After(loc)
+            | End::Hole(loc)
             | End::Field { loc, .. }
             | End::Next { loc, .. }
             | End::NewYield { loc, .. } => Some(loc),
@@ -316,15 +319,17 @@ fn output_fields(edit: &Edit, judge: &dyn Judge, function: &Function, found: Nod
 /// Whether a field may go to `end` (commands.md 9.11): an input of a node or of a structure, such as the `in` of a `for`;
 /// not a terminal of a frame (`collect`, `last`, `until`, `yield`, `next`), an `after:`, an output of the function, nor a
 /// new output of a structure. The drawing holds the same rule (`labcraft_diagram::takes_field`).
-fn takes_a_field(function: &Function, end: &End) -> bool {
+pub(crate) fn takes_a_field(function: &Function, end: &End) -> bool {
     let sets_a_carry = |loc: &Loc| match scope::statement(function, loc).map(|statement| &statement.kind) {
         Some(StatementKind::Binding { targets, .. }) => targets.iter().any(|target| matches!(target, Target::Next(..))),
         _ => false,
     };
+    let gives_an_output =
+        |loc: &Loc| scope::statement(function, loc).is_some_and(|line| scope::gives_an_output(loc, line, &scope::output_names(function)));
     match end {
         End::Slot(_, Slot::Collect | Slot::Until | Slot::Yield { .. }) => false,
-        End::Slot(loc, Slot::Value) => !sets_a_carry(loc),
-        End::Slot(..) | End::NewArg { .. } | End::Field { .. } => true,
+        End::Slot(loc, Slot::Value) => !sets_a_carry(loc) && !gives_an_output(loc),
+        End::Slot(..) | End::NewArg { .. } | End::Field { .. } | End::Hole(_) => true,
         End::After(_) | End::Output(_) | End::Next { .. } | End::NextBound { .. } | End::NewYield { .. } => false,
     }
 }
@@ -353,7 +358,13 @@ pub(crate) fn connect(
     };
     let from = from.as_str();
     let function = edit.body_function()?.clone();
-    let end = resolve_end(edit, judge, &function, &InputName::parse(to, "to")?, Some(from), arm)?;
+    let to_name = InputName::parse(to, "to")?;
+    let end = match resolve_end(edit, judge, &function, &to_name, Some(from), arm) {
+        Err(error) if error.code == "edit.unknown" && arm.is_none() => {
+            crate::fill::hole_named(edit, &function, &to_name).map(End::Hole).ok_or(error)?
+        }
+        end => end?,
+    };
     if !rest.is_empty() && !takes_a_field(&function, &end) {
         return Err(EditError::invalid(
             "from",
@@ -413,7 +424,19 @@ pub(crate) fn connect(
         )
         .of("to"));
     }
+    // The type of what the wire carries, for the unit of a `core.unitless` that reads it (#833).
+    let carried = |edit: &Edit, value: &Value| {
+        if rest.is_empty() {
+            Some(type_now(edit, judge, value).shown)
+        } else {
+            known.as_ref().and_then(|known| known.fields.iter().find(|field| field.path == rest)).map(|field| field.ty.clone())
+        }
+    };
     match &end {
+        End::Hole(loc) => {
+            let Start::Value(value) = &start else { return Err(EditError::internal("a label to a hole")) };
+            crate::fill::fill(edit, judge, (loc, to), (value, &fields), &carried, edited)?;
+        }
         End::Output(output) => {
             let Start::Value(value) = &start else { return Err(EditError::internal("a label to an output")) };
             to_output(edit, judge, value, *output, replace, edited)?;
@@ -493,13 +516,7 @@ pub(crate) fn connect(
     }
     // A `core.unitless` without a unit takes that of the wire on `x`, the one input of it that a wire reaches (#833).
     if let (End::Slot(loc, _) | End::NewArg { loc, .. }, Start::Value(value)) = (&end, &start) {
-        crate::rename::unit_from_wire(edit, judge, loc, |edit| {
-            if rest.is_empty() {
-                Some(type_now(edit, judge, value).shown)
-            } else {
-                known.as_ref().and_then(|known| known.fields.iter().find(|field| field.path == rest)).map(|field| field.ty.clone())
-            }
-        })?;
+        crate::rename::unit_from_wire(edit, judge, loc, |edit| carried(edit, value))?;
     }
     // A field that its value does not have, past what its type lists (`LC2006`).
     if !fields.is_empty()
@@ -1791,7 +1808,7 @@ fn reader_body(function: &Function, end: &End) -> BodyPath {
         End::Slot(loc, slot) => scope::statement(function, loc)
             .and_then(|statement| slots(statement, loc).into_iter().find(|(found, _)| found == slot).map(|(_, seen_in)| seen_in))
             .unwrap_or_else(|| loc.body.clone()),
-        End::NewArg { loc, .. } | End::After(loc) | End::Field { loc, .. } | End::NextBound { loc, .. } => loc.body.clone(),
+        End::NewArg { loc, .. } | End::After(loc) | End::Hole(loc) | End::Field { loc, .. } | End::NextBound { loc, .. } => loc.body.clone(),
         End::Next { loc, .. } => loc.sub(0),
         End::NewYield { loc, arm } => loc.sub(*arm),
         End::Output(_) => Vec::new(),
@@ -1837,19 +1854,19 @@ pub(crate) fn resolve_end(
     if *part == Part::Alone {
         let found = gathers(edit, function, node_name);
         if !found.is_empty() {
-            return alone(edit, judge, function, node_name, found);
+            return alone(edit, judge, function, (node_name, from.is_some()), found);
         }
     }
     node_end(edit, judge, function, node_name, part, node(edit, function, node_name, "to")?)
 }
 
 /// The one `collect` or `last` of `found`, which `name` names, unless the name is also that of a node which takes a wire by its name alone
-/// (9.2, "Names that fail"): each of them has a line that names it.
-fn alone(edit: &Edit, judge: &dyn Judge, function: &Function, name: &NodeName, mut found: Vec<Loc>) -> Result<End, EditError> {
+/// (9.2, "Names that fail"), a hole that it fills included (`wire`): each of them has a line that names it.
+fn alone(edit: &Edit, judge: &dyn Judge, function: &Function, (name, wire): (&NodeName, bool), mut found: Vec<Loc>) -> Result<End, EditError> {
     let loops = found.iter().map(loop_of).collect::<Result<Vec<Loc>, EditError>>()?;
-    let nodes = crate::refs::find_nodes(edit, function, name)
-        .into_iter()
-        .filter(|loc| !loops.contains(loc) && node_end(edit, judge, function, name, &Part::Alone, loc.clone()).is_ok());
+    let takes_it =
+        |loc: &Loc| node_end(edit, judge, function, name, &Part::Alone, loc.clone()).is_ok() || (wire && crate::fill::is_a_named_hole(function, loc));
+    let nodes = crate::refs::find_nodes(edit, function, name).into_iter().filter(|loc| !loops.contains(loc) && takes_it(loc));
     found.extend(nodes);
     if let [one] = found.as_slice() {
         return Ok(End::Slot(one.clone(), Slot::Collect));
@@ -2445,19 +2462,20 @@ fn unseen(function: &Function, from: &str, value: &Value, reader: &[scope::Step]
 /// Whether wiring what the statement `made_by` makes into the statement at `reader` closes a cycle (spec 5.2): that
 /// statement holds the reader, or depends on it, in its body.
 pub(crate) fn closes_a_cycle(function: &Function, made_by: &Loc, reader: &Loc) -> bool {
+    closes_a_cycle_with_one(function, made_by, std::slice::from_ref(reader))
+}
+
+/// [`closes_a_cycle`] for one of `readers` at least, in one walk.
+pub(crate) fn closes_a_cycle_with_one(function: &Function, made_by: &Loc, readers: &[Loc]) -> bool {
     let body_path = &made_by.body;
-    let holder = if &reader.body == body_path {
-        reader.index
-    } else {
-        match reader.body.get(body_path.len()) {
-            Some(step) if reader.body.starts_with(body_path) => step.stmt,
-            _ => return false,
+    let holder = |reader: &Loc| {
+        if &reader.body == body_path {
+            return Some(reader.index);
         }
+        reader.body.get(body_path.len()).filter(|_| reader.body.starts_with(body_path)).map(|step| step.stmt)
     };
-    if holder == made_by.index {
-        return true;
-    }
-    reaches(function, body_path, vec![made_by.index], holder)
+    let holders: HashSet<usize> = readers.iter().filter_map(holder).collect();
+    !holders.is_empty() && reaches(function, body_path, vec![made_by.index], &holders)
 }
 
 /// Whether the statement at `at` reads, deep, what depends on itself in its body (spec 5.2): a structure made around
@@ -2487,12 +2505,12 @@ pub(crate) fn depends_on_itself(function: &Function, at: &Loc) -> bool {
         })
         .map(|(index, _)| index)
         .collect();
-    reaches(function, &at.body, starts, at.index)
+    reaches(function, &at.body, starts, &HashSet::from([at.index]))
 }
 
-/// Whether a walk from the lines `starts` of a body, through what each reads of the others, deep, reaches the line
-/// `holder`.
-fn reaches(function: &Function, body_path: &[scope::Step], starts: Vec<usize>, holder: usize) -> bool {
+/// Whether a walk from the lines `starts` of a body, through what each reads of the others, deep, reaches one of the
+/// lines `holders`.
+fn reaches(function: &Function, body_path: &[scope::Step], starts: Vec<usize>, holders: &HashSet<usize>) -> bool {
     let Some(body) = scope::body(function, body_path) else { return false };
     // What each line of the body reads of the others, deep. In the body of the function, reading a name that is an input
     // and an output reads the input: the line `err = …` binds the output (R-2), and no line reads it.
@@ -2511,7 +2529,7 @@ fn reaches(function: &Function, body_path: &[scope::Step], starts: Vec<usize>, h
     let mut seen = HashSet::new();
     let mut pending = starts;
     while let Some(index) = pending.pop() {
-        if index == holder {
+        if holders.contains(&index) {
             return true;
         }
         if !seen.insert(index) {

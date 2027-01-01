@@ -7,6 +7,7 @@ use kit_i18n::tf;
 use labcraft_diagram::{Drawing, Exit, Holds, Port, Refusal, goes_on_the_bottom_line, occupied, refusal_of_an_array, right_edge, style};
 
 use crate::entering::{self, Side};
+use crate::inward::{self, Inward};
 use crate::parts::Sign;
 use crate::wiring::{self, Rules};
 use crate::{Intent, Made, Theme, signature};
@@ -67,6 +68,11 @@ impl Asking {
     pub fn end(&self, input: &Port, rules: Rules) -> Option<Pos2> {
         let shows = self.does(input, rules).is_ok_and(|gives| self.height(gives.sign).is_some());
         shows.then(|| self.at + Vec2::new(entering::terminal_at(), 0.0))
+    }
+
+    /// How far the edge is from `at`, across, in units.
+    pub fn away(&self, at: Pos2) -> f32 {
+        (at.x - self.at.x).abs()
     }
 
     /// What a drop there asks for `input`, or why it is refused.
@@ -151,7 +157,7 @@ pub(crate) fn under(
 
 /// Paints what a drop on `asking` would make: the edge lit, and the square to come with its sign, where it has a height. What to say beside the
 /// pointer; none when the drop is refused.
-pub(crate) fn paint(
+fn paint(
     painter: &egui::Painter,
     asking: &Asking,
     input: &Port,
@@ -166,4 +172,64 @@ pub(crate) fn paint(
         entering::paint_square(painter, screen(asking.at), sign.lines(), Side::Right, (theme, zoom));
     }
     Some(asking.says(sign, rules))
+}
+
+/// The edge of a structure under a wire drawn back from an input, which asks that structure for the value.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Asks {
+    /// The right edge of a structure outside of the input: an output of it.
+    Output(Asking),
+    /// The left edge of a structure around the input: an input of it.
+    Input(Inward),
+}
+
+impl Asks {
+    /// The nearer one to `at` of the two that are within reach, as in a narrow structure.
+    pub fn nearer(at: Pos2, asking: Option<Asking>, inward: Option<Inward>) -> Option<Asks> {
+        match (asking, inward) {
+            (Some(asking), Some(inward)) if asking.away(at) < inward.away(at) => Some(Asks::Output(asking)),
+            (_, Some(inward)) => Some(Asks::Input(inward)),
+            (asking, None) => asking.map(Asks::Output),
+        }
+    }
+
+    /// Why a drop there writes nothing for `input`, with the modifiers and the settings `rules`.
+    pub fn refusal(&self, input: &Port, rules: Rules) -> Option<Refusal> {
+        match self {
+            Asks::Output(asking) => asking.does(input, rules).err(),
+            Asks::Input(inward) => inward.refusal(input, rules),
+        }
+    }
+
+    /// Where the wire ends as it shows, in units; none when no square shows there.
+    pub fn end(&self, input: &Port, rules: Rules) -> Option<Pos2> {
+        match self {
+            Asks::Output(asking) => asking.end(input, rules),
+            Asks::Input(inward) => inward.end(input, rules),
+        }
+    }
+
+    /// What a drop there asks for `input`, or why it is refused.
+    pub fn intent(&self, drawing: &Drawing, input: &Port, rules: Rules) -> Option<Result<Intent, Refusal>> {
+        match self {
+            Asks::Output(asking) => asking.intent(drawing, input, rules),
+            Asks::Input(inward) => inward.intent(drawing, input, rules),
+        }
+    }
+
+    /// Whether the drop takes the place of a wire, which then retracts.
+    pub fn replaces_a_wire(&self, input: &Port) -> bool {
+        match self {
+            Asks::Output(asking) => asking.replaces_a_wire(input),
+            Asks::Input(inward) => inward.replaces_a_wire(input),
+        }
+    }
+
+    /// Paints what a drop there would make. What to say beside the pointer; none when the drop is refused.
+    pub fn paint(&self, painter: &egui::Painter, input: &Port, rules: Rules, look: (Theme, f32), screen: &dyn Fn(Pos2) -> Pos2) -> Option<String> {
+        match self {
+            Asks::Output(asking) => paint(painter, asking, input, rules, look, screen),
+            Asks::Input(inward) => inward::paint(painter, inward, input, rules, look, screen).map(str::to_owned),
+        }
+    }
 }

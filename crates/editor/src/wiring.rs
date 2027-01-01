@@ -11,12 +11,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use labcraft_diagram::{
-    Drawing, Entrance, Exit, FieldFit, FieldOf, Holds, Port, Refusal, Verdict, Wants, constant_wiring, entrances, exits, field_wiring, fields_for,
-    occupied, refusal_of, type_asked, value_of, wants, wiring,
+    Drawing, Entrance, Exit, FieldFit, FieldOf, Filled, Holds, Inlet, Port, Refusal, Verdict, Wants, constant_wiring, entrances, exits, field_wiring,
+    fields_for, filled_as, inlets, occupied, refusal_of, type_asked, value_of, wants, wiring,
 };
 
-use crate::asking::{self, Asking};
+use crate::asking::{self, Asks};
 use crate::entering::{self, Does, Entry};
+use crate::inward;
 
 /// A terminal within this many units of the pointer takes a wire dropped there *(proposed)*, or 10 points on the screen
 /// when that is more.
@@ -95,10 +96,14 @@ pub(crate) struct Wiring {
     pub exit: Option<Pos2>,
     /// What each structure would do with it there, asked at the first left edge that the pointer meets.
     pub entrances: OnceCell<Vec<Entrance>>,
-    /// The right edge of a structure under the pointer that a wire drawn back from an input asks an output of ([`crate::asking`]).
-    pub asking: Option<Asking>,
+    /// The edge of a structure under the pointer that a wire drawn back from an input asks for its value.
+    pub asks: Option<Asks>,
     /// What each structure would do with it there, worked out once, the first time that it goes off the terminals.
     pub askable: OnceCell<Vec<Exit>>,
+    /// What each structure would do with it there, asked as `askable`.
+    pub inlets: OnceCell<Vec<Inlet>>,
+    /// The input that the wire fills by each hole of a line (`b = ?`), by the output of that line; none for a wire from an input.
+    pub holes: HashMap<usize, Filled>,
 }
 
 /// The fields of a struct offered to a terminal, in the order of their declaration.
@@ -350,7 +355,8 @@ impl Wiring {
     pub fn new(drawing: &Drawing, from: usize, at: Pos2, state: State) -> Option<Wiring> {
         let start = drawing.ports.get(from).filter(|port| !port.name.is_empty())?;
         let verdicts = wiring(drawing, from);
-        let field_fits = offered_fields(drawing, start, &verdicts);
+        let holes = if start.input { HashMap::new() } else { filled_as(drawing) };
+        let field_fits = offered_fields(drawing, start, &verdicts, &holes);
         Some(Wiring {
             from,
             taken: Taken::Nothing,
@@ -371,8 +377,10 @@ impl Wiring {
             entry: None,
             exit: None,
             entrances: OnceCell::new(),
-            asking: None,
+            asks: None,
             askable: OnceCell::new(),
+            inlets: OnceCell::new(),
+            holes,
         })
     }
 
@@ -392,24 +400,26 @@ impl Wiring {
         if let Some(exit) = self.exit {
             self.notch = Some(exit - Vec2::new(entering::terminal_at(), 0.0));
         }
-        self.asking = self.find_asking(drawing, reach, visible);
+        self.asks = self.find_asks(drawing, reach, visible);
     }
 
     /// Ends the wire on the square that it asks of a structure, which Alt changes under a pointer that stays still.
     pub fn end_on_the_square(&mut self, drawing: &Drawing, rules: Rules) {
-        if let Some((asking, input)) = self.asking.as_ref().zip(drawing.ports.get(self.from)).filter(|_| self.state != State::Asked) {
-            self.notch = asking.end(input, rules);
+        if let Some((asks, input)) = self.asks.as_ref().zip(drawing.ports.get(self.from)).filter(|_| self.state != State::Asked) {
+            self.notch = asks.end(input, rules);
         }
     }
 
-    /// The right edge of a structure under the pointer that a new wire from an input asks an output of; not beside a terminal, which takes the wire
-    /// first.
-    fn find_asking(&self, drawing: &Drawing, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Asking> {
+    /// The edge of a structure under the pointer that a new wire from an input asks for its value: the right edge of one outside, for an output, or the
+    /// left edge of one around, for an input. Not beside a terminal, which takes the wire first.
+    fn find_asks(&self, drawing: &Drawing, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Asks> {
         let input = drawing.ports.get(self.from).filter(|port| port.input)?;
         if self.over.is_some() || self.taken != Taken::Nothing {
             return None;
         }
-        asking::under(drawing, self.askable.get_or_init(|| exits(drawing, self.from)), input, (self.at, reach), visible)
+        let asking = asking::under(drawing, self.askable.get_or_init(|| exits(drawing, self.from)), input, (self.at, reach), visible);
+        let inward = inward::under(drawing, self.inlets.get_or_init(|| inlets(drawing, self.from)), (self.at, reach), visible);
+        Asks::nearer(self.at, asking, inward)
     }
 
     /// The left edge of a structure under the pointer, within `reach`, that a new wire from an output, or a branch, can go to; not beside a
@@ -594,8 +604,10 @@ impl Wiring {
             entry: None,
             exit: None,
             entrances: OnceCell::new(),
-            asking: None,
+            asks: None,
             askable: OnceCell::new(),
+            inlets: OnceCell::new(),
+            holes: HashMap::new(),
         })
     }
 
@@ -628,8 +640,10 @@ impl Wiring {
                 entry: None,
                 exit: None,
                 entrances: OnceCell::new(),
-                asking: None,
+                asks: None,
                 askable: OnceCell::new(),
+                inlets: OnceCell::new(),
+                holes: filled_as(drawing),
             });
         }
         let named = |at: &usize| drawing.ports.get(*at).is_some_and(|reader| !reader.name.is_empty());
@@ -681,8 +695,10 @@ impl Wiring {
             entry: None,
             exit: None,
             entrances: OnceCell::new(),
-            asking: None,
+            asks: None,
             askable: OnceCell::new(),
+            inlets: OnceCell::new(),
+            holes: HashMap::new(),
         })
     }
 
@@ -855,6 +871,10 @@ impl Wiring {
     /// A wire that leaves a loop (`through`) keeps none: past its passage, its value has a name that the command gives.
     pub fn routes(&self, drawing: &Drawing, port: usize, through: &[&str]) -> (Vec<Route>, usize) {
         let (Some(start), Some(end)) = (drawing.ports.get(self.from), drawing.ports.get(port)) else { return (Vec::new(), self.bends.len()) };
+        // The wires of a hole keep their own routes.
+        if self.holes.contains_key(&port) {
+            return (Vec::new(), self.bends.len());
+        }
         let (source, reader) = if start.input { (end, start) } else { (start, end) };
         // An output without a name gets one from the command: the drawing cannot name its wire.
         if source.value.is_empty() {
@@ -1010,8 +1030,8 @@ impl Wiring {
             .iter()
             .enumerate()
             .filter(|(index, port)| visible(port.within) && Some(*index) != start)
-            .filter(|(index, port)| self.verdicts.get(*index).is_some_and(Option::is_some) && distance(port, at) <= reach)
-            .min_by(|a, b| nearer(a.1, b.1, at))
+            .filter(|(index, port)| self.verdicts.get(*index).is_some_and(Option::is_some) && self.away(drawing, (*index, port)) <= reach)
+            .min_by(|a, b| self.away(drawing, *a).total_cmp(&self.away(drawing, *b)).then_with(|| nearer(a.1, b.1, at)))
             .map(|(index, _)| index);
         self.notch = None;
         // No terminal there: a notch on the edge of a structure stands for the value that enters by it.
@@ -1023,15 +1043,35 @@ impl Wiring {
         }
     }
 
+    /// How far the pointer is from the end `index` of the wire, as [`distance`]; none on the pill of a hole that it fills.
+    fn away(&self, drawing: &Drawing, (index, port): (usize, &Port)) -> f32 {
+        match self.pill_of(drawing, index) {
+            Some(pill) => pill.distance_to_pos(self.at),
+            None => distance(port, self.at),
+        }
+    }
+
+    /// The pill of the hole `index`, in units, when the wire fills it.
+    fn pill_of(&self, drawing: &Drawing, index: usize) -> Option<egui::Rect> {
+        crate::select::node_rect(drawing, self.holes.get(&index)?.input.placed?)
+    }
+
+    /// Where the wire reaches the terminal `index`, in units: its centre; for a hole that it fills, whose terminal is on the other side, the middle
+    /// of the left side of its pill.
+    pub fn reaches(&self, drawing: &Drawing, index: usize) -> Option<Pos2> {
+        let port = centre(drawing.ports.get(index)?);
+        Some(self.pill_of(drawing, index).map_or(port, |pill| Pos2::new(pill.left(), port.y)))
+    }
+
     /// Where the wire ends as it shows: at the terminal or the notch it snaps to, else at the pointer.
     fn end(&self, drawing: &Drawing) -> Pos2 {
-        self.notch.or_else(|| self.over.and_then(|over| drawing.ports.get(over)).map(centre)).unwrap_or(self.at)
+        self.notch.or_else(|| self.over.and_then(|over| self.reaches(drawing, over))).unwrap_or(self.at)
     }
 
     /// What a drop on `port` would do.
     pub fn drop_on(&self, drawing: &Drawing, port: usize, rules: Rules) -> Option<Drop> {
         let verdict = self.verdicts.get(port)?.as_ref()?;
-        let target = drawing.ports.get(port)?;
+        let target = self.end_of(drawing, port)?;
         // The input that the wire reaches, whichever end the gesture holds; for Ctrl and a drag on an output, its readers,
         // which it replaces.
         let input = if target.input { target } else { drawing.ports.get(self.from)? };
@@ -1048,12 +1088,24 @@ impl Wiring {
         Some(match (verdict, offers) {
             (Verdict::Refused { .. }, Some(_)) if refused_without_alt(holds) => Drop::Refused(occupied(input)),
             (Verdict::Refused { .. }, Some(offers)) => Drop::Field { replace: holds, offers },
-            (verdict, _) => self.drop_of(drawing, verdict, (source, input), holds, rules)?,
+            (verdict, _) => self.drop_of(drawing, (port, verdict), (source, input), holds, rules)?,
         })
     }
 
-    /// What a drop does on a terminal of this verdict that offers no field: `source` and `input`, the ends of the wire.
-    fn drop_of(&self, drawing: &Drawing, verdict: &Verdict, (source, input): (&Port, &Port), holds: bool, rules: Rules) -> Option<Drop> {
+    /// The terminal `port` as an end of the wire: for a hole that the wire fills, the input that the hole stands for.
+    fn end_of<'a>(&'a self, drawing: &'a Drawing, port: usize) -> Option<&'a Port> {
+        self.holes.get(&port).map(|hole| &hole.input).or_else(|| drawing.ports.get(port))
+    }
+
+    /// What a drop does on the terminal `port`, of this verdict, that offers no field: `source` and `input`, the ends of the wire.
+    fn drop_of(
+        &self,
+        drawing: &Drawing,
+        (port, verdict): (usize, &Verdict),
+        (source, input): (&Port, &Port),
+        holds: bool,
+        rules: Rules,
+    ) -> Option<Drop> {
         let refused_without_alt = |replace: bool| replace && rules.replace_with_alt && !rules.alt && !matches!(self.taken, Taken::Readers(_));
         // A field is judged by its own type (commands.md 9.11).
         let carried = self.field.as_ref().map_or((source.ty, source.family.as_str()), |field| (field.ty, field.family.as_str()));
@@ -1069,7 +1121,11 @@ impl Wiring {
             Verdict::Takes { replaces, exits } => {
                 let through = passages(drawing, source, input, exits, rules.alt);
                 let collects = through.iter().filter(|passage| **passage == "collect").count();
-                match refusal_of(drawing, carried, input, collects) {
+                let refusal = match self.holes.get(&port) {
+                    Some(hole) => hole.refusal_of(drawing, carried, collects),
+                    None => refusal_of(drawing, carried, input, collects),
+                };
+                match refusal {
                     None => Drop::Wire { replace: *replaces, accept_mismatch: false, through },
                     Some(_) if rules.accept_mismatch => Drop::Wire { replace: *replaces, accept_mismatch: true, through },
                     Some(refusal) => Drop::Refused(refusal),
@@ -1114,13 +1170,13 @@ impl Wiring {
     /// The intent of a drop on `port`: the names of the command.
     pub fn intent(&self, drawing: &Drawing, port: usize, replace: bool, accept_mismatch: bool, through: Vec<&'static str>) -> Option<crate::Intent> {
         let start = drawing.ports.get(self.from)?;
-        let end = drawing.ports.get(port)?;
+        let end = self.end_of(drawing, port)?;
         let (source, target) = if start.input { (end, start) } else { (start, end) };
         Some(match &self.taken {
             Taken::Nothing => {
                 // A branch names its wire by its value and the input it reaches, as `wire.route` names it; bends clicked
                 // give the routes of the frames they lie in, a value out of a loop none (notation 2.7).
-                let routes = if !self.bends.is_empty() {
+                let routes = if !self.bends.is_empty() || self.holes.contains_key(&port) {
                     self.routes(drawing, port, &through).0
                 } else {
                     self.branch_route(drawing, target).map(|(name, _, points)| (name, points)).into_iter().collect()
@@ -1216,16 +1272,18 @@ pub(crate) fn entering(drawing: &Drawing, group: usize) -> Option<usize> {
 /// The fields of the struct that a wire from `start` carries, offered to each terminal that refuses it for its type and
 /// where one of them fits (notation 2.7, "A field of a struct"), by its index in [`Drawing::ports`]. Worked out once per
 /// kind of end: the type of the value, and what the input takes.
-fn offered_fields(drawing: &Drawing, start: &Port, verdicts: &[Option<Verdict>]) -> Vec<Option<Fits>> {
+fn offered_fields(drawing: &Drawing, start: &Port, verdicts: &[Option<Verdict>], holes: &HashMap<usize, Filled>) -> Vec<Option<Fits>> {
     type Kind = (Option<usize>, Option<usize>, String, bool, Option<&'static str>);
     let mut known: HashMap<Kind, Option<Fits>> = HashMap::new();
     verdicts
         .iter()
         .zip(&drawing.ports)
-        .map(|(verdict, port)| {
+        .enumerate()
+        .map(|(index, (verdict, port))| {
             if !matches!(verdict, Some(Verdict::Refused { wrong_type: true, .. })) {
                 return None;
             }
+            let port = holes.get(&index).map_or(port, |hole| &hole.input);
             let (source, target) = if start.input { (port, start) } else { (start, port) };
             if source.ty.is_none() || !labcraft_diagram::takes_field(target) {
                 return None;

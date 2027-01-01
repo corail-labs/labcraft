@@ -225,6 +225,12 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   ending outside of it. In a loop, the type of the input chooses as in "Out of a loop": "≡ collect. Alt: ⇥ last value" for an array, "⇥ last
   value" for a single value, which an array does not fit, the default of the loop when the type says nothing, and "↻ carry. Alt: ⇥ last
   value" for an `error`. Where Alt is also what replaces, it leaves the `last` of a single value, as the other one does not fit. A structure that holds the input, or that reads what it feeds, refuses the wire as an input does.
+- **Back out of a structure**: a wire drawn back from an input, over the left edge of a structure that holds that input, brings a value in
+  there (2.6, "A value asked from inside"). The edge lights, and the square to come is full, the wire ending inside of it; it says "New input".
+  Between two edges, as those of a narrow structure, the nearer one answers.
+- **On a hole with a name**: a wire from an output takes the pill of `b = ?` as an input, from anywhere on it, and its notch on the edge
+  of a structure; the wire ends on the left of the pill, where a ring shows that the hole takes the value. It is refused as over an input when
+  one of those that read the hole refuses it.
 
 **What `check` says.** A mark sits on what the diagnostic names (the hole, the wire, the node); each has its tooltip,
 the message of the diagnostic (or, for a required input that a call leaves out, the one below), and its line in the
@@ -633,6 +639,17 @@ structure selected:
   removes a notch that nothing reads (`wire.disconnect`); one that is read stays. A notch that nothing reads takes its value as
   a node does: the node that gives the value can go into a function or a structure, which then gives the value, and the wire
   stays.
+- **A value asked from inside.** A wire drawn back from an input inside a structure dropped on the left edge of that structure, on no terminal:
+  a value enters there, already wired to the input, and outside a hole waits for it, `b = ?`, one step of undo. The height is that of the drop, by
+  the rules of "An outer value brought in". The hole has the name of the input, numbered when taken (N-14), and the placement puts it in the
+  frame around the structure. Its value enters whole, on a `for` too, and Alt makes nothing else. What the input held is
+  replaced, by the rules of a wire drawn back (2.4). Of structures inside one another, the edge under the drop answers: the hole goes just outside
+  of it, and the value goes on through those inside. The `collect`, the `last`, the `until` and the `yield` of a structure ask it in the same way;
+  an `after:` asks nothing. By clicks, a click on the edge does the same (2.7), and the bends are left out.
+- **A hole with a name filled.** A wire from an output dropped on the pill of `b = ?`, or on its notch on the edge of a structure: what read the
+  hole reads that value, and the hole goes, one `wire.connect`. The notch keeps its height and the wires of the hole their routes; where
+  the value has a notch already, there is one, at the height that the file gives the value, else that of the hole. The bends of the new wire are left out. A double-click on the pill gives it a
+  constant instead, which keeps the name (`constant.set`).
 - **An outer value made a carry** (#785). "Make it a carry", in the context menu of the notch where a value enters a
   `loop` or a `for` ([5](visual-notation.md), "Outer values"): `structure.add_carry` with the name of the value, which starts from it. What read
   the value in the body reads the carry, and the wire from outside goes to its initial value, its route kept. Its `next` is

@@ -105,18 +105,19 @@ pub(crate) fn under(
     let (entrance, node) = nearest_edge(found, |node| node.x, (at, reach))?;
     let held = node.holds.first().and_then(|&body| drawing.bodies.get(body));
     let each = held.is_some_and(|body| body.each) && source.is_array();
+    let (y, at, span) = square_to_come(node, entrance.edge, &entrance.taken, at.y);
+    Some(Entry { entrance: entrance.clone(), y, at, span, each })
+}
+
+/// The square that a drop at the height `at`, in units, would make on the left edge `edge` of `node`, beside those at `taken`: its height from the
+/// origin of the frame, its middle on the canvas, and the span of the edge that lights, above the round corner, all in units.
+pub(crate) fn square_to_come(node: &Placed, edge: (i64, i64, i64), taken: &[i64], at: f32) -> (i64, Pos2, (f32, f32)) {
+    let units = |value: i64| value as f32 / 100.0;
     let origin = node.corner().1;
-    let (left, top, bottom) = entrance.edge;
-    let (range, others) = room((top, bottom), &entrance.taken, origin);
-    let y = nearest_free_within((at.y - origin as f32 / 100.0).round() as i64, range, &others);
-    Some(Entry {
-        entrance: entrance.clone(),
-        y,
-        at: Pos2::new(left as f32 / 100.0, origin as f32 / 100.0 + y as f32),
-        // Above the round corner.
-        span: (top as f32 / 100.0, (bottom - style::radius()) as f32 / 100.0),
-        each,
-    })
+    let (left, top, bottom) = edge;
+    let (range, others) = room((top, bottom), taken, origin);
+    let y = nearest_free_within((at - units(origin)).round() as i64, range, &others);
+    (y, Pos2::new(units(left), units(origin) + y as f32), (units(top), units(bottom - style::radius())))
 }
 
 /// Paints what a drop on `entry` would do: the edge lit, and the square to come, full for a notch, with the chevrons of a clause; for a value that

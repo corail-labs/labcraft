@@ -2913,9 +2913,14 @@ The contract is in
   the arm, and `parts::edge_drop` says what a drop there makes; both ask `parts::goes_out` which body gives the value. `edge_drop` gives the height of the output too,
   from `diagram::right_edge` and by the rules of the left edge (`entering::room`, `edge::nearest_free_within`), and `Wiring::exit` holds where
   its square shows, which the wire ends on.
-- **The right edge of a structure** under a wire drawn back from an input is `editor/asking.rs`: `Wiring::asking`, as `Wiring::entry` on the left.
+- **The right edge of a structure** under a wire drawn back from an input is `editor/asking.rs`: `Wiring::asks`, as `Wiring::entry` on the left.
   Whether an output of the structure can go to the input is `diagram::exits`, asked once per wire: it judges an output that is not there yet by
   the rules of `diagram::wiring`. `Intent::AskOutput` is a `commands.batch`, the part with `?`, then `wire.connect`.
+- **The left edge of a structure** under a wire drawn back from an input inside it is `editor/inward.rs`, the other side of `Wiring::asks`, from
+  `diagram::inlets`, asked once per wire. `Intent::AskInput` is a `commands.batch`: `constant.add` of `?`, `wire.enter`, `wire.connect`.
+- **A hole with a name** (`b = ?`) as the end of a wire is an output port that holds a hole (`Holds::Hole`). `diagram/holes.rs` finds what reads it, once per
+  wire, and judges the wire on each reader by the rules of `diagram::wiring`; `Wiring::holes` gives the canvas the input that each hole stands for.
+  `edit/fill.rs` writes the wire.
 - **The left edge of a structure** under a wire is `editor/entering.rs`: `Wiring::entry` holds the height that the pointer
   gives, on the grid and clear of the other squares, and `Entry::does` what a drop does there with Alt up or down, which the
   painting, the drop and the click all ask. Whether the value can come in, and what stands on that edge, is `diagram::entrances`, asked once per wire, as

@@ -296,7 +296,7 @@ pub(crate) fn refuse_the_output_of_an_input(edit: &Edit, function: &Function, va
 /// The name of `value` once no other body binds it, so that `layout` can name it (spec 11): a value that a structure holds
 /// takes a name of its own (N-14); one of the body of the function, whose name can be that of a terminal, keeps it, and
 /// the values of that name in the structures take one each.
-fn name_alone(edit: &mut Edit, judge: &dyn Judge, value: &Value, edited: &mut Edited) -> Result<Name, EditError> {
+pub(crate) fn name_alone(edit: &mut Edit, judge: &dyn Judge, value: &Value, edited: &mut Edited) -> Result<Name, EditError> {
     let function = edit.body_function()?.clone();
     let name = value.name;
     refuse_the_output_of_an_input(edit, &function, value)?;
