@@ -685,6 +685,7 @@
 	New function	Nouvelle fonction
 	New function or type	Nouvelle fonction ou nouveau type
 	New function…	Nouvelle fonction…
+	New input	Nouvelle entrée
 	New name of {name}	Nouveau nom de {name}
 	New output	Nouvelle sortie
 	New output, on the bottom line	Nouvelle sortie, sur la ligne du bas
@@ -1533,6 +1534,7 @@
 	a bool or an integer without a unit	un bool ou un entier sans unité
 	a carry is for a `for` or a `loop`	un carry est pour un `for` ou une `loop`
 	a hole	un hole
+	a hole, which a wire fills	un hole, qu’un wire remplit
 	a list of three targets, a bench PC, a Linux box and an embedded board	une liste de trois cibles, un PC de banc, une machine Linux et une carte embarquée
 	a loop has one body: arms are for a `match`, a `handle` or an `events`	une loop a un seul corps : les arms sont pour un `match`, un `handle` ou un `events`
 	a name	un nom
@@ -1837,6 +1839,7 @@
 @msg	a `collect` gives an array, and `{input}` takes a single value	un `collect` donne un tableau, et `{input}` prend une seule valeur
 @msg	a `next`, a `collect`, a `last` or an `until` stays in its loop body (R-6)	un `next`, un `collect`, un `last` ou un `until` reste dans le corps de sa loop (R-6)
 @msg	a field goes to an input of a node or of a structure: `{v1}` takes a value itself (commands.md 6.7)	un champ va vers une entrée d’un node ou d’une structure : `{v1}` prend une valeur elle-même (commands.md 6.7)
+@msg	a field goes to an input of a node or of a structure: what reads `{name}` takes a value itself	un champ va vers une entrée d’un node ou d’une structure : ce qui lit `{name}` prend une valeur elle-même
 @msg	a function	une fonction
 @msg	a node	un node
 @msg	a notifier	un notifier
@@ -1857,6 +1860,7 @@
 @msg	no node to move	aucun node à déplacer
 @msg	no parameter of the callee, nor a field of its template, names this argument: it takes no wire	aucun paramètre de la fonction appelée, ni aucun champ de son template, ne nomme cet argument : il ne prend pas de wire
 @msg	nothing inside reads it yet	rien ne le lit encore à l’intérieur
+@msg	nothing reads `{name}`: a wire gives its value to what reads it (spec 5.1)	rien ne lit `{name}` : un wire donne sa valeur à ce qui la lit (spec 5.1)
 @msg	runs need threads, which the WASM build of M0 does not have (D-22)	une exécution demande des threads, que la version WASM n’a pas (D-22)
 @msg	something that it uses has an error, which `Problems` lists	quelque chose qu’elle utilise a une erreur, que `Problèmes` liste
 @msg	the callee has no input of this name: it takes no wire and no other constant	la fonction appelée n’a pas d’entrée de ce nom : elle ne prend ni wire ni autre constante
