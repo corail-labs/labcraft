@@ -598,8 +598,8 @@ const EXCEPTIONS: &[(&str, u32, &str, u32)] = &[];
 /// the app of the desktop has.
 const WIDTHS: &[f32] = if cfg!(feature = "native-windows") { &[1280.0, 640.0, 280.0] } else { &[1280.0, 640.0] };
 
-/// The words of today, and those of a translation.
-const WORDS: [f32; 2] = [1.0, 1.3];
+/// The words of today, those of a translation longer than any, and the French, each with how much wider it is drawn.
+const WORDS: [(&str, f32); 3] = [("en", 1.0), ("en", 1.3), ("fr", 1.0)];
 
 /// What a thread found: what does not fit, and how wide each dialog is, by its name, its window and its words.
 #[derive(Default)]
@@ -609,7 +609,7 @@ struct Found {
 }
 
 /// Opens everything in a window of this width, at its height, then in a tall one, which shows what a scroll hides in the first.
-fn tried(width: f32, by: f32) -> Found {
+fn tried(width: f32, (language, by): (&str, f32)) -> Found {
     let column = width < 640.0;
     let mut found = Found::default();
     let mut surfaces: Vec<_> = panels(column).into_iter().map(|surface| (surface, false)).collect();
@@ -622,15 +622,19 @@ fn tried(width: f32, by: f32) -> Found {
             let mut harness = window(vec2(width, height), by, column, |_| {});
             open(&mut harness);
             steps(&mut harness, 6);
+            // What opens a surface names it in English; what is open then follows the language.
+            kit_i18n::set_language(kit_i18n::from_code(language).unwrap());
+            steps(&mut harness, 4);
             let dialog = look(&harness).dialog;
             assert_eq!(dialog.is_some(), is_dialog, "{name}: open");
             let size = format!("{width} x {height}");
             if let Some(dialog) = dialog {
                 found.dialogs.insert((name.clone(), size.clone()), dialog.width());
             }
-            let words = if by > 1.0 { ", words 30% longer" } else { "" };
+            let words = if by > 1.0 { ", words 30% longer".to_owned() } else { format!(", {language}") };
             found.defects.extend(defects(&mut harness).into_iter().map(|defect| format!("{name}, {size}{words}: {defect}")));
-            shot(&mut harness, &format!("w-{}-{width}-{height}-{by}", name.replace([' ', ','], "_")));
+            shot(&mut harness, &format!("w-{}-{width}-{height}-{language}-{by}", name.replace([' ', ','], "_")));
+            kit_i18n::set_language(kit_i18n::Lang::EN);
         }
     }
     found
@@ -640,7 +644,7 @@ fn tried(width: f32, by: f32) -> Found {
 fn everything_fits_at_every_width() {
     let (mut found, mut dialogs) = (BTreeSet::new(), BTreeMap::<_, Vec<f32>>::new());
     std::thread::scope(|scope| {
-        let threads: Vec<_> = WIDTHS.iter().flat_map(|width| WORDS.map(|by| scope.spawn(move || tried(*width, by)))).collect();
+        let threads: Vec<_> = WIDTHS.iter().flat_map(|width| WORDS.map(|words| scope.spawn(move || tried(*width, words)))).collect();
         for thread in threads {
             let tried = thread.join().unwrap();
             found.extend(tried.defects);
@@ -651,11 +655,11 @@ fn everything_fits_at_every_width() {
     });
     // A dialog has the width that it was given, whatever its words; the card alone has that of its words.
     for ((name, size), widths) in dialogs {
-        if let [today, longer] = widths[..]
-            && name != "the card About"
-            && longer - today > 1.5
-        {
-            found.insert(format!("{name}, {size}, words 30% longer: a line pushes its dialog {:.0} wider", longer - today));
+        let [today, others @ ..] = widths.as_slice() else { continue };
+        for (width, (language, by)) in others.iter().zip(&WORDS[1..]) {
+            if name != "the card About" && width - today > 1.5 {
+                found.insert(format!("{name}, {size}, {language}, words {by} times as wide: a line pushes its dialog {:.0} wider", width - today));
+            }
         }
     }
     let is = |defect: &String, (shown, width, said, _): &(&str, u32, &str, u32)| {

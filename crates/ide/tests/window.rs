@@ -6346,6 +6346,8 @@ mod inspector;
 mod inward;
 #[path = "window/kinds.rs"]
 mod kinds;
+#[path = "window/language.rs"]
+mod language;
 #[path = "window/lit.rs"]
 mod lit;
 #[path = "window/locked.rs"]

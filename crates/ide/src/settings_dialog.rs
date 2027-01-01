@@ -201,7 +201,7 @@ impl Dialog {
         }
         dialog::gap(ui, dialog::GROUP);
         let in_project = self.project;
-        let groups = groups(stores, in_project, &self.search.to_lowercase(), functions);
+        let groups = groups(stores, in_project, &kit_i18n::searched(&self.search), functions);
         let picking = &mut self.picking;
         // The page takes what the header above it and `Close` under it leave.
         let refused = refused.map(|why| {
@@ -478,6 +478,9 @@ fn choice_name(id: &str) -> Option<&'static str> {
         "code" => tl!("Code"),
         "neutral" => tl!("Neutral"),
         "auto" => tl!("Auto"),
+        // A language in itself, whatever the window speaks: everyone finds theirs.
+        "en" => "English",
+        "fr" => "Français",
         "always" => tl!("Always"),
         "route" => tl!("Route"),
         "branch" => tl!("Branch"),
@@ -655,8 +658,10 @@ fn colours(libraries: Map<String, Value>) -> Set {
     Set { key: LIBRARY_COLORS, value, project: false }
 }
 
+/// Whether the name, the help or the id of `key` holds `search`, a text of [`kit_i18n::searched`]: in the language shown, and in English.
 fn matches(key: &Key, search: &str) -> bool {
-    search.is_empty() || [kit_i18n::text(key.title), kit_i18n::text(key.help), key.id].iter().any(|text| text.to_lowercase().contains(search))
+    let texts = || [kit_i18n::text(key.title), kit_i18n::text(key.help), key.id, key.title, key.help];
+    search.is_empty() || texts().iter().any(|text| kit_i18n::searched(text).contains(search))
 }
 
 /// `#RRGGBB`, in either case, as the key holds it.
@@ -691,7 +696,12 @@ mod tests {
         for key in KEYS {
             if let Kind::Choice(names, _) = key.kind {
                 for name in names {
-                    let capital = if *name == "labcraft" { "LabCraft".to_owned() } else { crate::block::capital(&name.replace('_', " ")) };
+                    let capital = match *name {
+                        "labcraft" => "LabCraft".to_owned(),
+                        "en" => "English".to_owned(),
+                        "fr" => "Français".to_owned(),
+                        name => crate::block::capital(&name.replace('_', " ")),
+                    };
                     assert_eq!(choice_name(name), Some(capital.as_str()), "{}: `{name}`", key.id);
                 }
             }

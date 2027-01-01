@@ -7,7 +7,7 @@
 //! The palette knows no command: the host gives the list each time it opens it, and runs what comes back.
 
 use egui::{Color32, Key, RichText};
-use kit_i18n::{Said, says, tf, tl};
+use kit_i18n::{Said, says, tc, tf, tl};
 use serde_json::{Map, Value};
 
 use crate::behind::in_front;
@@ -21,6 +21,8 @@ pub const MAX_ROWS: usize = 200;
 pub struct Entry {
     pub id: String,
     pub label: String,
+    /// Its name in English, which a search finds too.
+    pub english: String,
     /// Its key, as the keymap shows it (`Ctrl+Shift+P`).
     pub key: Option<String>,
     pub state: State,
@@ -34,7 +36,17 @@ pub struct Entry {
 
 impl Entry {
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Entry {
-        Entry { id: id.into(), label: label.into(), key: None, state: State::Enabled, params: Vec::new(), says: String::new(), given: Map::new() }
+        let label = label.into();
+        Entry {
+            id: id.into(),
+            english: label.clone(),
+            label,
+            key: None,
+            state: State::Enabled,
+            params: Vec::new(),
+            says: String::new(),
+            given: Map::new(),
+        }
     }
 
     /// Whether a call typed as an id and a JSON object is for this entry: not for one that gives its own parameters.
@@ -190,7 +202,7 @@ impl Palette {
             Typed::Search(search) => {
                 // By its id with what it gives, so that a command comes before the rows that give it parameters.
                 let calls: Vec<(&Entry, String)> = entries.iter().map(|entry| (entry, entry.call())).collect();
-                let mut rows = fuzzy::rank(search, &calls, |(entry, call)| vec![entry.label.as_str(), call.as_str()]);
+                let mut rows = fuzzy::rank(search, &calls, |(entry, call)| vec![entry.label.as_str(), call.as_str(), entry.english.as_str()]);
                 rows.truncate(MAX_ROWS);
                 rows
             }
@@ -321,7 +333,7 @@ impl Palette {
         }
         let mut run = in_front(ui) && ui.input(|input| input.key_pressed(Key::Enter));
         ui.horizontal(|ui| {
-            run |= ui.button(tl!("Run")).clicked();
+            run |= ui.button(tc!("a button", "Run")).clicked();
             if ui.button(tl!("Back")).clicked() {
                 self.focus = true;
                 form.values.clear();

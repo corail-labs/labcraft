@@ -28,21 +28,46 @@
 mod said;
 
 use std::cell::Cell;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
-pub use craft_i18n::Lang;
+pub use craft_i18n::{Embedded, Lang};
 pub use said::{Said, Value};
 
-static I18N: LazyLock<Arc<craft_i18n::I18n>> = LazyLock::new(|| Arc::new(craft_i18n::I18n::new(&[], &[]).0));
+/// The catalogs that the app gave, once.
+static GIVEN: OnceLock<Arc<craft_i18n::I18n>> = OnceLock::new();
+/// English alone, until then.
+static NONE: LazyLock<Arc<craft_i18n::I18n>> = LazyLock::new(|| Arc::new(craft_i18n::I18n::new(&[], &[]).0));
 
 thread_local! {
     /// The language of the window, which one thread draws.
     static CURRENT: Cell<Lang> = const { Cell::new(Lang::EN) };
 }
 
+fn i18n() -> &'static Arc<craft_i18n::I18n> {
+    GIVEN.get().unwrap_or(&NONE)
+}
+
+/// The catalogs of the app, each language of which it offers. The first ones given stay.
+pub fn give(catalogs: &'static Embedded) {
+    GIVEN.get_or_init(|| {
+        let offered: Vec<&str> = catalogs.iter().map(|(code, ..)| *code).collect();
+        Arc::new(craft_i18n::I18n::new(catalogs, &offered).0)
+    });
+}
+
 /// The catalogs, for the widgets of `craft-ui`, which look up their own words.
 pub fn catalogs() -> Arc<craft_i18n::I18n> {
-    Arc::clone(&I18N)
+    Arc::clone(i18n())
+}
+
+/// The language of `code` (`en`, `fr`), if the app offers it.
+pub fn from_code(code: &str) -> Option<Lang> {
+    i18n().from_code(code)
+}
+
+/// The language offered that the system asks for first, else English.
+pub fn of_the_system() -> Lang {
+    i18n().system_lang()
 }
 
 /// The language that this thread shows.
@@ -65,18 +90,18 @@ pub fn in_english<T>(show: impl FnOnce() -> T) -> T {
 
 /// `english` in the language shown: for a text of a table, written there with [`en!`].
 pub fn text(english: &str) -> &str {
-    I18N.t(language(), english)
+    i18n().t(language(), english)
 }
 
 /// `english` in the language shown, in the meaning `context`. [`tc!`] calls it.
 #[doc(hidden)]
 pub fn text_in<'a>(context: &str, english: &'a str) -> &'a str {
-    I18N.tc(language(), context, english)
+    i18n().tc(language(), context, english)
 }
 
 /// The name of the command `id`, `label` in English.
 pub fn command<'a>(id: &str, label: &'a str) -> &'a str {
-    I18N.tid(language(), id, label)
+    i18n().tid(language(), id, label)
 }
 
 /// A text that came whole, in English, from under the window (the session, a drawing), each of its lines by itself: as a text
@@ -89,17 +114,28 @@ fn message_in(language: Lang, english: &str) -> String {
     if language == Lang::EN {
         return english.to_owned();
     }
-    let line = |line: &str| match I18N.get(language, "", line) {
+    let line = |line: &str| match i18n().get(language, "", line) {
         _ if line.is_empty() => String::new(),
         Some(text) => text.to_owned(),
-        None => I18N.message(language, line),
+        None => i18n().message(language, line),
     };
     english.split('\n').map(line).collect::<Vec<_>>().join("\n")
 }
 
 /// The name of a key of the keyboard, as its cap shows it: `Shift`, `Enter`.
 pub fn key(english: &str) -> &str {
-    I18N.get(language(), "key", english).unwrap_or(english)
+    i18n().get(language(), "key", english).unwrap_or(english)
+}
+
+/// `text` as a search compares it: no capital and no accent, so that `reglages` finds `Réglages`.
+pub fn searched(text: &str) -> String {
+    static FOLDER: LazyLock<craft_i18n::Folder> = LazyLock::new(|| craft_i18n::Folder::new("en"));
+    FOLDER.key(text)
+}
+
+/// Whether `letter` is `wanted`, a letter of [`searched`], in the same comparison.
+pub fn is_searched(letter: char, wanted: char) -> bool {
+    if letter.is_ascii() { letter.to_ascii_lowercase() == wanted } else { searched(letter.encode_utf8(&mut [0; 4])).chars().eq([wanted]) }
 }
 
 /// `a`, `a and b`, `a, b and c`.
@@ -145,7 +181,14 @@ pub fn fill(text: &str, values: &[(&str, &str)]) -> String {
 
 /// `one` or `other`, as the language counts, with `{n}` as the window writes every number: its digits alone.
 fn count_in(language: Lang, n: u64, one: &str, other: &str, values: &[(&str, &str)]) -> String {
-    let counted = I18N.trn_plain(language, n, one, other);
+    // A singular with no digit ("a hole") is a sentence by itself: a row of a plural has the same values in all its forms.
+    let counted = if one.contains("{n}") {
+        i18n().trn_plain(language, n, one, other)
+    } else if n == 1 {
+        i18n().t(language, one).to_owned()
+    } else {
+        fill(i18n().t(language, other), &[("n", &n.to_string())])
+    };
     if values.is_empty() { counted } else { fill(&counted, values) }
 }
 
@@ -386,6 +429,12 @@ mod tests {
         assert_eq!(marked(|| Said::message("as it came".to_owned()).to_string()), "⟦as it came⟧");
         let command = says!("{command}: later", command = Said::command("run.start".to_owned(), "Start run"));
         assert_eq!((marked(|| command.to_string()), command.to_string()), ("⟦⟦Start run⟧: later⟧".to_owned(), "Start run: later".to_owned()));
+    }
+
+    #[test]
+    fn a_search_leaves_capitals_and_accents_aside() {
+        assert_eq!(searched("Réglages ÉCRITS"), "reglages ecrits");
+        assert!(is_searched('É', 'e') && is_searched('E', 'e') && !is_searched('É', 'a'));
     }
 
     #[test]

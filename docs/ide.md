@@ -318,9 +318,14 @@ panel has that of the panels. Each tab, in the centre and in the bottom area, is
 the tab shown has the colour of what is selected and an edge in the accent colour. The text has a contrast of at least 4.5:1 on
 the background and on the panels, in each look and theme. The close button of the window keeps the red of the system under the pointer.
 
+**The language of the window.** English or French, by the setting `Language`: `Auto`, the default, takes that of the system when the window
+speaks it, else English. A change applies at once, in every window, and a language is listed by its own name. What is code stays as it is in every language: the names
+of the project, the keywords, the ids of the commands and the codes; so do the messages of the diagnostics and what a command answers, in English. French keeps
+the words of the language in English (`node`, `wire`, `loop`, `carry`) and translates the words that every software has (`file`, `value`, `search`).
+
 **The `Settings` dialog**, opened by the gear of the top bar, `File > Settings` and the start page, is modal over the
 window; while every function has its window, it has one too (section 9). Under its title, two tabs choose the store it writes, `User` or `Project`
-(greyed without a project open); under them, a field keeps the keys whose name or help holds what is typed. It shows the
+(greyed without a project open); under them, a field keeps the keys whose name, help or id holds what is typed, in the language of the window or in English, accents aside. It shows the
 keys of [commands.md](commands.md) 9.7 on one page, by group, with a **rail** of the groups on its left (`Appearance`,
 `View`, `Editor`, `Run`, `Panel`, and `AI` and `Updates` on the desktop): a click scrolls the page to a group, the group in view is marked, and
 one that the search leaves without a key is greyed. In a narrow window the rail is a strip above the page, and in a

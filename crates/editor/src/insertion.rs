@@ -568,7 +568,7 @@ pub fn operator_of(call: &str) -> Option<&'static str> {
 /// The fuzzy score of quick insertion and of the panel `Palette`: the letters of the query in order, a start of a word
 /// and letters in a row counting more.
 fn score(query: &str, text: &str) -> Option<i64> {
-    let query: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+    let query: Vec<char> = kit_i18n::searched(query).chars().filter(|c| !c.is_whitespace()).collect();
     if query.is_empty() {
         return Some(0);
     }
@@ -577,7 +577,7 @@ fn score(query: &str, text: &str) -> Option<i64> {
     let mut at = 0;
     let mut previous: Option<usize> = None;
     for wanted in &query {
-        let found = (at..text.len()).find(|&index| text.get(index).is_some_and(|c| c.to_lowercase().eq(std::iter::once(*wanted))))?;
+        let found = (at..text.len()).find(|&index| text.get(index).is_some_and(|c| kit_i18n::is_searched(*c, *wanted)))?;
         let starts_word = found == 0 || text.get(found - 1).is_some_and(|before| !before.is_alphanumeric());
         total += if starts_word { 8 } else { 1 };
         if previous.is_some_and(|previous| previous + 1 == found) {

@@ -77,6 +77,7 @@ pub struct Key {
 
 pub const THEME: &str = "appearance.theme";
 pub const LOOK: &str = "appearance.look";
+pub const LANGUAGE: &str = "appearance.language";
 pub const REDUCED_MOTION: &str = "appearance.reduced_motion";
 pub const BLOCK_FILL: &str = "appearance.block_fill";
 pub const LIBRARY_COLORS: &str = "appearance.library_colors";
@@ -131,6 +132,13 @@ pub const KEYS: &[Key] = &[
         "Look",
         "Studio: graphite and indigo. Lab: slate and teal. LabCraft: graphite and yellow.",
         Kind::Choice(&["studio", "lab", "labcraft"], "studio"),
+        false,
+    ),
+    key(
+        LANGUAGE,
+        "Language",
+        "The language of the window. Auto: that of the system. The messages of the checks and what the commands answer stay in English.",
+        Kind::Choice(&["auto", "en", "fr"], "auto"),
         false,
     ),
     key(REDUCED_MOTION, "Reduced motion", "No glide when nodes move.", Kind::Bool(false), false),
@@ -535,6 +543,7 @@ impl Stores {
         Values {
             dark: named(THEME) == "dark",
             look: named(LOOK),
+            language: named(LANGUAGE),
             reduced_motion: on(REDUCED_MOTION),
             neutral_blocks: named(BLOCK_FILL) == "neutral",
             library_colors,
@@ -613,6 +622,8 @@ pub enum ClickTerminal {
 pub struct Values {
     pub dark: bool,
     pub look: String,
+    /// `appearance.language`: `auto`, for that of the system, or a code.
+    pub language: String,
     pub reduced_motion: bool,
     /// `appearance.block_fill` is `neutral`.
     pub neutral_blocks: bool,

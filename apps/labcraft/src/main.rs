@@ -731,6 +731,7 @@ impl App {
             cancelled: None,
             handing: None,
         };
+        app.ide.follow_system_language();
         app.ide.set_connects_agents(true);
         app.ide.set_reaches_hardware(true);
         app.ide.set_checks_updates(true);

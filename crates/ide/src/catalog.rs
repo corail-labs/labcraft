@@ -280,7 +280,8 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
         // An error of the program leaves `Run` lit: it leads there, and its hover says which.
         let error = offers.no_run.as_ref().filter(|why| id == keys::RUN && matches!(why, NoRun::Error(_))).map(|why| why.said().to_string());
         let says = error.as_deref().unwrap_or_else(|| row.says());
-        entries.push(Entry { given: row.params().cloned().unwrap_or_default(), ..named(&row.command, (row.name(), says), state) });
+        let english = kit_i18n::in_english(|| row.name()).to_owned();
+        entries.push(Entry { english, given: row.params().cloned().unwrap_or_default(), ..named(&row.command, (row.name(), says), state) });
     }
     let built = |command: &&registry::Command| command.planned.is_none() && (offers.agents || !command.id.starts_with("agents."));
     for command in registry::commands().iter().filter(built) {
@@ -310,7 +311,8 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
             })
             .collect();
         let said = table::row_of(command.id).map_or_else(|| table::of_registry(command), |row| (row.name(), row.says()));
-        entries.push(Entry { params, ..named(&CommandRef::new(command.id), said, state) });
+        let english = kit_i18n::in_english(|| table::name(command.id)).to_owned();
+        entries.push(Entry { english, params, ..named(&CommandRef::new(command.id), said, state) });
     }
     entries
 }

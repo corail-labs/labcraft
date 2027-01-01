@@ -2515,6 +2515,11 @@ and the two apps:
 - The names of the project, the text of a file, the id of a command, a type, a key of the settings and a diagnostic stay as they are.
 - No code compares a shown text, and the id of a widget never comes from one: both would change with the language.
 
+The catalogs are in `i18n/`, a file for each language, in the format of `craft-i18n` (a context, the English, the translation), and `crates/ide/src/language.rs`
+embeds them, for the desktop and the web alike: nothing is read from the disk. `kit-i18n` knows none of them: the window gives them to it as it is made, and follows
+`appearance.language`. A search compares by `kit_i18n::searched`, and looks in the English too.
+
+`crates/ide/tests/catalog.rs` reads the source for what is looked up, and fails on a text with no row and on a row that nothing looks up.
 `crates/ide/tests/window/translated.rs` opens the surfaces of the window in a language made for tests, which marks each text that went through
 `kit_i18n`, and fails on a text without the mark, painted or said to a screen reader; what stays the same in every language is in its lists, with the reason.
 

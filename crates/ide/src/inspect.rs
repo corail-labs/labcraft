@@ -271,7 +271,7 @@ fn placement(placed: &[&Placed], at: Option<(i64, i64)>) -> Vec<Field> {
     }
     let view = |placed: &Placed| VIEWS.iter().position(|view| *view == placed.view || (view == &"default" && placed.view.is_empty()));
     let chosen = shared(placed.iter().map(|placed| view(placed)));
-    fields.push(Field::choice(tl!("View"), "view", &[tl!("Default"), tl!("Standard"), tl!("Compact")], chosen));
+    fields.push(Field::choice(tc!("how a node is drawn", "View"), "view", &[tl!("Default"), tl!("Standard"), tl!("Compact")], chosen));
     fields
 }
 
@@ -495,14 +495,16 @@ fn of_function(
             sections.push(doc_section(page.enabled, DOCUMENTATION, ("doc", doc), hint));
         }
         let mut terminals = Vec::new();
-        for (side, slots) in [("input", &callable.typed.inputs), ("output", &callable.typed.outputs)] {
+        for (input, slots) in [(true, &callable.typed.inputs), (false, &callable.typed.outputs)] {
             for slot in slots {
-                let terminal = format!("{side} {}", slot.name);
-                terminals.push(Field::opens(&terminal, format!("{TYPE_OF}{terminal}"), slot.ty.as_str()));
+                let name = &slot.name;
+                let terminal = format!("{} {name}", if input { "input" } else { "output" });
+                let shown = if input { tf!("input {name}", name) } else { tf!("output {name}", name) };
+                terminals.push(Field::opens(&shown, format!("{TYPE_OF}{terminal}"), slot.ty.as_str()));
             }
         }
-        terminals.push(Field::text(tl!("Add input"), "add input", "", tl!("name, or name = 12 V")));
-        terminals.push(Field::text(tl!("Add output"), "add output", "", tl!("name, then Enter")));
+        terminals.push(Field::text(tc!("a row of Inspector", "Add input"), "add input", "", tl!("name, or name = 12 V")));
+        terminals.push(Field::text(tc!("a row of Inspector", "Add output"), "add output", "", tl!("name, then Enter")));
         sections.push(Section::titled(en!("Terminals"), terminals));
     }
     if let Some(drawing) = &shown.drawing {

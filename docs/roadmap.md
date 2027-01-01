@@ -185,6 +185,7 @@ LabCraft/
 ├── apps/                labcraft, labcraft-cli, labcraft-web
 ├── kit/                 pieces of the window for any IDE: kit-i18n, kit-text, kit-text-egui, kit-shell
 ├── libs/                libraries shipped with LabCraft: visa, scpi; embedded, the crate that embeds them
+├── i18n/                the translations of the window, a file for each language
 ├── docs/                language, notation, architecture, MCP, commands
 ├── examples/            example programs, in the text format
 ├── skills/              skills for agents (write, debug, test a program)

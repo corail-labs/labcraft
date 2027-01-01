@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, RichText};
-use kit_i18n::{Said, en, text, tf, tl, tn};
+use kit_i18n::{Said, en, tc, text, tf, tl, tn};
 use kit_shell::behind::{self, Behind};
 use kit_shell::lines;
 use labcraft_diagram::{BlockFields, Drawing, MAX_PLACES, OutlineChoice, OwnBlock, style};
@@ -358,7 +358,8 @@ impl BlockPane {
                         if ui.button(tl!("Done")).clicked() {
                             close = true;
                         }
-                        if own.is_some() && ui.button(if role.of(mask).is_some() { tl!("Follow the mask") } else { tl!("None") }).clicked() {
+                        if own.is_some() && ui.button(if role.of(mask).is_some() { tl!("Follow the mask") } else { tc!("a mask", "None") }).clicked()
+                        {
                             remove = true;
                         }
                     });

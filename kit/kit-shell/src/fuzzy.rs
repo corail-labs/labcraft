@@ -1,11 +1,11 @@
 //! The fuzzy search of the command palette, the one that quick insertion uses too (notation 2.6): the letters of the
-//! query, in order, in the text, case and accents of ASCII aside. Deterministic and offline: the same query on the same
+//! query, in order, in the text, capitals and accents aside. Deterministic and offline: the same query on the same
 //! list gives the same order, the best match first, then the alphabet.
 
 /// How well `query` matches `text`: none when its letters are not all in `text`, in order. Higher is better: a match at
 /// the start of a word, and letters that follow one another, count more; a shorter text wins a tie.
 pub fn score(query: &str, text: &str) -> Option<i64> {
-    let query: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+    let query: Vec<char> = kit_i18n::searched(query).chars().filter(|c| !c.is_whitespace()).collect();
     if query.is_empty() {
         return Some(0);
     }
@@ -14,7 +14,7 @@ pub fn score(query: &str, text: &str) -> Option<i64> {
     let mut at = 0;
     let mut previous: Option<usize> = None;
     for wanted in &query {
-        let found = (at..text.len()).find(|&index| text.get(index).is_some_and(|c| c.to_lowercase().eq(std::iter::once(*wanted))))?;
+        let found = (at..text.len()).find(|&index| text.get(index).is_some_and(|c| kit_i18n::is_searched(*c, *wanted)))?;
         let starts_word = found == 0 || text.get(found - 1).is_some_and(|before| !before.is_alphanumeric()) || is_hump(&text, found);
         score += if starts_word { 8 } else { 1 };
         if previous.is_some_and(|previous| previous + 1 == found) {
@@ -59,6 +59,11 @@ mod tests {
         assert!(score("dn", "node").is_none());
         assert!(score("", "anything").is_some());
         assert!(score("NODE", "node.add").is_some());
+    }
+
+    #[test]
+    fn an_accent_is_not_asked_for() {
+        assert!(score("reg", "Réglages").is_some() && score("RÉG", "reglages").is_some());
     }
 
     #[test]

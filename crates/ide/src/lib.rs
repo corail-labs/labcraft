@@ -89,6 +89,7 @@ pub mod host;
 mod insert;
 mod inspect;
 pub mod keys;
+mod language;
 mod list;
 mod messages;
 mod operator;
@@ -123,6 +124,7 @@ pub use column::LEAST_SIZE;
 pub use console::Console;
 pub use detached::{Sides, opens_windows};
 pub use host::{Host, LastStep, Reply, Snapshot, Texts};
+pub use language::give as give_languages;
 pub use messages::{Lasting, Notice, Offer};
 pub use pane::Pane;
 pub use refused::{Fault, NoRun, NotRun};
@@ -463,6 +465,8 @@ pub struct Ide {
     settings: Values,
     /// What the system asks for ([`Ide::set_system`]).
     system: Map<String, Value>,
+    /// The language of the system, for `appearance.language` on `auto`; English until the app says it.
+    system_language: kit_i18n::Lang,
     /// The settings of the session last read.
     settings_seen: Option<Arc<Stores>>,
     /// How many times the session will have been given the keys of the user (`Stores::given`): what it published before it
@@ -815,12 +819,15 @@ impl Ide {
         let areas = areas::Areas::new(folded, &prefs.icons_off, &prefs.empty_areas, workspace.layout());
         let prefs_changed = prefs.take_fields();
         let settings = Stores::of_user(&prefs.settings).values();
+        language::give();
+        kit_i18n::set_language(language::named(&settings.language, kit_i18n::Lang::EN));
         ctx.set_theme(if settings.dark { egui::Theme::Dark } else { egui::Theme::Light });
         kit_shell::theme::install(ctx, kit_shell::theme::Look::named(&settings.look).unwrap_or_default());
         Ide {
             installed_look: settings.look.clone(),
             settings,
             system: Map::new(),
+            system_language: kit_i18n::Lang::EN,
             settings_seen: None,
             settings_due: 0,
             settings_kept: None,
@@ -1335,6 +1342,17 @@ impl Ide {
         self.apply(Values { dark: now.dark, reduced_motion: now.reduced_motion, ..self.settings.clone() });
     }
 
+    /// The window speaks the language of the system while `appearance.language` is `auto`.
+    pub fn follow_system_language(&mut self) {
+        self.system_language = kit_i18n::of_the_system();
+        self.speak();
+    }
+
+    /// The texts of this thread, in the language of the settings.
+    fn speak(&self) {
+        kit_i18n::set_language(language::named(&self.settings.language, self.system_language));
+    }
+
     /// `stores` with what the system asks for.
     fn over_system(&self, stores: Stores) -> Stores {
         Stores { system: self.system.clone(), ..stores }
@@ -1416,7 +1434,11 @@ impl Ide {
             drawn.canvas.set_reduced_motion(settings.reduced_motion);
             drawn.canvas.set_values_shown(settings.values_shown);
         }
+        let speaks_another = settings.language != self.settings.language;
         self.settings = settings;
+        if speaks_another {
+            self.speak();
+        }
     }
 
     /// The keys the window keeps, with those of the project the session read.

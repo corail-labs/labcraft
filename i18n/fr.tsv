@@ -1,0 +1,1862 @@
+# The French of the window (docs/architecture.md, 12.7; CONTRIBUTING.md, "Translate the window").
+# context<TAB>English<TAB>French, sorted. Contexts: none, a meaning, @plural (one|other), @id (a command), @msg (a message), key (a key of the keyboard).
+	 places	 places
+	(the project)	(le projet)
+	1 iteration	1 itération
+	A `for parallel` takes no `until` (spec 6.2)	Une `for parallel` ne prend pas de `until` (spec 6.2)
+	A `for parallel` takes no carry (spec 6.2)	Une `for parallel` ne prend pas de carry (spec 6.2)
+	A `for parallel` takes no carry (spec 6.2): remove its carries first	Une `for parallel` ne prend pas de carry (spec 6.2) : supprimer d’abord ses carry
+	A `for` goes over an array	Un `for` parcourt un tableau
+	A `handle` looks at an error	Un `handle` examine une erreur
+	A `loop` takes no value: draw it on the empty canvas	Un `loop` ne prend aucune valeur : le dessiner sur le canvas vide
+	A `match` looks at a boolean, an integer without a unit, a text or an enumeration	Un `match` examine un booléen, un entier sans unité, un texte ou une énumération
+	A bend goes on the empty canvas: a click on a terminal ends the wire	Un coude se pose sur le canvas vide : un clic sur un terminal termine le wire
+	A click brings a window to the front	Un clic met la fenêtre au premier plan
+	A connection to an instrument or a device. Wire it through each node that uses it: they then run in that order.	Une connexion à un instrument ou à un appareil. La faire passer par chaque node qui s’en sert : ils s’exécutent alors dans cet ordre.
+	A constant goes in the frame of its node or in one around it, where its input sees it	Une constante va dans le frame de son node ou dans un frame qui l’entoure, là où son entrée la voit
+	A control gives a value to the program, an indicator shows one. Its kind and its settings are above.	Un contrôle donne une valeur au programme, un indicateur en montre une. Son genre et ses réglages sont au-dessus.
+	A date and a time.	Une date et une heure.
+	A field of the value	Un champ de la valeur
+	A file of a shipped library: read only	Un fichier d’une bibliothèque fournie : lecture seule
+	A function given as a value. `core.call` runs it.	Une fonction donnée comme valeur. `core.call` l’exécute.
+	A function of a shipped library: read only	Une fonction d’une bibliothèque fournie : lecture seule
+	A function of the root library, or of a library of primitives, has no band (spec 11.2)	Une fonction de la bibliothèque racine, ou d’une bibliothèque de primitives, n’a pas de bandeau (spec 11.2)
+	A function, a type or a value: 240 V	Une fonction, un type ou une valeur : 240 V
+	A graphical dataflow language and IDE, in Rust. MIT OR Apache-2.0.	Un langage et un IDE de programmation graphique à flot de données, en Rust. MIT OR Apache-2.0.
+	A length of time.	Une durée.
+	A library of your project. Its name comes before that of its functions: `psu.set_voltage`.	Une bibliothèque du projet. Son nom précède celui de ses fonctions : `psu.set_voltage`.
+	A library that comes with LabCraft. Every project can call its functions; they can be read, not changed.	Une bibliothèque fournie avec LabCraft. Tout projet peut appeler ses fonctions ; elles se lisent mais ne se modifient pas.
+	A line of this description is too long to edit here: edit it in the {view} view	Une ligne de cette description est trop longue pour être modifiée ici : la modifier dans la vue {view}
+	A line of this documentation is too long to edit here: edit it in the {view} view	Une ligne de cette documentation est trop longue pour être modifiée ici : la modifier dans la vue {view}
+	A line outside the structure reads this field: change it in the view `{view}`	Une ligne hors de la structure lit ce champ : le modifier dans la vue `{view}`
+	A list of values of one type. A `for` takes them one by one.	Une liste de valeurs d’un même type. Un `for` les prend une par une.
+	A move fixes every free node of the function.	Un déplacement fixe tous les nodes libres de la fonction.
+	A new type for a value of {member}	Un nouveau type pour une valeur de {member}
+	A new type for the carry {carry}	Un nouveau type pour le carry {carry}
+	A new type for {name}	Un nouveau type pour {name}
+	A node dropped on a wire goes into it.	Un node déposé sur un wire s’y insère.
+	A node there has no name that a command takes: give it a label	Un node ici n’a aucun nom qu’une commande accepte : lui donner un label
+	A number in `{unit}`. An input in another unit of the same kind gets it converted, as `mV` to `V`; any other kind is refused.	Un nombre en `{unit}`. Une entrée dans une autre unité de même nature le reçoit converti, comme de `mV` en `V` ; toute autre nature est refusée.
+	A number without a unit. `core.with_unit` gives it one.	Un nombre sans unité. `core.with_unit` lui en donne une.
+	A picture of the window	Une image de la fenêtre
+	A pin on each fixed node.	Une punaise sur chaque node fixé.
+	A project opens with the tabs and the windows that it had when it was last closed. Off, it opens on its first function. Not on the web.	Un projet s’ouvre avec les onglets et les fenêtres qu’il avait à sa dernière fermeture. Désactivé, il s’ouvre sur sa première fonction. Pas sur le web.
+	A queue between loops: one puts values in, another takes them out, the oldest first.	Une queue entre des loops : l’une y met des valeurs, une autre les retire, les plus anciennes d’abord.
+	A run goes to the real instruments and devices: click to show the {run} panel	Une exécution atteint les vrais instruments et appareils : cliquer pour afficher le panneau {run}
+	A run goes to the simulation {file}: click to show the {run} panel	Une exécution porte sur la simulation {file} : cliquer pour afficher le panneau {run}
+	A run may read and write the files under this folder.	Une exécution pourra lire et écrire les fichiers de ce dossier.
+	A run may read and write this file.	Une exécution pourra lire et écrire ce fichier.
+	A run of the window goes on the real clock; off, on the simulated clock.	Une exécution lancée depuis la fenêtre suit l’horloge réelle ; désactivé, l’horloge simulée.
+	A run reaches a real instrument or device: what it sends can drive the hardware.	Une exécution atteint un instrument ou un appareil réel : ce qu’elle envoie peut piloter le matériel.
+	A run reaches no instrument: click to show the {run} panel	Une exécution n’atteint aucun instrument : cliquer pour afficher le panneau {run}
+	A run records its values, its trace, for the wires.	Une exécution enregistre ses valeurs, sa trace, pour les wires.
+	A signal between loops: it holds the last value sent, and wakes the loops that wait for it.	Un signal entre des loops : il garde la dernière valeur envoyée et réveille les loops qui l’attendent.
+	A single click on a file opens it as a preview, unless every function has its window.	Un simple clic sur un fichier l’ouvre en aperçu, sauf si chaque fonction a sa fenêtre.
+	A sketch, not the real panel	Une esquisse, pas le vrai panneau
+	A sketch, not the real panel: {says}	Une esquisse, pas le vrai panneau : {says}
+	A step came after it: undo that one first	Une étape est venue après : annuler d’abord celle-là
+	A structure does not go into a wire	Une structure ne va pas dans un wire
+	A structure gives no value yet: draw a wire from a value	Une structure ne donne pas encore de valeur : tirer un wire depuis une valeur
+	A text of `{file}` that did not read was kept: its view {view} offers it back	Un texte de `{file}` qui ne se lisait pas a été gardé : sa vue {view} le propose à nouveau
+	A text of this file that did not read was kept, newer than the file	Un texte de ce fichier qui ne se lisait pas a été conservé, plus récent que le fichier
+	A text.	Un texte.
+	A title holds {most} characters: the rest was cut.	Un titre tient en {most} caractères : le reste a été coupé.
+	A trace comes from a run, which the web page cannot make: runs need the desktop app (D-22)	Une trace vient d’une exécution, que la page web ne peut pas faire : les exécutions demandent l’application de bureau (D-22)
+	A type of a shipped library: read only	Un type d’une bibliothèque fournie : lecture seule
+	A value kept from one turn to the next. Its first value enters at the left edge, and there the body reads the value of this turn. At the right edge, the body gives the value for the next turn; the last one goes out.	Une valeur gardée d’un tour à l’autre. Sa première valeur entre par le bord gauche, et c’est là que le corps lit la valeur de ce tour. Au bord droit, le corps donne la valeur du tour suivant ; la dernière sort.
+	A value that goes from one node to others. Its type is not known yet.	Une valeur qui va d’un node à d’autres. Son type n’est pas encore connu.
+	A value written on the canvas. Double-click it to change it. One wire can take it to several inputs.	Une valeur écrite sur le canvas. Double-cliquer dessus pour la modifier. Un wire peut la mener à plusieurs entrées.
+	A whole bench	Un banc complet
+	A wire drawn back from an input is not left open: its input is a hole already	Un wire tiré à rebours depuis une entrée ne reste pas ouvert : son entrée est déjà un hole
+	A wire dropped on an input that holds something replaces it only with Alt down.	Un wire déposé sur une entrée déjà occupée ne remplace son contenu qu’avec Alt enfoncé.
+	A wire of `{name}` is left open: remove it first	Un wire de `{name}` reste ouvert : le supprimer d’abord
+	AI	IA
+	AI agents	Agents IA
+	AI agents, which you turned off, are on again.	Les agents IA, qui étaient désactivés, sont à nouveau activés.
+	AI settings…	Réglages de l’IA…
+	Abort	Interrompre
+	Abort a run and return its final report	Interrompre une exécution et renvoyer son rapport final
+	Abort run	Interrompre l’exécution
+	Abort the run of {function}	Interrompre l’exécution de {function}
+	Abort: no run going	Interrompre : aucune exécution en cours
+	Aborted	Interrompu
+	Aborted in {ms} ms	Interrompu après {ms} ms
+	Aborted in {seconds} s	Interrompu après {seconds} s
+	About LabCraft	À propos de LabCraft
+	Above	Au-dessus
+	Accept a wire of the wrong type	Accepter un wire du mauvais type
+	Actual size	Taille réelle
+	Add LabCraft to the MCP clients of this computer	Ajouter LabCraft aux clients MCP de cet ordinateur
+	Add `carry name = initial` to a loop	Ajouter `carry name = initial` à une loop
+	Add `collect value` to a loop	Ajouter `collect value` à une loop
+	Add `last value` to a loop	Ajouter `last value` à une loop
+	Add `until value` to a `for`	Ajouter `until value` à un `for`
+	Add a carry to the loop selected	Ajouter un carry à la loop sélectionnée
+	Add a clause to the for selected	Ajouter une clause au for sélectionné
+	Add a field to a struct, or a variant to an enumeration	Ajouter un champ à un struct, ou une variante à un enum
+	Add a hole	Ajouter un hole
+	Add a named constant: `limit = 240 V`	Ajouter une constante nommée : `limit = 240 V`
+	Add a node: a call of a function, a struct or a variant with values, named at once	Ajouter un node : un appel d’une fonction, un struct ou une variante avec des valeurs, nommé d’emblée
+	Add a node…	Ajouter un node…
+	Add a value to {member}	Ajouter une valeur à {member}
+	Add an arm to a `match`, a `handle` or an `events`	Ajouter un arm à un `match`, un `handle` ou un `events`
+	Add an arm to the structure selected	Ajouter un arm à la structure sélectionnée
+	Add an element to the panel of the function	Ajouter un élément au panneau de la fonction
+	Add an input or an output to a function	Ajouter une entrée ou une sortie à une fonction
+	Add an output to a `match`, a `handle` or an `events`, that one arm yields	Ajouter à un `match`, un `handle` ou un `events` une sortie fournie par un des arms
+	Add arm	Ajouter un arm
+	Add arm…	Ajouter un arm…
+	Add carry	Ajouter un carry
+	Add carry…	Ajouter un carry…
+	Add clause	Ajouter une clause
+	Add clause…	Ajouter une clause…
+	Add collect	Ajouter un collect
+	Add constant	Ajouter une constante
+	Add field	Ajouter un champ
+	Add holes after the last value of a variadic parameter or the last element of an array	Ajouter des holes après la dernière valeur d’un paramètre variadique ou le dernier élément d’un tableau
+	Add input	Ajouter une entrée
+	Add last	Ajouter un last
+	Add library	Ajouter une bibliothèque
+	Add member	Ajouter un membre
+	Add node	Ajouter un node
+	Add one node that reads the element `{input}`, and wire to it what read `{input}` as a value	Ajouter un node qui lit l’élément `{input}`, et y relier ce qui lisait `{input}` comme une valeur
+	Add output	Ajouter une sortie
+	Add panel element	Ajouter un élément au panneau
+	Add terminal	Ajouter un terminal
+	Add the clause `name in over` to a `for`	Ajouter la clause `name in over` à un `for`
+	Add to the front panel	Ajouter au panneau
+	Add to the report	Ajouter au rapport
+	Add to the selection what feeds it	Ajouter à la sélection ce qui l’alimente
+	Add to the selection what feeds it, at every level	Ajouter à la sélection ce qui l’alimente, à tous les niveaux
+	Add to the selection what it feeds	Ajouter à la sélection ce qu’elle alimente
+	Add to the selection what it feeds, at every level	Ajouter à la sélection ce qu’elle alimente, à tous les niveaux
+	Add until	Ajouter un until
+	Add value	Ajouter une valeur
+	Add variant	Ajouter une variante
+	Add yield	Ajouter un yield
+	Add {n} holes	Ajouter {n} holes
+	Added to the front panel: control `{name}: {kind}`	Ajouté au panneau : contrôle `{name}: {kind}`
+	Added to the front panel: indicator `{name}: {kind}`	Ajouté au panneau : indicateur `{name}: {kind}`
+	Adds a node: type a few letters of its name.	Ajoute un node : taper quelques lettres de son nom.
+	Agent	Agent
+	Agents connected…	Agents connectés…
+	Alias…	Alias…
+	All	Tout
+	Allow	Autoriser
+	Already written: every change is, as you make it	Déjà écrit : chaque changement l’est, au fur et à mesure
+	Always	Toujours
+	An AI agent asks to work on {project} through this window.	Un agent IA demande à travailler sur {project} à travers cette fenêtre.
+	An MCP client started in this project with `labcraft-cli mcp` attaches here.	Un client MCP démarré dans ce projet avec `labcraft-cli mcp` se connecte ici.
+	An `events` waits on a notifier	Un `events` attend un notifier
+	An agent such as Claude Code or Codex can already read and edit a project, beside you, from its own window: connect it from the LabCraft app of your computer.	Un agent tel que Claude Code ou Codex peut déjà lire et modifier un projet, à côté, depuis sa propre fenêtre : le connecter depuis l’application LabCraft de l’ordinateur.
+	An agent such as Claude Code or Codex can already read and edit this project, beside you, from its own window.	Un agent tel que Claude Code ou Codex peut déjà lire et modifier ce projet, à côté, depuis sa propre fenêtre.
+	An arm of an `events` waits on `{name}`: it cannot wait on an input of the function	Un arm d’un `events` attend `{name}` : il ne peut pas attendre une entrée de la fonction
+	An arm of an `events` waits on `{name}`: it cannot wait on an output of the function	Un arm d’un `events` attend `{name}` : il ne peut pas attendre une sortie de la fonction
+	An e-mail address or a GitHub name	Une adresse e-mail ou un nom GitHub
+	An error category is text of the call: it stays on its node	Une catégorie d’erreur est du texte de l’appel : elle reste sur son node
+	An error, or `none`. After an error, the nodes along this wire do no work, but those that close or switch off something, and the error goes on. A `handle` decides what to do with it.	Une erreur, ou `none`. Après une erreur, les nodes le long de ce wire ne font rien, sauf ceux qui ferment ou éteignent quelque chose, et l’erreur continue. Un `handle` décide quoi en faire.
+	An opaque type: only the functions of its library make one	Un type opaque : seules les fonctions de sa bibliothèque en créent
+	An open wire ends on the empty canvas, or on a terminal that takes it	Un wire ouvert se termine sur le canvas vide, ou sur un terminal qui l’accepte
+	An open wire stays in the frame of its value: end it on a terminal to take it further	Un wire ouvert reste dans le frame de sa valeur : le terminer sur un terminal pour l’emmener plus loin
+	And more: the first 200 are listed	Et d’autres : les 200 premières sont listées
+	Another name of	Autre nom de
+	Another report is on its way: report this error once it has arrived.	Un autre rapport est en cours d’envoi : signaler cette erreur une fois qu’il est arrivé.
+	Answer consent	Répondre à une demande d’accord
+	Answer in the dialog of the window	Répondre dans la boîte de dialogue de la fenêtre
+	Answer project	Répondre sur le projet
+	Answer the question of a run of an agent about a real endpoint or a folder	Répondre à la question posée par l’exécution d’un agent sur un endpoint réel ou un dossier
+	Answer the question of an agent started in a folder that no window shows	Répondre à la question d’un agent démarré dans un dossier qu’aucune fenêtre n’affiche
+	Appearance	Apparence
+	Arguments	Arguments
+	Arrange	Réorganiser
+	Arrange this wire	Réorganiser ce wire
+	Ask	Demander
+	Ask GitHub for a newer release	Demander à GitHub s’il existe une version plus récente
+	Ask GitHub for a newer release at start and once a day.	Demander à GitHub s’il existe une version plus récente, au démarrage et une fois par jour.
+	Ask an agent…	Demander à un agent…
+	Asking…	Interrogation…
+	Asks to connect: answer in the dialog of the window	Demande à se connecter : répondre dans la boîte de dialogue de la fenêtre
+	Attach to its input	Attacher à son entrée
+	Auto	Auto
+	Auto: the scroll bars of the canvas show while the pointer is over it or the view moves. Always: whenever the diagram goes past the view.	Auto : les barres de défilement du canvas s’affichent quand le pointeur est dessus ou que la vue bouge. Toujours : dès que le diagramme dépasse de la vue.
+	Automatic	Automatique
+	Autopatch from the keyboard	Autopatch au clavier
+	Back	Précédent
+	Band	Bandeau
+	Bench PC	PC de banc
+	Block	Bloc
+	Block fill	Fond des blocs
+	Blocks and names	Blocs et noms
+	Bottom area	Zone du bas
+	Branch	Branche
+	Branch to a new node…	Créer une branche vers un nouveau node…
+	Bring a value into a structure, read there or not: `input total.value at y`	Faire entrer une valeur dans une structure, qu’elle y soit lue ou non : `input total.value at y`
+	Bring the window of {name} to the front	Mettre la fenêtre de {name} au premier plan
+	Bring wire into structure	Faire entrer un wire dans une structure
+	Bug	Bug
+	Build	Build
+	Calls	Appelle
+	Cancel	Annuler
+	Canvas	Canvas
+	Change the kind and the direction of an element of the panel	Changer la sorte et la direction d’un élément du panneau
+	Change the patterns of an arm	Changer les motifs d’un arm
+	Change the policy of an agent attached, for this connection or for its client and this project	Changer la politique d’un agent attaché, pour cette connexion ou pour son client et ce projet
+	Change the settings of the user and of the project	Modifier les réglages de l’utilisateur et du projet
+	Change the type of a field, or the types of the values of a variant	Changer le type d’un champ, ou les types des valeurs d’une variante
+	Change the type of an input or an output	Changer le type d’une entrée ou d’une sortie
+	Change the type that an alias names	Changer le type que nomme un alias
+	Change the view state of a function that its file does not hold	Changer l’état de la vue d’une fonction, que son fichier ne contient pas
+	Change what an agent may do, or disconnect it	Modifier ce qu’un agent a le droit de faire, ou le déconnecter
+	Channel color	Couleur des canaux
+	Check a library and every library it uses, and return the diagnostics	Vérifier une bibliothèque et toutes les bibliothèques qu’elle utilise, et renvoyer les diagnostics
+	Check a library, then run one of its functions and return its report	Vérifier une bibliothèque, puis lancer une de ses fonctions et renvoyer son rapport
+	Check for updates	Rechercher les mises à jour
+	Check for updates: an update is being installed	Rechercher des mises à jour : une mise à jour est en cours d’installation
+	Check for updates: this window does not check, it always serves the latest	Rechercher des mises à jour : cette fenêtre ne le fait pas, elle sert toujours la dernière version
+	Check library	Vérifier une bibliothèque
+	Check the name: its spelling, the library before it, and whether something else has it already.	Vérifier le nom : son orthographe, la bibliothèque qui le précède, et s’il n’est pas déjà pris.
+	Checking…	Vérification…
+	Checks the voltage of a multimeter against its limits	Vérifie la tension d’un multimètre par rapport à ses limites
+	Choose the type of {call} first, or Escape to add it without one	Choisir d’abord le type de {call}, ou Échap pour l’ajouter sans
+	Choose what to look in	Choisir où chercher
+	Clear	Effacer
+	Clear constant	Effacer la constante
+	Click a node, a wire or a terminal	Cliquer sur un node, un wire ou un terminal
+	Click on a terminal	Clic sur un terminal
+	Click the line to see the node on the canvas, then follow its wires: where they come from, and what its structure must give.	Cliquer sur la ligne pour voir le node sur le canvas, puis suivre ses wires : d’où ils viennent, et ce que sa structure doit donner.
+	Click to go to the error	Cliquer pour aller à l’erreur
+	Click to go to the node	Cliquer pour aller au node
+	Click to open the report	Cliquer pour ouvrir le rapport
+	Click to report this bug	Cliquer pour signaler ce bug
+	Click to show Run	Cliquer pour afficher Exécution
+	Click to show this function	Cliquer pour afficher cette fonction
+	Close	Fermer
+	Close (Esc)	Fermer (Échap)
+	Close all	Tout fermer
+	Close every tab of the window of the project	Fermer tous les onglets de la fenêtre du projet
+	Close operator window	Fermer la fenêtre opérateur
+	Close others	Fermer les autres
+	Close the operator window	Fermer la fenêtre opérateur
+	Close the other tabs of the window of the project	Fermer les autres onglets de la fenêtre du projet
+	Close the tab	Fermer l’onglet
+	Close the tab of a function or of a type	Fermer l’onglet d’une fonction ou d’un type
+	Close the tabs after a tab of the window of the project	Fermer les onglets situés après un onglet de la fenêtre du projet
+	Close to the right	Fermer à droite
+	Closing stops:	La fermeture arrête :
+	Code	Code
+	Collapse all	Tout replier
+	Color wires by type	Colorer les wires par type
+	Colour	Couleur
+	Command palette…	Palette de commandes…
+	Compact	Compacte
+	Computes the flight of a ball	Calcule le vol d’une balle
+	Connect	Connecter
+	Connect an AI agent	Connecter un agent IA
+	Connect an AI agent: AI is off, or this window does not connect MCP clients	Connecter un agent IA : l’IA est désactivée, ou cette fenêtre ne connecte pas de clients MCP
+	Connect an AI agent…	Connecter un agent IA…
+	Connect wire	Relier un wire
+	Console	Console
+	Constants	Constantes
+	Constant…	Constante…
+	Continue on error	Continuer sur erreur
+	Control	Contrôle
+	Controls	Contrôles
+	Copy	Copier
+	Copy fragment	Copier un fragment
+	Copy into the project	Copier dans le projet
+	Copy picture	Copier l’image
+	Copy report	Copier le rapport
+	Copy the selection	Copier la sélection
+	Copy the selection beside itself	Dupliquer la sélection à côté d’elle
+	Copy, cut and duplicate take the nodes selected: select one or more nodes	Copier, couper et dupliquer portent sur les nodes sélectionnés : sélectionner un ou plusieurs nodes
+	Correct the file at the place that the message gives.	Corriger le fichier à l’endroit qu’indique le message.
+	Correct the text in the view `Text`, at the place that the message gives, or undo your last change ({key:history.undo}).	Corriger le texte dans la vue `Texte`, à l’endroit qu’indique le message, ou annuler la dernière modification ({key:history.undo}).
+	Create library	Créer une bibliothèque
+	Ctrl and a drag does not add an output to a structure: draw a new wire from the value	Ctrl et glisser n’ajoute pas de sortie à une structure : tirer un nouveau wire depuis la valeur
+	Ctrl and a drag does not take a value out of a loop: draw a new wire from it	Ctrl et glisser ne sort pas une valeur d’une loop : tirer un nouveau wire depuis elle
+	Cut	Couper
+	Cut the selection	Couper la sélection
+	Dark	Sombre
+	Dark theme	Thème sombre
+	Debug	Débogage
+	Default	Par défaut
+	Default (inside)	Défaut (intérieur)
+	Default…	Valeur par défaut…
+	Delete	Supprimer
+	Delete a file of the project, then check	Supprimer un fichier du projet, puis vérifier
+	Delete file	Supprimer un fichier
+	Delete nodes	Supprimer des nodes
+	Delete nodes, their wires and their entries of layout	Supprimer des nodes, leurs wires et leurs entrées de layout
+	Delete panel elements	Supprimer des éléments du panneau
+	Delete removes the elements selected: select one	Supprimer retire les éléments sélectionnés : en sélectionner un
+	Delete removes the nodes and the wires selected, or the wires of the terminal in focus	Supprimer retire les nodes et les wires sélectionnés, ou les wires du terminal qui a le focus
+	Delete the selection	Supprimer la sélection
+	Delete {file}: {why}	Supprimer {file} : {why}
+	Delete: {file} is over the size limit, so undo could not put it back; delete it outside LabCraft	Supprimer : {file} dépasse la limite de taille, l’annulation ne pourrait donc pas le rétablir ; le supprimer en dehors de LabCraft
+	Delete: {function} is running; delete it once the run has ended	Supprimer : {function} s’exécute ; la supprimer une fois l’exécution terminée
+	Deleted {file}. {undo} puts it back	{file} supprimé. {undo} le rétablit
+	Describe a command in full: its parameters, result, errors and effects	Décrire une commande en détail : paramètres, résultat, erreurs et effets
+	Describe command	Décrire une commande
+	Describe project	Décrire le projet
+	Describe simulation	Décrire une simulation
+	Describe the bug first	Décrire d’abord le bug
+	Describe the project: its libraries, their files and what each declares, its simulation files	Décrire le projet : ses bibliothèques, leurs fichiers et ce que chacun déclare, ses fichiers de simulation
+	Describe what a simulation file defines: instruments, resources, queries, faults	Décrire ce que définit un fichier de simulation : instruments, ressources, requêtes, pannes
+	Description	Description
+	Detach the constant	Détacher la constante
+	Diagram	Diagramme
+	Diagram of {function}	Diagramme de {function}
+	Direction	Direction
+	Discard	Abandonner
+	Discard recovered text	Abandonner le texte récupéré
+	Disconnect	Déconnecter
+	Disconnect agent	Déconnecter un agent
+	Disconnect an agent attached to the window	Déconnecter un agent attaché à la fenêtre
+	Disconnect wire	Déconnecter un wire
+	Dismiss	Ignorer
+	Divider of the split	Séparateur des deux vues
+	Dock	Rattacher
+	Dock all windows	Rattacher toutes les fenêtres
+	Documentation	Documentation
+	Documentation of {name}	Documentation de {name}
+	Done	Terminé
+	Double click a function in {project} to open it	Double-cliquer une fonction dans {project} pour l’ouvrir
+	Download	Télécharger
+	Download: `{name}` could not be saved: {why}	Téléchargement : `{name}` n’a pas pu être enregistré : {why}
+	Download: open a project first	Télécharger : ouvrir d’abord un projet
+	Download: {why}	Téléchargement : {why}
+	Downloading the installer: {done} of {total} MB	Téléchargement de l’installateur : {done} sur {total} Mo
+	Downloading the installer…	Téléchargement de l’installateur…
+	Draft a report	Préparer un signalement
+	Draft the report of a bug, an idea or a question, and the link of a GitHub issue	Préparer le signalement d’un bug, d’une idée ou d’une question, et le lien d’une issue GitHub
+	Drag between frames	Glisser d’un frame à l’autre
+	Drag from a terminal	Tirer depuis un terminal
+	Drag its corner to make it larger.	Glisser son coin pour l’agrandir.
+	Drag its header to move it, its right or its bottom edge to resize it.	Glisser son en-tête pour la déplacer, son bord droit ou bas pour la redimensionner.
+	Drag on a wire	Glisser sur un wire
+	Drag on the empty canvas pans	Glisser sur le canvas vide le déplace
+	Draw a function of the open folder in the viewer	Dessiner dans le viewer une fonction du dossier ouvert
+	Draw diagram	Dessiner des diagrammes
+	Draw functions of a folder as SVG, with the report of each drawing	Dessiner en SVG des fonctions d’un dossier, avec le rapport de chaque dessin
+	Draw one call of a function or a primitive alone, as the canvas would draw it once added	Dessiner seul un appel d’une fonction ou d’une primitive, comme le canvas le dessinerait une fois ajouté
+	Draw the window and the canvas on a dark ground	Dessiner la fenêtre et le canvas sur fond sombre
+	Draw your first program	Dessiner un premier programme
+	Drawing	Dessin
+	Drawing…	Dessin en cours…
+	Drawn in the text	Dessiné dans le texte
+	Draws a wire to another terminal.	Trace un wire vers un autre terminal.
+	Duplicate	Dupliquer
+	Duplicate takes nodes of one frame: select nodes of one arm, one loop or the function	Dupliquer porte sur les nodes d’un seul frame : sélectionner les nodes d’un seul arm, d’une seule loop ou de la fonction
+	Duplicate: the nodes selected are not drawn yet	Dupliquer : les nodes sélectionnés ne sont pas encore dessinés
+	Each element. Alt: the whole array	Chaque élément. Alt : le tableau entier
+	Each function and each type opens in a window of its own, and the window of the project is a narrow column. Not on the web.	Chaque fonction et chaque type s’ouvre dans sa propre fenêtre, et la fenêtre du projet est une colonne étroite. Pas sur le web.
+	Edit	Édition
+	Edit patterns of `{name}`…	Modifier les patterns de `{name}`…
+	Edit text	Modifier le texte
+	Editor	Éditeur
+	Edits	Modifications
+	Element	Élément
+	Element parameters	Paramètres des éléments
+	Elements of the panel	Éléments du panneau
+	Element…	Élément…
+	Embedded board	Carte embarquée
+	Empty the form	Vider le formulaire
+	End the run now	Terminer l’exécution maintenant
+	Ended	Terminé
+	Ended in {ms} ms	Terminé en {ms} ms
+	Ended in {seconds} s	Terminé en {seconds} s
+	Ended with an error	Terminé par une erreur
+	Ended with an error in {ms} ms	Terminé par une erreur en {ms} ms
+	Ended with an error in {ms} ms: {message}	Terminé par une erreur en {ms} ms : {message}
+	Ended with an error in {seconds} s	Terminé par une erreur en {seconds} s
+	Ended with an error in {seconds} s: {message}	Terminé par une erreur en {seconds} s : {message}
+	Ended with an error: {message}	Terminé par une erreur : {message}
+	Ended: {status}	Terminé : {status}
+	Endpoint	Adresse
+	Enter the field that is open: every change is already written, as you make it	Valider le champ ouvert : chaque changement est déjà écrit, au fur et à mesure
+	Enum…	Enum…
+	Errors only	Erreurs seulement
+	Every arm	Tous les arms
+	Every call to {function} changes	Tous les appels à {function} changent
+	Every function has its window: turn that off, and each is a tab again	Chaque fonction a sa fenêtre : désactiver ce mode, et chacune redevient un onglet
+	Every function in its window	Chaque fonction dans sa fenêtre
+	Every function in its window: not here, on a web page or on a desktop that does not place windows	Chaque fonction dans sa fenêtre : impossible ici, sur une page web ou sur un bureau qui ne place pas les fenêtres
+	Every node in standard view, its terminals named.	Tous les nodes en vue standard, avec leurs terminaux nommés.
+	Exactly what is sent	Exactement ce qui est envoyé
+	Examples	Exemples
+	Execute command	Exécuter une commande
+	Export the diagram	Exporter le diagramme
+	Export the diagram: {why}	Exporter le diagramme : {why}
+	Export the diagram…	Exporter le diagramme…
+	Exported to `{path}`	Exporté dans `{path}`
+	Exported to `{path}`, at {scale} pixels for a unit instead of {most}: the diagram is too large for more	Exporté dans `{path}`, à {scale} pixels par unité au lieu de {most} : le diagramme est trop grand pour davantage
+	Export…	Exporter…
+	F2 renames the element selected: select one	F2 renomme l’élément sélectionné : en sélectionner un
+	F2 renames the node or the terminal of the frame selected, or the function when nothing is: select one	F2 renomme le node ou le terminal du frame sélectionné, ou la fonction quand rien ne l’est : en sélectionner un
+	Failed: {why}	Échec : {why}
+	Fault in {ms} ms:	Arrêt sur erreur après {ms} ms :
+	Fault in {ms} ms: {fault}	Arrêt sur erreur après {ms} ms : {fault}
+	Fault in {seconds} s:	Arrêt sur erreur après {seconds} s :
+	Fault in {seconds} s: {fault}	Arrêt sur erreur après {seconds} s : {fault}
+	Fault:	Arrêt sur erreur :
+	Fault: {fault}	Arrêt sur erreur : {fault}
+	Field {member}	Champ {member}
+	Fields	Champs
+	File	Fichier
+	Fill	Remplissage
+	Find	Rechercher
+	Find a text in the function shown, on its diagram or in its text	Trouver un texte dans la fonction affichée, sur son diagramme ou dans son texte
+	Find every use	Trouver toutes les utilisations
+	Find every use: open a function or a type first, or right-click one in {project}	Trouver toutes les utilisations : ouvrir d’abord une fonction ou un type, ou faire un clic droit sur l’un d’eux dans {project}
+	Find every use: open a project first	Trouver toutes les utilisations : ouvrir d’abord un projet
+	Find every use: select one call on the diagram, or nothing for the function shown	Trouver tous les emplois : sélectionner un appel sur le diagramme, ou rien pour la fonction affichée
+	Find every use: select one element of the panel, or none for the function shown	Trouver toutes les utilisations : sélectionner un élément du panneau, ou aucun pour la fonction affichée
+	Find in the panel Project the function or the type of the tab shown	Trouver dans le panneau Projet la fonction ou le type de l’onglet affiché
+	Find uses	Trouver les utilisations
+	Find: it looks in a diagram or in a text: show the view {text}, or the diagram of a function	Trouver : la recherche porte sur un diagramme ou sur un texte : afficher la vue {text}, ou le diagramme d’une fonction
+	Find…	Rechercher…
+	Finishing: reading the trace…	Fin en cours : lecture de la trace…
+	Finishing…	Fin en cours…
+	First steps	Premiers pas
+	Fit	Ajuster
+	Five minutes: open a program, run it, read its result	Cinq minutes : ouvrir un programme, le lancer, lire son résultat
+	Fix every node at the first move	Fixer tous les nodes au premier déplacement
+	Fixed	Fixe
+	Fold	Replier
+	Fold every folder of the project in the panel Project	Replier tous les dossiers du projet dans le panneau Projet
+	Fold {title}	Replier {title}
+	Folder	Dossier
+	Follow it on GitHub	Suivre sur GitHub
+	Follow the mask	Suivre le masque
+	For a desktop that keeps Alt+drag.	Pour un bureau qui réserve Alt+glisser.
+	For this run	Pour cette exécution
+	Format	Format
+	Format file	Formater le fichier
+	Format file: show the view {text} of a function, or a type	Formater le fichier : afficher la vue {text} d’une fonction, ou un type
+	Forward	Suivant
+	Frame	Frame
+	Free panel elements	Libérer des éléments du panneau
+	From	Depuis
+	From the code	D’après le code
+	From the project	D’après le projet
+	From the system	D’après le système
+	From the theme	D’après le thème
+	From the user	D’après l’utilisateur
+	From the user. The project hides it: its value is in force	D’après l’utilisateur. Le projet la masque : c’est sa valeur qui s’applique
+	From your settings	D’après les réglages de l’utilisateur
+	Function block	Bloc d’une fonction
+	Function shown only	Fonction affichée seulement
+	Functions	Fonctions
+	Get settings	Lire les réglages
+	Get view state	Lire l’état de la vue
+	GitHub answered 304 to a request that kept nothing	GitHub a répondu 304 à une requête qui n’avait rien gardé
+	GitHub has no release of LabCraft	GitHub n’a aucune release de LabCraft
+	GitHub's limit of requests is reached; try again in {minutes} min	la limite de requêtes de GitHub est atteinte ; réessayer dans {minutes} min
+	GitHub's limit of requests is reached; try again later	la limite de requêtes de GitHub est atteinte ; réessayer plus tard
+	Give a label to the node that starts on a line, or replace it	Donner un label au node qui commence à une ligne, ou le remplacer
+	Give a name to a type, chosen in a list	Donner un nom à un type, choisi dans une liste
+	Give it a panel and run it	Lui donner un panneau et le lancer
+	Give it a title first	Donner d’abord un titre
+	Give this line one name for each output of its node, `_` for an output that you do not use.	Donner à cette ligne un nom pour chaque sortie de son node, `_` pour une sortie inutilisée.
+	Go	Aller
+	Go to definition	Aller à la définition
+	Go to definition: no definition of a value, a function or a type of the project there	Aller à la définition : aucune définition d’une valeur, d’une fonction ou d’un type du projet à cet endroit
+	Go to definition: select one call on the diagram, or put the cursor on a name in the view {view}	Aller à la définition : sélectionner un appel sur le diagramme, ou placer le curseur sur un nom dans la vue {view}
+	Go to the next problem of the function shown, on the node that it names	Aller au problème suivant de la fonction affichée, sur le node qu’il désigne
+	Go to the previous problem of the function shown, on the node that it names	Aller au problème précédent de la fonction affichée, sur le node qu’il désigne
+	Graphite and yellow, in place of graphite and indigo	Graphite et jaune, à la place de graphite et indigo
+	H	H
+	Height fixed (`{entry} at {y}` in `layout`)	Hauteur fixée (`{entry} at {y}` dans `layout`)
+	Height of {title}	Hauteur de {title}
+	Help	Aide
+	Help for this panel	Aide sur ce panneau
+	Help: open a function first, its window has the help	Aide : ouvrir d’abord une fonction, sa fenêtre contient l’aide
+	Help: open a project first	Aide : ouvrir d’abord un projet
+	Hidden	Masqué
+	Hints in the status bar	Aides dans la barre d’état
+	How the last run of the function ended, and what it gave. Choose here what it runs on: a simulated bench or the real instruments.	Comment s’est terminée la dernière exécution de la fonction, et ce qu’elle a donné. Choisir ici sur quoi elle s’exécute : un banc simulé ou les instruments réels.
+	Icons of the {bar}	Icônes : {bar}
+	Idea	Idée
+	If the function calls itself on purpose, make sure that it stops. Else, call another function.	Si la fonction s’appelle elle-même exprès, s’assurer qu’elle s’arrête. Sinon, appeler une autre fonction.
+	In its right-click menu, `{entry:InsertNode}` puts a node in it, and `{entry:BranchToNode}` takes its value to one more.	Dans son menu contextuel, `{entry:InsertNode}` y place un node, et `{entry:BranchToNode}` amène sa valeur à un node de plus.
+	Indicator	Indicateur
+	Indicators	Indicateurs
+	Inline carry	Intégrer un carry
+	Inputs	Entrées
+	Insert a node…	Insérer un node…
+	Insert into a wire on a drop	Insérer dans un wire au dépôt
+	Inside	À l’intérieur
+	Inspector	Inspecteur
+	Inspector in this window	Inspecteur dans cette fenêtre
+	Install LabCraft {version}	Installer LabCraft {version}
+	Install and close LabCraft	Installer et fermer LabCraft
+	Install and run an example	Installer et lancer un exemple
+	Install now	Installer maintenant
+	It carries no value: the node at its end waits for the one at its start.	Il ne porte aucune valeur : le node à son arrivée attend celui à son départ.
+	It changes files of the project, and runs a program.	Modifie des fichiers du projet et exécute un programme.
+	It changes files of the project.	Modifie des fichiers du projet.
+	It goes nowhere yet, so the function does not run. Click its end, then click it again to go on; {key:ide.delete} removes it.	Il ne mène encore nulle part, la fonction ne s’exécute donc pas. Cliquer sur son extrémité, puis cliquer à nouveau pour continuer ; {key:ide.delete} le retire.
+	It has no default: a call has to give it already	Il n’y a pas de valeur par défaut : un appel doit déjà la donner
+	It has no documentation yet.	Pas encore de documentation.
+	It is the first line	C’est la première ligne
+	It is the last line	C’est la dernière ligne
+	It is the only arm: delete the structure instead	C’est le seul arm : supprimer plutôt la structure
+	It is the only clause of the `for`: delete the `for` instead	C’est la seule clause de la `for` : supprimer plutôt la `for`
+	It reads and edits the files of the project; each run waits for your answer.	Il lit et modifie les fichiers du projet ; chaque exécution attend un accord.
+	It reads, edits and runs, on the simulator.	Il lit, modifie et exécute, sur le simulateur.
+	It reads; each edit and each run waits for your answer.	Il lit ; chaque modification et chaque exécution attendent un accord.
+	It runs a program, on the simulator.	Exécute un programme, sur le simulateur.
+	It writes no type	Aucun type n’y est écrit
+	Iterations {first}–{last} of {count}	Itérations {first}–{last} sur {count}
+	Its default is too long to move here: move it in the view {view}	Sa valeur par défaut est trop longue pour être déplacée ici : la déplacer dans la vue {view}
+	Its documentation is too long to show here: open its file.	Sa documentation est trop longue pour être affichée ici : ouvrir son fichier.
+	Its edit runs when your gesture ends, on what it gives; after {seconds} s it gives up and changes nothing	Sa modification s’exécute à la fin du geste, sur ce qu’il donne ; après {seconds} s, il abandonne et ne change rien
+	Its first source: stop, voltage(x), timeout 1 s	Sa première source : stop, voltage(x), timeout 1 s
+	Its next connection to this project asks again	Sa prochaine connexion à ce projet posera de nouveau la question
+	Its next start in this folder asks again	Son prochain démarrage dans ce dossier posera de nouveau la question
+	Its place is automatic already	Sa position est déjà automatique
+	Its route is automatic already	Son tracé est déjà automatique
+	Its run {run} of {project} waits for your answer.	Son exécution {run} de {project} attend une réponse.
+	Its settings show above, its help here.	Ses réglages s’affichent au-dessus, son aide ici.
+	Its size is automatic already	Sa taille est déjà automatique
+	Its structure has no name that a command gives	Sa structure n’a aucun nom qu’une commande donne
+	Its type is not known	Son type n’est pas connu
+	Its type is not known: add the terminal from the edge of the frame	Son type n’est pas connu : ajouter le terminal depuis le bord du frame
+	Its value is of a type whose fields are not known	Sa valeur est d’un type dont les champs ne sont pas connus
+	Its window is open already	Sa fenêtre est déjà ouverte
+	Keep a function or a type for its library alone, or make it public	Réserver une fonction ou un type à sa bibliothèque, ou les rendre publics
+	Keep a list of targets: each says where the program runs.	Tenir une liste de cibles : chacune dit où le programme s’exécute.
+	Keep my text	Garder mon texte
+	Kind	Sorte
+	LC0099: drawing `{function}` stopped the session, which is a bug of LabCraft: it is not drawn again	LC0099 : le dessin de `{function}` a arrêté la session, ce qui est un bug de LabCraft : elle n’est plus redessinée
+	LC0099: drawing `{function}` stopped the session, which is a bug of LabCraft: it is not drawn again; its last drawing stays	LC0099 : le dessin de `{function}` a arrêté la session, ce qui est un bug de LabCraft : elle n’est plus redessinée ; son dernier dessin reste
+	LC0099: this project stopped its session twice, which is a bug of LabCraft: `{download}` still saves its files, then open it again	LC0099 : ce projet a arrêté sa session deux fois, ce qui est un bug de LabCraft : `{download}` enregistre encore ses fichiers ; le rouvrir ensuite
+	Lab	Lab
+	Lab look	Apparence Lab
+	LabCraft	LabCraft
+	LabCraft could not start: {why}. It needs a browser with WebGPU or WebGL2. LabCraft on GitHub: {address}	LabCraft n’a pas pu démarrer : {why}. Il faut un navigateur avec WebGPU ou WebGL2. LabCraft sur GitHub : {address}
+	LabCraft downloads the installer, checks it, then closes, and Windows installs the new version. This window runs as an administrator, so LabCraft will not open again by itself.	LabCraft télécharge l’installateur, le vérifie, puis se ferme, et Windows installe la nouvelle version. Cette fenêtre s’exécute en tant qu’administrateur, LabCraft ne se rouvrira donc pas tout seul.
+	LabCraft downloads the installer, checks it, then closes. Windows installs the new version, and LabCraft opens again where you were.	LabCraft télécharge l’installateur, le vérifie, puis se ferme. Windows installe la nouvelle version, et LabCraft se rouvre au même endroit.
+	LabCraft look	Apparence LabCraft
+	LabCraft {version}	LabCraft {version}
+	LabCraft {version} is out	LabCraft {version} est disponible
+	LabCraft {version} is up to date.	LabCraft {version} est à jour.
+	Label…	Label…
+	Language	Langue
+	Last run	Dernière exécution
+	Last run: {file}	Dernière exécution : {file}
+	Last run: {said}	Dernière exécution : {said}
+	Learn	Apprendre
+	Leave it in {folder}	Le laisser dans {folder}
+	Leave the wire open	Laisser le wire ouvert
+	Leave wire open	Laisser un wire ouvert
+	Left	Gauche
+	Left area	Zone de gauche
+	Left bar	Barre de gauche
+	Left in its folder in {seconds} s without an answer	Laissé dans son dossier sans réponse d’ici {seconds} s
+	Let the loop selected go on after an error, or stop at it	Laisser la loop sélectionnée continuer après une erreur, ou l’y arrêter
+	Libraries	Bibliothèques
+	Library colors	Couleurs des bibliothèques
+	Light	Clair
+	Light theme	Thème clair
+	Line	Ligne
+	Line {line} of {file} draws no node: the view {text} shows it	La ligne {line} de {file} ne dessine aucun node : la vue {text} la montre
+	Line {line}, column {column}	Ligne {line}, colonne {column}
+	Linux box	Machine Linux
+	List	Liste
+	List commands	Lister les commandes
+	List every function and type the project can call, as signatures of the language	Lister chaque fonction et chaque type que le projet peut appeler, sous forme de signatures du langage
+	List every use in the project of a function, a type or an element of a front panel	Lister toutes les utilisations, dans le projet, d’une fonction, d’un type ou d’un élément d’un panneau
+	List every use of the call selected, of the element selected, or of the function or the type shown	Lister toutes les utilisations de l’appel sélectionné, de l’élément sélectionné, ou de la fonction ou du type affiché
+	List functions	Lister les fonctions
+	List history	Lister l’historique
+	List the commands, whether each is enabled, and why not	Lister les commandes, avec pour chacune si elle est active, et sinon pourquoi
+	List the steps of the history, newest first	Lister les étapes de l’historique, la plus récente en premier
+	List the texts of the recovery folder that are newer than their file	Lister les textes du dossier de récupération plus récents que leur fichier
+	List where a type, or one of its members, is used in the project	Lister les endroits du projet où un type, ou l’un de ses membres, est utilisé
+	List: the list of the structures and the functions. Menu: a menu first, with Add a node and Paste.	Liste : la liste des structures et des fonctions. Menu : d’abord un menu, avec Ajouter un node et Coller.
+	Look	Style
+	Look at the file itself, outside LabCraft: its name, its size, whether it can be read.	Examiner le fichier lui-même, hors de LabCraft : son nom, sa taille, s’il peut être lu.
+	Look at the inputs of this node: each one without a default takes one wire or one constant.	Examiner les entrées de ce node : chacune sans valeur par défaut prend un wire ou une constante.
+	Look in the shipped libraries too, but those of primitives, which have no diagram	Chercher aussi dans les bibliothèques fournies, sauf celles des primitives, qui n’ont pas de diagramme
+	Made an input of the function: `{written}`	Devenu une entrée de la fonction : `{written}`
+	Made an output of the function: `{written}`	Devenu une sortie de la fonction : `{written}`
+	Make a carry of a loop the value it starts from	Remplacer un carry d’une loop par sa valeur de départ
+	Make a carry, a collect or a last of a loop another of the three	Faire d’un carry, d’un collect ou d’un last d’une loop l’un des deux autres
+	Make a folder with `main.lcf`, and open it	Créer un dossier avec `main.lcf`, et l’ouvrir
+	Make a function: select the nodes to move into it	Créer une fonction : sélectionner les nodes à y déplacer
+	Make a function: the nodes selected are not drawn, or a field waits for its answer	Créer une fonction : les nodes sélectionnés ne sont pas dessinés, ou un champ attend sa réponse
+	Make a function…	Créer une fonction…
+	Make a library: its folder and its manifest	Créer une bibliothèque : son dossier et son manifeste
+	Make a program that starts without LabCraft.	Créer un programme qui démarre sans LabCraft.
+	Make a type that holds fields, each with its name and its type	Créer un type qui contient des champs, chacun avec son nom et son type
+	Make a type that is one of a few names	Créer un type qui est l’un de quelques noms
+	Make an empty function in the project	Créer une fonction vide dans le projet
+	Make an input of the function	En faire une entrée de la fonction
+	Make an output of the function	En faire une sortie de la fonction
+	Make function from selection	Créer une fonction à partir de la sélection
+	Make it a carry	En faire un carry
+	Make it a collect	En faire un collect
+	Make it a last	En faire un last
+	Make it a notch	En faire un notch
+	Make required	Rendre obligatoire
+	Make the body read an input as its type now says	Faire lire une entrée par le corps selon son type actuel
+	Mark the fixed nodes	Marquer les nodes fixés
+	Match case	Respecter la casse
+	Measures with two multimeters at the same time	Mesure avec deux multimètres en même temps
+	Menu	Menu
+	Menu of {title}	Menu de {title}
+	More buttons	Plus de boutons
+	Move	Déplacer
+	Move a detached tab back among the tabs of the project	Ramener un onglet détaché parmi les onglets du projet
+	Move a field or a variant to a position	Déplacer un champ ou une variante à une position
+	Move a panel to another area of the window	Déplacer un panneau vers une autre zone de la fenêtre
+	Move a tab of the window of the project to another place among its tabs	Déplacer un onglet de la fenêtre du projet à une autre place parmi ses onglets
+	Move down	Descendre
+	Move elements of the panel by an offset, and fix them	Déplacer d’un décalage des éléments du panneau, et les fixer
+	Move every detached tab back among the tabs of the project	Ramener tous les onglets détachés parmi les onglets du projet
+	Move functions and types to another library, every call following	Déplacer des fonctions et des types vers une autre bibliothèque ; tous les appels suivent
+	Move member	Déplacer un membre
+	Move nodes	Déplacer des nodes
+	Move nodes into a new function, and put a call to it in their place	Déplacer des nodes dans une nouvelle fonction, et mettre à leur place un appel à celle-ci
+	Move nodes into another frame	Déplacer des nodes dans un autre frame
+	Move nodes of one frame by an offset, and fix them	Déplacer d’un décalage des nodes d’un même frame, et les fixer
+	Move nodes of one frame into another frame: out of a structure, into an arm, into a loop	Déplacer des nodes d’un frame vers un autre : hors d’une structure, dans un arm, dans une loop
+	Move panel	Déplacer un panneau
+	Move panel elements	Déplacer des éléments du panneau
+	Move tab	Déplacer l’onglet
+	Move terminal	Déplacer un terminal
+	Move the nodes selected into a new function, and call it in their place	Déplacer les nodes sélectionnés dans une nouvelle fonction, et l’appeler à leur place
+	Move the tab of a function or of a type into a window of its own	Déplacer l’onglet d’une fonction ou d’un type dans sa propre fenêtre
+	Move to	Déplacer vers
+	Move to library	Déplacer vers une bibliothèque
+	Move up	Monter
+	Move {name}	Déplacer {name}
+	Move: nodes dropped over another frame go into it, and Shift keeps them in theirs. Stay: the reverse.	Déplacer : les nodes déposés sur un autre frame y entrent, et Maj les garde dans le leur. Rester : l’inverse.
+	Name	Nom
+	Name in the program	Nom dans le programme
+	Name of the new field	Nom du nouveau champ
+	Name of the new variant	Nom de la nouvelle variante
+	Name of {name}	Nom de {name}
+	Name the element passed to an element parameter	Nommer l’élément passé à un paramètre élément
+	Names	Noms
+	Names the type	Nomme le type
+	Neutral	Neutre
+	Neutral draws every block in the neutral colours, whatever its file writes.	Neutre dessine tous les blocs dans les couleurs neutres, quoi qu’écrive leur fichier.
+	New enum type…	Nouveau type enum…
+	New function	Nouvelle fonction
+	New function or type	Nouvelle fonction ou nouveau type
+	New function…	Nouvelle fonction…
+	New name of {name}	Nouveau nom de {name}
+	New output	Nouvelle sortie
+	New output, on the bottom line	Nouvelle sortie, sur la ligne du bas
+	New project…	Nouveau projet…
+	New struct type…	Nouveau type struct…
+	New type	Nouveau type
+	New type alias…	Nouvel alias de type…
+	Next problem	Problème suivant
+	Next result (Enter)	Résultat suivant (Entrée)
+	No AI agent is attached to this window	Aucun agent IA n’est connecté à cette fenêtre
+	No agent	Aucun agent
+	No answer came: the report may not have arrived. Your text is kept.	Aucune réponse reçue : le rapport n’est peut-être pas arrivé. Le texte est conservé.
+	No array here: type a range, 0..n	Aucun tableau ici : saisir une plage, 0..n
+	No command matches	Aucune commande ne correspond
+	No command names this frame: drop the constant in another one	Aucune commande ne nomme ce frame : déposer la constante dans un autre
+	No command names this node: its line does not read	Aucune commande ne nomme ce node : sa ligne ne se lit pas
+	No command names this structure: give it a label first	Aucune commande ne nomme cette structure : lui donner d’abord un label
+	No control of the front panel gives a value of this type	Aucun contrôle du panneau ne donne une valeur de ce type
+	No control or notifier without an arm	Aucun contrôle ni notifier sans arm
+	No control or notifier without an arm: type a source, or timeout 1 s	Aucun contrôle ni notifier sans arm : saisir une source, ou timeout 1 s
+	No element on the panel.	Aucun élément sur le panneau.
+	No element on the panel. Drag one from the {palette}.	Aucun élément sur le panneau. En faire glisser un depuis {palette}.
+	No error here	Aucune erreur ici
+	No file that LabCraft can show defines it: a primitive of the language, or a function of a folder outside the project	Aucun fichier que LabCraft peut montrer ne la définit : une primitive du langage, ou une fonction d’un dossier hors du projet
+	No folder open	Aucun dossier ouvert
+	No function in this folder	Aucune fonction dans ce dossier
+	No function is shown	Aucune fonction n’est affichée
+	No function is shown: click one in `{project}` to open it.	Aucune fonction n’est affichée : en cliquer une dans `{project}` pour l’ouvrir.
+	No function of this name is found: it is gone, its library is not in the `use` lines of the file, or its own file does not read. `{problems}` says which.	Aucune fonction de ce nom n’est trouvée : elle a disparu, sa bibliothèque n’est pas dans les lignes `use` du fichier, ou son propre fichier ne se lit pas. `{problems}` dit laquelle de ces causes.
+	No function shown	Aucune fonction affichée
+	No glide when nodes move.	Pas de glissement quand les nodes bougent.
+	No indicator of the front panel shows a value of this type	Aucun indicateur du panneau ne montre une valeur de ce type
+	No library to call yet	Aucune bibliothèque à appeler pour l’instant
+	No node gives this input its value	Aucun node ne donne sa valeur à cette entrée
+	No node goes into this wire	Aucun node ne s’insère dans ce wire
+	No node takes this value	Aucun node ne prend cette valeur
+	No picture: {why}	Pas d’image : {why}
+	No problem	Aucun problème
+	No result	Aucun résultat
+	No result in the project	Aucun résultat dans le projet
+	No result in the project or the shipped libraries	Aucun résultat dans le projet ni dans les bibliothèques fournies
+	No run of this function yet	Aucune exécution de cette fonction pour l’instant
+	No setting holds what is typed	Aucun réglage ne contient le texte saisi
+	No simulation	Aucune simulation
+	No simulation file, in real time: real names reach the instruments and devices	Pas de fichier de simulation, en temps réel : les noms réels atteignent les instruments et les appareils
+	No simulation file, on the simulated clock: a real name is not reached (io.needs_real_time); Real hardware in real time	Pas de fichier de simulation, sur l’horloge simulée : un nom réel n’est pas atteint (io.needs_real_time) ; Matériel réel en temps réel
+	No simulation file: this window runs no native library	Pas de fichier de simulation : cette fenêtre n’exécute aucune bibliothèque native
+	No tab open	Aucun onglet ouvert
+	No terminal takes this wire	Aucun terminal n’accepte ce wire
+	No text is selected	Aucun texte sélectionné
+	No trace of a run of this function: a run writes one with {record} on	Pas de trace d’une exécution de cette fonction : une exécution en écrit une quand {record} est activé
+	No trace: {record} was off for this run	Pas de trace : {record} était désactivé pour cette exécution
+	No type	Aucun type
+	No use in the project	Aucune utilisation dans le projet
+	No value here that a match takes	Aucune valeur ici qu’un match accepte
+	Node {name}	Node {name}
+	Nodes	Nodes
+	None	Aucune
+	None kept: a client started in a folder that no window shows asks each time	Aucun conservé : un client démarré dans un dossier qu’aucune fenêtre n’affiche pose la question à chaque fois
+	None kept: the first connection of each client to a project asks	Aucune conservée : la première connexion de chaque client à un projet pose la question
+	Not drawn since the last change	Pas redessiné depuis le dernier changement
+	Not read, so back to the default: {keys}, in `{file}`	Non lu, donc retour aux valeurs par défaut : {keys}, dans `{file}`
+	Not run	Non lancé
+	Not run: {why}	Non lancé : {why}
+	Not run: {why} ({code})	Non lancé : {why} ({code})
+	Not searched	Recherche non faite
+	Not sent: the picture is too large. Untick it, then send again.	Non envoyé : l’image est trop grande. La décocher, puis envoyer à nouveau.
+	Not sent: the service does not answer. Your text is kept.	Non envoyé : le service ne répond pas. Le texte est conservé.
+	Not sent: the service does not take reports at the moment. Your text is kept.	Non envoyé : le service n’accepte pas de rapports en ce moment. Le texte est conservé.
+	Not sent: too many reports at the moment. Try again in a minute. Your text is kept.	Non envoyé : trop de rapports en ce moment. Réessayer dans une minute. Le texte est conservé.
+	Nothing here gives this input its value	Rien ici ne donne sa valeur à cette entrée
+	Nothing here goes into this wire	Rien ici ne va dans ce wire
+	Nothing here is fixed: the automatic placement already places it	Rien n’est fixé ici : le placement automatique s’en charge déjà
+	Nothing here takes this value	Rien ici ne prend cette valeur
+	Nothing inside reads it: its entry of `layout` is what keeps it	Rien à l’intérieur ne la lit : c’est son entrée de `layout` qui la garde
+	Nothing is selected	Rien n’est sélectionné
+	Nothing is selected: the `{inspector}` shows the function itself.	Rien n’est sélectionné : le panneau `{inspector}` montre la fonction elle-même.
+	Nothing matches	Aucune correspondance
+	Nothing reads it: it has no input to go back to	Rien ne la lit : elle n’a aucune entrée où revenir
+	Nothing shown	Rien d’affiché
+	Nothing to redo	Rien à rétablir
+	Nothing to undo	Rien à annuler
+	Nothing uses it yet	Rien ne l’utilise encore
+	Notifiers	Notifiers
+	Off	Désactivé
+	Off, a drag on the empty canvas selects with a rectangle.	Désactivé, un glisser sur le canvas vide sélectionne avec un rectangle.
+	Off, no agent attaches to the window, and the window shows nothing of AI.	Désactivé, aucun agent ne s’attache à la fenêtre, et la fenêtre ne montre rien de l’IA.
+	Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached.	Désactivé. Une exécution suit l’horloge simulée : une attente ne coûte rien, et aucun nom réel n’est atteint.
+	Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached. This function reads its panel live: its controls cannot be operated while it runs (real time only).	Désactivé. Une exécution suit l’horloge simulée : une attente ne coûte rien, et aucun nom réel n’est atteint. Cette fonction lit son panneau en direct : ses contrôles ne peuvent pas être manipulés pendant qu’elle s’exécute (temps réel seulement).
+	Off. The next run writes no trace; the Run panel still gives its outputs	Désactivé. La prochaine exécution n’écrit pas de trace ; le panneau Exécution donne tout de même ses sorties
+	On	Activé
+	On. A run goes on the real clock: a wait lasts as long, and Real hardware reaches the instruments	Activé. Une exécution suit l’horloge réelle : une attente dure aussi longtemps, et le Matériel réel atteint les instruments
+	On. The next run writes its trace, and its values show on the wires	Activé. La prochaine exécution écrit sa trace, et ses valeurs s’affichent sur les wires
+	On: {bench}	Sur : {bench}
+	One element is made an input or an output at a time	Les éléments deviennent des entrées ou des sorties un à la fois
+	One element is renamed at a time	Les éléments se renomment un à la fois
+	One instrument	Un instrument
+	One value of a list. A `match` chooses an arm by it.	Une valeur d’une liste. Un `match` choisit un arm selon elle.
+	One value per turn, in an array. The body gives it a value at each turn, and the array goes out once the loop has ended.	Une valeur par tour, dans un tableau. Le corps lui donne une valeur à chaque tour, et le tableau sort une fois la loop terminée.
+	Only nodes are cut, copied and duplicated	Seuls les nodes se coupent, se copient et se dupliquent
+	Only the drawing is concerned, not what the program does.	Seul le dessin est concerné, pas ce que fait le programme.
+	Only the square of an outer value or of an output slides along its edge: {what} stays where the placement puts it	Seul le carré d’une valeur extérieure ou d’une sortie glisse le long de son bord : {what} reste là où le placement le met
+	Open	Ouvrir
+	Open GitHub Issue	Ouvrir une issue GitHub
+	Open a folder as a project	Ouvrir un dossier comme projet
+	Open a function first	Ouvrir d’abord une fonction
+	Open a function or a type first	Ouvrir d’abord une fonction ou un type
+	Open a library folder in the viewer	Ouvrir un dossier de bibliothèque dans le viewer
+	Open a project first	Ouvrir d’abord un projet
+	Open a project to write its settings	Ouvrir un projet pour écrire ses réglages
+	Open a trace…	Ouvrir une trace…
+	Open another project? The changes to `{name}` are lost: the page holds one project, in memory.	Ouvrir un autre projet ? Les modifications de `{name}` seront perdues : la page garde un seul projet, en mémoire.
+	Open each function in a window of its own, beside a narrow window of the project	Ouvrir chaque fonction dans sa propre fenêtre, à côté d’une fenêtre étroite du projet
+	Open folder…	Ouvrir un dossier…
+	Open in a window	Ouvrir dans une fenêtre
+	Open in a window of its own	Ouvrir dans sa propre fenêtre
+	Open the file	Ouvrir le fichier
+	Open the front panel in a window of its own: the person who runs the bench sees the panel, and nothing else.	Ouvrir le panneau dans sa propre fenêtre : la personne qui fait tourner le banc voit le panneau, et rien d’autre.
+	Open the function of the call selected, or show where the name at the cursor is defined	Ouvrir la fonction de l’appel sélectionné, ou montrer où est défini le nom sous le curseur
+	Open the operator window of a function: its panel alone, with Run and Abort	Ouvrir la fenêtre opérateur d’une fonction : son panneau seul, avec Lancer et Interrompre
+	Open the release page	Ouvrir la page de la version
+	Operator window	Fenêtre opérateur
+	Or find every use of a function, a type or an element of the front panel.	Ou trouver toutes les utilisations d’une fonction, d’un type ou d’un élément du panneau.
+	Ordinary	Ordinaire
+	Outline	Contour
+	Outputs	Sorties
+	Palette	Palette
+	Palette in this window	Palette dans cette fenêtre
+	Panel	Panneau
+	Panel beside the diagram	Panneau à côté du diagramme
+	Parallel	Parallèle
+	Paste	Coller
+	Paste fragment	Coller un fragment
+	Paste into the frame	Coller dans le frame
+	Paste: the clipboard holds no text	Coller : le presse-papiers ne contient aucun texte
+	Paste: the function is not drawn yet	Coller : la fonction n’est pas encore dessinée
+	Place	Place
+	Place node	Placer un node
+	Place one node at a position of its frame, and fix it	Placer un node à une position de son frame, et le fixer
+	Place the selection automatically, or the whole function when nothing is selected	Placer automatiquement la sélection, ou toute la fonction quand rien n’est sélectionné
+	Placement	Placement
+	Planned	Prévu
+	Planned: make a program that starts without LabCraft	Prévu : créer un programme qui démarre sans LabCraft
+	Planned: stop a run at a node, then go on step by step	Prévu : arrêter une exécution sur un node, puis avancer pas à pas
+	Planned: talk with an AI agent here, in the window	Prévu : discuter avec un agent IA ici, dans la fenêtre
+	Policies of the agents	Politiques des agents
+	Position	Position
+	Position fixed (`node {node} at ({x}, {y})` in `layout`). Right-click › Arrange	Position fixée (`node {node} at ({x}, {y})` dans `layout`). Clic droit › Réorganiser
+	Position fixed (`{terminal} at {y}` in `layout`). Right-click › Remove the fixed position	Position fixée (`{terminal} at {y}` dans `layout`). Clic droit › Retirer la position fixée
+	Preview tabs	Onglets d’aperçu
+	Previous problem	Problème précédent
+	Previous result (Shift+Enter)	Résultat précédent (Maj+Entrée)
+	Primitive	Primitive
+	Problems	Problèmes
+	Project	Projet
+	Project only	Projet seulement
+	Project: {value}	Projet : {value}
+	Projects of the agents started elsewhere	Projets des agents démarrés ailleurs
+	Put every icon back on the bars	Remettre toutes les icônes sur les barres
+	Put nodes in a new `match`, `handle`, `for`, `loop` or `events`, or make an empty one	Mettre des nodes dans un nouveau `match`, `handle`, `for`, `loop` ou `events`, ou en créer un vide
+	Put the body of a function text into the frame	Placer dans le frame le corps d’un texte de fonction
+	Put the nodes selected in a for	Mettre les nodes sélectionnés dans un for
+	Put the nodes selected in a handle	Mettre les nodes sélectionnés dans un handle
+	Put the nodes selected in a loop	Mettre les nodes sélectionnés dans une loop
+	Put the nodes selected in a match	Mettre les nodes sélectionnés dans un match
+	Put the nodes selected in an events	Mettre les nodes sélectionnés dans un events
+	Put the panels back and dock every detached tab	Remettre les panneaux en place et rattacher tous les onglets détachés
+	Question	Question
+	Queue {queue}: {items} of {capacity}	Queue {queue} : {items} sur {capacity}
+	Queues of a run	Queues d’une exécution
+	Quick insertion wires the new node to the selection.	L’insertion rapide relie le nouveau node à la sélection.
+	Raw bytes, such as the answer of an instrument.	Des octets bruts, comme la réponse d’un instrument.
+	Read a program, a type or a simulation file of the project or of a shipped library	Lire un programme, un type ou un fichier de simulation du projet ou d’une bibliothèque fournie
+	Read file	Lire un fichier
+	Read in the browser how to draw a small program with the mouse, and run it	Lire dans le navigateur comment dessiner un petit programme à la souris, et le lancer
+	Read in the browser how to install LabCraft, run an example and read its result	Lire dans le navigateur comment installer LabCraft, lancer un exemple et lire son résultat
+	Read in the browser how to make the panel of that program, and run it as its operator	Lire dans le navigateur comment créer le panneau de ce programme, et le lancer comme le ferait son opérateur
+	Read it with ui.get	Le lire avec ui.get
+	Read it without ui.get	Le lire sans ui.get
+	Read more on GitHub	En savoir plus sur GitHub
+	Read the guide	Lire le guide
+	Read the settings, with where each comes from	Lire les réglages, avec la provenance de chacun
+	Read the skills that teach the language, starting with the one that writes a program	Lire les skills qui enseignent le langage, à commencer par celui qui écrit un programme
+	Read the trace of a run, in pages, filtered by frame, node or kind of event	Lire la trace d’une exécution, par pages, filtrée par frame, node ou sorte d’événement
+	Read trace	Lire une trace
+	Reading…	Lecture…
+	Reads a Modbus server and a power supply on a serial port	Lit un serveur Modbus et une alimentation sur un port série
+	Reads the voltage of a multimeter	Lit la tension d’un multimètre
+	Real devices	Appareils réels
+	Real hardware	Matériel réel
+	Real hardware: real time, no simulation file; a SIM:: name is not found	Matériel réel : temps réel, aucun fichier de simulation ; un nom SIM:: est introuvable
+	Real hardware: this window runs no native library	Matériel réel : cette fenêtre n’exécute aucune bibliothèque native
+	Real size	Taille réelle
+	Real time	Temps réel
+	Recent	Récents
+	Record values	Enregistrer les valeurs
+	Recovered texts	Textes récupérés
+	Redo	Rétablir
+	Redo the last step undone	Rétablir la dernière étape annulée
+	Reduced motion	Animations réduites
+	Refuse	Refuser
+	Refused in {seconds} s without an answer	Refusé sans réponse d’ici {seconds} s
+	Refused in {seconds} s without an answer; never remembered after the window closes	Refusé sans réponse d’ici {seconds} s ; jamais mémorisé après la fermeture de la fenêtre
+	Remember for this client and this project	Mémoriser pour ce client et ce projet
+	Remember for this client started in this folder	Mémoriser pour ce client démarré dans ce dossier
+	Remind me later	Me le rappeler plus tard
+	Remove	Retirer
+	Remove a branch	Retirer une branche
+	Remove a field or a variant; its uses stay as written	Retirer un champ ou une variante ; ses utilisations restent telles qu’elles sont écrites
+	Remove a library from `dependencies`	Retirer une bibliothèque de `dependencies`
+	Remove a value of a variadic parameter or an element of an array	Retirer une valeur d’un paramètre variadique ou un élément d’un tableau
+	Remove a wire, and its entry of layout	Retirer un wire et son entrée de layout
+	Remove an arm, a carry, a clause, a collect, a last or the until of a structure	Retirer un arm, un carry, une clause, un collect, un last ou le until d’une structure
+	Remove an input or an output of a function, and its wires	Retirer une entrée ou une sortie d’une fonction, et ses wires
+	Remove arm `{name}`	Retirer l’arm `{name}`
+	Remove carry `{name}`	Retirer le carry `{name}`
+	Remove clause `{name}`	Retirer la clause `{name}`
+	Remove collect `{name}`	Retirer le collect `{name}`
+	Remove elements from the panel of the function	Retirer des éléments du panneau de la fonction
+	Remove fixed positions so that the automatic placement arranges them	Retirer les positions fixées pour que le placement automatique les réorganise
+	Remove last `{name}`	Retirer le last `{name}`
+	Remove library link	Retirer le lien vers une bibliothèque
+	Remove member	Retirer un membre
+	Remove part	Retirer une partie
+	Remove terminal	Retirer un terminal
+	Remove the `terminals` and `outline` sections of the block	Retirer les sections `terminals` et `outline` du bloc
+	Remove the branch to `{name}`	Retirer la branche vers `{name}`
+	Remove the constant	Retirer la constante
+	Remove the constant of an input	Retirer la constante d’une entrée
+	Remove the copy of a file in the recovery folder	Supprimer la copie d’un fichier dans le dossier de récupération
+	Remove the element	Retirer l’élément
+	Remove the fixed position	Retirer la position fixe
+	Remove the fixed position of elements of the panel	Retirer la position fixée d’éléments du panneau
+	Remove the fixed size	Retirer la taille fixe
+	Remove the types	Retirer les types
+	Remove the value	Retirer la valeur
+	Remove this branch	Retirer cette branche
+	Remove this input	Retirer cette entrée
+	Remove this output	Retirer cette sortie
+	Remove until	Retirer until
+	Remove value	Retirer une valeur
+	Remove {what}	Supprimer {what}
+	Remove: {client}, {folder}	Retirer : {client}, {folder}
+	Removed `{member}`: nothing used it. {ctrl}+Z puts it back.	`{member}` supprimé : rien ne l’utilisait. {ctrl}+Z le remet.
+	Removed `{member}`: {problems} lists the uses now unknown. {ctrl}+Z puts it back.	`{member}` supprimé : {problems} liste les utilisations devenues inconnues. {ctrl}+Z le remet.
+	Removes the `terminals` and `outline` sections (block.reset)	Retire les sections `terminals` et `outline` (block.reset)
+	Removes the size: the block takes the size of notation 3.2	Retire la taille : le bloc prend la taille donnée par la notation 3.2
+	Rename a field or a variant, and every use of it	Renommer un champ ou une variante, et toutes ses utilisations
+	Rename a file of the project, then check	Renommer un fichier du projet, puis vérifier
+	Rename a function and its file, and every call to it	Renommer une fonction et son fichier, et tous les appels
+	Rename a library, its folder, and every name written with it	Renommer une bibliothèque, son dossier, et tous les noms écrits avec elle
+	Rename a type and its file, and every use of it	Renommer un type et son fichier, et toutes ses utilisations
+	Rename a value or a label everywhere in the function	Renommer une valeur ou un label partout dans la fonction
+	Rename an element of the panel, and what names it	Renommer un élément du panneau, et ce qui le nomme
+	Rename an input or an output, and the calls that name it	Renommer une entrée ou une sortie, et les appels qui la nomment
+	Rename file	Renommer un fichier
+	Rename function	Renommer une fonction
+	Rename library	Renommer une bibliothèque
+	Rename member	Renommer un membre
+	Rename panel element	Renommer un élément du panneau
+	Rename terminal	Renommer un terminal
+	Rename the node selected, or give it a label	Renommer le node sélectionné, ou lui donner un label
+	Rename type	Renommer un type
+	Rename value	Renommer une valeur
+	Rename: show a function first	Renommer : afficher d’abord une fonction
+	Rename…	Renommer…
+	Reopen tabs and windows	Rouvrir les onglets et les fenêtres
+	Replace a wire only with Alt	Remplacer un wire seulement avec Alt
+	Replace libraries of `dependencies` by copies in the project	Remplacer des bibliothèques de `dependencies` par des copies dans le projet
+	Report a bug	Signaler un bug
+	Report a bug…	Signaler un bug…
+	Reset	Réinitialiser
+	Reset all…	Tout réinitialiser…
+	Reset block	Réinitialiser le bloc
+	Reset panels	Réinitialiser les panneaux
+	Reset the bar	Réinitialiser la barre
+	Reset the block	Réinitialiser le bloc
+	Reset the settings of the project	Réinitialiser les réglages du projet
+	Reset the terminals of this block	Réinitialiser les terminaux de ce bloc
+	Reset your settings	Réinitialiser les réglages de l’utilisateur
+	Reset: {name}	Réinitialiser : {name}
+	Reset: {title}	Réinitialiser : {title}
+	Resize constant	Redimensionner la constante
+	Resize frame	Redimensionner le frame
+	Resize panel element	Redimensionner un élément du panneau
+	Restart the computer to finish the update of LabCraft	Redémarrer l’ordinateur pour terminer la mise à jour de LabCraft
+	Return nodes as text, in canonical form; writes nothing	Renvoyer des nodes sous forme de texte canonique ; n’écrit rien
+	Return the open queues of a run, each with how many values it holds, at once	Renvoyer aussitôt les queues ouvertes d’une exécution, avec le nombre de valeurs de chacune
+	Return the report of a run so far, at once	Renvoyer aussitôt le rapport d’une exécution à cet instant
+	Return the tabs, the selection and the zoom of the windows, and the gesture of the user	Renvoyer les onglets, la sélection et le zoom des fenêtres, et le geste de l’utilisateur
+	Return the values of the panel of a run that changed, at once	Renvoyer aussitôt les valeurs modifiées du panneau d’une exécution
+	Right area	Zone de droite
+	Right bar	Barre de droite
+	Right-click on the empty canvas	Clic droit sur le canvas vide
+	Route	Tracé
+	Route wire	Tracer un wire
+	Route: a drag moves its segment, and Alt with it starts a branch. Branch: the reverse.	Tracé : un glisser déplace le segment, et avec Alt il crée une branche. Branche : l’inverse.
+	Run	Exécution
+	Run any command by its id, as its own tool would	Exécuter n’importe quelle commande par son id, comme le ferait son propre outil
+	Run batch	Exécuter un lot
+	Run editing commands in order, as one step of undo	Exécuter dans l’ordre des commandes de modification, en une seule étape d’annulation
+	Run on	Lancer sur
+	Run on the real instruments and devices, or on the simulation again	Lancer sur les instruments et appareils réels, ou de nouveau sur la simulation
+	Run panel	Panneau de l’exécution
+	Run status	État de l’exécution
+	Run the function again: its new values will fit the diagram.	Relancer la fonction : ses nouvelles valeurs correspondront au diagramme.
+	Run the function shown	Lancer la fonction affichée
+	Run the iterations of the for selected at the same time, or one after the other	Exécuter les itérations du for sélectionné en même temps, ou l’une après l’autre
+	Run {function}	Lancer {function}
+	Run {function}: {how}	Exécution de {function} : {how}
+	Run: `{function}` belongs to a library of LabCraft; run a function of your project that calls it	Lancer : `{function}` appartient à une bibliothèque de LabCraft ; lancer une fonction du projet qui l’appelle
+	Run: here, {why}	Lancer : ici, {why}
+	Run: no function shown	Lancer : aucune fonction affichée
+	Run: open a project first	Lancer : ouvrir d’abord un projet
+	Run: set `{input}` first: it has no default	Lancer : renseigner d’abord `{input}` : sa valeur n’a pas de défaut
+	Run: the function does not draw now: see {problems}	Lancer : la fonction ne se dessine pas pour l’instant : voir {problems}
+	Run: the input `{input}` has no default and no element on the panel	Lancer : l’entrée `{input}` n’a ni valeur par défaut ni élément sur le panneau
+	Run: {function} is an extern function; a run starts only at a function written in LabCraft (LC8113)	Lancer : {function} est une fonction extern ; une exécution ne démarre que sur une fonction écrite en LabCraft (LC8113)
+	Run: {function} is running; one run at a time	Lancer : {function} s’exécute déjà ; une seule exécution à la fois
+	Run: {function} is starting; one run at a time	Lancer : {function} démarre ; une seule exécution à la fois
+	Run: {inputs} has no default value; the operator window gives them from its controls	Lancer : {inputs} n’a pas de valeur par défaut ; la fenêtre opérateur la donne par ses contrôles
+	Run: {inputs} have no default value; the operator window gives them from its controls	Lancer : {inputs} n’ont pas de valeur par défaut ; la fenêtre opérateur les donne par ses contrôles
+	Run: {why}	Lancer : {why}
+	Running, stopping… {seconds} s	En cours, arrêt… {seconds} s
+	Running… {seconds} s	En cours… {seconds} s
+	Runs its body at least once, and again until the value wired to `until` is true. An error in a carry stops it too, unless `{entry:ContinueOnError}` is checked in its right-click menu.	Exécute son corps au moins une fois, puis recommence jusqu’à ce que la valeur reliée à `until` soit vraie. Une erreur dans un carry l’arrête aussi, sauf si `{entry:ContinueOnError}` est coché dans son menu contextuel.
+	Runs its body once for each element of an array, or for each number of a range such as `0..10`. Drop a wire on its right edge, from inside, to take a value out: every one in an array, or the last. `{entry:AddCarry}`, in its right-click menu, keeps a value from one turn to the next.	Exécute son corps une fois pour chaque élément d’un tableau, ou pour chaque nombre d’une plage comme `0..10`. Lâcher un wire sur son bord droit, depuis l’intérieur, pour faire sortir une valeur : toutes dans un tableau, ou la dernière. `{entry:AddCarry}`, dans son menu contextuel, garde une valeur d’un tour à l’autre.
+	Runs one of its arms, chosen by an error: `ok` when there is none, `other` for all that has no arm of its own. An error that the arm does not give back is cleared.	Exécute un de ses arms, choisi par une erreur : `ok` quand il n’y en a pas, `other` pour tout ce qui n’a pas d’arm propre. Une erreur que l’arm ne redonne pas est effacée.
+	Runs one of its arms, chosen by the value that enters at its top left: a boolean, an integer, a text or an enumeration. Click a tab to see its arm. The first wire makes the arms; `{entry:AddArm}`, in its right-click menu, adds one.	Exécute un de ses arms, choisi par la valeur qui entre en haut à gauche : un booléen, un entier, un texte ou un enum. Cliquer sur un onglet pour voir son arm. Le premier wire crée les arms ; `{entry:AddArm}`, dans son menu contextuel, en ajoute un.
+	Samples at a regular interval, with the time of the first and the interval.	Des échantillons à intervalle régulier, avec l’instant du premier et l’intervalle.
+	Save	Enregistrer
+	Save the project held in memory as a zip	Enregistrer dans un zip le projet gardé en mémoire
+	Scroll bars	Barres de défilement
+	Search	Rechercher
+	Search a command, or type an id and a JSON object	Rechercher une commande, ou saisir un id et un objet JSON
+	Search a function	Rechercher une fonction
+	Search a function, a structure or a constant, and place it	Rechercher une fonction, une structure ou une constante, et la placer
+	Search a type	Rechercher un type
+	Search a unit	Rechercher une unité
+	Search again	Relancer la recherche
+	Search every command, and run it	Rechercher n’importe quelle commande, et l’exécuter
+	Search or run a command	Rechercher ou lancer une commande
+	Search settings	Rechercher un réglage
+	Search the names, the constants and the documentation of the project	Rechercher dans les noms, les constantes et la documentation du projet
+	Search the project	Rechercher dans le projet
+	Search the project for a text, in the names, the constants and the documentation	Rechercher un texte dans le projet : noms, constantes et documentation
+	Searching…	Recherche…
+	See it on the web	Voir sur le web
+	See what it changes on the diagram, and undo it.	Voir ce qu’il change sur le diagramme, et l’annuler.
+	Select	Sélectionner
+	Select a call, or right-click its name in {project}, then	Sélectionner un appel, ou faire un clic droit sur son nom dans {project}, puis
+	Select all	Tout sélectionner
+	Select downstream	Sélectionner en aval
+	Select every node of the frame	Sélectionner tous les nodes du frame
+	Select everything downstream	Sélectionner tout l’aval
+	Select everything upstream	Sélectionner tout l’amont
+	Select then wire	Sélectionner puis tirer
+	Select then wire: a first click selects the terminal, a second one starts a wire, each click on the canvas a bend. Wire: the first click does both. Select: a click only selects it.	Sélectionner puis tirer : un premier clic sélectionne le terminal, un second démarre un wire, chaque clic sur le canvas pose un coude. Tirer un wire : le premier clic fait les deux. Sélectionner : un clic le sélectionne seulement.
+	Select upstream	Sélectionner en amont
+	Send	Envoyer
+	Sending…	Envoi…
+	Sent. Thank you: the maintainers of LabCraft have it.	Envoyé. Merci : les mainteneurs de LabCraft l’ont reçu.
+	Set a panel element of the running function, in real time	Définir un élément du panneau de la fonction en cours d’exécution, en temps réel
+	Set agent policy	Définir la politique d’un agent
+	Set alias	Définir l’alias
+	Set block band	Définir le bandeau du bloc
+	Set block color	Définir la couleur du bloc
+	Set block fill	Définir le fond du bloc
+	Set block outline	Définir la forme du bloc
+	Set block size	Définir la taille du bloc
+	Set block stroke	Définir la couleur du contour du bloc
+	Set block terminal	Placer un terminal sur le bloc
+	Set carry type	Définir le type d’un carry
+	Set constant	Définir une constante
+	Set constant value	Changer la valeur d’une constante
+	Set documentation	Définir la documentation
+	Set element argument	Définir l’argument élément
+	Set label	Définir le label
+	Set library folder	Modifier le dossier d’une bibliothèque
+	Set library manifest	Modifier le manifeste d’une bibliothèque
+	Set library mask	Définir le masque de la bibliothèque
+	Set member type	Définir le type d’un membre
+	Set node view	Définir la vue des nodes
+	Set option	Définir une option
+	Set panel element	Définir un élément du panneau
+	Set panel element argument	Définir un argument d’un élément du panneau
+	Set panel element kind	Changer la sorte d’un élément du panneau
+	Set passage	Changer le passage
+	Set patterns	Définir les motifs
+	Set private	Rendre privé
+	Set setting	Modifier un réglage
+	Set template	Définir le modèle
+	Set terminal default	Définir la valeur par défaut d’un terminal
+	Set terminal description	Définir la description d’un terminal
+	Set terminal type	Définir le type d’un terminal
+	Set the default value of an input	Définir la valeur par défaut d’une entrée
+	Set the selection of the window that shows a function	Définir la sélection de la fenêtre qui affiche une fonction
+	Set type documentation	Définir la documentation d’un type
+	Set types	Définir les types
+	Set unit	Définir l’unité
+	Set view	Définir la vue
+	Set view state	Changer l’état de la vue
+	Settings	Réglages
+	Settings…	Réglages…
+	Seven examples, from a computation to a whole bench, and the functions that they use	Sept exemples, d’un calcul à un banc complet, et les fonctions qu’ils utilisent
+	Several places read it: its value goes back on one alone	Plusieurs endroits la lisent : sa valeur ne revient que sur un seul
+	Several values together, each with its name. `{entry:TakeField}`, in its right-click menu, reads one.	Plusieurs valeurs ensemble, chacune avec son nom. `{entry:TakeField}`, dans son menu contextuel, en lit une.
+	Shift+Alt in place of Alt	Maj+Alt à la place d’Alt
+	Shipped libraries	Bibliothèques fournies
+	Show	Montrer
+	Show a function or a type of the open folder in its tab	Afficher dans son onglet une fonction ou un type du dossier ouvert
+	Show a function with a view, and a second one beside it	Afficher une fonction avec une vue, et une seconde à côté
+	Show a panel of the window, or fold its area	Afficher un panneau de la fenêtre, ou replier sa zone
+	Show an area of the window, or fold it	Afficher une zone de la fenêtre, ou la replier
+	Show constant names	Afficher le nom des constantes
+	Show every node in standard view, or not	Afficher ou non tous les nodes en vue standard
+	Show file	Afficher un fichier
+	Show folder	Afficher un dossier
+	Show function	Afficher une fonction
+	Show in {problems} ›	Afficher dans {problems} ›
+	Show the Inspector beside the canvas of this detached window, or hide it	Afficher l’Inspecteur à côté du canvas de cette fenêtre détachée, ou le masquer
+	Show the Palette beside the canvas of this detached window, or hide it	Afficher la Palette à côté du canvas de cette fenêtre détachée, ou la masquer
+	Show the block that a call of the function draws	Afficher le bloc que dessine un appel de la fonction
+	Show the bottom area, or fold it	Afficher la zone du bas, ou la replier
+	Show the current function	Afficher la fonction courante
+	Show the diagram of the function	Afficher le diagramme de la fonction
+	Show the errors and the warnings of the project	Afficher les erreurs et les avertissements du projet
+	Show the file	Afficher le fichier
+	Show the form of the type	Afficher le formulaire du type
+	Show the front panel and the diagram side by side	Afficher le panneau et le diagramme côte à côte
+	Show the front panel of the function	Afficher le panneau de la fonction
+	Show the function that Back left, with its selection	Afficher la fonction quittée par Précédent, avec sa sélection
+	Show the function that the last jump left, with its selection	Afficher la fonction quittée par le dernier saut, avec sa sélection
+	Show the function, and what the agent changed	Montrer la fonction et ce que l’agent a changé
+	Show the functions and the structures to place	Afficher les fonctions et les structures à placer
+	Show the functions and the types of the project	Afficher les fonctions et les types du projet
+	Show the help of what is selected, or go back from it to where the keyboard was	Afficher l’aide de ce qui est sélectionné, ou en revenir là où était le clavier
+	Show the help under the Inspector, or fold it	Afficher l’aide sous l’Inspecteur, ou la replier
+	Show the left area, or fold it	Afficher la zone de gauche, ou la replier
+	Show the lines that a run writes with console.write_line	Afficher les lignes qu’une exécution écrit avec console.write_line
+	Show the recent projects and the examples	Afficher les projets récents et les exemples
+	Show the right area, or fold it	Afficher la zone de droite, ou la replier
+	Show the runs and their results	Afficher les exécutions et leurs résultats
+	Show the text	Afficher le texte
+	Show the text and the diagram side by side	Afficher le texte et le diagramme côte à côte
+	Show the text of the file	Afficher le texte du fichier
+	Show the values of a run on the function shown	Afficher les valeurs d’une exécution sur la fonction affichée
+	Show the values that a trace file holds	Afficher les valeurs que contient un fichier de trace
+	Show the version, the licences and the address of the project	Afficher la version, les licences et l’adresse du projet
+	Show the whole diagram in the view	Afficher tout le diagramme dans la vue
+	Show what is selected, and change it	Afficher ce qui est sélectionné, et le modifier
+	Shows names, addresses and folders: nothing in it is hidden.	Montre des noms, des adresses et des dossiers : rien n’y est masqué.
+	Signature	Signature
+	Simulated	Simulé
+	Simulation	Simulation
+	Simulation file gone	Fichier de simulation disparu
+	Size	Taille
+	Size fixed (`{entry} ({width}, {height})` in `layout`). Right-click › Remove the fixed size	Taille fixée (`{entry} ({width}, {height})` dans `layout`). Clic droit › Retirer la taille fixée
+	Skip this version	Ignorer cette version
+	Slate and teal, in place of graphite and indigo	Ardoise et sarcelle, à la place de graphite et indigo
+	Standard	Standard
+	Standard view everywhere	Vue standard partout
+	Start	Accueil
+	Start a wire	Commencer un wire
+	Start a wire from the terminal in focus	Commencer un wire depuis le terminal qui a le focus
+	Start page	Page de départ
+	Start run	Lancer une exécution
+	Starting the Windows Installer…	Démarrage de Windows Installer…
+	Stay	Rester
+	Still to come. What it will do:	Pas encore disponible. Ce que cela fera :
+	Stop a run at a node, then go on step by step.	Arrêter une exécution sur un node, puis avancer pas à pas.
+	Stroke	Trait
+	Structure	Structure
+	Structures	Structures
+	Struct…	Struct…
+	Studio	Studio
+	Studio: graphite and indigo. Lab: slate and teal. LabCraft: graphite and yellow.	Studio : graphite et indigo. Lab : ardoise et sarcelle. LabCraft : graphite et jaune.
+	Surround with	Entourer de
+	Surround with events…	Entourer d’un events…
+	Surround with for…	Entourer d’un for…
+	Surround with handle…	Entourer d’un handle…
+	Surround with loop	Entourer d’une loop
+	Surround with match…	Entourer d’un match…
+	Surround with structure	Entourer d’une structure
+	Surround with: select the nodes to put in the structure	Entourer de : sélectionner les nodes à mettre dans la structure
+	Take a field	Extraire un champ
+	Take again	Refaire la capture
+	Take it back	Le reprendre
+	Take out one of the calls that lead from one library back to the first, or move the function into it.	Retirer l’un des appels qui ramènent d’une bibliothèque à la première, ou y déplacer la fonction.
+	Take out the nodes `ui.get({input})`, and wire what read them to `{input}`, a value	Retirer les nodes `ui.get({input})`, et relier ce qui les lisait à `{input}`, une valeur
+	Take the icon of a panel off its bar, or put it back	Retirer de sa barre l’icône d’un panneau, ou l’y remettre
+	Talk with an AI agent here, in the window.	Discuter avec un agent IA ici, dans la fenêtre.
+	Ten minutes: a few nodes, a few wires, a result	Dix minutes : quelques nodes, quelques wires, un résultat
+	Terminals	Terminaux
+	Tests a product step by step: a multimeter, a power supply and relays	Teste un produit étape par étape : un multimètre, une alimentation et des relais
+	Text	Texte
+	Text beside the diagram	Texte à côté du diagramme
+	Text of {file}	Texte de {file}
+	Text to find	Texte à trouver
+	The MCP clients of this computer get the server `labcraft`; nothing else changes in their files.	Les clients MCP de cet ordinateur reçoivent le serveur `labcraft` ; rien d’autre ne change dans leurs fichiers.
+	The `{inspector}` shows what is selected, and changes it.	Le panneau `{inspector}` montre ce qui est sélectionné, et le modifie.
+	The array to go over, or a range: 0..n	Le tableau à parcourir, ou une plage : 0..n
+	The block of {call}	Le bloc de {call}
+	The block of {call} is coming	Le bloc de {call} arrive
+	The block that a call of this function draws. Drag a terminal to move it.	Le bloc que dessine un appel de cette fonction. Glisser un terminal pour le déplacer.
+	The body reads the carry `{name}`: a `{to}` has no value of the iteration before	Le corps lit le carry `{name}` : une `{to}` n’a pas de valeur de l’itération précédente
+	The changes to this project are lost: the page holds it in memory.	Les modifications de ce projet seront perdues : la page le garde en mémoire.
+	The check failed: {why}.	La vérification a échoué : {why}.
+	The colors you picked for the libraries go too.	Les couleurs choisies pour les bibliothèques disparaissent aussi.
+	The colour of a library's blocks, in place of the colour of its mask.	La couleur des blocs d’une bibliothèque, à la place de la couleur de son masque.
+	The colour of the wires of a queue or a notifier, in place of the theme's.	La couleur des wires d’une queue ou d’un notifier, à la place de celle du thème.
+	The data wires, their terminals and their names in the colour of their family.	Les wires de données, leurs terminaux et leurs noms dans la couleur de leur famille.
+	The desktop app exports a diagram: the web page writes no file	L’application de bureau exporte les diagrammes : la page web n’écrit aucun fichier
+	The diagram shows no values of a run now	Le diagramme ne montre aucune valeur d’exécution en ce moment
+	The element of {input}	L’élément de {input}
+	The element of {input}: element {ty}	L’élément de {input} : élément {ty}
+	The error stays on the bottom line	L’erreur reste sur la ligne du bas
+	The error that the handle looks at	L’erreur que le handle examine
+	The errors, which keep a function from running, and the warnings, which do not. Click a line to go to its node; {key:ide.next_problem} goes to the next one of the function shown. {key:ide.help} on a line says what it means.	Les erreurs, qui empêchent une fonction de s’exécuter, et les avertissements, qui ne l’empêchent pas. Cliquer sur une ligne pour aller à son node ; {key:ide.next_problem} va au suivant de la fonction affichée. {key:ide.help} sur une ligne dit ce qu’elle signifie.
+	The examples	Les exemples
+	The file changed while you typed	Le fichier a changé pendant la saisie
+	The file changed while you typed: choose a text first	Le fichier a changé pendant la saisie : choisir d’abord un texte
+	The file of the function, as it is on the disk. What you type here changes the diagram, and the diagram changes it.	Le fichier de la fonction, tel qu’il est sur le disque. Ce qui est tapé ici modifie le diagramme, et le diagramme le modifie.
+	The front panel has an element of this name already	Le panneau a déjà un élément de ce nom
+	The function has no element: add one in the view {view}	La fonction n’a aucun élément : en ajouter un dans la vue {view}
+	The function has the input `{name}` already	La fonction a déjà l’entrée `{name}`
+	The function has the output `{name}` already	La fonction a déjà la sortie `{name}`
+	The function whose operator window opens with the project.	La fonction dont la fenêtre opérateur s’ouvre avec le projet.
+	The functions and the types of your project, each in its own file. Click one to open it, right-click it to run, rename or delete it; `+` makes a new one.	Les fonctions et les types du projet, chacun dans son fichier. Cliquer sur l’un d’eux pour l’ouvrir, clic droit pour le lancer, le renommer ou le supprimer ; `+` en crée un nouveau.
+	The height of this square holds with the arms in tabs	La hauteur de ce carré ne se règle qu’avec les arms en onglets
+	The issue is in your browser: read it there, then submit it.	L’issue est dans le navigateur : la relire là, puis la soumettre.
+	The language of the window. Auto: that of the system. The messages of the checks and what the commands answer stay in English.	La langue de la fenêtre. Auto : celle du système. Les messages des vérifications et les réponses des commandes restent en anglais.
+	The last edits, with the names of the files and what was typed.	Les dernières modifications, avec les noms des fichiers et ce qui a été saisi.
+	The last lines of the journal	Les dernières lignes du journal
+	The last step of the history	La dernière étape de l’historique
+	The layout of the window and the recent projects are not kept in `{folder}`: {why}	La disposition de la fenêtre et les projets récents ne sont pas conservés dans `{folder}` : {why}
+	The lines that the last run of the function wrote with `console.write_line`, as they come, each with its time. `Copy` in the menu of a right click copies a line.	Les lignes que la dernière exécution de la fonction a écrites avec `console.write_line`, à mesure qu’elles arrivent, chacune avec son heure. `Copier` dans le menu d’un clic droit copie une ligne.
+	The list is cut: search to narrow it	La liste est coupée : rechercher pour la réduire
+	The list of the functions does not have it, or not yet. Open it to see what it is.	La liste des fonctions ne le contient pas, ou pas encore. L’ouvrir pour voir ce que c’est.
+	The name of every named constant beside it, those that a gesture gave included.	Le nom de chaque constante nommée à côté d’elle, y compris ceux donnés par un geste.
+	The nodes cut, copied or duplicated are in one frame	Les nodes coupés, copiés ou dupliqués sont dans un seul frame
+	The nodes of a function are in one frame	Les nodes d’une fonction sont dans un seul frame
+	The nodes that a structure takes are in one frame	Les nodes que prend une structure sont dans un seul frame
+	The operator window runs in real time and reaches the real instruments; a run of this window, on the simulated clock, reaches none. Click to show the {run} panel	La fenêtre opérateur tourne en temps réel et atteint les vrais instruments ; une exécution de cette fenêtre, sur l’horloge simulée, n’en atteint aucun. Cliquer pour afficher le panneau {run}
+	The page holds the project in memory: nothing leaves your browser	La page garde le projet en mémoire : rien ne quitte le navigateur
+	The picture is on the clipboard.	L’image est dans le presse-papiers.
+	The picture is on the clipboard: paste it in the issue.	L’image est dans le presse-papiers : la coller dans l’issue.
+	The picture is on the clipboard: paste it under More.	L’image est dans le presse-papiers : la coller sous More.
+	The picture of the window	L’image de la fenêtre
+	The policy kept for an MCP client on a project.	La politique gardée pour un client MCP sur un projet.
+	The program runs, but may not do what you expect. If it is what you want, leave it so.	Le programme s’exécute, mais ne fait peut-être pas ce qui est attendu. Si c’est voulu, le laisser ainsi.
+	The programs of the RFCs	Les programmes des RFC
+	The programs that the RFCs of the language give	Les programmes que donnent les RFC du langage
+	The project changed since this search.	Le projet a changé depuis cette recherche.
+	The project holds `{key}`: change it in {settings}	Le projet contient `{key}` : le modifier dans {settings}
+	The project holds no setting to reset	Le projet ne contient aucun réglage à réinitialiser
+	The project kept for an MCP client started in a folder that no window shows.	Le projet gardé pour un client MCP démarré dans un dossier qu’aucune fenêtre n’affiche.
+	The release that Skip this version set aside: its button does not show.	La version écartée par « Ignorer cette version » : son bouton ne s’affiche pas.
+	The report is on the clipboard.	Le rapport est dans le presse-papiers.
+	The report is too long for a link: it is on the clipboard, paste it in the issue.	Le rapport est trop long pour un lien : il est dans le presse-papiers, le coller dans l’issue.
+	The report is too long for a link: it is on the clipboard, paste it in the issue. Then {copy}, and paste it too.	Le rapport est trop long pour un lien : il est dans le presse-papiers, le coller dans l’issue. Ensuite, « {copy} », puis coller aussi.
+	The report is too long for a link: it is on the clipboard, paste it in the issue. Then {copy}, and paste it under More.	Le rapport est trop long pour un lien : il est dans le presse-papiers, le coller dans l’issue. Ensuite, « {copy} », puis coller sous Plus.
+	The rest is left out: its file has them all.	Le reste est omis : son fichier contient tout.
+	The rest of the file is not shown: past {size} MiB. Read only	La suite du fichier n’est pas affichée : au-delà de {size} MiB. Lecture seule
+	The settings of the project do not read: {problems} says why	Les réglages du projet ne se lisent pas : {problems} dit pourquoi
+	The simulation file `{file}` is gone: choose what a run goes on in {run}	Le fichier de simulation `{file}` a disparu : choisir sur quoi porte une exécution dans {run}
+	The source of an arm is written in the arm: `structure.set_patterns` changes it	La source d’un arm s’écrit dans l’arm : `structure.set_patterns` la modifie
+	The template of a string.format is text of the call: it stays on its node	Le template d’un string.format est du texte de l’appel : il reste sur son node
+	The text does not read (line {line}): {message}. The file keeps the last text that read; fix it here	Le texte ne se lit pas (ligne {line}) : {message}. Le fichier garde le dernier texte qui se lisait ; le corriger ici
+	The text does not read: fix it before formatting	Le texte ne se lit pas : le corriger avant de formater
+	The text does not read: fix it in the view {text}	Le texte ne se lit pas : le corriger dans la vue {text}
+	The text does not read: {message}. The file keeps the last text that read; fix it here	Le texte ne se lit pas : {message}. Le fichier garde le dernier texte qui se lisait ; le corriger ici
+	The text of the function shown	Le texte de la fonction affichée
+	The text of {file}	Le texte de {file}
+	The text typed does not read: {why}	Le texte saisi ne se lit pas : {why}
+	The text was not written: {why}	Le texte n’a pas été écrit : {why}
+	The theme of the window and of the canvas.	Le thème de la fenêtre et du canvas.
+	The type cannot hold itself: take out one of the types that lead back to it.	Le type ne peut pas se contenir lui-même : retirer l’un des types qui ramènent à lui.
+	The type of a new value of {member}	Le type d’une nouvelle valeur de {member}
+	The type of its default is not known	Le type de sa valeur par défaut n’est pas connu
+	The type of {call} (Escape: none yet)	Le type de {call} (Échap : aucun pour l’instant)
+	The type of {name}	Le type de {name}
+	The type that {file} stands for	Le type que désigne {file}
+	The type that {name} names	Le type que nomme {name}
+	The type {variable} of {node}	Le type {variable} de {node}
+	The type {variable} of {node}, {index} of {count}	Le type {variable} de {node}, {index} sur {count}
+	The types of {node}	Les types de {node}
+	The unit of {name}	L’unité de {name}
+	The update stopped: {why}.	La mise à jour s’est arrêtée : {why}.
+	The update was cancelled: this is still LabCraft {version}	La mise à jour a été annulée : c’est toujours LabCraft {version}
+	The uses of one element are listed at a time	Les utilisations se listent pour un élément à la fois
+	The uses of {member}	Les utilisations de {member}
+	The value and what receives it do not agree. Convert the value before it, or wire another one.	La valeur et ce qui la reçoit ne s’accordent pas. Convertir la valeur avant, ou en relier une autre.
+	The value of the last turn. The body gives it a value at each turn, and only the one of the turn that ends the loop goes out.	La valeur du dernier tour. Le corps lui donne une valeur à chaque tour, et seule sort celle du tour qui termine la loop.
+	The value that the match looks at	La valeur que le match examine
+	The values of the last run on the wires.	Les valeurs de la dernière exécution sur les wires.
+	The values shown are those of the last run recorded: this goes back to them from a trace opened by hand	Les valeurs affichées sont celles de la dernière exécution enregistrée : ceci y revient depuis une trace ouverte à la main
+	The whole array	Le tableau entier
+	The whole file as it is written, with its names and its constants.	Le fichier entier tel qu’il est écrit, avec ses noms et ses constantes.
+	The whole of `{function}`.	Tout `{function}`.
+	The window writes every change to the file at once	La fenêtre écrit aussitôt chaque changement dans le fichier
+	The windows of functions and types that are open	Les fenêtres de fonctions et de types ouvertes
+	The wire is written, and the check reports it.	Le wire est écrit, et la vérification le signale.
+	The zoom: click for a slider from 5 % to 400 %, and {fit}	Le zoom : cliquer pour un curseur de 5 % à 400 %, et {fit}
+	Theme	Thème
+	Then open the same folder in the client and here: its agent works on the folder it starts in, in the window that shows it.	Ouvrir ensuite le même dossier dans le client et ici : son agent travaille sur le dossier où il démarre, dans la fenêtre qui l’affiche.
+	Then {copy}, and paste it in the issue.	Ensuite, « {copy} », puis coller dans l’issue.
+	Then {copy}, and paste it under More.	Ensuite, « {copy} », puis coller sous Plus.
+	There is no tab to close	Aucun onglet à fermer
+	This cannot be undone.	Cette action est irréversible.
+	This computer does not check for updates (LABCRAFT_NO_UPDATE_CHECK).	Cet ordinateur ne recherche pas de mises à jour (LABCRAFT_NO_UPDATE_CHECK).
+	This computer does not send reports (LABCRAFT_NO_SEND).	Cet ordinateur n’envoie pas de rapports (LABCRAFT_NO_SEND).
+	This constant is too long to edit here: edit it in the view {view}	Cette constante est trop longue pour être modifiée ici : la modifier dans la vue {view}
+	This default is too long to edit here: edit it in the {view} view	Cette valeur par défaut est trop longue pour être modifiée ici : la modifier dans la vue {view}
+	This element is no longer there: search again	Cet élément n’est plus là : relancer la recherche
+	This field is in an array written in place: change it in the view `{view}`	Ce champ est dans un tableau écrit sur place : le modifier dans la vue `{view}`
+	This file does not read, so its form cannot be shown:	Ce fichier ne se lit pas, son formulaire ne peut donc pas être affiché :
+	This file is over {size} MiB: the {view} view shows it, read only	Ce fichier dépasse {size} MiB : la vue {view} l’affiche, en lecture seule
+	This folder has {count} entries; the web page holds at most {most}, which a zip can hold. Open it in the desktop app.	Ce dossier a {count} entrées ; la page web en contient au plus {most}, ce que peut contenir un zip. L’ouvrir dans l’application de bureau.
+	This function does not draw now: its drawing is not the file, see {problems}	Cette fonction ne se dessine pas pour l’instant : son dessin n’est pas celui du fichier, voir {problems}
+	This function does not draw now: its last drawing stays, with the diagnostics of its file.	Cette fonction ne se dessine pas pour l’instant : son dernier dessin reste, avec les diagnostics de son fichier.
+	This function does not draw now: see Problems	Cette fonction ne se dessine pas pour l’instant : voir Problèmes
+	This function does not draw now: see {problems} in the window of the project	Cette fonction ne se dessine pas pour l’instant : voir {problems} dans la fenêtre du projet
+	This function has no block to show now: see {problems}	Cette fonction n’a pas de bloc à afficher pour l’instant : voir {problems}
+	This function has no file	Cette fonction n’a pas de fichier
+	This function has no panel to show	Cette fonction n’a pas de panneau à afficher
+	This function has no panel to show now: see {problems}	Cette fonction n’a pas de panneau à afficher pour l’instant : voir {problems}
+	This function is not drawn now: see {problems}	Cette fonction n’est pas dessinée pour l’instant : voir {problems}
+	This is a defect of LabCraft, not of your program: please report it on GitHub.	C’est un défaut de LabCraft, pas du programme : merci de le signaler sur GitHub.
+	This is about LabCraft, not your program. The button of the line, when it has one, opens what to correct.	Ceci concerne LabCraft, pas le programme. Le bouton de la ligne, quand elle en a un, ouvre ce qu’il faut corriger.
+	This is about the front panel, the layout or the block. Correct it in the view `Panel`, `Block` or `Diagram`, or in `Text`.	Ceci concerne le panneau, la disposition ou le bloc. Corriger dans la vue `Panneau`, `Bloc` ou `Diagramme`, ou dans `Texte`.
+	This key acts on the diagram: click it first	Cette touche agit sur le diagramme : cliquer d’abord dessus
+	This loop no longer stops on the first error: only a carry of an `error` stops it (spec 6.3)	Cette loop ne s’arrête plus à la première erreur : seul un carry d’une `error` l’arrête (spec 6.3)
+	This loop will stop on the first error that the carry holds (spec 6.3)	Cette loop s’arrêtera à la première erreur que contient le carry (spec 6.3)
+	This node is no longer there: search again	Ce node n’est plus là : relancer la recherche
+	This output has no name: name it in `{view}` first	Cette sortie n’a pas de nom : la nommer d’abord dans `{view}`
+	This project	Ce projet
+	This run has written no line with console.write_line yet	Cette exécution n’a encore écrit aucune ligne avec console.write_line
+	This run wrote no line with console.write_line	Cette exécution n’a écrit aucune ligne avec console.write_line
+	This run wrote no trace ({record} off): this trace, and the values on the wires, are of an earlier run	Cette exécution n’a pas écrit de trace ({record} désactivé) : cette trace, et les valeurs sur les wires, viennent d’une exécution antérieure
+	This square stays where it is	Ce carré reste où il est
+	This terminal is no longer there: search again	Ce terminal n’est plus là : relancer la recherche
+	This terminal takes no constant	Ce terminal n’accepte pas de constante
+	This text cannot be formatted here	Ce texte ne peut pas être formaté ici
+	Time	Temps
+	Title	Titre
+	To	Vers
+	To `{name}`	Vers `{name}`
+	To answer you (optional)	Pour recevoir une réponse (facultatif)
+	Today	Aujourd’hui
+	Toggle area	Afficher ou masquer une zone
+	Toggle icon	Afficher ou masquer une icône
+	Toggle panel	Afficher ou masquer un panneau
+	Top	Haut
+	Trace: {file}	Trace : {file}
+	True or false. It can choose the arm of a `match`, or stop a `loop`.	Vrai ou faux. Peut choisir l’arm d’un `match`, ou arrêter une `loop`.
+	Try again	Réessayer
+	Turn `continue_on_error` or `parallel` on or off	Activer ou désactiver `continue_on_error` ou `parallel`
+	Type	Type
+	Type a text to find it in the names, the constants and the documentation of the project.	Saisir un texte pour le trouver dans les noms, les constantes et la documentation du projet.
+	Type a value	Saisir une valeur
+	Type it…	Le saisir…
+	Type of {name}: {ty}	Type de {name} : {ty}
+	Type uses	Utilisations d’un type
+	Types in colour	Types en couleur
+	Types in one ink	Types en une seule encre
+	Type…	Type…
+	Undo	Annuler
+	Undo the last step of the project	Annuler la dernière étape du projet
+	Undo this step	Annuler cette étape
+	Undo: {step}	Annuler : {step}
+	Undone: {step}	Annulé : {step}
+	Unfold	Déplier
+	Unit	Unité
+	Unit of {name}: {unit}	Unité de {name} : {unit}
+	Unit…	Unité…
+	Until the window closes	Jusqu’à la fermeture de la fenêtre
+	Update	Mettre à jour
+	Update readers of an input	Actualiser les lectures d’une entrée
+	Update to {version}	Mettre à jour vers {version}
+	Updates	Mises à jour
+	Use a library of another folder, by a link or a copy	Utiliser une bibliothèque d’un autre dossier, par un lien ou une copie
+	Used	Utilisé
+	Used of {member}: {text}	Utilisations de {member} : {text}
+	User	Utilisateur
+	User only	Utilisateur seulement
+	Value	Valeur
+	Value of {member}: none	Valeur de {member} : aucune
+	Value {index} of {member}: {value}	Valeur {index} de {member} : {value}
+	Values of the last run	Valeurs de la dernière exécution
+	Values on the wires	Valeurs sur les wires
+	Variant	Variante
+	Variant {member}	Variante {member}
+	Variants	Variantes
+	Version skipped	Version ignorée
+	View	Affichage
+	W	L
+	W starts a wire from the terminal in focus or the notch selected: select a node, then Enter goes to its terminals	W commence un wire depuis le terminal qui a le focus ou le notch sélectionné : sélectionner un node, puis Entrée va à ses terminaux
+	Wait for a run to end, and return its report	Attendre la fin d’une exécution et renvoyer son rapport
+	Wait for run	Attendre une exécution
+	Waits for something to happen, then runs the arm of what came: a control that the operator changes, a notifier that another loop sends, or a time that runs out. The `+` after its tabs adds an arm.	Attend qu’il se passe quelque chose, puis exécute l’arm de ce qui est arrivé : un contrôle que l’opérateur modifie, un notifier qu’une autre loop envoie, ou un délai qui expire. Le `+` après ses onglets ajoute un arm.
+	Watch a value while the program runs.	Observer une valeur pendant que le programme s’exécute.
+	Watches the current of a power supply on a front panel, until its Stop	Surveille le courant d’une alimentation sur un panneau, jusqu’à son Stop
+	What a type of the project is made of: the fields of a struct, or the values of an enumeration. Click one to change it.	De quoi est fait un type du projet : les champs d’un struct, ou les valeurs d’un enum. Cliquer sur l’un d’eux pour le modifier.
+	What gives this input its value	Ce qui donne sa valeur à cette entrée
+	What goes into this wire	Ce qui va dans ce wire
+	What is selected, and the fields that change it. With nothing selected, it is the function itself: add its inputs and its outputs there.	Ce qui est sélectionné, et les champs qui le modifient. Sans sélection, c’est la fonction elle-même : ses entrées et ses sorties s’ajoutent là.
+	What it will do:	Ce que cela fera :
+	What reads it, such as an output of the function, the header of a structure, an `after:`, an array written in a call or a line that gives it a new name, takes no constant	Ce qui la lit, comme une sortie de la fonction, l’en-tête d’une structure, un `after:`, un tableau écrit dans un appel ou une ligne qui lui donne un nouveau nom, ne prend pas de constante
+	What takes this value	Ce qui prend cette valeur
+	What the `for` goes through: an array, or a range such as `0..10`, enters here. The body reads the element of this turn, or its number.	Ce que le `for` parcourt : un tableau, ou une plage comme `0..10`, entre ici. Le corps lit l’élément de ce tour, ou son numéro.
+	What the arm waits on	Ce que l’arm attend
+	What the code means	Ce que signifie le code
+	What the function does (Ctrl+Enter writes it)	Ce que fait la fonction (Ctrl+Entrée l’écrit)
+	What the function gives back to whoever calls it.	Ce que la fonction redonne à qui l’appelle.
+	What the function receives from whoever calls it. With a default, a call can leave it out.	Ce que la fonction reçoit de qui l’appelle. Avec une valeur par défaut, un appel peut l’omettre.
+	What the gestures do on what the pointer is over ({settings}: {hints})	Ce que font les gestes sur ce qui est sous le pointeur ({settings} : {hints})
+	What the person who runs the bench sees	Ce que voit la personne qui fait tourner le banc
+	What the person who runs the program sees. Drag an element from `Palette` to add it.	Ce que voit la personne qui exécute le programme. Glisser un élément depuis `Palette` pour l’ajouter.
+	What this input is (Ctrl+Enter writes it)	Ce qu’est cette entrée (Ctrl+Entrée l’écrit)
+	What this output is (Ctrl+Enter writes it)	Ce qu’est cette sortie (Ctrl+Entrée l’écrit)
+	What to do	Que faire
+	What you allowed the agents stays.	Ce qui a été permis aux agents reste.
+	What you can place on the canvas: the structures, then the functions, by library. Drag one there. {key:ide.quick_insert}, on the canvas, searches the same list.	Ce qui peut être placé sur le canvas : les structures, puis les fonctions, par bibliothèque. Il suffit d’en glisser une dessus. {key:ide.quick_insert}, sur le canvas, cherche dans la même liste.
+	What you did, what happened, what you expected.\nKeep it generic: no name of a client or of a real project.	Ce qui a été fait, ce qui s’est passé, ce qui était attendu.\nRester générique : aucun nom de client ni de projet réel.
+	What you do now acts on all that is selected. The right-click menu can arrange these nodes, put them in a structure, or make a function of them.	Ce qui est fait maintenant agit sur toute la sélection. Le menu contextuel peut ranger ces nodes, les mettre dans une structure, ou en faire une fonction.
+	What you typed is not written yet: the file keeps its last text that reads. Correct it in the view `Text`.	Ce qui a été tapé n’est pas encore écrit : le fichier garde son dernier texte lisible. Le corriger dans la vue `Texte`.
+	Where the cursor is in the text	La position du curseur dans le texte
+	Where the project says a text: in a name, a constant or the documentation. Or every use of a function, a type or an element of a front panel: {key:ide.find_uses} lists those of the call selected, or of what the tab shows. Click a line to go to its node. {key:ide.find} finds a text in the function shown alone.	Les endroits du projet qui contiennent un texte : dans un nom, une constante ou la documentation. Ou chaque usage d’une fonction, d’un type ou d’un élément d’un panneau : {key:ide.find_uses} liste ceux de l’appel sélectionné, ou de ce que montre l’onglet. Cliquer sur une ligne pour aller à son node. {key:ide.find} cherche un texte dans la seule fonction affichée.
+	While every function has its window, a single click in Project on one that is open brings its window to the front; the keyboard stays in Project.	Quand chaque fonction a sa fenêtre, un simple clic dans Projet sur une fonction ouverte met sa fenêtre au premier plan ; le clavier reste dans Projet.
+	Whole word	Mot entier
+	Windows is installing another program: wait for its end, then try again	Windows installe un autre programme : attendre la fin, puis réessayer
+	Wire	Tirer un wire
+	Wire a value to an input, or to an output of the function	Relier une valeur à une entrée, ou à une sortie de la fonction
+	Wires in one ink: click for the colour of their type ({view} › {command})	Wires en une seule encre : cliquer pour la couleur de leur type ({view} › {command})
+	Wires in the colour of their type: click for one ink ({view} › {command})	Wires de la couleur de leur type : cliquer pour une seule encre ({view} › {command})
+	With its value	Avec sa valeur
+	With several of these, they go on together, and the shortest ends the `for`. {key:ide.delete} removes one of them, never the only one.	S’il y en a plusieurs, ils avancent ensemble, et le plus court termine le `for`. {key:ide.delete} en retire un, jamais le seul.
+	With the pointer over a node, a wire or a terminal, the status bar names the gestures that act on it.	Quand le pointeur est sur un node, un wire ou un terminal, la barre d’état nomme les gestes qui agissent dessus.
+	Without it, each structure has its tabs and the arm that the canvas shows	Sans cette option, chaque structure a ses onglets et l’arm que montre le canvas
+	Work here	Travailler ici
+	Work on {project} instead?	Travailler plutôt sur {project} ?
+	Write `frame size (w, h)`, of the function or of a structure	Écrire `frame size (w, h)`, de la fonction ou d’une structure
+	Write `input x at y`, `output x at y`, `input total.k at y` or `output scaled.latest at y`	Écrire `input x at y`, `output x at y`, `input total.k at y` ou `output scaled.latest at y`
+	Write `size (w, h)` on the entry of a named constant that is a text or an array	Écrire `size (w, h)` sur l’entrée d’une constante nommée qui est un texte ou un tableau
+	Write `view standard` or `view compact` on nodes	Écrire `view standard` ou `view compact` sur des nodes
+	Write `{row}` as typed	Écrire `{row}` tel quel
+	Write a constant on an input	Écrire une constante sur une entrée
+	Write a file of the project, then check its library	Écrire un fichier du projet, puis vérifier sa bibliothèque
+	Write a file or each file of a folder in canonical form	Écrire un fichier, ou chaque fichier d’un dossier, sous forme canonique
+	Write a new `.lct`: `type Name = definition`	Écrire un nouveau `.lct` : `type Name = definition`
+	Write a new function, `fn name() -> () {}`	Écrire une nouvelle fonction, `fn name() -> () {}`
+	Write a report, see exactly what it says, then open it as a GitHub issue or copy it	Écrire un rapport, voir exactement ce qu’il dit, puis l’ouvrir comme issue GitHub ou le copier
+	Write a setting in the store of the user or of the project	Écrire un réglage parmi ceux de l’utilisateur ou ceux du projet
+	Write an open wire, which ends nowhere yet: `wire value -> ? at (x, y)`	Écrire un wire ouvert, qui ne mène encore nulle part : `wire value -> ? at (x, y)`
+	Write another path for a library of `dependencies`	Écrire un autre chemin pour une bibliothèque de `dependencies`
+	Write diagram	Écrire un diagramme
+	Write fields of the `[mask]` table of a library manifest	Écrire des champs de la table `[mask]` d’un manifeste de bibliothèque
+	Write file	Écrire un fichier
+	Write or remove an argument of an element of the panel	Écrire ou retirer un argument d’un élément du panneau
+	Write the `outline` section of the block	Écrire la section `outline` du bloc
+	Write the band of the block: hidden, inside or above	Écrire le bandeau du bloc : masqué, à l’intérieur ou au-dessus
+	Write the colour of the band of the block, which tints its body	Écrire la couleur du bandeau du bloc, qui teinte son corps
+	Write the colour of the outline of the block	Écrire la couleur du contour du bloc
+	Write the description of an input or an output	Écrire la description d’une entrée ou d’une sortie
+	Write the diagram of a function in a PNG or an SVG file of the project	Écrire le diagramme d’une fonction dans un fichier PNG ou SVG du projet
+	Write the diagram of the function, whole, in a PNG or an SVG file	Écrire le diagramme de la fonction, en entier, dans un fichier PNG ou SVG
+	Write the documentation comment of a function	Écrire le commentaire de documentation d’une fonction
+	Write the documentation comment of a type	Écrire le commentaire de documentation d’un type
+	Write the fill of the body of the block	Écrire le fond du corps du bloc
+	Write the number of places of the block, `top N` and `left N`	Écrire le nombre de places du bloc, `top N` et `left N`
+	Write the place of a terminal on the block of a function	Écrire la place d’un terminal sur le bloc d’une fonction
+	Write the points of a wire (`wire … via`)	Écrire les points d’un wire (`wire … via`)
+	Write the size of an element of the panel	Écrire la taille d’un élément du panneau
+	Write the template of a `string.format`	Écrire le modèle d’un `string.format`
+	Write the text of the Text panel when it parses, else keep it in the recovery folder	Écrire le texte du panneau Texte s’il est syntaxiquement correct, sinon le garder dans le dossier de récupération
+	Write the text of the file in its canonical form	Écrire le texte du fichier dans sa forme canonique
+	Write the type arguments of a call	Écrire les arguments de type d’un appel
+	Write the unit of a `core.with_unit` or a `core.unitless`	Écrire l’unité d’un `core.with_unit` ou d’un `core.unitless`
+	Write the value of a named constant: `limit = 250 V`	Écrire la valeur d’une constante nommée : `limit = 250 V`
+	Write the version, the description or the licence of a library	Écrire la version, la description ou la licence d’une bibliothèque
+	Write {value}	Écrire {value}
+	Write, change or remove the type of a carry	Écrire, changer ou retirer le type d’un carry
+	Writes `.labcraft/config.toml`, versioned with the project	Écrit `.labcraft/config.toml`, versionné avec le projet
+	Writes the settings of this computer	Écrit les réglages de cet ordinateur
+	Writing…	Écriture…
+	You have {version}.	Version actuelle : {version}.
+	You hold no setting to reset	Aucun réglage à réinitialiser
+	You hold no setting to reset. What you allowed the agents stays	Aucun réglage à réinitialiser. Ce qui a été permis aux agents reste
+	Zoom	Zoom
+	Zoom the diagram to 100 %	Zoomer le diagramme à 100 %
+	`continue_on_error` is for a `loop`	`continue_on_error` est pour une `loop`
+	`{entry:MakeCollect}`, in its right-click menu, keeps the value of every turn. {key:ide.delete} removes it.	`{entry:MakeCollect}`, dans son menu contextuel, garde la valeur de chaque tour. {key:ide.delete} la retire.
+	`{entry:MakeLast}`, in its right-click menu, keeps only the value of the last turn. {key:ide.delete} removes it.	`{entry:MakeLast}`, dans son menu contextuel, ne garde que la valeur du dernier tour. {key:ide.delete} la retire.
+	`{file}` does not read ({why}): the settings of the project are not used	`{file}` ne se lit pas ({why}) : les réglages du projet ne sont pas utilisés
+	`{file}` holds {size} bytes, over {limit} MiB: its settings are left out	`{file}` contient {size} octets, plus de {limit} MiB : ses réglages sont ignorés
+	`{file}` is no function and no type of the project	`{file}` n’est ni une fonction ni un type du projet
+	`{file}`: colours below the contrasts of notation 8: {problems}	`{file}` : couleurs sous les contrastes de la notation 8 : {problems}
+	`{file}`: {problem}; the values before stay	`{file}` : {problem} ; les valeurs précédentes restent
+	`{folder}` has no function `{asked}`	`{folder}` n’a pas de fonction `{asked}`
+	`{folder}` has no function `{asked}`: here is `{instead}`	`{folder}` n’a pas de fonction `{asked}` : voici `{instead}`
+	`{function}` has no tab: no file of the project is named after it	`{function}` n’a pas d’onglet : aucun fichier du projet ne porte son nom
+	`{id}` has no parameter `{unknown}`: {known}	`{id}` n’a pas de paramètre `{unknown}` : {known}
+	`{id}` takes no parameter, not `{unknown}`	`{id}` ne prend aucun paramètre, pas `{unknown}`
+	`{id}` waits for a folder: open one first	`{id}` attend un dossier : en ouvrir un d’abord
+	`{input}` is a value, and is read with ui.get	`{input}` est une valeur, et se lit avec ui.get
+	`{input}` is an element, and is read as a value	`{input}` est un élément, et se lit comme une valeur
+	`{name:ide.format_file}`, in the view `Text`, writes the file in its usual form.	`{name:ide.format_file}`, dans la vue `Texte`, écrit le fichier sous sa forme habituelle.
+	`{name}` enters as it is: Delete removes nothing	`{name}` entre tel quel : Suppr ne supprime rien
+	`{name}` holds your old layout and recent projects: the file did not read as TOML, and was moved aside in `{folder}`	`{name}` contient l’ancienne disposition et les projets récents : le fichier ne se lit pas comme du TOML, et il a été mis de côté dans `{folder}`
+	`{name}` is an output: Delete does not remove it	`{name}` est une sortie : Suppr ne la supprime pas
+	`{name}` is not JSON: {error}	`{name}` n’est pas du JSON : {error}
+	`{name}` is required	`{name}` est obligatoire
+	`{node}` has no input `{input}`: Delete takes it away	`{node}` n’a pas d’entrée `{input}` : Suppr la retire
+	`{path}` cannot name an entry of a zip: a path from the project, with `/`	`{path}` ne peut pas nommer une entrée d’un zip : il faut un chemin depuis le projet, avec `/`
+	`{path}` could not be read ({why}): its settings are left out	`{path}` n’a pas pu être lu ({why}) : ses réglages sont ignorés
+	`{path}` could not be read: {why}	`{path}` n’a pas pu être lu : {why}
+	`{problems}` lists no problem of `{function}`	`{problems}` ne liste aucun problème de `{function}`
+	`{role}` of the `terminals` section (spec 11.2)	`{role}` de la section `terminals` (spec 11.2)
+	`{value}` cannot be seen from there: a value of the same name hides it (R-3)	`{value}` n’est pas visible de là : une valeur de même nom la masque (R-3)
+	`{value}` enters there already	`{value}` entre déjà là
+	`{value}` with its wire	`{value}` et son wire
+	`{variable}` stands for a type: any number, or a `duration` (a length of time, such as `500 ms`). Each call has its own.	`{variable}` désigne un type : n’importe quel nombre, ou une `duration` (une durée, comme `500 ms`). Chaque appel a le sien.
+	`{variable}` stands for a type: {kind}. Each call has its own.	`{variable}` désigne un type : {kind}. Chaque appel a le sien.
+	`{variable}` stands for any type. Each call has its own.	`{variable}` désigne n’importe quel type. Chaque appel a le sien.
+	`{word}`: click, then draw it from corner to corner; or drag it to the canvas	`{word}` : cliquer, puis le dessiner d’un coin à l’autre ; ou le faire glisser sur le canvas
+	`{zip}` is a zip, and the web page opens a folder only: unzip it, then drop the folder or choose it with Open folder	`{zip}` est un zip, et la page web n’ouvre que des dossiers : le décompresser, puis déposer le dossier ou le choisir avec Ouvrir un dossier
+	a bool or an integer without a unit	un bool ou un entier sans unité
+	a carry is for a `for` or a `loop`	un carry est pour une `for` ou une `loop`
+	a hole	un hole
+	a list of three targets, a bench PC, a Linux box and an embedded board	une liste de trois cibles, un PC de banc, une machine Linux et une carte embarquée
+	a loop has one body: arms are for a `match`, a `handle` or an `events`	une loop a un seul corps : les arms sont pour un `match`, un `handle` ou un `events`
+	a name	un nom
+	a node waits for its type first	un node attend d’abord son type
+	a number	un nombre
+	a question, its answer, and a field to ask the next one	une question, sa réponse, et un champ pour poser la suivante
+	a text typed and not written	un texte saisi et non écrit
+	a value	une valeur
+	a value with its wire	une valeur et son wire
+	add	ajouter
+	add or remove values	ajouter ou retirer des valeurs
+	an `in` clause and `parallel` are for a `for`	une clause `in` et `parallel` sont pour une `for`
+	an integer without a unit	un entier sans unité
+	another folder was opened	un autre dossier a été ouvert
+	another window of LabCraft is installing this update	une autre fenêtre de LabCraft est en train d’installer cette mise à jour
+	auto	auto
+	base type	type de base
+	branch	créer une branche
+	cannot read `{file}`: {error}	impossible de lire `{file}` : {error}
+	cannot watch `{folder}` ({error}): looking at its files every second	impossible de surveiller `{folder}` ({error}) : ses fichiers sont consultés chaque seconde
+	cannot watch `{folder}`: {error}	impossible de surveiller `{folder}` : {error}
+	cannot watch {folders}, nor look at its files: {error}	impossible de surveiller {folders}, ni de consulter ses fichiers : {error}
+	cannot watch {folders}: looking at its files every second	impossible de surveiller {folders} : ses fichiers sont consultés chaque seconde
+	cannot write the defaults into `{file}`: {error}	impossible d’écrire les valeurs par défaut dans `{file}` : {error}
+	change its width	changer sa largeur
+	change the field	changer le champ
+	choose	choisir
+	clause {name}	clause {name}
+	click: {does}	clic : {does}
+	close	fermer
+	constant {constant}	constante {constant}
+	constant {value}	constante {value}
+	control of the panel	contrôle du panneau
+	cut	coupé
+	default {default}	valeur par défaut {default}
+	drag: {does}	glisser : {does}
+	element parameter	paramètre élément
+	element {element}	élément {element}
+	enlarge	agrandir
+	error, not written{at}  {message}	erreur, non écrite{at}  {message}
+	events…	events…
+	focus its terminal	aller à son terminal
+	for…	for…
+	from the mask of its library	du masque de sa bibliothèque
+	from the mask of {library}	du masque de {library}
+	function	fonction
+	handle…	handle…
+	indicator of the panel	indicateur du panneau
+	input of the function	entrée de la fonction
+	input of {node}	entrée de {node}
+	input {name}	entrée {name}
+	input {terminal} of {node}	entrée {terminal} de {node}
+	insert	insérer
+	it could not be reached: {error}	impossible de le joindre : {error}
+	it stopped before it listened	il s’est arrêté avant d’être à l’écoute
+	its node	son node
+	label `{label}` removed	label `{label}` supprimé
+	later	plus tard
+	library	bibliothèque
+	library {path}	bibliothèque {path}
+	loop	loop
+	match…	match…
+	more than {limit} bytes	plus de {limit} octets
+	move	déplacer
+	move a segment	déplacer un segment
+	move it	le déplacer
+	move it, or wire it	le déplacer, ou le relier
+	move off its terminal	détacher de son terminal
+	move the end of its wire	déplacer le bout de son wire
+	name of the function	nom de la fonction
+	name of the type	nom du type
+	name the agent: {names}	nommer l’agent : {names}
+	name, or name = 12 V	nom, ou nom = 12 V
+	name, then Enter	nom, puis Entrée
+	new	nouveau
+	no agent `{name}` is attached: {names}	aucun agent `{name}` n’est connecté : {names}
+	no agent is attached	aucun agent n’est connecté
+	no command `{id}`	aucune commande `{id}`
+	no end	pas de fin
+	no folder was chosen	aucun dossier n’a été choisi
+	no function is shown	aucune fonction n’est affichée
+	no instrument	sans instrument
+	no link	pas de lien
+	no unit	aucune unité
+	no value	aucune valeur
+	node	node
+	none	aucun
+	not JSON: {error}	pas du JSON : {error}
+	not UTF-8	pas en UTF-8
+	not a JSON object	pas un objet JSON
+	not a file	ce n’est pas un fichier
+	not a list of entries	ce n’est pas une liste d’entrées
+	not found	introuvable
+	not watching `{folder}`, {why}	`{folder}` n’est pas surveillé, {why}
+	one project, copied into your documents, ready to run	un projet, copié dans les documents, prêt à lancer
+	one project, opened in this page, in memory	un projet, ouvert dans cette page, en mémoire
+	only the block in compact view of a function of the project moves its terminals: a function shipped with LabCraft or found with --lib-path keeps its own	seul le bloc en vue compacte d’une fonction du projet déplace ses terminaux : une fonction fournie avec LabCraft ou trouvée avec --lib-path garde les siens
+	open a project first	ouvrir d’abord un projet
+	or simulated ones	ou simulés
+	outer value {name}	valeur extérieure {name}
+	output of the function	sortie de la fonction
+	output of {node}	sortie de {node}
+	output {name}	sortie {name}
+	output {terminal} of {node}	sortie {terminal} de {node}
+	required	obligatoire
+	required input, not wired	entrée requise, sans wire
+	resize	redimensionner
+	select	sélectionner
+	select one structure	sélectionner une structure
+	select the whole wire	sélectionner le wire entier
+	select this branch	sélectionner cette branche
+	selection	sélection
+	short pages, in the browser	pages courtes, dans le navigateur
+	simulated	simulé
+	slide along its edge	glisser le long de son bord
+	start a wire	commencer un wire
+	structure	structure
+	take it up	le reprendre
+	text	texte
+	the Windows Installer cannot start ({error})	Windows Installer ne peut pas démarrer ({error})
+	the Windows Installer ended with the error {code}, and this is still LabCraft {version}; its log is under {logs}	Windows Installer s’est terminé avec l’erreur {code}, et c’est toujours LabCraft {version} ; son journal est sous {logs}
+	the agents attached: close their MCP clients too, or the installer may not replace their server	les agents connectés : fermer aussi leurs clients MCP, sinon l’installateur risque de ne pas remplacer leur serveur
+	the channel of the agents: {error}	le canal des agents : {error}
+	the check cannot start ({error})	la vérification ne peut pas démarrer ({error})
+	the check stopped (a bug of LabCraft)	la vérification s’est arrêtée (un bug de LabCraft)
+	the connection was lost	la connexion a été perdue
+	the constant `{constant}`	la constante `{constant}`
+	the documentation typed is not written, since that of the file changed meanwhile	la documentation saisie n’est pas écrite, car celle du fichier a changé entre-temps
+	the documentation typed is not written, since the file is no longer in the project	la documentation saisie n’est pas écrite, car le fichier n’est plus dans le projet
+	the download cannot start ({error})	le téléchargement ne peut pas démarrer ({error})
+	the download stopped (a bug of LabCraft)	le téléchargement s’est arrêté (un bug de LabCraft)
+	the files have changed since	les fichiers ont changé depuis
+	the folder holds more than {limit} files and folders: the page reads no further	le dossier contient plus de {limit} fichiers et dossiers : la page ne lit pas plus loin
+	the installer is in no folder	l’installeur n’est dans aucun dossier
+	the last step	la dernière étape
+	the latest release has no version ({tag})	la dernière release n’a pas de version ({tag})
+	the operator window, and its run	la fenêtre opérateur, et son exécution
+	the page bundles no folder of that name: here is `{folder}`	la page n’embarque aucun dossier de ce nom : voici `{folder}`
+	the page has no body	la page n’a pas de corps
+	the page has no document	la page n’a pas de document
+	the page has no window	la page n’a pas de fenêtre
+	the path `{path}` is too long for a zip	le chemin `{path}` est trop long pour un zip
+	the program files of the folder pass {limit} MiB: the viewer read the first ones only	les fichiers de programme du dossier dépassent {limit} MiB : le viewer n’a lu que les premiers
+	the program that waits for the installer stopped	le programme qui attend l’installeur s’est arrêté
+	the project holds {count} files and folders, more than the {most} of a zip without zip64	le projet contient {count} fichiers et dossiers, plus que les {most} d’un zip sans zip64
+	the release has no {file}	la release ne contient pas {file}
+	the release {tag} names no {file}	la release {tag} ne mentionne pas {file}
+	the run going	l’exécution en cours
+	the session gave no id for the run	la session n’a donné aucun identifiant pour l’exécution
+	the session of this project stopped twice, which is a bug of LabCraft (LC0099)	la session de ce projet s’est arrêtée deux fois, ce qui est un bug de LabCraft (LC0099)
+	the session stopped while it wrote the zip, which is a bug of LabCraft (LC0099): ask again for the files as they are	la session s’est arrêtée pendant qu’elle écrivait le zip, ce qui est un bug de LabCraft (LC0099) : redemander les fichiers, tels qu’ils sont
+	the session stopped while it wrote the zip, which is a bug of LabCraft (LC0099): it starts again	la session s’est arrêtée pendant qu’elle écrivait le zip, ce qui est un bug de LabCraft (LC0099) : elle redémarre
+	the simulation file `{file}` is gone; choose what it runs on in {run}	le fichier de simulation `{file}` a disparu ; choisir dans {run} sur quoi porte l’exécution
+	the simulation files of the project are not known; choose what it runs on in {run}	les fichiers de simulation du projet ne sont pas connus ; choisir dans {run} sur quoi porte l’exécution
+	the step undone	l’étape annulée
+	the system gave none	le système n’en a donné aucune
+	the window is too large	la fenêtre est trop grande
+	the worker of the session could not start	le worker de la session n’a pas pu démarrer
+	the worker of the session could not start: {why}	le worker de la session n’a pas pu démarrer : {why}
+	the worker of the session could not start: {why}; `{download}` still saves its files	le worker de la session n’a pas pu démarrer : {why} ; `{download}` enregistre encore ses fichiers
+	the worker of the session gave no zip	le worker de la session n’a donné aucun zip
+	the zip asked for before is being written: it is saved once written	le zip demandé avant est en cours d’écriture : il sera enregistré une fois écrit
+	this LabCraft has no version that reads ({running})	ce LabCraft n’a pas de version lisible ({running})
+	this function has no file now: write it again once the project is read	cette fonction n’a plus de fichier : l’écrire à nouveau une fois le projet lu
+	this one	celui-ci
+	this program has no name	ce programme n’a pas de nom
+	this program is not found ({error})	ce programme est introuvable ({error})
+	this project	ce projet
+	three values watched, each with a red dot	trois valeurs observées, chacune avec un point rouge
+	type {name}	type {name}
+	type {ty}	type {ty}
+	type {ty}, line {line}	type {ty}, ligne {line}
+	valid: Enter runs it	valide : Entrée l’exécute
+	web page only: here the files are on the disk	réservé à la page web : ici les fichiers sont sur le disque
+	wire	tirer un wire
+	wire to a second input	relier par un wire à une seconde entrée
+	wired from {value}	wire venant de {value}
+	write	écrire
+	{agents} are connected: they work on this project beside you, from their own windows.	{agents} sont connectés : ils travaillent sur ce projet à côté, depuis leurs propres fenêtres.
+	{agent} asks: {command}	{agent} demande : {command}
+	{agent} is connected: it works on this project beside you, from its own window.	{agent} est connecté : il travaille sur ce projet à côté, depuis sa propre fenêtre.
+	{agent} wants to connect	{agent} veut se connecter
+	{agent} works on this project under the policy {policy}: click to change it	{agent} travaille sur ce projet avec la politique {policy} : cliquer pour la changer
+	{agent} · asks to connect	{agent} · demande à se connecter
+	{agent}: AI is off in {settings}	{agent} : l’IA est désactivée dans {settings}
+	{area}: it stays while every function has its window	{area} : elle reste tant que chaque fonction a sa fenêtre
+	{area}: no view in it. Drag the icon of a view there, or choose {move_to} in the menu of a view	{area} : aucune vue dedans. Y faire glisser l’icône d’une vue, ou choisir {move_to} dans le menu d’une vue
+	{at} of {count}	{at} sur {count}
+	{at} of {count}+	{at} sur {count}+
+	{button} is public: everyone can read it.	{button} est public : tout le monde peut le lire.
+	{client} started in {folder}	{client} a démarré dans {folder}
+	{client} wants to reach a file	{client} veut accéder à un fichier
+	{client} wants to reach a folder outside the project	{client} veut accéder à un dossier hors du projet
+	{client} wants to reach real hardware	{client} veut accéder à du matériel réel
+	{code}: {message}	{code} : {message}
+	{command}: go to the window of a function first	{command} : aller d’abord dans la fenêtre d’une fonction
+	{command}: {why}	{command} : {why}
+	{count} iterations	{count} itérations
+	{curves}, {points}	{curves}, {points}
+	{element} of {function}	{element} de {function}
+	{element}: {why}	{element} : {why}
+	{errors}, {problems}	{errors}, {problems}
+	{errors}, {warnings}	{errors}, {warnings}
+	{errors}, {warnings}, {problems}	{errors}, {warnings}, {problems}
+	{errors}; and {count} more	{errors} ; et {count} de plus
+	{file} changed since this search: search again to find this node	{file} a changé depuis cette recherche : relancer la recherche pour trouver ce node
+	{file} does not read	{file} ne se lit pas
+	{file} is larger than {limit} bytes	{file} dépasse {limit} octets
+	{file} · in memory	{file} · en mémoire
+	{file} · saved	{file} · enregistré
+	{file}, line {line}	{file}, ligne {line}
+	{file}: {why}	{file} : {why}
+	{file}:{line}: click to go to the node	{file}:{line} : cliquer pour aller au node
+	{first}; {next}	{first} ; {next}
+	{folder} holds too many unfinished copies	{folder} contient trop de copies inachevées
+	{folder} is not empty: a new project needs an empty folder	{folder} n’est pas vide : un nouveau projet demande un dossier vide
+	{folder} is there, and is no copy that LabCraft made	{folder} existe déjà, et n’est pas une copie faite par LabCraft
+	{folder} {why}: open the folder of a project	{folder} {why} : ouvrir le dossier d’un projet
+	{found}: the search took too long and stopped there	{found} : la recherche a pris trop de temps et s’est arrêtée là
+	{function} is running	{function} est en cours d’exécution
+	{function} · {what}	{function} · {what}
+	{function} · {what}, line {line}	{function} · {what}, ligne {line}
+	{function}: operator	{function} : opérateur
+	{function}: the copy gave no text	{function} : la copie n’a donné aucun texte
+	{function}: {why}	{function} : {why}
+	{how}, but {lost}	{how}, mais {lost}
+	{how}, but {lost}, and 1 other was lost	{how}, mais {lost}, et 1 autre a été perdue
+	{how}, but {lost}, and {n} others were lost	{how}, mais {lost}, et {n} autres ont été perdues
+	{how}{lines}	{how}{lines}
+	{id}: {why}	{id} : {why}
+	{inspector}: each function has it in its own window	{inspector} : chaque fonction a le sien dans sa propre fenêtre
+	{key:ide.delete} removes it, from both edges. While the body does not read it, `{entry:MakeCollect}` and `{entry:MakeLast}` are in its right-click menu at the right edge.	{key:ide.delete} le retire, des deux bords. Tant que le corps ne le lit pas, `{entry:MakeCollect}` et `{entry:MakeLast}` sont dans son menu contextuel au bord droit.
+	{kind} as control: drag it onto the panel	{kind} en contrôle : le faire glisser sur le panneau
+	{kind} as indicator: drag it onto the panel	{kind} en indicateur : le faire glisser sur le panneau
+	{kind}: show the diagram of a function to draw it there	{kind} : afficher le diagramme d’une fonction pour l’y dessiner
+	{line}, copied into your documents	{line}, copié dans les documents
+	{line}, opened in this page, in memory	{line}, ouvert dans cette page, en mémoire
+	{list} and {last}	{list} et {last}
+	{list}, {next}	{list}, {next}
+	{made}. Alt: {other}	{made}. Alt : {other}
+	{name} (optional)	{name} (facultatif)
+	{name} is not of the type of this parameter	{name} n’est pas du type de ce paramètre
+	{name} logo	Logo de {name}
+	{name}: color	{name} : couleur
+	{name}: no folder of documents was found, so choose an empty folder for the copy	{name} : aucun dossier de documents trouvé, choisir un dossier vide pour la copie
+	{name}: {why}. Choose an empty folder for the copy	{name} : {why}. Choisir un dossier vide pour la copie
+	{node} lost an error: {category}	{node} a perdu une erreur : {category}
+	{node} lost an error: {category}: {message}	{node} a perdu une erreur : {category} : {message}
+	{node} lost {n} errors: {category}	{node} a perdu {n} erreurs : {category}
+	{node} lost {n} errors: {category}: {message}	{node} a perdu {n} erreurs : {category} : {message}
+	{problem}: the values are read only once	{problem} : les valeurs ne sont lues qu’une fois
+	{read} of {count} iterations, spread evenly	{read} itérations sur {count}, réparties régulièrement
+	{send} goes to the maintainers of LabCraft, in a private place. No account needed.	{send} s’adresse aux mainteneurs de LabCraft, dans un endroit privé. Aucun compte nécessaire.
+	{settings}: {why}	{settings} : {why}
+	{step} in {function}	{step} dans {function}
+	{step} · {author}	{step} · {author}
+	{sums} has no line for {file}, or two that differ	{sums} n’a pas de ligne pour {file}, ou en a deux qui diffèrent
+	{title} logo	Logo de {title}
+	{title}: changed	{title} : modifié
+	{ty}, optional	{ty}, facultatif
+	{view} holds changes not written yet: read only until they are	{view} contient des modifications pas encore écrites : lecture seule jusque-là
+	{view}: it has no icon at the bottom, where its tab is always there	{view} : elle n’a pas d’icône en bas, où son onglet est toujours là
+	{what} passes the 4 GiB of a zip without zip64, which LabCraft does not write	{what} dépasse les 4 GiB d’un zip sans zip64, que LabCraft n’écrit pas
+	{what}: {detail}	{what} : {detail}
+	{word}: click the first corner · double-click or Enter: default size · Esc	{word} : cliquer le premier coin · double-clic ou Entrée : taille par défaut · Échap
+	{word}: click the second corner · Esc	{word} : cliquer le deuxième coin · Échap
+	• Mask	• Masque
+	↻ carry	↻ carry
+	⇥ last value	⇥ dernière valeur
+	≡ collect	≡ collect
+	≡ collect. Alt: ⇥ last value	≡ collect. Alt : ⇥ dernière valeur
+	● {agent} asks to connect	● {agent} demande à se connecter
+	● {agent} waits for your gesture	● {agent} attend la fin du geste en cours
+@id	file.format	Mettre en forme
+@id	ide.run	Lancer
+@id	language.name	Français
+@msg	(cut by the trace)	(coupé par la trace)
+@msg	A function shipped with LabCraft or found with --lib-path keeps its own block	Une fonction fournie avec LabCraft ou trouvée avec --lib-path garde son propre bloc
+@msg	The commands of the block do not change an `extern` function yet: its sections are written in its file	Les commandes du bloc ne modifient pas encore une fonction `extern` : ses sections s’écrivent dans son fichier
+@msg	`{first}` and 1 other file have changed since this run	`{first}` et 1 autre fichier ont changé depuis cette exécution
+@msg	`{first}` and {v1} other files have changed since this run	`{first}` et {v1} autres fichiers ont changé depuis cette exécution
+@msg	`{first}` has changed since this run	`{first}` a changé depuis cette exécution
+@msg	`{found}` where `{expected}` is expected	`{found}` là où `{expected}` est attendu
+@msg	`{named}` is a structure: moving a structure into another frame is not done yet; move the nodes it holds	`{named}` est une structure : le déplacement d’une structure dans un autre frame n’est pas encore fait ; déplacer les nodes qu’elle contient
+@msg	`{name}` would no longer be seen where it is read: another value hides it (R-3)	`{name}` ne serait plus visible là où il est lu : une autre valeur le masque (R-3)
+@msg	`{read}` cannot be seen from there: a value of the same name hides it (R-3)	`{read}` n’est pas visible de là : une valeur de même nom le masque (R-3)
+@msg	`{v1}` already holds `{held}`: hold Alt to replace it	`{v1}` contient déjà `{held}` : maintenir Alt pour le remplacer
+@msg	`{v1}` binds `{read}` inside, which hides the value outside (R-3)	`{v1}` lie `{read}` à l’intérieur, ce qui masque la valeur extérieure (R-3)
+@msg	`{v1}` goes nowhere yet	`{v1}` ne va encore nulle part
+@msg	`{v1}` is a field: bring `{read}` in, and read its field there	`{v1}` est un champ : faire entrer `{read}`, et lire son champ à l’intérieur
+@msg	`{v1}` is a value of that frame already: rename one of them, then move the node	`{v1}` est déjà une valeur de ce frame : en renommer une, puis déplacer le node
+@msg	`{v1}` is an output of the function: in its body the node would give it (R-2); rename the value first	`{v1}` est une sortie de la fonction : dans son corps, le node la donnerait (R-2) ; renommer d’abord la valeur
+@msg	`{v1}` is inside a loop: an order wire does not leave a structure (R-17)	`{v1}` est dans une loop : un order wire ne sort pas d’une structure (R-17)
+@msg	`{value}` cannot be seen from there: it is a value of another arm or structure	`{value}` n’est pas visible de là : c’est une valeur d’un autre arm ou d’une autre structure
+@msg	a `next`, a `collect`, a `last` or an `until` stays in its loop body (R-6)	un `next`, un `collect`, un `last` ou un `until` reste dans le corps de sa loop (R-6)
+@msg	a field goes to an input of a node or of a structure: `{v1}` takes a value itself (commands.md 6.7)	un champ va vers une entrée d’un node ou d’une structure : `{v1}` prend une valeur elle-même (commands.md 6.7)
+@msg	a function	une fonction
+@msg	a node	un node
+@msg	a notifier	un notifier
+@msg	a queue	une queue
+@msg	a session	une session
+@msg	a value of another family	une valeur d’une autre famille
+@msg	a wire from `{value}` to `{v1}` would close a cycle: a value comes back only through a carry (spec 6.2)	un wire de `{value}` à `{v1}` fermerait un cycle : une valeur ne revient que par un carry (spec 6.2)
+@msg	an array	un tableau
+@msg	an element parameter is no value: a `ui.get` reads it and a `ui.set` writes it, naming it (10.1)	un paramètre élément n’est pas une valeur : un `ui.get` le lit et un `ui.set` l’écrit, en le nommant (10.1)
+@msg	an element parameter takes an element of the panel, written by its name, not a wire (10.1)	un paramètre élément prend un élément du panneau, écrit par son nom, pas un wire (10.1)
+@msg	an order wire (`after:`) would cross the edge of a structure, which it does not (R-17)	un order wire (`after:`) traverserait le bord d’une structure, ce qu’il ne fait pas (R-17)
+@msg	converted: {how}	converti : {how}
+@msg	default: {value}	par défaut : {value}
+@msg	in that frame, the node moved would hide `{name}` from what reads it: rename one of them first	dans ce frame, le node déplacé masquerait `{name}` à ce qui le lit : en renommer un d’abord
+@msg	it would close a cycle: a value comes back only through a carry (spec 6.2)	cela fermerait un cycle : une valeur ne revient que par un carry (spec 6.2)
+@msg	its name is longer than the drawing shows, so no command names it: it takes no wire	son nom est plus long que ce que montre le dessin, donc aucune commande ne le nomme : pas de wire possible
+@msg	no default: a call gives it	pas de valeur par défaut : un appel la donne
+@msg	no node to move	aucun node à déplacer
+@msg	no parameter of the callee, nor a field of its template, names this argument: it takes no wire	aucun paramètre de la fonction appelée, ni aucun champ de son template, ne nomme cet argument : il ne prend pas de wire
+@msg	nothing inside reads it yet	rien ne le lit encore à l’intérieur
+@msg	something that it uses has an error, which `Problems` lists	quelque chose qu’elle utilise a une erreur, que `Problèmes` liste
+@msg	the callee has no input of this name: it takes no wire and no other constant	la fonction appelée n’a pas d’entrée de ce nom : elle ne prend ni wire ni autre constante
+@msg	the constant is inside a structure that this input does not see: drop it on an input that sees it	la constante est dans une structure que cette entrée ne voit pas : la déposer sur une entrée qui la voit
+@msg	the move would close a cycle: a structure would read what it gives (spec 6.2)	le déplacement fermerait un cycle : une structure lirait ce qu’elle donne (spec 6.2)
+@msg	the nodes are in that frame already	les nodes sont déjà dans ce frame
+@msg	the run stopped on a fault	l’exécution s’est arrêtée sur une erreur
+@msg	the run was aborted	l’exécution a été interrompue
+@msg	the template of `string.format` takes only text written in it, never a wire (spec 5.4)	le template de `string.format` ne prend que du texte écrit dedans, jamais un wire (spec 5.4)
+@msg	the trace has no end: the run did not finish writing it	la trace n’a pas de fin : l’exécution n’a pas fini de l’écrire
+@msg	the trace was cut: the values end at the last iteration traced	la trace a été coupée : les valeurs s’arrêtent à la dernière itération tracée
+@msg	the value does not go to `{expected}`	la valeur ne va pas vers `{expected}`
+@msg	this structure has no name that a command gives it: give it a label first	cette structure n’a aucun nom qu’une commande lui donne : lui donner d’abord un label
+@plural	({n} error)|({n} errors)	({n} erreur)|({n} erreurs)
+@plural	Make {n} edits at once|Make {n} edits at once	Faire {n} modifications à la fois|Faire {n} modifications à la fois
+@plural	Removed `{member}`: more than {n} uses are now unknown. {ctrl}+Z puts it back.|Removed `{member}`: more than {n} uses are now unknown. {ctrl}+Z puts it back.	`{member}` supprimé : plus de {n} utilisation est devenue inconnue. {ctrl}+Z le remet.|`{member}` supprimé : plus de {n} utilisations sont devenues inconnues. {ctrl}+Z le remet.
+@plural	Removed `{member}`: {n} use is now unknown. {ctrl}+Z puts it back.|Removed `{member}`: {n} uses are now unknown. {ctrl}+Z puts it back.	`{member}` supprimé : {n} utilisation est devenue inconnue. {ctrl}+Z le remet.|`{member}` supprimé : {n} utilisations sont devenues inconnues. {ctrl}+Z le remet.
+@plural	Show all ({n} more)|Show all ({n} more)	Tout afficher ({n} de plus)|Tout afficher ({n} de plus)
+@plural	The first {n} result in {places}|The first {n} results in {places}	Le premier résultat ({n}) dans {places}|Les {n} premiers résultats dans {places}
+@plural	The first {n} use in {places}|The first {n} uses in {places}	La première utilisation ({n}) dans {places}|Les {n} premières utilisations dans {places}
+@plural	and {n} more|and {n} more	et {n} de plus|et {n} de plus
+@plural	{n} LabCraft problem|{n} LabCraft problems	{n} problème de LabCraft|{n} problèmes de LabCraft
+@plural	{n} bend left out: the file cannot keep them where the wire goes|{n} bends left out: the file cannot keep them where the wire goes	{n} coude abandonné : le fichier ne peut pas le garder là où va le wire|{n} coudes abandonnés : le fichier ne peut pas les garder là où va le wire
+@plural	{n} curve|{n} curves	{n} courbe|{n} courbes
+@plural	{n} element|{n} elements	{n} élément|{n} éléments
+@plural	{n} error more lost|{n} errors more lost	{n} erreur de plus perdue|{n} erreurs de plus perdues
+@plural	{n} error|{n} errors	{n} erreur|{n} erreurs
+@plural	{n} event|{n} events	{n} événement|{n} événements
+@plural	{n} file does not read: its results are missing|{n} files do not read: their results are missing	{n} fichier ne se lit pas : ses résultats manquent|{n} fichiers ne se lisent pas : leurs résultats manquent
+@plural	{n} file does not read: its uses are missing|{n} files do not read: their uses are missing	{n} fichier ne se lit pas : ses utilisations manquent|{n} fichiers ne se lisent pas : leurs utilisations manquent
+@plural	{n} function|{n} functions	{n} fonction|{n} fonctions
+@plural	{n} more in {problems}|{n} more in {problems}	{n} de plus dans {problems}|{n} de plus dans {problems}
+@plural	{n} more line not kept|{n} more lines not kept	{n} ligne de plus, non conservée|{n} lignes de plus, non conservées
+@plural	{n} node|{n} nodes	{n} node|{n} nodes
+@plural	{n} or more file does not read: its results are missing|{n} or more files do not read: their results are missing	{n} fichier ou plus ne se lit pas : ses résultats manquent|{n} fichiers ou plus ne se lisent pas : leurs résultats manquent
+@plural	{n} or more file does not read: its uses are missing|{n} or more files do not read: their uses are missing	{n} fichier ou plus ne se lit pas : ses utilisations manquent|{n} fichiers ou plus ne se lisent pas : leurs utilisations manquent
+@plural	{n} point|{n} points	{n} point|{n} points
+@plural	{n} problem|{n} problems	{n} problème|{n} problèmes
+@plural	{n} result in {places}|{n} results in {places}	{n} résultat dans {places}|{n} résultats dans {places}
+@plural	{n} result|{n} results	{n} résultat|{n} résultats
+@plural	{n} setting of this computer ({store}) will be reset.|{n} settings of this computer ({store}) will be reset.	{n} réglage de cet ordinateur ({store}) sera réinitialisé.|{n} réglages de cet ordinateur ({store}) seront réinitialisés.
+@plural	{n} setting of this project ({store}) will be reset: yours applies again, else its default.|{n} settings of this project ({store}) will be reset: yours apply again, else their defaults.	{n} réglage de ce projet ({store}) sera réinitialisé : celui de l’utilisateur s’applique à nouveau, sinon la valeur par défaut.|{n} réglages de ce projet ({store}) seront réinitialisés : ceux de l’utilisateur s’appliquent à nouveau, sinon les valeurs par défaut.
+@plural	{n} terminal|{n} terminals	{n} terminal|{n} terminaux
+@plural	{n} type|{n} types	{n} type|{n} types
+@plural	{n} use in {places}|{n} uses in {places}	{n} utilisation dans {places}|{n} utilisations dans {places}
+@plural	{n} warning|{n} warnings	{n} avertissement|{n} avertissements
+@plural	{n} window|{n} windows	{n} fenêtre|{n} fenêtres
+@plural	{n} wire|{n} wires	{n} wire|{n} wires
+@plural	{n}+ results|{n}+ results	{n}+ résultats|{n}+ résultats
+@plural	{said}; and {n} more|{said}; and {n} more	{said} ; et {n} de plus|{said} ; et {n} de plus
+@plural	{word} around {n} node: click the second corner · Esc|{word} around {n} nodes: click the second corner · Esc	{word} autour de {n} node : cliquer le deuxième coin · Échap|{word} autour de {n} nodes : cliquer le deuxième coin · Échap
+@plural	● {n} agent|● {n} agents	● {n} agent|● {n} agents
+a button	Run	Lancer
+a line of the diagram	wire	wire
+a mask	None	Aucun
+a row of Inspector	Add input	+ entrée
+a row of Inspector	Add output	+ sortie
+how a node is drawn	View	Vue
+key	Delete	Suppr
+key	Down	Bas
+key	Enter	Entrée
+key	Esc	Échap
+key	Escape	Échap
+key	Left	Gauche
+key	Right	Droite
+key	Shift	Maj
+key	Space	Espace
+key	Up	Haut

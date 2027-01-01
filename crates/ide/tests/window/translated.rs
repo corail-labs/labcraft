@@ -23,6 +23,8 @@ const SAME_EVERYWHERE: &[(&str, &str)] = &[
         "the notes of a release, as GitHub gives them",
     ),
     ("unknown value `nowhere`: nothing in this body, its signature or its library has this name", "a message of `check`, which stays in English"),
+    ("English", "the name of a language, in itself"),
+    ("Français", "the name of a language, in itself"),
     ("A step.", "what the user wrote of a type"),
     ("Adds one.", "what the user wrote of a function"),
     ("Measures.", "what the user wrote of a function"),

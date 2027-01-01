@@ -4,7 +4,7 @@ use std::fmt;
 
 use craft_i18n::Lang;
 
-use crate::{I18N, count_in, fill, language, message_in};
+use crate::{count_in, fill, i18n, language, message_in};
 
 /// A sentence of the window that is kept: a message, a line of a list, why something failed. It is shown in the language of
 /// the moment (`to_string`), and [`Said::english`] gives it to what stays in English, such as a report or a command.
@@ -75,9 +75,9 @@ impl Said {
         match &self.0 {
             Kept::AsItIs(text) => text.clone(),
             Kept::Message(text) => message_in(language, text),
-            Kept::Command { id, label } => I18N.tid(language, id, label).to_owned(),
-            Kept::Text { text, values } if values.is_empty() => I18N.t(language, text).to_owned(),
-            Kept::Text { text, values } => fill(I18N.t(language, text), &borrowed(&filled(values))),
+            Kept::Command { id, label } => i18n().tid(language, id, label).to_owned(),
+            Kept::Text { text, values } if values.is_empty() => i18n().t(language, text).to_owned(),
+            Kept::Text { text, values } => fill(i18n().t(language, text), &borrowed(&filled(values))),
             Kept::Count { n, one, other, values } => count_in(language, *n, one, other, &borrowed(&filled(values))),
         }
     }

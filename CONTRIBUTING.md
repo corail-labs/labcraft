@@ -75,6 +75,10 @@ remains the most useful help.
   platform or the WASM build; see the checks below.
 - **Improve `run` and the MCP server.** A bug, a case for the corpus of runs (`tests/acceptance/runs/`), a
   simulated instrument that `visa` should describe; see the checks below.
+- **Correct the French of the window.** Each line of [i18n/fr.tsv](i18n/fr.tsv) is a context, the English and the French, with a tab
+  between them: change the third column alone, and keep what is between `{}` and between backticks. A text that is new or changed in the
+  code needs its line in the same pull request; `cargo test -p labcraft-ide --test catalog` lists those that miss and those that nothing uses any more. Write
+  from the meaning of the English, never from the translation of another product.
 
 The open questions are listed in the spec, section 15; the decisions and their reasons are in
 [docs/decisions.md](docs/decisions.md).
