@@ -15,8 +15,8 @@ terminals {
 }
 
 icon 32 {
-    text "[ ]" at (10, 13) size 8.5
-    path "M21 9.5h7" width 1.556
-    path "M25 6.5l3 3l-3 3" width 1.556
-    text "0x" at (16, 26) size 10
+    text "[ ]" at (16, 13) size 8.5
+    path "M5 22.5h7" width 1.556
+    path "M9 19.5l3 3l-3 3" width 1.556
+    text "0x" at (22, 26) size 10
 }
