@@ -73,6 +73,8 @@ thread_local! {
     pub(super) static ASKED: RefCell<Vec<(ViewportId, ViewportCommand)>> = const { RefCell::new(Vec::new()) };
     /// Where the system says a window is, by its title, when a test puts one elsewhere than the others.
     pub(super) static PLACES: RefCell<BTreeMap<String, Pos2>> = const { RefCell::new(BTreeMap::new()) };
+    /// The scale of the screen where the windows of the system are.
+    pub(super) static SCALE: Cell<f32> = const { Cell::new(1.0) };
     /// Whether the windows of the system are minimized.
     pub(super) static MINIMIZED: Cell<bool> = const { Cell::new(false) };
     /// The title of the window that the system asks to close.
@@ -100,7 +102,7 @@ fn info_of(title: &str) -> ViewportInfo {
         parent: Some(ViewportId::ROOT),
         inner_rect: Some(place),
         outer_rect: Some(place),
-        native_pixels_per_point: Some(1.0),
+        native_pixels_per_point: Some(SCALE.get()),
         minimized: Some(MINIMIZED.get()),
         focused: Some(FOCUSED.with_borrow(|focused| focused.as_deref() == Some(title))),
         events: CLOSES.with_borrow(|closes| closes.as_deref() == Some(title)).then_some(egui::ViewportEvent::Close).into_iter().collect(),

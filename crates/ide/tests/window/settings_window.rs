@@ -9,8 +9,7 @@ use labcraft_engine::settings::FUNCTIONS_IN_WINDOWS;
 
 use super::bars::windows_frame;
 use super::column::{Desktop, WHOLE, click_at, click_in, click_line, frames, place_of, put, screen, three_tabs_framed, turn, viewport_of, windows};
-use super::detached::{CHILDREN, CLOSES, INSPECTOR, element_in, focus, in_window, open_windows, place_in};
-use super::run_refused::runs;
+use super::detached::{CHILDREN, CLOSES, INSPECTOR, SCALE, element_in, focus, in_window, open_windows, place_in};
 use super::*;
 
 const SETTINGS: &str = "Settings";
@@ -114,6 +113,34 @@ fn it_opens_at_the_centre_of_the_screen_of_the_project() {
     SCREENS.take();
 }
 
+/// Where the system does not list its screens, as macOS with two scales, the dialog has its size, over the corner of the window of the
+/// project: that one is a column, which says nothing of the room there is.
+#[test]
+fn it_has_its_size_where_the_screens_are_not_known() {
+    SCREENS.take();
+    let (mut harness, mut desktop) = in_windows();
+    put(&mut harness, &desktop, Rect::from_min_size(pos2(300.0, 60.0), vec2(340.0, 900.0)));
+    frames(&mut harness, &mut desktop, 2);
+    ask(&mut harness, &mut desktop);
+    assert!(has_window(&mut harness, &mut desktop));
+    assert_eq!(place(), Rect::from_min_size(pos2(300.0, 60.0), vec2(752.0, 712.0)));
+}
+
+/// On a screen of another scale, its size in points is asked again with its limits: the system keeps those in pixels.
+#[test]
+fn it_keeps_its_size_on_a_screen_of_another_scale() {
+    use egui::ViewportCommand::{InnerSize, MaxInnerSize, MinInnerSize};
+    let (mut harness, mut desktop) = opened();
+    let size = place().size();
+    desktop.sized.clear();
+    frames(&mut harness, &mut desktop, 4);
+    assert_eq!(desktop.sized, [], "CONTROL: nothing is asked on the same screen");
+    SCALE.set(1.5);
+    frames(&mut harness, &mut desktop, 4);
+    SCALE.set(1.0);
+    assert_eq!(desktop.sized, [MaxInnerSize(size), MinInnerSize(size), InnerSize(size)]);
+}
+
 /// With the mode off, the dialog is over the window of the project, and has no window.
 #[test]
 fn with_the_mode_off_it_has_no_window() {
@@ -126,10 +153,7 @@ fn with_the_mode_off_it_has_no_window() {
 /// in use.
 #[test]
 fn the_window_of_the_project_waits_and_those_of_the_functions_do_not() {
-    let (mut harness, mut desktop) = in_windows();
-    click_line(&mut harness, &mut desktop, "main", 1);
-    ask(&mut harness, &mut desktop);
-    focus(&mut harness, Some(SETTINGS));
+    let (mut harness, mut desktop) = opened();
     desktop.focused.clear();
     frames(&mut harness, &mut desktop, 4);
     assert_eq!(desktop.focused, [], "CONTROL: nothing is asked of the system by itself");
@@ -137,15 +161,17 @@ fn the_window_of_the_project_waits_and_those_of_the_functions_do_not() {
     turn(&mut harness, &mut desktop);
     assert!(mode(&harness), "its buttons take no click");
     assert_eq!(desktop.focused, [viewport_of(SETTINGS)], "and the click brings the dialog");
-    let run = |harness: &mut Harness<'_, State>, desktop: &mut Desktop| {
+    // In the window of the project, it shows the help in the window of the function used last, which comes to the front (ide.md 9).
+    let help = |harness: &mut Harness<'_, State>, desktop: &mut Desktop| {
         for pressed in [true, false] {
-            let event = Event::Key { key: Key::F5, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            let event = Event::Key { key: Key::F1, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
             harness.input_mut().events.push(event);
             frames(harness, desktop, 4);
         }
     };
-    run(&mut harness, &mut desktop);
-    assert_eq!(runs(&harness), 0, "its keys do nothing");
+    desktop.focused.clear();
+    help(&mut harness, &mut desktop);
+    assert_eq!(desktop.focused, [], "its keys do nothing");
     assert!(has_window(&mut harness, &mut desktop));
 
     let sides = || in_window("helper", |elements| elements.len());
@@ -156,8 +182,9 @@ fn the_window_of_the_project_waits_and_those_of_the_functions_do_not() {
     focus(&mut harness, Some(SETTINGS));
     key(&mut harness, &mut desktop, Key::Escape, Modifiers::NONE);
     focus(&mut harness, None);
-    run(&mut harness, &mut desktop);
-    assert_eq!(runs(&harness), 1, "CONTROL: once it is closed, the same key runs");
+    desktop.focused.clear();
+    help(&mut harness, &mut desktop);
+    assert_eq!(desktop.focused, [viewport_of("helper")], "CONTROL: once it is closed, the same key acts");
 }
 
 /// `Close`, Escape, the cross and the closing of the window do the same: the dialog goes, the window of the project comes back to the front,

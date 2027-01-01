@@ -6,6 +6,7 @@ use std::hash::Hash;
 
 use craft_host::target::WindowChrome;
 use craft_ui_contract::contract::{Props as _, ShowContainer as _, SizeLimits};
+use craft_ui_contract::runtime::measure;
 use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
 use craft_ui_shell::shell::DocumentWindow;
 
@@ -75,5 +76,23 @@ pub fn show(ui: &mut egui::Ui, salt: impl Hash + Debug, title: &str, place: egui
         })
         .output;
     let viewport = WindowHost::of(ui.ctx()).viewport_of(shown.response.id);
+    if let Some(viewport) = viewport {
+        keep_size(ui.ctx(), viewport, size, is_open);
+    }
     Shown { viewport, close: close || shown.close_requested.is_some() }
+}
+
+/// Holds the window at `size` points on a screen of another scale: the system turned its limits into pixels as it got them, and keeps
+/// those.
+fn keep_size(ctx: &egui::Context, viewport: egui::ViewportId, size: egui::Vec2, is_open: bool) {
+    let Some(scale) = WindowHost::of(ctx).facts(viewport).and_then(|facts| facts.scale).filter(|_| !measure::active(ctx)) else { return };
+    let id = egui::Id::unique("dialog-window-scale").with(viewport);
+    let before = ctx.data_mut(|data| data.get_temp::<f32>(id).filter(|_| is_open));
+    if before == Some(scale) {
+        return;
+    }
+    ctx.data_mut(|data| data.insert_temp(id, scale));
+    for command in [egui::ViewportCommand::MaxInnerSize(size), egui::ViewportCommand::MinInnerSize(size), egui::ViewportCommand::InnerSize(size)] {
+        ctx.send_viewport_cmd_to(viewport, command);
+    }
 }

@@ -192,18 +192,22 @@ pub(crate) fn landing(ctx: &egui::Context, kept: &Placement, size: egui::Vec2) -
     place(Some(kept), &WindowHost::of(ctx).monitors(), None, &Defaults::new(size.into(), [1.0; 2]))
 }
 
-/// Where a window of the system that holds `size` points opens, at the centre of the screen of the window of the project, and no larger
-/// than its room there; of the window that has the keyboard when that one is in the taskbar.
-pub(crate) fn centred(ctx: &egui::Context, size: impl FnOnce(egui::Vec2) -> egui::Vec2) -> egui::Rect {
+/// Where a window of the system opens, at the centre of the screen of the window of the project, of the window that has the keyboard when
+/// that one is in the taskbar. `size` gives its size in points for the room there; none where the system does not list its screens, and
+/// it then opens over the corner of the window of the project.
+pub(crate) fn centred(ctx: &egui::Context, size: impl FnOnce(Option<egui::Vec2>) -> egui::Vec2) -> egui::Rect {
     let system = WindowHost::of(ctx);
     let screen = |viewport| {
         let facts = system.facts(viewport).filter(|facts| facts.state != WindowState::Minimized)?;
         column::work_area(&system, &facts)
     };
-    // A system that does not list its screens: over the window of the project.
-    let project = || system.facts(egui::ViewportId::ROOT).map_or_else(|| ctx.content_rect(), |facts| facts.inner);
-    let room = screen(egui::ViewportId::ROOT).or_else(|| screen(system.key_window())).unwrap_or_else(project);
-    egui::Rect::from_center_size(room.center(), size(room.size()))
+    match screen(egui::ViewportId::ROOT).or_else(|| screen(system.key_window())) {
+        Some(room) => egui::Rect::from_center_size(room.center(), size(Some(room.size()))),
+        None => {
+            let corner = system.facts(egui::ViewportId::ROOT).map_or(egui::Pos2::ZERO, |facts| facts.inner.min);
+            egui::Rect::from_min_size(corner, size(None))
+        }
+    }
 }
 
 /// What the user asked for in one window.

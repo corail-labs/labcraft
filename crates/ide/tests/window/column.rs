@@ -25,6 +25,8 @@ pub(super) struct Desktop {
     widths: Vec<f32>,
     pub(super) focused: Vec<ViewportId>,
     raised: bool,
+    /// The sizes asked for the other windows, and their limits.
+    pub(super) sized: Vec<ViewportCommand>,
     /// The windows whose drag the system took.
     pub(super) dragged: Vec<ViewportId>,
 }
@@ -54,6 +56,7 @@ pub(super) fn frames(harness: &mut Harness<'_, State>, desktop: &mut Desktop, n:
                 }
                 ViewportCommand::MinInnerSize(least) if id == ViewportId::ROOT => desktop.least = Some(least),
                 ViewportCommand::Maximized(on) if id == ViewportId::ROOT => desktop.maximized = on,
+                ViewportCommand::InnerSize(_) | ViewportCommand::MinInnerSize(_) | ViewportCommand::MaxInnerSize(_) => desktop.sized.push(command),
                 _ => {}
             }
         }

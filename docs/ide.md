@@ -1331,7 +1331,8 @@ A chat with the agent inside the window, in the panel `Agent`, and a visible poi
     it, the file of the function where the user works, and where a run of it would go.
   - **`Settings`** (section 2) opens in a window of the system of its own, since the column has no room for it: 720 wide inside its edges, at the
     centre of the screen of the window of the project, and less high on a low screen. It keeps its size, and has the line of its title, with
-    the cross alone, in place of a bar; a drag of that line moves it anywhere, another screen included. While it is
+    the cross alone, in place of a bar (on macOS the buttons of the system take the place of the cross, and a desktop that draws the frames of its windows draws
+    this one); a drag of that line moves it anywhere, another screen included. While it is
     open, the window of the project takes no click and no key, as behind any dialog, and a click in it brings `Settings`
     to the front; the windows of the functions stay in use. In its window, the key of `Abort` is the only one of the window of the project that acts. Asked for again, from any window, it comes to the
     front. `Close`, the cross, Escape or the system closes it, and the window that had the keyboard as it opened has it again.

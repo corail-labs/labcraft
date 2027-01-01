@@ -2046,7 +2046,7 @@ impl Ide {
         outward.extend(opens.map(Outward::OpenLink));
         outward.extend(sends.map(Outward::SendReport));
         self.prefs_changed |= typed;
-        // Over everything, the settings included: the agent waits for the answer.
+        // Over everything in this window, the settings included: the agent waits for the answer.
         // The projects kept for clients started elsewhere, once their agent was taken.
         for (client, folder, project) in std::mem::take(&mut self.projects_to_keep) {
             let kept = self.prefs.settings.get(keyed::AI_PROJECTS).cloned().unwrap_or(Value::Null);
