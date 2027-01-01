@@ -4008,6 +4008,10 @@ impl Canvas {
             self.paint_grips(&painter, frame, &selected_nodes, theme, &to_screen);
         }
         self.paint_framing(&painter, frame, theme, step, &to_screen);
+        let rules = self.rules_with(ctx.input(|input| input.modifiers.alt));
+        if let Some(wiring) = self.wiring.as_mut() {
+            wiring.end_on_the_square(drawing, rules);
+        }
         self.paint_wiring(&painter, frame, theme, &to_screen);
         self.paint_constants(&painter, frame, theme, &to_screen, &selected_nodes);
         self.paint_entering(&painter, frame, theme, &to_screen);

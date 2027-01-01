@@ -78,9 +78,10 @@ pub(crate) fn edge_field_at(drawing: &Drawing, input: bool, y: f32) -> Pos2 {
 }
 
 /// The name that a value made from the terminal `caption` takes before its number (N-14): a variadic value or a field of
-/// a template is named `parts.2`, and its name is what follows the last dot; `otherwise` when that is no name.
+/// a template is named `parts.2`, and its name is what follows the last dot; `otherwise` when that is no name, as the text of a selector
+/// (`?`, `true`, `2.5 V`) is none.
 pub(crate) fn base_name<'a>(caption: &'a str, otherwise: &'a str) -> &'a str {
-    caption.rsplit('.').next().filter(|base| !base.is_empty() && !base.chars().all(|c| c.is_ascii_digit())).unwrap_or(otherwise)
+    caption.rsplit('.').next().filter(|base| labcraft_format::is_name(base)).unwrap_or(otherwise)
 }
 
 /// The name that a constant made from the terminal `caption` takes before its number (notation 2.7, "Moving"): the name
@@ -150,7 +151,7 @@ fn makeable_of_a_structure(drawing: &Drawing, at: usize) -> Option<(bool, Option
         return None;
     }
     // The initial value of a carry, which the drawing does not type, has the type of its carry.
-    let carry = crate::fields::carry_started(drawing, placed, port);
+    let carry = labcraft_diagram::carry_started(drawing, placed, port);
     let ty = std::iter::once(port).chain(carry).find_map(|found| known_type(drawing, found));
     Some((true, ty.cloned()))
 }
@@ -170,7 +171,7 @@ pub(crate) fn cut_constant(drawing: &Drawing, at: usize) -> bool {
 /// The name an input of the function made from the terminal `port` takes before its number (N-14): that of the terminal;
 /// for a `next`, the carry it gives, as the drawing names its part; an `until`, a reserved word (spec 14), `stop`.
 fn made_base(port: &Port, input: bool) -> &str {
-    if let Some(carry) = crate::fields::carry_of(port).filter(|_| port.input) {
+    if let Some(carry) = labcraft_diagram::carry_of(port).filter(|_| port.input) {
         return carry;
     }
     match port.caption.as_str() {

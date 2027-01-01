@@ -1142,3 +1142,44 @@ fn an_input_asks_unfolded_arms_an_output_without_a_height() {
         assert_eq!(y.is_some(), tabs);
     }
 }
+
+/// What the input asks is read where the drawing does not type it: the start of a carry has the type of the carry, and a `last` in a loop the one
+/// declared for the output of the function that it gives, whose names are taken (N-14). The text of a selector, which has no type,
+/// is no name: the output is then `value`.
+#[test]
+fn an_input_asks_by_the_type_that_it_takes() {
+    let of = |ty: &str, rest: &str| {
+        format!("labcraft 1\n\nuse core\n\nfn main(xs: [f64]) -> ({ty}) {{\n    out = for v in xs {{\n        collect v\n    }}\n{rest}}}\n")
+    };
+    let carry = |ty: &str, start: &str| of("", &format!("    total = loop carry s: {ty} = {start} {{\n        until true\n    }}\n"));
+    let selector = |text: &str| of("", &format!("    total = match {text} {{\n        _ => yield 1.0\n    }}\n"));
+    let given = |ty: &str, part: &str| {
+        let inner = "        inner = for v in xs {\n            collect v\n        }\n";
+        of(&format!("latest: {ty}"), &format!("    latest = loop {{\n{inner}        {part} ?\n        until true\n    }}\n"))
+    };
+    use crate::Made::{Carry, Collect, Last};
+    let cases = [
+        (carry("f64", "0.0"), "out", "s2", Last),
+        (carry("[f64]", "?"), "out", "s2", Collect),
+        (carry("error", "none"), "out", "s2", Carry),
+        (selector("?"), "out", "value", Collect),
+        (selector("true"), "out", "value", Collect),
+        (given("f64", "last"), "inner", "latest2", Last),
+        (given("[f64]", "last"), "inner", "latest2", Collect),
+        (given("[f64]", "collect"), "inner", "latest2", Last),
+    ];
+    for (text, structure, name, made) in cases {
+        let drawn = drawing(&text, &ViewState::default());
+        let of_the_other = |port: &&labcraft_diagram::Port| {
+            let node = port.placed.and_then(|placed| drawn.placed.get(placed)).map_or("", |node| node.name.as_str());
+            port.input && !port.name.is_empty() && if structure == "inner" { port.part.ends_with(" latest") } else { node == "total" && !port.frame }
+        };
+        let input = drawn.ports.iter().find(of_the_other).unwrap_or_else(|| panic!("no input in {text}"));
+        let node = drawn.placed.iter().find(|node| node.name == structure).expect("the structure");
+        let to = Pos2::new((node.x + node.width) as f32, (node.y + node.height) as f32) / 100.0 - Vec2::new(0.0, 14.0);
+        let (ctx, mut canvas) = canvas_of(&drawn);
+        let intents = drag_with(&ctx, &mut canvas, (crate::wiring::centre(input), to), 1.0, &Shown::default());
+        let [Intent::AskOutput { name: named, made: makes, .. }] = intents.as_slice() else { panic!("{intents:?} for {text}") };
+        assert_eq!((named.as_str(), makes), (name, &made), "{text}");
+    }
+}

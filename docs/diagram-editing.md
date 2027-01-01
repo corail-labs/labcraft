@@ -224,7 +224,7 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   output (2.6, "An output asked from outside"). The edge lights, and the square to come shows as "Out of a structure" shows it, the wire
   ending outside of it. In a loop, the type of the input chooses as in "Out of a loop": "≡ collect. Alt: ⇥ last value" for an array, "⇥ last
   value" for a single value, which an array does not fit, the default of the loop when the type says nothing, and "↻ carry. Alt: ⇥ last
-  value" for an `error`. A structure that holds the input, or that reads what it feeds, refuses the wire as an input does.
+  value" for an `error`. Where Alt is also what replaces, it leaves the `last` of a single value, as the other one does not fit. A structure that holds the input, or that reads what it feeds, refuses the wire as an input does.
 
 **What `check` says.** A mark sits on what the diagnostic names (the hole, the wire, the node); each has its tooltip,
 the message of the diagnostic (or, for a required input that a call leaves out, the one below), and its line in the
@@ -666,9 +666,9 @@ structure selected:
 - **An output asked from outside.** A wire drawn back from an input, or from an output of the function, dropped on the right edge of a
   structure, on no terminal: the structure gives that input a new output, already wired, with a hole inside that a wire fills later, one step
   of undo. A loop takes a `last ?` or a `collect ?`, as the type of the input says, and Alt takes the other one (2.5); a `match`, a `handle`
-  or an `events`, a `yield ?` in each arm. The height is that of the drop, as from inside. An `error` has none: in the arms, the first one goes
-  on the bottom line, and a loop takes a carry from `none`, whose `next` is still to give, so that a `loop` stops on it (spec 6.3); a `for
-  parallel`, which has no carry, takes a `last`. The output has the name of the output of the function that it gives; for another input, the
+  or an `events`, a `yield ?` in each arm. The height is that of the drop, as from inside. The first `error` of the arms has none: it goes on
+  the bottom line. For an `error`, a loop takes a carry from `none`, which has none either, and whose `next` is still to give, so that a `loop`
+  stops on it (spec 6.3); a `for parallel`, which has no carry, takes a `last`. The output has the name of the output of the function that it gives; for another input, the
   name of that input, numbered when taken (N-14). What the input held is replaced, by the rules of a wire drawn back (2.4). The edge of a
   structure inside another that the input is not in takes nothing. An `after:` asks nothing. By clicks, a click on the edge does the same (2.7),
   and the bends are left out.

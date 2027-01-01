@@ -118,7 +118,7 @@ pub(crate) fn output_outside(drawing: &Drawing, port: usize) -> Option<usize> {
     let outside = if found.frame { found.facing? } else { port };
     let output = drawing.ports.get(outside).filter(|output| !output.input && !output.frame)?;
     let inside = output.facing.and_then(|inside| drawing.ports.get(inside));
-    let is_carry = inside.is_some_and(|inside| crate::fields::carry_of(inside).is_some());
+    let is_carry = inside.is_some_and(|inside| labcraft_diagram::carry_of(inside).is_some());
     (!is_carry && (inside.is_some() || !is_of_a_loop(drawing, output))).then_some(outside)
 }
 

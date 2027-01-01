@@ -1085,7 +1085,7 @@ pub fn stays_on_the_bottom_line(drawing: &Drawing, output: usize) -> bool {
 /// Whether a new output of the structure `structure` that takes the value of `end`, or gives it to that input, would be that error: the first one
 /// that its arms give.
 pub fn goes_on_the_bottom_line(drawing: &Drawing, structure: usize, end: &Port) -> bool {
-    let is_error = end.family == family_key(graph::Family::ERROR) || end.ty.and_then(|ty| drawing.types.get(ty)).is_some_and(|ty| ty == "error");
+    let is_error = end.family == family_key(graph::Family::ERROR) || type_asked(drawing, end) == "error";
     is_error && gives_by_arms(drawing, structure) && error_on_the_bottom_line(drawing, structure).is_none()
 }
 
@@ -1195,14 +1195,37 @@ pub enum Wants {
 
 /// What the input `input` takes: the type of a value that is not there yet.
 pub fn wants(drawing: &Drawing, input: &Port) -> Wants {
-    let ty = input.ty.and_then(|ty| drawing.types.get(ty)).map_or("", String::as_str);
-    if input.is_array() || ty.starts_with('[') {
+    let ty = type_asked(drawing, input);
+    if ty.starts_with('[') || (ty.is_empty() && input.is_array()) {
         Wants::Array
     } else if ty.is_empty() && input.family.is_empty() {
         Wants::Anything
     } else {
         Wants::Single
     }
+}
+
+/// The type that the input `input` asks of a value, as the drawing writes it, empty when nothing says it: for a `collect` or a `last` that gives an
+/// output of the function, the one declared there, as [`refusal_of`] reads it; for the initial value of a carry, that of the carry.
+pub fn type_asked<'d>(drawing: &'d Drawing, input: &'d Port) -> &'d str {
+    let text = |port: &Port| port.ty.and_then(|ty| drawing.types.get(ty)).map(String::as_str).filter(|ty| !ty.is_empty());
+    if let Some(declared) = given_output(drawing, input).and_then(text) {
+        // A `collect` takes one element of it.
+        let element = || declared.strip_prefix('[')?.strip_suffix(']');
+        return if input.part.starts_with("collect ") { element().unwrap_or_default() } else { declared };
+    }
+    let carry = input.placed.into_iter().flat_map(|placed| carry_started(drawing, placed, input));
+    std::iter::once(input).chain(carry).find_map(text).unwrap_or_default()
+}
+
+/// The terminals of the carry whose initial value is the input `port` of the structure `placed`, in its body.
+pub fn carry_started<'a>(drawing: &'a Drawing, placed: usize, port: &'a Port) -> impl Iterator<Item = &'a Port> {
+    drawing.ports.iter().filter(move |other| other.placed == Some(placed) && carry_of(other) == Some(port.caption.as_str()))
+}
+
+/// The carry that a terminal in the body of a structure stands for, as the drawing names its part: `s` for `carry s`.
+pub fn carry_of(port: &Port) -> Option<&str> {
+    port.part.strip_prefix("carry ").filter(|_| port.frame)
 }
 
 /// Why the array that a `collect` not wired yet gives does not go to `input`, as `wire.connect` refuses it; none when it goes, or can.

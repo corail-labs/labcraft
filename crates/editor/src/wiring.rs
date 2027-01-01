@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use labcraft_diagram::{
     Drawing, Entrance, Exit, FieldFit, FieldOf, Holds, Port, Refusal, Verdict, Wants, constant_wiring, entrances, exits, field_wiring, fields_for,
-    occupied, refusal_of, value_of, wants, wiring,
+    occupied, refusal_of, type_asked, value_of, wants, wiring,
 };
 
 use crate::asking::{self, Asking};
@@ -392,8 +392,12 @@ impl Wiring {
             self.notch = Some(exit - Vec2::new(entering::terminal_at(), 0.0));
         }
         self.asking = self.find_asking(drawing, reach, visible);
-        if let Some(asking) = &self.asking {
-            self.notch = asking.end();
+    }
+
+    /// Ends the wire on the square that it asks of a structure, which Alt changes under a pointer that stays still.
+    pub fn end_on_the_square(&mut self, drawing: &Drawing, rules: Rules) {
+        if let Some((asking, input)) = self.asking.as_ref().zip(drawing.ports.get(self.from)).filter(|_| self.state != State::Asked) {
+            self.notch = asking.end(input, rules);
         }
     }
 
@@ -1284,7 +1288,7 @@ pub(crate) fn passage_asked(drawing: &Drawing, input: &Port, body: usize, alt: b
         Wants::Single => "last",
         Wants::Anything => by_default(drawing, body),
     };
-    taken_out(drawing, type_text(drawing, input), vec![chosen], &[body], alt).pop().unwrap_or(chosen)
+    taken_out(drawing, type_asked(drawing, input), vec![chosen], &[body], alt).pop().unwrap_or(chosen)
 }
 
 /// How each of the loops `exits` takes out a value that leaves them when nodes move (notation 2.4): what reads the value took its type, that of the

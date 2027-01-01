@@ -158,14 +158,19 @@ fn the_wire_replaces_what_the_input_holds() {
     let of = |line: &str| program("", &asked(0, "values", line), "array.sum(values)", &["output out.values at 152"]);
     assert_eq!(drags(&before, (reader, "gain.values"), STILL, "asking-replaces"), of("collect ?"));
     let constant = apart("", structure, "core.add(1.0, x)", &[]);
+    let replaced = program("", &asked(0, "a", "last ?"), "core.add(a, x)", &["output out.a at 152"]);
     let after = drags(&constant, ("core.add(1.0, x)", "gain.a"), STILL, "asking-constant");
-    assert_eq!(after, program("", &asked(0, "a", "last ?"), "core.add(a, x)", &["output out.a at 152"]));
-    for (alt, after) in [(STILL, before.clone()), (ALT, of("last ?"))] {
+    assert_eq!(after, replaced);
+    // One value takes no array: Alt only replaces.
+    let (sum, add) = ((reader, "gain.values"), ("core.add(1.0, x)", "gain.a"));
+    for (before, (reader, input), alt, after) in
+        [(&before, sum, STILL, &before), (&before, sum, ALT, &of("last ?")), (&constant, add, STILL, &constant), (&constant, add, ALT, &replaced)]
+    {
         let prefs = prefs_with(labcraft_engine::settings::REPLACE_WITH_ALT, json!(true));
-        let mut harness = harness_with(fake_with(&[(PATH, &before)]), prefs);
-        let (from, to) = ends(&harness, reader, "gain.values", ("out", 149.0));
+        let mut harness = harness_with(fake_with(&[(PATH, before)]), prefs);
+        let (from, to) = ends(&harness, reader, input, ("out", 149.0));
         drag_with_alt(&mut harness, from, to, alt, "asking-with-alt");
-        assert_eq!(text_of(&harness, PATH), after);
+        assert_eq!(&text_of(&harness, PATH), after);
         assert_eq!(says(&harness, "hold Alt to replace it"), alt == STILL);
     }
 }

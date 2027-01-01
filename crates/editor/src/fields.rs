@@ -11,7 +11,7 @@
 //! over the box instead.
 
 use egui::{Pos2, Rect, Vec2};
-use labcraft_diagram::{Area, Drawing, Holds, InBox, Opening, Port, style};
+use labcraft_diagram::{Area, Drawing, Holds, InBox, Opening, Port, carry_started, style};
 
 use crate::arrays;
 use crate::select::Index;
@@ -331,16 +331,6 @@ pub(crate) fn no_input(drawing: &Drawing, port: &Port) -> Option<String> {
 /// Whether the input `port` of the structure `placed` is the initial value of a carry: its body has that carry.
 fn starts_a_carry(drawing: &Drawing, placed: usize, port: &Port) -> bool {
     carry_started(drawing, placed, port).next().is_some()
-}
-
-/// The terminals of the carry whose initial value is the input `port` of the structure `placed`, in its body.
-pub(crate) fn carry_started<'a>(drawing: &'a Drawing, placed: usize, port: &'a Port) -> impl Iterator<Item = &'a Port> {
-    drawing.ports.iter().filter(move |other| other.placed == Some(placed) && carry_of(other) == Some(port.caption.as_str()))
-}
-
-/// The carry that a terminal in the body of a structure stands for, as the drawing names its part: `s` for `carry s`.
-pub(crate) fn carry_of(port: &Port) -> Option<&str> {
-    port.part.strip_prefix("carry ").filter(|_| port.frame)
 }
 
 /// Whether a drag takes the constant of an input off its terminal (notation 2.7, "Moving"), or a wire from its dot: that

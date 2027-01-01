@@ -43,7 +43,9 @@ impl Asking {
             return Err(occupied(input));
         }
         let [up, down] = self.makes;
-        let sign = if rules.alt { down } else { up };
+        // Alt that the replacement needs leaves the one that fits.
+        let needed = self.exit.replaces && rules.replace_with_alt && !rules.accept_mismatch;
+        let sign = if rules.alt && !(needed && self.misfit(down).is_some()) { down } else { up };
         match self.misfit(sign) {
             Some(refusal) if !rules.accept_mismatch => Err(refusal.clone()),
             misfit => Ok(Gives { sign, accept_mismatch: misfit.is_some() }),
@@ -61,8 +63,8 @@ impl Asking {
     }
 
     /// Where the wire ends as it shows, in units: at the terminal outside of the square; none when no square shows there.
-    pub fn end(&self) -> Option<Pos2> {
-        let shows = self.exit.refusal.is_none() && self.height(self.makes[0]).is_some();
+    pub fn end(&self, input: &Port, rules: Rules) -> Option<Pos2> {
+        let shows = self.does(input, rules).is_ok_and(|gives| self.height(gives.sign).is_some());
         shows.then(|| self.at + Vec2::new(entering::terminal_at(), 0.0))
     }
 

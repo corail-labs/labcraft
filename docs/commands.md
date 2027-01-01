@@ -1428,7 +1428,8 @@ the structure of the notch itself, the value is inside: the entry goes.
 **An output that the file places and the other commands.** Its entry, `output scaled.latest at 152` (spec 11), follows its
 structure and its output in the same way: a rename of either renames it, a wire that gives the output another name
 (`wire.connect` to an output of the function) too, and it goes with its structure into another frame, a new function or a copy.
-It goes when the output or the structure is deleted, and when the output becomes that of a carry (`structure.set_passage`).
+It goes when the output or the structure is deleted, and when the output becomes that of a carry (`structure.set_passage`). It stays when a
+wire into a hole makes the output the error of the bottom line, where it places nothing (`LC5006`).
 
 **What a gesture calls.** One `commands.batch` when there are several, so one step:
 
@@ -1448,7 +1449,7 @@ It goes when the output or the structure is deleted, and when the output becomes
 | A wire from inside dropped on the right edge of a structure | `structure.add_collect`, `structure.add_last` with Alt, or `structure.add_yield`, with `y` for the height of the drop, but on arms unfolded and for the error on the bottom line; `structure.add_until` in the corner of a `for` |
 | A wire drawn back from an input dropped on the right edge of a structure | `structure.add_last`, `structure.add_collect` or `structure.add_yield` of `?`, with its `name`, and `y` as from inside, or `structure.add_carry` from `none` for an `error` of a loop; then `wire.connect` from that output to the input |
 | Delete on a notch that nothing reads | `wire.disconnect` of `value -> structure.value` |
-| The first wire of a `match` with the arm `_` alone | `wire.connect`, `structure.set_patterns` of `_` to the first arm, then `structure.add_arm` for each other one; `wire.connect` alone, and `_` stays, for an enumeration of more than 256 variants or that `functions.list` cuts |
+| The first wire of a `match` with the arm `_` alone | `wire.connect`, `structure.set_patterns` of `_` to the first arm, then `structure.add_arm` for each other one; `wire.connect` alone, and `_` stays, for an enumeration of more than 256 variants or that `functions.list` cuts, and for an output asked from outside, whose hole has no type yet |
 
 `input.set_constant` never deletes the constant that `comments_of` names. This batch moves `limit = 1.5`, its comments with it, to the input
 that reads it:
