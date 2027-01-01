@@ -65,6 +65,14 @@ pub(crate) fn node(
                 let id = edit.id();
                 args.push(Arg::Value { id, name: None, value: Operand::Text(id, "".into()) });
             }
+            // Joining starts at two values: a variadic parameter gets two holes by position,
+            // after a hole for each parameter before it (spec 5.4).
+            if let Some(before) = callable.inputs.iter().position(|input| input.variadic) {
+                for _ in 0..before + 2 {
+                    let id = edit.id();
+                    args.push(Arg::Value { id, name: None, value: Operand::Hole(id) });
+                }
+            }
             let call_node = Box::new(Call { id, callee: path, type_args, args: args.into_boxed_slice() });
             if callable.outputs.is_empty() {
                 // A node with no output is named by a label (N-14).

@@ -307,6 +307,27 @@ fn a_node_goes_into_a_wire_when_it_takes_and_gives_its_value() {
 }
 
 #[test]
+fn a_variadic_function_goes_into_a_wire_of_its_values() {
+    let parts = json!({ "name": "parts", "type": "string", "fit": { "base": "string" }, "variadic": true });
+    let catalog = Catalog::new(&[listed(
+        "string",
+        "string.concat",
+        "function",
+        "fn string.concat(parts: string...) -> (result: string)",
+        json!({
+            "inputs": [parts],
+            "outputs": [{ "name": "result", "type": "string", "fit": { "base": "string" } }],
+        }),
+    )]);
+    let into = |key: FitKey, text: &str, family: &str| {
+        let wanted = Wanted { from_output: true, key: Some(key), text: text.to_owned(), family: family.to_owned() };
+        catalog.entry("string.concat").is_some_and(|entry| catalog.goes_into(entry, &wanted))
+    };
+    assert!(into(FitKey::String, "string", "String/0"));
+    assert!(!into(FitKey::Bool, "bool", "Bool/0"));
+}
+
+#[test]
 fn recent_insertions_are_kept_once_the_last_first() {
     let mut recent = Vec::new();
     for call in ["a", "b", "a"] {

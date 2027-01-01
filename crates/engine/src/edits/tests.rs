@@ -29,6 +29,7 @@ mod private_drawn;
 mod search;
 mod unknown_names;
 mod uses;
+mod variadic;
 
 const START: &str = "labcraft 1\n\nfn f(x: f64) -> (y: f64) {\n    y = x\n}\n";
 /// Not canonical: undo must give these bytes back.

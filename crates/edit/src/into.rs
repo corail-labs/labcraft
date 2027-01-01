@@ -111,11 +111,14 @@ pub(crate) fn node(
     let unnamed = callable.inputs.iter().filter(|input| input.name.is_empty()).count();
     let mut entered = false;
     for (rank, input) in callable.inputs.iter().enumerate().take(TRIED) {
-        if input.variadic || (call == FORMAT && rank == 0) || (callable.kind == Kind::Function && input.name.is_empty()) {
+        if (call == FORMAT && rank == 0) || (callable.kind == Kind::Function && input.name.is_empty()) {
             continue;
         }
         let end = if input.name.is_empty() {
             if unnamed == 1 { named.clone() } else { format!("{named}.{rank}") }
+        } else if input.variadic {
+            // The first of the two holes that `add::node` wrote.
+            format!("{named}.{}.0", input.name)
         } else {
             format!("{named}.{}", input.name)
         };

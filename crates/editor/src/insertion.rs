@@ -257,12 +257,12 @@ impl Catalog {
         }
     }
 
-    /// Whether the entry goes into a wire of this value: an input takes it and an output gives it back
-    /// (`node.add` with `into`).
+    /// Whether the entry goes into a wire of this value: an input takes it, a variadic one in its first place, and an
+    /// output gives it back (`node.add` with `into`).
     pub fn goes_into(&self, entry: &Entry, wanted: &Wanted) -> bool {
         let taken = Wanted { from_output: true, ..wanted.clone() };
         let given = Wanted { from_output: false, ..wanted.clone() };
-        entry.kind != EntryKind::Constant && self.fits(entry, &taken).is_some() && self.fits(entry, &given).is_some()
+        entry.kind != EntryKind::Constant && entry.inputs.iter().any(|input| self.takes(&input.ty, &taken)) && self.fits(entry, &given).is_some()
     }
 
     /// The text by which two types are compared: an alias followed to what it names, and each unit under its own name, however the type of
