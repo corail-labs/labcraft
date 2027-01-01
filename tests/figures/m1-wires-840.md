@@ -14,6 +14,13 @@ changed, not the drawing. It gathers the points of its trajectory for a graph on
 outputs and one more node reads them. Moved (mean): from 11.0 to 14.2; column changed: from 5.6 to 9.1 (mean) and from 11
 to 18 (most).
 
+The rows of `modbus_tcp.read_holding_registers` and `soak_bench.soak_bench` were written again on 2027-01-01, on the
+decision of the owner (#1483): the blocks changed. A value read from `bytes` leaves on the second place, as the one of
+`array.get`, and the blocks of the shipped libraries are 40 high, with their options below. `read_holding_registers`:
+moved (mean) from 20.0 to 20.3; column changed from 0.7 to 0.8 (mean) and from 3 to 5 (most). `soak_bench`: moved (most)
+from 43 to 44; its other figures are lower: moved (mean) from 22.8 to 21.5, column changed from 5.6 to 3.4 (mean) and from
+16 to 11 (most).
+
 | Function | Nodes | Size | Zoom to fit | Wires probed | Moved | Column changed |
 |---|---|---|---|---|---|---|
 | `bench_selftest` | 2 | 422 × 164 | 100 % | 0 | – / 0 | – / 0 |
@@ -29,10 +36,10 @@ to 18 (most).
 | `wait_dut` | 12 | 1326 × 376 | 100 % | 10 | 6.5 / 9 | 3.2 / 8 |
 | `dmm_driver.read_dc_volts` | 2 | 422 × 164 | 100 % | 1 | 1.0 / 1 | 0.0 / 0 |
 | `modbus_tcp.read_from` | 3 | 464 × 240 | 100 % | 0 | – / 0 | – / 0 |
-| `modbus_tcp.read_holding_registers` | 40 | 3456 × 624 | 38 % | 35 | 20.0 / 40 | 0.7 / 3 |
+| `modbus_tcp.read_holding_registers` | 40 | 3582 × 624 | 37 % | 35 | 20.3 / 40 | 0.8 / 5 |
 | `psu.set_voltage` | 3 | 486 × 164 | 100 % | 2 | 1.5 / 2 | 0.0 / 0 |
 | `relays.apply` | 2 | 414 × 164 | 100 % | 1 | 1.0 / 1 | 0.0 / 0 |
 | `soak.set_voltage` | 3 | 486 × 164 | 100 % | 2 | 1.5 / 2 | 0.0 / 0 |
 | `soak.soak` | 14 | 1166 × 480 | 100 % | 8 | 6.4 / 13 | 4.8 / 9 |
 | `soak.soak_test` | 10 | 1366 × 328 | 98 % | 1 | 10.0 / 10 | 2.0 / 2 |
-| `soak_bench.soak_bench` | 46 | 3518 × 1456 | 38 % | 18 | 22.8 / 43 | 5.6 / 16 |
+| `soak_bench.soak_bench` | 46 | 3406 × 1464 | 38 % | 18 | 21.5 / 44 | 3.4 / 11 |
