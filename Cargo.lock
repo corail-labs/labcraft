@@ -3506,6 +3506,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kit-i18n"
+version = "0.10.0-dev"
+dependencies = [
+ "craft-i18n",
+]
+
+[[package]]
 name = "kit-shell"
 version = "0.10.0-dev"
 dependencies = [
@@ -3517,6 +3524,7 @@ dependencies = [
  "egui",
  "egui_extras",
  "egui_kittest",
+ "kit-i18n",
  "serde_json",
 ]
 
@@ -3608,6 +3616,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui",
+ "kit-i18n",
  "kit-shell",
  "labcraft-cli",
  "labcraft-diagram",
@@ -3702,6 +3711,7 @@ name = "labcraft-editor"
 version = "0.10.0-dev"
 dependencies = [
  "egui",
+ "kit-i18n",
  "labcraft-check",
  "labcraft-diagram",
  "labcraft-format",
@@ -3797,6 +3807,7 @@ dependencies = [
  "egui",
  "egui_kittest",
  "image",
+ "kit-i18n",
  "kit-shell",
  "kit-text",
  "kit-text-egui",
@@ -3861,6 +3872,7 @@ version = "0.10.0-dev"
 dependencies = [
  "egui",
  "egui_kittest",
+ "kit-i18n",
  "labcraft-diagram",
  "labcraft-types",
  "serde_json",
@@ -3941,6 +3953,7 @@ dependencies = [
  "egui",
  "flate2",
  "js-sys",
+ "kit-i18n",
  "labcraft-diagram",
  "labcraft-editor",
  "labcraft-engine",

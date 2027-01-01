@@ -35,6 +35,7 @@ labcraft-visa = { path = "libs/visa" }
 labcraft-results-log = { path = "examples/results_log" }
 
 # kit: the pieces of the window for any IDE (ide.md 11)
+kit-i18n = { path = "kit/kit-i18n" }
 kit-shell = { path = "kit/kit-shell" }
 kit-text = { path = "kit/kit-text" }
 kit-text-egui = { path = "kit/kit-text-egui" }
@@ -44,6 +45,7 @@ craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "609e089
 craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
 craft-host = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
 craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
+craft-i18n = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
 craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea", features = ["egui"] }
 craft-menu = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }
 craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "609e089a80600a5e5d229d1771b172c147ca5dea" }

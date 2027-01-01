@@ -44,13 +44,14 @@ const TABLE: &[(&str, Class)] = &[
     ("labcraft-libs", Class::Above),
     ("labcraft-harness", Class::Above),
     ("xtask", Class::Above),
+    ("kit-i18n", Class::Kit),
     ("kit-shell", Class::Kit),
     ("kit-text", Class::Kit),
     ("kit-text-egui", Class::Kit),
 ];
 
 /// The crates of `kit/` that depend on no UI toolkit either (architecture 12.1).
-const KIT_WITHOUT_UI: &[&str] = &["kit-text"];
+const KIT_WITHOUT_UI: &[&str] = &["kit-i18n", "kit-text"];
 
 /// Dependencies that the layers allow and the architecture does not: `panel` draws a panel without `engine`, so that the
 /// executable of M6 draws one with it (architecture 13.1).
@@ -141,7 +142,7 @@ pub fn check(crates: &[Crate]) -> Vec<String> {
     violations
 }
 
-/// A crate of `kit/` names no crate of LabCraft, and `kit-text` no UI toolkit.
+/// A crate of `kit/` names no crate of LabCraft, and `kit-i18n` and `kit-text` no UI toolkit.
 fn kit(krate: &Crate) -> Vec<String> {
     let mut violations = Vec::new();
     for dependency in krate.dependencies.iter().filter(|dependency| dependency.name != krate.name) {
