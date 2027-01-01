@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::RichText;
+use kit_i18n::{tf, tl};
 use kit_shell::key::Hover;
 use labcraft_editor::Touched;
 use labcraft_engine::view::Published;
@@ -159,22 +160,23 @@ impl AgentView {
                     ui.set_max_width(kit_shell::dialog::width(ctx, 420.0));
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(&notice.author).strong());
+                        let step = kit_i18n::message(&notice.label);
                         let what = match &notice.function {
-                            Some(function) => format!("{} in {function}", notice.label),
-                            None => notice.label.clone(),
+                            Some(function) => tf!("{step} in {function}", step, function),
+                            None => step,
                         };
                         ui.add(egui::Label::new(what).truncate());
                         if let Some(function) = &notice.function
-                            && ui.button("Show").on_hover_text("Show the function, and what the agent changed").clicked()
+                            && ui.button(tl!("Show")).on_hover_text(tl!("Show the function, and what the agent changed")).clicked()
                         {
                             clicked = Some(Clicked::Show(function.clone()));
                         }
-                        let undo = ui.add_enabled(undoable, egui::Button::new("Undo"));
-                        let undo = Hover::new("Undo this step", Some("Ctrl+Z")).on(undo);
-                        if undo.on_disabled_hover_text("A step came after it: undo that one first").clicked() {
+                        let undo = ui.add_enabled(undoable, egui::Button::new(tl!("Undo")));
+                        let undo = Hover::new(tl!("Undo this step"), Some("Ctrl+Z")).on(undo);
+                        if undo.on_disabled_hover_text(tl!("A step came after it: undo that one first")).clicked() {
                             clicked = Some(Clicked::Undo(notice.step));
                         }
-                        dismissed = kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, "Dismiss").clicked();
+                        dismissed = kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, tl!("Dismiss")).clicked();
                     });
                 });
             });

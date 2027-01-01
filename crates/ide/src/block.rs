@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, RichText};
+use kit_i18n::{Said, en, text, tf, tl, tn};
 use kit_shell::behind::{self, Behind};
 use kit_shell::lines;
 use labcraft_diagram::{BlockFields, Drawing, MAX_PLACES, OutlineChoice, OwnBlock, style};
@@ -46,9 +47,9 @@ impl Role {
 
     fn label(self) -> &'static str {
         match self {
-            Role::Color => "Colour",
-            Role::Fill => "Fill",
-            Role::Stroke => "Stroke",
+            Role::Color => en!("Colour"),
+            Role::Fill => en!("Fill"),
+            Role::Stroke => en!("Stroke"),
         }
     }
 
@@ -117,7 +118,7 @@ struct Sizing {
 /// What the view asks for: a command of the block, without its `file`, which the host adds; or what to say.
 pub enum Asked {
     Command(&'static str, Value),
-    Say(String),
+    Say(Said),
 }
 
 fn hex(colour: Color32) -> String {
@@ -200,11 +201,11 @@ impl BlockPane {
             }
         });
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Real size").weak());
-            for (theme, name) in [(Theme::Light, "Light"), (Theme::Dark, "Dark")] {
+            ui.label(RichText::new(tl!("Real size")).weak());
+            for (theme, name) in [(Theme::Light, tl!("Light theme")), (Theme::Dark, tl!("Dark theme"))] {
                 ui.add_space(12.0);
                 if let Some(response) = self.view.real_size(ui, drawing, theme) {
-                    response.on_hover_text(format!("{name} theme"));
+                    response.on_hover_text(name);
                 }
             }
         });
@@ -215,16 +216,21 @@ impl BlockPane {
             );
         }
         if diagnostics.len() > MAX_SHOWN {
-            ui.label(RichText::new(format!("{} more in Problems", diagnostics.len() - MAX_SHOWN)).weak());
+            let more = tn!(diagnostics.len() - MAX_SHOWN, "{n} more in {problems}", "{n} more in {problems}", problems = tl!("Problems"));
+            ui.label(RichText::new(more).weak());
         }
     }
 
     /// What the commands of the block change, each value with where it comes from.
     fn fields(&mut self, ui: &mut egui::Ui, own: &OwnBlock, asked: &mut Vec<Asked>) {
         let (written, mask) = (&own.written, &own.mask);
-        let from_mask = if own.library.is_empty() { "from the mask of its library".to_owned() } else { format!("from the mask of {}", own.library) };
+        let from_mask = if own.library.is_empty() {
+            tl!("from the mask of its library").to_owned()
+        } else {
+            tf!("from the mask of {library}", library = own.library)
+        };
         if !own.fixed.is_empty() {
-            ui.label(RichText::new(&own.fixed).color(ui.visuals().warn_fg_color));
+            ui.label(RichText::new(kit_i18n::message(&own.fixed)).color(ui.visuals().warn_fg_color));
             ui.add_space(6.0);
         }
         ui.add_enabled_ui(own.fixed.is_empty(), |ui| {
@@ -233,11 +239,11 @@ impl BlockPane {
                 ui.end_row();
                 band_row(ui, own, asked);
                 ui.end_row();
-                if let Some(top) = size_row(ui, ("Top", &mut self.top), own.top, written.top, own.least.0.max(1)) {
+                if let Some(top) = size_row(ui, (tl!("Top"), &mut self.top), own.top, written.top, own.least.0.max(1)) {
                     asked.push(Asked::Command("block.set_size", json!({ "top": top })));
                 }
                 ui.end_row();
-                if let Some(left) = size_row(ui, ("Left", &mut self.left), own.left, written.left, own.least.1) {
+                if let Some(left) = size_row(ui, (tl!("Left"), &mut self.left), own.left, written.left, own.least.1) {
                     asked.push(Asked::Command("block.set_size", json!({ "left": left })));
                 }
                 ui.end_row();
@@ -254,22 +260,23 @@ impl BlockPane {
                 ui.label(RichText::new(format!("\u{2022} {from_mask}")).weak());
             }
             ui.add_space(8.0);
-            if ui.button("Reset the block").on_hover_text("Removes the `terminals` and `outline` sections (block.reset)").clicked() {
+            let removes = tl!("Removes the `terminals` and `outline` sections (block.reset)");
+            if ui.button(tl!("Reset the block")).on_hover_text(removes).clicked() {
                 asked.push(Asked::Command("block.reset", json!({})));
             }
         });
     }
 
     fn outline_row(&mut self, ui: &mut egui::Ui, written: &BlockFields, mask: &BlockFields, asked: &mut Vec<Asked>) {
-        ui.label("Outline");
-        let follow = if mask.outline.is_some() { "\u{2022} Mask" } else { "Ordinary" };
+        ui.label(tl!("Outline"));
+        let follow = if mask.outline.is_some() { tl!("\u{2022} Mask") } else { tl!("Ordinary") };
         let shown = match &written.outline {
             None => follow.to_owned(),
             Some(OutlineChoice::Template(name)) if name == "d" => "D".to_owned(),
-            Some(OutlineChoice::Template(name)) if name == "primitive" => "Primitive".to_owned(),
-            Some(OutlineChoice::Template(name)) if name == "block" => "Ordinary".to_owned(),
+            Some(OutlineChoice::Template(name)) if name == "primitive" => tl!("Primitive").to_owned(),
+            Some(OutlineChoice::Template(name)) if name == "block" => tl!("Ordinary").to_owned(),
             Some(OutlineChoice::Template(name)) => format!("template {name}"),
-            Some(OutlineChoice::Path) => "Drawn in the text".to_owned(),
+            Some(OutlineChoice::Path) => tl!("Drawn in the text").to_owned(),
         };
         let mut chosen: Option<Option<&str>> = None;
         egui::ComboBox::from_id_salt("ide-block-outline").selected_text(shown).width(150.0).show_ui(ui, |ui| {
@@ -278,18 +285,18 @@ impl BlockPane {
             }
             // Under a mask with an outline, the ordinary block is written as `template block` (11.4).
             if mask.outline.is_some()
-                && ui.selectable_label(written.outline == Some(OutlineChoice::Template("block".to_owned())), "Ordinary").clicked()
+                && ui.selectable_label(written.outline == Some(OutlineChoice::Template("block".to_owned())), tl!("Ordinary")).clicked()
             {
                 chosen = Some(Some("template block"));
             }
             if ui.selectable_label(written.outline == Some(OutlineChoice::Template("d".to_owned())), "D").clicked() {
                 chosen = Some(Some("template d"));
             }
-            if ui.selectable_label(written.outline == Some(OutlineChoice::Template("primitive".to_owned())), "Primitive").clicked() {
+            if ui.selectable_label(written.outline == Some(OutlineChoice::Template("primitive".to_owned())), tl!("Primitive")).clicked() {
                 chosen = Some(Some("template primitive"));
             }
             if written.outline == Some(OutlineChoice::Path) {
-                ui.add_enabled(false, egui::Button::selectable(true, "Drawn in the text"));
+                ui.add_enabled(false, egui::Button::selectable(true, tl!("Drawn in the text")));
             }
         });
         if let Some(outline) = chosen {
@@ -299,7 +306,7 @@ impl BlockPane {
 
     /// A colour: a swatch of the one in force, which opens a picker; "None" removes the line.
     fn colour_row(&mut self, ui: &mut egui::Ui, role: Role, (written, mask): (&BlockFields, &BlockFields), asked: &mut Vec<Asked>) {
-        ui.label(role.label());
+        ui.label(text(role.label()));
         let own = role.of(written);
         let inherited = role.of(mask).filter(|_| own.is_none());
         let shown = own.or(inherited);
@@ -321,13 +328,13 @@ impl BlockPane {
                 let text = match (own, inherited) {
                     (Some(hex), _) => RichText::new(hex),
                     (None, Some(hex)) => RichText::new(format!("{hex} \u{2022}")).weak(),
-                    (None, None) => RichText::new("none").weak(),
+                    (None, None) => RichText::new(tl!("none")).weak(),
                 };
                 ui.label(text);
                 response
             })
             .inner
-            .on_hover_text(format!("`{}` of the `terminals` section (spec 11.2)", role.word()));
+            .on_hover_text(tf!("`{role}` of the `terminals` section (spec 11.2)", role = role.word()));
         let open = self.picking.as_ref().is_some_and(|picking| picking.role == role);
         if response.clicked() && !open {
             if let Some(before) = self.picking.take().filter(|before| before.changed) {
@@ -348,10 +355,10 @@ impl BlockPane {
                     }
                     ui.horizontal(|ui| {
                         ui.label(hex(picking.colour));
-                        if ui.button("Done").clicked() {
+                        if ui.button(tl!("Done")).clicked() {
                             close = true;
                         }
-                        if own.is_some() && ui.button(if role.of(mask).is_some() { "Follow the mask" } else { "None" }).clicked() {
+                        if own.is_some() && ui.button(if role.of(mask).is_some() { tl!("Follow the mask") } else { tl!("None") }).clicked() {
                             remove = true;
                         }
                     });
@@ -376,13 +383,13 @@ impl BlockPane {
 
 /// The band: its place, or the mask's; none for the root library, whose functions have no band (11.2).
 fn band_row(ui: &mut egui::Ui, own: &OwnBlock, asked: &mut Vec<Asked>) {
-    ui.label("Band");
+    ui.label(tl!("Band"));
     let (written, mask) = (&own.written, &own.mask);
     let follow = match &mask.band {
-        Some(place) => format!("\u{2022} {}", capital(place)),
-        None => "Default (inside)".to_owned(),
+        Some(place) => format!("\u{2022} {}", band_name(place)),
+        None => tl!("Default (inside)").to_owned(),
     };
-    let shown = written.band.as_deref().map_or_else(|| follow.clone(), capital);
+    let shown = written.band.as_deref().map_or_else(|| follow.clone(), band_name);
     let mut chosen: Option<Option<&str>> = None;
     ui.add_enabled_ui(!own.library.is_empty(), |ui| {
         egui::ComboBox::from_id_salt("ide-block-band").selected_text(shown).width(150.0).show_ui(ui, |ui| {
@@ -390,16 +397,26 @@ fn band_row(ui: &mut egui::Ui, own: &OwnBlock, asked: &mut Vec<Asked>) {
                 chosen = Some(None);
             }
             for place in ["hidden", "inside", "above"] {
-                if ui.selectable_label(written.band.as_deref() == Some(place), capital(place)).clicked() {
+                if ui.selectable_label(written.band.as_deref() == Some(place), band_name(place)).clicked() {
                     chosen = Some(Some(place));
                 }
             }
         })
     })
     .response
-    .on_disabled_hover_text("A function of the root library, or of a library of primitives, has no band (spec 11.2)");
+    .on_disabled_hover_text(tl!("A function of the root library, or of a library of primitives, has no band (spec 11.2)"));
     if let Some(band) = chosen {
         asked.push(Asked::Command("block.set_band", json!({ "band": band })));
+    }
+}
+
+/// A place of the band, as the list names it.
+fn band_name(place: &str) -> String {
+    match place {
+        "hidden" => tl!("Hidden").to_owned(),
+        "inside" => tl!("Inside").to_owned(),
+        "above" => tl!("Above").to_owned(),
+        other => capital(other),
     }
 }
 
@@ -420,7 +437,7 @@ fn size_row(ui: &mut egui::Ui, (label, editing): (&str, &mut Sizing), shown: u32
         if editing.shown.replace(shown).is_some_and(|before| before != shown) && editing.value.is_none() {
             Behind::default().select_all(ui, id, &shown.to_string());
         }
-        let field = egui::DragValue::new(&mut value).range(least..=MAX_PLACES).suffix(" places");
+        let field = egui::DragValue::new(&mut value).range(least..=MAX_PLACES).suffix(tl!(" places"));
         let mut let_go = false;
         if editing.shut_out {
             // Drawn without the keyboard, the field would drop its text and its selection: another one shows its number
@@ -450,12 +467,13 @@ fn size_row(ui: &mut egui::Ui, (label, editing): (&str, &mut Sizing), shown: u32
         }
         match written {
             Some(_) => {
-                if ui.small_button("Auto").on_hover_text("Removes the size: the block takes the size of notation 3.2").clicked() {
+                let removes = tl!("Removes the size: the block takes the size of notation 3.2");
+                if ui.small_button(tl!("Auto")).on_hover_text(removes).clicked() {
                     sent = Some(None);
                 }
             }
             None => {
-                ui.label(RichText::new("auto").weak());
+                ui.label(RichText::new(tl!("auto")).weak());
             }
         }
     });

@@ -18,6 +18,7 @@ use craft_behavior::dock::{
 use craft_behavior::flow::Axis;
 use craft_ui_contract::runtime::drag;
 use craft_ui_panels::docking::{DockDrag as _, DockSpot, DockTargets, GroupDrag, PanelDrag};
+use kit_i18n::{Said, en, says};
 use serde::{Deserialize, Serialize};
 
 use crate::pane::{self, PANELS, Pane};
@@ -50,9 +51,13 @@ pub(crate) fn has_icon(view: &Pane, area: Area) -> bool {
 }
 
 /// Why the window has no `Agent` (ide.md 8).
-const AGENT_WITHOUT_AI: &str = "Agent: AI is off in Settings";
+fn agent_without_ai() -> Said {
+    says!("{agent}: AI is off in {settings}", agent = says!("Agent"), settings = says!("Settings"))
+}
 /// Why the column does not show the `Inspector` (ide.md 9).
-const INSPECTOR_IN_WINDOWS: &str = "Inspector: each function has it in its own window";
+fn inspector_in_windows() -> Said {
+    says!("{inspector}: each function has it in its own window", inspector = says!("Inspector"))
+}
 
 /// The most groups of tabs that the centre is split in (ide.md 2).
 const CENTRE_GROUPS: usize = 2;
@@ -76,9 +81,9 @@ impl Area {
     /// Its name in the window.
     pub const fn label(self) -> &'static str {
         match self {
-            Area::Left => "Left area",
-            Area::Bottom => "Bottom area",
-            Area::Right => "Right area",
+            Area::Left => en!("Left area"),
+            Area::Bottom => en!("Bottom area"),
+            Area::Right => en!("Right area"),
         }
     }
 
@@ -569,16 +574,16 @@ impl Areas {
 
     /// Why the areas do not have this view, when they do not: `Inspector` is not in the column, where each function has it in its
     /// window, and `Agent` is nowhere without AI.
-    pub fn why_not(&self, view: &Pane) -> Option<&'static str> {
+    pub fn why_not(&self, view: &Pane) -> Option<Said> {
         match view {
-            Pane::Inspector if self.is_column() => Some(INSPECTOR_IN_WINDOWS),
+            Pane::Inspector if self.is_column() => Some(inspector_in_windows()),
             _ => self.gone(view),
         }
     }
 
     /// Why the window has nothing of this view, nor its icon to choose, when it does not have it: `Agent` without AI.
-    pub fn gone(&self, view: &Pane) -> Option<&'static str> {
-        (self.without_ai && *view == Pane::Agent).then_some(AGENT_WITHOUT_AI)
+    pub fn gone(&self, view: &Pane) -> Option<Said> {
+        (self.without_ai && *view == Pane::Agent).then(agent_without_ai)
     }
 
     /// The areas as the window shows them: those of the layout, without the views that the window does not have; in the column,

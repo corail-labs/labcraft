@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use kit_i18n::{en, tc, text, tf, tl, tn};
 use kit_shell::inspector::{self, Field, Page, Section};
 use labcraft_diagram::{Drawing, Overlay, Placed};
 use labcraft_engine::view::{Listed, Published, Selection, Shown};
@@ -10,7 +11,7 @@ use labcraft_types::WireName;
 use labcraft_types::listing::Slot;
 use serde_json::{Value, json};
 
-use crate::panels::{Asked, Callable, Callables, counted};
+use crate::panels::{Asked, Callable, Callables};
 
 /// The node or the terminal that the `Inspector` of a function showed last: its number, which the ids of its fields are made of,
 /// and the names that it goes by, the one shown first. The user can rename it, and go on in its next field before the session answers.
@@ -117,7 +118,7 @@ fn inspector_of(
     editable_panel: bool,
 ) -> Vec<Asked> {
     let Some(function) = &shown.function else {
-        page.show(ui, ("Nothing shown", ""), &[]);
+        page.show(ui, (tl!("Nothing shown"), ""), &[]);
         return Vec::new();
     };
     // One of a shipped library, opened read only, has its file too.
@@ -170,11 +171,15 @@ fn inspector_of(
             answers.into_iter().filter_map(|answer| terminal_asked(answer, &file, at, slot, had_default)).collect()
         }
         Selected::Several(nodes, values, terminals) => {
-            let counts = [(nodes, "node"), (values, "wire"), (terminals, "terminal")];
-            let counts: Vec<String> = counts.into_iter().filter(|(count, _)| *count > 0).map(|(count, what)| counted(count as u64, what)).collect();
+            let counts = [
+                (nodes, tn!(nodes, "{n} node", "{n} nodes")),
+                (values, tn!(values, "{n} wire", "{n} wires")),
+                (terminals, tn!(terminals, "{n} terminal", "{n} terminals")),
+            ];
+            let counts: Vec<String> = counts.into_iter().filter(|(count, _)| *count > 0).map(|(_, said)| said).collect();
             let placed: Vec<&Placed> = selection.nodes.iter().filter_map(|name| drawing.placed.iter().find(|placed| placed.name == *name)).collect();
             let sections = if placed.is_empty() { Vec::new() } else { vec![Section::titled(PLACEMENT, placement(&placed, None))] };
-            nodes_asked(page.show(ui, (&counts.join(", "), "selection"), &sections))
+            nodes_asked(page.show(ui, (&counts.join(", "), tl!("selection")), &sections))
         }
     };
     // What the drawing shows is edited as it is drawn: not from a drawing kept, but for an input (ide.md 3).
@@ -227,13 +232,13 @@ fn wire_arranged(drawing: &Drawing, group: usize, file: &str) -> Option<Asked> {
 }
 
 /// The titles of the sections, which the window keeps for those folded: the same thing has the same title everywhere.
-pub(crate) const PLACEMENT: &str = "Placement";
-const DOCUMENTATION: &str = "Documentation";
-const LAST_RUN: &str = "Last run";
+pub(crate) const PLACEMENT: &str = en!("Placement");
+const DOCUMENTATION: &str = en!("Documentation");
+const LAST_RUN: &str = en!("Last run");
 
 /// The field "Position", its key and its options: placed by the drawing, or fixed by `layout` (notation 2.4).
 const POSITION: &str = "position";
-const POSITIONS: [&str; 2] = ["Automatic", "Fixed"];
+const POSITIONS: [&str; 2] = [en!("Automatic"), en!("Fixed")];
 
 /// The option that all of `chosen` have: none when they differ.
 fn shared(mut chosen: impl Iterator<Item = Option<usize>>) -> Option<usize> {
@@ -243,7 +248,7 @@ fn shared(mut chosen: impl Iterator<Item = Option<usize>>) -> Option<usize> {
 
 /// The field "Position" of things of which each is fixed or not: neither option when they differ.
 pub(crate) fn position_field(fixed: impl Iterator<Item = bool>) -> Field {
-    Field::choice("Position", POSITION, &POSITIONS, shared(fixed.map(|fixed| Some(usize::from(fixed)))))
+    Field::choice(tl!("Position"), POSITION, &POSITIONS.map(text), shared(fixed.map(|fixed| Some(usize::from(fixed)))))
 }
 
 /// What the user chose in the field "Position", when the answer is of that field: whether it is `Fixed`.
@@ -262,11 +267,11 @@ fn placement(placed: &[&Placed], at: Option<(i64, i64)>) -> Vec<Field> {
     let mut fields = vec![position_field(placed.iter().map(|placed| placed.at.is_some()))];
     // In units of the notation, from the corner of the frame, as `layout` writes it (spec 11); a value typed fixes it.
     if let Some((x, y)) = at {
-        fields.push(Field::integers("Place", [("X", "x", x), ("Y", "y", y)]));
+        fields.push(Field::integers(tl!("Place"), [("X", "x", x), ("Y", "y", y)]));
     }
     let view = |placed: &Placed| VIEWS.iter().position(|view| *view == placed.view || (view == &"default" && placed.view.is_empty()));
     let chosen = shared(placed.iter().map(|placed| view(placed)));
-    fields.push(Field::choice("View", "view", &["Default", "Standard", "Compact"], chosen));
+    fields.push(Field::choice(tl!("View"), "view", &[tl!("Default"), tl!("Standard"), tl!("Compact")], chosen));
     fields
 }
 
@@ -330,14 +335,14 @@ fn name_fields(drawing: &Drawing, placed: usize, own: Option<&Callable>) -> Vec<
         if own.is_some_and(|own| own.typed.outputs.iter().any(|output| output.name == value)) {
             Field::new(label, value)
         } else {
-            Field::text(label, format!("{VALUE}{value}"), value, "a name")
+            Field::text(label, format!("{VALUE}{value}"), value, tl!("a name"))
         }
     };
     match given.as_slice() {
         [] => Vec::new(),
-        [only] => vec![field("Name", &only.value)],
+        [only] => vec![field(tl!("Name"), &only.value)],
         // Each under the name of its output, `value` and `err` of `string.to_f64`.
-        several => several.iter().map(|port| field(if port.caption.is_empty() { "Value" } else { &port.caption }, &port.value)).collect(),
+        several => several.iter().map(|port| field(if port.caption.is_empty() { tl!("Value") } else { &port.caption }, &port.value)).collect(),
     }
 }
 
@@ -395,7 +400,7 @@ pub(crate) fn element_type(slot: &str) -> Option<&str> {
 }
 
 /// The field "Kind" of an input of the function: a value, or an element of the caller (spec 10.1, #525).
-const PARAMETER_KINDS: [&str; 2] = ["Value", "Element"];
+const PARAMETER_KINDS: [&str; 2] = [en!("Value"), en!("Element")];
 
 /// The command of a field of the inspector of a terminal of the frame of the function (ide.md 4), `height` where it is on
 /// its edge. `slot`: its type as the signature writes it; `had_default`: whether it has a default, which an element parameter
@@ -471,20 +476,22 @@ fn of_function(
 ) -> Vec<inspector::Answer> {
     let mut fields = Vec::new();
     if let Some(listed) = listed {
-        fields.push(Field::code("File", listed.file.as_str()));
+        fields.push(Field::code(tl!("File"), listed.file.as_str()));
         if listed.errors + listed.warnings > 0 {
-            fields.push(Field::new("Problems", format!("{}, {}", counted(listed.errors, "error"), counted(listed.warnings, "warning"))));
+            let errors = tn!(listed.errors, "{n} error", "{n} errors");
+            let warnings = tn!(listed.warnings, "{n} warning", "{n} warnings");
+            fields.push(Field::new(tl!("Problems"), format!("{errors}, {warnings}")));
         }
     }
     if let Some(callable) = own {
-        fields.push(Field::boxed("Signature", callable.signature.as_str()));
+        fields.push(Field::boxed(tl!("Signature"), callable.signature.as_str()));
     }
     let mut sections = vec![Section::plain(fields)];
     if let Some(callable) = own {
         // Not before the window knows it: an empty field would write over the documentation of the file.
         if !callable.doc_left_out {
             let doc = callable.doc.as_deref().unwrap_or_default();
-            let hint = "What the function does (Ctrl+Enter writes it)";
+            let hint = tl!("What the function does (Ctrl+Enter writes it)");
             sections.push(doc_section(page.enabled, DOCUMENTATION, ("doc", doc), hint));
         }
         let mut terminals = Vec::new();
@@ -494,16 +501,16 @@ fn of_function(
                 terminals.push(Field::opens(&terminal, format!("{TYPE_OF}{terminal}"), slot.ty.as_str()));
             }
         }
-        terminals.push(Field::text("Add input", "add input", "", "name, or name = 12 V"));
-        terminals.push(Field::text("Add output", "add output", "", "name, then Enter"));
-        sections.push(Section::titled("Terminals", terminals));
+        terminals.push(Field::text(tl!("Add input"), "add input", "", tl!("name, or name = 12 V")));
+        terminals.push(Field::text(tl!("Add output"), "add output", "", tl!("name, then Enter")));
+        sections.push(Section::titled(en!("Terminals"), terminals));
     }
     if let Some(drawing) = &shown.drawing {
         // In units of the notation, as `layout` writes `frame size` (spec 11); the drawing counts hundredths.
-        let frame = Field::new("Frame", format!("{} × {}", drawing.width / 100, drawing.height / 100));
-        sections.push(Section::titled("Drawing", vec![frame, Field::new("Nodes", drawing.placed.len().to_string())]));
+        let frame = Field::new(tl!("Frame"), format!("{} × {}", drawing.width / 100, drawing.height / 100));
+        sections.push(Section::titled(en!("Drawing"), vec![frame, Field::new(tl!("Nodes"), drawing.placed.len().to_string())]));
     }
-    page.show(ui, (function, "function"), &sections)
+    page.show(ui, (function, tl!("function")), &sections)
 }
 
 /// A documentation, or a description, in a field of several lines. One with a line that `functions.list` cut is shown, not
@@ -511,11 +518,16 @@ fn of_function(
 fn doc_section(enabled: bool, title: &str, (key, doc): (&str, &str), hint: impl Into<String>) -> Section {
     let (fields, text) = match doc.lines().any(labcraft_types::is_cut) {
         true if enabled => {
-            let what = title.to_lowercase();
-            (Vec::new(), Some(format!("{doc}\n\nA line of this {what} is too long to edit here: edit it in the Text view")))
+            let view = tl!("Text");
+            let cut = if title == DOCUMENTATION {
+                tf!("A line of this documentation is too long to edit here: edit it in the {view} view", view)
+            } else {
+                tf!("A line of this description is too long to edit here: edit it in the {view} view", view)
+            };
+            (Vec::new(), Some(format!("{doc}\n\n{cut}")))
         }
         true => (Vec::new(), Some(doc.to_owned())),
-        false => (vec![Field::text_lines(title, key, doc, hint)], None),
+        false => (vec![Field::text_lines(text(title), key, doc, hint)], None),
     };
     Section { title: Some(title.to_owned()), fields, text }
 }
@@ -537,14 +549,14 @@ fn of_node(
     (own, name, number): (Option<&Callable>, &str, u64),
 ) -> Vec<inspector::Answer> {
     let Some((placed_at, placed, calls)) = node_of(drawing, name) else {
-        return page.show(ui, (name, "node"), &[]);
+        return page.show(ui, (name, tl!("node")), &[]);
     };
     let mut fields = name_fields(drawing, placed_at, own);
     if !calls.is_empty() {
-        fields.push(Field::code("Calls", calls));
+        fields.push(Field::code(tl!("Calls"), calls));
     }
     if placed.line > 0 {
-        fields.push(Field::new("Line", placed.line.to_string()));
+        fields.push(Field::new(tl!("Line"), placed.line.to_string()));
     }
     let mut sections = vec![Section::plain(fields)];
     // The values of the last run on the wires that the node gives.
@@ -564,7 +576,7 @@ fn of_node(
     sections.push(Section::titled(PLACEMENT, placement(&[placed], place_in_frame(drawing, placed_at))));
     // The fields of each node keep their own typed text, as those of a terminal: a dialog leaves a text in its field while an
     // agent selects another node. By its number: with its name, they would lose the keyboard to the edit that renames it.
-    ui.push_id(("node", number), |ui| page.show(ui, (name, "node"), &sections)).inner
+    ui.push_id(("node", number), |ui| page.show(ui, (name, tl!("node")), &sections)).inner
 }
 
 /// The inspector of one wire, its whole value: its type, where it comes from and goes, its value of the last run, its route
@@ -573,21 +585,21 @@ fn of_wire(ui: &mut egui::Ui, page: &mut Page<'_>, drawing: &Drawing, overlay: O
     let Some(wire) = drawing.groups.get(group).and_then(|group| group.wire.as_ref()) else { return Vec::new() };
     let mut fields = Vec::new();
     if !wire.ty.is_empty() {
-        fields.push(Field::code("Type", wire.ty.as_str()));
+        fields.push(Field::code(tl!("Type"), wire.ty.as_str()));
     }
     if let Some(from) = &wire.from {
-        fields.push(Field::new("From", from.as_str()));
+        fields.push(Field::new(tl!("From"), from.as_str()));
     }
     if !wire.to.is_empty() {
-        fields.push(Field::new("To", wire.to.join(", ")));
+        fields.push(Field::new(tl!("To"), wire.to.join(", ")));
     }
     let mut sections = vec![Section::plain(fields)];
     if let Some(valued) = overlay.and_then(|overlay| overlay.wires.get(&group)) {
         sections.push(Section::titled(LAST_RUN, vec![Field::new(wire.value.as_str(), valued.title.as_str())]));
     }
-    let route = if wire.via { Field::button("Route", "arrange", "Arrange this wire") } else { Field::new("Route", "Automatic") };
+    let route = if wire.via { Field::button(tl!("Route"), "arrange", tl!("Arrange this wire")) } else { Field::new(tl!("Route"), tl!("Automatic")) };
     sections.push(Section::titled(PLACEMENT, vec![route]));
-    page.show(ui, (&wire.value, "wire"), &sections)
+    page.show(ui, (&wire.value, tc!("a line of the diagram", "wire")), &sections)
 }
 
 /// Where a terminal of the frame is on its edge.
@@ -617,35 +629,42 @@ fn of_terminal(
 ) -> Vec<inspector::Answer> {
     let (ty, default) = written;
     let (side, caption) = name.split_once(' ').unwrap_or(("", name));
-    let mut fields = vec![Field::text("Name", "name", caption, "a name")];
+    let mut fields = vec![Field::text(tl!("Name"), "name", caption, tl!("a name"))];
     let element = slot.and_then(|slot| element_type(&slot.ty)).is_some();
     // An input takes a value or an element of the caller (spec 10.1, #525), once its signature is known.
     if side == "input" && slot.is_some() {
-        fields.push(Field::choice("Kind", "kind", &PARAMETER_KINDS, Some(usize::from(element))));
+        fields.push(Field::choice(tl!("Kind"), "kind", &PARAMETER_KINDS.map(text), Some(usize::from(element))));
     }
     let hint = drawing.hints.iter().find(|hint| hint.selects.as_deref() == Some(name));
     let drawn = hint.and_then(|hint| hint.text.lines().next()?.split_once(": ")).map(|(_, written)| written);
-    fields.push(Field::opens("Type", "pick type", ty.or(drawn).unwrap_or("choose")));
+    fields.push(Field::opens(tl!("Type"), "pick type", ty.or(drawn).unwrap_or(tl!("choose"))));
     // An input of the function: its default, which an empty field removes (spec 4); an element parameter has none (14.2).
     if side == "input" && !element {
         // A default cut by the drawing is shown, not edited: the field would write it cut.
         if labcraft_editor::default_is_cut(&default) {
-            fields.push(Field::new("Default", default));
+            fields.push(Field::new(tl!("Default"), default));
         } else {
-            fields.push(Field::text("Default", "default", default, "required").pasting(labcraft_editor::path_as_value));
+            fields.push(Field::text(tl!("Default"), "default", default, tl!("required")).pasting(labcraft_editor::path_as_value));
         }
     }
     let mut sections = vec![Section::plain(fields)];
     if let Some(slot) = slot {
-        let hint = format!("What this {side} is (Ctrl+Enter writes it)");
-        sections.push(doc_section(page.enabled, "Description", ("description", &slot.doc), hint));
+        let hint = match side {
+            "input" => tl!("What this input is (Ctrl+Enter writes it)"),
+            _ => tl!("What this output is (Ctrl+Enter writes it)"),
+        };
+        sections.push(doc_section(page.enabled, en!("Description"), ("description", &slot.doc), hint));
     }
     if let Some(Height { y, fixed }) = height {
         sections.push(Section::titled(PLACEMENT, vec![position_field(std::iter::once(fixed)), Field::integer("Y", "y", y)]));
     }
-    sections.push(Section::plain(vec![Field::danger("remove", format!("Remove this {side}"))]));
+    let (remove, what) = match side {
+        "input" => (tl!("Remove this input"), tl!("input of the function")),
+        _ => (tl!("Remove this output"), tl!("output of the function")),
+    };
+    sections.push(Section::plain(vec![Field::danger("remove", remove)]));
     // The fields of each terminal keep their own typed text: a text typed for one never goes to the next selected.
-    ui.push_id(("terminal", number), |ui| page.show(ui, (caption, &format!("{side} of the function")), &sections)).inner
+    ui.push_id(("terminal", number), |ui| page.show(ui, (caption, what), &sections)).inner
 }
 
 #[cfg(test)]

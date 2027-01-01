@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Id, Key, RichText};
+use kit_i18n::{says, tf, tl};
 use kit_shell::icon::Icon;
 use kit_shell::lines::{self, Line, Place, Step, Tone};
 use labcraft_engine::view::{Published, Shown};
@@ -162,12 +163,13 @@ impl<'a> Held<'a> {
         }
     }
 
-    fn message(&self) -> String {
+    fn message(&self) -> kit_i18n::Said {
         match self.what {
-            What::File(_) if self.file.is_empty() => "(the project)".to_owned(),
-            What::File(_) => self.file.rsplit_once('/').map_or(self.file, |(_, own)| own).to_owned(),
-            What::Typed(text) => format!("The text typed does not read: {}", text.message),
-            What::Found(diagnostic) => diagnostic.message.clone(),
+            What::File(_) if self.file.is_empty() => says!("(the project)"),
+            What::File(_) => kit_i18n::Said::as_it_is(self.file.rsplit_once('/').map_or(self.file, |(_, own)| own).to_owned()),
+            What::Typed(text) => says!("The text typed does not read: {why}", why = text.message),
+            // The message of a diagnostic stays in English.
+            What::Found(diagnostic) => kit_i18n::Said::as_it_is(diagnostic.message.clone()),
         }
     }
 
@@ -177,7 +179,7 @@ impl<'a> Held<'a> {
             What::File(_) => self.file.to_owned(),
             What::Typed(text) => {
                 let at = text.line.map(|line| format!(":{line}")).unwrap_or_default();
-                printable_line(&format!("{}{at}: error: {}", self.file, self.message()))
+                printable_line(&format!("{}{at}: error: {}", self.file, self.message().english()))
             }
             What::Found(diagnostic) => diagnostic_line(diagnostic),
         }
@@ -193,7 +195,7 @@ impl<'a> Held<'a> {
     fn topic(&self) -> Topic {
         match self.what {
             What::File(_) => Topic::Panel(Pane::Problems),
-            What::Typed(text) => Topic::said(Said::Unwritten, text.message),
+            What::Typed(text) => Topic::said(Said::Unwritten, kit_i18n::Said::as_it_is(text.message.to_owned())),
             What::Found(diagnostic) => Topic::diagnostic(diagnostic),
         }
     }
@@ -275,15 +277,15 @@ impl Problems {
         ui.horizontal_wrapped(|ui| {
             let (errors, warnings) = (counted(published.errors, "error"), counted(published.warnings, "warning"));
             let count = match lasting.len() {
-                0 => format!("{errors}, {warnings}"),
-                lasting => format!("{errors}, {warnings}, {}", counted(lasting as u64, "LabCraft problem")),
+                0 => tf!("{errors}, {warnings}", errors, warnings),
+                lasting => tf!("{errors}, {warnings}, {problems}", errors, warnings, problems = counted(lasting as u64, "LabCraft problem")),
             };
             ui.label(RichText::new(count).strong());
-            ui.checkbox(&mut self.errors_only, "Errors only");
-            ui.checkbox(&mut self.shown_only, "Function shown only");
+            ui.checkbox(&mut self.errors_only, tl!("Errors only"));
+            ui.checkbox(&mut self.shown_only, tl!("Function shown only"));
         });
         if shown.kept {
-            ui.label(RichText::new("This function does not draw now: its last drawing stays, with the diagnostics of its file.").weak());
+            ui.label(RichText::new(tl!("This function does not draw now: its last drawing stays, with the diagnostics of its file.")).weak());
         }
         let diagnostics: &[Diagnostic] = published.report.as_ref().map_or(&[], |report| report.diagnostics());
         let files = self.files(published, shown, diagnostics, unparsed);
@@ -298,7 +300,7 @@ impl Problems {
                 asked = of_labcraft(ui, lasting, &mut clicked);
             }
             if diagnostics.is_empty() && files.is_empty() && lasting.is_empty() {
-                ui.label(RichText::new("No problem").weak());
+                ui.label(RichText::new(tl!("No problem")).weak());
             }
             let mut held = self.lines(&files);
             let mut reveal = self.follow(ui, &held);
@@ -462,7 +464,7 @@ impl Problems {
 
     /// Draws a line. Whether it is a problem that was clicked: a file folds or unfolds.
     fn one(&mut self, ui: &mut egui::Ui, rect: egui::Rect, held: &Held<'_>) -> bool {
-        let (message, tail) = (held.message(), held.tail());
+        let (message, tail) = (held.message().to_string(), held.tail());
         let place = self.place(held);
         let at = tail.as_ref().map(|at| format!(":{at}")).unwrap_or_default();
         // The problem gone to last, whether the keyboard stayed on it or went to its node.
@@ -477,7 +479,7 @@ impl Problems {
                 Line { icon: Icon::File, aside: folder, tone: Tone::Holder, says: Some(&says), ..line }
             }
             What::Typed(_) => {
-                says = format!("error, not written{at}  {message}");
+                says = tf!("error, not written{at}  {message}", at, message);
                 Line { code: Some(NO_CODE), tone: Tone::ErrorIcon, says: Some(&says), ..line }
             }
             What::Found(diagnostic) => {
@@ -518,16 +520,16 @@ fn of_labcraft(ui: &mut egui::Ui, lasting: &[Notice], clicked: &mut Option<(Stri
     for notice in lasting {
         let top = ui.cursor().top();
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(&notice.text).color(ui.visuals().warn_fg_color));
+            ui.label(RichText::new(notice.text.to_string()).color(ui.visuals().warn_fg_color));
             match &notice.offer {
-                Some(Offer::OpenFile(path)) if ui.button("Open the file").on_hover_text(path.display().to_string()).clicked() => {
+                Some(Offer::OpenFile(path)) if ui.button(tl!("Open the file")).on_hover_text(path.display().to_string()).clicked() => {
                     asked = Some(Asked::OpenFile(path.clone()));
                 }
-                Some(Offer::ShowText(file)) if ui.button("Show the text").clicked() => asked = Some(Asked::ShowText { file: file.clone() }),
+                Some(Offer::ShowText(file)) if ui.button(tl!("Show the text")).clicked() => asked = Some(Asked::ShowText { file: file.clone() }),
                 _ => {}
             }
         });
-        let about = || Topic::said(Said::LabCraft, &notice.text);
+        let about = || Topic::said(Said::LabCraft, notice.text.clone());
         help_on::note(ui, line_from(ui, top), || On::Topic(about()));
         if line_clicked(ui, top) {
             *clicked = Some((notice.to_copy(), Some(about())));

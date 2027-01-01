@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use craft_keymap::{CommandRef, Keymap};
 use egui::RichText;
+use kit_i18n::{Said, tf, tl, tn};
 use kit_shell::behind::{self, Behind};
 use kit_shell::icon::{self, Icon};
 use kit_shell::icon_bar::Badge;
@@ -143,7 +144,7 @@ pub struct NewFunction {
     pub folder: Option<String>,
     pub name: String,
     makes: Makes,
-    pub error: Option<String>,
+    pub error: Option<Said>,
     /// Sent, and the answer not back yet; for an alias, from the list of types on.
     pub pending: bool,
     /// `Save` enters it at the next frame that shows it.
@@ -199,10 +200,10 @@ impl NewFunction {
     }
 
     /// The command refused the name: the field stays, with the message.
-    pub fn refused(&mut self, message: &str) {
+    pub fn refused(&mut self, message: Said) {
         self.pending = false;
         self.focused = false;
-        self.error = Some(message.to_owned());
+        self.error = Some(message);
     }
 
     /// The path of the file of the name typed, in its folder.
@@ -220,8 +221,8 @@ impl NewFunction {
         let mut asked = None;
         ui.horizontal(|ui| {
             let (glyph, hint) = match self.makes {
-                Makes::Function => (Icon::Diagram, "name of the function"),
-                Makes::Type(_) | Makes::Alias => (Icon::File, "name of the type"),
+                Makes::Function => (Icon::Diagram, tl!("name of the function")),
+                Makes::Type(_) | Makes::Alias => (Icon::File, tl!("name of the type")),
             };
             let output = name_field(ui, glyph, &mut self.name, hint, !self.pending);
             let response = &output.response.response;
@@ -255,7 +256,7 @@ impl NewFunction {
             }
         });
         if let Some(error) = &self.error {
-            ui.label(RichText::new(error.as_str()).small().color(ui.visuals().error_fg_color));
+            ui.label(RichText::new(error.to_string()).small().color(ui.visuals().error_fg_color));
         }
         asked
     }
@@ -267,7 +268,7 @@ impl NewFunction {
 pub struct Renaming {
     pub file: Option<String>,
     pub name: String,
-    pub error: Option<String>,
+    pub error: Option<Said>,
     /// Sent, and the answer not back yet.
     pub pending: bool,
     /// `Save` enters it at the next frame that shows it.
@@ -304,10 +305,10 @@ impl Renaming {
         *self = Renaming::default();
     }
 
-    pub fn refused(&mut self, message: &str) {
+    pub fn refused(&mut self, message: Said) {
         self.pending = false;
         self.focused = false;
-        self.error = Some(message.to_owned());
+        self.error = Some(message);
     }
 
     /// The name that the line has once the field is closed: the one asked for, or else the one it had.
@@ -349,7 +350,7 @@ impl Renaming {
             }
         });
         if let Some(error) = &self.error {
-            ui.label(RichText::new(error.as_str()).small().color(ui.visuals().error_fg_color));
+            ui.label(RichText::new(error.to_string()).small().color(ui.visuals().error_fg_color));
         }
         asked
     }
@@ -756,7 +757,7 @@ fn structures(ui: &mut egui::Ui, search: &str, grid: bool, theme: labcraft_edito
             if response.clicked() {
                 taken = Some(kind);
             }
-            response.on_hover_text(format!("`{word}`: click, then draw it from corner to corner; or drag it to the canvas"));
+            response.on_hover_text(tf!("`{word}`: click, then draw it from corner to corner; or drag it to the canvas", word));
         }
     };
     if !search.is_empty() {
@@ -766,7 +767,7 @@ fn structures(ui: &mut egui::Ui, search: &str, grid: bool, theme: labcraft_edito
             ui.vertical(tiles)
         };
     } else {
-        egui::CollapsingHeader::new("Structures").default_open(true).show(ui, |ui| {
+        egui::CollapsingHeader::new(tl!("Structures")).id_salt("Structures").default_open(true).show(ui, |ui| {
             if grid {
                 ui.horizontal_wrapped(tiles)
             } else {
@@ -797,11 +798,11 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>, k
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             grid::views(ui, list);
-            ui.add(egui::TextEdit::singleline(&mut callables.search).hint_text("Search a function").desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::singleline(&mut callables.search).hint_text(tl!("Search a function")).desired_width(f32::INFINITY));
         });
     });
     if let Some(failure) = &callables.failure {
-        ui.label(RichText::new(failure).color(ui.visuals().warn_fg_color));
+        ui.label(RichText::new(kit_i18n::message(failure)).color(ui.visuals().warn_fg_color));
     }
     // Ranked as quick insertion ranks (`Catalog::search`): the best match first, then the order of the list.
     let mut ranked: Vec<(i64, usize)> = callables
@@ -856,14 +857,16 @@ pub fn palette(ui: &mut egui::Ui, callables: &mut Callables, shows: Shows<'_>, k
                 by_library.entry(callable.library.as_str()).or_default().push(callable);
             }
             for (library, listed) in by_library {
-                let title = if library.is_empty() { "This project" } else { library };
-                egui::CollapsingHeader::new(title).default_open(library.is_empty()).show(ui, |ui| shown(ui, &mut listed.into_iter(), true));
+                // The id is the same in every language.
+                let (id, title) = if library.is_empty() { ("This project", tl!("This project")) } else { (library, library) };
+                let header = egui::CollapsingHeader::new(title).id_salt(id).default_open(library.is_empty());
+                header.show(ui, |ui| shown(ui, &mut listed.into_iter(), true));
             }
         } else {
             shown(ui, &mut ranked.iter().filter_map(|&(_, at)| callables_list.get(at)), false);
         }
         if *truncated {
-            ui.label(RichText::new("The list is cut: search to narrow it").small().weak());
+            ui.label(RichText::new(tl!("The list is cut: search to narrow it")).small().weak());
         }
     });
     // A cell that showed at this frame alone, at the end of a scroll or in a group just opened, is asked at the next.
@@ -883,7 +886,7 @@ fn callable_menu(ui: &egui::Ui, clicked: Option<Callable>, keymap: &Keymap) -> O
             asked = Some(sought.asked());
         }
         let key = keys::key_of(keymap, &CommandRef::new(keys::HELP));
-        if named(ui, table::HELP_HERE, key.as_deref(), Ok(())) {
+        if named(ui, kit_i18n::text(table::HELP_HERE), key.as_deref(), Ok(())) {
             asked = Some(Asked::Help(Box::new(Topic::callable(&callable))));
         }
     });
@@ -974,16 +977,15 @@ pub fn badge(errors: u64, lasting: usize) -> Option<Badge> {
         (0, 0) => return None,
         (_, 0) => counted(errors, "error"),
         (0, _) => counted(lasting, "LabCraft problem"),
-        _ => format!("{}, {}", counted(errors, "error"), counted(lasting, "LabCraft problem")),
+        _ => tf!("{errors}, {problems}", errors = counted(errors, "error"), problems = counted(lasting, "LabCraft problem")),
     };
     Some(Badge { count: errors.saturating_add(lasting), warn: errors == 0, said })
 }
 
 /// What the `Run` panel says of the run of a function that the window started.
-#[derive(Default)]
 pub struct RunSaid {
     /// Going, or how it ended and its outputs.
-    pub said: String,
+    pub said: Said,
     /// It did not run, for this error, which the panel says instead.
     pub not_run: Option<NotRun>,
     /// A click on that error goes to it.
@@ -991,10 +993,25 @@ pub struct RunSaid {
     /// It ran and wrote no trace (`Record values` off): a trace shown is of an earlier run.
     pub unrecorded: bool,
     /// While it goes, how full each of its queues is, a line each.
-    pub queues: Vec<String>,
+    pub queues: Vec<Said>,
     /// Once it ended, the errors it lost, a line each, and how many besides.
     pub lost: Vec<Lost>,
     pub lost_more: u64,
+}
+
+/// Nothing to say.
+impl Default for RunSaid {
+    fn default() -> RunSaid {
+        RunSaid {
+            said: Said::as_it_is(String::new()),
+            not_run: None,
+            leads: false,
+            unrecorded: false,
+            queues: Vec::new(),
+            lost: Vec::new(),
+            lost_more: 0,
+        }
+    }
 }
 
 /// The node that lost an error, shown where it is.
@@ -1031,7 +1048,8 @@ pub fn run(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPane
 
 /// `Console` (ide.md 4): the lines that the run of the function shown writes with `console.write_line` as they come; running the
 /// function again starts it again (io.md 5). A row for each line where it is shown, its time then its text, in the font of code, and what the run did not
-/// keep. `Copy` of a row takes the whole text that the program wrote with it, without its time. `none`, what it says without a line.
+/// keep. `Copy` of a row takes the whole text that the program wrote with it, without its time. `none`, what it says without a line, in the language
+/// shown.
 pub fn console(ui: &mut egui::Ui, none: &str, console: &Console) {
     if console.is_empty() {
         ui.label(RichText::new(none).weak());
@@ -1061,7 +1079,7 @@ pub fn console(ui: &mut egui::Ui, none: &str, console: &Console) {
             }
         });
         if console.more > 0 && shown.end > count {
-            let more = format!("{} more line{} not kept", console.more, if console.more == 1 { "" } else { "s" });
+            let more = tn!(console.more, "{n} more line not kept", "{n} more lines not kept");
             ui.label(RichText::new(more).color(ui.visuals().warn_fg_color));
         }
     });
@@ -1075,7 +1093,7 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
     let &RunPanel { said, on, simulations, hardware, real_time, .. } = panel;
     let mut asked = None;
     ui.horizontal(|ui| {
-        ui.label("Run on");
+        ui.label(tl!("Run on"));
         let mut chosen = on.clone();
         egui::ComboBox::from_id_salt("ide-run-on").selected_text(on.label(real_time, hardware)).show_ui(ui, |ui| {
             for file in simulations {
@@ -1086,11 +1104,11 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
             }
             // No simulation file: Real hardware in real time; on the simulated clock, a computation that no real name reaches.
             let hover = if real_time && hardware {
-                "No simulation file, in real time: real names reach the instruments and devices"
+                tl!("No simulation file, in real time: real names reach the instruments and devices")
             } else if hardware {
-                "No simulation file, on the simulated clock: a real name is not reached (io.needs_real_time); Real hardware in real time"
+                tl!("No simulation file, on the simulated clock: a real name is not reached (io.needs_real_time); Real hardware in real time")
             } else {
-                "No simulation file: this window runs no native library"
+                tl!("No simulation file: this window runs no native library")
             };
             ui.selectable_value(&mut chosen, RunOn::RealHardware, RunOn::RealHardware.label(real_time, hardware)).on_hover_text(hover);
         });
@@ -1099,10 +1117,10 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
         }
     });
     if on.reaches(real_time, hardware) {
-        ui.label(RichText::new("Real hardware: real time, no simulation file; a SIM:: name is not found").color(ui.visuals().warn_fg_color));
+        ui.label(RichText::new(tl!("Real hardware: real time, no simulation file; a SIM:: name is not found")).color(ui.visuals().warn_fg_color));
     }
     let Some(function) = &shown.function else {
-        ui.label(RichText::new("No function shown").weak());
+        ui.label(RichText::new(tl!("No function shown")).weak());
         return None;
     };
     if let Some(said) = said {
@@ -1117,32 +1135,34 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
                     ui.separator();
                 }
                 if ended {
-                    ui.label(format!("Last run: {}", said.said));
+                    ui.label(tf!("Last run: {said}", said = said.said));
                 }
             }
             None => {
-                ui.label(RichText::new(&said.said).strong());
+                ui.label(RichText::new(said.said.to_string()).strong());
             }
         }
         for queue in &said.queues {
-            ui.label(queue);
+            ui.label(queue.to_string());
         }
         for lost in &said.lost {
-            let line = egui::Label::new(RichText::new(&lost.said).color(ui.visuals().warn_fg_color)).sense(egui::Sense::click());
+            let line = egui::Label::new(RichText::new(lost.said.to_string()).color(ui.visuals().warn_fg_color)).sense(egui::Sense::click());
             let line = ui.add(line).on_hover_cursor(egui::CursorIcon::PointingHand);
-            if line.on_hover_text(format!("{}:{}: click to go to the node", lost.file, lost.line)).clicked() {
+            if line.on_hover_text(tf!("{file}:{line}: click to go to the node", file = lost.file, line = lost.line)).clicked() {
                 asked = Some(to_lost(lost));
             }
         }
         if said.lost_more > 0 {
-            ui.label(RichText::new(format!("{} more lost", counted(said.lost_more, "error"))).color(ui.visuals().warn_fg_color));
+            let more = tn!(said.lost_more, "{n} error more lost", "{n} errors more lost");
+            ui.label(RichText::new(more).color(ui.visuals().warn_fg_color));
         }
     }
     let unrecorded = said.is_some_and(|said| said.unrecorded);
     match &shown.trace {
         Some(trace) => {
             ui.horizontal(|ui| {
-                ui.label(format!("{}: {}", if shown.trace_opened { "Trace" } else { "Last run" }, trace.file));
+                let file = &trace.file;
+                ui.label(if shown.trace_opened { tf!("Trace: {file}", file) } else { tf!("Last run: {file}", file) });
                 if shown.trace_opened
                     && kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, crate::table::name("view.open_trace")).clicked()
                 {
@@ -1151,18 +1171,22 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
             });
             ui.label(trace_status(trace));
             if unrecorded {
-                let stale = "This run wrote no trace (Record values off): this trace, and the values on the wires, are of an earlier run";
+                let stale = tf!(
+                    "This run wrote no trace ({record} off): this trace, and the values on the wires, are of an earlier run",
+                    record = table::name(keys::RECORD)
+                );
                 ui.label(RichText::new(stale).color(ui.visuals().warn_fg_color));
             }
         }
         // A run without `Record values` wrote no trace: its outputs are above.
         None if unrecorded => {
-            ui.label(RichText::new("No trace: Record values was off for this run").weak());
+            let none = tf!("No trace: {record} was off for this run", record = table::name(keys::RECORD));
+            ui.label(RichText::new(none).weak());
         }
         // Going, refused or failed: what is above says it.
         None if said.is_some() => {}
         None => {
-            ui.label(RichText::new("No run of this function yet").weak());
+            ui.label(RichText::new(tl!("No run of this function yet")).weak());
         }
     }
     // Under one another in a narrow area.
@@ -1177,9 +1201,9 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
             asked = Some(Asked::Command("view.open_trace".to_owned(), json!({ "function": function })));
         }
         last.on_disabled_hover_text(if shown.trace.is_some() {
-            "The values shown are those of the last run recorded: this goes back to them from a trace opened by hand"
+            tl!("The values shown are those of the last run recorded: this goes back to them from a trace opened by hand").to_owned()
         } else {
-            "No trace of a run of this function: a run writes one with Record values on"
+            tf!("No trace of a run of this function: a run writes one with {record} on", record = table::name(keys::RECORD))
         });
         if ui.button(crate::table::name(crate::keys::OPEN_TRACE)).clicked() {
             asked = Some(Asked::Window(crate::keys::OPEN_TRACE));
@@ -1188,24 +1212,30 @@ fn run_body(ui: &mut egui::Ui, shown: &Shown, values_shown: bool, panel: &RunPan
     asked
 }
 
-/// `1 error`, `2 errors`.
+/// `1 error`, `2 errors`, in the language shown. `what`: the noun in English, one of those below.
 pub(crate) fn counted(count: u64, what: &str) -> String {
-    format!("{count} {what}{}", if count == 1 { "" } else { "s" })
+    match what {
+        "error" => tn!(count, "{n} error", "{n} errors"),
+        "warning" => tn!(count, "{n} warning", "{n} warnings"),
+        "problem" => tn!(count, "{n} problem", "{n} problems"),
+        "LabCraft problem" => tn!(count, "{n} LabCraft problem", "{n} LabCraft problems"),
+        _ => format!("{count} {what}"),
+    }
 }
 
 /// How the run of a trace ended, in a few words.
 pub fn trace_status(trace: &TracePart) -> String {
-    let mut said = vec![format!("{} event{}", trace.events, if trace.events == 1 { "" } else { "s" })];
+    let mut said = vec![tn!(trace.events, "{n} event", "{n} events")];
     if let Some(status) = &trace.status {
         said.push(status.clone());
     } else if !trace.cut {
-        said.push("no end".to_owned());
+        said.push(tl!("no end").to_owned());
     }
     if trace.cut {
-        said.push("cut".to_owned());
+        said.push(tl!("cut").to_owned());
     }
     if !trace.stale.is_empty() {
-        said.push("the files have changed since".to_owned());
+        said.push(tl!("the files have changed since").to_owned());
     }
     said.join(", ")
 }
@@ -1222,6 +1252,13 @@ mod tests {
         assert_eq!(of(2, 0), Some((2, false, "2 errors".to_owned())));
         assert_eq!(of(0, 1), Some((1, true, "1 LabCraft problem".to_owned())));
         assert_eq!(of(1, 2), Some((3, false, "1 error, 2 LabCraft problems".to_owned())));
+    }
+
+    #[test]
+    fn each_noun_counted_has_its_singular_and_its_plural() {
+        for noun in ["error", "warning", "problem", "LabCraft problem"] {
+            assert_eq!((counted(1, noun), counted(2, noun)), (format!("1 {noun}"), format!("2 {noun}s")));
+        }
     }
 
     /// An answer of the session past its bound gives a long text as `{ "$len", "$head" }` (commands.md 5): that documentation

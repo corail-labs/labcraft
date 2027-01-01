@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use craft_keymap::{CommandRef, Keymap};
 use egui::{Color32, FontId, RichText};
+use kit_i18n::{Said as Kept, says, tf, tl};
 use kit_text::lsp_types::GotoDefinitionResponse;
 use kit_text::{Action, Code, Highlighter, LanguageService, Published, Span, position_of};
 use labcraft_format::{Lexer, TokenKind};
@@ -29,8 +30,6 @@ pub const MAX_TEXT: usize = 16 * 1024 * 1024;
 pub const MAX_EDIT: usize = labcraft_engine::text::MAX_SAVE;
 /// The pause of the keys after which the text is written, in seconds (commands.md 9.1).
 pub const PAUSE: f64 = 0.5;
-
-const SHIPPED: &str = "A file of a shipped library: read only";
 
 /// What a token is, for its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -370,13 +369,14 @@ impl Editing {
         self.too_large || self.shipped
     }
 
-    fn why_read_only(&self) -> Option<String> {
+    fn why_read_only(&self) -> Option<Kept> {
         if self.cut {
-            Some(format!("The rest of the file is not shown: past {} MiB. Read only", MAX_TEXT / 1024 / 1024))
+            Some(says!("The rest of the file is not shown: past {size} MiB. Read only", size = MAX_TEXT / 1024 / 1024))
         } else if self.too_large {
-            Some(format!("This file is over {} MiB: the Text view shows it, read only", MAX_EDIT / 1024 / 1024))
+            let (size, view) = (MAX_EDIT / 1024 / 1024, says!("Text"));
+            Some(says!("This file is over {size} MiB: the {view} view shows it, read only", size, view))
         } else {
-            self.shipped.then(|| SHIPPED.to_owned())
+            self.shipped.then(|| says!("A file of a shipped library: read only"))
         }
     }
 
@@ -641,27 +641,27 @@ impl Editing {
     }
 
     /// Whether "Format file" can act now, or why not.
-    fn can_format(&self) -> Result<(), String> {
+    fn can_format(&self) -> Result<(), Kept> {
         if let Some(why) = self.why_read_only() {
             return Err(why);
         }
         if self.loading() {
-            return Err("This text cannot be formatted here".to_owned());
+            return Err(says!("This text cannot be formatted here"));
         }
         // The text that does not parse is the one sent last: nothing will be written to format.
         if matches!(self.status, Status::Unparsed { .. }) && self.saving.is_none() && self.sent == Some(self.code.field.revision()) {
-            return Err("The text does not read: fix it before formatting".to_owned());
+            return Err(says!("The text does not read: fix it before formatting"));
         }
         if self.status == Status::Stale {
-            return Err("The file changed while you typed: choose a text first".to_owned());
+            return Err(says!("The file changed while you typed: choose a text first"));
         }
         Ok(())
     }
 
     /// The menu of a right click on the field (ide.md 7): what is chosen.
     fn menu(&self, ui: &mut egui::Ui, keymap: &Keymap) -> Option<Chosen> {
-        let written = self.why_read_only().map_or(Ok(()), Err);
-        let selected = if self.code.field.selection().is_empty() { Err("No text is selected".to_owned()) } else { Ok(()) };
+        let written = self.why_read_only().map_or(Ok(()), |why| Err(why.to_string()));
+        let selected = if self.code.field.selection().is_empty() { Err(tl!("No text is selected").to_owned()) } else { Ok(()) };
         let groups = [
             vec![
                 (keys::CUT, written.clone().and(selected.clone()), Chosen::Act(Action::Cut)),
@@ -670,7 +670,7 @@ impl Editing {
                 (keys::SELECT_ALL, Ok(()), Chosen::Act(Action::SelectAll)),
             ],
             vec![(keys::DEFINITION, Ok(()), Chosen::Definition)],
-            vec![(keys::FORMAT, self.can_format(), Chosen::Format)],
+            vec![(keys::FORMAT, self.can_format().map_err(|why| why.to_string()), Chosen::Format)],
         ];
         let mut chosen = None;
         for (rank, group) in groups.into_iter().enumerate() {
@@ -689,7 +689,7 @@ impl Editing {
 
     /// "Format file" (`keys::FORMAT`, `file.format`): at once when the file holds the text, else once the text typed is
     /// written. What to say when it cannot be.
-    pub fn format(&mut self, host: &dyn Host) -> Option<String> {
+    pub fn format(&mut self, host: &dyn Host) -> Option<Kept> {
         if let Err(why) = self.can_format() {
             return Some(why);
         }
@@ -752,12 +752,12 @@ impl Editing {
         let mut asked = None;
         self.area = None;
         if let Some(failure) = &self.failure {
-            ui.label(RichText::new(failure).color(ui.visuals().warn_fg_color));
+            ui.label(RichText::new(kit_i18n::message(failure)).color(ui.visuals().warn_fg_color));
             self.go_to_definition = false;
             return Said::default();
         }
         if self.loading() {
-            ui.label(RichText::new("Reading…").weak());
+            ui.label(RichText::new(tl!("Reading…")).weak());
             self.go_to_definition = false;
             return Said::default();
         }
@@ -766,41 +766,43 @@ impl Editing {
             banner(
                 ui,
                 warn,
-                "A text of this file that did not read was kept, newer than the file",
-                &[("Take it back", Asked::TakeBack), ("Discard", Asked::Discard)],
+                tl!("A text of this file that did not read was kept, newer than the file"),
+                &[(tl!("Take it back"), Asked::TakeBack), (tl!("Discard"), Asked::Discard)],
                 &mut asked,
             );
         }
         match &self.status {
             Status::Clean => {}
             Status::Unparsed { message, line } => {
-                let place = line.map(|line| format!(" (line {line})")).unwrap_or_default();
-                banner(
-                    ui,
-                    warn,
-                    &format!("The text does not read{place}: {message}. The file keeps the last text that read; fix it here"),
-                    &[],
-                    &mut asked,
-                );
+                // The message of a diagnostic stays in English.
+                let why = match line {
+                    Some(line) => {
+                        tf!("The text does not read (line {line}): {message}. The file keeps the last text that read; fix it here", line, message)
+                    }
+                    None => tf!("The text does not read: {message}. The file keeps the last text that read; fix it here", message),
+                };
+                banner(ui, warn, &why, &[], &mut asked);
             }
             // The buttons wait for the answer of a save in flight.
-            Status::Stale if self.saving.is_some() => banner(ui, warn, "The file changed while you typed", &[], &mut asked),
+            Status::Stale if self.saving.is_some() => banner(ui, warn, tl!("The file changed while you typed"), &[], &mut asked),
             Status::Stale => {
                 banner(
                     ui,
                     warn,
-                    "The file changed while you typed",
-                    &[("Show the file", Asked::ShowFile), ("Keep my text", Asked::KeepText)],
+                    tl!("The file changed while you typed"),
+                    &[(tl!("Show the file"), Asked::ShowFile), (tl!("Keep my text"), Asked::KeepText)],
                     &mut asked,
                 );
             }
-            Status::Failed(message) => banner(ui, warn, &format!("The text was not written: {message}"), &[], &mut asked),
+            Status::Failed(message) => {
+                banner(ui, warn, &tf!("The text was not written: {why}", why = kit_i18n::message(message)), &[], &mut asked);
+            }
         }
         if let Some(why) = self.why_read_only() {
-            ui.label(RichText::new(why).weak());
+            ui.label(RichText::new(why.to_string()).weak());
         }
         let style = style(dark, select, kit_shell::theme::Tokens::of(ui.ctx()).found, ui.visuals());
-        let label = format!("Text of {}", self.file);
+        let label = tf!("Text of {file}", file = self.file);
         if let Some(line) = self.line_asked.take() {
             self.reveal = Some(self.place_of(line, 1));
         }

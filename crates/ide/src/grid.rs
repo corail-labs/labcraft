@@ -2,6 +2,8 @@
 //! project can call and the kinds of the elements of the panel. Each cell is a drawing with its name under it; the menu …
 //! chooses it or the list.
 
+use kit_i18n::tl;
+
 /// The room around a drawing in its cell, the height of its name under it, and the size of that name.
 const MARGIN: f32 = 6.0;
 const NAME: f32 = 16.0;
@@ -10,11 +12,11 @@ const NAME_SIZE: f32 = 11.0;
 /// The menu … of the views of `Palette`: the grid, "Blocks and names", or "List". `list`: the list is chosen.
 pub fn views(ui: &mut egui::Ui, list: &mut bool) {
     ui.menu_button("…", |ui| {
-        if ui.radio(!*list, "Blocks and names").clicked() {
+        if ui.radio(!*list, tl!("Blocks and names")).clicked() {
             *list = false;
             ui.close();
         }
-        if ui.radio(*list, "List").clicked() {
+        if ui.radio(*list, tl!("List")).clicked() {
             *list = true;
             ui.close();
         }

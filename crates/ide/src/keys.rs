@@ -6,6 +6,7 @@
 
 use craft_keymap::{Binding, CommandDef, CommandRef, Keymap, Platform, Scope, Scopes};
 use craft_menu::{Item, Menu, MenuBar, MenuRole, Node};
+use kit_i18n::{text, tl};
 use labcraft_engine::view::{Opened, ViewKind, views_of};
 use serde_json::json;
 
@@ -206,7 +207,7 @@ pub fn keymap(platform: Platform) -> Keymap {
             Acts::OnCanvas => Scope::new(DIAGRAM_SCOPE)?,
             Acts::InText => Scope::new(TEXT_SCOPE)?,
         };
-        let def = CommandDef::new(row.command.clone(), row.name, scope);
+        let def = CommandDef::new(row.command.clone(), row.name(), scope);
         (!keys.is_empty()).then(|| keys.iter().filter_map(|key| binding(key)).fold(def, CommandDef::with_default))
     };
     let catalog = table::rows().iter().filter_map(def).collect();
@@ -268,7 +269,9 @@ pub fn runtime_catalog(
     let mut defs = Vec::new();
     for def in keymap.catalog() {
         if seen.insert(def.command.key_text().into_owned()) {
-            let mut app = CommandDef::new(def.command.clone(), def.label.clone(), Scope::app()).with_dispatch(Dispatch::App);
+            // In the language of now: the keymap is made once.
+            let label = table::find(&def.command).map_or_else(|| def.label.clone(), |row| row.name().to_owned());
+            let mut app = CommandDef::new(def.command.clone(), label, Scope::app()).with_dispatch(Dispatch::App);
             app.defaults.clone_from(&def.defaults);
             defs.push(app);
         }
@@ -277,7 +280,7 @@ pub fn runtime_catalog(
     for item in bar.items() {
         if seen.insert(item.command.key_text().into_owned()) {
             // By its name: in a submenu, an entry may have a shorter one.
-            let label = table::find(&item.command).map_or_else(|| item.label.clone(), |row| row.name.to_owned());
+            let label = table::find(&item.command).map_or_else(|| item.label.clone(), |row| row.name().to_owned());
             defs.push(CommandDef::new(item.command.clone(), label, Scope::app()).with_dispatch(Dispatch::App));
         }
         let state = CommandState::new().enabled(item.enabled);
@@ -296,11 +299,11 @@ pub fn runtime_catalog(
     // The areas a view moves to, in the menu of its title: one command, named by where it goes.
     for (_, panel, _) in PANELS {
         for (_, area, label) in AREAS {
-            defs.push(CommandDef::new(move_panel(panel, area), *label, Scope::app()).with_dispatch(Dispatch::App));
+            defs.push(CommandDef::new(move_panel(panel, area), text(label), Scope::app()).with_dispatch(Dispatch::App));
         }
     }
     for (_, area, _) in AREAS {
-        defs.push(CommandDef::new(fold_area(area), "Fold", Scope::app()).with_dispatch(Dispatch::App));
+        defs.push(CommandDef::new(fold_area(area), tl!("Fold"), Scope::app()).with_dispatch(Dispatch::App));
     }
     let catalog = AppCatalog::new(defs, generation).ok();
     (catalog.map(|catalog| silenced.iter().fold(catalog, |catalog, id| catalog.replace_defaults(id.clone(), Vec::new()))), states)
@@ -444,7 +447,7 @@ fn entry(command: impl Into<CommandRef>) -> Node {
         let (name, says) = table::said(&command);
         return Node::Item(Item::new(command, name).tooltip(says));
     };
-    Node::Item(Item::new(command, row.short.unwrap_or(row.name)).tooltip(row.says))
+    Node::Item(Item::new(command, row.short().unwrap_or_else(|| row.name())).tooltip(row.says()))
 }
 
 /// The entries of a menu, in groups with a line between them; those that this window does not have are left out, and so is
@@ -473,29 +476,29 @@ pub fn menus(offers: &Offers) -> MenuBar {
         (Node::Item(item), Some(why)) => Node::Item(item.tooltip(why)),
         (node, _) => node,
     };
-    let file = vec![file, vec![or_why(EXPORT_DIAGRAM, offers.no_export)], entries(&[HOME, SETTINGS, "view.close_function"])];
+    let file = vec![file, vec![or_why(EXPORT_DIAGRAM, offers.no_export.map(text))], entries(&[HOME, SETTINGS, "view.close_function"])];
     let edit = vec![
         entries(&["history.undo", "history.redo"]),
         entries(&[CUT, COPY, PASTE, DUPLICATE, DELETE, RENAME]),
         vec![submenu(
-            "Select",
+            tl!("Select"),
             vec![entries(&[SELECT_ALL]), entries(&[SELECT_UPSTREAM, SELECT_DOWNSTREAM, SELECT_ALL_UPSTREAM, SELECT_ALL_DOWNSTREAM])],
         )],
         entries(&[QUICK_INSERT, WIRE, ARRANGE]),
         vec![
-            submenu("Surround with", vec![entries(&[SURROUND_MATCH, SURROUND_HANDLE, SURROUND_FOR, SURROUND_LOOP, SURROUND_EVENTS])]),
-            submenu("Structure", vec![entries(&[ADD_ARM, ADD_CARRY, ADD_CLAUSE]), entries(&[CONTINUE_ON_ERROR, PARALLEL])]),
+            submenu(tl!("Surround with"), vec![entries(&[SURROUND_MATCH, SURROUND_HANDLE, SURROUND_FOR, SURROUND_LOOP, SURROUND_EVENTS])]),
+            submenu(tl!("Structure"), vec![entries(&[ADD_ARM, ADD_CARRY, ADD_CLAUSE]), entries(&[CONTINUE_ON_ERROR, PARALLEL])]),
             entry(EXTRACT_FUNCTION),
         ],
         entries(&[FIND]),
         entries(&[FORMAT]),
     ];
     let in_windows = match entry(FUNCTIONS_IN_WINDOWS) {
-        Node::Item(item) if !offers.windows => Node::Item(item.tooltip(crate::catalog::NO_WINDOWS)),
+        Node::Item(item) if !offers.windows => Node::Item(item.tooltip(text(crate::catalog::NO_WINDOWS))),
         node => node,
     };
     let dock_all = match entry("view.dock_all") {
-        Node::Item(item) if offers.in_windows => Node::Item(item.tooltip(crate::catalog::DOCKED_BY_THE_MODE)),
+        Node::Item(item) if offers.in_windows => Node::Item(item.tooltip(text(crate::catalog::DOCKED_BY_THE_MODE))),
         node => node,
     };
     let views = offers.views().iter().map(|view| entry(set_view(view.as_str(), None))).collect();
@@ -504,7 +507,7 @@ pub fn menus(offers: &Offers) -> MenuBar {
         entries(&[PALETTE]),
         vec![
             submenu(
-                "Appearance",
+                tl!("Appearance"),
                 vec![
                     AREAS.iter().map(|(_, name, _)| entry(toggle_area(name))).collect(),
                     entries(&[DARK]),
@@ -512,8 +515,8 @@ pub fn menus(offers: &Offers) -> MenuBar {
                     entries(&["view.reset_layout"]),
                 ],
             ),
-            submenu("Editor", vec![views, vec![entry(set_view("text", Some("diagram"))), entry(set_view("panel", Some("diagram")))]]),
-            submenu("Canvas", vec![entries(&[VALUES, COLOR_BY_TYPE, "view.set_standard_view"]), entries(&[FIT, ZOOM_ACTUAL])]),
+            submenu(tl!("Editor"), vec![views, vec![entry(set_view("text", Some("diagram"))), entry(set_view("panel", Some("diagram")))]]),
+            submenu(tl!("Canvas"), vec![entries(&[VALUES, COLOR_BY_TYPE, "view.set_standard_view"]), entries(&[FIT, ZOOM_ACTUAL])]),
         ],
         panels(&["project", "palette", "search", "inspector"]).into_iter().chain([entry(TOGGLE_HELP)]).collect(),
         panels(&["run", "console", "problems"]),
@@ -521,7 +524,10 @@ pub fn menus(offers: &Offers) -> MenuBar {
         entries(&["view.operator_window"]),
     ];
     let run = vec![
-        [or_why(RUN, offers.no_run.as_ref().map(NoRun::said).as_deref())].into_iter().chain(entries(&[STOP, RECORD, REAL_TIME])).collect(),
+        [or_why(RUN, offers.no_run.as_ref().map(|why| why.said().to_string()).as_deref())]
+            .into_iter()
+            .chain(entries(&[STOP, RECORD, REAL_TIME]))
+            .collect(),
         entries(&["view.open_trace", OPEN_TRACE]),
         // It shows the panel, and never folds it as `View` does.
         vec![entry(REAL_HARDWARE), entry(show_panel("build"))],
@@ -533,12 +539,15 @@ pub fn menus(offers: &Offers) -> MenuBar {
         entries(&[CHECK_UPDATES, ABOUT]),
     ];
     MenuBar::new(vec![
-        Menu::new("File", groups(offers, file)).role(MenuRole::File),
-        Menu::new("Edit", groups(offers, edit)).role(MenuRole::Edit),
-        Menu::new("View", groups(offers, view)).role(MenuRole::View),
-        Menu::new("Go", groups(offers, vec![entries(&[BACK, FORWARD]), entries(&[DEFINITION, USES]), entries(&[NEXT_PROBLEM, PREVIOUS_PROBLEM])])),
-        Menu::new("Run", groups(offers, run)),
-        Menu::new("Help", groups(offers, help)).role(MenuRole::Help),
+        Menu::new(tl!("File"), groups(offers, file)).role(MenuRole::File),
+        Menu::new(tl!("Edit"), groups(offers, edit)).role(MenuRole::Edit),
+        Menu::new(tl!("View"), groups(offers, view)).role(MenuRole::View),
+        Menu::new(
+            tl!("Go"),
+            groups(offers, vec![entries(&[BACK, FORWARD]), entries(&[DEFINITION, USES]), entries(&[NEXT_PROBLEM, PREVIOUS_PROBLEM])]),
+        ),
+        Menu::new(tl!("Run"), groups(offers, run)),
+        Menu::new(tl!("Help"), groups(offers, help)).role(MenuRole::Help),
     ])
 }
 

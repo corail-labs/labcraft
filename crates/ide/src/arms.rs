@@ -3,6 +3,7 @@
 //! canvas ([`labcraft_editor::sources`]); then "Type it…", the field of notation 2.6. The list is that of quick insertion.
 
 use egui::{Key, Rect, RichText};
+use kit_i18n::tl;
 use labcraft_editor::Theme;
 use labcraft_editor::sources::{Group, Offer, bare, take_key};
 
@@ -44,10 +45,10 @@ pub enum Closed {
 /// The title of a group of the list, at rest.
 fn title_of(group: Group) -> &'static str {
     match group {
-        Group::Control => "Controls",
-        Group::Parameter => "Element parameters",
-        Group::Notifier => "Notifiers",
-        Group::Timeout => "Time",
+        Group::Control => tl!("Controls"),
+        Group::Parameter => tl!("Element parameters"),
+        Group::Notifier => tl!("Notifiers"),
+        Group::Timeout => tl!("Time"),
     }
 }
 
@@ -92,9 +93,9 @@ impl ArmList {
             width: WIDTH,
             least: height,
             most: height,
-            hint: "What the arm waits on",
-            foot: Some(("Type it…", None, chosen == rows.len())),
-            keys: &[("Enter", "add"), ("Esc", "close")],
+            hint: tl!("What the arm waits on"),
+            foot: Some((tl!("Type it…"), None, chosen == rows.len())),
+            keys: &[("Enter", tl!("add")), ("Esc", tl!("close"))],
         };
         let mut clicked = None;
         let shown = popup.show(ctx, &mut self.query, &mut self.focused, |ui| {
@@ -112,7 +113,7 @@ impl ArmList {
                 }
             }
             if rows.is_empty() {
-                let text = if rest { "No control or notifier without an arm" } else { "Nothing matches" };
+                let text = if rest { tl!("No control or notifier without an arm") } else { tl!("Nothing matches") };
                 ui.label(RichText::new(text).weak());
             }
         });

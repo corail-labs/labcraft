@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use kit_i18n::{Said, says};
 use labcraft_engine::view::Listed;
 use labcraft_panel::{Act, Element};
 use serde_json::{Map, Value};
@@ -40,7 +41,7 @@ pub struct OperatorWindow {
     /// What the panel draws, with the state of a gesture in progress.
     pub pane: labcraft_panel::Panel,
     /// Why the last value set was refused: the bar says it until the operator changes a value or a run starts (ide.md 9).
-    refusal: Option<String>,
+    refusal: Option<Said>,
     /// At the frame before, a value was typed and not entered yet.
     typing: bool,
     /// The elements merged last, and what they were merged from: merged again only when it changes, so that a `chart` of
@@ -71,10 +72,10 @@ pub enum Missing {
 
 impl Missing {
     /// What the bar says of it.
-    pub fn said(&self) -> String {
+    pub fn said(&self) -> Said {
         match self {
-            Missing::NoElement(input) => format!("Run: the input `{input}` has no default and no element on the panel"),
-            Missing::NotSet(input) => format!("Run: set `{input}` first: it has no default"),
+            Missing::NoElement(input) => says!("Run: the input `{input}` has no default and no element on the panel", input),
+            Missing::NotSet(input) => says!("Run: set `{input}` first: it has no default", input),
         }
     }
 }
@@ -96,13 +97,13 @@ impl OperatorWindow {
     }
 
     /// A value was refused: `why` is said in the bar.
-    pub fn refuse(&mut self, why: String) {
+    pub fn refuse(&mut self, why: Said) {
         self.refusal = Some(why);
     }
 
     /// Why the last value was refused, while the bar says it.
-    pub fn refusal(&self) -> Option<&str> {
-        self.refusal.as_deref()
+    pub fn refusal(&self) -> Option<&Said> {
+        self.refusal.as_ref()
     }
 
     /// The operator changes a value, or a run starts: what was refused is past.

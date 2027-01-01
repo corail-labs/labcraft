@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use egui::{RichText, TextWrapMode};
+use kit_i18n::{Said, says, tf, tl};
 use labcraft_engine::refusal::{Refusal, with_its_node};
 use labcraft_types::{Diagnostic, Node};
 use serde_json::Value;
@@ -14,20 +15,20 @@ pub enum NoRun {
     /// An error of the program: `Run` leads to it.
     Error(Arc<Refusal>),
     /// Something else, which no node shows.
-    Other(String),
+    Other(Said),
 }
 
 impl NoRun {
-    pub fn said(&self) -> String {
+    pub fn said(&self) -> Said {
         match self {
-            NoRun::Error(refusal) => format!("Run: {}", refusal.said),
+            NoRun::Error(refusal) => says!("Run: {why}", why = Said::message(refusal.said.clone())),
             NoRun::Other(why) => why.clone(),
         }
     }
 }
 
-impl From<String> for NoRun {
-    fn from(why: String) -> NoRun {
+impl From<Said> for NoRun {
+    fn from(why: Said) -> NoRun {
         NoRun::Other(why)
     }
 }
@@ -115,9 +116,12 @@ impl NotRun {
     }
 
     /// The code last: it says the least to who reads it.
-    pub fn said(&self) -> String {
-        let code = self.code().map(|code| format!(" ({code})")).unwrap_or_default();
-        format!("Not run: {}{code}", self.why)
+    pub fn said(&self) -> Said {
+        let why = Said::message(self.why.clone());
+        match self.code() {
+            Some(code) => says!("Not run: {why} ({code})", why, code),
+            None => says!("Not run: {why}", why),
+        }
     }
 
     /// Its line in the panel, in the colour of an error, the code weaker; `leads`, a click goes to the error. Whether it was
@@ -125,7 +129,7 @@ impl NotRun {
     pub fn show(&self, ui: &mut egui::Ui, leads: bool) -> bool {
         let mut line = egui::text::LayoutJob::default();
         let mut add = |text: RichText| text.append_to(&mut line, ui.style(), egui::FontSelection::Default, egui::Align::Center);
-        add(RichText::new(format!("Not run: {}", self.why)).color(ui.visuals().error_fg_color).strong());
+        add(RichText::new(tf!("Not run: {why}", why = kit_i18n::message(&self.why))).color(ui.visuals().error_fg_color).strong());
         if let Some(code) = self.code() {
             add(RichText::new(format!(" ({code})")).color(ui.visuals().weak_text_color()));
         }
@@ -134,6 +138,6 @@ impl NotRun {
             return false;
         }
         let button = egui::Button::new(line).frame(false).wrap_mode(TextWrapMode::Wrap);
-        ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Click to go to the error").clicked()
+        ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tl!("Click to go to the error")).clicked()
     }
 }

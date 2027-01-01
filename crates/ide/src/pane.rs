@@ -4,6 +4,7 @@
 //! functions are never saved with the layout.
 
 use craft_behavior::dock::{Floating, Layout, Node};
+use kit_i18n::{Said, en, says};
 use labcraft_engine::view::Opened;
 use serde::{Deserialize, Serialize};
 
@@ -34,18 +35,18 @@ pub enum Pane {
 }
 
 /// The views, which `View` shows and folds (`view.toggle_panel`), by the names of commands.md 6.7. Those of an area are in its
-/// order in the layout of ide.md 2.
+/// order in the layout of ide.md 2. The title is in English.
 pub const PANELS: &[(Pane, &str, &str)] = &[
-    (Pane::Project, "project", "Project"),
-    (Pane::Palette, "palette", "Palette"),
-    (Pane::Search, "search", "Search"),
-    (Pane::Build, "build", "Build"),
-    (Pane::Inspector, "inspector", "Inspector"),
-    (Pane::Agent, "agent", "Agent"),
-    (Pane::Problems, "problems", "Problems"),
-    (Pane::Run, "run", "Run"),
-    (Pane::Console, "console", "Console"),
-    (Pane::Debug, "debug", "Debug"),
+    (Pane::Project, "project", en!("Project")),
+    (Pane::Palette, "palette", en!("Palette")),
+    (Pane::Search, "search", en!("Search")),
+    (Pane::Build, "build", en!("Build")),
+    (Pane::Inspector, "inspector", en!("Inspector")),
+    (Pane::Agent, "agent", en!("Agent")),
+    (Pane::Problems, "problems", en!("Problems")),
+    (Pane::Run, "run", en!("Run")),
+    (Pane::Console, "console", en!("Console")),
+    (Pane::Debug, "debug", en!("Debug")),
 ];
 
 impl Pane {
@@ -60,12 +61,20 @@ impl Pane {
     }
 
     pub fn title(&self) -> String {
+        self.said_title().to_string()
+    }
+
+    /// [`Pane::title`] as a sentence kept takes it.
+    pub fn said_title(&self) -> Said {
         match self {
-            Pane::Start => "Start".to_owned(),
-            Pane::Centre => "No tab open".to_owned(),
-            Pane::Function(function) => function.clone(),
-            Pane::Type(file) => crate::search::type_of_file(file),
-            panel => PANELS.iter().find(|(pane, _, _)| pane == panel).map_or_else(String::new, |(_, _, title)| (*title).to_owned()),
+            Pane::Start => says!("Start"),
+            Pane::Centre => says!("No tab open"),
+            Pane::Function(function) => Said::as_it_is(function.clone()),
+            Pane::Type(file) => Said::as_it_is(crate::search::type_of_file(file)),
+            panel => {
+                let title = PANELS.iter().find(|(pane, _, _)| pane == panel).map_or("", |(_, _, title)| *title);
+                Said::kept_english(title)
+            }
         }
     }
 

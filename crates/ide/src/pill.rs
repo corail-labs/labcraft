@@ -5,6 +5,7 @@
 
 use craft_keymap::CommandRef;
 use egui::RichText;
+use kit_i18n::{tf, tl, tn};
 use kit_shell::status::Segment;
 use labcraft_editor::sources::in_front;
 use labcraft_engine::settings::{AI_POLICIES, forget_policy, kept_policy};
@@ -35,23 +36,27 @@ pub struct Pill {
 
 /// The segment of the top bar. `waiting`: the agent whose edit waits for the end of the gesture (architecture 12.5).
 pub fn segment(connected: &[Connected], waiting: Option<&str>) -> Segment {
+    let label = |policy: Policy| kit_i18n::text(policy.label());
     let segment = match (waiting, connected) {
-        (Some(agent), _) => Segment::new(format!("● {agent} waits for your gesture")).hover(format!(
-            "Its edit runs when your gesture ends, on what it gives; after {} s it gives up and changes nothing",
-            labcraft_engine::gesture::WAIT.as_secs()
+        (Some(agent), _) => Segment::new(tf!("● {agent} waits for your gesture", agent)).hover(tf!(
+            "Its edit runs when your gesture ends, on what it gives; after {seconds} s it gives up and changes nothing",
+            seconds = labcraft_engine::gesture::WAIT.as_secs()
         )),
-        (None, []) => Segment::new("No agent").hover("No AI agent is attached to this window"),
+        (None, []) => Segment::new(tl!("No agent")).hover(tl!("No AI agent is attached to this window")),
         (None, [one]) => match one.policy {
-            Some(policy) => Segment::new(format!("● {} · {}", one.signed, policy.label())).hover(format!(
-                "{} works on this project under the policy {}: click to change it",
-                one.signed,
-                policy.label()
+            Some(policy) => Segment::new(format!("● {} · {}", one.signed, label(policy))).hover(tf!(
+                "{agent} works on this project under the policy {policy}: click to change it",
+                agent = one.signed,
+                policy = label(policy)
             )),
-            None => Segment::new(format!("● {} asks to connect", one.signed)).hover("Answer in the dialog of the window"),
+            None => Segment::new(tf!("● {agent} asks to connect", agent = one.signed)).hover(tl!("Answer in the dialog of the window")),
         },
-        (None, many) => Segment::new(format!("● {} agents", many.len())).hover(
+        (None, many) => Segment::new(tn!(many.len(), "● {n} agent", "● {n} agents")).hover(
             many.iter()
-                .map(|agent| format!("{} · {}", agent.signed, agent.policy.map_or("asks to connect", Policy::label)))
+                .map(|agent| match agent.policy {
+                    Some(policy) => format!("{} · {}", agent.signed, label(policy)),
+                    None => tf!("{agent} · asks to connect", agent = agent.signed),
+                })
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),
@@ -82,8 +87,8 @@ impl Pill {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(kit_shell::dialog::width(ctx, 300.0));
                     if connected.is_empty() {
-                        ui.label(RichText::new("No agent").strong());
-                        ui.label(RichText::new("An MCP client started in this project with `labcraft-cli mcp` attaches here.").weak());
+                        ui.label(RichText::new(tl!("No agent")).strong());
+                        ui.label(RichText::new(tl!("An MCP client started in this project with `labcraft-cli mcp` attaches here.")).weak());
                     }
                     for (at, agent) in connected.iter().enumerate() {
                         if at > 0 {
@@ -92,7 +97,7 @@ impl Pill {
                         agent_rows(ui, agent, kept, &mut out);
                     }
                     ui.separator();
-                    if ui.button("AI settings…").clicked() {
+                    if ui.button(tl!("AI settings…")).clicked() {
                         out.push(Out::Settings);
                     }
                 });
@@ -118,25 +123,26 @@ fn agent_rows(ui: &mut egui::Ui, agent: &Connected, kept: &Value, out: &mut Vec<
     ui.horizontal(|ui| {
         ui.label(RichText::new(&agent.signed).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.small_button("Disconnect").clicked() {
+            if ui.small_button(tl!("Disconnect")).clicked() {
                 out.push(Out::Command(CommandRef::with_params(agents::DISCONNECT, json!({ "agent": agent.signed }))));
             }
         });
     });
     let Some(policy) = agent.policy else {
-        ui.label(RichText::new("Asks to connect: answer in the dialog of the window").weak());
+        ui.label(RichText::new(tl!("Asks to connect: answer in the dialog of the window")).weak());
         return;
     };
     let remembered = kept_policy(kept, &agent.client, &agent.project) == Some(policy.as_str());
     for choice in Policy::ALL {
-        let chosen = ui.radio(policy == choice, RichText::new(choice.label()).strong()).on_hover_text(choice.help()).clicked();
+        let name = RichText::new(kit_i18n::text(choice.label())).strong();
+        let chosen = ui.radio(policy == choice, name).on_hover_text(kit_i18n::text(choice.help())).clicked();
         if chosen && choice != policy {
             // A policy kept follows the change.
             out.push(Out::Command(set_policy(agent, choice, remembered)));
         }
     }
     let mut keep = remembered;
-    if ui.checkbox(&mut keep, "Remember for this client and this project").changed() {
+    if ui.checkbox(&mut keep, tl!("Remember for this client and this project")).changed() {
         out.push(if keep { Out::Command(set_policy(agent, policy, true)) } else { Out::Forget(forget_policy(kept, &agent.client, &agent.project)) });
     }
 }

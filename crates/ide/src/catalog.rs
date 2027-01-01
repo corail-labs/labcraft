@@ -2,6 +2,7 @@
 //! palette (ide.md 5), made from the registry of `engine` and the actions of the window.
 
 use craft_keymap::{CommandRef, Keymap};
+use kit_i18n::{en, tf, tl};
 use kit_shell::palette::{Entry, Param, State};
 use kit_shell::start;
 use labcraft_engine::registry;
@@ -20,16 +21,20 @@ pub const REPOSITORY: &str = "https://github.com/corail-labs/labcraft";
 pub struct HelpPage {
     /// Its command, whose name is the title of the page.
     pub command: &'static str,
-    /// What it takes the reader to, in one sentence, on the start page.
+    /// What it takes the reader to, in one sentence, on the start page, in English.
     pub line: &'static str,
     pub file: &'static str,
 }
 
 /// The help pages, in the order in which they are read.
 pub const HELP_PAGES: &[HelpPage] = &[
-    HelpPage { command: keys::HELP_EXAMPLE, line: "Five minutes: open a program, run it, read its result", file: "1-install-and-run-an-example.md" },
-    HelpPage { command: keys::HELP_PROGRAM, line: "Ten minutes: a few nodes, a few wires, a result", file: "2-draw-your-first-program.md" },
-    HelpPage { command: keys::HELP_PANEL, line: "What the person who runs the bench sees", file: "3-give-it-a-panel.md" },
+    HelpPage {
+        command: keys::HELP_EXAMPLE,
+        line: en!("Five minutes: open a program, run it, read its result"),
+        file: "1-install-and-run-an-example.md",
+    },
+    HelpPage { command: keys::HELP_PROGRAM, line: en!("Ten minutes: a few nodes, a few wires, a result"), file: "2-draw-your-first-program.md" },
+    HelpPage { command: keys::HELP_PANEL, line: en!("What the person who runs the bench sees"), file: "3-give-it-a-panel.md" },
 ];
 
 /// The help page that the command `id` opens.
@@ -53,7 +58,7 @@ pub fn page(version: &str, file: &str) -> String {
 
 /// The help pages, as the start page lists them.
 pub fn learn() -> Vec<start::Lesson> {
-    let shown = |page: &HelpPage| start::Lesson { name: table::name(page.command).to_owned(), line: page.line.to_owned() };
+    let shown = |page: &HelpPage| start::Lesson { name: table::name(page.command).to_owned(), line: kit_i18n::text(page.line).to_owned() };
     HELP_PAGES.iter().map(shown).collect()
 }
 
@@ -68,6 +73,7 @@ pub const EXAMPLES_MARK: (&str, &str) =
 /// A link of the examples of the start page (ide.md 10): a folder built into the app, which it opens whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Folder {
+    /// In English, as `line`.
     pub name: &'static str,
     /// What it is, in one sentence.
     pub line: &'static str,
@@ -82,7 +88,7 @@ pub struct Folder {
 pub struct Example {
     pub name: &'static str,
     pub level: Level,
-    /// What it does, in one sentence, beside what its level says.
+    /// What it does, in one sentence, in English, beside what its level says.
     pub line: &'static str,
     /// The file of the function to run, from the folder of the examples, with `/`.
     pub file: &'static str,
@@ -100,13 +106,13 @@ pub enum Level {
 }
 
 impl Level {
-    /// Its name, and what it needs.
+    /// Its name, and what it needs, in English.
     fn said(self) -> (&'static str, &'static str) {
         match self {
-            Level::FirstSteps => ("First steps", "no instrument"),
-            Level::OneInstrument => ("One instrument", "simulated"),
-            Level::WholeBench => ("A whole bench", "simulated"),
-            Level::RealDevices => ("Real devices", "or simulated ones"),
+            Level::FirstSteps => (en!("First steps"), en!("no instrument")),
+            Level::OneInstrument => (en!("One instrument"), en!("simulated")),
+            Level::WholeBench => (en!("A whole bench"), en!("simulated")),
+            Level::RealDevices => (en!("Real devices"), en!("or simulated ones")),
         }
     }
 }
@@ -121,57 +127,57 @@ impl Example {
 /// The links of the start page, in its order.
 pub const FOLDERS: &[Folder] = &[
     Folder {
-        name: "The examples",
-        line: "Seven examples, from a computation to a whole bench, and the functions that they use",
+        name: en!("The examples"),
+        line: en!("Seven examples, from a computation to a whole bench, and the functions that they use"),
         folder: EXAMPLES_FOLDER,
         holds: EXAMPLES,
     },
-    Folder { name: "The programs of the RFCs", line: "The programs that the RFCs of the language give", folder: "docs/rfc", holds: &[] },
+    Folder { name: en!("The programs of the RFCs"), line: en!("The programs that the RFCs of the language give"), folder: "docs/rfc", holds: &[] },
 ];
 
 /// The examples, from the simplest: the start page lists them, the window runs each on the bench this table says
 /// ([`simulation_of`]), and the test that runs them reads the same one.
 pub const EXAMPLES: &[Example] = &[
-    Example { name: "projectile", level: Level::FirstSteps, line: "Computes the flight of a ball", file: "projectile.lcf", simulation: None },
+    Example { name: "projectile", level: Level::FirstSteps, line: en!("Computes the flight of a ball"), file: "projectile.lcf", simulation: None },
     Example {
         name: "read_voltage",
         level: Level::OneInstrument,
-        line: "Reads the voltage of a multimeter",
+        line: en!("Reads the voltage of a multimeter"),
         file: "read_voltage.lcf",
         simulation: Some("<labcraft>/visa/sim/dmm-230V.toml"),
     },
     Example {
         name: "check_voltage",
         level: Level::OneInstrument,
-        line: "Checks the voltage of a multimeter against its limits",
+        line: en!("Checks the voltage of a multimeter against its limits"),
         file: "check_voltage.lcf",
         simulation: Some("<labcraft>/visa/sim/dmm-230V.toml"),
     },
     Example {
         name: "two_benches",
         level: Level::WholeBench,
-        line: "Measures with two multimeters at the same time",
+        line: en!("Measures with two multimeters at the same time"),
         file: "two_benches.lcf",
         simulation: Some("<labcraft>/visa/sim/two-dmm.toml"),
     },
     Example {
         name: "soak_bench",
         level: Level::WholeBench,
-        line: "Watches the current of a power supply on a front panel, until its Stop",
+        line: en!("Watches the current of a power supply on a front panel, until its Stop"),
         file: "soak_bench/soak_bench.lcf",
         simulation: Some("soak_bench/supply.toml"),
     },
     Example {
         name: "run_station",
         level: Level::WholeBench,
-        line: "Tests a product step by step: a multimeter, a power supply and relays",
+        line: en!("Tests a product step by step: a multimeter, a power supply and relays"),
         file: "run_station.lcf",
         simulation: Some("<labcraft>/visa/sim/bench.toml"),
     },
     Example {
         name: "first_bench",
         level: Level::RealDevices,
-        line: "Reads a Modbus server and a power supply on a serial port",
+        line: en!("Reads a Modbus server and a power supply on a serial port"),
         file: "first_bench.lcf",
         simulation: Some("first_bench.toml"),
     },
@@ -184,12 +190,16 @@ pub fn simulation_of(function: &str) -> Option<&'static str> {
 
 /// [`FOLDERS`], as the start page shows them; `in_memory`, on the web, where nothing is copied and nothing runs.
 pub fn folders(in_memory: bool) -> Vec<start::Example> {
-    let opened = if in_memory { "opened in this page, in memory" } else { "copied into your documents" };
-    let ready = if in_memory { "" } else { ", ready to run" };
+    let line = |folder: &Folder| {
+        let line = kit_i18n::text(folder.line);
+        if in_memory { tf!("{line}, opened in this page, in memory", line) } else { tf!("{line}, copied into your documents", line) }
+    };
+    let note =
+        if in_memory { tl!("one project, opened in this page, in memory") } else { tl!("one project, copied into your documents, ready to run") };
     let shown = |folder: &Folder| start::Example {
-        name: folder.name.to_owned(),
-        line: format!("{}, {opened}", folder.line),
-        note: if folder.holds.is_empty() { String::new() } else { format!("one project, {opened}{ready}") },
+        name: kit_i18n::text(folder.name).to_owned(),
+        line: line(folder),
+        note: if folder.holds.is_empty() { String::new() } else { note.to_owned() },
         levels: folder.holds.chunk_by(|one, next| one.level == next.level).filter_map(level).collect(),
     };
     FOLDERS.iter().map(shown).collect()
@@ -198,33 +208,33 @@ pub fn folders(in_memory: bool) -> Vec<start::Example> {
 /// Examples of one level, as the start page lists them.
 fn level(examples: &[Example]) -> Option<start::Level> {
     let (name, line) = examples.first()?.level.said();
-    let holds = examples.iter().map(|held| start::Held { name: held.name.to_owned(), line: held.line.to_owned() }).collect();
-    Some(start::Level { name: name.to_owned(), line: line.to_owned(), holds })
+    let holds = examples.iter().map(|held| start::Held { name: held.name.to_owned(), line: kit_i18n::text(held.line).to_owned() }).collect();
+    Some(start::Level { name: kit_i18n::text(name).to_owned(), line: kit_i18n::text(line).to_owned(), holds })
 }
 
 /// Why `project.download` does not run in a window whose project is on the disk: only a project held in memory, as on
 /// the web, is downloaded (ide.md 12).
-pub const DOWNLOAD_ON_DISK: &str = "web page only: here the files are on the disk";
+pub const DOWNLOAD_ON_DISK: &str = en!("web page only: here the files are on the disk");
 
 /// Why the web page exports no diagram: it holds the project in memory, and writes no file (ide.md 12).
-pub const EXPORT_IN_MEMORY: &str = "The desktop app exports a diagram: the web page writes no file";
+pub const EXPORT_IN_MEMORY: &str = en!("The desktop app exports a diagram: the web page writes no file");
 
 /// Why a function has no window of its own here (ide.md 9): the web page is one window of the browser, and Wayland does not say
 /// where windows are.
-pub const NO_WINDOWS: &str = "Every function in its window: not here, on a web page or on a desktop that does not place windows";
+pub const NO_WINDOWS: &str = en!("Every function in its window: not here, on a web page or on a desktop that does not place windows");
 
 /// Why a window is not docked while every function has its window (ide.md 9).
-pub const DOCKED_BY_THE_MODE: &str = "Every function has its window: turn that off, and each is a tab again";
+pub const DOCKED_BY_THE_MODE: &str = en!("Every function has its window: turn that off, and each is a tab again");
 
 /// Why a command that takes the tab shown does not run without one.
-pub const NO_TAB: &str = "Open a function or a type first";
+pub const NO_TAB: &str = en!("Open a function or a type first");
 
 /// The commands of the command palette: every command of the registry, and the rows of the table (`crate::table`) that are
 /// not one of them, each with its name, its key and its sentence. Without a project, only what opens one can run. Those that
 /// the window does not have are left out ([`Offers::has`]), and so are the commands about the agents where it connects none
 /// (ide.md 8), and those of the registry that are not built. With the project on the disk, `project.download` does not run ([`DOWNLOAD_ON_DISK`]).
 pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<Entry> {
-    const NO_PROJECT: &str = "Open a project first";
+    const NO_PROJECT: &str = en!("Open a project first");
     let opens = |id: &str| matches!(id, "project.new" | "project.open");
     let named = |command: &CommandRef, (name, says): (&str, &str), state: State| Entry {
         key: keys::key_of(keymap, command),
@@ -253,39 +263,39 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
                     | keys::NEW_ALIAS
             );
         let state = if !project && of_a_project {
-            State::Disabled(NO_PROJECT.to_owned())
+            State::Disabled(kit_i18n::text(NO_PROJECT).to_owned())
         } else if id == keys::FUNCTIONS_IN_WINDOWS && !offers.windows {
-            State::Disabled(NO_WINDOWS.to_owned())
+            State::Disabled(kit_i18n::text(NO_WINDOWS).to_owned())
         } else if let Some(why) = offers.no_export.filter(|_| id == keys::EXPORT_DIAGRAM) {
-            State::Disabled(why.to_owned())
+            State::Disabled(kit_i18n::text(why).to_owned())
         } else if id == "view.set_view" && !offers.tab_shown {
-            State::Disabled(NO_TAB.to_owned())
+            State::Disabled(kit_i18n::text(NO_TAB).to_owned())
         } else if let Some(why) = labcraft_engine::runs::not_enabled_here().filter(|_| matches!(id, keys::RUN | keys::STOP)) {
-            State::Disabled(why.to_owned())
+            State::Disabled(kit_i18n::message(why))
         } else if let Some(why) = offers.no_run.as_ref().filter(|why| id == keys::RUN && matches!(why, NoRun::Other(_))) {
-            State::Disabled(why.said())
+            State::Disabled(why.said().to_string())
         } else {
             State::Enabled
         };
         // An error of the program leaves `Run` lit: it leads there, and its hover says which.
-        let error = offers.no_run.as_ref().filter(|why| id == keys::RUN && matches!(why, NoRun::Error(_))).map(NoRun::said);
-        let says = error.as_deref().unwrap_or(row.says);
-        entries.push(Entry { given: row.params().cloned().unwrap_or_default(), ..named(&row.command, (row.name, says), state) });
+        let error = offers.no_run.as_ref().filter(|why| id == keys::RUN && matches!(why, NoRun::Error(_))).map(|why| why.said().to_string());
+        let says = error.as_deref().unwrap_or_else(|| row.says());
+        entries.push(Entry { given: row.params().cloned().unwrap_or_default(), ..named(&row.command, (row.name(), says), state) });
     }
     let built = |command: &&registry::Command| command.planned.is_none() && (offers.agents || !command.id.starts_with("agents."));
     for command in registry::commands().iter().filter(built) {
         let state = if command.id == keys::DOWNLOAD && !offers.in_memory {
-            State::Disabled(DOWNLOAD_ON_DISK.to_owned())
+            State::Disabled(kit_i18n::text(DOWNLOAD_ON_DISK).to_owned())
         } else if !project && !opens(command.id) {
-            State::Disabled(NO_PROJECT.to_owned())
+            State::Disabled(kit_i18n::text(NO_PROJECT).to_owned())
         } else if offers.in_windows && matches!(command.id, "view.dock" | "view.dock_all") {
-            State::Disabled(DOCKED_BY_THE_MODE.to_owned())
+            State::Disabled(kit_i18n::text(DOCKED_BY_THE_MODE).to_owned())
         } else if command.id == keys::SHOW_IN_PROJECT && !offers.tab_shown {
-            State::Disabled(NO_TAB.to_owned())
+            State::Disabled(kit_i18n::text(NO_TAB).to_owned())
         } else if command.id == keys::BACK && !offers.back {
-            State::Disabled(Way::Back.nowhere().to_owned())
+            State::Disabled(kit_i18n::message(Way::Back.nowhere()))
         } else if command.id == keys::FORWARD && !offers.forward {
-            State::Disabled(Way::Forward.nowhere().to_owned())
+            State::Disabled(kit_i18n::message(Way::Forward.nowhere()))
         } else {
             State::Enabled
         };
@@ -299,7 +309,7 @@ pub fn palette_entries(keymap: &Keymap, project: bool, offers: &Offers) -> Vec<E
                 text: schema.get("type").and_then(Value::as_str) == Some("string"),
             })
             .collect();
-        let said = table::row_of(command.id).map_or((command.label, command.summary), |row| (row.name, row.says));
+        let said = table::row_of(command.id).map_or_else(|| table::of_registry(command), |row| (row.name(), row.says()));
         entries.push(Entry { params, ..named(&CommandRef::new(command.id), said, state) });
     }
     entries

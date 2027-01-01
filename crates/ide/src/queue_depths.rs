@@ -2,6 +2,7 @@
 //! that has some, and never more than one call going, as `panel_values` reads the panel. A run without an open queue is asked every
 //! [`EVERY`], as its status is.
 
+use kit_i18n::{Said, counts, says};
 use serde_json::{Value, json};
 
 use crate::host::{Host, Reply};
@@ -21,7 +22,7 @@ pub struct QueueDepths {
     /// When to ask again, while no queue is open.
     next: f64,
     /// A line for each queue, in the order they were made.
-    lines: Vec<String>,
+    lines: Vec<Said>,
 }
 
 impl QueueDepths {
@@ -48,27 +49,28 @@ impl QueueDepths {
         wanted && !self.lines.is_empty()
     }
 
-    pub fn lines(&self) -> &[String] {
+    pub fn lines(&self) -> &[Said] {
         &self.lines
     }
 }
 
 /// `Queue readings: 2 of 8`, a queue made in a function called by its name too: `Queue helper.readings: 2 of 8`.
-fn lines(answer: &Value, function: &str) -> Vec<String> {
+fn lines(answer: &Value, function: &str) -> Vec<Said> {
     let open = answer.get("open").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let count = |value: &Value, key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
-    let mut lines: Vec<String> = open
+    let mut lines: Vec<Said> = open
         .iter()
         .take(SHOWN)
         .map(|queue| {
             let text = |key: &str| queue.get(key).and_then(Value::as_str).unwrap_or_default();
             let within = if text("function") == function { String::new() } else { format!("{}.", text("function")) };
-            format!("Queue {within}{}: {} of {}", text("node"), count(queue, "items"), count(queue, "capacity"))
+            let (queue_name, items, capacity) = (format!("{within}{}", text("node")), count(queue, "items"), count(queue, "capacity"));
+            says!("Queue {queue}: {items} of {capacity}", queue = queue_name, items, capacity)
         })
         .collect();
     let more = u64::try_from(open.len().saturating_sub(SHOWN)).unwrap_or(u64::MAX).saturating_add(count(answer, "open_more"));
     if more > 0 {
-        lines.push(format!("and {more} more"));
+        lines.push(counts!(more, "and {n} more", "and {n} more"));
     }
     lines
 }
@@ -84,11 +86,12 @@ mod tests {
             { "function": "two_loops", "node": "readings", "items": 2, "capacity": 8 },
             { "function": "lib.pipe", "node": "q", "items": 0, "capacity": 1 }
         ] });
-        assert_eq!(lines(&answer, "two_loops"), ["Queue readings: 2 of 8", "Queue lib.pipe.q: 0 of 1"]);
+        let english = |lines: Vec<Said>| lines.iter().map(Said::english).collect::<Vec<_>>();
+        assert_eq!(english(lines(&answer, "two_loops")), ["Queue readings: 2 of 8", "Queue lib.pipe.q: 0 of 1"]);
         assert!(lines(&json!({ "run": "r1", "ended": false, "made": 0, "open": [] }), "two_loops").is_empty());
         // 103 in the answer and 4 that it leaves out: 100 lines, and 7 more.
         let many = vec![json!({ "function": "f", "node": "q", "items": 1, "capacity": 1 }); 103];
-        let shown = lines(&json!({ "open": many, "open_more": 4 }), "f");
+        let shown = english(lines(&json!({ "open": many, "open_more": 4 }), "f"));
         assert_eq!((shown.len(), shown.last().map(String::as_str)), (101, Some("and 7 more")));
     }
 }

@@ -4,6 +4,7 @@
 //! elsewhere writes nothing.
 
 use egui::{Align2, FontId, Key, Rect, RichText, Vec2};
+use kit_i18n::{tf, tl};
 use labcraft_editor::FieldKind;
 use labcraft_editor::insertion::{Catalog, EntryKind};
 use labcraft_editor::sources::take_key;
@@ -127,9 +128,9 @@ impl PickList {
             width: WIDTH,
             least: height,
             most: height,
-            hint: "Search",
+            hint: tl!("Search"),
             foot: None,
-            keys: &[("Enter", "write"), ("Esc", "close")],
+            keys: &[("Enter", tl!("write")), ("Esc", tl!("close"))],
         };
         let mut clicked = None;
         let (values, current, typed) = (&self.values, &self.current, self.query.trim().to_owned());
@@ -140,7 +141,7 @@ impl PickList {
                         Some(value) => value.clone(),
                         None => continue,
                     },
-                    None => format!("Write {typed}"),
+                    None => tf!("Write {value}", value = typed),
                 };
                 let (rect, response) = list::row(ui, at == chosen, &value);
                 // The value it holds, in bold.
@@ -155,7 +156,7 @@ impl PickList {
                 }
             }
             if rows.is_empty() {
-                ui.label(RichText::new("Type a value").weak());
+                ui.label(RichText::new(tl!("Type a value")).weak());
             }
         });
         if shown.typed {

@@ -1,6 +1,7 @@
 //! The line between the two views of a split (ide.md 3, #627): dragged, it gives one view more room than the other; a
 //! double-click on it gives back the halves.
 
+use kit_i18n::{en, text};
 use labcraft_engine::view::window::HALVES;
 
 /// The least width of each view of a split, in pixels (ide.md 3, *(proposed)*).
@@ -8,7 +9,7 @@ pub const LEAST: f32 = 160.0;
 /// The width of the line that the pointer takes, between the two views.
 pub const GRIP: f32 = 6.0;
 /// The name of the line, for AccessKit and the tests of the window.
-pub const LABEL: &str = "Divider of the split";
+pub const LABEL: &str = en!("Divider of the split");
 
 /// What the user did with the line at this frame: the share of the first view of the split, as `view.set_view` takes
 /// it in `divider`.
@@ -47,7 +48,7 @@ pub fn places(rect: egui::Rect, share: f64) -> [egui::Rect; 3] {
 pub fn line(ui: &mut egui::Ui, id: egui::Id, rect: egui::Rect, grip: egui::Rect) -> Moved {
     let room = (rect.width() - GRIP).max(0.0);
     let response = ui.interact(grip, id, egui::Sense::click_and_drag());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, LABEL));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, text(LABEL)));
     // The share where the pointer holds the line, each view kept at its least width; to a ten-thousandth, which a JSON
     // number of the web page carries back unchanged and `view.get_state` shows short. A tab too narrow for both views
     // shows the halves whatever the share: a drag there moves nothing, and keeps the share for a wider tab.

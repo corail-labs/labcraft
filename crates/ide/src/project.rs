@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use craft_keymap::{CommandRef, Keymap};
 use egui::{Id, Key, Modifiers, RichText};
+use kit_i18n::{Said, counts, en, says, tf, tl};
 use kit_shell::icon::Icon;
 use kit_shell::lines::{self, Line, Place, Step, Tone};
 use labcraft_editor::insertion::Catalog;
@@ -16,16 +17,18 @@ use labcraft_engine::view::{Listed, ListedType, Opened, Published};
 use crate::context::{DELETE_KEY, RENAME_KEY, entry, leading, named};
 use crate::help_on::{self, On, Topic};
 use crate::pane::Pane;
-use crate::panels::{self, Asked, Callable, Callables, Makes, NewFunction, Renaming, counted};
+use crate::panels::{self, Asked, Callable, Callables, Makes, NewFunction, Renaming};
 use crate::refused::NoRun;
 use crate::search::{self, Sought};
 use crate::{keys, table};
 
 /// What the mark at the end of a line means.
-const IN_ITS_WINDOW: &str = "Open in a window of its own";
+const IN_ITS_WINDOW: &str = en!("Open in a window of its own");
 
 /// The key of the line **Shipped libraries**, which starts those of the lines that it holds.
 const SHIPPED: &str = "<shipped>";
+/// The name of that group.
+pub(crate) const SHIPPED_LIBRARIES: &str = en!("Shipped libraries");
 
 /// What a line is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,8 +55,8 @@ struct Held {
     key: String,
     place: Place,
     icon: Icon,
-    name: String,
-    note: Option<String>,
+    name: Said,
+    note: Option<Said>,
     tone: Tone,
     strong: bool,
 }
@@ -165,9 +168,9 @@ fn id_of(key: &str) -> Id {
 }
 
 impl Held {
-    fn new(what: What, key: String, depth: usize, icon: Icon, name: impl Into<String>) -> Held {
+    fn new(what: What, key: String, depth: usize, icon: Icon, name: Said) -> Held {
         let place = Place { depth, open: None, stop: true };
-        Held { what, key, place, icon, name: name.into(), note: None, tone: Tone::Plain, strong: false }
+        Held { what, key, place, icon, name, note: None, tone: Tone::Plain, strong: false }
     }
 
     /// The function of the project that this line is, by the key that [`Tree::function`] gives it.
@@ -185,7 +188,7 @@ impl Held {
     }
 
     /// A line that only says something: the name of a file over its functions, or that there is none.
-    fn title(depth: usize, icon: Icon, name: impl Into<String>) -> Held {
+    fn title(depth: usize, icon: Icon, name: Said) -> Held {
         let mut held = Held::new(What::Other, String::new(), depth, icon, name);
         held.place.stop = false;
         held.tone = Tone::Weak;
@@ -253,7 +256,7 @@ impl Tree {
         }
         let (name, path) = root_of(project, folder);
         // Its own state for each project.
-        let root = Held { strong: true, ..Held::new(What::Root, path.clone(), 0, Icon::Folder, name) };
+        let root = Held { strong: true, ..Held::new(What::Root, path.clone(), 0, Icon::Folder, Said::as_it_is(name)) };
         if !self.hold(root, true) {
             return;
         }
@@ -262,8 +265,8 @@ impl Tree {
                 1
             } else {
                 let joined = folders.join("/");
-                let held =
-                    Held { tone: Tone::Holder, ..Held::new(What::Folder(joined.clone()), key_of_folder(&path, &joined), 1, Icon::Folder, joined) };
+                let (what, key) = (What::Folder(joined.clone()), key_of_folder(&path, &joined));
+                let held = Held { tone: Tone::Holder, ..Held::new(what, key, 1, Icon::Folder, Said::as_it_is(joined)) };
                 if !self.hold(held, true) {
                     continue;
                 }
@@ -274,27 +277,28 @@ impl Tree {
                 // functions under it.
                 let alone = alone(file, &functions);
                 if !alone {
-                    self.held.push(Held::title(depth, Icon::File, file));
+                    self.held.push(Held::title(depth, Icon::File, Said::as_it_is(file.to_owned())));
                 }
                 for (at, listed) in functions {
                     self.held.push(Self::function(listed, at, if alone { depth } else { depth + 1 }));
                 }
             }
             for (at, listed) in types {
-                self.held.push(Held::new(What::Type(at), listed.file.clone(), depth, Icon::File, format!("type {}", listed.name)));
+                let name = says!("type {name}", name = &listed.name);
+                self.held.push(Held::new(What::Type(at), listed.file.clone(), depth, Icon::File, name));
             }
         }
         if view.functions.is_empty() {
-            self.held.push(Held::title(1, Icon::Diagram, "No function in this folder"));
+            self.held.push(Held::title(1, Icon::Diagram, says!("No function in this folder")));
         }
     }
 
     /// A function opens on its diagram: the icon of the view `Diagram`. One that does not draw says how many errors it has.
     fn function(listed: &Listed, at: usize, depth: usize) -> Held {
-        let mut held =
-            Held::new(What::Function(at), format!("{}#{}", listed.file, listed.function), depth, Icon::Diagram, own_name(&listed.function));
+        let name = Said::as_it_is(own_name(&listed.function).to_owned());
+        let mut held = Held::new(What::Function(at), format!("{}#{}", listed.file, listed.function), depth, Icon::Diagram, name);
         if !listed.drawable && listed.errors > 0 {
-            held.note = Some(format!("({})", counted(listed.errors, "error")));
+            held.note = Some(counts!(listed.errors, "({n} error)", "({n} errors)"));
             held.tone = Tone::Warn;
         }
         held
@@ -314,12 +318,14 @@ impl Tree {
         if libraries.is_empty() {
             return;
         }
-        let group = Held { tone: Tone::Holder, strong: true, ..Held::new(What::Other, SHIPPED.to_owned(), 0, Icon::Folder, "Shipped libraries") };
+        let name = Said::kept_english(SHIPPED_LIBRARIES);
+        let group = Held { tone: Tone::Holder, strong: true, ..Held::new(What::Other, SHIPPED.to_owned(), 0, Icon::Folder, name) };
         if !self.hold(group, false) {
             return;
         }
         for (library, mut callables) in libraries {
-            let held = Held { tone: Tone::Holder, ..Held::new(What::Other, format!("{SHIPPED}/{library}"), 1, Icon::Folder, library) };
+            let (key, name) = (format!("{SHIPPED}/{library}"), Said::as_it_is(library.to_owned()));
+            let held = Held { tone: Tone::Holder, ..Held::new(What::Other, key, 1, Icon::Folder, name) };
             if !self.hold(held, false) {
                 continue;
             }
@@ -327,7 +333,8 @@ impl Tree {
             callables.sort_by_key(|(_, callable)| (callable.kind == "type", callable.name.as_str()));
             for (at, callable) in callables {
                 let name = own_name(&callable.name);
-                let (icon, name) = if callable.kind == "type" { (Icon::File, format!("type {name}")) } else { (Icon::Diagram, name.to_owned()) };
+                let (icon, name) =
+                    if callable.kind == "type" { (Icon::File, says!("type {name}", name)) } else { (Icon::Diagram, Said::as_it_is(name.to_owned())) };
                 let mut held = Held::new(What::Callable(at), format!("{SHIPPED}/{}", callable.name), 2, icon, name);
                 // A primitive has nothing to open.
                 if callable.file.is_none() {
@@ -555,7 +562,7 @@ impl Tree {
     pub fn show(&mut self, ui: &mut egui::Ui, mut given: Given<'_>) -> Vec<Asked> {
         let view = given.view;
         let Some(folder) = &view.folder else {
-            ui.label(RichText::new("No folder open").weak());
+            ui.label(RichText::new(tl!("No folder open")).weak());
             return Vec::new();
         };
         let had = self.has_keyboard(ui.ctx());
@@ -635,15 +642,17 @@ impl Tree {
             None => false,
         };
         let detached = tab.as_ref().is_some_and(|tab| view.is_tab_detached(tab));
+        let (name, note) = (held.name.to_string(), held.note.as_ref().map(Said::to_string));
+        let in_its_window = kit_i18n::text(IN_ITS_WINDOW);
         let line = Line {
             depth: held.place.depth,
-            note: held.note.as_deref(),
+            note: note.as_deref(),
             tone: held.tone,
             strong: held.strong,
             open: held.place.open,
             shown,
-            mark: detached.then_some((Icon::DetachedMode, IN_ITS_WINDOW)),
-            ..Line::new(held.icon, &held.name)
+            mark: detached.then_some((Icon::DetachedMode, in_its_window)),
+            ..Line::new(held.icon, &name)
         };
         if !held.place.stop {
             lines::title(ui, rect, &line);
@@ -656,7 +665,7 @@ impl Tree {
             && let Some(mut says) = says(&held.what, given)
         {
             if detached {
-                says = format!("{says}\n{IN_ITS_WINDOW}");
+                says = format!("{says}\n{in_its_window}");
             }
             response = response.on_hover_text(says);
         }
@@ -684,8 +693,11 @@ impl Tree {
                         if let Some(Opened::Function(function)) = &tab {
                             let key = keys::key_of(given.keymap, &CommandRef::new(keys::RUN));
                             let chosen = match (given.can_run)(function) {
-                                Err(NoRun::Error(refusal)) => leading(ui, keys::RUN, key.as_deref(), &format!("Run: {}", refusal.said)),
-                                can => entry(ui, keys::RUN, key.as_deref(), can.map_err(|why| why.said())),
+                                Err(NoRun::Error(refusal)) => {
+                                    let why = tf!("Run: {why}", why = kit_i18n::message(&refusal.said));
+                                    leading(ui, keys::RUN, key.as_deref(), &why)
+                                }
+                                can => entry(ui, keys::RUN, key.as_deref(), can.map_err(|why| why.said().to_string())),
                             };
                             if chosen {
                                 asked.push(Asked::Run { function: function.clone() });
@@ -721,7 +733,7 @@ impl Tree {
             What::Callable(_) => {
                 response.context_menu(|ui| {
                     if let Some(tab) = &tab {
-                        if ui.button("Open").clicked() {
+                        if ui.button(tl!("Open")).clicked() {
                             asked.push(Asked::show(tab, false));
                             ui.close();
                         }
@@ -755,7 +767,7 @@ fn window_entry(ui: &mut egui::Ui, tab: &Opened, detached: bool, view: &Publishe
     if !detached {
         return entry(ui, "view.detach", None, Ok(())).then(|| Asked::OpenInWindow(tab.clone()));
     }
-    let can = if view.in_windows { Err(crate::catalog::DOCKED_BY_THE_MODE.to_owned()) } else { Ok(()) };
+    let can = if view.in_windows { Err(kit_i18n::text(crate::catalog::DOCKED_BY_THE_MODE).to_owned()) } else { Ok(()) };
     entry(ui, "view.dock", None, can).then(|| Asked::Command("view.dock".to_owned(), tab.params()))
 }
 
@@ -778,7 +790,7 @@ fn sought_of(held: &Held, callables: &Callables) -> Option<Sought> {
 /// `Help` of a line, what leads elsewhere last.
 fn help_entry(ui: &mut egui::Ui, held: &Held, given: &Given<'_>) -> Option<Asked> {
     let key = keys::key_of(given.keymap, &CommandRef::new(keys::HELP));
-    named(ui, table::HELP_HERE, key.as_deref(), Ok(())).then(|| Asked::Help(Box::new(topic_of(held, given.view, given.callables))))
+    named(ui, kit_i18n::text(table::HELP_HERE), key.as_deref(), Ok(())).then(|| Asked::Help(Box::new(topic_of(held, given.view, given.callables))))
 }
 
 /// What the help says of a line: a function or a type, a folder, a shipped library, or the panel itself.
@@ -795,7 +807,7 @@ fn topic_of(held: &Held, view: &Published, callables: &Callables) -> Topic {
             known.map_or_else(|| Topic::Callable { name: listed.name.clone(), file: Some(listed.file.clone()) }, Topic::callable)
         }),
         What::Callable(at) => callables.list.get(*at).map_or_else(panel, Topic::callable),
-        What::Other => Topic::Library(held.name.clone()),
+        What::Other => Topic::Library(held.name.english()),
     }
 }
 
@@ -804,7 +816,7 @@ pub fn new_menu(ui: &mut egui::Ui, folder: &str, new: &mut NewFunction) {
     if entry(ui, "function.create", None, Ok(())) {
         new.open(folder, Makes::Function);
     }
-    ui.menu_button(table::NEW_TYPE, |ui| {
+    ui.menu_button(kit_i18n::text(table::NEW_TYPE), |ui| {
         for (id, makes) in [(keys::NEW_STRUCT, panels::STRUCT), (keys::NEW_ENUM, panels::ENUM), (keys::NEW_ALIAS, Makes::Alias)] {
             if entry(ui, id, None, Ok(())) {
                 new.open(folder, makes);
@@ -857,7 +869,10 @@ fn says(what: &What, given: &Given<'_>) -> Option<String> {
         What::Root => given.view.folder.as_deref().map(|folder| root_of(given.project, folder).1),
         What::Folder(folder) => Some(folder.clone()),
         What::Function(at) => given.view.functions.get(*at).map(|listed| format!("{}\n{}", listed.function, listed.file)),
-        What::Type(at) => given.view.types.get(*at).map(|listed| format!("type {}\n{}", Pane::Type(listed.file.clone()).title(), listed.file)),
+        What::Type(at) => given.view.types.get(*at).map(|listed| {
+            let name = tf!("type {name}", name = Pane::Type(listed.file.clone()).title());
+            format!("{name}\n{}", listed.file)
+        }),
         What::Callable(at) => given.callables.list.get(*at).map(Callable::help),
         What::Other => None,
     }

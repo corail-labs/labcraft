@@ -4,6 +4,7 @@
 
 use craft_keymap::CommandRef;
 use craft_menu::{Item, ItemKind};
+use kit_i18n::{en, tf, tl};
 use kit_shell::icon::Icon;
 use kit_shell::planned::{self, Row, Sketch, Way};
 use labcraft_engine::view::Published;
@@ -14,7 +15,7 @@ use crate::bars::icon_of;
 use crate::pane::Pane;
 use crate::{Ide, keys, panels, table};
 
-/// A panel to come.
+/// A panel to come. Its texts are in English.
 struct Planned {
     pane: Pane,
     will: &'static [&'static str],
@@ -32,48 +33,48 @@ struct Planned {
 const PLANNED: &[Planned] = &[
     Planned {
         pane: Pane::Build,
-        will: &["Make a program that starts without LabCraft.", "Keep a list of targets: each says where the program runs."],
-        today: "Open the front panel in a window of its own: the person who runs the bench sees the panel, and nothing else.",
+        will: &[en!("Make a program that starts without LabCraft."), en!("Keep a list of targets: each says where the program runs.")],
+        today: en!("Open the front panel in a window of its own: the person who runs the bench sees the panel, and nothing else."),
         ways: &["view.operator_window"],
         without: "",
         link: "https://github.com/corail-labs/labcraft/issues/932",
         sketch: Sketch {
-            says: "a list of three targets, a bench PC, a Linux box and an embedded board",
+            says: en!("a list of three targets, a bench PC, a Linux box and an embedded board"),
             rows: &[
-                Row::Card { name: "Bench PC", detail: "Windows · soak_bench.exe", there: true },
-                Row::Card { name: "Linux box", detail: "Linux · soak_bench", there: false },
-                Row::Card { name: "Embedded board", detail: "later", there: false },
+                Row::Card { name: en!("Bench PC"), detail: "Windows · soak_bench.exe", there: true },
+                Row::Card { name: en!("Linux box"), detail: "Linux · soak_bench", there: false },
+                Row::Card { name: en!("Embedded board"), detail: en!("later"), there: false },
             ],
         },
     },
     Planned {
         pane: Pane::Debug,
-        will: &["Stop a run at a node, then go on step by step.", "Watch a value while the program runs."],
+        will: &[en!("Stop a run at a node, then go on step by step."), en!("Watch a value while the program runs.")],
         today: "",
         ways: &[keys::VALUES, "view.open_trace"],
         without: "",
         link: "https://github.com/corail-labs/labcraft/issues/933",
         sketch: Sketch {
-            says: "three values watched, each with a red dot",
+            says: en!("three values watched, each with a red dot"),
             rows: &[Row::Value("raw", 0.14), Row::Value("voltage", 0.18), Row::Value("in_range", 0.1)],
         },
     },
     Planned {
         pane: Pane::Agent,
-        will: &["Talk with an AI agent here, in the window.", "See what it changes on the diagram, and undo it."],
-        today: "An agent such as Claude Code or Codex can already read and edit this project, beside you, from its own window.",
+        will: &[en!("Talk with an AI agent here, in the window."), en!("See what it changes on the diagram, and undo it.")],
+        today: en!("An agent such as Claude Code or Codex can already read and edit this project, beside you, from its own window."),
         ways: &[keys::CONNECT_AGENT],
-        without: "An agent such as Claude Code or Codex can already read and edit a project, beside you, from its own window: connect it from \
-                  the LabCraft app of your computer.",
+        without: en!("An agent such as Claude Code or Codex can already read and edit a project, beside you, from its own window: connect it from \
+             the LabCraft app of your computer."),
         link: "https://github.com/corail-labs/labcraft/issues/788",
         sketch: Sketch {
-            says: "a question, its answer, and a field to ask the next one",
-            rows: &[Row::Said(0.6), Row::Line(0.8), Row::Line(0.68), Row::Line(0.48), Row::Field("Ask an agent…")],
+            says: en!("a question, its answer, and a field to ask the next one"),
+            rows: &[Row::Said(0.6), Row::Line(0.8), Row::Line(0.68), Row::Line(0.48), Row::Field(en!("Ask an agent…"))],
         },
     },
 ];
 
-/// What the panel to come of `pane` will do, for its help; empty for a panel that is there.
+/// What the panel to come of `pane` will do, for its help, in English; empty for a panel that is there.
 pub(crate) fn will(pane: &Pane) -> &'static [&'static str] {
     PLANNED.iter().find(|planned| planned.pane == *pane).map_or(&[], |planned| planned.will)
 }
@@ -88,8 +89,8 @@ fn at_work(connected: &[Connected]) -> Option<String> {
     let names: Vec<&str> = connected.iter().filter(|agent| agent.policy.is_some()).map(|agent| agent.signed.as_str()).collect();
     match names.as_slice() {
         [] => None,
-        [one] => Some(format!("{one} is connected: it works on this project beside you, from its own window.")),
-        many => Some(format!("{} are connected: they work on this project beside you, from their own windows.", many.join(", "))),
+        [one] => Some(tf!("{agent} is connected: it works on this project beside you, from its own window.", agent = one)),
+        many => Some(tf!("{agents} are connected: they work on this project beside you, from their own windows.", agents = many.join(", "))),
     }
 }
 
@@ -97,17 +98,17 @@ impl Ide {
     /// Why the command of a button does nothing now, and whether what it turns on is on: as its entry in the menus says.
     fn state_of(&self, items: &[&Item], command: &CommandRef, view: &Published) -> (Option<String>, Option<bool>) {
         if command.id == keys::DEFINITION {
-            return (self.definition(view).err(), None);
+            return (self.definition(view).err().map(|why| why.to_string()), None);
         }
         let Some(item) = items.iter().find(|item| item.command == *command) else { return (None, None) };
         let refused = (!item.enabled).then(|| match command.id.as_str() {
-            keys::CONNECT_AGENT => "Its window is open already".to_owned(),
+            keys::CONNECT_AGENT => tl!("Its window is open already").to_owned(),
             // A function is shown: the reason is that of its button in the toolbar (#1451).
             "view.operator_window" => match self.target(view).function.as_deref() {
-                Some(function) => crate::no_operator_window(view, function).unwrap_or("Open a function first").to_owned(),
-                None => "Open a function first".to_owned(),
+                Some(function) => crate::no_operator_window(view, function).map_or_else(|| tl!("Open a function first"), kit_i18n::text).to_owned(),
+                None => tl!("Open a function first").to_owned(),
             },
-            _ => "Open a function first".to_owned(),
+            _ => tl!("Open a function first").to_owned(),
         });
         let on = match item.kind {
             ItemKind::Check(on) => Some(on),
@@ -128,26 +129,38 @@ impl Ide {
         let working = at_work(&self.agent_view.connected).filter(|_| *pane == Pane::Agent);
         let mut ways = Vec::new();
         if working.is_some() {
-            let says = "Change what an agent may do, or disconnect it";
-            ways.push(Way { icon: None, name: "Agents connected…", key: None, says, on: None, refused: None });
+            let says = tl!("Change what an agent may do, or disconnect it");
+            ways.push(Way { icon: None, name: tl!("Agents connected…"), key: None, says, on: None, refused: None });
         }
         let first = ways.len();
         for ((id, command), ((refused, on), key)) in commands.iter().zip(&states) {
             let (name, says) = table::said(command);
             ways.push(Way { icon: icon(id), name, key: key.as_deref(), says, on: *on, refused: refused.as_deref() });
         }
-        let today = if commands.is_empty() { shown.without } else { shown.today };
+        let today = kit_i18n::text(if commands.is_empty() { shown.without } else { shown.today });
         let title = pane.title();
+        let will: Vec<&str> = shown.will.iter().map(|sentence| kit_i18n::text(sentence)).collect();
+        let rows: Vec<Row<'_>> = shown
+            .sketch
+            .rows
+            .iter()
+            .map(|row| match *row {
+                Row::Field(hint) => Row::Field(kit_i18n::text(hint)),
+                Row::Card { name, detail, there } => Row::Card { name: kit_i18n::text(name), detail: kit_i18n::text(detail), there },
+                other => other,
+            })
+            .collect();
+        let sketch = Sketch { says: kit_i18n::text(shown.sketch.says), rows: &rows };
         let asked = planned::show(
             ui,
             &planned::Planned {
                 icon: icon_of(pane),
                 name: &title,
-                will: shown.will,
+                will: &will,
                 today: working.as_deref().unwrap_or(today),
                 ways: &ways,
                 link: shown.link,
-                sketch: &shown.sketch,
+                sketch: &sketch,
             },
         )?;
         match asked {

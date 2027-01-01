@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use kit_i18n::tl;
 use labcraft_diagram::{ARRAY, FIRST_EVENT, Head, StructureKind};
 use labcraft_edit::{TypeKind, VariantShape, element_of, match_arms, of_function_output, of_type};
 use labcraft_editor::insertion::{Catalog, Wanted};
@@ -59,11 +60,11 @@ fn type_kind(wanted: &Wanted, catalog: &Catalog, library: &str) -> TypeKind {
 /// What a structure takes, as the list says it where one is greyed.
 pub fn looks_at(kind: StructureKind) -> &'static str {
     match kind {
-        StructureKind::Handle => "A `handle` looks at an error",
-        StructureKind::For => "A `for` goes over an array",
-        StructureKind::Events => "An `events` waits on a notifier",
-        StructureKind::Loop => "A `loop` takes no value: draw it on the empty canvas",
-        StructureKind::Match => "A `match` looks at a boolean, an integer without a unit, a text or an enumeration",
+        StructureKind::Handle => tl!("A `handle` looks at an error"),
+        StructureKind::For => tl!("A `for` goes over an array"),
+        StructureKind::Events => tl!("An `events` waits on a notifier"),
+        StructureKind::Loop => tl!("A `loop` takes no value: draw it on the empty canvas"),
+        StructureKind::Match => tl!("A `match` looks at a boolean, an integer without a unit, a text or an enumeration"),
     }
 }
 

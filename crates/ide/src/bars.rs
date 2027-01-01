@@ -10,6 +10,7 @@ use craft_ui_contract::runtime::drag::{self, DragPreview, DropMark, DropTarget, 
 use craft_ui_contract::runtime::env::{Env, Label};
 use craft_ui_panels::docking::PanelDrag;
 use egui::Rect;
+use kit_i18n::{Said, en, says, text, tf, tl};
 use kit_shell::icon::Icon;
 use kit_shell::icon_bar::{self, Item};
 use kit_shell::key::Hover;
@@ -90,16 +91,16 @@ impl Ide {
     /// The toggles of the areas, for the top bar.
     pub(crate) fn area_toggles(&self) -> Vec<AreaToggle> {
         let zones = self.areas.zones(self.workspace.layout());
-        let toggle = |(area, name, label): &(Area, &str, &str)| AreaToggle {
+        let toggle = |(area, name, label): &(Area, &'static str, &'static str)| AreaToggle {
             icon: match area {
                 Area::Left => Icon::AreaLeft,
                 Area::Bottom => Icon::AreaBottom,
                 Area::Right => Icon::AreaRight,
             },
-            name: (*label).to_owned(),
+            name: text(label).to_owned(),
             says: table::said(&keys::toggle_area(name)).1.to_owned(),
             key: keys::key_of(&self.keymap, &keys::toggle_area(name)),
-            shown: if zones.zone(*area).views.is_empty() { Err(no_view(label)) } else { Ok(!self.areas.is_folded(*area)) },
+            shown: if zones.zone(*area).views.is_empty() { Err(no_view(label).to_string()) } else { Ok(!self.areas.is_folded(*area)) },
         };
         AREAS.iter().map(toggle).collect()
     }
@@ -109,6 +110,7 @@ impl Ide {
         let item = |pane: &Pane| {
             let badge = (*pane == Pane::Problems).then(|| panels::badge(view.errors, self.lasting.len())).flatten();
             let item = Item {
+                id: pane.panel_name().unwrap_or_default().to_owned(),
                 icon: icon_of(pane),
                 name: pane.title(),
                 says: pane.panel_name().map_or("", |name| table::said(&keys::show_panel(name)).1).to_owned(),
@@ -134,15 +136,15 @@ impl Ide {
         let frame = egui::Frame::new().fill(Tokens::of(ui.ctx()).window);
         let mut commands = Vec::new();
         let sides = [
-            (egui::Panel::left("ide-bar-left"), "Left bar", [Area::Left, Area::Bottom].as_slice()),
-            (egui::Panel::right("ide-bar-right"), "Right bar", &[Area::Right]),
+            (egui::Panel::left("ide-bar-left"), en!("Left bar"), [Area::Left, Area::Bottom].as_slice()),
+            (egui::Panel::right("ide-bar-right"), en!("Right bar"), &[Area::Right]),
         ];
         // The column has the left one alone (ide.md 9).
         for (side, name, served) in sides.into_iter().filter(|(_, _, served)| served.iter().any(|area| self.areas.has(*area))) {
             let (panes, items): (Vec<Pane>, Vec<Item>) = served.iter().flat_map(|area| self.items(&zones, *area, view)).unzip();
             side.frame(frame).resizable(false).show_separator_line(false).exact_size(icon_bar::WIDTH).show(ui, |ui| {
                 let named = |at: usize| panes.get(at).and_then(Pane::panel_name);
-                match icon_bar::show(ui, name, &items, !self.areas.off().is_empty()) {
+                match icon_bar::show(ui, text(name), &items, !self.areas.off().is_empty()) {
                     Some(icon_bar::Answer::Clicked(at)) => commands.extend(named(at).map(keys::toggle_panel)),
                     Some(icon_bar::Answer::Kept(at)) => commands.extend(named(at).map(keys::toggle_icon)),
                     Some(icon_bar::Answer::Reset) => commands.push(CommandRef::new("view.reset_bar")),
@@ -170,9 +172,10 @@ impl Ide {
     }
 }
 
-/// Why an area has nothing to show, and how to give it a view.
-pub(crate) fn no_view(area: &str) -> String {
-    format!("{area}: no view in it. Drag the icon of a view there, or choose Move to in the menu of a view")
+/// Why an area has nothing to show, and how to give it a view; `area` is its label of [`AREAS`].
+pub(crate) fn no_view(area: &'static str) -> Said {
+    let (area, move_to) = (Said::kept_english(area), says!("Move to"));
+    says!("{area}: no view in it. Drag the icon of a view there, or choose {move_to} in the menu of a view", area, move_to)
 }
 
 /// What the menu of a view does, from the header of the left or the right area or from a tab of the bottom one: the moves to
@@ -207,29 +210,29 @@ pub(crate) fn header(ui: &mut egui::Ui, view: &Pane, area: Area, areas: &Areas, 
     let Head { keyed, add, own } = head;
     let (moves, fold) = menu_of(view.panel_name().unwrap_or_default(), area, areas);
     let title = view.title();
-    let folds = format!("Fold {title}");
+    let folds = tf!("Fold {title}", title);
     let mut actions: Vec<Action<'_>> = own
         .iter()
         .map(|(icon, command, can)| {
             let (name, says) = table::said(command);
-            let hover = can.map_or_else(Hover::from, |()| Hover::new(name, None).says(says));
+            let hover = can.map_or_else(|why| Hover::from(text(why)), |()| Hover::new(name, None).says(says));
             Action { icon: *icon, name, hover, enabled: can.is_ok() }
         })
         .collect();
-    actions.extend(fold.as_ref().map(|_| Action { icon: Icon::Fold, name: &folds, hover: "Fold".into(), enabled: true }));
+    actions.extend(fold.as_ref().map(|_| Action { icon: Icon::Fold, name: &folds, hover: tl!("Fold").into(), enabled: true }));
     let mut row = |ui: &mut egui::Ui, label: &str, can: Result<(), &str>, command: &CommandRef| {
-        if context::named(ui, label, None, can.map_err(str::to_owned)) {
+        if context::named(ui, label, None, can.map_err(|why| text(why).to_owned())) {
             commands.push(command.clone());
         }
     };
-    let shown = panel_header::show(ui, &title, keyed, &actions, add, |ui| {
+    let shown = panel_header::show(ui, view.panel_name().unwrap_or_default(), &title, keyed, &actions, add, |ui| {
         own.iter().for_each(|(_, command, can)| row(ui, table::said(command).0, *can, command));
         if !own.is_empty() {
             ui.separator();
         }
-        ui.menu_button("Move to", |ui| moves.iter().for_each(|(label, command)| row(ui, label, Ok(()), command)));
+        ui.menu_button(tl!("Move to"), |ui| moves.iter().for_each(|(label, command)| row(ui, text(label), Ok(()), command)));
         if let Some(fold) = &fold {
-            row(ui, "Fold", Ok(()), fold);
+            row(ui, tl!("Fold"), Ok(()), fold);
         }
     });
     // The fold is after the commands of the view.

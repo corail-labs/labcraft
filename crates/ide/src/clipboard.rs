@@ -3,6 +3,7 @@
 //! paste puts the text of the clipboard into the frame (`fragment.paste`) under the pointer, or in the middle of what the
 //! view shows of the frame (decision of the owner, 2026-11-17).
 
+use kit_i18n::{Said, says};
 use labcraft_engine::view::Published;
 use serde_json::{Value, json};
 
@@ -46,7 +47,7 @@ impl Ide {
         let file = file_of(view, function).or_else(|| shipped().filter(|_| clip == Clip::Copy));
         let Some(file) = file else { return };
         if selection.nodes.is_empty() {
-            self.say("Copy, cut and duplicate take the nodes selected: select one or more nodes");
+            self.say(says!("Copy, cut and duplicate take the nodes selected: select one or more nodes"));
             return;
         }
         // Duplicate counts from the corner of the selection, as the copy does, and pastes into the frame of the nodes.
@@ -55,11 +56,11 @@ impl Ide {
         let frame = canvas.and_then(|canvas| canvas.selection_frame(&selection));
         let corner = match (clip, corner) {
             (Clip::Duplicate, _) if frame.is_none() => {
-                self.say("Duplicate takes nodes of one frame: select nodes of one arm, one loop or the function");
+                self.say(says!("Duplicate takes nodes of one frame: select nodes of one arm, one loop or the function"));
                 return;
             }
             (Clip::Duplicate, None) => {
-                self.say("Duplicate: the nodes selected are not drawn yet");
+                self.say(says!("Duplicate: the nodes selected are not drawn yet"));
                 return;
             }
             (_, corner) => corner.unwrap_or_default(),
@@ -75,7 +76,7 @@ impl Ide {
         let Some(window) = view.window_of(function) else { return };
         let shown = canvas_shown(window, &self.settings);
         let Some((within, (x, y))) = self.drawn.get(function).and_then(|drawn| drawn.canvas.paste_at(&shown, pointer)) else {
-            self.say("Paste: the function is not drawn yet");
+            self.say(says!("Paste: the function is not drawn yet"));
             return;
         };
         let reply = host.send("fragment.paste", crate::insert::within(json!({ "file": file, "text": text, "at": [x, y] }), &within));
@@ -95,11 +96,11 @@ impl Ide {
                 Ok(Some(text)) => text,
                 // Nothing goes on the clipboard, and nothing is cut, without the text of the copy.
                 Ok(None) => {
-                    self.say_about(&function, format!("{function}: the copy gave no text"));
+                    self.say_about(&function, says!("{function}: the copy gave no text", function = &function));
                     continue;
                 }
                 Err(error) => {
-                    self.say_about(&function, format!("{function}: {}", error.message));
+                    self.say_about(&function, says!("{function}: {why}", function = &function, why = Said::message(error.message)));
                     continue;
                 }
             };
@@ -130,7 +131,7 @@ impl Ide {
         for (function, reply) in std::mem::take(&mut self.pasting) {
             match reply.take() {
                 None => self.pasting.push((function, reply)),
-                Some(Err(error)) => self.say_about(&function, format!("{function}: {}", error.message)),
+                Some(Err(error)) => self.say_about(&function, says!("{function}: {why}", function = &function, why = Said::message(error.message))),
                 // What was pasted is the selection, as the nodes moved by a drag are (notation 2.6).
                 Some(Ok(result)) => {
                     let nodes = pasted_nodes(&result);
@@ -150,10 +151,10 @@ impl Ide {
         let asked = self.paste_asked.as_ref()?;
         // Checked first: a frame can come long after the ask, with a Ctrl+V meant for a field.
         if self.now - asked.since > PASTE_WAIT {
-            const NO_TEXT: &str = "Paste: the clipboard holds no text";
+            let no_text = says!("Paste: the clipboard holds no text");
             match self.paste_asked.take()?.into {
-                PasteInto::Canvas { function, .. } => self.say_about(&function, NO_TEXT),
-                PasteInto::Text(_) => self.say(NO_TEXT),
+                PasteInto::Canvas { function, .. } => self.say_about(&function, no_text),
+                PasteInto::Text(_) => self.say(no_text),
             }
             return None;
         }

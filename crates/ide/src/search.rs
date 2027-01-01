@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use craft_keymap::{CommandRef, Keymap};
 use egui::{Id, Key, RichText};
+use kit_i18n::{Said, counts, en, says, tf, tl, tn};
 use kit_shell::icon::{self, Icon};
 use kit_shell::lines::{self, Line, Place, Step, Tone};
 use kit_shell::theme::Tokens;
@@ -16,7 +17,7 @@ use labcraft_types::Node;
 use serde_json::{Map, Value, json};
 
 use crate::host::{Host, Reply};
-use crate::panels::{Asked, Callable, call_of, counted};
+use crate::panels::{Asked, Callable, call_of};
 use crate::structures::library_of;
 use crate::{keys, table};
 
@@ -28,9 +29,12 @@ const MOST_UNREAD: usize = 200;
 const COMING_SECONDS: f64 = 10.0;
 /// How long after the last letter typed the search is asked *(proposed)*.
 pub(crate) const TYPING_SECONDS: f64 = 0.15;
-/// The kinds of what is found: as `project.search` names them, as the view does, and their icon.
-const KINDS: [(&str, &str, Icon); 3] =
-    [("name", "Names", Icon::Name), ("constant", "Constants", Icon::Constant), ("documentation", "Documentation", Icon::Documentation)];
+/// The kinds of what is found: as `project.search` names them, as the view does, in English, and their icon.
+const KINDS: [(&str, &str, Icon); 3] = [
+    ("name", en!("Names"), Icon::Name),
+    ("constant", en!("Constants"), Icon::Constant),
+    ("documentation", en!("Documentation"), Icon::Documentation),
+];
 
 /// A text looked for, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,16 +72,6 @@ impl Query {
 enum Looked {
     Uses(Sought),
     Text(Query),
-}
-
-impl Looked {
-    /// How the view calls one of them.
-    fn noun(&self) -> &'static str {
-        match self {
-            Looked::Uses(_) => "use",
-            Looked::Text(_) => "result",
-        }
-    }
 }
 
 /// What is looked for, as `project.uses` names it.
@@ -123,7 +117,7 @@ impl Sought {
     fn name(&self) -> String {
         match self {
             Sought::Function(name) | Sought::Type(name) => name.clone(),
-            Sought::Element { function, element } => format!("{element} of {function}"),
+            Sought::Element { function, element } => tf!("{element} of {function}", element, function),
         }
     }
 
@@ -197,11 +191,11 @@ impl Part {
     }
 
     /// What the status bar says when a line clicked in `Search` names something that the file no longer holds.
-    pub fn gone(self) -> &'static str {
+    pub fn gone(self) -> Said {
         match self {
-            Part::Node => "This node is no longer there: search again",
-            Part::Terminal => "This terminal is no longer there: search again",
-            Part::Element => "This element is no longer there: search again",
+            Part::Node => says!("This node is no longer there: search again"),
+            Part::Terminal => says!("This terminal is no longer there: search again"),
+            Part::Element => says!("This element is no longer there: search again"),
         }
     }
 
@@ -271,14 +265,14 @@ struct Group {
 }
 
 /// What an answer holds.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Found {
     /// The functions, then the types, each by its name; those of the shipped libraries after those of the project.
     groups: Vec<Group>,
     /// The programs that do not read.
     unread: Vec<String>,
     /// `5 uses in 2 functions and 1 type`.
-    says: String,
+    says: Said,
 }
 
 impl Found {
@@ -300,28 +294,39 @@ impl Found {
         let groups: Vec<Group> = groups.into_iter().map(|((.., name), uses)| Group { name, uses }).collect();
         let mut says = said(&groups, cut, looked);
         if answer.get("timed_out").and_then(Value::as_bool).unwrap_or(false) {
-            says += ": the search took too long and stopped there";
+            says = says!("{found}: the search took too long and stopped there", found = says);
         }
         Found { groups, unread: list("unread").filter_map(Value::as_str).map(str::to_owned).collect(), says }
     }
 }
 
 /// What the header says of these uses, of which there are more when they are `cut`.
-fn said(groups: &[Group], cut: bool, looked: &Looked) -> String {
+fn said(groups: &[Group], cut: bool, looked: &Looked) -> Said {
     let uses: usize = groups.iter().map(|group| group.uses.len()).sum();
     if uses == 0 {
-        let where_too = if matches!(looked, Looked::Text(query) if query.libraries) { " or the shipped libraries" } else { "" };
-        return format!("No {} in the project{where_too}", looked.noun());
+        return match looked {
+            Looked::Uses(_) => says!("No use in the project"),
+            Looked::Text(query) if query.libraries => says!("No result in the project or the shipped libraries"),
+            Looked::Text(_) => says!("No result in the project"),
+        };
     }
     let types = groups.iter().filter(|group| group.is_type()).count();
-    let places: Vec<String> = [(groups.len() - types, "function"), (types, "type")]
-        .into_iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| counted(count as u64, what))
-        .collect();
+    let functions = groups.len() - types;
+    let mut places = Vec::new();
+    if functions > 0 {
+        places.push(counts!(functions, "{n} function", "{n} functions"));
+    }
+    if types > 0 {
+        places.push(counts!(types, "{n} type", "{n} types"));
+    }
+    let places = kit_i18n::list(places);
     // `truncated` is of the files that do not read too.
-    let first = if cut && uses as u64 >= MOST { "The first " } else { "" };
-    format!("{first}{} in {}", counted(uses as u64, looked.noun()), places.join(" and "))
+    match (looked, cut && uses as u64 >= MOST) {
+        (Looked::Uses(_), false) => counts!(uses, "{n} use in {places}", "{n} uses in {places}", places),
+        (Looked::Uses(_), true) => counts!(uses, "The first {n} use in {places}", "The first {n} uses in {places}", places),
+        (Looked::Text(_), false) => counts!(uses, "{n} result in {places}", "{n} results in {places}", places),
+        (Looked::Text(_), true) => counts!(uses, "The first {n} result in {places}", "The first {n} results in {places}", places),
+    }
 }
 
 impl Group {
@@ -502,14 +507,15 @@ impl Search {
                     icon::leading(ui, Icon::Search, tokens.text_weak);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
-                        for (icon, on, hover) in
-                            [(Icon::WholeWord, &mut self.query.whole_word, "Whole word"), (Icon::MatchCase, &mut self.query.match_case, "Match case")]
-                        {
+                        for (icon, on, hover) in [
+                            (Icon::WholeWord, &mut self.query.whole_word, tl!("Whole word")),
+                            (Icon::MatchCase, &mut self.query.match_case, tl!("Match case")),
+                        ] {
                             if icon::toggle(ui, icon, *on, true, hover).clicked() {
                                 *on = !*on;
                             }
                         }
-                        let response = line(ui, id, &mut self.query.text, "Text to find", std::mem::take(&mut self.takes_field));
+                        let response = line(ui, id, &mut self.query.text, tl!("Text to find"), std::mem::take(&mut self.takes_field));
                         // Taken: the line that it goes to does not open.
                         response.lost_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Enter))
                     })
@@ -522,12 +528,15 @@ impl Search {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
             let kinds = KINDS.iter().zip(&mut self.query.kinds).map(|((_, name, _), on)| (*name, on, ""));
-            let libraries =
-                ("Libraries", &mut self.query.libraries, "Look in the shipped libraries too, but those of primitives, which have no diagram");
+            let libraries = (
+                en!("Libraries"),
+                &mut self.query.libraries,
+                en!("Look in the shipped libraries too, but those of primitives, which have no diagram"),
+            );
             for (name, on, hover) in kinds.chain(std::iter::once(libraries)) {
-                let mut chip = chip(ui, name, *on);
+                let mut chip = chip(ui, kit_i18n::text(name), *on);
                 if !hover.is_empty() {
-                    chip = chip.on_hover_text(hover);
+                    chip = chip.on_hover_text(kit_i18n::text(hover));
                 }
                 if chip.clicked() {
                     *on = !*on;
@@ -666,9 +675,9 @@ impl Search {
         let pending = self.reply.is_some() || self.due.is_some();
         let Some(looked) = &self.looked else {
             if pending {
-                says(ui, "Searching…");
+                says(ui, tl!("Searching…"));
             } else if !self.query.text.trim().is_empty() {
-                says(ui, "Choose what to look in");
+                says(ui, tl!("Choose what to look in"));
             } else {
                 // A low window has not the room of the whole of it.
                 asked.extend(egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| nothing_yet(ui, given.keymap)).inner);
@@ -676,20 +685,20 @@ impl Search {
             return asked;
         };
         let found = match &self.found {
-            Some(Ok(found)) => &found.says,
-            Some(Err(_)) => "",
-            None => "Searching…",
+            Some(Ok(found)) => found.says.to_string(),
+            Some(Err(_)) => String::new(),
+            None => tl!("Searching…").to_owned(),
         };
         match looked {
-            Looked::Uses(sought) => header(ui, sought, found),
-            Looked::Text(_) => says(ui, found),
+            Looked::Uses(sought) => header(ui, sought, &found),
+            Looked::Text(_) => says(ui, &found),
         }
         if self.found.is_some() && !pending && !self.is_of(given.view.checks) && changed(ui) {
             self.takes_keys = TakesKeys::Asked;
             self.send(given.host, looked.clone(), given.view.checks);
         }
         if let Some(Err(why)) = &self.found {
-            ui.add(egui::Label::new(RichText::new(why).color(ui.visuals().warn_fg_color)).wrap());
+            ui.add(egui::Label::new(RichText::new(kit_i18n::message(why)).color(ui.visuals().warn_fg_color)).wrap());
             return asked;
         }
         // Once the list is there, unless the user went elsewhere meanwhile.
@@ -755,12 +764,19 @@ impl Search {
             }
             What::Unread => {
                 let count = found.unread.len();
-                let missing = self.looked.as_ref().map_or("use", Looked::noun);
-                name = if count == 1 {
-                    format!("1 file does not read: its {missing}s are missing")
-                } else {
-                    let more = if count >= MOST_UNREAD { " or more" } else { "" };
-                    format!("{count}{more} files do not read: their {missing}s are missing")
+                name = match (matches!(self.looked, Some(Looked::Text(_))), count >= MOST_UNREAD) {
+                    (false, false) => tn!(count, "{n} file does not read: its uses are missing", "{n} files do not read: their uses are missing"),
+                    (false, true) => {
+                        tn!(count, "{n} or more file does not read: its uses are missing", "{n} or more files do not read: their uses are missing")
+                    }
+                    (true, false) => {
+                        tn!(count, "{n} file does not read: its results are missing", "{n} files do not read: their results are missing")
+                    }
+                    (true, true) => tn!(
+                        count,
+                        "{n} or more file does not read: its results are missing",
+                        "{n} or more files do not read: their results are missing"
+                    ),
                 };
                 (Line { tone: Tone::Warn, ..plain(Icon::Problems, &name) }, None)
             }
@@ -778,7 +794,8 @@ impl Search {
         let mut response = lines::show(ui, id, rect, &line);
         if let Some((file, of)) = file {
             response = response.on_hover_ui(|ui| {
-                ui.label(of.map_or_else(|| file.clone(), |found| format!("{}\n{file}, line {}", found.text, found.line)));
+                let whole = |found: &Use| format!("{}\n{}", found.text, tf!("{file}, line {line}", file, line = found.line));
+                ui.label(of.map_or_else(|| file.clone(), whole));
             });
         }
         if response.clicked() {
@@ -986,8 +1003,8 @@ fn changed(ui: &mut egui::Ui) -> bool {
         .inner_margin(egui::Margin::symmetric(6, 4));
     let clicked = band.show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("The project changed since this search.").small().color(tokens.text_weak));
-            ui.button("Search again").clicked()
+            ui.label(RichText::new(tl!("The project changed since this search.")).small().color(tokens.text_weak));
+            ui.button(tl!("Search again")).clicked()
         })
         .inner
     });
@@ -1000,11 +1017,11 @@ fn nothing_yet(ui: &mut egui::Ui, keymap: &Keymap) -> Option<Asked> {
     let mut asked = None;
     egui::Frame::new().inner_margin(egui::Margin::symmetric(6, 4)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
-        ui.label("Type a text to find it in the names, the constants and the documentation of the project.");
-        ui.label("Or find every use of a function, a type or an element of the front panel.");
+        ui.label(tl!("Type a text to find it in the names, the constants and the documentation of the project."));
+        ui.label(tl!("Or find every use of a function, a type or an element of the front panel."));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
-            ui.label("Select a call, or right-click its name in Project, then");
+            ui.label(tf!("Select a call, or right-click its name in {project}, then", project = tl!("Project")));
             if ui.link(table::name(keys::USES)).clicked() {
                 asked = Some(Asked::Window(keys::USES));
             }
@@ -1041,8 +1058,22 @@ mod tests {
         let lines: Vec<(&str, u32)> = found.groups[0].uses.iter().map(|found| (found.text.as_str(), found.line)).collect();
         assert_eq!(lines, [("output verdict: Verdict", 3), ("v = f(x)", 8), ("k", 9)]);
         assert_eq!(found.groups[0].uses[1].select, Some((Part::Node, "@8".to_owned())));
-        assert_eq!(found.says, "5 uses in 2 functions and 1 type");
-        assert_eq!(Found::read(&json!({}), &uses).says, "No use in the project");
+        assert_eq!(found.says.english(), "5 uses in 2 functions and 1 type");
+        assert_eq!(Found::read(&json!({}), &uses).says.english(), "No use in the project");
+    }
+
+    #[test]
+    fn the_header_says_each_case_in_a_whole_sentence() {
+        let uses = Looked::Uses(Sought::Function("f".to_owned()));
+        let text = |libraries| Looked::Text(Query { text: "a".to_owned(), libraries, ..Query::default() });
+        let says = |answer: Value, looked: &Looked| Found::read(&answer, looked).says.english();
+        assert_eq!(says(json!({}), &text(false)), "No result in the project");
+        assert_eq!(says(json!({}), &text(true)), "No result in the project or the shipped libraries");
+        let one = json!({ "results": [{ "type": "Report", "file": "Report.lct", "line": 3 }], "timed_out": true });
+        assert_eq!(says(one, &text(false)), "1 result in 1 type: the search took too long and stopped there");
+        let found: Vec<Value> = (0..MOST).map(|line| json!({ "function": "f", "file": "f.lcf", "line": line })).collect();
+        assert_eq!(says(json!({ "uses": found, "truncated": true }), &uses), "The first 1000 uses in 1 function");
+        assert_eq!(says(json!({ "results": found, "truncated": true }), &text(false)), "The first 1000 results in 1 function");
     }
 
     #[test]

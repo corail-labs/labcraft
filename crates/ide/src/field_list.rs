@@ -5,6 +5,7 @@
 //! that of quick insertion.
 
 use egui::{Key, Pos2, Rect, RichText, Vec2};
+use kit_i18n::{tl, tn};
 use labcraft_diagram::FieldFit;
 use labcraft_editor::Intent;
 use labcraft_editor::sources::take_key;
@@ -97,16 +98,16 @@ impl FieldList {
         self.chosen = list::step(self.chosen, rows.len() + usize::from(foot), (down, up));
         let chosen = self.chosen;
         let height = (rows.len().max(1) as f32 * ROW).min(MOST);
-        let label = format!("Show all ({hidden} more)");
+        let label = tn!(hidden, "Show all ({n} more)", "Show all ({n} more)");
         let popup = Popup {
             id: AREA,
             beside: self.beside,
             width: WIDTH,
             least: height,
             most: height,
-            hint: "A field of the value",
+            hint: tl!("A field of the value"),
             foot: foot.then_some((label.as_str(), None, chosen == rows.len())),
-            keys: &[("Enter", "wire"), ("Esc", "close")],
+            keys: &[("Enter", tl!("wire")), ("Esc", tl!("close"))],
         };
         let (offers, current) = (&self.offers, &self.current);
         let mut clicked = None;
@@ -121,7 +122,7 @@ impl FieldList {
                 }
             }
             if rows.is_empty() {
-                ui.label(RichText::new("Nothing matches").weak());
+                ui.label(RichText::new(tl!("Nothing matches")).weak());
             }
         });
         if shown.typed {
@@ -151,13 +152,20 @@ impl FieldList {
 fn line(ui: &mut egui::Ui, offer: &FieldFit, chosen: bool, current: bool) -> egui::Response {
     let mark = if current { "• " } else { "" };
     let main = format!("{mark}.{}", offer.path);
-    let (side, ink) = if offer.fits() { (offer.ty.as_str(), ui.visuals().text_color()) } else { (offer.why(), ui.visuals().weak_text_color()) };
+    let why;
+    let (side, ink) = if offer.fits() {
+        (offer.ty.as_str(), ui.visuals().text_color())
+    } else {
+        why = kit_i18n::message(offer.why());
+        (why.as_str(), ui.visuals().weak_text_color())
+    };
     list::two_columns(ui, chosen, (&main, side), ink, !offer.fits())
 }
 
 #[cfg(test)]
 mod tests {
     use egui::Modifiers;
+    use kit_i18n::Said;
 
     use super::*;
 
@@ -193,7 +201,7 @@ mod tests {
     }
 
     fn list(current: &str) -> FieldList {
-        let wire = Intent::Say(String::new());
+        let wire = Intent::Say(Said::as_it_is(String::new()));
         FieldList::new("main".to_owned(), offers(), wire, current.to_owned(), Pos2::new(100.0, 100.0), None)
     }
 

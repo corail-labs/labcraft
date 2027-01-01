@@ -2,6 +2,7 @@
 
 use craft_keymap::{CommandRef, Keymap};
 use egui::RichText;
+use kit_i18n::{tf, tl};
 use kit_shell::key::Hover;
 
 use crate::{keys, table};
@@ -17,8 +18,8 @@ pub(crate) fn show(ui: &mut egui::Ui, keymap: &Keymap) -> Option<&'static str> {
     let mut chosen = None;
     ui.vertical_centered(|ui| {
         ui.add_space(((ui.available_height() - HEIGHT) / 2.0).max(0.0));
-        ui.label(RichText::new("No tab open").strong());
-        ui.label(RichText::new("Double click a function in Project to open it").weak());
+        ui.label(RichText::new(tl!("No tab open")).strong());
+        ui.label(RichText::new(tf!("Double click a function in {project} to open it", project = tl!("Project"))).weak());
         ui.add_space(12.0);
         for id in ACTIONS {
             let key = keys::key_of(keymap, &CommandRef::new(*id));

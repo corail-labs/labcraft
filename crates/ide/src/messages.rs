@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use kit_i18n::{Said, tl};
 use kit_shell::status::Segment;
 use labcraft_engine::panics::is_bug;
 use labcraft_engine::view::Opened;
@@ -32,7 +33,7 @@ const LAST_ERROR_SECONDS: f64 = 60.0;
 /// A problem of LabCraft itself that lasts: a line at the top of `Problems`, until it is solved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
-    pub text: String,
+    pub text: Said,
     pub offer: Option<Offer>,
 }
 
@@ -46,8 +47,8 @@ pub enum Offer {
 }
 
 impl Notice {
-    pub fn open_file(text: impl Into<String>, file: PathBuf) -> Notice {
-        Notice { text: text.into(), offer: Some(Offer::OpenFile(file)) }
+    pub fn open_file(text: Said, file: PathBuf) -> Notice {
+        Notice { text, offer: Some(Offer::OpenFile(file)) }
     }
 
     /// What `Copy` takes of its line in `Problems`: its text, after its file when the text does not name it (ide.md 4).
@@ -57,12 +58,13 @@ impl Notice {
             Some(Offer::ShowText(file)) => file.clone(),
             None => String::new(),
         };
-        printable_line(&if self.text.contains(&file) { self.text.clone() } else { format!("{file}: {}", self.text) })
+        let text = self.text.to_string();
+        printable_line(&if text.contains(&file) { text } else { format!("{file}: {text}") })
     }
 }
 
-impl From<String> for Notice {
-    fn from(text: String) -> Notice {
+impl From<Said> for Notice {
+    fn from(text: Said) -> Notice {
         Notice { text, offer: None }
     }
 }
@@ -100,7 +102,7 @@ pub(crate) enum Kind {
 }
 
 struct Message {
-    text: String,
+    text: Said,
     kind: Kind,
     /// The tab whose window says it; none, or a tab with no window of the system, the window of the project.
     window: Option<Opened>,
@@ -129,23 +131,22 @@ pub(crate) struct Messages {
     /// The tab shown in the project window, once observed.
     tab: Option<Option<Opened>>,
     lasting: BTreeMap<Lasting, Notice>,
-    /// The last refusal or failed run said, and since when a frame has shown it.
+    /// The last refusal or failed run said, in English, and since when a frame has shown it.
     error: Option<(String, Option<f64>)>,
 }
 
 impl Messages {
     /// Says `text` where the user acts now ([`Messages::here`]), in the place of the message before.
-    pub fn say(&mut self, kind: Kind, text: impl Into<String>) {
+    pub fn say(&mut self, kind: Kind, text: Said) {
         self.say_in(self.here.clone(), kind, text);
     }
 
     /// Says `text` in the window of a tab (that of the project, unless the tab has one of the system), in the place of the message before, whichever
     /// window said it: for an answer that comes after the gesture.
-    pub fn say_in(&mut self, window: Option<Opened>, kind: Kind, text: impl Into<String>) {
+    pub fn say_in(&mut self, window: Option<Opened>, kind: Kind, text: Said) {
         self.said += 1;
-        let text = text.into();
         if matches!(kind, Kind::Refusal | Kind::NotRun | Kind::Run { failed: true, .. }) {
-            self.error = Some((text.clone(), None));
+            self.error = Some((text.english(), None));
         }
         self.message = Some(Message { text, kind, window, since: None, shown: false });
         (self.moved, self.pressed) = (false, false);
@@ -258,16 +259,16 @@ impl Messages {
     /// [`Messages::follow_time`] waits for the next frame.
     pub fn shown_in(&self, tab: Option<&Opened>) -> Option<(u64, Segment)> {
         let message = self.message.as_ref().filter(|message| message.shown && message.window.as_ref() == tab)?;
-        let segment = Segment::new(message.text.as_str());
+        let segment = Segment::new(message.text.to_string());
         let segment = match message.kind {
-            Kind::Refusal if is_bug(&message.text) => segment.command(REPORT_SAID).hover("Click to report this bug").alert(),
+            Kind::Refusal if is_bug(&message.text.english()) => segment.command(REPORT_SAID).hover(tl!("Click to report this bug")).alert(),
             Kind::Refusal => segment.alert(),
             Kind::NotRun => segment.error(),
             Kind::Run { failed, lost } => {
-                let segment = segment.command(REVEAL_RUN_SAID).hover(if lost { "Click to go to the node" } else { "Click to show Run" });
+                let segment = segment.command(REVEAL_RUN_SAID).hover(if lost { tl!("Click to go to the node") } else { tl!("Click to show Run") });
                 if failed || lost { segment.alert() } else { segment }
             }
-            Kind::Sent { failed: true } => segment.command(SEND_SAID).hover("Click to open the report").alert(),
+            Kind::Sent { failed: true } => segment.command(SEND_SAID).hover(tl!("Click to open the report")).alert(),
             Kind::Tip | Kind::Save | Kind::Undone(_) | Kind::Sent { failed: false } => segment,
         };
         Some((self.said, segment))
@@ -275,25 +276,25 @@ impl Messages {
 
     /// Why something was refused in the window of the project, while it is said, when it was said after the message `since`
     /// ([`Messages::said`]): for a dialog, which may hide the status bar.
-    pub fn refusal_since(&self, since: u64) -> Option<&str> {
+    pub fn refusal_since(&self, since: u64) -> Option<String> {
         let message = self.message.as_ref().filter(|message| message.kind == Kind::Refusal && message.window.is_none())?;
-        (self.said > since).then_some(message.text.as_str())
+        (self.said > since).then(|| message.text.to_string())
     }
 
     /// Why the settings of the user cannot be read or written, while they cannot.
-    pub fn settings_problem(&self) -> Option<&str> {
-        self.lasting.get(&Lasting::Settings).map(|notice| notice.text.as_str())
+    pub fn settings_problem(&self) -> Option<String> {
+        self.lasting.get(&Lasting::Settings).map(|notice| notice.text.to_string())
     }
 
-    /// The last refusal or failed run, said a short time before `now`, for a report.
+    /// The last refusal or failed run, said a short time before `now`, in English, for a report.
     pub fn last_error(&self, now: f64) -> Option<&str> {
         let (text, since) = self.error.as_ref()?;
         since.is_none_or(|since| now - since <= LAST_ERROR_SECONDS).then_some(text.as_str())
     }
 
-    /// The bug of LabCraft that the message says, for a report.
-    pub fn bug(&self) -> Option<&str> {
-        self.message.as_ref().map(|message| message.text.as_str()).filter(|text| is_bug(text))
+    /// The bug of LabCraft that the message says, in English, for a report.
+    pub fn bug(&self) -> Option<String> {
+        self.message.as_ref().map(|message| message.text.english()).filter(|text| is_bug(text))
     }
 
     /// Whether the message was said after the bar was drawn, and waits for the next frame.
@@ -334,10 +335,14 @@ mod tests {
         (messages.moved, messages.pressed) = (true, true);
     }
 
+    fn written(text: &str) -> Said {
+        Said::as_it_is(text.to_owned())
+    }
+
     #[test]
     fn a_message_goes_when_its_time_is_up_and_stays_under_the_pointer() {
         let mut messages = Messages::default();
-        messages.say(Kind::Refusal, "no");
+        messages.say(Kind::Refusal, written("no"));
         assert!(messages.waits());
         // Its time runs from its first frame, not from when it was said.
         assert_eq!(said(&mut messages, 100.0).as_deref(), Some("no"));
@@ -346,16 +351,16 @@ mod tests {
         messages.hold(107.9);
         assert_eq!(said(&mut messages, 115.8).as_deref(), Some("no"));
         assert_eq!(said(&mut messages, 116.0), None);
-        messages.say(Kind::Save, "written");
+        messages.say(Kind::Save, written("written"));
         assert!(said(&mut messages, 200.0).is_some() && said(&mut messages, 203.9).is_some() && said(&mut messages, 204.0).is_none());
     }
 
     #[test]
     fn a_new_message_takes_the_place_of_the_one_before_even_with_the_same_words() {
         let mut messages = Messages::default();
-        messages.say(Kind::Refusal, "no");
+        messages.say(Kind::Refusal, written("no"));
         let first = shown(&mut messages, 0.0).map(|(number, _)| number);
-        messages.say(Kind::Refusal, "no");
+        messages.say(Kind::Refusal, written("no"));
         let second = shown(&mut messages, 7.0).map(|(number, _)| number);
         assert_ne!(first, second, "announced again");
         assert!(said(&mut messages, 14.0).is_some(), "its own time");
@@ -365,7 +370,7 @@ mod tests {
     fn a_gesture_done_takes_the_message_away_but_not_the_step_that_it_speaks_of() {
         let mut messages = Messages::default();
         messages.follow_step(Some(1), true);
-        messages.say(Kind::Tip, "1 bend left out");
+        messages.say(Kind::Tip, written("1 bend left out"));
         messages.follow_step(Some(2), true);
         assert!(said(&mut messages, 0.0).is_some(), "the step of its own gesture");
         press(&mut messages);
@@ -373,16 +378,16 @@ mod tests {
         assert!(said(&mut messages, 0.1).is_some(), "the step of an agent");
         messages.follow_step(Some(4), true);
         assert!(said(&mut messages, 0.2).is_none(), "a later gesture");
-        messages.say(Kind::Refusal, "no");
+        messages.say(Kind::Refusal, written("no"));
         press(&mut messages);
         messages.follow_step(Some(3), false);
         assert!(said(&mut messages, 0.3).is_none(), "an undo, whoever made the step now the last");
-        messages.say(Kind::Refusal, "no");
+        messages.say(Kind::Refusal, written("no"));
         press(&mut messages);
         messages.follow_step(Some(4), false);
         assert!(said(&mut messages, 0.4).is_none(), "a redo");
         messages.follow_step(Some(5), false);
-        messages.say(Kind::Refusal, "no");
+        messages.say(Kind::Refusal, written("no"));
         press(&mut messages);
         messages.follow_step(Some(5), false);
         assert!(said(&mut messages, 0.5).is_some(), "no other step");
@@ -392,17 +397,17 @@ mod tests {
     fn what_was_undone_stays_when_its_undo_is_read_late_and_goes_at_the_next_gesture() {
         let mut messages = Messages::default();
         messages.follow_step(Some(2), true);
-        messages.say(Kind::Undone(2), "Undone: b · user");
+        messages.say(Kind::Undone(2), written("Undone: b · user"));
         press(&mut messages);
         messages.follow_step(Some(1), true);
         assert!(said(&mut messages, 0.0).is_some(), "the undo that it says");
         messages.follow_step(Some(2), true);
         assert!(said(&mut messages, 0.1).is_none(), "a redo");
-        messages.say(Kind::Undone(2), "Undone: b · user");
+        messages.say(Kind::Undone(2), written("Undone: b · user"));
         press(&mut messages);
         messages.follow_step(Some(3), true);
         assert!(said(&mut messages, 0.2).is_none(), "a new step");
-        messages.say(Kind::Undone(3), "Undone: c · user");
+        messages.say(Kind::Undone(3), written("Undone: c · user"));
         assert!(shown(&mut messages, 0.3).is_some_and(|(_, segment)| !segment.alert), "no orange mark");
         messages.follow_step(Some(4), true);
         assert!(said(&mut messages, 0.4).is_none(), "a step made before the answer of the undo came, with no key since");
@@ -411,15 +416,15 @@ mod tests {
     #[test]
     fn a_run_that_failed_waits_for_the_user_and_goes_when_another_starts() {
         let mut messages = Messages::default();
-        messages.say(Kind::Run { failed: true, lost: false }, "Run main: no");
+        messages.say(Kind::Run { failed: true, lost: false }, written("Run main: no"));
         assert!(said(&mut messages, 0.0).is_some() && said(&mut messages, 3_600.0).is_some());
         messages.moved = true;
         assert!(said(&mut messages, 3_601.0).is_some() && said(&mut messages, 3_608.9).is_some());
         assert!(said(&mut messages, 3_609.0).is_none());
-        messages.say(Kind::Run { failed: true, lost: false }, "Run main: no");
+        messages.say(Kind::Run { failed: true, lost: false }, written("Run main: no"));
         messages.take_back_run();
         assert!(said(&mut messages, 3_610.0).is_none());
-        messages.say(Kind::Refusal, "no");
+        messages.say(Kind::Refusal, written("no"));
         messages.take_back_run();
         assert!(said(&mut messages, 3_611.0).is_some(), "only that of a run");
     }
@@ -430,7 +435,7 @@ mod tests {
         let first = Opened::Function("check_voltage".to_owned());
         let second = Opened::Function("broken".to_owned());
         messages.follow_tab(Some(&first));
-        messages.say(Kind::Refusal, "`Problems` lists no problem of `check_voltage`");
+        messages.say(Kind::Refusal, written("`Problems` lists no problem of `check_voltage`"));
         // Before a frame shows it, neither a command nor a tab change takes the refusal away.
         messages.take_back_refusal();
         messages.follow_tab(Some(&second));
@@ -443,17 +448,17 @@ mod tests {
 
         // A refusal of a detached tab stays when that same tab docks into the project window.
         let ctx = egui::Context::default();
-        messages.say_in(Some(second.clone()), Kind::Refusal, "W starts a wire from a terminal");
+        messages.say_in(Some(second.clone()), Kind::Refusal, written("W starts a wire from a terminal"));
         messages.follow_time(&ctx, 0.5, |tab| tab == &second);
         messages.follow_tab(Some(&second));
         assert!(messages.message.is_some(), "docking the message's own tab keeps the refusal");
 
-        messages.say(Kind::Run { failed: false, lost: false }, "Run broken: Ended in 9 ms");
+        messages.say(Kind::Run { failed: false, lost: false }, written("Run broken: Ended in 9 ms"));
         assert!(said(&mut messages, 1.0).is_some());
         messages.follow_tab(Some(&first));
         assert!(said(&mut messages, 1.1).is_some(), "a run result keeps its time");
 
-        messages.say(Kind::Save, "Already written: every change is, as you make it");
+        messages.say(Kind::Save, written("Already written: every change is, as you make it"));
         assert!(said(&mut messages, 2.0).is_some());
         messages.follow_tab(Some(&second));
         assert!(said(&mut messages, 2.1).is_some(), "a save result keeps its time");
@@ -462,8 +467,8 @@ mod tests {
     #[test]
     fn no_agent_is_said_only_with_ai_on() {
         let mut messages = Messages::default();
-        messages.set_lasting(Lasting::Agents, Some("no agent".to_owned().into()));
-        messages.set_lasting(Lasting::Settings, Some("settings".to_owned().into()));
+        messages.set_lasting(Lasting::Agents, Some(written("no agent").into()));
+        messages.set_lasting(Lasting::Settings, Some(written("settings").into()));
         assert_eq!((messages.lasting(true).count(), messages.lasting(false).count()), (2, 1));
         messages.set_lasting(Lasting::Settings, None);
         assert_eq!(messages.lasting(false).count(), 0);

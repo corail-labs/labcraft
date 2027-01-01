@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use craft_ui_contract::runtime::windows::{ScreenshotSlot, WindowHost};
 use egui::{ColorImage, RichText, TextEdit, TextureHandle};
+use kit_i18n::{Said, en, says, tf, tl};
 use kit_shell::theme::{RADIUS, primary_button};
 use labcraft_engine::bug_report::{Draft, Kind, Machine, Report, report};
 use serde::{Deserialize, Serialize};
@@ -102,7 +103,7 @@ enum Picture {
     /// Since when; no slot until a frame without the form is drawn.
     Taking(f64, Option<ScreenshotSlot>),
     Here(Arc<ColorImage>, TextureHandle),
-    Failed(String),
+    Failed(Said),
 }
 
 /// Whether the app sends a report itself (`Send`), which the app says once.
@@ -139,22 +140,28 @@ pub enum NotSent {
 }
 
 impl NotSent {
-    pub fn says(self) -> &'static str {
+    pub fn says(self) -> Said {
         match self {
-            NotSent::NoAnswer => "Not sent: the service does not answer. Your text is kept.",
-            NotSent::Unknown => "No answer came: the report may not have arrived. Your text is kept.",
-            NotSent::Busy => "Not sent: too many reports at the moment. Try again in a minute. Your text is kept.",
-            NotSent::TooLarge => "Not sent: the picture is too large. Untick it, then send again.",
-            NotSent::Refused => "Not sent: the service does not take reports at the moment. Your text is kept.",
+            NotSent::NoAnswer => says!("Not sent: the service does not answer. Your text is kept."),
+            NotSent::Unknown => says!("No answer came: the report may not have arrived. Your text is kept."),
+            NotSent::Busy => says!("Not sent: too many reports at the moment. Try again in a minute. Your text is kept."),
+            NotSent::TooLarge => says!("Not sent: the picture is too large. Untick it, then send again."),
+            NotSent::Refused => says!("Not sent: the service does not take reports at the moment. Your text is kept."),
         }
     }
 }
 
-const PUBLIC: &str = "Open GitHub Issue is public: everyone can read it.";
+/// The button that opens the issue, in English.
+const OPEN_ISSUE: &str = en!("Open GitHub Issue");
+
+/// Who reads what that button gives.
+fn public() -> String {
+    tf!("{button} is public: everyone can read it.", button = kit_i18n::text(OPEN_ISSUE))
+}
 
 /// What a report came to, for the user.
-fn says(end: Result<(), NotSent>) -> &'static str {
-    end.map_or_else(NotSent::says, |()| "Sent. Thank you: the maintainers of LabCraft have it.")
+fn says(end: Result<(), NotSent>) -> Said {
+    end.map_or_else(NotSent::says, |()| says!("Sent. Thank you: the maintainers of LabCraft have it."))
 }
 
 /// The form.
@@ -181,7 +188,7 @@ pub struct Form {
     /// The report as the form shows it, made again when something changes.
     made: Option<Report>,
     /// What the last button did, and what is left to the user.
-    said: Option<&'static str>,
+    said: Option<Said>,
     /// The height of what the user fills in, at the last frame.
     height: f32,
 }
@@ -216,7 +223,7 @@ impl Form {
         if self.sending {
             // What is on its way shows as it left, with what was ticked.
             self.open = true;
-            self.said = asked.then_some("Another report is on its way: report this error once it has arrived.");
+            self.said = asked.then(|| says!("Another report is on its way: report this error once it has arrived."));
             return;
         }
         if matches!(self.ended, Some(Err(_))) {
@@ -251,7 +258,7 @@ impl Form {
     }
 
     /// What `Send` came to. A report that arrived empties the form. What to say elsewhere, when the form closed meanwhile.
-    pub fn sent_to(&mut self, kept: &mut Kept, end: Result<(), NotSent>) -> Option<&'static str> {
+    pub fn sent_to(&mut self, kept: &mut Kept, end: Result<(), NotSent>) -> Option<Said> {
         (self.sending, self.said) = (false, None);
         if end.is_ok() {
             self.empty(kept);
@@ -303,9 +310,9 @@ impl Form {
         let modal = kit_shell::dialog::show(ctx, egui::Modal::new(egui::Id::unique("ide-report")), |ui| {
             ui.set_width(kit_shell::dialog::width(ctx, WIDTH));
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Report a bug").strong().size(16.0));
+                ui.label(RichText::new(tl!("Report a bug")).strong().size(16.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close |= kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, "Close").clicked();
+                    close |= kit_shell::icon::button(ui, kit_shell::icon::Icon::Close, true, tl!("Close")).clicked();
                 });
             });
             ui.add_space(6.0);
@@ -363,9 +370,9 @@ impl Form {
                 let texture = ctx.load_texture("ide-report-picture", egui::ImageData::Color(image.clone()), egui::TextureOptions::LINEAR);
                 Picture::Here(image, texture)
             }
-            Some(Ok(_)) => Picture::Failed("the window is too large".to_owned()),
-            Some(Err(error)) => Picture::Failed(error.to_string()),
-            None if late => Picture::Failed("the system gave none".to_owned()),
+            Some(Ok(_)) => Picture::Failed(says!("the window is too large")),
+            Some(Err(error)) => Picture::Failed(Said::as_it_is(error.to_string())),
+            None if late => Picture::Failed(says!("the system gave none")),
             None => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
                 return true;
@@ -386,27 +393,26 @@ impl Form {
             egui::Frame::new().stroke(ui.visuals().widgets.inactive.bg_stroke).corner_radius(RADIUS).inner_margin(1).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 for kind in Kind::ALL {
-                    ui.selectable_value(&mut kept.kind, kind, kind.title());
+                    ui.selectable_value(&mut kept.kind, kind, kit_i18n::text(kind.title()));
                 }
             });
             let typed = [&kept.title, &kept.description, &kept.contact].iter().any(|text| !text.is_empty());
             let ticked = self.of_file.is_on() || self.of_journal.is_on() || !matches!(self.picture, Picture::Off);
             let filled = typed || ticked || kept.kind != Kind::default();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(filled, egui::Button::new("Clear")).on_hover_text("Empty the form").clicked() {
+                if ui.add_enabled(filled, egui::Button::new(tl!("Clear"))).on_hover_text(tl!("Empty the form")).clicked() {
                     self.empty(kept);
                 }
             });
         });
         ui.add_space(6.0);
         let mut edit = Title { text: std::mem::take(&mut kept.title), cut: false };
-        let title = field(ui, "Title", TextEdit::singleline(&mut edit).return_key(None));
+        let title = field(ui, tl!("Title"), TextEdit::singleline(&mut edit).return_key(None));
         kept.title = edit.text;
         self.title_cut = edit.cut || (self.title_cut && !title.changed());
         if self.title_cut {
-            ui.label(
-                RichText::new(format!("A title holds {MOST_ON_A_LINE} characters: the rest was cut.")).color(ui.visuals().warn_fg_color).small(),
-            );
+            let cut = tf!("A title holds {most} characters: the rest was cut.", most = MOST_ON_A_LINE);
+            ui.label(RichText::new(cut).color(ui.visuals().warn_fg_color).small());
         }
         self.enter = match self.enter {
             Some(0) => {
@@ -419,24 +425,24 @@ impl Form {
             }
             None => None,
         };
-        let label = ui.label(RichText::new("Description").weak()).id;
+        let label = ui.label(RichText::new(tl!("Description")).weak()).id;
         // A long text scrolls in its field: what there is to tick stays in view.
         egui::ScrollArea::vertical().id_salt("ide-report-description").max_height(DESCRIPTION).show(ui, |ui| {
             let edit = TextEdit::multiline(&mut kept.description)
                 .char_limit(MOST_TYPED)
                 .desired_rows(6)
                 .desired_width(f32::INFINITY)
-                .hint_text("What you did, what happened, what you expected.\nKeep it generic: no name of a client or of a real project.");
+                .hint_text(tl!("What you did, what happened, what you expected.\nKeep it generic: no name of a client or of a real project."));
             ui.add(edit).labelled_by(label);
         });
         ui.add_space(6.0);
-        ui.label(RichText::new("Add to the report").weak());
+        ui.label(RichText::new(tl!("Add to the report")).weak());
         self.ticks(ui, host);
         ui.add_space(6.0);
         field(
             ui,
-            "To answer you (optional)",
-            TextEdit::singleline(&mut kept.contact).char_limit(MOST_ON_A_LINE).return_key(None).hint_text("An e-mail address or a GitHub name"),
+            tl!("To answer you (optional)"),
+            TextEdit::singleline(&mut kept.contact).char_limit(MOST_ON_A_LINE).return_key(None).hint_text(tl!("An e-mail address or a GitHub name")),
         );
         // Before the report is shown and leaves, in this same frame.
         if *kept != before {
@@ -448,8 +454,8 @@ impl Form {
     fn ticks(&mut self, ui: &mut egui::Ui, host: Option<&dyn Host>) {
         let mut on = !matches!(self.picture, Picture::Off);
         let mut take = false;
-        const SAYS: &str = "Shows names, addresses and folders: nothing in it is hidden.";
-        let picture = tick(ui, &mut on, true, "A picture of the window", SAYS);
+        let shows = tl!("Shows names, addresses and folders: nothing in it is hidden.");
+        let picture = tick(ui, &mut on, true, tl!("A picture of the window"), shows);
         if std::mem::take(&mut self.to_picture) {
             picture.request_focus();
         }
@@ -465,34 +471,34 @@ impl Form {
                     ui.set_min_height(THUMBNAIL.y);
                     ui.add_space(ui.spacing().icon_width + ui.spacing().icon_spacing);
                     let shown = egui::Image::new(texture).fit_to_exact_size(THUMBNAIL).maintain_aspect_ratio(true);
-                    ui.add(shown.alt_text("The picture of the window")).on_hover_ui(|ui| {
+                    ui.add(shown.alt_text(tl!("The picture of the window"))).on_hover_ui(|ui| {
                         ui.set_max_width(READABLE.x);
                         ui.add(egui::Image::new(texture).fit_to_exact_size(READABLE).maintain_aspect_ratio(true));
                     });
                     ui.vertical(|ui| {
-                        take |= ui.button("Take again").clicked();
-                        if ui.button("Copy picture").clicked() {
+                        take |= ui.button(tl!("Take again")).clicked();
+                        if ui.button(tl!("Copy picture")).clicked() {
                             ui.ctx().copy_image(ColorImage::clone(image));
-                            self.said = Some("The picture is on the clipboard.");
+                            self.said = Some(says!("The picture is on the clipboard."));
                         }
                     });
                 });
             }
-            Picture::Failed(why) => refused(ui, &format!("No picture: {why}")),
+            Picture::Failed(why) => refused(ui, &tf!("No picture: {why}", why)),
             Picture::Off | Picture::Taking(..) => {}
         }
         if take {
             self.picture = Picture::Taking(ui.input(|input| input.time), None);
             ui.ctx().request_repaint();
         }
-        let name = self.file.as_deref().map_or("The text of the function shown".to_owned(), |file| format!("The text of {file}"));
+        let name = self.file.as_deref().map_or_else(|| tl!("The text of the function shown").to_owned(), |file| tf!("The text of {file}", file));
         let file = host.zip(self.file.as_deref()).map(|(host, file)| (host, json!({ "file": file })));
-        if part(ui, &mut self.of_file, file, &name, "The whole file as it is written, with its names and its constants.") {
+        if part(ui, &mut self.of_file, file, &name, tl!("The whole file as it is written, with its names and its constants.")) {
             self.changed();
         }
         let journal = host.map(|host| (host, json!({ "journal": true })));
-        if part(ui, &mut self.of_journal, journal, "The last lines of the journal", "The last edits, with the names of the files and what was typed.")
-        {
+        let (lines, edits) = (tl!("The last lines of the journal"), tl!("The last edits, with the names of the files and what was typed."));
+        if part(ui, &mut self.of_journal, journal, lines, edits) {
             self.changed();
         }
     }
@@ -512,8 +518,7 @@ impl Form {
 
     /// Exactly what is sent, `height` high with its name.
     fn sent(&mut self, ui: &mut egui::Ui, kept: &Kept, machine: &Machine, height: f32) {
-        const NAME: &str = "Exactly what is sent";
-        let label = ui.label(RichText::new(NAME).weak()).id;
+        let label = ui.label(RichText::new(tl!("Exactly what is sent")).weak()).id;
         let height = (height - ui.text_style_height(&egui::TextStyle::Body) - ui.spacing().item_spacing.y).max(160.0);
         let mut text = self.made(kept, machine).text.as_str();
         egui::ScrollArea::vertical().id_salt("ide-report-sent").max_height(height).show(ui, |ui| {
@@ -526,29 +531,30 @@ impl Form {
 
     /// Who reads what each button gives, or what the last one did.
     fn about_the_ways(&self, ui: &mut egui::Ui, sends: Sends) {
-        if let Some(said) = self.said {
-            ui.label(said);
+        if let Some(said) = &self.said {
+            ui.label(said.to_string());
         } else if self.sending {
             // No spinner: it would draw the window at each frame for as long as the sending lasts.
-            ui.label("Sending…");
+            ui.label(tl!("Sending…"));
         } else if let Some(end) = self.ended {
-            let said = RichText::new(says(end));
+            let said = RichText::new(says(end).to_string());
             if end.is_ok() {
                 ui.label(said);
             } else {
                 ui.label(said.color(ui.visuals().warn_fg_color));
                 // Now more than before: the way that is left is public.
-                ui.label(RichText::new(PUBLIC).weak());
+                ui.label(RichText::new(public()).weak());
             }
         } else {
             match sends {
                 Sends::No => {}
-                Sends::Off => drop(ui.label(RichText::new("This computer does not send reports (LABCRAFT_NO_SEND).").weak())),
+                Sends::Off => drop(ui.label(RichText::new(tl!("This computer does not send reports (LABCRAFT_NO_SEND).")).weak())),
                 Sends::Yes => {
-                    ui.label(RichText::new("Send goes to the maintainers of LabCraft, in a private place. No account needed.").weak());
+                    let send = tf!("{send} goes to the maintainers of LabCraft, in a private place. No account needed.", send = tl!("Send"));
+                    ui.label(RichText::new(send).weak());
                 }
             }
-            ui.label(RichText::new(PUBLIC).weak());
+            ui.label(RichText::new(public()).weak());
         }
     }
 
@@ -566,7 +572,7 @@ impl Form {
             let mut close = false;
             kit_shell::dialog::buttons(ui, |ui, side| {
                 if side == kit_shell::dialog::Side::End {
-                    let button = primary_button(ui, "Close");
+                    let button = primary_button(ui, tl!("Close"));
                     if std::mem::take(&mut self.to_main) {
                         button.request_focus();
                     }
@@ -578,14 +584,14 @@ impl Form {
         let waits = matches!(self.of_file, Part::Asked(_)) || matches!(self.of_journal, Part::Asked(_));
         // The form of GitHub asks for a description of a bug, but takes what is ticked for one.
         let missing = if kept.title.trim().is_empty() {
-            Some("Give it a title first")
+            Some(tl!("Give it a title first"))
         } else if kept.kind == Kind::Bug && kept.description.trim().is_empty() {
-            Some("Describe the bug first")
+            Some(tl!("Describe the bug first"))
         } else {
             None
         };
         let ready = missing.is_none() && !waits;
-        let why = missing.unwrap_or(if self.sending { "Sending…" } else { "Reading…" });
+        let why = missing.unwrap_or(if self.sending { tl!("Sending…") } else { tl!("Reading…") });
         let (mut leaves, mut opens, mut copies) = (false, false, false);
         kit_shell::dialog::buttons(ui, |ui, side| {
             if side == kit_shell::dialog::Side::Start {
@@ -596,9 +602,9 @@ impl Form {
             }
             if sends == Sends::Yes {
                 let name = match self.ended {
-                    _ if self.sending => "Sending…",
-                    Some(Err(_)) => "Try again",
-                    _ => "Send",
+                    _ if self.sending => tl!("Sending…"),
+                    Some(Err(_)) => tl!("Try again"),
+                    _ => tl!("Send"),
                 };
                 let send = ui.add_enabled_ui(ready, |ui| primary_button(ui, name)).inner;
                 if std::mem::take(&mut self.to_main) {
@@ -607,11 +613,11 @@ impl Form {
                 leaves |= send.on_disabled_hover_text(why).clicked();
             }
             let open = ui.add_enabled_ui(ready, |ui| match sends {
-                Sends::Yes => ui.button("Open GitHub Issue"),
-                Sends::No | Sends::Off => primary_button(ui, "Open GitHub Issue"),
+                Sends::Yes => ui.button(kit_i18n::text(OPEN_ISSUE)),
+                Sends::No | Sends::Off => primary_button(ui, kit_i18n::text(OPEN_ISSUE)),
             });
             opens |= open.inner.on_disabled_hover_text(why).clicked();
-            copies |= ui.add_enabled(!waits, egui::Button::new("Copy report")).clicked();
+            copies |= ui.add_enabled(!waits, egui::Button::new(tl!("Copy report"))).clicked();
         });
         let Some(made) = &self.made else { return false };
         if leaves {
@@ -624,7 +630,7 @@ impl Form {
         }
         if copies {
             ui.ctx().copy_text(made.text.clone());
-            self.said = Some("The report is on the clipboard.");
+            self.said = Some(says!("The report is on the clipboard."));
         }
         if opens {
             shown.opens = Some(made.link.clone());
@@ -635,32 +641,38 @@ impl Form {
                 // The page that opens takes the focus, without which a browser refuses the clipboard.
                 (Picture::Here(..), true) if cfg!(target_arch = "wasm32") => {
                     if bug {
-                        "Then Copy picture, and paste it under More."
+                        says!("Then {copy}, and paste it under More.", copy = says!("Copy picture"))
                     } else {
-                        "Then Copy picture, and paste it in the issue."
+                        says!("Then {copy}, and paste it in the issue.", copy = says!("Copy picture"))
                     }
                 }
                 (Picture::Here(image, _), true) => {
                     ui.ctx().copy_image(ColorImage::clone(image));
                     if bug {
-                        "The picture is on the clipboard: paste it under More."
+                        says!("The picture is on the clipboard: paste it under More.")
                     } else {
-                        "The picture is on the clipboard: paste it in the issue."
+                        says!("The picture is on the clipboard: paste it in the issue.")
                     }
                 }
                 (picture, false) => {
                     ui.ctx().copy_text(made.text.clone());
                     match picture {
                         Picture::Here(..) if bug => {
-                            "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it under More."
+                            says!(
+                                "The report is too long for a link: it is on the clipboard, paste it in the issue. Then {copy}, and paste it under More.",
+                                copy = says!("Copy picture"),
+                            )
                         }
                         Picture::Here(..) => {
-                            "The report is too long for a link: it is on the clipboard, paste it in the issue. Then Copy picture, and paste it too."
+                            says!(
+                                "The report is too long for a link: it is on the clipboard, paste it in the issue. Then {copy}, and paste it too.",
+                                copy = says!("Copy picture"),
+                            )
                         }
-                        _ => "The report is too long for a link: it is on the clipboard, paste it in the issue.",
+                        _ => says!("The report is too long for a link: it is on the clipboard, paste it in the issue."),
                     }
                 }
-                _ => "The issue is in your browser: read it there, then submit it.",
+                _ => says!("The issue is in your browser: read it there, then submit it."),
             });
         }
         false
@@ -711,7 +723,7 @@ fn field(ui: &mut egui::Ui, name: &str, edit: TextEdit<'_>) -> egui::Response {
 
 /// A box to tick, and under it what it can name.
 fn tick(ui: &mut egui::Ui, on: &mut bool, enabled: bool, name: &str, says: &str) -> egui::Response {
-    let response = ui.add_enabled(enabled, egui::Checkbox::new(on, name)).on_disabled_hover_text("No function is shown");
+    let response = ui.add_enabled(enabled, egui::Checkbox::new(on, name)).on_disabled_hover_text(tl!("No function is shown"));
     under(ui, |ui| {
         ui.label(RichText::new(says).weak().small());
     });
@@ -735,7 +747,7 @@ fn refused(ui: &mut egui::Ui, why: &str) {
 fn part(ui: &mut egui::Ui, part: &mut Part, asks: Option<(&dyn Host, Value)>, name: &str, says: &str) -> bool {
     let mut on = part.is_on();
     // In place of what the box says: a line more would move the boxes under it for a frame or two.
-    let says = if matches!(part, Part::Asked(_)) { "Reading…" } else { says };
+    let says = if matches!(part, Part::Asked(_)) { tl!("Reading…") } else { says };
     let changed = tick(ui, &mut on, asks.is_some(), name, says).changed();
     if changed {
         *part = match asks {
@@ -746,7 +758,7 @@ fn part(ui: &mut egui::Ui, part: &mut Part, asks: Option<(&dyn Host, Value)>, na
         ui.ctx().request_repaint();
     }
     if let Part::Refused(why) = part {
-        refused(ui, why);
+        refused(ui, &kit_i18n::message(why));
     }
     changed
 }

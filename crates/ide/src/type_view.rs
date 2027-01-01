@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use craft_keymap::Keymap;
 use egui::{Key, Modifiers, RichText};
+use kit_i18n::{Said, counts, says, tf, tl};
 use kit_shell::behind::{self, Behind};
 use kit_shell::lines;
 use labcraft_edit::{Form, FormKind};
@@ -25,11 +26,6 @@ use crate::{keys, search, table};
 
 /// How long the close of LabCraft waits for the session to read a file *(proposed)*.
 const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-/// Why a documentation typed is refused, when the file holds another one than when its edit started.
-const OVERTAKEN: &str = "the documentation typed is not written, since that of the file changed meanwhile";
-/// Why it is refused, when its file is renamed, moved or deleted.
-const GONE: &str = "the documentation typed is not written, since the file is no longer in the project";
-
 /// The width of the grip at the head of a line.
 const GRIP: f32 = 18.0;
 
@@ -53,30 +49,38 @@ pub(crate) struct Use {
     /// What the drawing selects of it: `nodes` or `terminals`, and its name; none for a line that draws nothing.
     pub select: Option<(&'static str, String)>,
     /// How the list of the uses says it.
-    pub label: String,
+    pub label: Said,
 }
 
 impl Use {
     fn of(found: &Value) -> Option<Use> {
         let text = |key: &str| found.get(key).and_then(Value::as_str).map(str::to_owned);
         let file = text("file")?;
-        let line = found.get("line").and_then(Value::as_u64).map(|line| format!(", line {line}")).unwrap_or_default();
+        let line = found.get("line").and_then(Value::as_u64);
         if let Some(ty) = text("type") {
-            return Some(Use { function: None, file, select: None, label: format!("type {ty}{line}") });
+            let label = match line {
+                Some(line) => says!("type {ty}, line {line}", ty, line),
+                None => says!("type {ty}", ty),
+            };
+            return Some(Use { function: None, file, select: None, label });
         }
         let function = text("function")?;
         let (select, what) = if let Some(node) = text("node") {
-            (Some(("nodes", node.clone())), node)
+            (Some(("nodes", node.clone())), Said::as_it_is(node))
         } else if let Some(terminal) = text("terminal") {
-            (Some(("terminals", terminal.clone())), terminal)
+            (Some(("terminals", terminal.clone())), Said::as_it_is(terminal))
         } else if let Some(value) = text("value") {
-            (None, value)
+            (None, Said::as_it_is(value))
         } else if let Some(element) = text("element") {
-            (None, format!("element {element}"))
+            (None, says!("element {element}", element))
         } else {
-            (None, String::new())
+            (None, Said::as_it_is(String::new()))
         };
-        Some(Use { label: format!("{function} · {what}{line}"), function: Some(function), file, select })
+        let label = match line {
+            Some(line) => says!("{function} · {what}, line {line}", function = &function, what, line),
+            None => says!("{function} · {what}", function = &function, what),
+        };
+        Some(Use { label, function: Some(function), file, select })
     }
 }
 
@@ -251,7 +255,7 @@ impl TypeView {
 
     /// Once a frame, shown or not: the answers that came. What the status bar is to say, in order: what a
     /// command that was done broke, or why one was refused.
-    pub fn follow(&mut self, host: &dyn Host) -> Vec<Result<String, String>> {
+    pub fn follow(&mut self, host: &dyn Host) -> Vec<Result<Said, Said>> {
         for Leaving { doc, read } in std::mem::take(&mut self.leaving) {
             match read.take() {
                 None => self.leaving.push(Leaving { doc, read }),
@@ -288,9 +292,15 @@ impl TypeView {
                     self.selected = Some(member.clone());
                 }
                 said.push(Err(match (sent, error.code) {
-                    (Sent::Left { overtaken: true }, "file.stale") => OVERTAKEN.to_owned(),
-                    (Sent::Left { .. }, "path.not_found") => GONE.to_owned(),
-                    _ => error.message,
+                    // The documentation typed, when the file holds another one than when its edit started.
+                    (Sent::Left { overtaken: true }, "file.stale") => {
+                        says!("the documentation typed is not written, since that of the file changed meanwhile")
+                    }
+                    // When its file is renamed, moved or deleted.
+                    (Sent::Left { .. }, "path.not_found") => {
+                        says!("the documentation typed is not written, since the file is no longer in the project")
+                    }
+                    _ => Said::message(error.message),
                 }));
                 false
             }
@@ -470,14 +480,14 @@ impl TypeView {
         let form = match &self.form {
             None => {
                 self.doc = None;
-                ui.label(RichText::new("Reading…").weak());
+                ui.label(RichText::new(tl!("Reading…")).weak());
                 return wanted;
             }
             Some(Err(why)) => {
                 ui.add_space(8.0);
-                ui.label(RichText::new("This file does not read, so its form cannot be shown:").strong());
-                ui.label(RichText::new(why.as_str()).weak());
-                if ui.button("Show the text").clicked() {
+                ui.label(RichText::new(tl!("This file does not read, so its form cannot be shown:")).strong());
+                ui.label(RichText::new(kit_i18n::message(why)).weak());
+                if ui.button(tl!("Show the text")).clicked() {
                     wanted.push(Wanted::ShowText);
                 }
                 return wanted;
@@ -493,7 +503,7 @@ impl TypeView {
                 FormKind::Struct | FormKind::Enum => self.table(ui, host, &form, &mut wanted),
                 FormKind::Alias => self.alias(ui, &form, &mut wanted),
                 FormKind::Opaque => {
-                    ui.label(RichText::new("An opaque type: only the functions of its library make one").weak());
+                    ui.label(RichText::new(tl!("An opaque type: only the functions of its library make one")).weak());
                 }
             }
         });
@@ -518,9 +528,10 @@ impl TypeView {
             ui.label(RichText::new(form.kind.word()).monospace().weak());
             ui.label(RichText::new(&form.name).heading().strong());
             if self.read_only {
-                ui.label(RichText::new("A type of a shipped library: read only").weak());
+                ui.label(RichText::new(tl!("A type of a shipped library: read only")).weak());
             } else if self.unwritten {
-                ui.label(RichText::new("Text holds changes not written yet: read only until they are").weak());
+                let view = tl!("Text");
+                ui.label(RichText::new(tf!("{view} holds changes not written yet: read only until they are", view)).weak());
             }
         });
         let mut wanted = None;
@@ -544,8 +555,8 @@ impl TypeView {
         let pass = ui.ctx().cumulative_pass_nr();
         let again = self.field_drawn.replace(pass).is_some_and(|drawn| drawn + 1 < pass);
         let mut doc = self.doc.clone().unwrap_or_else(|| Doc { text: form.doc.clone(), ..Doc::default() });
-        let label = format!("Documentation of {}", form.name);
-        let output = egui::TextEdit::multiline(&mut doc.text).desired_rows(1).desired_width(f32::INFINITY).hint_text("Documentation").show(ui);
+        let label = tf!("Documentation of {name}", name = form.name);
+        let output = egui::TextEdit::multiline(&mut doc.text).desired_rows(1).desired_width(f32::INFINITY).hint_text(tl!("Documentation")).show(ui);
         let field = &output.response.response;
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, &label));
         let left = doc.behind.follow(ui, &output);
@@ -576,9 +587,9 @@ impl TypeView {
     fn alias(&mut self, ui: &mut egui::Ui, form: &Form, wanted: &mut Vec<Wanted>) {
         let ty = form.alias.clone().unwrap_or_default();
         ui.horizontal(|ui| {
-            ui.label("Names the type");
+            ui.label(tl!("Names the type"));
             let button = ui.add_enabled(!self.fixed(), egui::Button::new(RichText::new(&ty).monospace()));
-            button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !self.fixed(), format!("Type of {}: {ty}", form.name)));
+            button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !self.fixed(), tf!("Type of {name}: {ty}", name = form.name, ty)));
             if button.clicked() {
                 wanted.push(Wanted::Types { purpose: Purpose::Alias { name: form.name.clone() }, at: button.rect.left_bottom() });
             }
@@ -588,11 +599,15 @@ impl TypeView {
     /// The table of the members: a line each, with its grip, and "Add field" or "Add variant" under the last.
     fn table(&mut self, ui: &mut egui::Ui, host: &dyn Host, form: &Form, wanted: &mut Vec<Wanted>) {
         let is_struct = form.kind == FormKind::Struct;
-        let headers: &[&str] = if is_struct { &["", "Name", "Type", "Unit", "Used"] } else { &["", "Variant", "Value", "Used"] };
+        let headers = if is_struct {
+            vec!["", tl!("Name"), tl!("Type"), tl!("Unit"), tl!("Used")]
+        } else {
+            vec!["", tl!("Variant"), tl!("Value"), tl!("Used")]
+        };
         let mut lines: Vec<egui::Rect> = Vec::new();
         let mut asked: Vec<Line> = Vec::new();
         egui::Grid::new(("labcraft-type-form", &self.file)).num_columns(headers.len()).spacing([14.0, 6.0]).striped(true).show(ui, |ui| {
-            for header in headers {
+            for header in &headers {
                 ui.label(RichText::new(*header).small().strong());
             }
             ui.end_row();
@@ -609,7 +624,7 @@ impl TypeView {
                 if !self.fixed() {
                     grip = grip.on_hover_cursor(egui::CursorIcon::Grab);
                 }
-                grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !self.fixed(), format!("Move {}", member.name)));
+                grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !self.fixed(), tf!("Move {name}", name = member.name)));
                 let mut row = grip.rect;
                 if grip.clicked() || grip.drag_started() {
                     asked.push(Line::Select(member.name.clone()));
@@ -619,7 +634,7 @@ impl TypeView {
                 }
                 // The name, or its field while it is renamed.
                 let renaming = self.typed.as_ref().is_some_and(|typed| typed.member.as_deref() == Some(member.name.as_str()));
-                let name = if renaming { self.name_field(ui, &format!("New name of {}", member.name)) } else { None };
+                let name = if renaming { self.name_field(ui, &tf!("New name of {name}", name = member.name)) } else { None };
                 let name_cell = match name {
                     Some((response, done)) => {
                         if let Some(done) = done {
@@ -627,7 +642,7 @@ impl TypeView {
                         }
                         response
                     }
-                    None => cell(ui, selected, &member.name, &format!("Name of {}", member.name), true),
+                    None => cell(ui, selected, &member.name, &tf!("Name of {name}", name = member.name), true),
                 };
                 row = row.union(name_cell.rect);
                 if name_cell.clicked() && !renaming {
@@ -637,7 +652,7 @@ impl TypeView {
                     }
                 }
                 let on_value = if is_struct {
-                    let ty = cell(ui, selected, &member.base, &format!("Type of {}: {}", member.name, member.ty), false);
+                    let ty = cell(ui, selected, &member.base, &tf!("Type of {name}: {ty}", name = member.name, ty = member.ty), false);
                     if ty.clicked() {
                         asked.push(Line::Select(member.name.clone()));
                         if !self.fixed() {
@@ -649,8 +664,8 @@ impl TypeView {
                     }
                     let unit = member.unit.clone().unwrap_or_else(|| "—".to_owned());
                     let unit_cell = if member.takes_unit {
-                        let said = member.unit.as_deref().unwrap_or("none");
-                        cell(ui, selected, &unit, &format!("Unit of {}: {said}", member.name), false)
+                        let said = member.unit.as_deref().unwrap_or(tl!("none"));
+                        cell(ui, selected, &unit, &tf!("Unit of {name}: {unit}", name = member.name, unit = said), false)
                     } else {
                         ui.label("")
                     };
@@ -684,12 +699,12 @@ impl TypeView {
                     // Escape closes the menu, and egui takes the keyboard away with it.
                     self.back |= egui::Popup::is_id_open(ui.ctx(), menu);
                     menu_at_pointer(ui, menu, clicked, |ui| {
-                        let up = if at > 0 { Ok(()) } else { Err("It is the first line".to_owned()) };
-                        if named(ui, table::MOVE_UP, Some("Alt+Up"), up) {
+                        let up = if at > 0 { Ok(()) } else { Err(tl!("It is the first line").to_owned()) };
+                        if named(ui, kit_i18n::text(table::MOVE_UP), Some("Alt+Up"), up) {
                             asked.push(Line::Move(member.name.clone(), at.saturating_sub(1)));
                         }
-                        let down = if at + 1 < form.members.len() { Ok(()) } else { Err("It is the last line".to_owned()) };
-                        if named(ui, table::MOVE_DOWN, Some("Alt+Down"), down) {
+                        let down = if at + 1 < form.members.len() { Ok(()) } else { Err(tl!("It is the last line").to_owned()) };
+                        if named(ui, kit_i18n::text(table::MOVE_DOWN), Some("Alt+Down"), down) {
                             asked.push(Line::Move(member.name.clone(), at + 1));
                         }
                         if entry(ui, keys::RENAME, Some(RENAME_KEY), Ok(())) {
@@ -709,9 +724,9 @@ impl TypeView {
         if !self.fixed() {
             ui.add_space(6.0);
             let adding = self.typed.as_ref().is_some_and(|typed| typed.member.is_none());
-            let add = if is_struct { "Add field" } else { "Add variant" };
+            let add = if is_struct { tl!("Add field") } else { tl!("Add variant") };
             if adding {
-                let hint = if is_struct { "Name of the new field" } else { "Name of the new variant" };
+                let hint = if is_struct { tl!("Name of the new field") } else { tl!("Name of the new variant") };
                 if let Some((_, Some(done))) = self.name_field(ui, hint) {
                     asked.push(done);
                 }
@@ -732,8 +747,10 @@ impl TypeView {
         }
         let id = self.line_id(member);
         let line = ui.interact(row, id, egui::Sense::focusable_noninteractive());
-        let kind = if is_struct { "Field" } else { "Variant" };
-        line.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Row, true, format!("{kind} {member}")));
+        line.widget_info(|| {
+            let name = if is_struct { tf!("Field {member}", member) } else { tf!("Variant {member}", member) };
+            egui::WidgetInfo::labeled(egui::Role::Row, true, name)
+        });
         self.back |= behind::shut_out(ui, id);
         if ui.memory(|memory| memory.has_focus(id)) {
             ui.memory_mut(|memory| memory.set_focus_lock_filter(id, ARROWS));
@@ -755,7 +772,8 @@ impl TypeView {
             ui.spacing_mut().item_spacing.x = 4.0;
             let mut rect = egui::Rect::NOTHING;
             for (index, value) in member.values.iter().enumerate() {
-                let button = cell(ui, selected, value, &format!("Value {} of {}: {value}", index + 1, member.name), false);
+                let label = tf!("Value {index} of {member}: {value}", index = index + 1, member = member.name, value);
+                let button = cell(ui, selected, value, &label, false);
                 rect = rect.union(button.rect);
                 if button.clicked() {
                     asked.push(Line::Select(member.name.clone()));
@@ -767,7 +785,7 @@ impl TypeView {
                 if !self.fixed() {
                     on_value |= button.secondary_clicked();
                     button.context_menu(|ui| {
-                        if named(ui, table::REMOVE_THE_VALUE, None, Ok(())) {
+                        if named(ui, kit_i18n::text(table::REMOVE_THE_VALUE), None, Ok(())) {
                             let mut values = member.values.clone();
                             values.remove(index);
                             asked.push(Line::Values(member.name.clone(), values));
@@ -777,12 +795,12 @@ impl TypeView {
             }
             if member.values.is_empty() {
                 let none = ui.label(RichText::new("—").weak());
-                none.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Value of {}: none", member.name)));
+                none.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, tf!("Value of {member}: none", member = member.name)));
                 rect = rect.union(none.rect);
             }
             if !self.fixed() {
                 let add = ui.small_button("+");
-                add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Add a value to {}", member.name)));
+                add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tf!("Add a value to {member}", member = member.name)));
                 rect = rect.union(add.rect);
                 if add.clicked() {
                     asked.push(Line::Select(member.name.clone()));
@@ -799,13 +817,13 @@ impl TypeView {
     fn used_cell(&self, ui: &mut egui::Ui, member: &str, selected: bool) -> egui::Response {
         let (text, hover) = match self.uses.get(member) {
             None => ("…".to_owned(), None),
-            Some(Used::Known { uses, more: false }) if uses.is_empty() => ("new".to_owned(), None),
+            Some(Used::Known { uses, more: false }) if uses.is_empty() => (tl!("new").to_owned(), None),
             Some(Used::Known { uses, more }) => (if *more { format!("{}+", uses.len()) } else { uses.len().to_string() }, None),
             Some(Used::Unknown(why)) => ("?".to_owned(), Some(why.clone())),
         };
-        let response = cell(ui, selected, &text, &format!("Used of {member}: {text}"), false);
+        let response = cell(ui, selected, &text, &tf!("Used of {member}: {text}", member, text), false);
         match hover {
-            Some(why) => response.on_hover_text(why),
+            Some(why) => response.on_hover_text(kit_i18n::message(&why)),
             None => response,
         }
     }
@@ -937,25 +955,25 @@ impl TypeView {
             egui::Area::new(egui::Id::unique(("labcraft-type-uses", &self.file))).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_min_width(220.0);
-                    ui.label(RichText::new(format!("The uses of {member}")).small().weak());
+                    ui.label(RichText::new(tf!("The uses of {member}", member)).small().weak());
                     match self.uses.get(&member) {
                         None => {
-                            ui.label(RichText::new("Asking…").weak());
+                            ui.label(RichText::new(tl!("Asking…")).weak());
                         }
                         Some(Used::Unknown(why)) => {
-                            ui.label(RichText::new(why.as_str()).weak());
+                            ui.label(RichText::new(kit_i18n::message(why)).weak());
                         }
                         Some(Used::Known { uses, more }) => {
                             if uses.is_empty() {
-                                ui.label(RichText::new("Nothing uses it yet").weak());
+                                ui.label(RichText::new(tl!("Nothing uses it yet")).weak());
                             }
                             for found in uses {
-                                if ui.selectable_label(false, RichText::new(&found.label).monospace()).clicked() {
+                                if ui.selectable_label(false, RichText::new(found.label.to_string()).monospace()).clicked() {
                                     chosen = Some(found.clone());
                                 }
                             }
                             if *more {
-                                ui.label(RichText::new("And more: the first 200 are listed").weak());
+                                ui.label(RichText::new(tl!("And more: the first 200 are listed")).weak());
                             }
                         }
                     }
@@ -1002,14 +1020,27 @@ fn cell(ui: &mut egui::Ui, selected: bool, text: &str, label: &str, strong: bool
 
 /// What the status bar says once a member is removed (ide.md 3): how many uses are now unknown, and that undo puts it back.
 /// Uses that were not known (`type.uses` refused, or had not answered) are not counted: `Problems` lists what broke.
-fn removed(member: &str, uses: Option<usize>, more: bool) -> String {
-    let undo = format!("{}+Z puts it back.", labcraft_editor::CTRL);
+fn removed(member: &str, uses: Option<usize>, more: bool) -> Said {
+    let ctrl = labcraft_editor::CTRL;
     match (uses, more) {
-        (None, _) => format!("Removed `{member}`: Problems lists the uses now unknown. {undo}"),
-        (Some(0), false) => format!("Removed `{member}`: nothing used it. {undo}"),
-        (Some(1), false) => format!("Removed `{member}`: 1 use is now unknown. {undo}"),
-        (Some(count), false) => format!("Removed `{member}`: {count} uses are now unknown. {undo}"),
-        (Some(count), true) => format!("Removed `{member}`: more than {count} uses are now unknown. {undo}"),
+        (None, _) => {
+            says!("Removed `{member}`: {problems} lists the uses now unknown. {ctrl}+Z puts it back.", member, problems = says!("Problems"), ctrl)
+        }
+        (Some(0), false) => says!("Removed `{member}`: nothing used it. {ctrl}+Z puts it back.", member, ctrl),
+        (Some(count), false) => counts!(
+            count,
+            "Removed `{member}`: {n} use is now unknown. {ctrl}+Z puts it back.",
+            "Removed `{member}`: {n} uses are now unknown. {ctrl}+Z puts it back.",
+            member,
+            ctrl
+        ),
+        (Some(count), true) => counts!(
+            count,
+            "Removed `{member}`: more than {n} uses are now unknown. {ctrl}+Z puts it back.",
+            "Removed `{member}`: more than {n} uses are now unknown. {ctrl}+Z puts it back.",
+            member,
+            ctrl
+        ),
     }
 }
 
@@ -1021,12 +1052,12 @@ mod tests {
     #[test]
     fn the_status_bar_counts_the_uses_now_unknown() {
         let ctrl = labcraft_editor::CTRL;
-        assert_eq!(removed("low", Some(2), false), format!("Removed `low`: 2 uses are now unknown. {ctrl}+Z puts it back."));
-        assert_eq!(removed("low", Some(1), false), format!("Removed `low`: 1 use is now unknown. {ctrl}+Z puts it back."));
-        assert_eq!(removed("low", Some(0), false), format!("Removed `low`: nothing used it. {ctrl}+Z puts it back."));
-        assert_eq!(removed("low", Some(200), true), format!("Removed `low`: more than 200 uses are now unknown. {ctrl}+Z puts it back."));
+        assert_eq!(removed("low", Some(2), false).english(), format!("Removed `low`: 2 uses are now unknown. {ctrl}+Z puts it back."));
+        assert_eq!(removed("low", Some(1), false).english(), format!("Removed `low`: 1 use is now unknown. {ctrl}+Z puts it back."));
+        assert_eq!(removed("low", Some(0), false).english(), format!("Removed `low`: nothing used it. {ctrl}+Z puts it back."));
+        assert_eq!(removed("low", Some(200), true).english(), format!("Removed `low`: more than 200 uses are now unknown. {ctrl}+Z puts it back."));
         // Uses not known are never counted as none.
-        assert_eq!(removed("low", None, false), format!("Removed `low`: Problems lists the uses now unknown. {ctrl}+Z puts it back."));
+        assert_eq!(removed("low", None, false).english(), format!("Removed `low`: Problems lists the uses now unknown. {ctrl}+Z puts it back."));
     }
 
     /// A use as `type.uses` gives it (commands.md 6.7): a node and a terminal are selected, a line that reads a field and
@@ -1035,14 +1066,14 @@ mod tests {
     fn a_use_says_its_function_and_what_the_drawing_selects() {
         let node = Use::of(&json!({ "function": "judge", "file": "judge.lcf", "node": "ok", "line": 7 })).unwrap();
         assert_eq!(
-            (node.function.as_deref(), node.select, node.label.as_str()),
+            (node.function.as_deref(), node.select, node.label.english().as_str()),
             (Some("judge"), Some(("nodes", "ok".to_owned())), "judge · ok, line 7")
         );
         let terminal = Use::of(&json!({ "function": "judge", "file": "judge.lcf", "terminal": "output verdict", "line": 6 })).unwrap();
         assert_eq!(terminal.select, Some(("terminals", "output verdict".to_owned())));
         let value = Use::of(&json!({ "function": "f", "file": "f.lcf", "value": "k", "line": 3 })).unwrap();
-        assert_eq!((value.select, value.label.as_str()), (None, "f · k, line 3"));
+        assert_eq!((value.select, value.label.english().as_str()), (None, "f · k, line 3"));
         let ty = Use::of(&json!({ "type": "Plan", "file": "Plan.lct", "line": 5 })).unwrap();
-        assert_eq!((ty.function, ty.label.as_str()), (None, "type Plan, line 5"));
+        assert_eq!((ty.function, ty.label.english().as_str()), (None, "type Plan, line 5"));
     }
 }

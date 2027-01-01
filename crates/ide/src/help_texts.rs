@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use craft_keymap::{CommandRef, Keymap};
+use kit_i18n::en;
 use labcraft_diagram::StructureKind;
 use labcraft_editor::Entry;
 use labcraft_engine::view::ViewKind;
@@ -19,6 +20,7 @@ use crate::{keys, table};
 /// What the help says of a thing, and the page on the same subject, from the root of the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Text {
+    /// In English, as `also`: what shows it translates it, before [`fill`].
     pub says: &'static str,
     /// What holds for all of its family, after it.
     pub also: &'static str,
@@ -81,33 +83,33 @@ fn named(asked: &str, keymap: &Keymap) -> Option<String> {
 pub(crate) fn structure(kind: StructureKind) -> Text {
     let (says, page) = match kind {
         StructureKind::Match => (
-            "Runs one of its arms, chosen by the value that enters at its top left: a boolean, an integer, a text or an enumeration. Click a \
-             tab to see its arm. The first wire makes the arms; `{entry:AddArm}`, in its right-click menu, adds one.",
+            en!("Runs one of its arms, chosen by the value that enters at its top left: a boolean, an integer, a text or an enumeration. Click a \
+             tab to see its arm. The first wire makes the arms; `{entry:AddArm}`, in its right-click menu, adds one."),
             "docs/language-spec-v0.md#61-branching-match",
         ),
         StructureKind::Handle => (
-            "Runs one of its arms, chosen by an error: `ok` when there is none, `other` for all that has no arm of its own. An error that \
-             the arm does not give back is cleared.",
+            en!("Runs one of its arms, chosen by an error: `ok` when there is none, `other` for all that has no arm of its own. An error that \
+             the arm does not give back is cleared."),
             "docs/language-spec-v0.md#73-handling-by-category-handle",
         ),
         StructureKind::For => (
-            "Runs its body once for each element of an array, or for each number of a range such as `0..10`. Drop a wire on its right edge, \
+            en!("Runs its body once for each element of an array, or for each number of a range such as `0..10`. Drop a wire on its right edge, \
              from inside, to take a value out: every one in an array, or the last. `{entry:AddCarry}`, in its right-click menu, keeps a \
-             value from one turn to the next.",
+             value from one turn to the next."),
             "docs/language-spec-v0.md#62-for-loop-for",
         ),
         StructureKind::Loop => (
-            "Runs its body at least once, and again until the value wired to `until` is true. An error in a carry stops it too, unless \
-             `{entry:ContinueOnError}` is checked in its right-click menu.",
+            en!("Runs its body at least once, and again until the value wired to `until` is true. An error in a carry stops it too, unless \
+             `{entry:ContinueOnError}` is checked in its right-click menu."),
             "docs/language-spec-v0.md#63-while-loop-loop--until",
         ),
         StructureKind::Events => (
-            "Waits for something to happen, then runs the arm of what came: a control that the operator changes, a notifier that another \
-             loop sends, or a time that runs out. The `+` after its tabs adds an arm.",
+            en!("Waits for something to happen, then runs the arm of what came: a control that the operator changes, a notifier that another \
+             loop sends, or a time that runs out. The `+` after its tabs adds an arm."),
             "docs/language-spec-v0.md#65-waiting-for-events-events",
         ),
     };
-    Text { says, also: "Drag its header to move it, its right or its bottom edge to resize it.", page }
+    Text { says, also: en!("Drag its header to move it, its right or its bottom edge to resize it."), page }
 }
 
 /// What crosses the edge of a loop, by the part that it is, as `structure.remove_part` names it (`carry x`): none for its `until`.
@@ -115,22 +117,30 @@ pub(crate) fn part(part: &str) -> Option<Text> {
     let (kind, _) = part.split_once(' ')?;
     let (says, also) = match kind {
         "carry" => (
-            "A value kept from one turn to the next. Its first value enters at the left edge, and there the body reads the value of this turn. At \
-             the right edge, the body gives the value for the next turn; the last one goes out.",
-            "{key:ide.delete} removes it, from both edges. While the body does not read it, `{entry:MakeCollect}` and `{entry:MakeLast}` are in \
-             its right-click menu at the right edge.",
+            en!(
+                "A value kept from one turn to the next. Its first value enters at the left edge, and there the body reads the value of this turn. At \
+             the right edge, the body gives the value for the next turn; the last one goes out."
+            ),
+            en!(
+                "{key:ide.delete} removes it, from both edges. While the body does not read it, `{entry:MakeCollect}` and `{entry:MakeLast}` are in \
+             its right-click menu at the right edge."
+            ),
         ),
         "collect" => (
-            "One value per turn, in an array. The body gives it a value at each turn, and the array goes out once the loop has ended.",
-            "`{entry:MakeLast}`, in its right-click menu, keeps only the value of the last turn. {key:ide.delete} removes it.",
+            en!("One value per turn, in an array. The body gives it a value at each turn, and the array goes out once the loop has ended."),
+            en!("`{entry:MakeLast}`, in its right-click menu, keeps only the value of the last turn. {key:ide.delete} removes it."),
         ),
         "last" => (
-            "The value of the last turn. The body gives it a value at each turn, and only the one of the turn that ends the loop goes out.",
-            "`{entry:MakeCollect}`, in its right-click menu, keeps the value of every turn. {key:ide.delete} removes it.",
+            en!("The value of the last turn. The body gives it a value at each turn, and only the one of the turn that ends the loop goes out."),
+            en!("`{entry:MakeCollect}`, in its right-click menu, keeps the value of every turn. {key:ide.delete} removes it."),
         ),
         "in" => (
-            "What the `for` goes through: an array, or a range such as `0..10`, enters here. The body reads the element of this turn, or its number.",
-            "With several of these, they go on together, and the shortest ends the `for`. {key:ide.delete} removes one of them, never the only one.",
+            en!(
+                "What the `for` goes through: an array, or a range such as `0..10`, enters here. The body reads the element of this turn, or its number."
+            ),
+            en!(
+                "With several of these, they go on together, and the shortest ends the `for`. {key:ide.delete} removes one of them, never the only one."
+            ),
         ),
         _ => return None,
     };
@@ -166,76 +176,78 @@ pub(crate) enum Carries {
 pub(crate) fn wire(carries: Carries) -> Text {
     let says = match carries {
         Carries::Number { unit: true } => {
-            "A number in `{unit}`. An input in another unit of the same kind gets it converted, as `mV` to `V`; any other kind is refused."
+            en!("A number in `{unit}`. An input in another unit of the same kind gets it converted, as `mV` to `V`; any other kind is refused.")
         }
-        Carries::Number { unit: false } => "A number without a unit. `core.with_unit` gives it one.",
-        Carries::Duration => "A length of time.",
-        Carries::Timestamp => "A date and a time.",
-        Carries::Bool => "True or false. It can choose the arm of a `match`, or stop a `loop`.",
-        Carries::Text => "A text.",
-        Carries::Bytes => "Raw bytes, such as the answer of an instrument.",
-        Carries::Enum => "One value of a list. A `match` chooses an arm by it.",
-        Carries::Struct => "Several values together, each with its name. `{entry:TakeField}`, in its right-click menu, reads one.",
-        Carries::Array => "A list of values of one type. A `for` takes them one by one.",
-        Carries::Waveform => "Samples at a regular interval, with the time of the first and the interval.",
-        Carries::Session => "A connection to an instrument or a device. Wire it through each node that uses it: they then run in that order.",
-        Carries::Queue => "A queue between loops: one puts values in, another takes them out, the oldest first.",
-        Carries::Notifier => "A signal between loops: it holds the last value sent, and wakes the loops that wait for it.",
+        Carries::Number { unit: false } => en!("A number without a unit. `core.with_unit` gives it one."),
+        Carries::Duration => en!("A length of time."),
+        Carries::Timestamp => en!("A date and a time."),
+        Carries::Bool => en!("True or false. It can choose the arm of a `match`, or stop a `loop`."),
+        Carries::Text => en!("A text."),
+        Carries::Bytes => en!("Raw bytes, such as the answer of an instrument."),
+        Carries::Enum => en!("One value of a list. A `match` chooses an arm by it."),
+        Carries::Struct => en!("Several values together, each with its name. `{entry:TakeField}`, in its right-click menu, reads one."),
+        Carries::Array => en!("A list of values of one type. A `for` takes them one by one."),
+        Carries::Waveform => en!("Samples at a regular interval, with the time of the first and the interval."),
+        Carries::Session => en!("A connection to an instrument or a device. Wire it through each node that uses it: they then run in that order."),
+        Carries::Queue => en!("A queue between loops: one puts values in, another takes them out, the oldest first."),
+        Carries::Notifier => en!("A signal between loops: it holds the last value sent, and wakes the loops that wait for it."),
         Carries::Error => {
-            "An error, or `none`. After an error, the nodes along this wire do no work, but those that close or switch off something, and the \
-             error goes on. A `handle` decides what to do with it."
+            en!("An error, or `none`. After an error, the nodes along this wire do no work, but those that close or switch off something, and the \
+             error goes on. A `handle` decides what to do with it.")
         }
-        Carries::Order => "It carries no value: the node at its end waits for the one at its start.",
-        Carries::Function => "A function given as a value. `core.call` runs it.",
-        Carries::Unknown => "A value that goes from one node to others. Its type is not known yet.",
+        Carries::Order => en!("It carries no value: the node at its end waits for the one at its start."),
+        Carries::Function => en!("A function given as a value. `core.call` runs it."),
+        Carries::Unknown => en!("A value that goes from one node to others. Its type is not known yet."),
     };
     let also = if carries == Carries::Order {
         ""
     } else {
-        "In its right-click menu, `{entry:InsertNode}` puts a node in it, and `{entry:BranchToNode}` takes its value to one more."
+        en!("In its right-click menu, `{entry:InsertNode}` puts a node in it, and `{entry:BranchToNode}` takes its value to one more.")
     };
     Text { says, also, page: "docs/visual-notation.md#41-wire-families" }
 }
 
-pub(crate) const OPEN_WIRE: Text =
-    text("It goes nowhere yet, so the function does not run. Click its end, then click it again to go on; {key:ide.delete} removes it.", DRAWING);
+pub(crate) const OPEN_WIRE: Text = text(
+    en!("It goes nowhere yet, so the function does not run. Click its end, then click it again to go on; {key:ide.delete} removes it."),
+    DRAWING,
+);
 
 pub(crate) fn constant(enlarges: bool) -> Text {
-    let also = if enlarges { "Drag its corner to make it larger." } else { "" };
-    Text { says: "A value written on the canvas. Double-click it to change it. One wire can take it to several inputs.", also, page: DRAWING }
+    let also = if enlarges { en!("Drag its corner to make it larger.") } else { "" };
+    Text { says: en!("A value written on the canvas. Double-click it to change it. One wire can take it to several inputs."), also, page: DRAWING }
 }
 
 pub(crate) fn terminal(input: bool) -> Text {
     if input {
-        text("What the function receives from whoever calls it. With a default, a call can leave it out.", FUNCTIONS)
+        text(en!("What the function receives from whoever calls it. With a default, a call can leave it out."), FUNCTIONS)
     } else {
-        text("What the function gives back to whoever calls it.", FUNCTIONS)
+        text(en!("What the function gives back to whoever calls it."), FUNCTIONS)
     }
 }
 
 pub(crate) const SEVERAL: Text = text(
-    "What you do now acts on all that is selected. The right-click menu can arrange these nodes, put them in a structure, or make a \
-     function of them.",
+    en!("What you do now acts on all that is selected. The right-click menu can arrange these nodes, put them in a structure, or make a \
+     function of them."),
     "docs/diagram-editing.md#26-gestures-and-keys",
 );
 
 pub(crate) const ELEMENT: Text =
-    text("A control gives a value to the program, an indicator shows one. Its kind and its settings are above.", PANEL_SECTION);
+    text(en!("A control gives a value to the program, an indicator shows one. Its kind and its settings are above."), PANEL_SECTION);
 
 pub(crate) const TYPE: Text =
-    text("What a type of the project is made of: the fields of a struct, or the values of an enumeration. Click one to change it.", VIEWS);
+    text(en!("What a type of the project is made of: the fields of a struct, or the values of an enumeration. Click one to change it."), VIEWS);
 
 /// A view of a tab: none for the diagram, whose help is that of a canvas with nothing selected.
 pub(crate) fn view(kind: ViewKind) -> Option<Text> {
     Some(match kind {
         ViewKind::Diagram => return None,
         ViewKind::Text => text(
-            "The file of the function, as it is on the disk. What you type here changes the diagram, and the diagram changes it.",
+            en!("The file of the function, as it is on the disk. What you type here changes the diagram, and the diagram changes it."),
             ide!("#7-the-text-of-a-function"),
         ),
-        ViewKind::Panel => text("What the person who runs the program sees. Drag an element from `Palette` to add it.", PANEL_SECTION),
+        ViewKind::Panel => text(en!("What the person who runs the program sees. Drag an element from `Palette` to add it."), PANEL_SECTION),
         ViewKind::Block => text(
-            "The block that a call of this function draws. Drag a terminal to move it.",
+            en!("The block that a call of this function draws. Drag a terminal to move it."),
             "docs/language-spec-v0.md#112-terminals-of-the-block-terminals-section",
         ),
         ViewKind::Type => TYPE,
@@ -243,44 +255,44 @@ pub(crate) fn view(kind: ViewKind) -> Option<Text> {
 }
 
 /// A function or a type that `functions.list` left out, or has not given yet.
-pub(crate) const NOT_LISTED: Text = text("The list of the functions does not have it, or not yet. Open it to see what it is.", FUNCTIONS);
+pub(crate) const NOT_LISTED: Text = text(en!("The list of the functions does not have it, or not yet. Open it to see what it is."), FUNCTIONS);
 
-pub(crate) const FOLDER: Text = text("A library of your project. Its name comes before that of its functions: `psu.set_voltage`.", FUNCTIONS);
+pub(crate) const FOLDER: Text = text(en!("A library of your project. Its name comes before that of its functions: `psu.set_voltage`."), FUNCTIONS);
 
 pub(crate) const LIBRARY: Text =
-    text("A library that comes with LabCraft. Every project can call its functions; they can be read, not changed.", PANELS);
+    text(en!("A library that comes with LabCraft. Every project can call its functions; they can be read, not changed."), PANELS);
 
 /// A panel (ide.md 4). Those to come say what they will do in their own words ([`crate::planned`]): none here.
 pub(crate) fn panel(pane: &Pane) -> Option<Text> {
     let says = match pane {
         Pane::Project => {
-            "The functions and the types of your project, each in its own file. Click one to open it, right-click it to run, rename or delete \
-             it; `+` makes a new one."
+            en!("The functions and the types of your project, each in its own file. Click one to open it, right-click it to run, rename or delete \
+             it; `+` makes a new one.")
         }
         Pane::Palette => {
-            "What you can place on the canvas: the structures, then the functions, by library. Drag one there. {key:ide.quick_insert}, on the \
-             canvas, searches the same list."
+            en!("What you can place on the canvas: the structures, then the functions, by library. Drag one there. {key:ide.quick_insert}, on the \
+             canvas, searches the same list.")
         }
         Pane::Search => {
-            "Where the project says a text: in a name, a constant or the documentation. Or every use of a function, a type or an element of a \
+            en!("Where the project says a text: in a name, a constant or the documentation. Or every use of a function, a type or an element of a \
              front panel: {key:ide.find_uses} lists those of the call selected, or of what the tab shows. Click a line to go to its node. \
-             {key:ide.find} finds a text in the function shown alone."
+             {key:ide.find} finds a text in the function shown alone.")
         }
         Pane::Inspector => {
-            "What is selected, and the fields that change it. With nothing selected, it is the function itself: add its inputs and its \
-             outputs there."
+            en!("What is selected, and the fields that change it. With nothing selected, it is the function itself: add its inputs and its \
+             outputs there.")
         }
         Pane::Problems => {
-            "The errors, which keep a function from running, and the warnings, which do not. Click a line to go to its node; \
-             {key:ide.next_problem} goes to the next one of the function shown. {key:ide.help} on a line says what it means."
+            en!("The errors, which keep a function from running, and the warnings, which do not. Click a line to go to its node; \
+             {key:ide.next_problem} goes to the next one of the function shown. {key:ide.help} on a line says what it means.")
         }
         Pane::Run => {
-            "How the last run of the function ended, and what it gave. Choose here what it runs on: a simulated bench or the real \
-             instruments."
+            en!("How the last run of the function ended, and what it gave. Choose here what it runs on: a simulated bench or the real \
+             instruments.")
         }
         Pane::Console => {
-            "The lines that the last run of the function wrote with `console.write_line`, as they come, each with its time. `Copy` in the \
-             menu of a right click copies a line."
+            en!("The lines that the last run of the function wrote with `console.write_line`, as they come, each with its time. `Copy` in the \
+             menu of a right click copies a line.")
         }
         _ => return None,
     };
@@ -291,48 +303,48 @@ pub(crate) const PLANNED: &str = ide!("#6-what-is-planned");
 
 /// A text typed in the view `Text` that does not read, and a problem of LabCraft itself: lines of `Problems` that have no code.
 pub(crate) const UNWRITTEN: Text = text(
-    "What you typed is not written yet: the file keeps its last text that reads. Correct it in the view `Text`.",
+    en!("What you typed is not written yet: the file keeps its last text that reads. Correct it in the view `Text`."),
     ide!("#7-the-text-of-a-function"),
 );
 pub(crate) const OF_LABCRAFT: Text =
-    text("This is about LabCraft, not your program. The button of the line, when it has one, opens what to correct.", ide!("#2-the-window"));
+    text(en!("This is about LabCraft, not your program. The button of the line, when it has one, opens what to correct."), ide!("#2-the-window"));
 
 /// What to do about each family of codes (cli.md 5), by the first two digits, when the diagnostic brings no fix: the sentence, and the
 /// heading of its table.
 const FAMILIES: &[(&str, &str, &str)] = &[
-    ("LC00", "Look at the file itself, outside LabCraft: its name, its size, whether it can be read.", "#reading-a-file-lc00-lc01"),
-    ("LC01", "Correct the file at the place that the message gives.", "#reading-a-file-lc00-lc01"),
+    ("LC00", en!("Look at the file itself, outside LabCraft: its name, its size, whether it can be read."), "#reading-a-file-lc00-lc01"),
+    ("LC01", en!("Correct the file at the place that the message gives."), "#reading-a-file-lc00-lc01"),
     (
         "LC10",
-        "Correct the text in the view `Text`, at the place that the message gives, or undo your last change ({key:history.undo}).",
+        en!("Correct the text in the view `Text`, at the place that the message gives, or undo your last change ({key:history.undo})."),
         "#syntax-lc10",
     ),
-    ("LC20", "Check the name: its spelling, the library before it, and whether something else has it already.", "#names-lc20"),
-    ("LC21", "Look at the inputs of this node: each one without a default takes one wire or one constant.", "#calls-lc21"),
-    ("LC30", "The value and what receives it do not agree. Convert the value before it, or wire another one.", "#types-and-units-lc30"),
+    ("LC20", en!("Check the name: its spelling, the library before it, and whether something else has it already."), "#names-lc20"),
+    ("LC21", en!("Look at the inputs of this node: each one without a default takes one wire or one constant."), "#calls-lc21"),
+    ("LC30", en!("The value and what receives it do not agree. Convert the value before it, or wire another one."), "#types-and-units-lc30"),
     (
         "LC40",
-        "Click the line to see the node on the canvas, then follow its wires: where they come from, and what its structure must give.",
+        en!("Click the line to see the node on the canvas, then follow its wires: where they come from, and what its structure must give."),
         "#dataflow-and-structures-lc40-lc41",
     ),
-    ("LC41", "The program runs, but may not do what you expect. If it is what you want, leave it so.", "#dataflow-and-structures-lc40-lc41"),
+    ("LC41", en!("The program runs, but may not do what you expect. If it is what you want, leave it so."), "#dataflow-and-structures-lc40-lc41"),
     (
         "LC50",
-        "This is about the front panel, the layout or the block. Correct it in the view `Panel`, `Block` or `Diagram`, or in `Text`.",
+        en!("This is about the front panel, the layout or the block. Correct it in the view `Panel`, `Block` or `Diagram`, or in `Text`."),
         "#panel-layout-icon-lc50",
     ),
-    ("LC60", "`{name:ide.format_file}`, in the view `Text`, writes the file in its usual form.", "#fmt-lc60"),
-    ("LC70", "Only the drawing is concerned, not what the program does.", "#diagram-lc70"),
-    ("LC71", "Run the function again: its new values will fit the diagram.", "#diagram-lc70"),
+    ("LC60", en!("`{name:ide.format_file}`, in the view `Text`, writes the file in its usual form."), "#fmt-lc60"),
+    ("LC70", en!("Only the drawing is concerned, not what the program does."), "#diagram-lc70"),
+    ("LC71", en!("Run the function again: its new values will fit the diagram."), "#diagram-lc70"),
 ];
 
 /// The codes that the sentence of their family does not fit.
 const OWN: &[(Code, &str)] = &[
-    (Code::Lc0099, "This is a defect of LabCraft, not of your program: please report it on GitHub."),
-    (Code::Lc2016, "If the function calls itself on purpose, make sure that it stops. Else, call another function."),
-    (Code::Lc2017, "The type cannot hold itself: take out one of the types that lead back to it."),
-    (Code::Lc2021, "Take out one of the calls that lead from one library back to the first, or move the function into it."),
-    (Code::Lc2103, "Give this line one name for each output of its node, `_` for an output that you do not use."),
+    (Code::Lc0099, en!("This is a defect of LabCraft, not of your program: please report it on GitHub.")),
+    (Code::Lc2016, en!("If the function calls itself on purpose, make sure that it stops. Else, call another function.")),
+    (Code::Lc2017, en!("The type cannot hold itself: take out one of the types that lead back to it.")),
+    (Code::Lc2021, en!("Take out one of the calls that lead from one library back to the first, or move the function into it.")),
+    (Code::Lc2103, en!("Give this line one name for each output of its node, `_` for an output that you do not use.")),
     (Code::Lc5025, OPEN_WIRE.says),
 ];
 

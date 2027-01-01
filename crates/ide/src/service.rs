@@ -12,6 +12,7 @@ use std::ops::Range;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use kit_i18n::{tf, tl};
 use kit_text::lsp_types::{
     CompletionItem, CompletionItemKind, Diagnostic, DiagnosticSeverity, GotoDefinitionResponse, Hover, HoverContents, Location, MarkupContent,
     MarkupKind, NumberOrString, Position, Uri,
@@ -665,7 +666,7 @@ impl<'a> Service<'a> {
 
     fn type_items(&self) -> Vec<CompletionItem> {
         let mut items: Vec<CompletionItem> =
-            BASE_TYPES.iter().map(|ty| item(ty, CompletionItemKind::TYPE_PARAMETER, Some("base type".to_owned()), "1")).collect();
+            BASE_TYPES.iter().map(|ty| item(ty, CompletionItemKind::TYPE_PARAMETER, Some(tl!("base type").to_owned()), "1")).collect();
         items.extend(
             self.callables()
                 .filter(|callable| callable.kind == "type" && !callable.name.contains('.'))
@@ -703,7 +704,7 @@ fn item(label: &str, kind: CompletionItemKind, detail: Option<String>, rank: &st
 }
 
 fn library_item(library: &str, rank: &str) -> CompletionItem {
-    item(library, CompletionItemKind::MODULE, Some("library".to_owned()), rank)
+    item(library, CompletionItemKind::MODULE, Some(tl!("library").to_owned()), rank)
 }
 
 fn callable_item(callable: &Callable, label: &str) -> CompletionItem {
@@ -778,7 +779,7 @@ impl LanguageService for Service<'_> {
                 None => binding.name.clone(),
             }
         } else if self.libraries().contains(path) {
-            format!("library {path}")
+            tf!("library {path}", path)
         } else {
             return None;
         };

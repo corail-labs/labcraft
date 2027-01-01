@@ -21,6 +21,7 @@ craft-ui-widgets = { workspace = true }
 craft-tracked = { workspace = true }
 craft-window = { workspace = true }
 egui = { workspace = true }
+kit-i18n = { workspace = true }
 kit-shell = { workspace = true }
 kit-text = { workspace = true }
 kit-text-egui = { workspace = true }

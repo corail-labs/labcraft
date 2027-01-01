@@ -3,6 +3,7 @@
 //! client, until the user closes it.
 
 use egui::RichText;
+use kit_i18n::{Said, tl};
 
 /// The dialog.
 #[derive(Debug, Default)]
@@ -12,7 +13,7 @@ pub enum Connect {
     /// The app is writing.
     Writing,
     /// What the app said, a line for each client.
-    Done(Vec<String>),
+    Done(Vec<Said>),
 }
 
 impl Connect {
@@ -28,12 +29,12 @@ impl Connect {
         let mut close = false;
         let modal = kit_shell::dialog::show(ctx, egui::Modal::new(egui::Id::unique("ide-connect-agent")), |ui| {
             ui.set_width(kit_shell::dialog::width(ctx, 520.0));
-            ui.label(RichText::new("Connect an AI agent").strong().size(16.0));
-            ui.label(RichText::new("The MCP clients of this computer get the server `labcraft`; nothing else changes in their files.").weak());
+            ui.label(RichText::new(tl!("Connect an AI agent")).strong().size(16.0));
+            ui.label(RichText::new(tl!("The MCP clients of this computer get the server `labcraft`; nothing else changes in their files.")).weak());
             ui.label(
-                RichText::new(
-                    "Then open the same folder in the client and here: its agent works on the folder it starts in, in the window that shows it.",
-                )
+                RichText::new(tl!(
+                    "Then open the same folder in the client and here: its agent works on the folder it starts in, in the window that shows it."
+                ))
                 .weak(),
             );
             ui.add_space(6.0);
@@ -41,20 +42,20 @@ impl Connect {
                 Connect::Done(lines) => {
                     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                         for line in lines.iter() {
-                            ui.label(line);
+                            ui.label(line.to_string());
                         }
                     });
                 }
                 _ => {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Writing…");
+                        ui.label(tl!("Writing…"));
                     });
                 }
             }
             ui.add_space(6.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                close = ui.button("Close").clicked();
+                close = ui.button(tl!("Close")).clicked();
             });
         });
         if close || modal.should_close() {

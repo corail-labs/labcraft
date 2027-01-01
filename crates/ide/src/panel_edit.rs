@@ -3,6 +3,7 @@
 
 use craft_keymap::{CommandRef, Keymap};
 use egui::RichText;
+use kit_i18n::{Said, en, says, text, tf, tl, tn};
 use kit_shell::inspector::{self, Field, Page, Section};
 use labcraft_editor::Entry;
 use labcraft_engine::view::{Published, Shown};
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 use crate::context::{DELETE_KEY, RENAME_KEY, entry, named};
 use crate::grid;
 use crate::inspect::{PLACEMENT, in_turn, position_field, position_of};
-use crate::panels::{Asked, counted};
+use crate::panels::Asked;
 use crate::{keys, table};
 
 /// `Palette` while the view `Panel` has the focus (ide.md 4; decisions of the owner, 2026-12-04 and 2026-12-05): the
@@ -21,12 +22,12 @@ use crate::{keys, table};
 /// under it, or a list of their names, as the menu … after its title chooses; each dragged onto the panel is an element added there.
 pub fn palette(ui: &mut egui::Ui, theme: labcraft_panel::Theme, list: &mut bool) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Elements of the panel").weak());
+        ui.label(RichText::new(tl!("Elements of the panel")).weak());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| grid::views(ui, list));
     });
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        for (title, control) in [("Controls", true), ("Indicators", false)] {
-            egui::CollapsingHeader::new(title).default_open(true).show(ui, |ui| {
+        for (title, control) in [(en!("Controls"), true), (en!("Indicators"), false)] {
+            egui::CollapsingHeader::new(text(title)).id_salt(title).default_open(true).show(ui, |ui| {
                 let taken = kinds().filter(|kind| kind.takes_direction(control));
                 if *list {
                     for kind in taken {
@@ -62,7 +63,11 @@ fn dragged_from(ui: &egui::Ui, response: egui::Response, kind: &'static Kind, co
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     }
     response.on_hover_ui(|ui| {
-        ui.label(format!("{} as {}: drag it onto the panel", kind.name, direction_word(control)));
+        ui.label(if control {
+            tf!("{kind} as control: drag it onto the panel", kind = kind.name)
+        } else {
+            tf!("{kind} as indicator: drag it onto the panel", kind = kind.name)
+        });
     });
 }
 
@@ -90,7 +95,7 @@ pub fn of_selection(ui: &mut egui::Ui, page: &mut Page<'_>, published: &Publishe
             inspector(ui, page, (element, input_default), elements, file)
         }
         _ => {
-            page.show(ui, (&counted(selected.len() as u64, "element"), "selection"), &[]);
+            page.show(ui, (&tn!(selected.len(), "{n} element", "{n} elements"), tl!("selection")), &[]);
             Vec::new()
         }
     }
@@ -108,19 +113,19 @@ pub fn inspector(
     elements: &[Element],
     file: &str,
 ) -> Vec<Asked> {
-    let mut fields = vec![Field::text("Name", "name", &element.name, "")];
+    let mut fields = vec![Field::text(tl!("Name"), "name", &element.name, "")];
     // The kinds that show its type in its direction (ide.md 3), and its own, even one that does not (`LC5011`): the field
     // says what the file writes.
     let shows = |kind: &Kind| kind.takes_direction(element.control) && element.kinds.iter().any(|name| name == kind.name);
     let shown: Vec<&'static Kind> = kinds().filter(|kind| kind.name == element.kind || shows(kind)).collect();
     let chosen = shown.iter().position(|kind| kind.name == element.kind);
     let names: Vec<&str> = shown.iter().map(|kind| kind.name).collect();
-    fields.push(Field::choice("Kind", "kind", &names, chosen));
+    fields.push(Field::choice(tl!("Kind"), "kind", &names, chosen));
     let directions: Vec<bool> =
         [true, false].into_iter().filter(|control| element.kind().is_none_or(|kind| kind.takes_direction(*control))).collect();
-    let words: Vec<&str> = directions.iter().map(|control| if *control { "Control" } else { "Indicator" }).collect();
+    let words: Vec<&str> = directions.iter().map(|control| if *control { tl!("Control") } else { tl!("Indicator") }).collect();
     let chosen = directions.iter().position(|control| *control == element.control);
-    fields.push(Field::choice("Direction", "direction", &words, chosen));
+    fields.push(Field::choice(tl!("Direction"), "direction", &words, chosen));
     let mut arguments = Vec::new();
     for argument in element.kind().map(|kind| kind.arguments).unwrap_or_default() {
         let written = element.argument(argument.name);
@@ -131,7 +136,7 @@ pub fn inspector(
             // A default cut by the drawing is shown, not edited: the field would write it cut.
             (_, Some(default)) if argument.name == "default" && labcraft_editor::default_is_cut(default) => Field::new(argument.name, default),
             (_, Some(default)) if argument.name == "default" => {
-                Field::text(argument.name, "input default", default, "required").pasting(labcraft_editor::path_as_value)
+                Field::text(argument.name, "input default", default, tl!("required")).pasting(labcraft_editor::path_as_value)
             }
             (Takes::Word(words), _) => {
                 let chosen = written.or(argument.default).and_then(|word| words.iter().position(|w| *w == word));
@@ -152,17 +157,17 @@ pub fn inspector(
     let place = element.place;
     let layout = vec![
         position_field(std::iter::once(element.fixed)),
-        Field::integers("Place", [("X", "x", place.x), ("Y", "y", place.y)]),
-        Field::integers("Size", [("W", "width", place.size.width), ("H", "height", place.size.height)]),
+        Field::integers(tl!("Place"), [("X", "x", place.x), ("Y", "y", place.y)]),
+        Field::integers(tl!("Size"), [(tl!("W"), "width", place.size.width), (tl!("H"), "height", place.size.height)]),
     ];
     let mut sections = vec![Section::plain(fields)];
     if !arguments.is_empty() {
-        sections.push(Section::titled("Arguments", arguments));
+        sections.push(Section::titled(en!("Arguments"), arguments));
     }
     sections.push(Section::titled(PLACEMENT, layout));
-    let what = format!("{} of the panel", direction_word(element.control));
+    let what = if element.control { tl!("control of the panel") } else { tl!("indicator of the panel") };
     // The fields of each element keep their own typed text, as those of a node.
-    let answers = ui.push_id(("element", &element.name), |ui| page.show(ui, (&element.name, &what), &sections)).inner;
+    let answers = ui.push_id(("element", &element.name), |ui| page.show(ui, (&element.name, what), &sections)).inner;
     let answers = in_turn(answers);
     answers.into_iter().filter_map(|answer| asked_of(answer, (element, elements), file, &names, &directions)).collect()
 }
@@ -313,9 +318,8 @@ pub fn terminal_of(element: &Element) -> String {
 }
 
 /// What the status bar says of a terminal made from an element, `written` as the signature writes it.
-pub fn said_made(control: bool, written: &str) -> String {
-    let entry = table::entry(if control { Entry::MakeInput } else { Entry::MakeOutput });
-    format!("{}: `{written}`", entry.replacen("Make", "Made", 1))
+pub fn said_made(control: bool, written: &str) -> Said {
+    if control { says!("Made an input of the function: `{written}`", written) } else { says!("Made an output of the function: `{written}`", written) }
 }
 
 /// The `default:` that the item of `element` writes, as a signature takes it: a text between its quotes.
@@ -326,7 +330,7 @@ fn default_of(element: &Element) -> Option<String> {
 
 /// "Make an input of the function", "Make an output of the function" of an element whose type is known (ide.md 3): one batch, one
 /// step, and what the status bar says of it. The `default:` of a control goes to the signature; an output has none (spec 10).
-pub fn make(element: &Element, file: &str) -> Option<(String, Value, String)> {
+pub fn make(element: &Element, file: &str) -> Option<(String, Value, Said)> {
     let ty = element.ty.as_deref()?;
     let default = default_of(element);
     let mut written = format!("{}: {ty}", element.name);
@@ -347,16 +351,25 @@ pub fn make(element: &Element, file: &str) -> Option<(String, Value, String)> {
 
 /// Whether `element` can become a terminal of its function, or why not.
 fn can_make(element: &Element) -> Result<(), String> {
-    let side = if element.control { "input" } else { "output" };
     if element.shows {
-        return Err(format!("The function has the {side} `{}` already", element.name));
+        return Err(if element.control {
+            tf!("The function has the input `{name}` already", name = element.name)
+        } else {
+            tf!("The function has the output `{name}` already", name = element.name)
+        });
     }
     if element.heard {
-        return Err(format!("An arm of an `events` waits on `{}`: it cannot wait on an {side} of the function", element.name));
+        return Err(if element.control {
+            tf!("An arm of an `events` waits on `{name}`: it cannot wait on an input of the function", name = element.name)
+        } else {
+            tf!("An arm of an `events` waits on `{name}`: it cannot wait on an output of the function", name = element.name)
+        });
     }
     match element.argument("default") {
-        Some(_) if element.ty.is_none() => Err("The type of its default is not known".to_owned()),
-        Some(default) if labcraft_editor::default_is_cut(default) => Err("Its default is too long to move here: move it in the view Text".to_owned()),
+        Some(_) if element.ty.is_none() => Err(tl!("The type of its default is not known").to_owned()),
+        Some(default) if labcraft_editor::default_is_cut(default) => {
+            Err(tf!("Its default is too long to move here: move it in the view {view}", view = tl!("Text")))
+        }
         _ => Ok(()),
     }
 }
@@ -376,7 +389,7 @@ pub enum Chosen {
 /// The menu of a right click on an element of the panel, which acts on `names`: the entry chosen.
 pub fn menu(ui: &mut egui::Ui, names: &[String], elements: &[Element], keymap: &Keymap) -> Option<Chosen> {
     let mut chosen = None;
-    let one = if names.len() == 1 { Ok(()) } else { Err("One element is renamed at a time".to_owned()) };
+    let one = if names.len() == 1 { Ok(()) } else { Err(tl!("One element is renamed at a time").to_owned()) };
     if entry(ui, keys::RENAME, Some(RENAME_KEY), one) {
         chosen = Some(Chosen::Rename);
     }
@@ -384,14 +397,14 @@ pub fn menu(ui: &mut egui::Ui, names: &[String], elements: &[Element], keymap: &
     let make = if made.is_none_or(|element| element.control) { Entry::MakeInput } else { Entry::MakeOutput };
     let can = match made {
         Some(element) if names.len() == 1 => can_make(element),
-        _ => Err("One element is made an input or an output at a time".to_owned()),
+        _ => Err(tl!("One element is made an input or an output at a time").to_owned()),
     };
     if named(ui, table::entry(make), None, can) {
         chosen = Some(Chosen::Make);
     }
     let fixed = elements.iter().any(|element| element.fixed && names.contains(&element.name));
-    let fixed = if fixed { Ok(()) } else { Err(labcraft_editor::NOT_FIXED.to_owned()) };
-    if named(ui, table::REMOVE_THE_POSITION, None, fixed) {
+    let fixed = if fixed { Ok(()) } else { Err(labcraft_editor::not_fixed().to_string()) };
+    if named(ui, text(table::REMOVE_THE_POSITION), None, fixed) {
         chosen = Some(Chosen::Free);
     }
     ui.separator();
@@ -399,7 +412,7 @@ pub fn menu(ui: &mut egui::Ui, names: &[String], elements: &[Element], keymap: &
         chosen = Some(Chosen::Delete);
     }
     ui.separator();
-    let one = if names.len() == 1 { Ok(()) } else { Err("The uses of one element are listed at a time".to_owned()) };
+    let one = if names.len() == 1 { Ok(()) } else { Err(tl!("The uses of one element are listed at a time").to_owned()) };
     if entry(ui, keys::USES, keys::key_of(keymap, &CommandRef::new(keys::USES)).as_deref(), one) {
         chosen = Some(Chosen::Uses);
     }
@@ -464,7 +477,8 @@ mod tests {
     fn an_element_becomes_the_terminal_that_it_shows() {
         let of = |control: bool, ty: Option<&str>, default: Option<&str>| {
             let arguments = default.map(|default| ("default".to_owned(), default.to_owned())).into_iter().collect();
-            make(&Element { control, ty: ty.map(Into::into), arguments, ..element("e", false) }, "m.lcf")
+            let made = make(&Element { control, ty: ty.map(Into::into), arguments, ..element("e", false) }, "m.lcf");
+            made.map(|(id, params, said)| (id, params, said.english()))
         };
         let remove = json!({ "id": "panel.set_argument", "params": { "file": "m.lcf", "element": "e", "argument": "default", "value": null } });
         let batch = |commands: Value, label: &str, said: &str| {

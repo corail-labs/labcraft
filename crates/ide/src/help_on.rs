@@ -50,7 +50,7 @@ pub enum Topic {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
     pub of: Said,
-    pub message: String,
+    pub message: kit_i18n::Said,
     /// The titles of its fixes.
     pub fixes: Vec<String>,
 }
@@ -77,20 +77,20 @@ impl Topic {
 
     pub fn diagnostic(diagnostic: &Diagnostic) -> Topic {
         let fixes = diagnostic.fixes.iter().map(|fix| fix.title.clone()).collect();
-        Topic::Problem(Problem { of: Said::Check(diagnostic.code()), message: diagnostic.message.clone(), fixes })
+        Topic::Problem(Problem { of: Said::Check(diagnostic.code()), message: kit_i18n::Said::as_it_is(diagnostic.message.clone()), fixes })
     }
 
     /// What tells it from another topic of its name: two problems can have one code.
-    pub fn apart(&self) -> &str {
+    pub fn apart(&self) -> String {
         match self {
-            Topic::Problem(problem) => &problem.message,
-            _ => "",
+            Topic::Problem(problem) => problem.message.english(),
+            _ => String::new(),
         }
     }
 
     /// A line of `Problems` that has no code.
-    pub fn said(of: Said, message: &str) -> Topic {
-        Topic::Problem(Problem { of, message: message.to_owned(), fixes: Vec::new() })
+    pub fn said(of: Said, message: kit_i18n::Said) -> Topic {
+        Topic::Problem(Problem { of, message, fixes: Vec::new() })
     }
 }
 

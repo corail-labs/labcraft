@@ -5,13 +5,13 @@
 use std::ops::Range;
 
 use egui::{Id, Key, Modifiers, RichText};
+use kit_i18n::{Said, says, tf, tl, tn};
 use kit_shell::icon::{self, Icon};
 use kit_shell::theme::Tokens;
 use labcraft_engine::view::Opened;
 use serde_json::json;
 
 use crate::host::{Host, Reply};
-use crate::panels::counted;
 use crate::search::{self, MOST, Part, TYPING_SECONDS, Use};
 
 /// The most places marked in a text *(proposed)*.
@@ -60,7 +60,7 @@ pub(crate) struct Find {
     places: Vec<Range<usize>>,
     /// There are more.
     cut: bool,
-    failure: Option<String>,
+    failure: Option<Said>,
     at: Option<usize>,
     /// Where it was drawn, on the screen.
     pub place: Option<egui::Rect>,
@@ -130,10 +130,10 @@ impl Find {
                         self.stops = stops_of(&answer);
                         // The canvas keeps the drawing of before: what it shows is not what the file says.
                         let unread = answer.get("unread").and_then(serde_json::Value::as_array).is_some_and(|unread| !unread.is_empty());
-                        self.failure = unread.then(|| format!("{} does not read", self.file));
+                        self.failure = unread.then(|| says!("{file} does not read", file = &self.file));
                         self.cut = ["truncated", "timed_out"].iter().any(|key| answer.get(key).and_then(serde_json::Value::as_bool) == Some(true));
                     }
-                    Err(error) => self.failure = Some(error.message),
+                    Err(error) => self.failure = Some(Said::message(error.message)),
                 }
                 self.at = was.and_then(|was| self.stops.iter().position(|stop| stop.select == was.select));
                 if std::mem::take(&mut self.goes) {
@@ -242,15 +242,16 @@ impl Find {
 
     /// Where the field says it is: `1 of 3`.
     fn says(&self) -> String {
-        let (count, more) = (self.count(), if self.cut { "+" } else { "" });
+        let count = self.count();
         match self.at {
-            _ if self.failure.is_some() => "Not searched".to_owned(),
+            _ if self.failure.is_some() => tl!("Not searched").to_owned(),
             _ if self.text.is_empty() => String::new(),
             _ if count == 0 && (self.reply.is_some() || self.due.is_some()) => String::new(),
-            _ if count == 0 => "No result".to_owned(),
-            Some(at) => format!("{} of {count}{more}", at + 1),
-            None if self.cut => format!("{count}+ results"),
-            None => counted(count as u64, "result"),
+            _ if count == 0 => tl!("No result").to_owned(),
+            Some(at) if self.cut => tf!("{at} of {count}+", at = at + 1, count),
+            Some(at) => tf!("{at} of {count}", at = at + 1, count),
+            None if self.cut => tn!(count, "{n}+ results", "{n}+ results"),
+            None => tn!(count, "{n} result", "{n} results"),
         }
     }
 
@@ -279,19 +280,21 @@ impl Find {
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(layout), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if icon::button(ui, Icon::Close, true, "Close (Esc)").clicked() {
+            if icon::button(ui, Icon::Close, true, tl!("Close (Esc)")).clicked() {
                 asked = Some(Asked::Close);
             }
             let some = self.count() > 0;
             for (icon, hover, asks) in
-                [(Icon::Next, "Next result (Enter)", Asked::Next), (Icon::Previous, "Previous result (Shift+Enter)", Asked::Previous)]
+                [(Icon::Next, tl!("Next result (Enter)"), Asked::Next), (Icon::Previous, tl!("Previous result (Shift+Enter)"), Asked::Previous)]
             {
                 if icon::button(ui, icon, some, hover).clicked() {
                     asked = Some(asks);
                 }
             }
             let mut changed = false;
-            for (icon, on, hover) in [(Icon::WholeWord, &mut self.whole_word, "Whole word"), (Icon::MatchCase, &mut self.match_case, "Match case")] {
+            for (icon, on, hover) in
+                [(Icon::WholeWord, &mut self.whole_word, tl!("Whole word")), (Icon::MatchCase, &mut self.match_case, tl!("Match case"))]
+            {
                 if icon::toggle(ui, icon, *on, true, hover).clicked() {
                     *on = !*on;
                     changed = true;
@@ -299,10 +302,10 @@ impl Find {
             }
             let said = ui.label(RichText::new(self.says()).small().color(tokens.text_weak));
             if let Some(why) = &self.failure {
-                said.on_hover_text(why);
+                said.on_hover_text(why.to_string());
             }
             let before = self.text.clone();
-            let field = search::line(ui, id, &mut self.text, "Find", std::mem::take(&mut self.takes_field));
+            let field = search::line(ui, id, &mut self.text, tl!("Find"), std::mem::take(&mut self.takes_field));
             if field.lost_focus() && ui.input(|input| input.key_pressed(Key::Escape)) {
                 asked = Some(Asked::Close);
             }

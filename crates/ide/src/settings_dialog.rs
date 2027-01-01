@@ -4,6 +4,7 @@
 //! itself: it says what to set, and the window sets it, by `settings.set` with a project, in its settings without one.
 
 use egui::RichText;
+use kit_i18n::{en, tf, tl, tn};
 use kit_shell::dialog;
 use kit_shell::settings::{Answer, Control, Group, Row, Tab, View};
 use labcraft_engine::settings::{
@@ -13,10 +14,10 @@ use serde_json::{Map, Value, json};
 
 /// The width of the dialog, less in a narrow window.
 pub const WIDTH: f32 = 720.0;
-/// The title of the dialog, and its name to a screen reader.
-pub const TITLE: &str = "Settings";
-/// The name of the field that searches, and what it says while it is empty.
-const SEARCH: &str = "Search settings";
+/// The title of the dialog, and its name to a screen reader, in English.
+pub const TITLE: &str = en!("Settings");
+/// The name of the field that searches, and what it says while it is empty, in English.
+const SEARCH: &str = en!("Search settings");
 /// The part of the height of the window that the dialog takes.
 pub const SHARE: f32 = 0.8;
 /// The width of the names in the list under a row, so that what follows them is aligned; a longer name takes what it needs.
@@ -130,11 +131,11 @@ impl Dialog {
         let mut close = false;
         let room = dialog::room(ctx, WIDTH, SHARE);
         let id = egui::Id::unique("ide-settings");
-        let modal = egui::Modal::new(id).area(self.place.area(ctx, id, TITLE)).frame(dialog::frame(ctx));
+        let modal = egui::Modal::new(id).area(self.place.area(ctx, id, kit_i18n::text(TITLE))).frame(dialog::frame(ctx));
         let modal = dialog::show(ctx, modal, |ui| {
             ui.set_width(room.x);
             let bottom = ui.cursor().top() + room.y;
-            close = dialog::title(ui, TITLE, &mut self.place);
+            close = dialog::title(ui, kit_i18n::text(TITLE), &mut self.place);
             close |= self.content(ui, bottom, given, &mut asked);
         });
         close |= modal.should_close();
@@ -178,17 +179,21 @@ impl Dialog {
         }
         // What `Reset all…` takes out of the store shown; none left, its question has nothing to ask.
         self.asking &= !resets(stores, self.project).is_empty();
-        let hover = if project { "Writes `.labcraft/config.toml`, versioned with the project" } else { "Open a project to write its settings" };
-        let stores_tabs =
-            [Tab { title: "User", hover: "Writes the settings of this computer", enabled: true }, Tab { title: "Project", hover, enabled: project }];
+        let hover =
+            if project { tl!("Writes `.labcraft/config.toml`, versioned with the project") } else { tl!("Open a project to write its settings") };
+        let stores_tabs = [
+            Tab { title: tl!("User"), hover: tl!("Writes the settings of this computer"), enabled: true },
+            Tab { title: tl!("Project"), hover, enabled: project },
+        ];
         if let Some(chosen) = kit_shell::settings::tabs(ui, &stores_tabs, usize::from(self.project)) {
             self.project = chosen == 1;
             self.picking = None;
         }
         dialog::gap(ui, dialog::GROUP);
         // Enter leaves the keyboard in it: the search follows what is typed.
-        let field = egui::TextEdit::singleline(&mut self.search).hint_text(SEARCH).desired_width(f32::INFINITY).return_key(None);
-        let field = ui.add(field).accessible_name(SEARCH);
+        let search = kit_i18n::text(SEARCH);
+        let field = egui::TextEdit::singleline(&mut self.search).hint_text(search).desired_width(f32::INFINITY).return_key(None);
+        let field = ui.add(field).accessible_name(search);
         self.keyboard.enter(&field);
         // The first keys that a search keeps would else be above a page scrolled down.
         if field.changed() {
@@ -206,7 +211,7 @@ impl Dialog {
         let error = refused.as_ref().map_or(0.0, |why| dialog::GROUP + why.size().y);
         let footer = error + dialog::FOOTER + ui.spacing().interact_size.y;
         let page = (bottom - ui.cursor().top() - footer).max(0.0);
-        let answers = self.view.show(ui, page, &groups, "No setting holds what is typed", &mut |ui, id| {
+        let answers = self.view.show(ui, page, &groups, tl!("No setting holds what is typed"), &mut |ui, id| {
             let Some(key) = find(id) else { return };
             let value = shown(key, stores, in_project);
             match key.kind {
@@ -214,7 +219,8 @@ impl Dialog {
                 Kind::Clients(leaf) => kept(ui, key, leaf, &value, asked),
                 Kind::Colour => colour(ui, key, picking, &value, asked),
                 Kind::Version => {
-                    ui.label(RichText::new(value.as_str().filter(|version| !version.is_empty()).unwrap_or(NONE)).weak());
+                    let version = value.as_str().filter(|version| !version.is_empty()).unwrap_or_else(|| kit_i18n::text(NONE));
+                    ui.label(RichText::new(version).weak());
                 }
                 _ => {}
             }
@@ -237,13 +243,17 @@ impl Dialog {
         ui.horizontal(|ui| {
             // The other tab may be shown since the frame began.
             let held = resets(stores, self.project);
+            let unread;
             let nothing = match (self.project, &stores.unread) {
-                (false, _) if keeps_agents(stores) => "You hold no setting to reset. What you allowed the agents stays",
-                (false, _) => "You hold no setting to reset",
-                (true, None) => "The project holds no setting to reset",
-                (true, Some(_)) => "The settings of the project do not read: Problems says why",
+                (false, _) if keeps_agents(stores) => tl!("You hold no setting to reset. What you allowed the agents stays"),
+                (false, _) => tl!("You hold no setting to reset"),
+                (true, None) => tl!("The project holds no setting to reset"),
+                (true, Some(_)) => {
+                    unread = tf!("The settings of the project do not read: {problems} says why", problems = tl!("Problems"));
+                    &unread
+                }
             };
-            let reset = ui.add_enabled(!held.is_empty(), egui::Button::new("Reset all…")).on_disabled_hover_text(nothing);
+            let reset = ui.add_enabled(!held.is_empty(), egui::Button::new(tl!("Reset all…"))).on_disabled_hover_text(nothing);
             dialog::ring(ui, &reset);
             if reset.clicked() {
                 self.asking = true;
@@ -251,7 +261,7 @@ impl Dialog {
                 self.asking_keyboard.open(false);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let button = ui.button("Close");
+                let button = ui.button(tl!("Close"));
                 if std::mem::take(&mut self.to_close) {
                     button.request_focus();
                 }
@@ -268,7 +278,7 @@ impl Dialog {
         self.asking_keyboard.before(ctx);
         let (mut cancel, mut reset) = (false, false);
         let id = egui::Id::unique("ide-settings-reset");
-        let title = if self.project { "Reset the settings of the project" } else { "Reset your settings" };
+        let title = if self.project { tl!("Reset the settings of the project") } else { tl!("Reset your settings") };
         let modal = egui::Modal::new(id).area(self.asking_place.area(ctx, id, title)).frame(dialog::frame(ctx));
         let modal = dialog::show(ctx, modal, |ui| {
             ui.set_width(dialog::room(ctx, QUESTION, SHARE).x);
@@ -279,11 +289,11 @@ impl Dialog {
             }
             dialog::gap(ui, dialog::FOOTER);
             dialog::end(ui, |ui| {
-                let button = kit_shell::theme::primary_button(ui, "Reset");
+                let button = kit_shell::theme::primary_button(ui, tl!("Reset"));
                 dialog::ring(ui, &button);
                 reset = button.clicked();
                 // The keyboard is on what changes nothing.
-                let button = ui.button("Cancel");
+                let button = ui.button(tl!("Cancel"));
                 self.asking_keyboard.enter(&button);
                 dialog::ring(ui, &button);
                 cancel |= button.clicked();
@@ -314,24 +324,33 @@ fn resets(stores: &Stores, project: bool) -> Vec<&'static Key> {
 /// What the question of `Reset all…` says, a line each: how many settings go and from where, then what goes or stays that the count
 /// does not tell.
 fn question(keys: &[&Key], stores: &Stores, project: bool) -> Vec<String> {
-    let first = match (keys.len(), project) {
-        (1, false) => "1 setting of this computer (User) will be reset.".to_owned(),
-        (many, false) => format!("{many} settings of this computer (User) will be reset."),
-        (1, true) => "1 setting of this project (Project) will be reset: yours applies again, else its default.".to_owned(),
-        (many, true) => format!("{many} settings of this project (Project) will be reset: yours apply again, else their defaults."),
+    let first = if project {
+        tn!(
+            keys.len(),
+            "{n} setting of this project ({store}) will be reset: yours applies again, else its default.",
+            "{n} settings of this project ({store}) will be reset: yours apply again, else their defaults.",
+            store = tl!("Project"),
+        )
+    } else {
+        tn!(
+            keys.len(),
+            "{n} setting of this computer ({store}) will be reset.",
+            "{n} settings of this computer ({store}) will be reset.",
+            store = tl!("User"),
+        )
     };
     let mut lines = vec![first];
     if keys.iter().any(|key| key.kind == Kind::LibraryColors) {
-        lines.push("The colors you picked for the libraries go too.".to_owned());
+        lines.push(tl!("The colors you picked for the libraries go too.").to_owned());
     }
     // What the user allowed the agents is then in force again.
     if keys.iter().any(|key| key.id == AI_ENABLED && shown(key, stores, project) == json!(false)) {
-        lines.push("AI agents, which you turned off, are on again.".to_owned());
+        lines.push(tl!("AI agents, which you turned off, are on again.").to_owned());
     }
     if !project && keeps_agents(stores) {
-        lines.push("What you allowed the agents stays.".to_owned());
+        lines.push(tl!("What you allowed the agents stays.").to_owned());
     }
-    lines.push("This cannot be undone.".to_owned());
+    lines.push(tl!("This cannot be undone.").to_owned());
     lines
 }
 
@@ -359,7 +378,7 @@ fn groups(stores: &Stores, project: bool, search: &str, functions: &[String]) ->
         .filter(|(group, _)| is_listed(group))
         .map(|(group, title)| {
             let keys = KEYS.iter().filter(|key| key.group() == *group && matches(key, search));
-            Group { title: (*title).to_owned(), rows: keys.map(|key| row(key, stores, project, functions)).collect() }
+            Group { title: kit_i18n::text(title).to_owned(), rows: keys.map(|key| row(key, stores, project, functions)).collect() }
         })
         .collect()
 }
@@ -372,11 +391,11 @@ fn row(key: &'static Key, stores: &Stores, project: bool, functions: &[String]) 
     let hidden = !project && key.project && in_project;
     // The value that hides the user's, or where the value shown comes from when the store shown does not hold it.
     let note = if hidden {
-        stores.project.get(key.id).map(|value| format!("Project: {}", said(key, value)))
+        stores.project.get(key.id).map(|value| tf!("Project: {value}", value = said(key, value)))
     } else if stores.user.contains_key(key.id) {
-        (project && key.project && !in_project).then(|| "From your settings".to_owned())
+        (project && key.project && !in_project).then(|| tl!("From your settings").to_owned())
     } else {
-        stores.system.contains_key(key.id).then(|| "From the system".to_owned())
+        stores.system.contains_key(key.id).then(|| tl!("From the system").to_owned())
     };
     let control = match key.kind {
         Kind::Bool(_) => Control::Toggle(value.as_bool().unwrap_or_default()),
@@ -396,27 +415,31 @@ fn row(key: &'static Key, stores: &Stores, project: bool, functions: &[String]) 
         }
     };
     let from = match (project, hidden) {
-        (true, _) => "From the project",
-        (false, false) => "From the user",
-        (false, true) => "From the user. The project hides it: its value is in force",
+        (true, _) => tl!("From the project"),
+        (false, false) => tl!("From the user"),
+        (false, true) => tl!("From the user. The project hides it: its value is in force"),
     };
     Row {
         key: key.id,
-        title: key.title.to_owned(),
-        help: key.help.to_owned(),
+        title: kit_i18n::text(key.title).to_owned(),
+        help: kit_i18n::text(key.help).to_owned(),
         control,
         held: held.then(|| from.to_owned()),
         // The colour of each library has its own.
         reset: held && key.kind != Kind::LibraryColors,
         note,
-        locked: if project { (!key.project).then(|| "User only".to_owned()) } else { key.project_only().then(|| "Project only".to_owned()) },
+        locked: if project {
+            (!key.project).then(|| tl!("User only").to_owned())
+        } else {
+            key.project_only().then(|| tl!("Project only").to_owned())
+        },
     }
 }
 
 /// The names a key that names a function offers: `None` first, which takes it out, then the functions of the project, and the
 /// name written when it is no longer one of them.
 fn function_names(functions: &[String], named: &str) -> Vec<String> {
-    let mut names = vec![NONE.to_owned()];
+    let mut names = vec![kit_i18n::text(NONE).to_owned()];
     names.extend(functions.iter().cloned());
     if !named.is_empty() && !functions.iter().any(|function| function == named) {
         names.push(named.to_owned());
@@ -424,24 +447,49 @@ fn function_names(functions: &[String], named: &str) -> Vec<String> {
     names
 }
 
-/// The first name a key that names a function offers.
-const NONE: &str = "None";
+/// The first name a key that names a function offers, in English.
+const NONE: &str = en!("None");
 
 /// A value of a toggle or of a choice, as a note says it.
 fn said(key: &Key, value: &Value) -> String {
     if key.kind == Kind::Function {
-        return value.as_str().filter(|name| !name.is_empty()).unwrap_or(NONE).to_owned();
+        return value.as_str().filter(|name| !name.is_empty()).unwrap_or_else(|| kit_i18n::text(NONE)).to_owned();
     }
     match value {
-        Value::Bool(true) => "On".to_owned(),
-        Value::Bool(false) => "Off".to_owned(),
+        Value::Bool(true) => tl!("On").to_owned(),
+        Value::Bool(false) => tl!("Off").to_owned(),
         value => choice(value.as_str().unwrap_or_default()),
     }
 }
 
 /// A name of a choice, as the dialog writes it.
 fn choice(name: &str) -> String {
-    if name == "labcraft" { "LabCraft".to_owned() } else { crate::block::capital(&name.replace('_', " ")) }
+    choice_name(name).map_or_else(|| crate::block::capital(&name.replace('_', " ")), str::to_owned)
+}
+
+/// The name of a choice of a setting; none for what no setting offers.
+fn choice_name(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "light" => tl!("Light"),
+        "dark" => tl!("Dark"),
+        "studio" => tl!("Studio"),
+        "lab" => tl!("Lab"),
+        "labcraft" => tl!("LabCraft"),
+        "code" => tl!("Code"),
+        "neutral" => tl!("Neutral"),
+        "auto" => tl!("Auto"),
+        "always" => tl!("Always"),
+        "route" => tl!("Route"),
+        "branch" => tl!("Branch"),
+        "move" => tl!("Move"),
+        "stay" => tl!("Stay"),
+        "list" => tl!("List"),
+        "menu" => tl!("Menu"),
+        "select_then_wire" => tl!("Select then wire"),
+        "wire" => tl!("Wire"),
+        "select" => tl!("Select"),
+        _ => return None,
+    })
 }
 
 /// What an answer of the view sets.
@@ -474,11 +522,11 @@ fn colour(ui: &mut egui::Ui, key: &'static Key, picking: &mut Option<(String, [u
             Some((picking, colour)) if picking == key.id => *colour,
             _ => written.unwrap_or(theme),
         };
-        if color_button(ui, &mut shown, key.title.to_owned()).changed() {
+        if color_button(ui, &mut shown, kit_i18n::text(key.title).to_owned()).changed() {
             *picking = Some((key.id.to_owned(), shown));
         }
         if written.is_none() {
-            ui.label(RichText::new("From the theme").weak().small());
+            ui.label(RichText::new(tl!("From the theme")).weak().small());
         }
     });
     if !pressed && let Some((_, colour)) = picking.take_if(|(name, _)| name == key.id) {
@@ -492,7 +540,7 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
     let mut names: Vec<String> = libraries.to_vec();
     names.extend(given.keys().filter(|name| !libraries.contains(name)).cloned());
     if names.is_empty() {
-        ui.label(RichText::new("No library to call yet").weak());
+        ui.label(RichText::new(tl!("No library to call yet")).weak());
         return;
     }
     let pressed = ui.input(|input| input.pointer.any_down());
@@ -505,13 +553,13 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
                 Some((picking, colour)) if picking == name => *colour,
                 _ => written.unwrap_or([0x64, 0x74, 0x8B]),
             };
-            let button = color_button(ui, &mut colour, format!("{name}: color"));
+            let button = color_button(ui, &mut colour, tf!("{name}: color", name));
             if button.changed() {
                 *picking = Some((name.clone(), colour));
             }
             match written {
                 Some(_) => {
-                    let reset = ui.small_button("Reset").accessible_name(format!("Reset: {name}"));
+                    let reset = ui.small_button(tl!("Reset")).accessible_name(tf!("Reset: {name}", name));
                     dialog::ring(ui, &reset);
                     if reset.clicked() {
                         // `Reset` goes: the keyboard stays on its line.
@@ -524,7 +572,7 @@ fn library_colors(ui: &mut egui::Ui, picking: &mut Option<(String, [u8; 3])>, va
                     }
                 }
                 None => {
-                    ui.label(RichText::new("From the code").weak().small());
+                    ui.label(RichText::new(tl!("From the code")).weak().small());
                 }
             }
         });
@@ -543,13 +591,13 @@ fn kept(ui: &mut egui::Ui, key: &'static Key, leaf: Leaf, value: &Value, asked: 
     let (rows, empty, again) = match leaf {
         Leaf::Policy => (
             kept_policies(value),
-            "None kept: the first connection of each client to a project asks",
-            "Its next connection to this project asks again",
+            tl!("None kept: the first connection of each client to a project asks"),
+            tl!("Its next connection to this project asks again"),
         ),
         Leaf::Project => (
             kept_projects(value),
-            "None kept: a client started in a folder that no window shows asks each time",
-            "Its next start in this folder asks again",
+            tl!("None kept: a client started in a folder that no window shows asks each time"),
+            tl!("Its next start in this folder asks again"),
         ),
     };
     if rows.is_empty() {
@@ -568,7 +616,8 @@ fn kept(ui: &mut egui::Ui, key: &'static Key, leaf: Leaf, value: &Value, asked: 
             };
             dialog::cut(ui, RichText::new(shown).weak(), room - name);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let remove = ui.small_button("Remove").on_hover_text(again).accessible_name(format!("Remove: {client}, {folder}"));
+                let spoken = tf!("Remove: {client}, {folder}", client, folder);
+                let remove = ui.small_button(tl!("Remove")).on_hover_text(again).accessible_name(spoken);
                 dialog::ring(ui, &remove);
                 if remove.clicked() {
                     let forgotten = match leaf {
@@ -578,7 +627,8 @@ fn kept(ui: &mut egui::Ui, key: &'static Key, leaf: Leaf, value: &Value, asked: 
                     asked.push(Set { key: key.id, value: forgotten, project: false });
                 }
                 if leaf == Leaf::Policy {
-                    ui.label(crate::block::capital(kept));
+                    let policy = crate::agents::Policy::named(kept);
+                    ui.label(policy.map_or_else(|| crate::block::capital(kept), |policy| kit_i18n::text(policy.label()).to_owned()));
                 }
             });
         });
@@ -606,7 +656,7 @@ fn colours(libraries: Map<String, Value>) -> Set {
 }
 
 fn matches(key: &Key, search: &str) -> bool {
-    search.is_empty() || [key.title, key.help, key.id].iter().any(|text| text.to_lowercase().contains(search))
+    search.is_empty() || [kit_i18n::text(key.title), kit_i18n::text(key.help), key.id].iter().any(|text| text.to_lowercase().contains(search))
 }
 
 /// `#RRGGBB`, in either case, as the key holds it.
@@ -631,6 +681,18 @@ mod tests {
             if let Kind::Choice(names, _) = key.kind {
                 for name in names {
                     assert!(!shown(name).contains('_'), "{}: `{name}` is shown as `{}`", key.id, shown(name));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_choice_of_each_setting_has_its_own_name() {
+        for key in KEYS {
+            if let Kind::Choice(names, _) = key.kind {
+                for name in names {
+                    let capital = if *name == "labcraft" { "LabCraft".to_owned() } else { crate::block::capital(&name.replace('_', " ")) };
+                    assert_eq!(choice_name(name), Some(capital.as_str()), "{}: `{name}`", key.id);
                 }
             }
         }

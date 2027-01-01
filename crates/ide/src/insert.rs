@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use egui::{Align2, FontId, Key, Pos2, Rect, RichText, TextWrapMode, Vec2, WidgetText};
+use kit_i18n::{en, text, tf, tl};
 use labcraft_diagram::StructureKind;
 use labcraft_editor::insertion::{Catalog, Entry, EntryKind, Row, SlotTy, Wanted, by_library, constant_type, operator_of};
 use labcraft_editor::sources::take_key;
@@ -145,15 +146,15 @@ impl QuickList {
         if !self.query.trim().is_empty() {
             lines.extend(self.rows(catalog, recent).into_iter().map(Line::Row));
         } else {
-            lines.extend([Line::Title("Structures"), Line::Structures]);
+            lines.extend([Line::Title(en!("Structures")), Line::Structures]);
             if self.quick.source == Source::Nothing {
                 let nodes = |index: &usize| catalog.entries.get(*index).is_some_and(|entry| entry.kind != EntryKind::Constant);
                 let last: Vec<usize> = recent.iter().filter_map(|call| catalog.index_of(call)).filter(nodes).take(RECENT).collect();
                 if !last.is_empty() {
-                    lines.push(Line::Title("Recent"));
+                    lines.push(Line::Title(en!("Recent")));
                     lines.extend(last.into_iter().map(|index| Line::Row(Row::Entry(index))));
                 }
-                lines.push(Line::Title("Functions"));
+                lines.push(Line::Title(en!("Functions")));
                 for (library, mut entries) in by_library(catalog) {
                     entries.retain(nodes);
                     let open = self.open.contains(library);
@@ -167,7 +168,7 @@ impl QuickList {
             } else {
                 let rows = self.rows(catalog, recent);
                 if !rows.is_empty() {
-                    lines.push(Line::Title("Functions"));
+                    lines.push(Line::Title(en!("Functions")));
                     lines.extend(rows.into_iter().map(Line::Row));
                 }
             }
@@ -283,13 +284,14 @@ impl QuickList {
         let at = choosable.get(self.chosen).copied();
         let moved = down || up || left || right;
         let (listed, foot) = match lines.split_last() {
-            Some((Line::Paste, listed)) => (listed, Some(("Paste", Some(format!("{CTRL}+V")), at == Some(listed.len())))),
-            Some((Line::Leave, listed)) => (listed, Some(("Leave the wire open", None, at == Some(listed.len())))),
+            Some((Line::Paste, listed)) => (listed, Some((tl!("Paste"), Some(format!("{CTRL}+V")), at == Some(listed.len())))),
+            Some((Line::Leave, listed)) => (listed, Some((tl!("Leave the wire open"), None, at == Some(listed.len())))),
             _ => (lines.as_slice(), None),
         };
         let mut clicked: Option<Line> = None;
         let (beside, hint) = (Rect::from_pos(self.quick.screen), hint(&self.quick.source));
-        let popup = Popup { id: AREA, beside, width: WIDTH, least: LEAST, most: MOST, hint, foot, keys: &[("Enter", "insert"), ("Esc", "close")] };
+        let keys = [("Enter", tl!("insert")), ("Esc", tl!("close"))];
+        let popup = Popup { id: AREA, beside, width: WIDTH, least: LEAST, most: MOST, hint, foot, keys: &keys };
         let (mut query, mut focused) = (std::mem::take(&mut self.query), self.focused);
         let shown = popup.show(ctx, &mut query, &mut focused, |ui| {
             for (index, line) in listed.iter().enumerate() {
@@ -336,10 +338,10 @@ impl QuickList {
         (catalog, theme, block): (&Catalog, Theme, &mut PaintBlock<'_>),
     ) -> egui::Response {
         match line {
-            Line::Title(title) => list::title(ui, title),
+            Line::Title(title) => list::title(ui, text(title)),
             Line::Structures => self.buttons(ui, chosen, theme),
             Line::Library { name, count, open } => {
-                let title = if name.is_empty() { "This project" } else { name };
+                let title = if name.is_empty() { tl!("This project") } else { name };
                 let (rect, response) = row(ui, chosen, title);
                 let colour = ui.visuals().text_color();
                 let centre = Pos2::new(rect.min.x + 14.0, rect.center().y);
@@ -358,7 +360,7 @@ impl QuickList {
                     Row::Typed(_) | Row::Structure(_) => None,
                 };
                 let title = match found {
-                    Row::Typed(text) => format!("constant {text}"),
+                    Row::Typed(text) => tf!("constant {value}", value = text),
                     Row::Structure(kind) => kind.keyword().to_owned(),
                     Row::Entry(_) => entry.map(|entry| entry.call.clone()).unwrap_or_default(),
                 };
@@ -370,11 +372,11 @@ impl QuickList {
                 let library = match (found, entry) {
                     (Row::Structure(kind), _) => {
                         labcraft_editor::paint_structure_mark(ui.painter(), theme, *kind, icon.center(), 13.0, 1.0);
-                        "structure"
+                        tl!("structure")
                     }
                     (_, Some(entry)) => {
                         block(ui, entry, icon);
-                        if entry.library.is_empty() { "this project" } else { entry.library.as_str() }
+                        if entry.library.is_empty() { tl!("this project") } else { entry.library.as_str() }
                     }
                     _ => "",
                 };
@@ -437,8 +439,8 @@ impl QuickList {
                 whole = response;
             } else if !offered {
                 response.on_hover_text(match &self.quick.source {
-                    Source::Wire { .. } => "A structure does not go into a wire",
-                    Source::Terminal { wanted, .. } if !wanted.from_output => "A structure gives no value yet: draw a wire from a value",
+                    Source::Wire { .. } => tl!("A structure does not go into a wire"),
+                    Source::Terminal { wanted, .. } if !wanted.from_output => tl!("A structure gives no value yet: draw a wire from a value"),
                     _ => structures::looks_at(kind),
                 });
             }
@@ -469,20 +471,20 @@ fn names_alone(entry: &Entry) -> String {
 /// What the list says when nothing is in it.
 fn nothing(source: &Source) -> &'static str {
     match source {
-        Source::Nothing => "Nothing matches",
-        Source::Terminal { wanted, .. } if !wanted.from_output => "Nothing here gives this input its value",
-        Source::Terminal { .. } | Source::Node { .. } => "Nothing here takes this value",
-        Source::Wire { .. } => "Nothing here goes into this wire",
+        Source::Nothing => tl!("Nothing matches"),
+        Source::Terminal { wanted, .. } if !wanted.from_output => tl!("Nothing here gives this input its value"),
+        Source::Terminal { .. } | Source::Node { .. } => tl!("Nothing here takes this value"),
+        Source::Wire { .. } => tl!("Nothing here goes into this wire"),
     }
 }
 
 /// What the search field says while it is empty.
 fn hint(source: &Source) -> &'static str {
     match source {
-        Source::Nothing => "A function, a type or a value: 240 V",
-        Source::Terminal { wanted, .. } if !wanted.from_output => "What gives this input its value",
-        Source::Terminal { .. } | Source::Node { .. } => "What takes this value",
-        Source::Wire { .. } => "What goes into this wire",
+        Source::Nothing => tl!("A function, a type or a value: 240 V"),
+        Source::Terminal { wanted, .. } if !wanted.from_output => tl!("What gives this input its value"),
+        Source::Terminal { .. } | Source::Node { .. } => tl!("What takes this value"),
+        Source::Wire { .. } => tl!("What goes into this wire"),
     }
 }
 

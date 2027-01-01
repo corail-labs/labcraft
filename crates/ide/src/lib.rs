@@ -39,13 +39,14 @@ use craft_ui_patterns::patterns::dock::DockArea;
 use craft_ui_widgets::menu::PanelRow;
 use egui::{FontId, RichText};
 use help_on::On;
+use kit_i18n::{Said, en, says, tf, tl};
 use kit_shell::card::{Card, Note};
 use kit_shell::foot;
 use kit_shell::icon::{self, Icon};
 use kit_shell::key::Hover;
 use kit_shell::kinds::{self, Kinds};
 use kit_shell::palette::{self, Chosen, Palette};
-use kit_shell::start::{self, Example, Recent};
+use kit_shell::start::{self, Recent};
 use kit_shell::status::{Entry, Middle, Segment, Slider};
 use kit_shell::toolbar::{self, Look};
 use kit_shell::top_bar::{self, Answer, Bar, Tool};
@@ -321,13 +322,11 @@ const UPDATE_BUTTON: &str = "status.update";
 /// drawn, and a field takes the keyboard in its first frame.
 const FRAMES_TO_ENTER: u8 = 3;
 
+/// The app, as the widgets of `craft-ui` are given it.
+const APP: craft_host::AppInfo = craft_host::AppInfo { id: "labcraft", name: "LabCraft", version: VERSION };
+
 /// Where a detached window opens when no window was detached before.
 const FIRST_PLACE: [f32; 4] = [120.0, 90.0, 960.0, 640.0];
-
-/// Why `Console` or `Debug` has no icon to take off (ide.md 2).
-const NO_ICON_AT_THE_BOTTOM: &str = "it has no icon at the bottom, where its tab is always there";
-/// Why the left area does not fold in the column (ide.md 9).
-const LEFT_IN_COLUMN: &str = "Left area: it stays while every function has its window";
 
 /// What the window asks the app for.
 #[derive(Clone, Debug, PartialEq)]
@@ -370,9 +369,10 @@ pub enum Outward {
 #[derive(Clone, Debug, Default)]
 pub struct StartList {
     pub recent: Vec<Recent>,
-    pub examples: Vec<Example>,
+    /// Whether it offers the examples ([`catalog::folders`]).
+    pub examples: bool,
     /// A project that did not open, said on the page.
-    pub problem: Option<String>,
+    pub problem: Option<Said>,
     /// The projects are held in memory, as on the web (ide.md 12): an example opens as it is.
     pub in_memory: bool,
 }
@@ -380,10 +380,10 @@ pub struct StartList {
 /// What the history says, for the top bar and the status bar.
 struct History {
     /// The label of the step that undo would take back.
-    undo: Option<String>,
-    redo: Option<String>,
+    undo: Option<Said>,
+    redo: Option<Said>,
     /// That same step with its author, once the window has read it.
-    last: Option<String>,
+    last: Option<Said>,
     generation: Option<u64>,
     asked: Option<Reply>,
     /// How many steps the window asks for: those undone come first in the list, before the one that undo would take back.
@@ -403,9 +403,9 @@ impl History {
 }
 
 /// The label of a step and its author, as the status bar names it, from an answer of the session that has both.
-fn step_named(step: &Value) -> Option<String> {
+fn step_named(step: &Value) -> Option<Said> {
     let text = |key: &str| step.get(key).and_then(Value::as_str);
-    Some(format!("{} · {}", text("label")?, text("author")?))
+    Some(says!("{step} · {author}", step = Said::message(text("label")?.to_owned()), author = text("author")?))
 }
 
 /// A `run.set_element` sent from a panel, whose answer is to come.
@@ -557,6 +557,10 @@ pub struct Ide {
     keymap: Keymap,
     /// The names and the keys of the context menus of the canvases, made from the keymap when it changes.
     menu_words: Arc<labcraft_editor::Words>,
+    /// The language of the words that `craft-ui` writes itself.
+    craft_words: kit_shell::words::Words,
+    /// The language that `menu_words` are in.
+    words_language: kit_i18n::Lang,
     dispatcher: dispatch::Dispatcher,
     palette: Palette,
     /// The detached tab whose window the command palette opened in; none for the window of the project.
@@ -860,6 +864,8 @@ impl Ide {
             catalog_generation: 0,
             platform,
             menu_words: Arc::new(table::menu_words(&keymap)),
+            craft_words: kit_shell::words::Words::default(),
+            words_language: kit_i18n::language(),
             keymap,
             // Ctrl+C, Ctrl+X and Ctrl+V reach the keymap, which runs them on the canvas alone (notation 2.6); a text field
             // keeps them.
@@ -1085,18 +1091,21 @@ impl Ide {
         let bench = self.bench(function);
         let segment = Segment::new(bench.short(clock, self.reaches_hardware)).command(REVEAL_RUN);
         Some(match &bench {
-            running::RunOn::File(file) if !self.simulations.files.contains(file) => Segment::new("Simulation file gone")
+            running::RunOn::File(file) if !self.simulations.files.contains(file) => Segment::new(tl!("Simulation file gone"))
                 .command(REVEAL_RUN)
-                .hover(format!("The simulation file `{file}` is gone: choose what a run goes on in Run")),
-            running::RunOn::File(file) => segment.hover(format!("A run goes to the simulation {file}: click to show the Run panel")),
-            running::RunOn::RealHardware if !real_time && bench.reaches(clock, self.reaches_hardware) => segment.warn().hover(
-                "The operator window runs in real time and reaches the real instruments; a run of this window, on the simulated clock, \
-                 reaches none. Click to show the Run panel",
-            ),
-            running::RunOn::RealHardware if bench.reaches(clock, self.reaches_hardware) => {
-                segment.warn().hover("A run goes to the real instruments and devices: click to show the Run panel")
+                .hover(tf!("The simulation file `{file}` is gone: choose what a run goes on in {run}", file, run = tl!("Run"))),
+            running::RunOn::File(file) => {
+                segment.hover(tf!("A run goes to the simulation {file}: click to show the {run} panel", file, run = tl!("Run")))
             }
-            running::RunOn::RealHardware => segment.hover("A run reaches no instrument: click to show the Run panel"),
+            running::RunOn::RealHardware if !real_time && bench.reaches(clock, self.reaches_hardware) => segment.warn().hover(tf!(
+                "The operator window runs in real time and reaches the real instruments; a run of this window, on the simulated clock, \
+                 reaches none. Click to show the {run} panel",
+                run = tl!("Run"),
+            )),
+            running::RunOn::RealHardware if bench.reaches(clock, self.reaches_hardware) => {
+                segment.warn().hover(tf!("A run goes to the real instruments and devices: click to show the {run} panel", run = tl!("Run")))
+            }
+            running::RunOn::RealHardware => segment.hover(tf!("A run reaches no instrument: click to show the {run} panel", run = tl!("Run"))),
         })
     }
 
@@ -1210,7 +1219,7 @@ impl Ide {
     }
 
     /// Why `Install now` stopped, said in its dialog.
-    pub fn update_failed(&mut self, why: String) {
+    pub fn update_failed(&mut self, why: Said) {
         self.updates.install_failed(why);
     }
 
@@ -1218,22 +1227,22 @@ impl Ide {
     fn update_stops(&self, view: &Published) -> Vec<String> {
         let mut stops = Vec::new();
         if self.running.is_some() {
-            stops.push("the run going".to_owned());
+            stops.push(tl!("the run going").to_owned());
         }
         if view.operator.as_ref().is_some_and(|published| self.operator_closed != Some(published.generation)) {
-            stops.push("the operator window, and its run".to_owned());
+            stops.push(tl!("the operator window, and its run").to_owned());
         }
         if self.holds_text(view) {
-            stops.push("a text typed and not written".to_owned());
+            stops.push(tl!("a text typed and not written").to_owned());
         }
         if !self.agent_view.connected.is_empty() {
-            stops.push("the agents attached: close their MCP clients too, or the installer may not replace their server".to_owned());
+            stops.push(tl!("the agents attached: close their MCP clients too, or the installer may not replace their server").to_owned());
         }
         stops
     }
 
     /// What `Connect an AI agent` did, a line for each client (mcp.md 9), shown until the user closes it.
-    pub fn connected_clients(&mut self, lines: Vec<String>) {
+    pub fn connected_clients(&mut self, lines: Vec<Said>) {
         self.connect = connect::Connect::Done(lines);
     }
 
@@ -1245,11 +1254,11 @@ impl Ide {
     /// The function that `Export the diagram…` acts on in a window, or why it does not: an export never shows a drawing that is not
     /// that of the file.
     fn exportable<'a>(&self, shown: &'a WindowShown) -> Result<&'a str, &'static str> {
-        let function = shown.function.as_deref().ok_or("Open a function first")?;
+        let function = shown.function.as_deref().ok_or(en!("Open a function first"))?;
         if self.in_memory {
             Err(catalog::EXPORT_IN_MEMORY)
         } else if shown.kept || !shown.drawn {
-            Err("This function does not draw now: see Problems")
+            Err(en!("This function does not draw now: see Problems"))
         } else {
             Ok(function)
         }
@@ -1262,7 +1271,7 @@ impl Ide {
     }
 
     /// The agent attached that a command names (`agents.*`, #298).
-    fn agent_named(&self, name: Option<&str>) -> Result<agents::Connected, String> {
+    fn agent_named(&self, name: Option<&str>) -> Result<agents::Connected, Said> {
         agents::named(&self.agent_view.connected, name).cloned()
     }
 
@@ -1273,12 +1282,12 @@ impl Ide {
 
     /// Says why a command or a gesture was refused, or a failure that the app met: once, in the status bar (ide.md 2). A
     /// problem that lasts is for [`Ide::set_lasting`].
-    pub fn say(&mut self, problem: impl Into<String>) {
+    pub fn say(&mut self, problem: Said) {
         self.messages.say(Kind::Refusal, problem);
     }
 
     /// Says something done where the user does not look, such as where a copy was made.
-    pub fn tell(&mut self, done: impl Into<String>) {
+    pub fn tell(&mut self, done: Said) {
         self.messages.say(Kind::Tip, done);
     }
 
@@ -1288,7 +1297,7 @@ impl Ide {
         let running::Told { failed, how, lost } = told;
         let kind = Kind::Run { failed, lost: lost.is_some() };
         self.run_said_of = Some((function.to_owned(), lost));
-        self.messages.say_in(self.run_from.clone(), kind, format!("Run {function}: {how}"));
+        self.messages.say_in(self.run_from.clone(), kind, says!("Run {function}: {how}", function, how));
     }
 
     /// Whether the user sees the end of a run of `function` in the panel `Run`, from the window where they started it.
@@ -1340,7 +1349,7 @@ impl Ide {
         let settings = view.settings.unread.as_ref().map(|why| {
             let folder = snapshot.project.as_ref().filter(|_| !self.in_memory);
             Notice {
-                text: format!("`{}` does not read ({why}): the settings of the project are not used", keyed::PROJECT_FILE),
+                text: says!("`{file}` does not read ({why}): the settings of the project are not used", file = keyed::PROJECT_FILE, why),
                 offer: folder.map(|folder| Offer::OpenFile(std::path::Path::new(folder).join(keyed::PROJECT_FILE))),
             }
         });
@@ -1350,7 +1359,7 @@ impl Ide {
         let mut kept: Vec<&str> = kept.filter(|file| there(file)).collect();
         kept.sort_unstable();
         let texts = kept.into_iter().map(|file| Notice {
-            text: format!("A text of `{file}` that did not read was kept: its view Text offers it back"),
+            text: says!("A text of `{file}` that did not read was kept: its view {view} offers it back", file, view = says!("Text")),
             offer: Some(Offer::ShowText(file.to_owned())),
         });
         self.messages.lasting(self.settings.ai).cloned().chain(settings).chain(snapshot.notices.iter().cloned()).chain(texts).collect()
@@ -1416,7 +1425,7 @@ impl Ide {
     fn set_setting(&mut self, key: &str, value: Value, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
         // A toggle whose key the project holds is not enabled, from the menus, the palette or a shortcut (ide.md 2).
         if host.is_some() && view.settings.project.contains_key(key) {
-            self.say(format!("The project holds `{key}`: change it in Settings"));
+            self.say(says!("The project holds `{key}`: change it in {settings}", key, settings = says!("Settings")));
             return;
         }
         self.write_setting(key, value, false, host, view, outward);
@@ -1440,7 +1449,7 @@ impl Ide {
         let value = if value.is_null() { None } else { Some(value) };
         match keyed::set_user(&mut self.prefs.settings, key, value) {
             Ok(_) => self.prefs_changed = true,
-            Err(why) => self.say(format!("Settings: {why}")),
+            Err(why) => self.say(says!("{settings}: {why}", settings = says!("Settings"), why = Said::message(why))),
         }
     }
 
@@ -1489,6 +1498,7 @@ impl Ide {
             self.craft_theme = Some((look, [kit_shell::theme::craft(look), kit_shell::theme::menus(look)]));
         }
         let theme = self.craft_theme.as_ref().and_then(|(_, [window, _])| window.clone());
+        let words = self.craft_words.host(APP);
         craft_ui_shell::shell::embed::before_input(ctx, |output| {
             // Only the window's own commands: a command of another Craft crate is nothing here.
             let own = |id: &str| self.catalog.as_ref().is_some_and(|catalog| catalog.defs().iter().any(|def| def.command.id == id));
@@ -1509,7 +1519,9 @@ impl Ide {
             root.sizes = Arc::clone(&self.craft_sizes);
             // The × of a tab with no square under the pointer, which would touch the edge of its plate.
             root.values.set(craft_ui_widgets::tabs::TabCloseLook::Glyph);
-            FrameInput::new(if let Some(theme) = theme { root.library_theme(theme) } else { root }).commands(commands)
+            let mut frame = FrameInput::new(if let Some(theme) = theme { root.library_theme(theme) } else { root }).commands(commands);
+            frame.host = words;
+            frame
         });
     }
 
@@ -1703,10 +1715,14 @@ impl Ide {
         }
         // The platform of the keys can change after the first frame, on the web.
         let platform = craft_keymap::egui::platform(ui.ctx());
-        if platform != self.platform {
+        let words_change = platform != self.platform;
+        if words_change {
             self.platform = platform;
             self.keymap = keys::keymap(platform);
+        }
+        if words_change || self.words_language != kit_i18n::language() {
             self.menu_words = Arc::new(table::menu_words(&self.keymap));
+            self.words_language = kit_i18n::language();
         }
         self.now = ui.input(|input| input.time);
         self.pointer = ui.ctx().pointer_latest_pos();
@@ -1764,12 +1780,12 @@ impl Ide {
             {
                 match chosen {
                     Some(running::RunOn::File(file)) if !self.simulations.files.contains(&file) => {
-                        let how = format!("the simulation file `{file}` is gone; choose what it runs on in Run");
+                        let how = says!("the simulation file `{file}` is gone; choose what it runs on in {run}", file, run = says!("Run"));
                         self.say_run(&function, running::Told::failed(how));
                     }
                     // Never on the hardware for want of knowing whether the project has a simulation file.
                     None if !self.simulations.known => {
-                        let how = "the simulation files of the project are not known; choose what it runs on in Run";
+                        let how = says!("the simulation files of the project are not known; choose what it runs on in {run}", run = says!("Run"));
                         self.say_run(&function, running::Told::failed(how));
                     }
                     _ => {
@@ -1841,11 +1857,11 @@ impl Ide {
         let mut right: Vec<Segment> =
             if self.agents_shown(host) { vec![pill::segment(&self.agent_view.connected, self.waiting.as_deref())] } else { Vec::new() };
         // The version, and the button of a newer one (ide.md 2).
-        right.push(Segment::new(VERSION).hover(format!("LabCraft {VERSION}")));
+        right.push(Segment::new(VERSION).hover(tf!("LabCraft {version}", version = VERSION)));
         let offer = self.updates.offered(&self.settings.skipped).map(|newer| top_bar::Offer {
             icon: Icon::Update,
-            text: format!("Update to {}", newer.version),
-            short: "Update".to_owned(),
+            text: tf!("Update to {version}", version = newer.version),
+            short: tl!("Update").to_owned(),
             command: UPDATE_BUTTON.to_owned(),
         });
         if self.areas.is_column() {
@@ -1858,13 +1874,13 @@ impl Ide {
         let tools = [
             Tool { icon: Icon::Settings, hover: table::name(keys::SETTINGS).to_owned(), command: keys::SETTINGS.to_owned(), on: None, enabled: true },
             if self.settings.dark {
-                Tool { icon: Icon::Sun, hover: "Light theme".to_owned(), command: keys::DARK.to_owned(), on: None, enabled: true }
+                Tool { icon: Icon::Sun, hover: tl!("Light theme").to_owned(), command: keys::DARK.to_owned(), on: None, enabled: true }
             } else {
                 Tool { icon: Icon::Moon, hover: table::name(keys::DARK).to_owned(), command: keys::DARK.to_owned(), on: None, enabled: true }
             },
             Tool {
                 icon: Icon::DetachedMode,
-                hover: if self.opens_windows { table::name(keys::FUNCTIONS_IN_WINDOWS) } else { catalog::NO_WINDOWS }.to_owned(),
+                hover: if self.opens_windows { table::name(keys::FUNCTIONS_IN_WINDOWS) } else { kit_i18n::text(catalog::NO_WINDOWS) }.to_owned(),
                 command: keys::FUNCTIONS_IN_WINDOWS.to_owned(),
                 on: Some(self.functions_in_windows()),
                 enabled: self.opens_windows,
@@ -1890,10 +1906,10 @@ impl Ide {
                     mark: Some(brand_mark()),
                     name: "labcraft",
                     menus: &self.menu_bar,
-                    undo: (self.history.undo.is_some(), self.history.undo.clone()),
-                    redo: (self.history.redo.is_some(), self.history.redo.clone()),
-                    back: (back.0, Hover::new("Back", back_key.as_deref()).says(&back.1)),
-                    forward: (forward.0, Hover::new("Forward", forward_key.as_deref()).says(&forward.1)),
+                    undo: (self.history.undo.is_some(), self.history.undo.as_ref().map(Said::to_string)),
+                    redo: (self.history.redo.is_some(), self.history.redo.as_ref().map(Said::to_string)),
+                    back: (back.0, Hover::new(tl!("Back"), back_key.as_deref()).says(&back.1)),
+                    forward: (forward.0, Hover::new(tl!("Forward"), forward_key.as_deref()).says(&forward.1)),
                     project: folder.as_deref(),
                     path: snapshot.project.as_deref(),
                     palette_key: palette_key.as_deref(),
@@ -2185,7 +2201,7 @@ impl Ide {
             if window.is_none() {
                 let last = || view.detached.iter().rev().find_map(|shown| shown.function.clone());
                 let Some(function) = self.working_function(view).or_else(last) else {
-                    self.say("Help: open a function first, its window has the help");
+                    self.say(says!("Help: open a function first, its window has the help"));
                     return None;
                 };
                 self.show_window_of(Opened::Function(function.clone()), false, view);
@@ -2343,7 +2359,7 @@ impl Ide {
                 match said {
                     Ok(tip) => self.messages.say_in(window.clone(), Kind::Tip, tip),
                     Err(why) => {
-                        let why = if open { why } else { format!("{file}: {why}") };
+                        let why = if open { why } else { says!("{file}: {why}", file, why) };
                         self.messages.say_in(window.clone(), Kind::Refusal, why);
                         refused = true;
                     }
@@ -2371,13 +2387,14 @@ impl Ide {
             match deleting.reply.take() {
                 None => true,
                 Some(Ok(_)) => {
-                    let undo = keys::key_of(keymap, &CommandRef::new("history.undo")).unwrap_or_else(|| table::name("history.undo").to_owned());
-                    messages.say_in(None, Kind::Tip, format!("Deleted {file}. {undo} puts it back"));
+                    let undo =
+                        keys::key_of(keymap, &CommandRef::new("history.undo")).map_or_else(|| table::name_kept("history.undo"), Said::as_it_is);
+                    messages.say_in(None, Kind::Tip, says!("Deleted {file}. {undo} puts it back", file, undo));
                     deleting.done = Some(view.checks);
                     true
                 }
                 Some(Err(error)) => {
-                    messages.say_in(None, Kind::Refusal, format!("Delete {file}: {}", error.message));
+                    messages.say_in(None, Kind::Refusal, says!("Delete {file}: {why}", file, why = Said::message(error.message)));
                     false
                 }
             }
@@ -2400,7 +2417,7 @@ impl Ide {
                         .map(str::to_owned);
                     self.new_function.close();
                 }
-                Err(error) => self.new_function.refused(&error.message),
+                Err(error) => self.new_function.refused(Said::message(error.message)),
             }
         }
         // "Rename": the field closes when it is written; the tab and the window of a function follow its name.
@@ -2408,7 +2425,7 @@ impl Ide {
             self.renamed = None;
             match answer {
                 Ok(_) => self.renaming.close(),
-                Err(error) => self.renaming.refused(&error.message),
+                Err(error) => self.renaming.refused(Said::message(error.message)),
             }
         }
         // The function or the type is gone, renamed by an agent for instance: the field of its name goes with its line.
@@ -2425,7 +2442,7 @@ impl Ide {
             self.pending.push((id.to_owned(), reply));
         }
         // Each with the tab whose window says it: that of the gesture, or that of the function.
-        let mut failures: Vec<(Option<Opened>, String)> = Vec::new();
+        let mut failures: Vec<(Option<Opened>, Said)> = Vec::new();
         let mut worked = false;
         let (mut undone, mut redone) = (None, None);
         let mut exported = None;
@@ -2443,7 +2460,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push((reply.window(), format!("{id}: {}", error.message)));
+                failures.push((reply.window(), Said::message(format!("{id}: {}", error.message))));
                 false
             }
         });
@@ -2471,7 +2488,7 @@ impl Ide {
                     Some(Then::Remember(call)) => Some(call),
                     Some(Then::AddStructure) => None,
                     Some(Then::SayLabelGone(label)) => {
-                        labels_gone.push(format!("label `{label}` removed"));
+                        labels_gone.push(says!("label `{label}` removed", label));
                         None
                     }
                     None => None,
@@ -2499,7 +2516,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push((reply.said_in(function), format!("{function}: {}", error.message)));
+                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::message(error.message))));
                 moved_back.push(function.clone());
                 false
             }
@@ -2527,7 +2544,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push((reply.said_in(function), format!("{function}: {}", error.message)));
+                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::message(error.message))));
                 false
             }
         });
@@ -2581,10 +2598,10 @@ impl Ide {
                 }
                 match (drawn.get_mut(function), answer) {
                     (Some(drawn), Ok(_)) => drawn.canvas.close_field(),
-                    (Some(drawn), Err(error)) => drawn.canvas.field_refused(&error.message),
+                    (Some(drawn), Err(error)) => drawn.canvas.field_refused(Said::message(error.message)),
                     (None, Ok(_)) => {}
                     // Its tab is closed, and the field with it.
-                    (None, Err(error)) => failures.push((None, format!("{function}: {}", error.message))),
+                    (None, Err(error)) => failures.push((None, says!("{function}: {why}", function, why = Said::message(error.message)))),
                 }
                 false
             }
@@ -2610,7 +2627,7 @@ impl Ide {
                 false
             }
             Some(Err(error)) => {
-                failures.push((reply.said_in(function), format!("{function}: {}", error.message)));
+                failures.push((reply.said_in(function), says!("{function}: {why}", function, why = Said::message(error.message))));
                 placed_back.push(function.clone());
                 if let PanelAsked::Renamed { element, text } = asked {
                     renamed_back.push((function.clone(), element.clone(), text.clone()));
@@ -2636,7 +2653,7 @@ impl Ide {
             self.messages.say_in(window, Kind::Tip, done);
         }
         if let Some((window, (number, step))) = undone {
-            self.messages.say_in(window, Kind::Undone(number), format!("Undone: {step}"));
+            self.messages.say_in(window, Kind::Undone(number), says!("Undone: {step}", step));
         }
         // Done again before the history was read: no step is seen to change.
         if let Some(number) = redone {
@@ -2725,7 +2742,7 @@ impl Ide {
                 if without != *selection {
                     again.push((function.clone(), without));
                 } else {
-                    failures.push((reply.said_in(function), format!("view.select: {}", error.message)));
+                    failures.push((reply.said_in(function), Said::message(format!("view.select: {}", error.message))));
                 }
                 false
             }
@@ -2740,7 +2757,7 @@ impl Ide {
             }
             Some(Err(error)) => {
                 search.drop_coming(function);
-                let message = if error.code == "edit.unknown" { part.gone().to_owned() } else { format!("view.select: {}", error.message) };
+                let message = if error.code == "edit.unknown" { part.gone() } else { Said::message(format!("view.select: {}", error.message)) };
                 failures.push((reply.said_in(function), message));
                 false
             }
@@ -2759,7 +2776,7 @@ impl Ide {
                     }
                     // A request refused is over: the dock follows the session again.
                     Some(Err(error)) => {
-                        failures.push((placing.reply.window(), format!("{}: {}", placing.id, error.message)));
+                        failures.push((placing.reply.window(), Said::message(format!("{}: {}", placing.id, error.message))));
                         return false;
                     }
                 }
@@ -2792,8 +2809,8 @@ impl Ide {
                     self.step_in = self.focus.clone().filter(|tab| self.native.contains(tab) && !self.root_focused);
                     self.history.last = last;
                 }
-                self.history.undo = done.map(|_| text("label").unwrap_or("the last step").to_owned());
-                self.history.redo = value.get("redo").filter(|redo| !redo.is_null()).map(|_| "the step undone".to_owned());
+                self.history.undo = done.map(|_| text("label").map_or_else(|| says!("the last step"), |label| Said::message(label.to_owned())));
+                self.history.redo = value.get("redo").filter(|redo| !redo.is_null()).map(|_| says!("the step undone"));
                 if done.is_some() && at.is_none() && value.get("truncated").and_then(Value::as_bool) == Some(true) {
                     // Further down the list: no step is named until it is found.
                     self.history.limit = self.history.limit.saturating_mul(2);
@@ -2854,7 +2871,7 @@ impl Ide {
             running::Heard::Failed(message) => {
                 // The lines heard before stay in `Console`.
                 let console = self.running.take().map(running::Running::into_console).unwrap_or_default();
-                let outcome = running::Outcome { said: format!("Failed: {message}"), console, ..running::Outcome::default() };
+                let outcome = running::Outcome { said: says!("Failed: {why}", why = &message), console, ..running::Outcome::default() };
                 self.say_run(&function, running::Told::failed(message));
                 self.outcomes.insert(function, outcome);
             }
@@ -2930,7 +2947,7 @@ impl Ide {
             // The run ended before the value came: nothing to say.
             Some(Err(error)) if matches!(error.code, "run.not_running" | "run.unknown") => false,
             Some(Err(error)) => {
-                said.push((operator.clone(), reply.window(), format!("{element}: {}", error.message)));
+                said.push((operator.clone(), reply.window(), says!("{element}: {why}", element, why = Said::message(error.message))));
                 false
             }
         });
@@ -2961,14 +2978,14 @@ impl Ide {
 
     /// What `Console` says of `function` while it has no line.
     fn console_none(&self, function: Option<&str>) -> &'static str {
-        let Some(function) = function else { return "No function shown" };
+        let Some(function) = function else { return tl!("No function shown") };
         let starting = self.starting.as_ref().is_some_and(|(of, ..)| of == function);
         if starting || self.running.as_ref().is_some_and(|running| running.function == function) {
-            "This run has written no line with console.write_line yet"
+            tl!("This run has written no line with console.write_line yet")
         } else if self.outcomes.get(function).is_some_and(|outcome| !outcome.said.is_empty()) {
-            "This run wrote no line with console.write_line"
+            tl!("This run wrote no line with console.write_line")
         } else {
-            "No run of this function yet"
+            tl!("No run of this function yet")
         }
     }
 
@@ -3066,7 +3083,7 @@ impl Ide {
             self.project_raised |= self.messages.here.is_some() && !there && !problems::is_detached(view, &fault);
             self.go_to_fault(&fault, Some(host), view, outward);
         }
-        self.messages.say(Kind::NotRun, format!("Run: {}", refusal.said));
+        self.messages.say(Kind::NotRun, says!("Run: {why}", why = Said::message(refusal.said.clone())));
     }
 
     /// Goes to an error of the program as a click on its line in `Problems`, which is lit; its function takes the keyboard.
@@ -3097,7 +3114,7 @@ impl Ide {
         let raised = self.operator.raised != published.raised;
         let fresh = self.operator.follow(&published.function) || !self.operator.open || raised;
         self.operator.raised = published.raised;
-        let title = format!("{}: operator", published.function);
+        let title = tf!("{function}: operator", function = published.function);
         let system = WindowHost::of(&ctx);
         let close;
         let mut asked = None;
@@ -3181,30 +3198,30 @@ impl Ide {
         let key = |id: &str| keys::key_of(&self.keymap, &CommandRef::new(id));
         egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                let (run_key, why) = (key(keys::RUN), refused.as_ref().err().map(NoRun::said));
-                let (name, hover) = (format!("Run {function}"), run_hover(why.as_deref(), run_key.as_deref()));
+                let (run_key, why) = (key(keys::RUN), refused.as_ref().err().map(|why| NoRun::said(why).to_string()));
+                let (name, hover) = (tf!("Run {function}", function), run_hover(why.as_deref(), run_key.as_deref()));
                 if run_tool(&name, true, &refused, self.theme().color("mark.invalid"), hover, ()).button(ui).clicked() {
                     asked = Some(panels::Asked::Window(keys::RUN));
                 }
                 let abortable = self.running.as_ref().is_some_and(|running| running.function == function && !running.stopping());
                 let abort_key = key(keys::STOP);
                 let abort_hover = hover_of(keys::STOP, abort_key.as_deref());
-                if icon::named_button(ui, Icon::Stop, abortable, &format!("Abort the run of {function}"), abort_hover).clicked() {
+                if icon::named_button(ui, Icon::Stop, abortable, &tf!("Abort the run of {function}", function), abort_hover).clicked() {
                     asked = Some(panels::Asked::Window(keys::STOP));
                 }
                 ui.separator();
                 // It runs in real time, whatever the toolbar says (ide.md 9).
-                ui.label(RichText::new(format!("On: {}", self.bench_label(function, true))).weak());
+                ui.label(RichText::new(tf!("On: {bench}", bench = self.bench_label(function, true))).weak());
                 ui.separator();
                 // How the run goes, then why the last value was refused, or else what keeps `Run` greyed.
                 let going = self.running.as_ref().is_some_and(|running| running.function == function);
                 let said = self.run_said(view, Some(function), self.now);
                 if let Some(said) = said.as_ref().filter(|_| going) {
-                    ui.label(&said.said);
+                    ui.label(said.said.to_string());
                 }
                 if let Some(why) = self.operator.refusal() {
                     // On one line: the hover of a text cut by the edge says all of it.
-                    let label = ui.add(egui::Label::new(RichText::new(why).color(ui.visuals().warn_fg_color)).truncate());
+                    let label = ui.add(egui::Label::new(RichText::new(why.to_string()).color(ui.visuals().warn_fg_color)).truncate());
                     // The readers of the screen announce it, as they do a refusal in the status bar.
                     ui.ctx().accesskit_node_builder(label.id, |node| node.set_live(egui::accesskit::Live::Polite));
                     return;
@@ -3214,10 +3231,10 @@ impl Ide {
                     (_, Err(why)) => {
                         let error = matches!(why, NoRun::Error(_));
                         let colour = if error { ui.visuals().error_fg_color } else { ui.visuals().warn_fg_color };
-                        ui.add(egui::Label::new(RichText::new(why.said()).color(colour)).truncate());
+                        ui.add(egui::Label::new(RichText::new(why.said().to_string()).color(colour)).truncate());
                     }
                     (Some(said), Ok(())) => {
-                        ui.label(said.said.lines().next().unwrap_or_default().to_owned());
+                        ui.label(said.said.to_string().lines().next().unwrap_or_default().to_owned());
                     }
                     (None, Ok(())) => {}
                 }
@@ -3226,12 +3243,13 @@ impl Ide {
         ui.separator();
         let Some(elements) = elements else {
             ui.centered_and_justified(|ui| {
-                ui.label(RichText::new("This function does not draw now: see Problems in the window of the project").weak())
+                let why = tf!("This function does not draw now: see {problems} in the window of the project", problems = tl!("Problems"));
+                ui.label(RichText::new(why).weak())
             });
             return asked;
         };
         if elements.is_empty() {
-            ui.centered_and_justified(|ui| ui.label(RichText::new("No element on the panel.").weak()));
+            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("No element on the panel.")).weak()));
             return asked;
         }
         // While the run goes, and after it until every change it made is read.
@@ -3285,7 +3303,9 @@ impl Ide {
     fn operator_refused(&self, view: &Published, function: &str, elements: Option<&[labcraft_panel::Element]>) -> Result<(), NoRun> {
         self.can_start(view, Some(function))?;
         let Some(listed) = view.functions.iter().find(|listed| listed.function == function) else { return Ok(()) };
-        let Some(elements) = elements else { return Err("Run: the function does not draw now: see Problems".to_owned().into()) };
+        let Some(elements) = elements else {
+            return Err(says!("Run: the function does not draw now: see {problems}", problems = says!("Problems")).into());
+        };
         match self.operator.missing(listed, elements, self.panel_values(function), self.operator.pane.pending(elements)) {
             Some(missing) => Err(missing.said().into()),
             None => Ok(()),
@@ -3635,7 +3655,9 @@ impl Ide {
         if Target::current() != Target::Mac {
             keys::show_view_keys(&mut menus, &self.keymap);
         }
-        let mut bar = Tracked::new(craft_menu::layout(&menus, Target::current(), &LayoutOptions::new("LabCraft")).bar);
+        // What the layout adds by itself: `Exit` on Windows, `Quit LabCraft` on macOS.
+        let added = |english: &'static str| kit_i18n::text(english).to_owned();
+        let mut bar = Tracked::new(craft_menu::layout(&menus, Target::current(), &LayoutOptions::new("LabCraft").label(&added)).bar);
         craft_menu::apply_keymap(&mut bar, &self.keymap);
         let shown = self.target(view).function.as_deref();
         let type_shown = self.target(view).type_file.as_deref().filter(|_| offers.type_shown);
@@ -3764,23 +3786,27 @@ impl Ide {
             && !listed.needs.is_empty()
         {
             let inputs = listed.needs.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-            let have = if listed.needs.len() == 1 { "has" } else { "have" };
-            return Err(format!("Run: {inputs} {have} no default value; the operator window gives them from its controls").into());
+            let why = if listed.needs.len() == 1 {
+                says!("Run: {inputs} has no default value; the operator window gives them from its controls", inputs)
+            } else {
+                says!("Run: {inputs} have no default value; the operator window gives them from its controls", inputs)
+            };
+            return Err(why.into());
         }
         Ok(())
     }
 
     /// Whether the file of a function or a type can be deleted now, or why not: the tab of a function that runs has its `Abort`.
-    fn can_delete(&self, view: &Published, file: &str) -> Result<(), String> {
+    fn can_delete(&self, view: &Published, file: &str) -> Result<(), Said> {
         let running = self.running.as_ref().map(|running| &running.function);
         let function = running.or(self.starting.as_ref().map(|(starting, _, _)| starting));
         if let Some(function) = function.filter(|function| file_of(view, function).as_deref() == Some(file)) {
-            return Err(format!("Delete: {function} is running; delete it once the run has ended"));
+            return Err(says!("Delete: {function} is running; delete it once the run has ended", function));
         }
         // The history does not keep such a file (commands.md 6.2), and nothing asks before a file goes.
         let too_large = |diagnostic: &labcraft_types::Diagnostic| diagnostic.file == file && diagnostic.code() == labcraft_types::Code::Lc0006;
         if view.report.as_ref().is_some_and(|report| report.diagnostics().iter().any(too_large)) {
-            return Err(format!("Delete: {file} is over the size limit, so undo could not put it back; delete it outside LabCraft"));
+            return Err(says!("Delete: {file} is over the size limit, so undo could not put it back; delete it outside LabCraft", file));
         }
         Ok(())
     }
@@ -3788,28 +3814,29 @@ impl Ide {
     /// Whether a run of `function` can start now, whatever its arguments, or why not.
     fn can_start(&self, view: &Published, function: Option<&str>) -> Result<(), NoRun> {
         if let Some(why) = labcraft_engine::runs::not_enabled_here() {
-            return Err(format!("Run: here, {why}").into());
+            return Err(says!("Run: here, {why}", why = Said::message(why.to_owned())).into());
         }
-        let Some(function) = function else { return Err("Run: no function shown".to_owned().into()) };
+        let Some(function) = function else { return Err(says!("Run: no function shown").into()) };
         if view.is_shipped(function) {
-            return Err(format!("Run: `{function}` belongs to a library of LabCraft; run a function of your project that calls it").into());
+            return Err(says!("Run: `{function}` belongs to a library of LabCraft; run a function of your project that calls it", function).into());
         }
         // An external function has no body (spec 4.1): a run starts only at a function written in LabCraft (`LC8113`).
         let listed = view.functions.iter().find(|listed| listed.function == function);
         if listed.is_some_and(|listed| listed.external) {
-            return Err(format!("Run: {function} is an extern function; a run starts only at a function written in LabCraft (LC8113)").into());
+            let why = says!("Run: {function} is an extern function; a run starts only at a function written in LabCraft (LC8113)", function);
+            return Err(why.into());
         }
         if let Some(running) = &self.running {
             return Err(if running.function == function {
-                format!("{function} is running")
+                says!("{function} is running", function)
             } else {
-                format!("Run: {} is running; one run at a time", running.function)
+                says!("Run: {function} is running; one run at a time", function = &running.function)
             }
             .into());
         }
         // A run that waits for its simulation file is one too.
         if let Some((starting, _, _)) = &self.starting {
-            return Err(format!("Run: {starting} is starting; one run at a time").into());
+            return Err(says!("Run: {function} is starting; one run at a time", function = starting).into());
         }
         // The session says which error refuses it, by the rule of `run.start` (commands.md 7).
         match listed.and_then(|listed| listed.refused.clone()) {
@@ -3832,9 +3859,19 @@ impl Ide {
         if shown.is_some() {
             right.extend(self.run_segment(view, target));
             let (text, hover) = if self.settings.by_type {
-                ("Types in colour", "Wires in the colour of their type: click for one ink (View › Color wires by type)")
+                let hover = tf!(
+                    "Wires in the colour of their type: click for one ink ({view} › {command})",
+                    view = tl!("View"),
+                    command = table::name(keys::COLOR_BY_TYPE),
+                );
+                (tl!("Types in colour"), hover)
             } else {
-                ("Types in one ink", "Wires in one ink: click for the colour of their type (View › Color wires by type)")
+                let hover = tf!(
+                    "Wires in one ink: click for the colour of their type ({view} › {command})",
+                    view = tl!("View"),
+                    command = table::name(keys::COLOR_BY_TYPE),
+                );
+                (tl!("Types in one ink"), hover)
             };
             right.push(Segment::new(text).hover(hover).command(keys::COLOR_BY_TYPE));
         }
@@ -3846,9 +3883,9 @@ impl Ide {
     fn file_segment(&self, view: &Published, target: &WindowShown) -> Option<Segment> {
         let file = target.function.as_deref().and_then(|function| file_of_tab(view, function)).or(target.type_file.as_deref())?;
         Some(if self.in_memory {
-            Segment::new(format!("{file} · in memory")).hover("The page holds the project in memory: nothing leaves your browser")
+            Segment::new(tf!("{file} · in memory", file)).hover(tl!("The page holds the project in memory: nothing leaves your browser"))
         } else {
-            Segment::new(format!("{file} · saved")).hover("The window writes every change to the file at once")
+            Segment::new(tf!("{file} · saved", file)).hover(tl!("The window writes every change to the file at once"))
         })
     }
 
@@ -3862,7 +3899,7 @@ impl Ide {
     /// Where the cursor is in the view `Text` of a window, when it shows one.
     fn cursor_segment(&self, view: &Published, shown: &WindowShown) -> Option<Segment> {
         let (line, column) = self.texts.get(&self.text_shown(view, shown)?)?.cursor()?;
-        Some(Segment::new(format!("Line {line}, column {column}")).hover("Where the cursor is in the text"))
+        Some(Segment::new(tf!("Line {line}, column {column}", line, column)).hover(tl!("Where the cursor is in the text")))
     }
 
     /// The zoom of the canvas of a window. A click opens the zooms (#476): a slider beside six of them, then `Fit`.
@@ -3880,7 +3917,7 @@ impl Ide {
             Entry::new(table::name(keys::FIT), key(keys::FIT), keys::FIT, Value::Null),
         ];
         let slider = Slider {
-            name: "Zoom".to_owned(),
+            name: tl!("Zoom").to_owned(),
             value: zoom,
             least: labcraft_editor::MIN_ZOOM,
             most: labcraft_editor::MAX_ZOOM,
@@ -3888,7 +3925,7 @@ impl Ide {
             command: keys::ZOOM.to_owned(),
             param: "zoom".to_owned(),
         };
-        let hover = "The zoom: click for a slider from 5 % to 400 %, and Fit";
+        let hover = tf!("The zoom: click for a slider from 5 % to 400 %, and {fit}", fit = table::name(keys::FIT));
         Some(Segment::new(format!("{:.0} %", zoom * 100.0)).hover(hover).menu(menu).slider(slider))
     }
 
@@ -3898,11 +3935,15 @@ impl Ide {
             message: self.messages.shown_in(tab),
             quiet: self.step_in.as_ref() != tab,
             // What the pointer was over on the canvas, in the last frame (ide.md 2).
-            gestures: function
-                .and_then(|function| self.drawn.get(function))
-                .and_then(|drawn| drawn.gestures.as_deref())
-                .map(|hint| Segment::new(hint).hover("What the gestures do on what the pointer is over (Settings: Hints in the status bar)")),
-            last: self.history.last.as_ref().map(|last| Segment::new(last.as_str()).hover("The last step of the history")),
+            gestures: function.and_then(|function| self.drawn.get(function)).and_then(|drawn| drawn.gestures.as_deref()).map(|hint| {
+                let hover = tf!(
+                    "What the gestures do on what the pointer is over ({settings}: {hints})",
+                    settings = tl!("Settings"),
+                    hints = tl!("Hints in the status bar"),
+                );
+                Segment::new(hint).hover(hover)
+            }),
+            last: self.history.last.as_ref().map(|last| Segment::new(last.to_string()).hover(tl!("The last step of the history"))),
         }
     }
 
@@ -3934,9 +3975,11 @@ impl Ide {
 
     /// The start page; `alone`, with no project, it says the problems that last too, which have no `Problems` to be in.
     fn start_page(&self, ui: &mut egui::Ui, start: &StartList, alone: bool) -> Option<start::Chosen> {
-        let lasting = self.messages.lasting(self.settings.ai).filter(|_| alone).map(|notice| notice.text.as_str());
-        let problems = start.problem.as_deref().into_iter().chain(lasting).collect::<Vec<_>>().join("\n");
+        let lasting = self.messages.lasting(self.settings.ai).filter(|_| alone).map(|notice| notice.text.to_string());
+        let problems = start.problem.as_ref().map(Said::to_string).into_iter().chain(lasting).collect::<Vec<_>>().join("\n");
         let StartActions { main, more } = start_actions(&self.keymap, self.offers_agents());
+        // Made at each frame, in the language of now.
+        let examples = if start.examples { catalog::folders(start.in_memory) } else { Vec::new() };
         start::show(
             ui,
             &start::Page {
@@ -3947,7 +3990,7 @@ impl Ide {
                 more: &more,
                 recent: &start.recent,
                 learn: &catalog::learn(),
-                examples: &start.examples,
+                examples: &examples,
                 problem: Some(problems.as_str()).filter(|problems| !problems.is_empty()),
             },
         )
@@ -4019,6 +4062,7 @@ impl Ide {
             }
         }
         let dock_shown = std::mem::take(&mut self.dock_shown);
+        // The dock makes its id of its name: the same in every language.
         let (dock, workspace) = match &column {
             Some(column) => ("Column", Arc::clone(column)),
             None => ("Dock", Arc::clone(&self.workspace)),
@@ -4217,7 +4261,7 @@ impl Ide {
             });
             let answered = replies.is_empty();
             for message in refused {
-                self.say(format!("view.move_tab: {message}"));
+                self.say(Said::message(format!("view.move_tab: {message}")));
             }
             if answered {
                 self.ordering = None;
@@ -4360,14 +4404,14 @@ impl Ide {
 
     /// Whether Back or Forward has somewhere to go now, and what its arrow says: where, or why nowhere.
     fn jump_said(&self, way: Way, view: &Published) -> (bool, String) {
-        let Some(tab) = view.jumps.next(way, self.standing(view).as_ref()) else { return (false, way.nowhere().to_owned()) };
+        let Some(tab) = view.jumps.next(way, self.standing(view).as_ref()) else { return (false, kit_i18n::message(way.nowhere())) };
         let name = match tab {
             Opened::Function(function) => function,
             Opened::Type(file) => {
                 view.types.iter().chain(&view.shipped_types).find(|listed| listed.file == *file).map_or(file, |listed| &listed.name)
             }
         };
-        (true, format!("To `{name}`"))
+        (true, tf!("To `{name}`", name))
     }
 
     /// Whether the session has not answered the last Back or Forward: where it goes is where the next one starts, so that it is
@@ -4379,7 +4423,7 @@ impl Ide {
     /// `Back` and `Forward` (ide.md 3): the place comes to the front with the keyboard, in the window that shows it.
     fn jump(&mut self, way: Way, host: Option<&dyn Host>, view: &Published) {
         let Some(host) = host else {
-            self.say("Open a project first");
+            self.say(says!("Open a project first"));
             return;
         };
         let id = match way {
@@ -4391,7 +4435,7 @@ impl Ide {
         }
         let left = self.standing(view);
         let Some(tab) = view.jumps.next(way, left.as_ref()).cloned() else {
-            self.say(way.nowhere());
+            self.say(Said::message(way.nowhere().to_owned()));
             return;
         };
         self.opening.asked(tab.clone(), true);
@@ -4561,16 +4605,16 @@ impl Ide {
             }
             panels::Asked::NewFunction { path } => match host {
                 Some(host) => self.creating = Some(host.send("function.create", json!({ "path": path }))),
-                None => self.new_function.refused("open a project first"),
+                None => self.new_function.refused(says!("open a project first")),
             },
             panels::Asked::NewType { path, definition } => match host {
                 Some(host) => self.creating = Some(host.send("type.create", json!({ "path": path, "definition": definition }))),
-                None => self.new_function.refused("open a project first"),
+                None => self.new_function.refused(says!("open a project first")),
             },
             panels::Asked::PickDefinition { path } => {
                 // Said before the list opens: the session would say it only once a type is chosen.
                 match labcraft_engine::new_type_refused(&path, view.types.iter().map(|listed| listed.file.as_str())) {
-                    Some(why) => self.new_function.refused(&why),
+                    Some(why) => self.new_function.refused(Said::message(why)),
                     None => self.open_definitions(&path),
                 }
             }
@@ -4583,7 +4627,7 @@ impl Ide {
                     let id = if file.ends_with(".lct") { "type.rename" } else { "function.rename" };
                     self.renamed = Some(host.send(id, json!({ "file": file, "name": name })));
                 }
-                None => self.renaming.refused("open a project first"),
+                None => self.renaming.refused(says!("open a project first")),
             },
             panels::Asked::Delete { file } => {
                 // Asked twice before its line is gone, it goes once.
@@ -4730,7 +4774,7 @@ impl Ide {
             Some(function) if view.functions.iter().any(|listed| listed.function == function) => Some(Opened::Function(function)),
             _ if view.types.iter().any(|listed| listed.file == file) => Some(Opened::Type(file.to_owned())),
             _ => {
-                self.say(format!("`{file}` is no function and no type of the project"));
+                self.say(says!("`{file}` is no function and no type of the project", file));
                 None
             }
         }
@@ -4751,7 +4795,7 @@ impl Ide {
             tab.view == ViewKind::Diagram || tab.split == Some(ViewKind::Diagram)
         };
         let Some(function) = function.filter(shows) else {
-            self.say(format!("{}: show the diagram of a function to draw it there", kind.keyword()));
+            self.say(says!("{kind}: show the diagram of a function to draw it there", kind = kind.keyword()));
             return;
         };
         if let Some(why) = self.read_only(view, function) {
@@ -4765,9 +4809,9 @@ impl Ide {
     }
 
     /// Why no gesture edits the diagram of `function` (ide.md 3), if none does.
-    fn read_only(&self, view: &Published, function: &str) -> Option<&'static str> {
+    fn read_only(&self, view: &Published, function: &str) -> Option<Said> {
         if view.is_shipped(function) {
-            return Some(SHIPPED_READ_ONLY);
+            return Some(Said::kept_english(SHIPPED_READ_ONLY));
         }
         self.diagram_locked(view, &file_of(view, function)?, true)
     }
@@ -4812,7 +4856,7 @@ impl Ide {
             None => shown.selection.clone(),
         };
         if selection.nodes.is_empty() {
-            self.say("Surround with: select the nodes to put in the structure");
+            self.say(says!("Surround with: select the nodes to put in the structure"));
             return;
         }
         let around = values::Around::Nodes(selection.nodes.clone());
@@ -4860,7 +4904,7 @@ impl Ide {
         let Some(window) = view.window_of(function) else { return };
         let nodes = nodes.unwrap_or_else(|| canvas_shown(window, &self.settings).selection.nodes.clone());
         if nodes.is_empty() {
-            self.say("Make a function: select the nodes to move into it");
+            self.say(says!("Make a function: select the nodes to move into it"));
             return;
         }
         let folder = file.rsplit_once('/').map(|(folder, _)| folder);
@@ -4878,7 +4922,7 @@ impl Ide {
         let proposed = labcraft_editor::fresh("new_function", &taken);
         let opened = self.drawn.get_mut(function).is_some_and(|drawn| drawn.canvas.edit_extract(nodes, proposed));
         if !opened {
-            self.say("Make a function: the nodes selected are not drawn, or a field waits for its answer");
+            self.say(says!("Make a function: the nodes selected are not drawn, or a field waits for its answer"));
         }
     }
 
@@ -4892,9 +4936,9 @@ impl Ide {
     /// Why the window does not edit the function of `file` now, if it does not: its text does not parse, and nothing of
     /// the window edits it (commands.md 9.1); or, for a command on what the canvas shows (`on_drawing`: the selection, the
     /// function shown, the inspector), it no longer draws, and the drawing kept is not the file (ide.md 3).
-    fn diagram_locked(&self, view: &Published, file: &str, on_drawing: bool) -> Option<&'static str> {
+    fn diagram_locked(&self, view: &Published, file: &str, on_drawing: bool) -> Option<Said> {
         if self.texts.get(file).is_some_and(text::Editing::locks_diagram) {
-            return Some(TEXT_LOCKED);
+            return Some(text_locked());
         }
         let kept = on_drawing
             && view
@@ -4902,7 +4946,7 @@ impl Ide {
                 .iter()
                 .filter(|listed| listed.file == file)
                 .any(|listed| view.window_of(&listed.function).is_some_and(|window| window.kept));
-        kept.then_some("This function does not draw now: its drawing is not the file, see Problems")
+        kept.then(|| says!("This function does not draw now: its drawing is not the file, see {problems}", problems = says!("Problems")))
     }
 
     /// An editing command on the file of `function`, one step: `params` with its `file`.
@@ -4923,7 +4967,7 @@ impl Ide {
     /// reason of a refusal names the file, since the diagram shown is not the one locked.
     fn send_block(&mut self, host: &dyn Host, view: &Published, function: &str, file: &str, id: &str, params: Value) {
         if let Some(why) = self.diagram_locked(view, file, false) {
-            self.say(format!("{file}: {why}"));
+            self.say(says!("{file}: {why}", file, why));
             return;
         }
         let reply = host.send(id, params);
@@ -5051,7 +5095,7 @@ impl Ide {
     /// opens over it, which would lose it, and the status bar says why.
     fn waits_for_type(&mut self) -> bool {
         let Some(call) = self.untyped.as_ref().map(|untyped| untyped.call.clone()) else { return false };
-        self.say(format!("Choose the type of {call} first, or Escape to add it without one"));
+        self.say(says!("Choose the type of {call} first, or Escape to add it without one", call));
         true
     }
 
@@ -5065,7 +5109,7 @@ impl Ide {
     /// chosen.
     fn open_definitions(&mut self, path: &str) {
         if self.waits_for_type() {
-            self.new_function.refused("a node waits for its type first");
+            self.new_function.refused(says!("a node waits for its type first"));
             return;
         }
         let project = self.project_types(path);
@@ -5348,14 +5392,14 @@ impl Ide {
 
     /// What shows the function that a call calls, in a tab, not in preview (ide.md 3), or in its window (ide.md 9): one of
     /// the project, or of a shipped library, read only. Else why none does.
-    fn opening(&self, view: &Published, function: String) -> Result<panels::Asked, String> {
+    fn opening(&self, view: &Published, function: String) -> Result<panels::Asked, Said> {
         // The list names a function by its file: one whose file has another name (`LC2023`) has no tab. The session lists
         // those of a shipped library once one is shown.
         let listed = view.functions.iter().any(|listed| listed.function == function);
         let of_the_project =
             || !function.contains('.') || self.callables.list.iter().any(|callable| !callable.shipped() && callable.is_drawn_as(&function));
         if !listed && of_the_project() {
-            return Err(format!("`{function}` has no tab: no file of the project is named after it"));
+            return Err(says!("`{function}` has no tab: no file of the project is named after it", function = &function));
         }
         Ok(panels::Asked::Show { function, preview: false })
     }
@@ -5383,13 +5427,14 @@ impl Ide {
             if found.whole {
                 self.run(CommandRef::with_params("view.select", json!({ "function": function })), host, view, outward);
             } else if !in_text {
-                self.tell(format!("Line {} of {} draws no node: the view Text shows it", found.line, found.file));
+                let (line, file) = (found.line, &found.file);
+                self.tell(says!("Line {line} of {file} draws no node: the view {text} shows it", line, file, text = says!("Text")));
             }
             return;
         };
         // `@8` is the line 8 of what the search read: another node can be there now.
         if name.starts_with('@') && !self.search.is_of(view.checks) {
-            self.tell(format!("{} changed since this search: search again to find this node", found.file));
+            self.tell(says!("{file} changed since this search: search again to find this node", file = &found.file));
             return;
         }
         let kind = if *part == search::Part::Element { ViewKind::Panel } else { ViewKind::Diagram };
@@ -5451,12 +5496,12 @@ impl Ide {
     fn step_problem(&mut self, back: bool, host: Option<&dyn Host>, view: &Published, outward: &mut Vec<Outward>) {
         let shown = self.target(view);
         let Some(function) = shown.function.clone() else {
-            self.say("Open a function first");
+            self.say(says!("Open a function first"));
             return;
         };
         let file = file_of(view, &function).unwrap_or_default();
         let Some(asked) = self.problems.step(view, shown, &unparsed(&self.texts), &file, back) else {
-            self.say(format!("`Problems` lists no problem of `{function}`"));
+            self.say(says!("`{problems}` lists no problem of `{function}`", problems = says!("Problems"), function = &function));
             return;
         };
         self.keys_to = Some((Opened::Function(function), self.keyboard.clone()));
@@ -5466,12 +5511,12 @@ impl Ide {
     /// What `Find every use` looks for with no name given, or why nothing: the element selected on the panel that has the keyboard;
     /// the call selected on the canvas, or the name at the cursor of the view `Text`, whichever had the keyboard last; else the
     /// function or the type of the tab.
-    fn sought(&mut self, view: &Published) -> Result<search::Sought, String> {
+    fn sought(&mut self, view: &Published) -> Result<search::Sought, Said> {
         if let Some((function, _)) = &self.panel_focus {
             match panel_selected(view, function) {
                 [] => {}
                 [element] => return Ok(search::Sought::Element { function: function.clone(), element: element.clone() }),
-                _ => return Err("Find every use: select one element of the panel, or none for the function shown".to_owned()),
+                _ => return Err(says!("Find every use: select one element of the panel, or none for the function shown")),
             }
         }
         let found = match self.last_view(view) {
@@ -5489,7 +5534,7 @@ impl Ide {
         };
         found
             .or_else(|| self.target(view).tab().as_ref().map(search::Sought::of_tab))
-            .ok_or_else(|| "Find every use: open a function or a type first, or right-click one in Project".to_owned())
+            .ok_or_else(|| says!("Find every use: open a function or a type first, or right-click one in {project}", project = says!("Project")))
     }
 
     /// The view `Text` or the canvas that has the keyboard, or had it last.
@@ -5510,14 +5555,14 @@ impl Ide {
 
     /// What `Go to definition` does now, or why nothing: the call selected on the canvas that has the keyboard, or had it last;
     /// else the name at the cursor of the view `Text`.
-    fn definition(&self, view: &Published) -> Result<Definition, String> {
+    fn definition(&self, view: &Published) -> Result<Definition, Said> {
         let function = match self.last_view(view) {
             LastView::Text(file) => return Ok(Definition::InText(file)),
             LastView::Canvas(function) => function,
         };
         let selection = function.as_deref().and_then(|function| self.selection_of(view, function)).unwrap_or_default();
         let canvas = function.and_then(|function| self.drawn.get(&function)).map(|drawn| &drawn.canvas);
-        let called = canvas.map_or(Err(labcraft_editor::NO_CALL), |canvas| canvas.definition_of(&selection))?;
+        let called = canvas.map_or_else(|| Err(labcraft_editor::no_call()), |canvas| canvas.definition_of(&selection))?;
         self.opening(view, called).map(Definition::Opens)
     }
 
@@ -5551,7 +5596,7 @@ impl Ide {
                 Ok((structure, part)) => {
                     self.send_edit(host, view, function, "structure.remove_part", json!({ "structure": structure, "part": part }));
                 }
-                Err(why) => self.say(&why),
+                Err(why) => self.say(why),
             }
             return;
         }
@@ -5612,11 +5657,11 @@ impl Ide {
             commands.push(json!({ "id": "node.delete", "params": { "file": file, "nodes": selection.nodes } }));
         }
         if commands.is_empty() && sources > 0 {
-            self.say("The source of an arm is written in the arm: `structure.set_patterns` changes it");
+            self.say(says!("The source of an arm is written in the arm: `structure.set_patterns` changes it"));
             return;
         }
         if commands.is_empty() {
-            self.say("Delete removes the nodes and the wires selected, or the wires of the terminal in focus");
+            self.say(says!("Delete removes the nodes and the wires selected, or the wires of the terminal in focus"));
             return;
         }
         let reply = host.send("commands.batch", json!({ "commands": commands, "label": "Delete" }));
@@ -5691,9 +5736,9 @@ impl Ide {
         let direction = panel_edit::direction_word(control);
         let reply = host.send("panel.add", json!({ "file": file, "kind": kind, "direction": direction, "name": name }));
         let added = if control {
-            format!("Added to the front panel: control `{name}: {kind}`")
+            says!("Added to the front panel: control `{name}: {kind}`", name, kind)
         } else {
-            format!("Added to the front panel: indicator `{name}: {kind}`")
+            says!("Added to the front panel: indicator `{name}: {kind}`", name, kind)
         };
         self.panel_edits.push((function.to_owned(), reply, PanelAsked::Said(added)));
     }
@@ -5706,12 +5751,12 @@ impl Ide {
         let Some(elements) = elements else { return };
         let selected = panel_selected(view, function);
         match id {
-            keys::DELETE if selected.is_empty() => self.say("Delete removes the elements selected: select one"),
+            keys::DELETE if selected.is_empty() => self.say(says!("Delete removes the elements selected: select one")),
             keys::DELETE => self.panel_chose(host, view, function, elements, selected, panel_edit::Chosen::Delete),
-            keys::RENAME if selected.len() != 1 => self.say("F2 renames the element selected: select one"),
+            keys::RENAME if selected.len() != 1 => self.say(says!("F2 renames the element selected: select one")),
             keys::RENAME => self.panel_chose(host, view, function, elements, selected, panel_edit::Chosen::Rename),
             keys::SELECT_ALL => self.ask_panel_select(host, function, elements.iter().map(|element| element.name.clone()).collect()),
-            _ => self.say("This key acts on the diagram: click it first"),
+            _ => self.say(says!("This key acts on the diagram: click it first")),
         }
     }
 
@@ -5871,7 +5916,7 @@ impl Ide {
         if self.fields_waiting() {
             self.saving = Some(0);
         } else if !self.holds_unwritten() {
-            self.messages.say_in(self.save_from.clone(), Kind::Save, "Already written: every change is, as you make it");
+            self.messages.say_in(self.save_from.clone(), Kind::Save, says!("Already written: every change is, as you make it"));
         }
     }
 
@@ -5946,7 +5991,7 @@ impl Ide {
         }
         // Nothing of a function of a shipped library is edited (ide.md 4).
         if edits && on_drawing && shown.as_deref().is_some_and(|function| view.is_shipped(function)) {
-            self.say(SHIPPED_READ_ONLY);
+            self.say(Said::kept_english(SHIPPED_READ_ONLY));
             return;
         }
         // The keys of the canvas on the view `Panel` that has the keyboard (ide.md 3).
@@ -5972,7 +6017,7 @@ impl Ide {
                             self.renaming.open(&listed.file, &name);
                         }
                         None => {
-                            self.say("Rename: show a function first");
+                            self.say(says!("Rename: show a function first"));
                             return;
                         }
                     },
@@ -5983,13 +6028,13 @@ impl Ide {
                 let folder = params.get("folder").and_then(Value::as_str).filter(|folder| !folder.is_empty()).map(str::to_owned);
                 outward.push(if id == "project.new" { Outward::NewProject(folder) } else { Outward::OpenFolder(folder) });
             }
-            keys::DOWNLOAD if !self.in_memory => self.say(format!("Download: {}", catalog::DOWNLOAD_ON_DISK)),
-            keys::DOWNLOAD if host.is_none() => self.say("Download: open a project first"),
+            keys::DOWNLOAD if !self.in_memory => self.say(says!("Download: {why}", why = Said::kept_english(catalog::DOWNLOAD_ON_DISK))),
+            keys::DOWNLOAD if host.is_none() => self.say(says!("Download: open a project first")),
             keys::DOWNLOAD => outward.push(Outward::Download),
             keys::PALETTE => self.open_palette(view),
             keys::HELP if host.is_none() => {
                 self.help_on.forget_wanted();
-                self.say("Help: open a project first");
+                self.say(says!("Help: open a project first"));
             }
             keys::HELP => {
                 let line = self.line_on(view);
@@ -6010,12 +6055,12 @@ impl Ide {
                 match self.exportable(window) {
                     // As the canvas shows them.
                     Ok(function) => self.export.open(function, window.overlay.is_some() && self.settings.values_shown),
-                    Err(why) => self.say(format!("Export the diagram: {why}")),
+                    Err(why) => self.say(says!("Export the diagram: {why}", why = Said::kept_english(why))),
                 }
             }
             keys::RUN => {
                 let Some(host) = host else {
-                    self.say("Run: open a project first");
+                    self.say(says!("Run: open a project first"));
                     return;
                 };
                 let function = params.get("function").and_then(Value::as_str).map(str::to_owned).or(shown);
@@ -6036,7 +6081,7 @@ impl Ide {
             keys::RECORD => self.set_setting(keyed::RECORD_VALUES, json!(!self.settings.record_values), host, view, outward),
             keys::REAL_TIME => self.set_setting(keyed::REAL_TIME, json!(!self.settings.real_time), host, view, outward),
             // The menu chooses Real hardware, as the `Run` panel does (io.md 9); a second time, the simulation file chosen last.
-            keys::REAL_HARDWARE if !self.reaches_hardware => self.say("Real hardware: this window runs no native library"),
+            keys::REAL_HARDWARE if !self.reaches_hardware => self.say(says!("Real hardware: this window runs no native library")),
             keys::REAL_HARDWARE => {
                 let shown = self.target(view).function.clone();
                 match (self.bench(shown.as_deref()), self.last_file.clone()) {
@@ -6054,7 +6099,7 @@ impl Ide {
             keys::REPORT_BUG => self.open_report(None, None, view),
             keys::CONNECT_AGENT => {
                 if !self.offers_agents() {
-                    self.say("Connect an AI agent: AI is off, or this window does not connect MCP clients");
+                    self.say(says!("Connect an AI agent: AI is off, or this window does not connect MCP clients"));
                 } else if !self.connect.is_open() {
                     self.connect = connect::Connect::Writing;
                     outward.push(Outward::ConnectAgent);
@@ -6062,9 +6107,9 @@ impl Ide {
             }
             keys::CHECK_UPDATES => {
                 if !self.checks_updates {
-                    self.say("Check for updates: this window does not check, it always serves the latest");
+                    self.say(says!("Check for updates: this window does not check, it always serves the latest"));
                 } else if self.updates.is_installing() {
-                    self.say("Check for updates: an update is being installed");
+                    self.say(says!("Check for updates: an update is being installed"));
                 } else if !self.updates.is_checking() {
                     // Over the dialog of a release too: it waits for this answer instead.
                     self.updates.checking();
@@ -6074,11 +6119,11 @@ impl Ide {
             id if let Some(page) = catalog::help_page(id) => outward.push(Outward::OpenLink(page.address(VERSION))),
             keys::STOP => match &mut self.running {
                 Some(running) => running.stop(),
-                None => self.say("Abort: no run going"),
+                None => self.say(says!("Abort: no run going")),
             },
             keys::ABOUT => self.card.open(Note {
-                label: format!("LabCraft {VERSION}"),
-                line: "A graphical dataflow language and IDE, in Rust. MIT OR Apache-2.0.".to_owned(),
+                label: says!("LabCraft {version}", version = VERSION),
+                line: says!("A graphical dataflow language and IDE, in Rust. MIT OR Apache-2.0."),
                 link: catalog::REPOSITORY.to_owned(),
             }),
             keys::DARK => {
@@ -6105,7 +6150,7 @@ impl Ide {
                     self.zoom_shown(shown.as_deref(), zoom as f32);
                 }
             }
-            keys::FUNCTIONS_IN_WINDOWS if !self.opens_windows => self.say(catalog::NO_WINDOWS),
+            keys::FUNCTIONS_IN_WINDOWS if !self.opens_windows => self.say(Said::kept_english(catalog::NO_WINDOWS)),
             keys::FUNCTIONS_IN_WINDOWS => {
                 self.set_setting(keyed::FUNCTIONS_IN_WINDOWS, json!(!self.settings.functions_in_windows), host, view, outward);
             }
@@ -6124,7 +6169,9 @@ impl Ide {
                 let canvas_shown = view.window_of(&function).map(|window| canvas_shown(window, &self.settings)).unwrap_or_default();
                 let started = self.drawn.get_mut(&function).is_some_and(|drawn| drawn.canvas.start_wire(&canvas_shown));
                 if !started {
-                    self.say("W starts a wire from the terminal in focus or the notch selected: select a node, then Enter goes to its terminals");
+                    let why =
+                        says!("W starts a wire from the terminal in focus or the notch selected: select a node, then Enter goes to its terminals");
+                    self.say(why);
                 }
             }
             keys::AUTOPATCH => self.set_setting(keyed::AUTOPATCH, json!(!self.settings.autopatch), host, view, outward),
@@ -6140,7 +6187,7 @@ impl Ide {
                 if let Some(quick) = quick {
                     self.open_quick(view, &function, quick);
                 } else if canvas_shown.selection.nodes.is_empty() && !canvas_shown.selection.wires.is_empty() {
-                    self.say(labcraft_editor::NOTHING_GOES_INTO);
+                    self.say(labcraft_editor::nothing_goes_into());
                 }
             }
             // Delete (notation 2.6): the nodes and the wires selected, or what the terminals selected or in focus hold, one
@@ -6224,7 +6271,7 @@ impl Ide {
             // Shift+F12, or the entry of a menu, which names what it is on.
             keys::USES => {
                 let Some(host) = host else {
-                    self.say("Find every use: open a project first");
+                    self.say(says!("Find every use: open a project first"));
                     return;
                 };
                 match search::Sought::of(&params).map_or_else(|| self.sought(view), Ok) {
@@ -6245,7 +6292,10 @@ impl Ide {
                 };
                 match place {
                     Some((tab, file, in_text)) => self.find = Some(find::Find::open(self.find.take(), tab, file, in_text)),
-                    None => self.say("Find: it looks in a diagram or in a text: show the view Text, or the diagram of a function"),
+                    None => {
+                        let text = says!("Text");
+                        self.say(says!("Find: it looks in a diagram or in a text: show the view {text}, or the diagram of a function", text));
+                    }
                 }
             }
             keys::NEXT_PROBLEM => self.step_problem(false, host, view, outward),
@@ -6256,7 +6306,7 @@ impl Ide {
             // typed is written.
             keys::FORMAT => {
                 let (Some(host), Some(file)) = (host, self.text_file(view)) else {
-                    self.say("Format file: show the view Text of a function, or a type");
+                    self.say(says!("Format file: show the view {text} of a function, or a type", text = says!("Text")));
                     return;
                 };
                 if let Some(why) = self.texts.get_mut(&file).and_then(|editing| editing.format(host)) {
@@ -6284,7 +6334,7 @@ impl Ide {
                 let Some(function) = self.canvas_focus.as_ref().map(|(function, _)| function.clone()).or(shown) else { return };
                 let opened = self.drawn.get_mut(&function).is_some_and(|drawn| drawn.canvas.edit_name());
                 if !opened {
-                    self.say("F2 renames the node or the terminal of the frame selected, or the function when nothing is: select one");
+                    self.say(says!("F2 renames the node or the terminal of the frame selected, or the function when nothing is: select one"));
                 }
             }
             // Arrange (notation 2.4, 2.6): the selection of the canvas that has the keyboard, else the whole function.
@@ -6312,7 +6362,7 @@ impl Ide {
             }
             keys::DETACHED_PALETTE | keys::DETACHED_INSPECTOR => {
                 let Some(function) = self.working_function(view) else {
-                    self.say(format!("{}: go to the window of a function first", table::name(&id)));
+                    self.say(says!("{command}: go to the window of a function first", command = table::name_kept(&id)));
                     return;
                 };
                 let sides = self.sides_of(&function, view);
@@ -6325,7 +6375,7 @@ impl Ide {
             // The agents attached are the app's (ide.md 8; #298): the window asks it, as from the pill.
             agents::DISCONNECT => match self.agent_named(params.get("agent").and_then(Value::as_str)) {
                 Ok(agent) => self.agent_view.asked.push(agents::Asked::Disconnect(agent.id)),
-                Err(why) => self.say(format!("{id}: {why}")),
+                Err(why) => self.say(says!("{id}: {why}", id = &id, why)),
             },
             // The question about what a run of an agent reaches is the app's (io.md 4): the window gives it the answer.
             labcraft_engine::consent::ANSWER_COMMAND => {
@@ -6336,7 +6386,10 @@ impl Ide {
                         self.consent_questions.answered(question);
                         self.agent_view.asked.push(agents::Asked::Consent(question, answer));
                     }
-                    _ => self.say("agents.answer_consent: `question` is the number of a question, `answer` one of run, window, refuse"),
+                    _ => {
+                        let why = "agents.answer_consent: `question` is the number of a question, `answer` one of run, window, refuse";
+                        self.say(Said::message(why.to_owned()));
+                    }
                 }
             }
             // The question of a client started in a folder that no window shows is the app's (ide.md 8; mcp.md 1): the
@@ -6350,7 +6403,7 @@ impl Ide {
                     _ => None,
                 };
                 let (Some(question), Some(answer)) = (question, answer) else {
-                    self.say("agents.answer_project: `question` is the number of a question, `answer` one of here, leave");
+                    self.say(Said::message("agents.answer_project: `question` is the number of a question, `answer` one of here, leave".to_owned()));
                     return;
                 };
                 // A question already answered, taken by another window or gone is let be.
@@ -6364,17 +6417,17 @@ impl Ide {
                 let agent = match self.agent_named(params.get("agent").and_then(Value::as_str)) {
                     Ok(agent) => agent,
                     Err(why) => {
-                        self.say(format!("{id}: {why}"));
+                        self.say(says!("{id}: {why}", id = &id, why));
                         return;
                     }
                 };
                 // The first connection is answered in its dialog (ide.md 8), not kept before it.
                 if agent.policy.is_none() {
-                    self.say(format!("{id}: {} asks to connect: answer in the dialog of the window", agent.signed));
+                    self.say(Said::message(format!("{id}: {} asks to connect: answer in the dialog of the window", agent.signed)));
                     return;
                 }
                 let Some(policy) = params.get("policy").and_then(Value::as_str).and_then(agents::Policy::named) else {
-                    self.say("agents.set_policy: `policy` is one of ask, edits, all");
+                    self.say(Said::message("agents.set_policy: `policy` is one of ask, edits, all".to_owned()));
                     return;
                 };
                 self.agent_view.asked.push(agents::Asked::Policy(agent.id, policy));
@@ -6396,12 +6449,12 @@ impl Ide {
             | keys::SHOW_IN_PROJECT
                 if host.is_none() =>
             {
-                self.say(format!("{id}: open a project first"));
+                self.say(Said::message(format!("{id}: open a project first")));
             }
             // The layout is the user's: the window keeps it, the session never sees it.
             "view.toggle_panel" => {
                 let Some(pane) = params.get("panel").and_then(Value::as_str).and_then(Pane::panel) else {
-                    self.say(format!("view.toggle_panel: `panel` is one of {}", pane::names()));
+                    self.say(Said::message(format!("view.toggle_panel: `panel` is one of {}", pane::names())));
                     return;
                 };
                 if let Some(why) = self.areas.why_not(&pane) {
@@ -6426,7 +6479,10 @@ impl Ide {
                     self.project_tree.find(tab);
                     self.show_view(&Pane::Project);
                 }
-                None => self.say(format!("{}: {}", table::name(keys::SHOW_IN_PROJECT), catalog::NO_TAB)),
+                None => {
+                    let command = table::name_kept(keys::SHOW_IN_PROJECT);
+                    self.say(says!("{command}: {why}", command, why = Said::kept_english(catalog::NO_TAB)));
+                }
             },
             keys::TOGGLE_HELP => {
                 if params.get("on").and_then(Value::as_bool).unwrap_or(!self.help_shown(view)) {
@@ -6438,7 +6494,8 @@ impl Ide {
             "view.move_panel" => {
                 let named = |name: &str| params.get(name).and_then(Value::as_str);
                 let (Some(pane), Some(area)) = (named("panel").and_then(Pane::panel), named("area").and_then(areas::Area::named)) else {
-                    self.say(format!("view.move_panel: `panel` is one of {}, and `area` one of {}", pane::names(), areas::names()));
+                    let why = format!("view.move_panel: `panel` is one of {}, and `area` one of {}", pane::names(), areas::names());
+                    self.say(Said::message(why));
                     return;
                 };
                 if let Some(why) = self.areas.why_not(&pane) {
@@ -6449,12 +6506,12 @@ impl Ide {
             }
             "view.toggle_area" => {
                 let Some((area, _, label)) = areas::AREAS.iter().find(|(_, name, _)| params.get("area").and_then(Value::as_str) == Some(name)) else {
-                    self.say(format!("view.toggle_area: `area` is one of {}", areas::names()));
+                    self.say(Said::message(format!("view.toggle_area: `area` is one of {}", areas::names())));
                     return;
                 };
                 let on = params.get("on").and_then(Value::as_bool);
                 if on != Some(true) && !self.areas.folds(*area) {
-                    self.say(LEFT_IN_COLUMN);
+                    self.say(says!("{area}: it stays while every function has its window", area = says!("Left area")));
                     return;
                 }
                 match self.areas.set_area(self.workspace.layout(), *area, on) {
@@ -6464,7 +6521,7 @@ impl Ide {
             }
             "view.toggle_icon" => {
                 let Some(pane) = params.get("panel").and_then(Value::as_str).and_then(Pane::panel) else {
-                    self.say(format!("view.toggle_icon: `panel` is one of {}", pane::names()));
+                    self.say(Said::message(format!("view.toggle_icon: `panel` is one of {}", pane::names())));
                     return;
                 };
                 let has_icon = areas::Zones::read(self.workspace.layout()).has_icon(&pane);
@@ -6473,7 +6530,7 @@ impl Ide {
                     return;
                 }
                 if !has_icon {
-                    self.say(format!("{}: {NO_ICON_AT_THE_BOTTOM}", pane.title()));
+                    self.say(says!("{view}: it has no icon at the bottom, where its tab is always there", view = pane.said_title()));
                     return;
                 }
                 let on = params.get("on").and_then(Value::as_bool);
@@ -6495,7 +6552,7 @@ impl Ide {
             }
             _ => {
                 let Some(host) = host else {
-                    self.say(format!("{id}: open a project first"));
+                    self.say(Said::message(format!("{id}: open a project first")));
                     return;
                 };
                 // What the window fills in: the function shown, and the other state of a toggle.
@@ -6523,7 +6580,7 @@ impl Ide {
                         return;
                     }
                     if self.target(view).tab().is_none() {
-                        self.say("There is no tab to close");
+                        self.say(says!("There is no tab to close"));
                         return;
                     }
                 }
@@ -6733,7 +6790,7 @@ fn carry_params(file: &str, structure: &str, text: &str) -> Value {
 /// The field of a function whose file the window no longer knows: refused at once, so that it does not wait.
 fn drawn_canvas_refused(ide: &mut Ide, function: &str) {
     if let Some(drawn) = ide.drawn.get_mut(function) {
-        drawn.canvas.field_refused("this function has no file now: write it again once the project is read");
+        drawn.canvas.field_refused(says!("this function has no file now: write it again once the project is read"));
     }
 }
 
@@ -6853,9 +6910,11 @@ fn stopping_error<'a>(view: &'a Published, file: Option<&str>) -> Option<&'a lab
 }
 
 /// What the window says of a diagram whose text does not parse (commands.md 9.1).
-const TEXT_LOCKED: &str = "The text does not read: fix it in the view Text";
+fn text_locked() -> Said {
+    says!("The text does not read: fix it in the view {text}", text = says!("Text"))
+}
 /// The line over a function of a shipped library (ide.md 3 and 4).
-const SHIPPED_READ_ONLY: &str = "A function of a shipped library: read only";
+const SHIPPED_READ_ONLY: &str = en!("A function of a shipped library: read only");
 
 /// The height of the band over a canvas.
 const BAND: f32 = 30.0;
@@ -6871,7 +6930,7 @@ fn band_height(width: f32) -> f32 {
 
 /// What the band says of an input that the body reads as what it is not, `element` when that is an element (ide.md 3).
 fn misread_says(input: &str, element: bool) -> String {
-    if element { format!("`{input}` is an element, and is read as a value") } else { format!("`{input}` is a value, and is read with ui.get") }
+    if element { tf!("`{input}` is an element, and is read as a value", input) } else { tf!("`{input}` is a value, and is read with ui.get", input) }
 }
 
 /// The band across the top of the canvas of a function that no longer draws, over its drawing kept, or whose body reads an input as what it
@@ -6882,7 +6941,7 @@ fn canvas_band(
     ui: &mut egui::Ui,
     canvas: egui::Rect,
     (says, error): (&str, Option<&labcraft_types::Diagnostic>),
-    undo: Option<&str>,
+    undo: Option<&Said>,
     listed: Option<&labcraft_engine::view::Listed>,
     theme: Theme,
 ) -> Option<panels::Asked> {
@@ -6918,16 +6977,20 @@ fn canvas_band(
     let mut asked = None;
     ui.scope_builder(egui::UiBuilder::new().max_rect(row(band.bottom() - BAND)).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
         ui.set_clip_rect(band.intersect(ui.clip_rect()));
-        let show = egui::Label::new(RichText::new("Show in Problems ›").color(colour).strong()).sense(egui::Sense::click());
+        let show = RichText::new(tf!("Show in {problems} ›", problems = tl!("Problems"))).color(colour).strong();
+        let show = egui::Label::new(show).sense(egui::Sense::click());
         if ui.add(show).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             asked = Some(panels::Asked::Reveal(Pane::Problems));
         }
         ui.add_space(8.0);
         if let Some((file, (input, element))) = listed.and_then(|listed| Some((&listed.file, listed.misread.as_ref()?))) {
             let (name, says) = if *element {
-                ("Read it with ui.get", format!("Add one node that reads the element `{input}`, and wire to it what read `{input}` as a value"))
+                (
+                    tl!("Read it with ui.get"),
+                    tf!("Add one node that reads the element `{input}`, and wire to it what read `{input}` as a value", input),
+                )
             } else {
-                ("Read it without ui.get", format!("Take out the nodes `ui.get({input})`, and wire what read them to `{input}`, a value"))
+                (tl!("Read it without ui.get"), tf!("Take out the nodes `ui.get({input})`, and wire what read them to `{input}`, a value", input))
             };
             if ui.button(name).on_hover_text(says).clicked() {
                 let params = json!({ "file": file, "terminal": format!("input {input}") });
@@ -6935,7 +6998,7 @@ fn canvas_band(
             }
         }
         let back = ui.add_enabled(undo.is_some(), egui::Button::new(table::name("history.undo")));
-        if back.on_hover_text(undo.map(|step| format!("Undo: {step}")).unwrap_or_default()).clicked() {
+        if back.on_hover_text(undo.map(|step| tf!("Undo: {step}", step)).unwrap_or_default()).clicked() {
             asked = Some(panels::Asked::Command("history.undo".to_owned(), json!({})));
         }
         if one_row {
@@ -7119,7 +7182,7 @@ enum PanelAsked {
     /// `panel.add`: the field of the name of the element opens.
     Added,
     /// An entry of a menu, "Add to the front panel" or "Make an input of the function": what the status bar says once it is done.
-    Said(String),
+    Said(Said),
     /// `panel.rename` of the field of a name: refused, the field opens again with the text typed.
     Renamed { element: String, text: String },
     /// Any other: a refusal is said.
@@ -7186,7 +7249,7 @@ fn hover_of(command: impl Into<CommandRef>, key: Option<&str>) -> Hover<'_> {
 /// The hover of `Dock`: what it does, or why it is greyed.
 fn dock_hover(view: &Published) -> Hover<'static> {
     let hover = hover_of("view.dock", None);
-    if view.in_windows { hover.says(catalog::DOCKED_BY_THE_MODE) } else { hover }
+    if view.in_windows { hover.says(kit_i18n::text(catalog::DOCKED_BY_THE_MODE)) } else { hover }
 }
 
 /// The hover of `Run`: its key and what it does, or why it cannot run.
@@ -7350,7 +7413,7 @@ fn no_operator_window(view: &Published, function: &str) -> Option<&'static str> 
         return Some(SHIPPED_READ_ONLY);
     }
     let panel = view.functions.iter().any(|listed| listed.function == function && listed.panel);
-    (!panel).then_some("This function has no panel to show")
+    (!panel).then_some(en!("This function has no panel to show"))
 }
 
 /// The row of the toolbar of a tab, over the whole width of the tab: a margin around its buttons, and the line under it.
@@ -7407,7 +7470,7 @@ impl DockPanels<Pane> for Content<'_> {
                 let keyed = self.ide.keyboard.as_ref() == Some(view);
                 let (tree, new) = (&self.ide.project_tree, &mut self.ide.new_function);
                 let mut rows = |ui: &mut egui::Ui| project::new_menu(ui, &tree.folder(), new);
-                let add = makes.then_some(kit_shell::panel_header::Add { hover: "New function or type", rows: &mut rows });
+                let add = makes.then_some(kit_shell::panel_header::Add { hover: tl!("New function or type"), rows: &mut rows });
                 let body = bars::header(ui, view, area, &self.ide.areas, bars::Head { keyed, add, own }, &mut self.commands);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(body));
                 inside.shrink_clip_rect(body);
@@ -7431,7 +7494,7 @@ impl DockPanels<Pane> for Content<'_> {
         if let Some((name, area)) = pane.panel_name().zip(self.zones.area_of(pane)) {
             let (moves, fold) = bars::menu_of(name, area, &self.ide.areas);
             let moves = moves.into_iter().map(|(_, command)| PanelRow::Command(command)).collect();
-            return std::iter::once(PanelRow::Submenu("Move to".into(), moves)).chain(fold.map(PanelRow::Command)).collect();
+            return std::iter::once(PanelRow::Submenu(tl!("Move to").into(), moves)).chain(fold.map(PanelRow::Command)).collect();
         }
         let Some(tab) = pane.tab() else { return Vec::new() };
         let detached = self.view.is_tab_detached(&tab);
@@ -7523,6 +7586,8 @@ struct Specs {
     lines: usize,
     /// The tab that is a preview, replaced by the next one (ide.md 3).
     preview: Option<Pane>,
+    /// The language of the titles.
+    language: String,
 }
 
 impl Specs {
@@ -7530,7 +7595,8 @@ impl Specs {
         let dots = ide.agent_view.dots.iter().map(|function| Pane::Function(function.clone())).collect();
         let layout = ide.workspace.layout();
         let lines = ide.console_of(ide.followed(view).function.as_deref()).lines.len();
-        Specs { rules: ide.areas.rules(layout), floating: pane::floating(layout), dots, lines, preview: view.preview.as_ref().map(Pane::of) }
+        let (preview, language) = (view.preview.as_ref().map(Pane::of), format!("{:?}", kit_i18n::language()));
+        Specs { rules: ide.areas.rules(layout), floating: pane::floating(layout), dots, lines, preview, language }
     }
 }
 
@@ -7789,7 +7855,7 @@ impl Content<'_> {
                     keymap: &self.ide.keymap,
                     form_has_keys: self.ide.form_has_keyboard(ui.ctx()),
                     can_run: &|function| self.ide.can_run(view, Some(function)),
-                    can_delete: &|file| self.ide.can_delete(view, file),
+                    can_delete: &|file| self.ide.can_delete(view, file).map_err(|why| why.to_string()),
                 };
                 let asked = tree.show(ui, given);
                 (self.ide.project_tree, self.ide.new_function, self.ide.renaming) = (tree, new, renaming);
@@ -7900,8 +7966,8 @@ impl Content<'_> {
         let [run_key, stop_key, fit_key, actual_key] =
             [keys::RUN, keys::STOP, keys::FIT, keys::ZOOM_ACTUAL].map(|id| keys::key_of(&ide.keymap, &CommandRef::new(id)));
         let can_run = ide.can_run(view, Some(function));
-        let why = can_run.as_ref().err().map(NoRun::said);
-        let run_name = format!("Run {function}");
+        let why = can_run.as_ref().err().map(|why| NoRun::said(why).to_string());
+        let run_name = tf!("Run {function}", function);
         let does = Asked::Command(keys::RUN.to_owned(), json!({ "function": function }));
         let hover = run_hover(why.as_deref(), run_key.as_deref());
         // Its hover says why it cannot run in place of its key, which the menu keeps.
@@ -7910,24 +7976,24 @@ impl Content<'_> {
         let stop = toolbar::Tool::new(Icon::Stop, hover_of(keys::STOP, stop_key.as_deref()), Asked::Window(keys::STOP)).enabled(stoppable);
         let record = ide.settings.record_values;
         let record_hover = if record {
-            "On. The next run writes its trace, and its values show on the wires"
+            tl!("On. The next run writes its trace, and its values show on the wires")
         } else {
-            "Off. The next run writes no trace; the Run panel still gives its outputs"
+            tl!("Off. The next run writes no trace; the Run panel still gives its outputs")
         };
         let record_hover = Hover::new(table::name(keys::RECORD), None).says(record_hover);
         let record = toolbar::Tool::new(Icon::Record, record_hover, Asked::Window(keys::RECORD)).look(Look::Toggle(record));
         // The clock of the run (#578): the toggle always wins; the operator window alone runs in real time whatever it says.
         let real_time = ide.settings.real_time;
         let clock_hover = if real_time {
-            "On. A run goes on the real clock: a wait lasts as long, and Real hardware reaches the instruments"
+            tl!("On. A run goes on the real clock: a wait lasts as long, and Real hardware reaches the instruments")
         } else if reads_live(view, function) {
-            "Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached. This \
-             function reads its panel live: its controls cannot be operated while it runs (real time only)."
+            tl!("Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached. This \
+                 function reads its panel live: its controls cannot be operated while it runs (real time only).")
         } else {
-            "Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached."
+            tl!("Off. A run goes on the simulated clock: a wait costs nothing, and no real name is reached.")
         };
         let clock = table::name(keys::REAL_TIME);
-        let clock_text = if real_time { clock } else { "Simulated" };
+        let clock_text = if real_time { clock } else { tl!("Simulated") };
         let clock = toolbar::Tool::new(Icon::Clock, Hover::new(clock, None).says(clock_hover), Asked::Window(keys::REAL_TIME))
             .look(Look::ToggleText(real_time, clock_text));
 
@@ -7942,7 +8008,7 @@ impl Content<'_> {
         // In every view: it is of the function, as `View > Operator window` is.
         let refused = no_operator_window(view, function);
         let hover = hover_of("view.operator_window", None);
-        let hover = refused.map_or(hover, |why| hover.says(why));
+        let hover = refused.map_or(hover, |why| hover.says(kit_i18n::text(why)));
         let operator = toolbar::Tool::new(Icon::DetachedMode, hover, on_function("view.operator_window")).enabled(refused.is_none());
         let mut of_diagram = vec![fit, actual, operator];
         let mut of_window = Vec::new();
@@ -8090,9 +8156,12 @@ impl Content<'_> {
         let part = ide.prefs.help_part.filter(|part| part.is_finite()).unwrap_or(foot::PART);
         let id = help::panel_id(detached);
         let panel = foot::Foot {
-            title: help::TITLE,
+            title: kit_i18n::text(help::TITLE),
             about: &about,
-            page: egui::Id::unique((&about, topic.as_ref().map(|topic| topic.apart()))),
+            page: egui::Id::unique((
+                help::about_in_english(topic.as_deref(), view, shown, &ide.callables),
+                topic.as_ref().map(|topic| topic.apart()),
+            )),
             key: key.as_deref(),
             folded: ide.prefs.help_folded,
             part,
@@ -8285,7 +8354,7 @@ impl Content<'_> {
             ViewKind::Text => match file {
                 Some(file) => self.text(ui, Some(function), file, theme),
                 None => {
-                    ui.label(RichText::new("This function has no file").weak());
+                    ui.label(RichText::new(tl!("This function has no file")).weak());
                     KeysAt::Nowhere
                 }
             },
@@ -8307,11 +8376,12 @@ impl Content<'_> {
         let marks = Arc::new(self.ide.marks_of(view, function, kit_shell::theme::Tokens::of(ui.ctx()).found_edge));
         let covered = self.ide.find.as_ref().filter(|find| find.is_over(function)).and_then(|find| find.place);
         let Some(drawn) = self.ide.drawn.get_mut(function) else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
+            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("Click to show this function")).weak()));
             return KeysAt::awaited(coming);
         };
         if drawn.canvas.drawing().is_none() {
-            let text = if coming { "Drawing…" } else { "This function is not drawn now: see Problems" };
+            let text =
+                if coming { tl!("Drawing…").to_owned() } else { tf!("This function is not drawn now: see {problems}", problems = tl!("Problems")) };
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
             return KeysAt::awaited(coming);
         }
@@ -8324,7 +8394,7 @@ impl Content<'_> {
         let shipped = view.is_shipped(function);
         shown.words = self.ide.menu_words.clone();
         shown.catalog = self.ide.callables.seen_from(file.as_deref());
-        shown.read_only = shipped.then_some(SHIPPED_READ_ONLY);
+        shown.read_only = shipped.then(|| Said::kept_english(SHIPPED_READ_ONLY));
         shown.marks = marks;
         drawn.canvas.cover(covered);
         if let Some((count, _)) = view.jumps.landed.as_ref().filter(|(_, landed)| landed == function)
@@ -8337,10 +8407,10 @@ impl Content<'_> {
         // No gesture edits it, so the status bar names none.
         shown.gesture_hints &= !read_only;
         if locked {
-            ui.label(RichText::new(TEXT_LOCKED).color(ui.visuals().warn_fg_color));
+            ui.label(RichText::new(text_locked().to_string()).color(ui.visuals().warn_fg_color));
         }
         if shipped {
-            ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
+            ui.label(RichText::new(kit_i18n::text(SHIPPED_READ_ONLY)).weak());
         }
         // A function of a shipped library is read to be understood: its canvas pans, zooms and selects, its context menus copy
         // a node and open the function of a call, and nothing of what it asks that would edit is sent.
@@ -8349,14 +8419,14 @@ impl Content<'_> {
             if disabled { ui.add_enabled_ui(false, |ui| drawn.canvas.show(ui, theme, &shown)).inner } else { drawn.canvas.show(ui, theme, &shown) };
         let listed = view.functions.iter().find(|listed| listed.function == function);
         let says = if kept {
-            Some(("Not drawn since the last change".to_owned(), stopping_error(view, file.as_deref())))
+            Some((tl!("Not drawn since the last change").to_owned(), stopping_error(view, file.as_deref())))
         } else {
             // It draws, and what reads the input has its mark: the band has the ways out alone.
             let misread = listed.and_then(|listed| listed.misread.as_ref()).filter(|_| !read_only);
             misread.map(|(input, element)| (misread_says(input, *element), None))
         };
         if let Some((says, error)) = &says {
-            self.asked.extend(canvas_band(ui, response.response.rect, (says, *error), self.ide.history.undo.as_deref(), listed, theme));
+            self.asked.extend(canvas_band(ui, response.response.rect, (says, *error), self.ide.history.undo.as_ref(), listed, theme));
         }
         // The canvas is the window's document canvas for the Craft runtime: Tab and its keys are its own (notation 2.6).
         if !disabled {
@@ -8814,11 +8884,12 @@ impl Content<'_> {
     /// The view `Block` (ide.md 3): the block of the drawing of the function, and the commands of the block it sends.
     fn block(&mut self, ui: &mut egui::Ui, function: &str, file: Option<&str>, theme: Theme) {
         let Some(drawing) = self.ide.drawn.get(function).and_then(|drawn| drawn.canvas.drawing().cloned()) else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
+            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("Click to show this function")).weak()));
             return;
         };
         let Some(own) = drawing.block.as_deref() else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new("This function has no block to show now: see Problems").weak()));
+            let why = tf!("This function has no block to show now: see {problems}", problems = tl!("Problems"));
+            ui.centered_and_justified(|ui| ui.label(RichText::new(why).weak()));
             return;
         };
         let diagnostics = match (&self.view.report, file) {
@@ -8828,12 +8899,12 @@ impl Content<'_> {
         // The block of a function of a shipped library is shown, never edited (ide.md 4).
         let shipped = self.view.is_shipped(function);
         if shipped {
-            ui.label(RichText::new(SHIPPED_READ_ONLY).weak());
+            ui.label(RichText::new(kit_i18n::text(SHIPPED_READ_ONLY)).weak());
         }
         let pane = self.ide.blocks.entry(function.to_owned()).or_default();
         for asked in pane.show(ui, &drawing, theme, &diagnostics) {
             match asked {
-                block::Asked::Command(..) if shipped => self.ide.say(SHIPPED_READ_ONLY),
+                block::Asked::Command(..) if shipped => self.ide.say(Said::kept_english(SHIPPED_READ_ONLY)),
                 block::Asked::Command(id, params) => self.ide.send_edit(self.host, self.view, function, id, params),
                 block::Asked::Say(text) => self.ide.say(text),
             }
@@ -8844,7 +8915,7 @@ impl Content<'_> {
     /// gesture. `diagram`: where the diagram is, in a split that shows it, for an element dragged onto it.
     fn panel(&mut self, ui: &mut egui::Ui, function: &str, diagram: Option<egui::Rect>, theme: Theme) -> KeysAt {
         let Some(drawing) = self.ide.drawn.get(function).and_then(|drawn| drawn.canvas.drawing().cloned()) else {
-            ui.centered_and_justified(|ui| ui.label(RichText::new("Click to show this function").weak()));
+            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("Click to show this function")).weak()));
             return KeysAt::awaited(self.view.window_of(function).is_some_and(|window| !window.kept));
         };
         // The session gives the panel of the file now even when the function does not draw, on the drawing kept too (ide.md 3,
@@ -8853,16 +8924,16 @@ impl Content<'_> {
         let Some(elements) = drawing.panel.as_deref() else {
             let drawn = self.view.window_of(function).is_some_and(|window| window.drawn);
             let text = match (drawing.panel_failed, drawn) {
-                (true, _) => "This function has no panel to show now: see Problems",
-                (false, true) => "Drawing…",
-                (false, false) => "This function is not drawn now: see Problems",
+                (true, _) => tf!("This function has no panel to show now: see {problems}", problems = tl!("Problems")),
+                (false, true) => tl!("Drawing…").to_owned(),
+                (false, false) => tf!("This function is not drawn now: see {problems}", problems = tl!("Problems")),
             };
             ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
             return KeysAt::awaited(drawn && !drawing.panel_failed);
         };
         let editable = self.ide.panel_editable(self.view, function);
         if elements.is_empty() && !editable {
-            ui.centered_and_justified(|ui| ui.label(RichText::new("No element on the panel.").weak()));
+            ui.centered_and_justified(|ui| ui.label(RichText::new(tl!("No element on the panel.")).weak()));
             return KeysAt::Nowhere;
         }
         let theme = if theme == Theme::Dark { labcraft_panel::Theme::Dark } else { labcraft_panel::Theme::Light };
@@ -8924,7 +8995,8 @@ impl Content<'_> {
             // An empty panel says so, and how to fill it (decision 64 of the owner).
             if elements.is_empty() {
                 let hint = egui::Rect::from_center_size(response.rect.center(), egui::vec2(response.rect.width().min(420.0), 24.0));
-                ui.put(hint, egui::Label::new(RichText::new("No element on the panel. Drag one from the Palette.").weak()).selectable(false));
+                let says = tf!("No element on the panel. Drag one from the {palette}.", palette = tl!("Palette"));
+                ui.put(hint, egui::Label::new(RichText::new(says).weak()).selectable(false));
             }
             // The panel is the document canvas of the view for the Craft runtime: Tab and the arrows are its own.
             craft_ui_contract::runtime::focus::host_canvas(ui.ctx(), response.id, keys::canvas_keys());
@@ -9013,7 +9085,7 @@ impl Content<'_> {
             Some(Going::Here(at)) => editing.reveal = Some(kit_text::offset_of(&editing.code.field, at)),
             Some(Going::Function(function)) => self.asked.push(panels::Asked::Show { function, preview: false }),
             Some(Going::Type { file }) => self.asked.push(panels::Asked::ShowFile { file, preview: false }),
-            None if said.nowhere => self.ide.say("Go to definition: no definition of a value, a function or a type of the project there"),
+            None if said.nowhere => self.ide.say(says!("Go to definition: no definition of a value, a function or a type of the project there")),
             None => {}
         }
         if let Some(why) = refused {

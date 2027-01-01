@@ -16,6 +16,7 @@
 
 use craft_keymap::CommandRef;
 use egui::RichText;
+use kit_i18n::{Said, en, says, tf, tl};
 use kit_shell::dialog::{self, Side};
 use labcraft_engine::consent::{self, ConsentAnswer, Reaches};
 use labcraft_engine::registry::Effect;
@@ -49,21 +50,21 @@ impl Policy {
         Policy::ALL.into_iter().find(|policy| policy.as_str() == name)
     }
 
-    /// What the dialog calls it.
+    /// What the dialog calls it, in English.
     pub fn label(self) -> &'static str {
         match self {
-            Policy::Ask => "Ask",
-            Policy::Edits => "Edits",
-            Policy::All => "All",
+            Policy::Ask => en!("Ask"),
+            Policy::Edits => en!("Edits"),
+            Policy::All => en!("All"),
         }
     }
 
-    /// Its line in the dialog.
+    /// Its line in the dialog, in English.
     pub fn help(self) -> &'static str {
         match self {
-            Policy::Ask => "It reads; each edit and each run waits for your answer.",
-            Policy::Edits => "It reads and edits the files of the project; each run waits for your answer.",
-            Policy::All => "It reads, edits and runs, on the simulator.",
+            Policy::Ask => en!("It reads; each edit and each run waits for your answer."),
+            Policy::Edits => en!("It reads and edits the files of the project; each run waits for your answer."),
+            Policy::All => en!("It reads, edits and runs, on the simulator."),
         }
     }
 }
@@ -123,13 +124,15 @@ pub const ANSWER_PROJECT: &str = "agents.answer_project";
 
 /// The agent attached that a command names by the name its steps are signed with (`claude`, `claude 2`); by default,
 /// the one agent attached. Why there is none, otherwise.
-pub fn named<'a>(connected: &'a [Connected], name: Option<&str>) -> Result<&'a Connected, String> {
+pub fn named<'a>(connected: &'a [Connected], name: Option<&str>) -> Result<&'a Connected, Said> {
     let names = || connected.iter().map(|agent| agent.signed.as_str()).collect::<Vec<_>>().join(", ");
     match (name, connected) {
-        (_, []) => Err("no agent is attached".to_owned()),
-        (Some(name), _) => connected.iter().find(|agent| agent.signed == name).ok_or_else(|| format!("no agent `{name}` is attached: {}", names())),
+        (_, []) => Err(says!("no agent is attached")),
+        (Some(name), _) => {
+            connected.iter().find(|agent| agent.signed == name).ok_or_else(|| says!("no agent `{name}` is attached: {names}", name, names = names()))
+        }
         (None, [one]) => Ok(one),
-        (None, _) => Err(format!("name the agent: {}", names())),
+        (None, _) => Err(says!("name the agent: {names}", names = names())),
     }
 }
 
@@ -237,9 +240,13 @@ impl Questions {
                 Asks::Command { label, effects } => command(ui, &question, label, effects, &mut answer),
                 Asks::Project { folder } => self.project(ui, &question, folder, &mut answer),
             }
-            let expiry = if matches!(question.asks, Asks::Project { .. }) { "Left in its folder" } else { "Refused" };
+            let expiry = if matches!(question.asks, Asks::Project { .. }) {
+                tf!("Left in its folder in {seconds} s without an answer", seconds = question.seconds_left)
+            } else {
+                tf!("Refused in {seconds} s without an answer", seconds = question.seconds_left)
+            };
             ui.add_space(2.0);
-            ui.label(RichText::new(format!("{expiry} in {} s without an answer", question.seconds_left)).weak().small());
+            ui.label(RichText::new(expiry).weak().small());
         });
         // A second that passes changes the text.
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
@@ -264,19 +271,19 @@ impl Questions {
     /// that keeps Work here (ide.md 8).
     fn project(&mut self, ui: &mut egui::Ui, question: &Question, folder: &str, answer: &mut Option<Answer>) {
         let (folder, project) = (shown_folder(folder), shown_folder(&question.project));
-        ui.label(RichText::new(format!("{} started in {folder}", question.client)).strong().size(16.0));
-        ui.label(format!("Work on {project} instead?"));
+        ui.label(RichText::new(tf!("{client} started in {folder}", client = question.client, folder)).strong().size(16.0));
+        ui.label(tf!("Work on {project} instead?", project));
         ui.add_space(4.0);
-        ui.checkbox(&mut self.keep, "Remember for this client started in this folder");
+        ui.checkbox(&mut self.keep, tl!("Remember for this client started in this folder"));
         ui.add_space(6.0);
         dialog::buttons(ui, |ui, side| match side {
             Side::Start => {
-                if ui.button(format!("Leave it in {folder}")).clicked() {
+                if ui.button(tf!("Leave it in {folder}", folder)).clicked() {
                     *answer = Some(Answer::Leave);
                 }
             }
             Side::End => {
-                if ui.button("Work here").clicked() {
+                if ui.button(tl!("Work here")).clicked() {
                     *answer = Some(Answer::Here { keep: self.keep });
                 }
             }
@@ -284,26 +291,26 @@ impl Questions {
     }
 
     fn connect(&mut self, ui: &mut egui::Ui, question: &Question, answer: &mut Option<Answer>) {
-        ui.label(RichText::new(format!("{} wants to connect", question.signed)).strong().size(16.0));
-        ui.label(format!("An AI agent asks to work on {} through this window.", shown_folder(&question.project)));
+        ui.label(RichText::new(tf!("{agent} wants to connect", agent = question.signed)).strong().size(16.0));
+        ui.label(tf!("An AI agent asks to work on {project} through this window.", project = shown_folder(&question.project)));
         ui.add_space(6.0);
         for policy in Policy::ALL {
             let chosen = self.chosen == Some(policy);
-            ui.radio_value(&mut self.chosen, Some(policy), RichText::new(policy.label()).strong());
+            ui.radio_value(&mut self.chosen, Some(policy), RichText::new(kit_i18n::text(policy.label())).strong());
             ui.indent(("ide-agent-policy", policy.as_str()), |ui| {
-                let help = RichText::new(policy.help());
+                let help = RichText::new(kit_i18n::text(policy.help()));
                 ui.label(if chosen { help } else { help.weak() });
             });
         }
         ui.add_space(4.0);
-        ui.checkbox(&mut self.keep, "Remember for this client and this project");
+        ui.checkbox(&mut self.keep, tl!("Remember for this client and this project"));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Refuse").clicked() {
+            if ui.button(tl!("Refuse")).clicked() {
                 *answer = Some(Answer::Refuse);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let connect = ui.add_enabled(self.chosen.is_some(), egui::Button::new("Connect"));
+                let connect = ui.add_enabled(self.chosen.is_some(), egui::Button::new(tl!("Connect")));
                 if connect.clicked()
                     && let Some(policy) = self.chosen
                 {
@@ -315,20 +322,20 @@ impl Questions {
 }
 
 fn command(ui: &mut egui::Ui, question: &Question, label: &str, effects: &[Effect], answer: &mut Option<Answer>) {
-    ui.label(RichText::new(format!("{} asks: {label}", question.signed)).strong().size(16.0));
+    ui.label(RichText::new(tf!("{agent} asks: {command}", agent = question.signed, command = kit_i18n::message(label))).strong().size(16.0));
     let what = match (effects.contains(&Effect::Files), effects.iter().any(|effect| runs(*effect))) {
-        (true, true) => "It changes files of the project, and runs a program.",
-        (true, false) => "It changes files of the project.",
-        _ => "It runs a program, on the simulator.",
+        (true, true) => tl!("It changes files of the project, and runs a program."),
+        (true, false) => tl!("It changes files of the project."),
+        _ => tl!("It runs a program, on the simulator."),
     };
     ui.label(what);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if ui.button("Refuse").clicked() {
+        if ui.button(tl!("Refuse")).clicked() {
             *answer = Some(Answer::Refuse);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("Allow").clicked() {
+            if ui.button(tl!("Allow")).clicked() {
                 *answer = Some(Answer::Allow);
             }
         });
@@ -399,31 +406,31 @@ pub fn says_more(endpoint: &str, given: &str) -> bool {
 /// The question of io.md 4: who asks, on which project, what it would reach, and the three answers.
 fn consent_question(ui: &mut egui::Ui, question: &consent::Asked) -> Option<ConsentAnswer> {
     let title = match &question.reaches {
-        Reaches::Endpoint { .. } => format!("{} wants to reach real hardware", question.client),
-        Reaches::Path { path, folder } if path == folder => format!("{} wants to reach a file", question.client),
-        Reaches::Path { .. } => format!("{} wants to reach a folder outside the project", question.client),
+        Reaches::Endpoint { .. } => tf!("{client} wants to reach real hardware", client = question.client),
+        Reaches::Path { path, folder } if path == folder => tf!("{client} wants to reach a file", client = question.client),
+        Reaches::Path { .. } => tf!("{client} wants to reach a folder outside the project", client = question.client),
     };
     ui.label(RichText::new(title).strong().size(16.0));
     let project = question.project.as_ref().map(|project| project.to_string_lossy().into_owned()).unwrap_or_default();
-    ui.label(format!("Its run {} of {} waits for your answer.", question.run, shown_folder(&project)));
+    ui.label(tf!("Its run {run} of {project} waits for your answer.", run = question.run, project = shown_folder(&project)));
     ui.add_space(6.0);
     let mut rows: Vec<(&str, &str)> = Vec::new();
     let paths;
     match &question.reaches {
         Reaches::Endpoint { endpoint, given } => {
-            rows.push(("Endpoint", endpoint));
+            rows.push((tl!("Endpoint"), endpoint));
             // The name the program gave the transport, only when it says more than the endpoint (owner, 2026-11-28).
             if says_more(endpoint, given) {
-                rows.push(("Name in the program", given));
+                rows.push((tl!("Name in the program"), given));
             }
         }
         Reaches::Path { path, folder } => {
             paths = (folder.to_string_lossy(), path.to_string_lossy());
             // An answer for that file alone, under a hidden name or in a folder too wide, shows no folder.
             if path != folder {
-                rows.push(("Folder", shown_folder(&paths.0)));
+                rows.push((tl!("Folder"), shown_folder(&paths.0)));
             }
-            rows.push(("File", shown_folder(&paths.1)));
+            rows.push((tl!("File"), shown_folder(&paths.1)));
         }
     }
     let value = |text: &str| egui::Label::new(RichText::new(text).monospace().strong());
@@ -454,9 +461,9 @@ fn consent_question(ui: &mut egui::Ui, question: &consent::Asked) -> Option<Cons
     }
     ui.add_space(4.0);
     let what = match &question.reaches {
-        Reaches::Endpoint { .. } => "A run reaches a real instrument or device: what it sends can drive the hardware.",
-        Reaches::Path { path, folder } if path == folder => "A run may read and write this file.",
-        Reaches::Path { .. } => "A run may read and write the files under this folder.",
+        Reaches::Endpoint { .. } => tl!("A run reaches a real instrument or device: what it sends can drive the hardware."),
+        Reaches::Path { path, folder } if path == folder => tl!("A run may read and write this file."),
+        Reaches::Path { .. } => tl!("A run may read and write the files under this folder."),
     };
     ui.label(RichText::new(what).weak());
     ui.add_space(8.0);
@@ -468,15 +475,14 @@ fn consent_question(ui: &mut egui::Ui, question: &consent::Asked) -> Option<Cons
             Side::End => &[ConsentAnswer::ThisRun, ConsentAnswer::UntilClosed],
         };
         for answer in answers {
-            if ui.button(answer.label()).clicked() {
+            if ui.button(kit_i18n::text(answer.label())).clicked() {
                 chosen = Some(*answer);
             }
         }
     });
     ui.add_space(2.0);
-    ui.label(
-        RichText::new(format!("Refused in {} s without an answer; never remembered after the window closes", question.seconds_left)).weak().small(),
-    );
+    let expiry = tf!("Refused in {seconds} s without an answer; never remembered after the window closes", seconds = question.seconds_left);
+    ui.label(RichText::new(expiry).weak().small());
     chosen
 }
 
@@ -493,14 +499,14 @@ mod tests {
     fn a_command_names_an_agent_by_its_signature_or_takes_the_one_attached() {
         let agent =
             |id: u64, signed: &str| Connected { id, client: "claude".to_owned(), signed: signed.to_owned(), project: "/p".to_owned(), policy: None };
-        assert_eq!(named(&[], None).unwrap_err(), "no agent is attached");
-        assert_eq!(named(&[], Some("claude")).unwrap_err(), "no agent is attached");
+        assert_eq!(named(&[], None).unwrap_err().english(), "no agent is attached");
+        assert_eq!(named(&[], Some("claude")).unwrap_err().english(), "no agent is attached");
         let one = [agent(1, "claude")];
         assert_eq!(named(&one, None).unwrap().id, 1);
-        assert_eq!(named(&one, Some("cursor")).unwrap_err(), "no agent `cursor` is attached: claude");
+        assert_eq!(named(&one, Some("cursor")).unwrap_err().english(), "no agent `cursor` is attached: claude");
         let two = [agent(1, "claude"), agent(2, "claude 2")];
         assert_eq!(named(&two, Some("claude 2")).unwrap().id, 2);
-        assert_eq!(named(&two, None).unwrap_err(), "name the agent: claude, claude 2");
+        assert_eq!(named(&two, None).unwrap_err().english(), "name the agent: claude, claude 2");
     }
 
     fn connect(id: u64, client: &str) -> Question {

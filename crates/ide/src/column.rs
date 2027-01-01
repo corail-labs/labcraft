@@ -11,6 +11,7 @@ use craft_ui_contract::contract::keep_inside;
 use craft_ui_contract::runtime::measure;
 use craft_ui_contract::runtime::windows::{WindowAction, WindowFacts, WindowHost};
 use egui::{Rect, Vec2, ViewportId, pos2, vec2};
+use kit_i18n::{tl, tn};
 use kit_shell::status::{Middle, Segment};
 use labcraft_engine::view::{Opened, Published, Shown};
 use serde::{Deserialize, Serialize};
@@ -236,11 +237,8 @@ impl Ide {
     /// The status bar of the column: how many windows are open and, where it has the room and no message needs it, the file of
     /// the function where the user works; then where its run would go.
     pub(crate) fn column_status(&self, ui: &egui::Ui, view: &Published) -> (Vec<Segment>, Middle, Vec<Segment>) {
-        let windows = match view.detached.len() {
-            1 => "1 window".to_owned(),
-            many => format!("{many} windows"),
-        };
-        let mut left = vec![Segment::new(windows).hover("The windows of functions and types that are open")];
+        let windows = tn!(view.detached.len(), "{n} window", "{n} windows");
+        let mut left = vec![Segment::new(windows).hover(tl!("The windows of functions and types that are open"))];
         let target = self.target(view);
         let middle = Middle { gestures: None, ..self.middle(target.function.as_deref(), None) };
         let right: Vec<Segment> = self.run_segment(view, target).into_iter().collect();

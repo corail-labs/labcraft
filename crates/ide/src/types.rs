@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use egui::RichText;
+use kit_i18n::{Said, en, tf, tl};
 use labcraft_edit::DefaultReading;
 use labcraft_editor::NoType;
 use labcraft_editor::insertion::Catalog;
@@ -172,11 +173,11 @@ pub(crate) struct TypeList {
 }
 
 /// The first row of the units of a field: its type without a unit.
-pub(crate) const NO_UNIT: &str = "no unit";
+pub(crate) const NO_UNIT: &str = en!("no unit");
 
 /// The first row of the types of a carry that writes one: none, the carry then having the type of its initial value
 /// (spec 6.2, #829).
-pub(crate) const NO_TYPE: &str = "No type";
+pub(crate) const NO_TYPE: &str = en!("No type");
 
 /// How the list closed.
 pub(crate) enum Closed {
@@ -187,7 +188,7 @@ pub(crate) enum Closed {
     /// For [`Purpose::Insert`], the type arguments that the call takes: none after Escape.
     Typed(Vec<String>),
     /// What was chosen gives no command, and why: a unit that is not one.
-    Refused(String),
+    Refused(Said),
 }
 
 impl TypeList {
@@ -220,7 +221,7 @@ impl TypeList {
     }
 
     /// What the status bar says once the terminal made from an element has the type `ty`.
-    pub fn said_made(&self, ty: &str) -> Option<String> {
+    pub fn said_made(&self, ty: &str) -> Option<Said> {
         let (side, name) = self.terminal.split_once(' ')?;
         Some(crate::panel_edit::said_made(side == "input", &format!("{name}: {ty}")))
     }
@@ -278,6 +279,15 @@ impl TypeList {
             rows.insert(0, NO_TYPE.to_owned());
         }
         rows
+    }
+
+    /// `row` as the list shows it: the rows that are no type and no unit are texts of the window.
+    fn shown<'a>(&self, row: &'a str) -> &'a str {
+        match self.purpose {
+            Purpose::MemberUnit { .. } if row == NO_UNIT => kit_i18n::text(row),
+            Purpose::CarryType { .. } if row == NO_TYPE => kit_i18n::text(row),
+            _ => row,
+        }
     }
 
     /// Whether `row` is what is typed, and no type of the list. A unit typed is a row as the others.
@@ -385,7 +395,7 @@ impl TypeList {
         if let Some(why) = self.refusal()
             && ty == NO_TYPE
         {
-            return Closed::Refused(why.to_owned());
+            return Closed::Refused(Said::message(why.to_owned()));
         }
         if let Purpose::Insert { .. } = self.purpose {
             return Closed::Typed(vec![ty.to_owned()]);
@@ -395,7 +405,7 @@ impl TypeList {
             let unit = Some(ty).filter(|unit| *unit != NO_UNIT);
             return match labcraft_edit::with_unit(of, unit, &labcraft_types::Limits::default()) {
                 Ok(typed) => Closed::Picked("type.set_member", json!({ "file": self.file, "member": member, "type": typed })),
-                Err(error) => Closed::Refused(error.message),
+                Err(error) => Closed::Refused(Said::message(error.message)),
             };
         }
         if let Purpose::Types { variables, chosen, .. } = &mut self.purpose
@@ -432,25 +442,27 @@ impl TypeList {
         // the type of its default, which another Enter takes (#827).
         let first = !self.focused;
         let title = match &self.purpose {
-            Purpose::Add { .. } => format!("The type of {}", self.terminal),
-            Purpose::Set => format!("A new type for {}", self.terminal),
-            Purpose::Define => format!("The type that {} stands for", self.file),
+            Purpose::Add { .. } => tf!("The type of {name}", name = self.terminal),
+            Purpose::Set => tf!("A new type for {name}", name = self.terminal),
+            Purpose::Define => tf!("The type that {file} stands for", file = self.file),
             Purpose::Types { node, variables, chosen } => match variables.get(chosen.len()) {
-                Some(variable) if variables.len() > 1 => format!("The type {variable} of {node}, {} of {}", chosen.len() + 1, variables.len()),
-                Some(variable) => format!("The type {variable} of {node}"),
-                None => format!("The types of {node}"),
+                Some(variable) if variables.len() > 1 => {
+                    tf!("The type {variable} of {node}, {index} of {count}", variable, node, index = chosen.len() + 1, count = variables.len())
+                }
+                Some(variable) => tf!("The type {variable} of {node}", variable, node),
+                None => tf!("The types of {node}", node),
             },
-            Purpose::Insert { call } => format!("The type of {call} (Escape: none yet)"),
-            Purpose::Unit { node } => format!("The unit of {node}"),
-            Purpose::Member { member, .. } => format!("A new type for {member}"),
-            Purpose::MemberUnit { member, .. } => format!("The unit of {member}"),
-            Purpose::AddField { name } => format!("The type of {name}"),
-            Purpose::Values { member, at: Some(_), .. } => format!("A new type for a value of {member}"),
-            Purpose::Values { member, at: None, .. } => format!("The type of a new value of {member}"),
-            Purpose::Alias { name } => format!("The type that {name} names"),
-            Purpose::CarryType { carry, .. } => format!("A new type for the carry {carry}"),
+            Purpose::Insert { call } => tf!("The type of {call} (Escape: none yet)", call),
+            Purpose::Unit { node } => tf!("The unit of {name}", name = node),
+            Purpose::Member { member, .. } => tf!("A new type for {name}", name = member),
+            Purpose::MemberUnit { member, .. } => tf!("The unit of {name}", name = member),
+            Purpose::AddField { name } => tf!("The type of {name}", name),
+            Purpose::Values { member, at: Some(_), .. } => tf!("A new type for a value of {member}", member),
+            Purpose::Values { member, at: None, .. } => tf!("The type of a new value of {member}", member),
+            Purpose::Alias { name } => tf!("The type that {name} names", name),
+            Purpose::CarryType { carry, .. } => tf!("A new type for the carry {carry}", carry),
         };
-        let hint = if let Purpose::Unit { .. } | Purpose::MemberUnit { .. } = self.purpose { "Search a unit" } else { "Search a type" };
+        let hint = if let Purpose::Unit { .. } | Purpose::MemberUnit { .. } = self.purpose { tl!("Search a unit") } else { tl!("Search a type") };
         let area = egui::Area::new(egui::Id::unique(AREA)).order(egui::Order::Foreground).fixed_pos(self.at).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(260.0);
@@ -465,13 +477,17 @@ impl TypeList {
                     self.chosen = 0;
                 }
                 crate::list::choices(ui).show(ui, |ui| {
-                    let refused = self.refusal().map(str::to_owned);
+                    let refused = self.refusal().map(kit_i18n::message);
                     for (at, row) in rows.iter().take(SHOWN).enumerate() {
                         let as_typed = self.is_as_typed(row);
                         if as_typed && at > 0 {
                             ui.separator();
                         }
-                        let text = if as_typed { RichText::new(format!("Write `{row}` as typed")).weak() } else { RichText::new(row).monospace() };
+                        let text = if as_typed {
+                            RichText::new(tf!("Write `{row}` as typed", row)).weak()
+                        } else {
+                            RichText::new(self.shown(row)).monospace()
+                        };
                         let label = egui::Button::selectable(at == self.chosen, text);
                         let response = match &refused {
                             Some(why) if row == NO_TYPE => ui.add_enabled(false, label).on_disabled_hover_text(why),
@@ -704,7 +720,7 @@ mod tests {
         let why = "Its initial value has the type `i32`: without its written type the carry `k` would have it, not `f64`".to_owned();
         let mut refused = list(Purpose::CarryType { structure: "acc".to_owned(), carry: "k".to_owned(), no_type: NoType::Refused(why.clone()) });
         assert_eq!(refused.rows().first().map(String::as_str), Some(NO_TYPE));
-        assert!(matches!(refused.chosen(NO_TYPE), super::Closed::Refused(said) if said == why));
+        assert!(matches!(refused.chosen(NO_TYPE), super::Closed::Refused(said) if said.english() == why));
         assert!(matches!(refused.chosen("i64"), super::Closed::Picked("structure.set_carry_type", _)));
         // It opens on the type the carry has, chosen, after "No type": Enter keeps it.
         let mut now = carry(true);

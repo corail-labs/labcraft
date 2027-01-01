@@ -6,6 +6,7 @@
 //! chosen makes it (decisions of the owner, 2026-12-09).
 
 use egui::RichText;
+use kit_i18n::tl;
 use labcraft_editor::Seen;
 use labcraft_editor::sources::{Offers, clicked_elsewhere, take_key};
 use serde_json::{Value, json};
@@ -237,18 +238,18 @@ pub fn takes(kind: &str, ty: &str) -> bool {
 
 fn hint(kind: &str) -> &'static str {
     match kind {
-        "events" => "Its first source: stop, voltage(x), timeout 1 s",
-        "handle" => "The error that the handle looks at",
-        "for" => "The array to go over, or a range: 0..n",
-        _ => "The value that the match looks at",
+        "events" => tl!("Its first source: stop, voltage(x), timeout 1 s"),
+        "handle" => tl!("The error that the handle looks at"),
+        "for" => tl!("The array to go over, or a range: 0..n"),
+        _ => tl!("The value that the match looks at"),
     }
 }
 
 fn nothing(kind: &str) -> &'static str {
     match kind {
-        "handle" => "No error here",
-        "for" => "No array here: type a range, 0..n",
-        _ => "No value here that a match takes",
+        "handle" => tl!("No error here"),
+        "for" => tl!("No array here: type a range, 0..n"),
+        _ => tl!("No value here that a match takes"),
     }
 }
 

@@ -4,6 +4,7 @@
 //! page, which always serves the latest, never gets an answer, and the operator window has no top bar.
 
 use egui::RichText;
+use kit_i18n::{Said, tf, tl};
 use kit_shell::dialog::Side;
 use kit_shell::theme::{Tokens, primary_button};
 
@@ -29,8 +30,8 @@ pub enum Found {
     Newer(Release),
     /// The release GitHub gives as the latest is not newer than this window.
     UpToDate,
-    /// Why the check failed, in English.
-    Failed(String),
+    /// Why the check failed.
+    Failed(Said),
     /// This computer does not check (`LABCRAFT_NO_UPDATE_CHECK`, cli.md 8).
     Off,
 }
@@ -58,7 +59,7 @@ enum Dialog {
     /// The newer release known.
     Newer,
     UpToDate,
-    Failed(String),
+    Failed(Said),
     Off,
     /// `Install now` asks what the update stops, before anything.
     Confirm,
@@ -67,7 +68,7 @@ enum Dialog {
     /// The Windows Installer is being started: nothing to cancel any more, and the window closes.
     Starting,
     /// Why the update stopped.
-    InstallFailed(String),
+    InstallFailed(Said),
 }
 
 /// The newer release known, its button and the dialog.
@@ -143,7 +144,7 @@ impl Notice {
     }
 
     /// Why the update stopped: said in the dialog, which offers the release page.
-    pub fn install_failed(&mut self, why: String) {
+    pub fn install_failed(&mut self, why: Said) {
         self.dialog = Dialog::InstallFailed(why);
     }
 
@@ -188,8 +189,8 @@ impl Notice {
             let state = std::mem::discriminant(&self.dialog);
             ui.push_id(state, |ui| match (&self.dialog, &self.newer) {
                 (Dialog::Newer, Some(release)) => {
-                    title(ui, &format!("LabCraft {} is out", release.version));
-                    ui.label(RichText::new(format!("You have {version}.")).weak());
+                    title(ui, &tf!("LabCraft {version} is out", version = release.version));
+                    ui.label(RichText::new(tf!("You have {version}.", version)).weak());
                     let summary = summary(&release.notes);
                     if !summary.is_empty() {
                         ui.add_space(8.0);
@@ -198,27 +199,27 @@ impl Notice {
                     // `Install now` takes the place of the main action: the page stays a link.
                     if release.installs {
                         ui.add_space(4.0);
-                        if ui.link("Open the release page").clicked() {
+                        if ui.link(tl!("Open the release page")).clicked() {
                             asked = Some(Asked::Open(release.page.clone()));
                         }
                     }
                     ui.add_space(12.0);
                     kit_shell::dialog::buttons(ui, |ui, side| match side {
                         Side::Start => {
-                            if ui.button("Skip this version").clicked() {
+                            if ui.button(tl!("Skip this version")).clicked() {
                                 asked = Some(Asked::Skip(release.version.clone()));
                                 close = true;
                             }
                         }
                         Side::End => {
                             if release.installs {
-                                if primary_button(ui, "Install now").clicked() {
+                                if primary_button(ui, tl!("Install now")).clicked() {
                                     next = Some(Dialog::Confirm);
                                 }
-                            } else if primary_button(ui, "Open the release page").clicked() {
+                            } else if primary_button(ui, tl!("Open the release page")).clicked() {
                                 asked = Some(Asked::Open(release.page.clone()));
                             }
-                            if ui.button("Remind me later").clicked() {
+                            if ui.button(tl!("Remind me later")).clicked() {
                                 self.later = true;
                                 close = true;
                             }
@@ -226,37 +227,37 @@ impl Notice {
                     });
                 }
                 (Dialog::Confirm, Some(release)) => {
-                    title(ui, &format!("Install LabCraft {}", release.version));
+                    title(ui, &tf!("Install LabCraft {version}", version = release.version));
                     ui.add_space(8.0);
                     ui.label(if self.opens_again {
-                        "LabCraft downloads the installer, checks it, then closes. Windows installs the new version, and LabCraft opens again where you were."
+                        tl!("LabCraft downloads the installer, checks it, then closes. Windows installs the new version, and LabCraft opens again where you were.")
                     } else {
-                        "LabCraft downloads the installer, checks it, then closes, and Windows installs the new version. This window runs as an administrator, so LabCraft will not open again by itself."
+                        tl!("LabCraft downloads the installer, checks it, then closes, and Windows installs the new version. This window runs as an administrator, so LabCraft will not open again by itself.")
                     });
                     if !stops.is_empty() {
                         ui.add_space(4.0);
-                        ui.label("Closing stops:");
+                        ui.label(tl!("Closing stops:"));
                         for stop in stops {
                             ui.label(format!("  •  {stop}"));
                         }
                     }
                     footer_right(ui, |ui| {
-                        if primary_button(ui, "Install and close LabCraft").clicked() {
+                        if primary_button(ui, tl!("Install and close LabCraft")).clicked() {
                             asked = Some(Asked::Install(release.version.clone()));
                             next = Some(Dialog::Installing(0, None));
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.button(tl!("Cancel")).clicked() {
                             next = Some(Dialog::Newer);
                         }
                     });
                 }
                 (Dialog::Installing(done, total), Some(release)) => {
-                    title(ui, &format!("Install LabCraft {}", release.version));
+                    title(ui, &tf!("Install LabCraft {version}", version = release.version));
                     ui.add_space(8.0);
                     let fraction = total.filter(|total| *total > 0).map(|total| *done as f32 / total as f32);
                     let bar = egui::ProgressBar::new(fraction.unwrap_or(0.0)).text(match total {
-                        Some(total) => format!("Downloading the installer: {} of {} MB", mb(*done), mb(*total)),
-                        None => "Downloading the installer…".to_owned(),
+                        Some(total) => tf!("Downloading the installer: {done} of {total} MB", done = mb(*done), total = mb(*total)),
+                        None => tl!("Downloading the installer…").to_owned(),
                     });
                     // The track of the bar, which the white of a dialog would hide.
                     ui.scope(|ui| {
@@ -264,31 +265,31 @@ impl Notice {
                         ui.add(bar);
                     });
                     footer_right(ui, |ui| {
-                        if ui.button("Cancel").clicked() {
+                        if ui.button(tl!("Cancel")).clicked() {
                             asked = Some(Asked::CancelInstall);
                             next = Some(Dialog::Newer);
                         }
                     });
                 }
                 (Dialog::Starting, Some(release)) => {
-                    title(ui, &format!("Install LabCraft {}", release.version));
+                    title(ui, &tf!("Install LabCraft {version}", version = release.version));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Starting the Windows Installer…");
+                        ui.label(tl!("Starting the Windows Installer…"));
                     });
                 }
                 (Dialog::InstallFailed(why), newer) => {
-                    title(ui, "Install now");
+                    title(ui, tl!("Install now"));
                     ui.add_space(8.0);
-                    ui.label(format!("The update stopped: {why}."));
+                    ui.label(tf!("The update stopped: {why}.", why));
                     footer_right(ui, |ui| {
                         if let Some(release) = newer
-                            && primary_button(ui, "Open the release page").clicked()
+                            && primary_button(ui, tl!("Open the release page")).clicked()
                         {
                             asked = Some(Asked::Open(release.page.clone()));
                         }
-                        close |= ui.button("Close").clicked();
+                        close |= ui.button(tl!("Close")).clicked();
                     });
                 }
                 (Dialog::Checking, _) => {
@@ -296,20 +297,20 @@ impl Notice {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Checking…");
+                        ui.label(tl!("Checking…"));
                     });
-                    footer_right(ui, |ui| close |= ui.button("Close").clicked());
+                    footer_right(ui, |ui| close |= ui.button(tl!("Close")).clicked());
                 }
                 (answer, _) => {
                     title(ui, table::name(keys::CHECK_UPDATES));
                     ui.add_space(8.0);
                     ui.label(match answer {
-                        Dialog::Failed(why) => format!("The check failed: {why}."),
-                        Dialog::Off => "This computer does not check for updates (LABCRAFT_NO_UPDATE_CHECK).".to_owned(),
+                        Dialog::Failed(why) => tf!("The check failed: {why}.", why),
+                        Dialog::Off => tl!("This computer does not check for updates (LABCRAFT_NO_UPDATE_CHECK).").to_owned(),
                         // Up to date, or a release no longer newer (a later check found none).
-                        _ => format!("LabCraft {version} is up to date."),
+                        _ => tf!("LabCraft {version} is up to date.", version),
                     });
-                    footer_right(ui, |ui| close |= ui.button("Close").clicked());
+                    footer_right(ui, |ui| close |= ui.button(tl!("Close")).clicked());
                 }
             });
         });
@@ -362,6 +363,8 @@ fn same_version(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use kit_i18n::says;
+
     use super::*;
 
     fn release(version: &str) -> Release {
@@ -380,7 +383,7 @@ mod tests {
         assert!(notice.offered("").is_none(), "put off");
         notice.found(Found::Newer(release("0.8.0")), false, "");
         assert!(notice.offered("").is_some(), "the next day's check shows it again");
-        notice.found(Found::Failed("offline".to_owned()), false, "");
+        notice.found(Found::Failed(says!("offline")), false, "");
         assert!(notice.offered("").is_some(), "a failure changes nothing");
         notice.found(Found::UpToDate, false, "");
         assert!(notice.offered("").is_none());
@@ -406,7 +409,7 @@ mod tests {
         notice.dialog = Dialog::Closed;
         assert!(!notice.found(Found::Newer(release("0.8.0")), true, "0.8.0"), "nor does it unskip what the user did not see");
         notice.checking();
-        notice.found(Found::Failed("GitHub answered HTTP 500".to_owned()), true, "");
-        assert_eq!(notice.dialog, Dialog::Failed("GitHub answered HTTP 500".to_owned()));
+        notice.found(Found::Failed(says!("GitHub answered HTTP 500")), true, "");
+        assert_eq!(notice.dialog, Dialog::Failed(says!("GitHub answered HTTP 500")));
     }
 }

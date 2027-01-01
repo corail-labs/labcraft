@@ -9,6 +9,7 @@ use craft_host::target::WindowState;
 use craft_keymap::CommandRef;
 use craft_ui_contract::runtime::measure;
 use craft_ui_contract::runtime::windows::{WindowAction, WindowHost};
+use kit_i18n::Said;
 use kit_shell::palette::Chosen;
 use labcraft_engine::view::{Opened, Published, Shown};
 use serde::{Deserialize, Serialize};
@@ -222,7 +223,7 @@ pub(crate) struct Wanted {
 
 impl Ide {
     /// Says why a command on `function` was refused, in the window that shows it.
-    pub(crate) fn say_about(&mut self, function: &str, why: impl Into<String>) {
+    pub(crate) fn say_about(&mut self, function: &str, why: Said) {
         self.messages.say_in(Some(Opened::Function(function.to_owned())), Kind::Refusal, why);
     }
 

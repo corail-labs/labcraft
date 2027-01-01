@@ -7,6 +7,7 @@
 
 use craft_keymap::{CommandRef, Keymap};
 use egui::{Frame, RichText, Sense};
+use kit_i18n::{en, tc, tf, tl};
 use kit_shell::theme::{RADIUS, Tokens};
 use kit_shell::{key, prose};
 use labcraft_diagram::{Drawing, Holds, StructureKind};
@@ -21,10 +22,11 @@ use crate::help_texts::{Carries, Text};
 use crate::inspect::Selected;
 use crate::pane::Pane;
 use crate::panels::{Asked, Callable, Callables, call_of};
+use crate::project::SHIPPED_LIBRARIES;
 use crate::{catalog, help_texts, keys, table};
 
 /// The name of the panel, in its header.
-pub(crate) const TITLE: &str = "Help";
+pub(crate) const TITLE: &str = en!("Help");
 
 /// The panel of the window of the project, or of the detached one of a function.
 pub(crate) fn panel_id(detached: Option<&str>) -> egui::Id {
@@ -91,7 +93,7 @@ fn carried(drawing: &Drawing, group: usize) -> (Carries, Option<&str>) {
 
 /// A part of a loop as its tooltip on the canvas names it: a clause by that word.
 fn said_of(part: &str) -> String {
-    part.strip_prefix("in ").map_or_else(|| part.to_owned(), |name| format!("clause {name}"))
+    part.strip_prefix("in ").map_or_else(|| part.to_owned(), |name| tf!("clause {name}", name))
 }
 
 /// The subject of a text that names no unit.
@@ -112,7 +114,7 @@ impl<'a> Subject<'a> {
             },
             Some(Topic::View(kind)) => Subject::view(*kind, true),
             Some(Topic::Folder(name)) => says(name.as_str(), help_texts::FOLDER),
-            Some(Topic::Library(name)) => says(name.as_str(), help_texts::LIBRARY),
+            Some(Topic::Library(name)) => says(if name == SHIPPED_LIBRARIES { kit_i18n::text(SHIPPED_LIBRARIES) } else { name }, help_texts::LIBRARY),
             Some(Topic::Callable { name, file }) => {
                 let found = callables.list.iter().find(|callable| callable.name == *name && callable.file == *file);
                 match found {
@@ -123,7 +125,7 @@ impl<'a> Subject<'a> {
             }
             Some(Topic::Structure(kind)) => says(kind.keyword(), help_texts::structure(*kind)),
             Some(Topic::Problem(problem)) => Subject::Problem(problem),
-            Some(Topic::OpenWire) => says("wire", help_texts::OPEN_WIRE),
+            Some(Topic::OpenWire) => says(tc!("a line of the diagram", "wire"), help_texts::OPEN_WIRE),
         }
     }
 
@@ -144,12 +146,16 @@ impl<'a> Subject<'a> {
             return Subject::view(if drawn { ViewKind::Diagram } else { tab.view }, !published.is_shipped(function));
         }
         if let [element, ..] = selection.elements.as_slice() {
-            return if selection.elements.len() == 1 { says(element.as_str(), help_texts::ELEMENT) } else { says("selection", help_texts::SEVERAL) };
+            return if selection.elements.len() == 1 {
+                says(element.as_str(), help_texts::ELEMENT)
+            } else {
+                says(tl!("selection"), help_texts::SEVERAL)
+            };
         }
         // Said before the wires are looked for in the drawing: all of a large one can be selected.
         let named = selection.nodes.len() + selection.terminals.len();
         if named > 1 || (named == 1 && !selection.wires.is_empty()) {
-            return says("selection", help_texts::SEVERAL);
+            return says(tl!("selection"), help_texts::SEVERAL);
         }
         let Some(drawing) = shown.drawing.as_deref() else { return Subject::Other };
         let node = match Selected::of(selection, drawing) {
@@ -157,12 +163,16 @@ impl<'a> Subject<'a> {
             Selected::Wire(group) => {
                 let ty = drawing.groups.get(group).and_then(|group| group.wire.as_ref()).map_or("", |wire| wire.ty.as_str());
                 let (carries, unit) = carried(drawing, group);
-                return Subject::Says { about: if ty.is_empty() { "wire" } else { ty }.to_owned(), text: help_texts::wire(carries), unit };
+                return Subject::Says {
+                    about: if ty.is_empty() { tc!("a line of the diagram", "wire") } else { ty }.to_owned(),
+                    text: help_texts::wire(carries),
+                    unit,
+                };
             }
             Selected::Terminal(terminal) => return says(terminal, help_texts::terminal(terminal.starts_with("input "))),
             // A selection of what the drawing has no more.
             Selected::Several(0, 0, 0) => return Subject::Other,
-            Selected::Several(..) => return says("selection", help_texts::SEVERAL),
+            Selected::Several(..) => return says(tl!("selection"), help_texts::SEVERAL),
         };
         let Some((_, placed, title)) = crate::inspect::node_of(drawing, node) else { return Subject::Other };
         if !placed.holds.is_empty()
@@ -189,7 +199,7 @@ impl<'a> Subject<'a> {
         match self {
             Subject::Node(callable) => call_of(callable),
             Subject::Unknown(name) => (*name).to_owned(),
-            Subject::Diagram { .. } => "Diagram".to_owned(),
+            Subject::Diagram { .. } => tl!("Diagram").to_owned(),
             Subject::Says { about, .. } | Subject::Planned(about, _) => about.clone(),
             Subject::Problem(problem) => match problem.of {
                 Said::Check(code) => code.as_str().to_owned(),
@@ -198,6 +208,11 @@ impl<'a> Subject<'a> {
             Subject::Nothing | Subject::Other => String::new(),
         }
     }
+}
+
+/// What [`Subject::about`] says in English, whatever the language shown: for the id of its page.
+pub fn about_in_english(topic: Option<&Topic>, published: &Published, shown: &Shown, callables: &Callables) -> String {
+    kit_i18n::in_english(|| Subject::of(topic, published, shown, callables).about())
 }
 
 /// The terminal that the help of its node marks.
@@ -237,14 +252,14 @@ pub(crate) fn show(ui: &mut egui::Ui, subject: &Subject<'_>, given: &Given<'_>) 
     match subject {
         Subject::Node(callable) => return of_callable(ui, callable, given),
         Subject::Unknown(_) => {
-            prose::show(
-                ui,
-                "No function of this name is found: it is gone, its library is not in the `use` lines of the file, or its own file does not read. `Problems` says which.",
-                tokens.text,
+            let says = tf!(
+                "No function of this name is found: it is gone, its library is not in the `use` lines of the file, or its own file does not read. `{problems}` says which.",
+                problems = tl!("Problems"),
             );
+            prose::show(ui, &says, tokens.text);
         }
         Subject::Diagram { edits } => {
-            prose::show(ui, "Nothing is selected: the `Inspector` shows the function itself.", tokens.text);
+            prose::show(ui, &tf!("Nothing is selected: the `{inspector}` shows the function itself.", inspector = tl!("Inspector")), tokens.text);
             if *edits {
                 let add = CommandRef::new(keys::QUICK_INSERT);
                 ui.add_space(4.0);
@@ -252,37 +267,37 @@ pub(crate) fn show(ui: &mut egui::Ui, subject: &Subject<'_>, given: &Given<'_>) 
                     Some(space) => key::show(ui, &space),
                     None => gesture(ui, table::name(keys::QUICK_INSERT)),
                 }
-                prose::show(ui, "Adds a node: type a few letters of its name.", tokens.text_weak);
-                gesture(ui, "Drag from a terminal");
-                prose::show(ui, "Draws a wire to another terminal.", tokens.text_weak);
+                prose::show(ui, tl!("Adds a node: type a few letters of its name."), tokens.text_weak);
+                gesture(ui, tl!("Drag from a terminal"));
+                prose::show(ui, tl!("Draws a wire to another terminal."), tokens.text_weak);
             }
-            gesture(ui, "Click a node, a wire or a terminal");
-            prose::show(ui, "Its settings show above, its help here.", tokens.text_weak);
+            gesture(ui, tl!("Click a node, a wire or a terminal"));
+            prose::show(ui, tl!("Its settings show above, its help here."), tokens.text_weak);
             let page = catalog::help_page(keys::HELP_PROGRAM)?;
             return link(ui, page.address(crate::VERSION));
         }
         Subject::Nothing => {
-            prose::show(ui, "No function is shown: click one in `Project` to open it.", tokens.text);
+            prose::show(ui, &tf!("No function is shown: click one in `{project}` to open it.", project = tl!("Project")), tokens.text);
         }
         Subject::Says { text, unit, .. } => {
-            let says = text.says.replace("{unit}", unit.unwrap_or_default());
+            let says = kit_i18n::text(text.says).replace("{unit}", unit.unwrap_or_default());
             prose::show(ui, &help_texts::fill(&says, given.keymap), tokens.text);
             if !text.also.is_empty() {
                 ui.add_space(4.0);
-                prose::show(ui, &help_texts::fill(text.also, given.keymap), tokens.text_weak);
+                prose::show(ui, &help_texts::fill(kit_i18n::text(text.also), given.keymap), tokens.text_weak);
             }
             return link(ui, catalog::page(crate::VERSION, text.page));
         }
         Subject::Planned(_, will) => {
-            prose::show(ui, "Still to come. What it will do:", tokens.text);
+            prose::show(ui, tl!("Still to come. What it will do:"), tokens.text);
             for sentence in *will {
-                prose::show(ui, sentence, tokens.text_weak);
+                prose::show(ui, kit_i18n::text(sentence), tokens.text_weak);
             }
             return link(ui, catalog::page(crate::VERSION, help_texts::PLANNED));
         }
         Subject::Problem(problem) => return of_problem(ui, problem, given),
         Subject::Other => {
-            prose::show(ui, "The `Inspector` shows what is selected, and changes it.", tokens.text);
+            prose::show(ui, &tf!("The `{inspector}` shows what is selected, and changes it.", inspector = tl!("Inspector")), tokens.text);
         }
     }
     None
@@ -291,7 +306,7 @@ pub(crate) fn show(ui: &mut egui::Ui, subject: &Subject<'_>, given: &Given<'_>) 
 /// The help of a line of `Problems`: its message, what to do, its fixes when it brings some, then what its code means.
 fn of_problem(ui: &mut egui::Ui, problem: &Problem, given: &Given<'_>) -> Option<Asked> {
     let tokens = Tokens::of(ui.ctx());
-    prose::show(ui, &problem.message, tokens.text);
+    prose::show(ui, &problem.message.to_string(), tokens.text);
     let (to_do, page, meaning) = match problem.of {
         Said::Check(code) => {
             let (says, page) = help_texts::what_to_do(code);
@@ -300,15 +315,15 @@ fn of_problem(ui: &mut egui::Ui, problem: &Problem, given: &Given<'_>) -> Option
         Said::Unwritten => (help_texts::UNWRITTEN.says, help_texts::UNWRITTEN.page.to_owned(), ""),
         Said::LabCraft => (help_texts::OF_LABCRAFT.says, help_texts::OF_LABCRAFT.page.to_owned(), ""),
     };
-    part(ui, "What to do");
+    part(ui, tl!("What to do"));
     if problem.fixes.is_empty() {
-        prose::show(ui, &help_texts::fill(to_do, given.keymap), tokens.text);
+        prose::show(ui, &help_texts::fill(kit_i18n::text(to_do), given.keymap), tokens.text);
     }
     for fix in &problem.fixes {
         prose::show(ui, fix, tokens.text);
     }
     if !meaning.is_empty() {
-        part(ui, "What the code means");
+        part(ui, tl!("What the code means"));
         prose::show(ui, meaning, tokens.text_weak);
     }
     link(ui, catalog::page(crate::VERSION, &page))
@@ -334,12 +349,12 @@ fn of_callable(ui: &mut egui::Ui, callable: &Callable, given: &Given<'_>) -> Opt
             prose::show(ui, doc, tokens.text);
         }
         None if callable.doc_left_out => {
-            prose::show(ui, "Its documentation is too long to show here: open its file.", tokens.text_weak);
+            prose::show(ui, tl!("Its documentation is too long to show here: open its file."), tokens.text_weak);
         }
         // A primitive has none that `functions.list` gives, and nobody can write it here.
         None if callable.shipped() => {}
         None => {
-            prose::show(ui, "It has no documentation yet.", tokens.text_weak);
+            prose::show(ui, tl!("It has no documentation yet."), tokens.text_weak);
         }
     }
     // The drawing has the default of each input; without one, the list says only that there is one.
@@ -347,20 +362,20 @@ fn of_callable(ui: &mut egui::Ui, callable: &Callable, given: &Given<'_>) -> Opt
         Some(Some(drawing)) => {
             let port = drawing.ports.iter().find(|port| port.input && !port.order && port.caption == slot.name)?;
             match &port.holds {
-                Holds::Default(default) => Some(format!(" = {default}")),
+                Holds::Default(default) => Some(Some(default.to_string())),
                 _ => None,
             }
         }
-        Some(None) if !slot.required && !slot.variadic => Some(", optional".to_owned()),
+        Some(None) if !slot.required && !slot.variadic => Some(None),
         _ => None,
     };
     let typed = &callable.typed;
     variables(ui, typed.inputs.iter().chain(&typed.outputs).chain(&typed.fields), &tokens);
-    for (title, slots) in [("Inputs", &typed.inputs), ("Outputs", &typed.outputs), ("Fields", &typed.fields)] {
+    for (title, slots) in [(en!("Inputs"), &typed.inputs), (en!("Outputs"), &typed.outputs), (en!("Fields"), &typed.fields)] {
         if slots.is_empty() {
             continue;
         }
-        part(ui, title);
+        part(ui, kit_i18n::text(title));
         for slot in slots {
             let marked = given.marked.is_some_and(|marked| marked.is(slot, title != "Outputs"));
             let place = terminal(ui, slot, if title == "Inputs" { default(slot) } else { None }, marked, &tokens);
@@ -371,7 +386,7 @@ fn of_callable(ui: &mut egui::Ui, callable: &Callable, given: &Given<'_>) -> Opt
         }
     }
     if !typed.variants.is_empty() {
-        part(ui, "Variants");
+        part(ui, tl!("Variants"));
         for variant in &typed.variants {
             let values: Vec<&str> = variant.values.iter().map(|value| value.ty.as_str()).collect();
             let values = if values.is_empty() { String::new() } else { format!("({})", values.join(", ")) };
@@ -379,11 +394,11 @@ fn of_callable(ui: &mut egui::Ui, callable: &Callable, given: &Given<'_>) -> Opt
         }
     }
     if let Some(is) = &typed.is {
-        part(ui, "Another name of");
+        part(ui, tl!("Another name of"));
         ui.label(RichText::new(&is.ty).monospace());
     }
     if typed.truncated {
-        prose::show(ui, "The rest is left out: its file has them all.", tokens.text_weak);
+        prose::show(ui, tl!("The rest is left out: its file has them all."), tokens.text_weak);
     }
     link(ui, page_of(callable)?)
 }
@@ -408,26 +423,31 @@ fn variables<'a>(ui: &mut egui::Ui, slots: impl Iterator<Item = &'a Slot>, token
         }
         said.push(variable);
         let says = match bound.as_deref().and_then(Bound::from_name) {
-            None => format!("`{variable}` stands for any type. Each call has its own."),
+            None => tf!("`{variable}` stands for any type. Each call has its own.", variable),
             // `described` leaves out the duration, which counts as a number of seconds (spec 3.5).
             Some(Bound::Number) => {
-                format!("`{variable}` stands for a type: any number, or a `duration` (a length of time, such as `500 ms`). Each call has its own.")
+                tf!(
+                    "`{variable}` stands for a type: any number, or a `duration` (a length of time, such as `500 ms`). Each call has its own.",
+                    variable
+                )
             }
-            Some(bound) => format!("`{variable}` stands for a type: {}. Each call has its own.", bound.described()),
+            Some(bound) => tf!("`{variable}` stands for a type: {kind}. Each call has its own.", variable, kind = kit_i18n::text(bound.described())),
         };
         prose::show(ui, &says, tokens.text_weak);
     }
 }
 
 /// An input, an output or a field: its name, its type and its default, then its description; on a ground of its own, its name stronger,
-/// when it is `marked`. Gives its place.
-fn terminal(ui: &mut egui::Ui, slot: &Slot, default: Option<String>, marked: bool, tokens: &Tokens) -> egui::Rect {
+/// when it is `marked`. `default`: its value as drawn, or none for an input that is only optional. Gives its place.
+fn terminal(ui: &mut egui::Ui, slot: &Slot, default: Option<Option<String>>, marked: bool, tokens: &Tokens) -> egui::Rect {
     let mut ty = slot.ty.clone();
     if slot.variadic {
         ty.push_str("...");
     }
-    if let Some(default) = default {
-        ty.push_str(&default);
+    match default {
+        Some(Some(default)) => ty.push_str(&format!(" = {default}")),
+        Some(None) => ty = tf!("{ty}, optional", ty),
+        None => {}
     }
     ui.add_space(2.0);
     // A line as high as its text, so that the description is beside what it describes.
@@ -469,7 +489,7 @@ fn block(ui: &mut egui::Ui, call: &str, drawing: Option<Option<&Drawing>>, given
         let named = drawing.flatten().and_then(|drawing| NamedCall::new(ui.ctx(), theme, drawing, width));
         let size = named.as_ref().map_or(egui::vec2(width, 64.0), NamedCall::size);
         let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-        let what = if named.is_some() { format!("The block of {call}") } else { format!("The block of {call} is coming") };
+        let what = if named.is_some() { tf!("The block of {call}", call) } else { tf!("The block of {call} is coming", call) };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &what));
         if let Some(named) = named.filter(|_| ui.is_rect_visible(rect)) {
             let marked = given.marked.map(|marked| (marked.terminal, marked.input));
@@ -482,7 +502,7 @@ fn block(ui: &mut egui::Ui, call: &str, drawing: Option<Option<&Drawing>>, given
 /// The link to the page on the same subject, at the end of a help.
 fn link(ui: &mut egui::Ui, address: String) -> Option<Asked> {
     ui.add_space(6.0);
-    prose::link(ui, "Read more on GitHub", &address).then_some(Asked::Link(address))
+    prose::link(ui, tl!("Read more on GitHub"), &address).then_some(Asked::Link(address))
 }
 
 /// The pages of the shipped libraries: each its own, or the section of the spec that gives its signatures.
@@ -521,6 +541,18 @@ pub(crate) fn anchor(heading: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The page of a panel has one id in every language, though its title changes.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_id_of_a_page_does_not_follow_the_language() {
+        let (topic, view, shown, callables) = (Topic::Panel(Pane::Problems), Published::default(), Shown::default(), Callables::default());
+        kit_i18n::set_language(kit_i18n::Lang::PSEUDO);
+        let said = Subject::of(Some(&topic), &view, &shown, &callables).about();
+        let id = about_in_english(Some(&topic), &view, &shown, &callables);
+        kit_i18n::set_language(kit_i18n::Lang::EN);
+        assert_eq!((said.as_str(), id.as_str()), ("⟦Problems⟧", "Problems"));
+    }
 
     /// Each page is a file of the repository, and each anchor one of its headings, which names the library.
     #[test]

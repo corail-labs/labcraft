@@ -2,6 +2,7 @@
 //! the last run. The app then asks where the file goes, and the session writes it.
 
 use egui::RichText;
+use kit_i18n::{Said, says, tf, tl};
 use kit_shell::dialog::{Side, buttons, width};
 use labcraft_engine::view::export::{Export, Format, PNG_SCALE};
 use serde_json::Value;
@@ -35,26 +36,27 @@ impl Dialog {
         let (mut asked, mut close) = (false, false);
         let modal = kit_shell::dialog::show(ctx, egui::Modal::new(egui::Id::unique("ide-export")), |ui| {
             ui.set_width(width(ctx, 420.0));
-            ui.label(RichText::new("Export the diagram").strong().size(16.0));
-            ui.label(RichText::new(format!("The whole of `{function}`.")).weak());
+            ui.label(RichText::new(tl!("Export the diagram")).strong().size(16.0));
+            ui.label(RichText::new(tf!("The whole of `{function}`.", function)).weak());
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Format");
+                ui.label(tl!("Format"));
                 ui.radio_value(&mut last.format, Format::Png, "PNG");
                 ui.radio_value(&mut last.format, Format::Svg, "SVG");
             });
             ui.horizontal(|ui| {
-                ui.label("Theme");
-                ui.radio_value(&mut last.dark, false, "Light");
-                ui.radio_value(&mut last.dark, true, "Dark");
+                ui.label(tl!("Theme"));
+                ui.radio_value(&mut last.dark, false, tl!("Light"));
+                ui.radio_value(&mut last.dark, true, tl!("Dark"));
             });
-            ui.checkbox(&mut self.every_arm, "Every arm").on_hover_text("Without it, each structure has its tabs and the arm that the canvas shows");
-            ui.add_enabled(self.has_values, egui::Checkbox::new(&mut self.values, "Values of the last run"))
-                .on_disabled_hover_text("The diagram shows no values of a run now");
+            ui.checkbox(&mut self.every_arm, tl!("Every arm"))
+                .on_hover_text(tl!("Without it, each structure has its tabs and the arm that the canvas shows"));
+            ui.add_enabled(self.has_values, egui::Checkbox::new(&mut self.values, tl!("Values of the last run")))
+                .on_disabled_hover_text(tl!("The diagram shows no values of a run now"));
             ui.add_space(6.0);
             buttons(ui, |ui, side| match side {
-                Side::Start => close = ui.button("Cancel").clicked(),
-                Side::End => asked = ui.button("Export…").clicked(),
+                Side::Start => close = ui.button(tl!("Cancel")).clicked(),
+                Side::End => asked = ui.button(tl!("Export…")).clicked(),
             });
         });
         if asked || close || modal.should_close() {
@@ -65,12 +67,17 @@ impl Dialog {
 }
 
 /// What the status bar says of a picture written: where it is, and the scale of one that would be too large at two pixels for a unit.
-pub fn said(result: &Value) -> Option<String> {
+pub fn said(result: &Value) -> Option<Said> {
     let path = result.get("written")?.as_str()?;
     Some(match result.get("scale").and_then(Value::as_f64) {
         Some(scale) if scale < PNG_SCALE => {
-            format!("Exported to `{path}`, at {scale:.2} pixels for a unit instead of {PNG_SCALE}: the diagram is too large for more")
+            says!(
+                "Exported to `{path}`, at {scale} pixels for a unit instead of {most}: the diagram is too large for more",
+                path,
+                scale = format!("{scale:.2}"),
+                most = PNG_SCALE.to_string(),
+            )
         }
-        _ => format!("Exported to `{path}`"),
+        _ => says!("Exported to `{path}`", path),
     })
 }

@@ -62,7 +62,7 @@ impl Ide {
         libraries.dedup();
         let functions: Vec<String> = view.functions.iter().map(|listed| listed.function.clone()).collect();
         let unkept = self.messages.settings_problem().filter(|_| !self.settings_dialog.writes_project());
-        let refused = self.messages.refusal_since(self.settings_since).or(unkept).map(str::to_owned);
+        let refused = self.messages.refusal_since(self.settings_since).or(unkept);
         let given = Given { stores: &stores, project: host.is_some(), libraries: &libraries, functions: &functions, refused: refused.as_deref() };
         // Turned on from the dialog, the mode gives it its window; turned off from it, it leaves it there.
         let has_window = (self.settings_window.is_some() || self.functions_in_windows()) && detached::opens_over(&ctx);
@@ -96,7 +96,7 @@ impl Ide {
         // Out of the window while it is drawn, which has its keys and its messages.
         let mut settings = std::mem::take(&mut self.settings_dialog);
         let mut rounded = window.rounded;
-        let shown = dialog_window::show(ui, "settings", TITLE, window.place, window.open, |ui| {
+        let shown = dialog_window::show(ui, "settings", kit_i18n::text(TITLE), window.place, window.open, |ui| {
             rounded = rounded || round_corners(ui.ctx());
             self.messages.follow_input(ui.ctx(), None);
             stops |= self.stop_pressed(ui.ctx());
@@ -150,6 +150,6 @@ fn round_corners(ctx: &egui::Context) -> bool {
     let Some(facts) = WindowHost::of(ctx).facts(ctx.viewport_id()) else { return false };
     let Some(scale) = facts.scale else { return false };
     let origin = facts.inner.min * scale * ctx.zoom_factor();
-    let window = NativeWindow::titled(TITLE, Some([origin.x.round() as i32, origin.y.round() as i32]));
+    let window = NativeWindow::titled(kit_i18n::text(TITLE), Some([origin.x.round() as i32, origin.y.round() as i32]));
     window.is_some_and(|window| window.round_corners(Corners::Round))
 }
