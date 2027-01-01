@@ -1633,6 +1633,7 @@
 	`{zip}` is a zip in a folder or among other files: drop it alone, or choose it with Open a zip	`{zip}` est un zip dans un dossier ou parmi d’autres fichiers : le déposer seul, ou le choisir avec Ouvrir un zip
 	a bool or an integer without a unit	un bool ou un entier sans unité
 	a carry is for a `for` or a `loop`	un carry est pour un `for` ou une `loop`
+	a download changed after it was checked, so nothing was installed	un fichier téléchargé a changé après sa vérification, donc rien n’a été installé
 	a hole	un hole
 	a hole, which a wire fills	un hole, qu’un wire remplit
 	a list of three targets, a bench PC, a Linux box and an embedded board	une liste de trois cibles, un PC de banc, une machine Linux et une carte embarquée
@@ -1770,6 +1771,7 @@
 	text	texte
 	the Windows Installer cannot start ({error})	Windows Installer ne peut pas démarrer ({error})
 	the Windows Installer ended with the error {code}, and this is still LabCraft {version}; its log is under {logs}	Windows Installer s’est terminé avec l’erreur {code}, et c’est toujours LabCraft {version} ; son journal est sous {logs}
+	the Windows Installer is on Windows alone	Windows Installer n’existe que sous Windows
 	the agents attached: close their MCP clients too, or the installer may not replace their server	les agents connectés : fermer aussi leurs clients MCP, sinon l’installateur risque de ne pas remplacer leur serveur
 	the channel of the agents: {error}	le canal des agents : {error}
 	the check cannot start ({error})	la vérification ne peut pas démarrer ({error})
@@ -1782,6 +1784,7 @@
 	the download stopped (a bug of LabCraft)	le téléchargement s’est arrêté (un bug de LabCraft)
 	the files have changed since	les fichiers ont changé depuis
 	the folder holds more than {limit} files and folders: the page reads no further	le dossier contient plus de {limit} fichiers et dossiers : la page ne lit pas plus loin
+	the installer cannot be read ({error})	l’installateur ne peut pas être lu ({error})
 	the installer is in no folder	l’installateur n’est dans aucun dossier
 	the last step	la dernière étape
 	the latest release has no version ({tag})	la dernière release n’a pas de version ({tag})
@@ -1988,9 +1991,11 @@
 @msg	nothing reads `{name}`: a wire gives its value to what reads it (spec 5.1)	rien ne lit `{name}` : un wire donne sa valeur à ce qui la lit (spec 5.1)
 @msg	runs need threads, which the WASM build of M0 does not have (D-22)	une exécution demande des threads, que la version WASM n’a pas (D-22)
 @msg	something that it uses has an error, which `Problems` lists	quelque chose qu’elle utilise a une erreur, que `Problèmes` liste
+@msg	the Windows Installer cannot start ({error})	Windows Installer ne peut pas démarrer ({error})
 @msg	the callee has no input of this name: it takes no wire and no other constant	la fonction appelée n’a pas d’entrée de ce nom : elle ne prend ni wire ni autre constante
 @msg	the constant is inside a structure that this input does not see: drop it on an input that sees it	la constante est dans une structure que cette entrée ne voit pas : la déposer sur une entrée qui la voit
 @msg	the folder holds no library: no function, no type and no manifest directly in it	le dossier ne contient pas de bibliothèque : ni fonction, ni type, ni manifeste directement dedans
+@msg	the installer cannot be read ({error})	l’installateur ne peut pas être lu ({error})
 @msg	the library `{name}` holds the project itself: it can only be linked	la bibliothèque `{name}` contient le projet lui-même : elle peut seulement être liée
 @msg	the library there is `{v1}`, not `{name}`: `library.add` adds it	la bibliothèque qui s’y trouve est `{v1}`, pas `{name}` : `library.add` l’ajoute
 @msg	the move would close a cycle: a structure would read what it gives (spec 6.2)	le déplacement fermerait un cycle : une structure lirait ce qu’elle donne (spec 6.2)

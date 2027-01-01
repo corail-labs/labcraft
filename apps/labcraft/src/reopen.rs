@@ -120,6 +120,10 @@ fn installer(_: &Downloaded) -> Result<(Child, Held), kit_i18n::Said> {
     Err(says!("the Windows Installer is on Windows alone"))
 }
 
+/// What `HeldMsi` answers for a file that is no longer the one checked, written here for its row in the catalogs.
+#[cfg(windows)]
+const CHANGED: &str = kit_i18n::en!("a download changed after it was checked, so nothing was installed");
+
 /// Checks the MSI again, then starts the `command` of its path. Its standard input, which `msiexec` does not read, is the
 /// MSI opened a second time: Windows refuses any change of the file until the process that has it ends, even when this one
 /// ends first. The copy that waits keeps `Held` too, which asks nothing of `msiexec`.
@@ -128,7 +132,8 @@ fn start_held(downloaded: &Downloaded, command: impl FnOnce(&Path) -> Command) -
     use std::os::windows::fs::OpenOptionsExt;
     /// `FILE_SHARE_READ` alone: the others may read the file, not write, rename or delete it.
     const SHARE_READ: u32 = 1;
-    let held = Held::open(&downloaded.msi, &downloaded.sha256).map_err(kit_i18n::Said::message)?;
+    let held = Held::open(&downloaded.msi, &downloaded.sha256)
+        .map_err(|why| if why == CHANGED { kit_i18n::Said::kept_english(CHANGED) } else { kit_i18n::Said::message(why) })?;
     // The same file: `held` keeps it, and its path, as they are.
     let again = std::fs::File::options().read(true).share_mode(SHARE_READ).open(held.path());
     let again = again.map_err(|error| says!("the installer cannot be read ({error})", error = error.to_string()))?;
@@ -381,7 +386,7 @@ mod tests {
         // Of the same size: only its SHA-256 tells.
         std::fs::write(&downloaded.msi, b"The installer").unwrap();
         let why = start_held(&downloaded, never).unwrap_err();
-        assert_eq!(why.english(), "a download changed after it was checked, so nothing was installed");
+        assert_eq!(why, kit_i18n::Said::kept_english(CHANGED), "the words of `HeldMsi`, which have their row in the catalogs");
 
         std::fs::remove_file(&downloaded.msi).unwrap();
         assert!(start_held(&downloaded, never).is_err());
