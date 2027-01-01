@@ -21,7 +21,7 @@ outline {
 }
 
 icon 32 {
-    path "M12.5 18.5V9a3.5 3.5 0 0 1 7 0V18.5" width 2.5
-    circle (16, 22.5) 5 width 2.5 fill
-    path "M16 19V9" width 4
+    path "M11 18.528V7a4 4 0 0 1 8 0V18.528a6 6 0 1 1 -8 0" width 2
+    circle (15, 23) 2 width 2 fill
+    path "M15 23V8" width 2
 }

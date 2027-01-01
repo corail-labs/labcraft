@@ -745,7 +745,7 @@ ink. The list is closed (N-4):
 | `√` | `sqrt` |
 | `\|x\|` | `abs` |
 | `x` with `y` raised | `pow` |
-| a thermometer, empty / full | `min`, `max` |
+| a thermometer, its mercury low / high | `min`, `max` |
 | `≥` `≤` `>` `<` `=` `≠` | comparisons |
 | `∧` `∨` `⊕` `¬` | `and`, `or`, `xor`, `not` |
 | `«` `»` | `shl`, `shr` |

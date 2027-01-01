@@ -64,9 +64,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <path d="M42 23l0 4" style="fill: none; stroke: var(--node-title); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M44 25l-4 0" style="fill: none; stroke: var(--node-title); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
-<symbol id="icon-c3576892bb7b0fba" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.5 18.5V9a3.5 3.5 0 0 1 7 0V18.5" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
-<circle cx="16" cy="22.5" r="5" style="fill: var(--ink-light); stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-22aaebd9c0b954c7" viewBox="0 0 32 32" overflow="hidden">
+<path d="M11 18.528V7a4 4 0 0 1 8 0V18.528a6 6 0 1 1 -8 0" style="fill: none; stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<circle cx="15" cy="23" r="2" style="fill: var(--ink-light); stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M15 23V17" style="fill: none; stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
 <symbol id="icon-324949b643ce5739" viewBox="0 0 32 32" overflow="hidden">
 <text x="9" y="13" font-size="10" text-anchor="middle" style="fill: var(--ink-light)">0x</text>
@@ -90,10 +91,10 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 <path d="M16 10.556l0 10.889" style="fill: none; stroke: var(--ink-light); stroke-width: 2.33; stroke-linecap: round; stroke-linejoin: round"/>
 <path d="M10.556 16l10.889 0" style="fill: none; stroke: var(--ink-light); stroke-width: 2.33; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
-<symbol id="icon-7b80fc8e1fde499d" viewBox="0 0 32 32" overflow="hidden">
-<path d="M12.5 18.5V9a3.5 3.5 0 0 1 7 0V18.5" style="fill: none; stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
-<circle cx="16" cy="22.5" r="5" style="fill: var(--ink-light); stroke: var(--ink-light); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round"/>
-<path d="M16 19V9" style="fill: none; stroke: var(--ink-light); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round"/>
+<symbol id="icon-6d4e2bcf3b32661d" viewBox="0 0 32 32" overflow="hidden">
+<path d="M11 18.528V7a4 4 0 0 1 8 0V18.528a6 6 0 1 1 -8 0" style="fill: none; stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<circle cx="15" cy="23" r="2" style="fill: var(--ink-light); stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
+<path d="M15 23V8" style="fill: none; stroke: var(--ink-light); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"/>
 </symbol>
 <symbol id="icon-beefa4ce14f1b38c" viewBox="0 0 32 32" overflow="hidden">
 <path d="M11.333 12.111l4.667 7.778l4.667 -7.778" style="fill: none; stroke: var(--ink-light); stroke-width: 2.33; stroke-linecap: round; stroke-linejoin: round"/>
@@ -642,7 +643,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="most"><title>core.min</title>
 <use href="#outline-0" x="864" y="792" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
-<use href="#icon-c3576892bb7b0fba" x="864" y="800" width="16" height="16"/>
+<use href="#icon-22aaebd9c0b954c7" x="864" y="800" width="16" height="16"/>
 <circle cx="864" cy="800" r="3" style="fill: var(--wire-data)"/>
 <circle cx="864" cy="816" r="3" style="fill: var(--wire-data)"/>
 <circle cx="880" cy="808" r="3" style="fill: var(--wire-data)"/>
@@ -715,7 +716,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="wanted"><title>core.max</title>
 <use href="#outline-0" x="1152" y="800" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
-<use href="#icon-7b80fc8e1fde499d" x="1152" y="808" width="16" height="16"/>
+<use href="#icon-6d4e2bcf3b32661d" x="1152" y="808" width="16" height="16"/>
 <circle cx="1152" cy="808" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1152" cy="824" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1168" cy="816" r="3" style="fill: var(--wire-data)"/>
@@ -725,7 +726,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="length"><title>core.min</title>
 <use href="#outline-0" x="1240" y="856" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
-<use href="#icon-c3576892bb7b0fba" x="1240" y="864" width="16" height="16"/>
+<use href="#icon-22aaebd9c0b954c7" x="1240" y="864" width="16" height="16"/>
 <circle cx="1240" cy="864" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1240" cy="880" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1256" cy="872" r="3" style="fill: var(--wire-data)"/>
@@ -1018,7 +1019,7 @@ text { direction: ltr; unicode-bidi: isolate; white-space: pre; }
 </g>
 <g data-node="taken"><title>core.min</title>
 <use href="#outline-0" x="1728" y="856" style="fill: var(--rgb-64748B-64748B); stroke: var(--rgb-64748B-64748B); stroke-width: 1"/>
-<use href="#icon-c3576892bb7b0fba" x="1728" y="864" width="16" height="16"/>
+<use href="#icon-22aaebd9c0b954c7" x="1728" y="864" width="16" height="16"/>
 <circle cx="1728" cy="864" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1728" cy="880" r="3" style="fill: var(--wire-data)"/>
 <circle cx="1744" cy="872" r="3" style="fill: var(--wire-data)"/>
