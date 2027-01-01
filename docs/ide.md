@@ -1428,6 +1428,7 @@ their own in this repository, which depend on no crate of LabCraft (a rule that 
 them), with their own
 documentation, MIT OR Apache-2.0; when they are stable, they are offered to `craft-libs`:
 
+- the texts in the language of the window: `kit-i18n`, with no UI toolkit;
 - the text component (section 7): `kit-text`, with no UI toolkit, and `kit-text-egui`, which paints it;
 - the shell of the window, `kit-shell`: the top bar, the bars of icons, the toolbar of a tab, the header of a view, the line of a list or of a
   tree, the caps of the keys, the panel of a feature to come (section 6), a panel at the foot of another and the text to

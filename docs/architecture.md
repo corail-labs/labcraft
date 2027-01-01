@@ -401,7 +401,7 @@ such as a file that cannot be written (the versions the Craft apps use). `serde`
 
 **From the suite.** `craft-atomic`, from [`craft-libs`](https://github.com/storytold/craft-libs)
 (MIT or Apache-2.0), pinned to a revision as the apps do, is the only shared crate that `labcraft-cli` needs to write files. The window takes the others that
-serve it (section 12.7); `craft-i18n` waits for a translated interface. Messages of the tool stay in
+serve it (section 12.7), `craft-i18n` for its texts among them. Messages of the tool stay in
 English (D-21). The reusable workflows of
 [`craft-common-actions`](https://github.com/storytold/craft-common-actions) (`gate`, `supply-chain`,
 `release`) are not used. A release goes through a workflow of our own, `release` (section 8), with an installer for Windows, an MSI, signed from the first
@@ -1809,11 +1809,11 @@ canvas: the panel is edited with the same commands, selection, undo and `batch` 
 | L7 | `editor` | The canvas turns gestures into intents (12.6) |
 | L8 | **`ide`** | The window of LabCraft, once for the desktop and the web (12.7), on the canvas of `editor` (L7), hence a layer of its own |
 | L7 | `mcp` | The direct tools, `commands_execute`, attached to the window (12.8) |
-| kit | **`kit-text`**, **`kit-text-egui`**, **`kit-shell`** (in `kit/`) | The pieces of the window that are not about LabCraft (ide.md 11; 12.7) |
+| kit | **`kit-i18n`**, **`kit-text`**, **`kit-text-egui`**, **`kit-shell`** (in `kit/`) | The pieces of the window that are not about LabCraft (ide.md 11; 12.7) |
 | apps | `labcraft`, `labcraft-web` | The window; the control channel on the desktop (12.9) |
 
 `cargo xtask layers` has a rule for `kit/`: a crate of `kit/` depends on no crate of LabCraft (`labcraft-*`), and
-`kit-text` depends on no UI toolkit. They sit outside the table of layers, as the crates of `craft-libs` do, and are
+`kit-i18n` and `kit-text` depend on no UI toolkit. They sit outside the table of layers, as the crates of `craft-libs` do, and are
 offered to `craft-libs` once stable (ide.md 11). `edit`, `ide` and the crates of `kit/` are in the list of `cargo
 xtask wasm` (section 7), with `engine`, `editor` and `labcraft-web`.
 
@@ -2218,6 +2218,8 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
 
 ### 12.7 The window: `kit-*` and `ide` (L8)
 
+- **`kit-i18n`**: the texts of the window in the language of its thread, on `craft-i18n`, with no UI toolkit. Every text that the
+  window shows goes through it, by the rules below.
 - **`kit-text`**: the text, the selection, the undo of the field, and two traits, one that colours a line and the
   language service (diagnostics, completions, hover, definitions, in the types of `lsp-types`), with no UI toolkit
   (ide.md 7). **`kit-text-egui`** paints it and takes its keys. **`kit-shell`**: the top bar, the bars of icons, the row of buttons
@@ -2495,6 +2497,26 @@ pub struct CanvasResponse { pub intents: Vec<Intent>, pub gesture: Option<Gestur
   carry alone bears a name of its own, which no output of the loop or of the function hides, and greyed by the menu from
   the drawing: the own type of a constant (`labcraft_check::literal_type`, `Port::literal_type`, which the default of a
   new input shares, #827) or the type of the terminal of the value wired, in the frame of the loop.
+
+**The texts of the window.** `engine`, `diagram`, `check` and every crate under them write English and know no language: what they
+return is read by agents, by the CLI and by tests. The window translates where it shows. So, in `editor`, `panel`, `ide`, `kit-*`
+and the two apps:
+
+- A text is written in English where it is used, as a whole sentence, with a macro of `kit_i18n`: `tl!("Open")`, `tf!("Open {name}", name = …)` for a
+  sentence with values, `tn!` for one with a count. A sentence is never put together from pieces: another language has another order. A short
+  word that means two things takes its meaning, by `tc!`.
+- A `const` or a `static` keeps the English, marked with `en!`, and the code that shows it asks for the text: a table never keeps a
+  translated text.
+- A text kept from one frame to the next (a message, a hint, a notice) is a `Said` (`says!`, `counts!`, `Said::kept_english` for a constant), which
+  follows the language when it is shown; so is a text that goes in another, such as the name of a command. A `String` does not become a
+  `Said` by itself, so that a text that nobody translated does not compile.
+- What the session returns (the refusal of a command, a step of the history) goes through `message`, which finds the sentence by its template, and
+  shows the English when it has none. The refusals have none: they stay in English.
+- The names of the project, the text of a file, the id of a command, a type, a key of the settings and a diagnostic stay as they are.
+- No code compares a shown text, and the id of a widget never comes from one: both would change with the language.
+
+`crates/ide/tests/window/translated.rs` opens the surfaces of the window in a language made for tests, which marks each text that went through
+`kit_i18n`, and fails on a text without the mark, painted or said to a screen reader; what stays the same in every language is in its lists, with the reason.
 
 ### 12.8 `mcp` (L7)
 

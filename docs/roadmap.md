@@ -138,7 +138,7 @@ As in the Craft apps: a crate depends only on strictly lower layers, checked by
 | L6 | native crates of libraries | The bodies of `extern rust` functions, beside their library: `libs/visa`, `examples/results_log` ([architecture](architecture.md), section 10) |
 | L7 | `editor`, `panel`, `mcp`, `codegen` | Reusable egui diagram canvas that a Craft app can embed (D-27); the front panel, drawn through a display list and edited ([architecture](architecture.md), 13.4); MCP server; Cranelift and building executables and DLLs |
 | L8 | `ide` | The window of the IDE, once for the desktop and the web (panels, inspector, later the debugger), on the canvas of `editor` |
-| kit | `kit-text`, `kit-text-egui`, `kit-shell` | The pieces of the window that are not about LabCraft, for other IDEs: they depend on no crate of LabCraft ([ide.md](ide.md), 11) |
+| kit | `kit-i18n`, `kit-text`, `kit-text-egui`, `kit-shell` | The pieces of the window that are not about LabCraft, for other IDEs: they depend on no crate of LabCraft ([ide.md](ide.md), 11) |
 | apps | `labcraft`, `labcraft-cli`, `labcraft-web` | Desktop, CLI, browser |
 
 ### Libraries shipped with LabCraft (`libs/`)
@@ -183,7 +183,7 @@ LabCraft/
 ├── Cargo.toml           workspace, edition 2024, resolver 3, shared lints
 ├── crates/              the layers above
 ├── apps/                labcraft, labcraft-cli, labcraft-web
-├── kit/                 pieces of the window for any IDE: kit-text, kit-text-egui, kit-shell
+├── kit/                 pieces of the window for any IDE: kit-i18n, kit-text, kit-text-egui, kit-shell
 ├── libs/                libraries shipped with LabCraft: visa, scpi; embedded, the crate that embeds them
 ├── docs/                language, notation, architecture, MCP, commands
 ├── examples/            example programs, in the text format
