@@ -1456,7 +1456,8 @@ impl Ide {
         libraries.sort();
         libraries.dedup();
         let functions: Vec<String> = view.functions.iter().map(|listed| listed.function.clone()).collect();
-        let refused = self.messages.refusal_since(self.settings_since);
+        let unkept = self.messages.settings_problem().filter(|_| !self.settings_dialog.writes_project());
+        let refused = self.messages.refusal_since(self.settings_since).or(unkept);
         for set in self.settings_dialog.show(ctx, &stores, host.is_some(), &libraries, &functions, refused) {
             self.write_setting(set.key, set.value, set.project, host, view, outward);
         }

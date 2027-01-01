@@ -345,7 +345,8 @@ keyboard on `Cancel`, and `Close` has it after `Reset`. The button is greyed, wi
 nothing else.
 
 A write that is refused (a `config.toml` that cannot be written) is said above the last row of the dialog, as in the status bar,
-which the dialog may hide.
+which the dialog may hide. In `User`, so is a `settings.toml` that cannot be read or written, as in `Problems`, until it can: what
+is changed meanwhile holds in the window alone.
 
 `Close`, the cross at the right of the title or Escape closes the dialog, and what had the keyboard as it opened has it again. The search has the keyboard as the dialog opens, and Enter leaves it there. Tab
 stops once on each control: on a segmented control it stops on the name in force, and an arrow goes to the next name and

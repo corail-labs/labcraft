@@ -445,9 +445,12 @@ fn reset_all_takes_out_what_the_tab_shown_holds() {
 /// With nothing to take out, the button is greyed and says why; what the agents were allowed is not for it.
 #[test]
 fn reset_all_is_greyed_when_the_tab_holds_nothing() {
-    for prefs in [Prefs::default(), prefs_with("ai.policies", json!({ "claude": { "/p": "edits" } }))] {
+    let policies = prefs_with("ai.policies", json!({ "claude": { "/p": "edits" } }));
+    for (prefs, user) in
+        [(Prefs::default(), "You hold no setting to reset"), (policies, "You hold no setting to reset. What you allowed the agents stays")]
+    {
         let mut harness = opened_in([1280.0, 800.0], 1.0, prefs);
-        for (tab, why) in [("User", "You hold no setting to reset"), ("Project", "The project holds no setting to reset")] {
+        for (tab, why) in [("User", user), ("Project", "The project holds no setting to reset")] {
             click(&mut harness, Role::Tab, tab);
             let button = harness.get_by_role_and_label(Role::Button, "Reset all…");
             assert!(button.accesskit_node().is_disabled(), "{tab}");
@@ -554,10 +557,58 @@ fn the_question_of_reset_all_fits_a_small_window() {
             let at = harness.get_by_role_and_label(Role::Button, name).rect();
             assert!(window.contains_rect(at), "{size:?}: {name} at {at:?}");
         }
+        let (reset, cancel) = ["Reset", "Cancel"].map(|name| harness.get_by_role_and_label(Role::Button, name).rect()).into();
+        assert!(cancel.right() < reset.left() && (cancel.center().y - reset.center().y).abs() < 1.0, "{size:?}: {cancel:?}, {reset:?}");
         let says = harness.get_by_label_contains("1 setting of this computer").rect();
         assert!(window.contains_rect(says), "{size:?}: {says:?}");
         harness.state_mut().ide.ask("ide.settings");
         steps(&mut harness, 6);
         assert!(!asks(&harness) && user(&harness, "appearance.look").is_some(), "{size:?}: asked for again");
     }
+}
+
+/// The refusal of a session slow to answer comes once `Close` has the keyboard, which stays there, also when the refusal goes.
+#[test]
+fn a_refusal_that_comes_late_leaves_the_keyboard_on_close() {
+    let close = Some((Role::Button, "Close".to_owned()));
+    let mut harness = opened_with_both_stores(ONE);
+    harness.state().host.memory.set_read_only(CONFIG, true);
+    click(&mut harness, Role::Tab, "Project");
+    *harness.state().host.hold.borrow_mut() = Some("settings.set");
+    click(&mut harness, Role::Button, "Reset all…");
+    click(&mut harness, Role::Button, "Reset");
+    let says = |harness: &Harness<'_, State>| harness.query_all_by_label_contains("cannot be written").next().is_some();
+    assert!(!says(&harness), "CONTROL: no answer yet");
+    assert_eq!(focused(&harness), close);
+    *harness.state().host.hold.borrow_mut() = None;
+    harness.state().host.release();
+    steps(&mut harness, 6);
+    assert!(says(&harness), "said");
+    assert_eq!(focused(&harness), close, "once it is said");
+    // Past the 8 s of a message, at 0.25 s a step.
+    steps(&mut harness, 40);
+    assert!(!says(&harness), "CONTROL: gone");
+    assert_eq!(focused(&harness), close, "once it is gone");
+}
+
+/// A `settings.toml` that cannot be written is said in `User`, and not in `Project`, until it can.
+#[test]
+fn settings_of_the_user_that_are_not_kept_are_said_in_user() {
+    let why = "`settings.toml` cannot be written";
+    let mut harness = opened();
+    // Above the last row, at its left end: `Problems`, behind the dialog, has a line with the same text.
+    let says = |harness: &Harness<'_, State>| {
+        let under = harness.get_by_role_and_label(Role::Button, "Reset all…").rect();
+        harness.query_all_by_label_contains(why).any(|node| (node.rect().left() - under.left()).abs() < 1.0 && node.rect().bottom() <= under.top())
+    };
+    assert!(!says(&harness), "CONTROL");
+    harness.state_mut().ide.set_lasting(labcraft_ide::Lasting::Settings, Some(why.to_owned().into()));
+    steps(&mut harness, 4);
+    assert!(says(&harness), "User");
+    click(&mut harness, Role::Tab, "Project");
+    assert!(!says(&harness), "Project");
+    click(&mut harness, Role::Tab, "User");
+    harness.state_mut().ide.set_lasting(labcraft_ide::Lasting::Settings, None);
+    steps(&mut harness, 4);
+    assert!(!says(&harness), "solved");
 }

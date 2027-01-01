@@ -72,6 +72,11 @@ impl Dialog {
         self.open
     }
 
+    /// Whether it writes the store of the project, not that of the user.
+    pub fn writes_project(&self) -> bool {
+        self.project
+    }
+
     /// At a frame without the dialog: what had the keyboard before it has it again.
     pub fn give_back(&mut self, ctx: &egui::Context) {
         self.keyboard.give_back(ctx);
@@ -79,7 +84,8 @@ impl Dialog {
 
     /// Shows the dialog when it is open: what to set. `project`: a project is open, whose store can be written;
     /// `libraries`: those that `Library colors` lists; `functions`, those of the project, which a key that names one offers;
-    /// `refused`: why the last write was refused, while the window says it: the dialog may hide its status bar.
+    /// `refused`: why the last write was refused, while the window says it, or why the settings of the user are not kept: the dialog
+    /// may hide where the window says it.
     pub fn show(
         &mut self,
         ctx: &egui::Context,
@@ -160,6 +166,9 @@ impl Dialog {
             if let Some(why) = refused {
                 dialog::gap(ui, dialog::GROUP);
                 ui.label(why);
+            } else {
+                // The buttons under it keep their ids, and the keyboard, when it comes or goes.
+                ui.skip_ahead_auto_ids(1);
             }
             dialog::gap(ui, dialog::FOOTER);
             // One line in a narrow window too: the two are short, and the page above has the room of one.
@@ -167,6 +176,7 @@ impl Dialog {
                 // The other tab may be shown since the frame began.
                 let held = resets(stores, self.project);
                 let nothing = match (self.project, &stores.unread) {
+                    (false, _) if keeps_agents(stores) => "You hold no setting to reset. What you allowed the agents stays",
                     (false, _) => "You hold no setting to reset",
                     (true, None) => "The project holds no setting to reset",
                     (true, Some(_)) => "The settings of the project do not read: Problems says why",
@@ -221,17 +231,15 @@ impl Dialog {
                 ui.label(line);
             }
             dialog::gap(ui, dialog::FOOTER);
-            dialog::buttons(ui, |ui, side| {
-                if side == dialog::Side::End {
-                    let button = kit_shell::theme::primary_button(ui, "Reset");
-                    dialog::ring(ui, &button);
-                    reset = button.clicked();
-                    // The keyboard is on what changes nothing.
-                    let button = ui.button("Cancel");
-                    self.asking_keyboard.enter(&button);
-                    dialog::ring(ui, &button);
-                    cancel |= button.clicked();
-                }
+            dialog::end(ui, |ui| {
+                let button = kit_shell::theme::primary_button(ui, "Reset");
+                dialog::ring(ui, &button);
+                reset = button.clicked();
+                // The keyboard is on what changes nothing.
+                let button = ui.button("Cancel");
+                self.asking_keyboard.enter(&button);
+                dialog::ring(ui, &button);
+                cancel |= button.clicked();
             });
         });
         if reset {
@@ -273,12 +281,16 @@ fn question(keys: &[&Key], stores: &Stores, project: bool) -> Vec<String> {
     if keys.iter().any(|key| key.id == AI_ENABLED && shown(key, stores, project) == json!(false)) {
         lines.push("AI agents, which you turned off, are on again.".to_owned());
     }
-    let is_kept = |key: &Key| matches!(key.kind, Kind::Clients(_)) && stores.user.contains_key(key.id);
-    if !project && KEYS.iter().any(is_kept) {
+    if !project && keeps_agents(stores) {
         lines.push("What you allowed the agents stays.".to_owned());
     }
     lines.push("This cannot be undone.".to_owned());
     lines
+}
+
+/// Whether the user allowed something to an agent: a policy or a project, which `Reset all…` leaves.
+fn keeps_agents(stores: &Stores) -> bool {
+    KEYS.iter().any(|key| matches!(key.kind, Kind::Clients(_)) && is_listed(key.group()) && stores.user.contains_key(key.id))
 }
 
 /// Whether the dialog lists `group`. The web serves no agent (ide.md 12) and checks for no newer version, since it always serves the

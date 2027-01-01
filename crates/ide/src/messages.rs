@@ -280,6 +280,11 @@ impl Messages {
         (self.said > since).then_some(message.text.as_str())
     }
 
+    /// Why the settings of the user cannot be read or written, while they cannot.
+    pub fn settings_problem(&self) -> Option<&str> {
+        self.lasting.get(&Lasting::Settings).map(|notice| notice.text.as_str())
+    }
+
     /// The last refusal or failed run, said a short time before `now`, for a report.
     pub fn last_error(&self, now: f64) -> Option<&str> {
         let (text, since) = self.error.as_ref()?;
