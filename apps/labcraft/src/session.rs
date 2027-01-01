@@ -19,6 +19,7 @@ use labcraft_types::Limits;
 use serde_json::{Value, json};
 
 use crate::held::{Call, Held};
+use crate::linked::{Followed, Following};
 use crate::watch::Watching;
 
 pub use labcraft_engine::CommandError;
@@ -37,6 +38,8 @@ pub struct Session {
     /// Where the watcher sends the changes it sees: the thread of the session.
     changes: Option<Sender<Message>>,
     watching: Option<Watching>,
+    /// The folders of the libraries of other folders that the project uses, watched as the check names them.
+    linked: Followed,
     /// The values of the notation in force, and the file of `--style` they come from, watched.
     style: Arc<Style>,
     style_path: Option<PathBuf>,
@@ -83,6 +86,7 @@ impl Session {
             notices: Vec::new(),
             changes,
             watching: None,
+            linked: Followed::default(),
             style: Arc::new(Style::default()),
             style_path: None,
             style_watching: None,
@@ -96,6 +100,8 @@ impl Session {
             let (watching, notice) = crate::watch::watch(&paths, changes.clone());
             session.watching = Some(watching);
             session.notices.extend(notice);
+            let following = Following::new(session.engine.root(), session.linked.clone(), changes.clone());
+            session.engine.follow_linked(Box::new(following));
         }
         Ok(session)
     }
@@ -148,7 +154,7 @@ impl Session {
 
     /// The problems that last (ide.md 2): a folder that is not watched, and what is wrong with the file of `--style`.
     fn notices(&self) -> Vec<Notice> {
-        let folder = self.notices.iter().cloned().map(Notice::from);
+        let folder = self.notices.iter().cloned().chain(self.linked.notices()).map(Notice::from);
         let style = self.style_path.iter().zip(&self.style_notice).map(|(path, notice)| Notice::open_file(notice, path.clone()));
         folder.chain(style).collect()
     }

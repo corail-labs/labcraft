@@ -1621,3 +1621,29 @@ fn a_trace_names_the_files_of_a_library_of_dependencies_by_its_name() {
     // Of `LIB_MANIFEST`, as above.
     assert_eq!(files[3].1, "02833595532258503cb7522b57d28604aea00fc087122fc6a3e0c2538955af9e");
 }
+
+/// The first line names the libraries of `dependencies` that the run read, by the path of the manifest (commands.md 8): `dsp`,
+/// which `meas` brings, and `meas` for its sub-library `raw`; not `unused`, and no `version` where the manifest gives none.
+#[test]
+fn a_trace_names_the_libraries_of_dependencies_that_the_run_read() {
+    let calls = |name: &str, library: &str, callee: &str| {
+        format!("labcraft 1\n\nuse {library}\n\nfn {name}(x: f64) -> (y: f64) {{\n    y = {library}.{callee}(x)\n}}\n")
+    };
+    let leaf = |name: &str| format!("labcraft 1\n\nfn {name}(x: f64) -> (y: f64) {{\n    y = x\n}}\n");
+    let memory = Arc::new(Memory::new());
+    memory.put("/p/main.lcf", calls("main", "meas.raw", "twice"));
+    memory.put("/p/alone.lcf", leaf("alone"));
+    memory.put("/p/labcraft.toml", "[dependencies]\nunused = { path = \"../unused\" }\nmeas = { path = \"../bench_a/meas\" }\n");
+    memory.put("/unused/f.lcf", leaf("f"));
+    memory.put("/bench_a/meas/labcraft.toml", "name = \"meas\"\nversion = \"1.2.0\"\n\n[dependencies]\ndsp = { path = \"../../dsp\" }\n");
+    memory.put("/bench_a/meas/raw/twice.lcf", calls("twice", "dsp", "fir"));
+    memory.put("/dsp/fir.lcf", leaf("fir"));
+    let mut session = session(&memory);
+    let mut first_line = |function: &str| {
+        let report = ok(&mut session, "run.start", json!({ "function": function, "args": { "x": 1.0 }, "trace": "inline" }));
+        report["trace"]["header"].clone()
+    };
+    let expected = json!([{ "name": "meas", "version": "1.2.0", "path": "../bench_a/meas" }, { "name": "dsp", "path": "../../dsp" }]);
+    assert_eq!(first_line("main")["libraries"], expected);
+    assert_eq!(first_line("alone").get("libraries"), None, "a run that reads none does not say so");
+}

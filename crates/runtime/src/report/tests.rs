@@ -63,7 +63,7 @@ fn report_of(end: &RunEnd, checked: &Checked, program: &Program, names: &Interne
 /// The run of a program with these inputs, and its trace.
 fn traced(checked: &Checked, program: &Program, names: &Interner, inputs: Vec<Value>) -> (RunEnd, String) {
     let env = Env { program, names };
-    let header = Header { run: "r1", function: "f", mode: "deterministic", files: &[("f.lcf", "0")] };
+    let header = Header { run: "r1", function: "f", mode: "deterministic", files: &[("f.lcf", "0")], libraries: &[] };
     let mut observer = TraceObserver::new(Vec::new(), &header, env, &checked.files, WriteLimits::default());
     let given = Run { program, names, files: &checked.files, natives: &[], inputs, settings: Settings::default(), context: Context::default() };
     let end = run(given, &mut Still, &mut observer);
@@ -483,7 +483,7 @@ fn the_trace_gives_the_iteration_of_each_node_in_a_loop() {
     let mut names = Interner::new();
     let (checked, program) = checked(&files, &mut names);
     let env = Env { program: &program, names: &names };
-    let header = Header { run: "r1", function: "g", mode: "deterministic", files: &[("g.lcf", "0")] };
+    let header = Header { run: "r1", function: "g", mode: "deterministic", files: &[("g.lcf", "0")], libraries: &[] };
     let mut observer = TraceObserver::new(Vec::new(), &header, env, &checked.files, WriteLimits::default());
     let given = Run {
         program: &program,
@@ -531,7 +531,7 @@ fn an_events_writes_the_event_it_takes_and_those_it_drops() {
     let mut names = Interner::new();
     let (checked, program) = checked(&files, &mut names);
     let env = Env { program: &program, names: &names };
-    let header = Header { run: "r1", function: "g", mode: "deterministic", files: &[("g.lcf", "0")] };
+    let header = Header { run: "r1", function: "g", mode: "deterministic", files: &[("g.lcf", "0")], libraries: &[] };
     let mut observer = TraceObserver::new(Vec::new(), &header, env, &checked.files, WriteLimits::default());
     let panel = (1..=66)
         .map(|value| crate::run::PanelSetting {

@@ -808,7 +808,7 @@ fn catalog() -> Vec<Command> {
             id: "view.open",
             label: "Show folder",
             summary: "Open a library folder in the viewer",
-            description: "The functions of the folder, each with its file and whether it is drawable, and the report of `check`. The viewer shows it in place of the folder open before, and watches its files. Libraries are looked for as `library.check` looks for them.",
+            description: "The functions of the folder, each with its file and whether it is drawable, and the report of `check`. The viewer shows it in place of the folder open before, and watches its files. `changed_libraries`, there only when one did, names the libraries of other folders that changed since the project was last open on this computer. Libraries are looked for as `library.check` looks for them.",
             params: object(&[("folder", string("A library folder of the project: `.` for its root."))], &["folder"]),
             result: "a small object: `functions`, and labcraft-check/1",
             errors: &["params.unknown", "params.missing", "params.invalid", "path.outside_project", "path.not_found", "path.invalid", "internal"],

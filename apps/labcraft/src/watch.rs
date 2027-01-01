@@ -1,5 +1,5 @@
 //! Watching the folder and the folders of `--lib-path` (`docs/architecture.md`, 11.5): `notify` says when a program
-//! file changes (`.lcf`, `.lct`, or a folder that holds them), and the session checks again. A path that the system
+//! file changes (`.lcf`, `.lct`, or a folder that holds them) or the manifest of a library (`labcraft.toml`), and the session checks again. A path that the system
 //! refuses to watch (a limit of watches, a path that does not exist) is looked at every second, and the viewer says
 //! so; the others are still watched. Symbolic links are not followed (`docs/cli.md`, section 1).
 
@@ -11,6 +11,8 @@ use std::time::{Duration, SystemTime};
 
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
+use labcraft_engine::walk::MANIFEST;
+
 use crate::session::Message;
 
 /// How often the files are looked at when they cannot be watched.
@@ -19,22 +21,51 @@ pub const POLL: Duration = Duration::from_secs(1);
 /// A watch under way; dropping it stops it.
 pub struct Watching {
     _watchers: Vec<RecommendedWatcher>,
-    stop: Arc<AtomicBool>,
+    _look: Option<EverySecond>,
 }
 
-impl Drop for Watching {
+/// A look at the disk every second, on a thread of its own; dropping it stops it.
+pub struct EverySecond(Arc<AtomicBool>);
+
+impl Drop for EverySecond {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.0.store(true, Ordering::Relaxed);
     }
 }
 
-/// Whether a change of this path can change a drawing: a program file, or a folder (it has no extension), whose
-/// renaming or removal moves program files. A log that a bench writes in its folder changes nothing.
-pub fn concerns(path: &Path) -> bool {
-    match path.extension().and_then(|extension| extension.to_str()) {
-        Some(extension) => extension.eq_ignore_ascii_case("lcf") || extension.eq_ignore_ascii_case("lct"),
-        None => true,
+impl EverySecond {
+    /// Sends [`Message::Changed`] each time `look` says that something changed.
+    pub fn start(changes: Sender<Message>, mut look: impl FnMut() -> bool + Send + 'static) -> std::io::Result<EverySecond> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        std::thread::Builder::new().name("labcraft-poll".to_owned()).spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                std::thread::sleep(POLL);
+                if look() && changes.send(Message::Changed).is_err() {
+                    return;
+                }
+            }
+        })?;
+        Ok(EverySecond(stop))
     }
+}
+
+/// A watcher that calls `handler`, and follows no symbolic link (`docs/cli.md`, section 1).
+pub fn watcher(handler: impl FnMut(notify::Result<Event>) + Send + 'static) -> notify::Result<RecommendedWatcher> {
+    RecommendedWatcher::new(handler, Config::default().with_follow_symlinks(false))
+}
+
+/// Whether a check reads this file: a program file, or the manifest of a library.
+fn is_read(path: &Path) -> bool {
+    let named = |name: &std::ffi::OsStr| name.eq_ignore_ascii_case(MANIFEST);
+    let program = |extension: &std::ffi::OsStr| extension.eq_ignore_ascii_case("lcf") || extension.eq_ignore_ascii_case("lct");
+    path.extension().is_some_and(program) || path.file_name().is_some_and(named)
+}
+
+/// Whether a change of this path can change a drawing: a file that a check reads, or a folder (it has no extension),
+/// whose renaming or removal moves program files. A log that a bench writes in its folder changes nothing.
+pub fn concerns(path: &Path) -> bool {
+    path.extension().is_none() || is_read(path)
 }
 
 /// Whether `path` is under a hidden name below `watched`, which a walk never reads (`docs/cli.md`, section 1): the traces
@@ -43,27 +74,21 @@ pub fn hidden_below(watched: &Path, path: &Path) -> bool {
     path.strip_prefix(watched).is_ok_and(|below| below.components().any(|name| name.as_os_str().to_string_lossy().starts_with('.')))
 }
 
-/// Whether an event can change a drawing: a program file written, created, removed or renamed; a folder created,
+/// Whether an event can change a drawing: a file that a check reads written, created, removed or renamed; a folder created,
 /// removed or renamed, whatever its name (`v1.0`); a path that is gone, which may have been either.
 pub fn changes_a_drawing(kind: &EventKind, path: &Path) -> bool {
-    let program = |path: &Path| {
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("lcf") || extension.eq_ignore_ascii_case("lct"))
-    };
     match kind {
         EventKind::Access(_) => false,
         EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_)) => {
-            program(path) || path.is_dir() || !path.exists()
+            is_read(path) || path.is_dir() || !path.exists()
         }
-        _ => program(path),
+        _ => is_read(path),
     }
 }
 
 /// Watches each of `paths`, sending [`Message::Changed`] for each change of a program file; the notice says which
 /// paths are looked at every second instead, and why.
 pub fn watch(paths: &[PathBuf], changes: Sender<Message>) -> (Watching, Option<String>) {
-    let stop = Arc::new(AtomicBool::new(false));
     let mut watchers = Vec::new();
     let mut refused: Vec<(PathBuf, String)> = Vec::new();
     for path in paths {
@@ -76,8 +101,7 @@ pub fn watch(paths: &[PathBuf], changes: Sender<Message>) -> (Watching, Option<S
                 let _ = sender.send(Message::Changed);
             }
         };
-        let made = RecommendedWatcher::new(handler, Config::default().with_follow_symlinks(false));
-        match made {
+        match watcher(handler) {
             Ok(mut watcher) => match watcher.watch(path, RecursiveMode::Recursive) {
                 Ok(()) => watchers.push(watcher),
                 Err(error) => refused.push((path.clone(), error.to_string())),
@@ -86,36 +110,29 @@ pub fn watch(paths: &[PathBuf], changes: Sender<Message>) -> (Watching, Option<S
         }
     }
     if refused.is_empty() {
-        return (Watching { _watchers: watchers, stop }, None);
+        return (Watching { _watchers: watchers, _look: None }, None);
     }
     let said: Vec<String> = refused.iter().map(|(path, error)| format!("`{}` ({error})", path.display())).collect();
     let polled: Vec<PathBuf> = refused.into_iter().map(|(path, _)| path).collect();
-    let flag = stop.clone();
-    let started = std::thread::Builder::new().name("labcraft-poll".to_owned()).spawn(move || poll(&polled, &changes, &flag));
-    let notice = match started {
+    let mut before = fingerprint(&polled);
+    let look = EverySecond::start(changes, move || {
+        let now = fingerprint(&polled);
+        let changed = now != before;
+        before = now;
+        changed
+    });
+    let notice = match &look {
         Ok(_) => format!("cannot watch {}: looking at its files every second", said.join(", ")),
         Err(error) => format!("cannot watch {}, nor look at its files: {error}", said.join(", ")),
     };
-    (Watching { _watchers: watchers, stop }, Some(notice))
+    (Watching { _watchers: watchers, _look: look.ok() }, Some(notice))
 }
 
-/// Every second, what the program files look like; a change sends [`Message::Changed`].
-fn poll(paths: &[PathBuf], changes: &Sender<Message>, stop: &AtomicBool) {
-    let mut before = fingerprint(paths);
-    while !stop.load(Ordering::Relaxed) {
-        std::thread::sleep(POLL);
-        let now = fingerprint(paths);
-        if now != before {
-            before = now;
-            if changes.send(Message::Changed).is_err() {
-                return;
-            }
-        }
-    }
-}
+/// The path, size and time of a file.
+pub type Print = (PathBuf, u64, Option<SystemTime>);
 
-/// The path, size and time of each program file under `paths`, without following links.
-pub fn fingerprint(paths: &[PathBuf]) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
+/// That of each file that a check reads under `paths`, without following links.
+pub fn fingerprint(paths: &[PathBuf]) -> Vec<Print> {
     let mut found = Vec::new();
     for path in paths {
         collect(path, &mut found, 0);
@@ -124,7 +141,7 @@ pub fn fingerprint(paths: &[PathBuf]) -> Vec<(PathBuf, u64, Option<SystemTime>)>
     found
 }
 
-fn collect(path: &Path, found: &mut Vec<(PathBuf, u64, Option<SystemTime>)>, depth: usize) {
+fn collect(path: &Path, found: &mut Vec<Print>, depth: usize) {
     // As deep as a walk goes (cli.md, section 1).
     if depth > 256 {
         return;
@@ -133,7 +150,10 @@ fn collect(path: &Path, found: &mut Vec<(PathBuf, u64, Option<SystemTime>)>, dep
     if metadata.is_dir() {
         let Ok(entries) = std::fs::read_dir(path) else { return };
         for entry in entries.flatten() {
-            collect(&entry.path(), found, depth + 1);
+            // No check reads a hidden name, and `.git` holds many files.
+            if !entry.file_name().to_string_lossy().starts_with('.') {
+                collect(&entry.path(), found, depth + 1);
+            }
         }
     } else if metadata.is_file() && concerns(path) {
         found.push((path.to_path_buf(), metadata.len(), metadata.modified().ok()));
@@ -153,6 +173,8 @@ mod tests {
         assert!(changes_a_drawing(&renamed, &here.join("labcraft-gone-v1.0")));
         assert!(changes_a_drawing(&renamed, &here));
         assert!(changes_a_drawing(&written, Path::new("a/main.lcf")));
+        assert!(changes_a_drawing(&written, Path::new("a/labcraft.toml")), "the manifest of a library");
+        assert!(!changes_a_drawing(&written, Path::new("a/bench.toml")), "a simulation file");
         assert!(!changes_a_drawing(&written, &here.join("results.log")));
         assert!(!changes_a_drawing(&EventKind::Access(notify::event::AccessKind::Any), Path::new("a/main.lcf")));
     }

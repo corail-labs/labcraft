@@ -1218,8 +1218,8 @@ labcraft [--lib-path DIR]... [--theme light|dark] [--style FILE] [FOLDER | FILE]
 
 - It opens `FOLDER` as a project in the window of [ide.md](ide.md), as `diagram` reads it (section 7.1): the
   functions named from it, `--lib-path` as for `check`, the limits of section 1 at their defaults. It draws the
-  function shown, and checks and draws again when a program file (`.lcf`, `.lct`) or a folder of the folder or of a
-  `--lib-path` changes (scenario 6, point 3); a `--lib-path` that cannot be watched is looked at every second, and the
+  function shown, and checks and draws again when a program file (`.lcf`, `.lct`), a manifest `labcraft.toml` or a folder changes in
+  the folder, in a `--lib-path` or in a library of its `dependencies` (scenario 6, point 3); a `--lib-path` that cannot be watched is looked at every second, and the
   window says so. Without `FOLDER`, the window opens on the start page (ide.md 10). One project per window: a project
   opened from a window that shows one opens in a window of its own, a process of its own (`docs/architecture.md`,
   12.9). The command palette runs any command, an editing one too, a

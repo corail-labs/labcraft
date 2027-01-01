@@ -83,6 +83,8 @@ pub struct Session {
     pub(crate) wrote_now: Vec<(String, Option<String>)>,
     /// The settings of the user and of the project (commands.md 9.7).
     pub(crate) settings: crate::settings::Held,
+    /// What watches the folders of the libraries of other folders (`follow_linked`).
+    pub(crate) follow: Option<Box<dyn crate::linked::Follow>>,
     /// The computer, as a report names it (`with_machine`).
     machine: crate::bug_report::Machine,
 }
@@ -120,6 +122,7 @@ impl Session {
             wrote_now: Vec::new(),
             agents: Allowed::default(),
             settings,
+            follow: None,
             machine: crate::bug_report::Machine::default(),
         };
         crate::view::settings_changed(&mut session);
@@ -344,6 +347,12 @@ impl Session {
     /// A session that a window of the IDE shows: the commands of the window are enabled (commands.md 6.7, "The window").
     pub fn with_window(&mut self) {
         self.has_window = true;
+    }
+
+    /// A session that tells `follow` the folders of the libraries of other folders that the folder open uses, each time it is
+    /// read: the app watches them as the files of the project (commands.md 9.12). Not a command, as [`Session::files_changed`].
+    pub fn follow_linked(&mut self, follow: Box<dyn crate::linked::Follow>) {
+        self.follow = Some(follow);
     }
 
     /// The computer that a report of `diagnostics.bug_report` names, which the app knows (commands.md 6.8).

@@ -6,7 +6,7 @@
 //! and each detached window its own. Each has its drawing, its values, its trace, its selection and its zoom
 //! ([`Shown`]); the view state of a file and the last drawing of each file are shared.
 //!
-//! It writes no file: the viewer is read-only (scenario 6, point 6). The files are read through the [`Workspace`] of
+//! It writes no file of the project: the viewer is read-only (scenario 6, point 6). The files are read through the [`Workspace`] of
 //! the session; the app watches them and calls [`Session::files_changed`], and a command of the session that writes
 //! marks the view stale, so that the next `view.*` command reads the folder again (decisions of the owner, 2026-11-11).
 
@@ -24,6 +24,7 @@ use serde_json::{Map, Value, json};
 use crate::drawings::{self, Function, Loaded, TracePart};
 use crate::error::CommandError;
 use crate::history::{Author, Folder, path_moved, shown_moved};
+use crate::linked::{self, Links};
 use crate::params::Params;
 use crate::paths::{self, Wanted};
 use crate::session::Session;
@@ -390,6 +391,11 @@ impl View {
         (state, self.style.clone())
     }
 
+    /// The folder open, without links.
+    pub(crate) fn folder_open(&self) -> Option<&Path> {
+        self.folder.as_ref().map(|(path, _)| path.as_path())
+    }
+
     pub fn published(&self) -> &Arc<Published> {
         &self.snapshot
     }
@@ -685,7 +691,7 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     view.now.operator = None;
     view.jumps = jumps::History::default();
     window::forget_closed(view);
-    load(session);
+    let changed = load(session);
     // The operator window of the function that the project names opens with it (commands.md 9.9); a name that is no
     // function of the folder opens none.
     let named = crate::settings::find(crate::settings::OPERATOR_WINDOW).map(|key| session.settings.stores.get(key).0);
@@ -712,7 +718,11 @@ pub fn open(session: &mut Session, params: &Params) -> Result<Value, CommandErro
     let functions: Vec<Value> =
         view.now.functions.iter().map(|listed| json!({ "function": listed.function, "file": listed.file, "drawable": listed.drawable })).collect();
     let check = view.loaded.as_ref().and_then(|loaded| serde_json::to_value(loaded.report.check_document(loaded.counts, false)).ok());
-    Ok(json!({ "functions": functions, "check": check }))
+    let mut answer = json!({ "functions": functions, "check": check });
+    if let Some(answer) = answer.as_object_mut().filter(|_| !changed.is_empty()) {
+        answer.insert("changed_libraries".to_owned(), json!(changed));
+    }
+    Ok(answer)
 }
 
 /// `view.show_function`: a function in a window of its own is shown there, and opens no tab.
@@ -881,6 +891,7 @@ fn using_for(
         limits,
         seen: None,
         hashes: None,
+        links: None,
     };
     let mut names = session.config.shipped.names();
     let work = || {
@@ -1479,11 +1490,15 @@ fn read_again_if_stale(session: &mut Session) {
     }
 }
 
-/// Reads and checks the folder open again.
-fn load(session: &mut Session) {
-    let Some((path, shown)) = session.view.folder.clone() else { return };
+/// Reads and checks the folder open again: the libraries of other folders that changed since the project was last open.
+fn load(session: &mut Session) -> Vec<String> {
+    let Some((path, shown)) = session.view.folder.clone() else { return Vec::new() };
     let config = &session.config;
-    let loaded = drawings::load(&*session.ws, &config.shipped, &path, &config.lib_paths, &config.limits, Some(&session.root));
+    let links = Links::of(session);
+    let root = Some(session.root.as_path());
+    let loaded = drawings::load_following(&*session.ws, &config.shipped, &path, &config.lib_paths, &config.limits, root, Some(&links));
+    let found = links.done();
+    let changed = linked::since_last_time(session, found, loaded.report.errors() > 0);
     let view = &mut session.view;
     view.now.folder = loaded.root.as_ref().map(|_| shown);
     view.now.functions = listed(&loaded);
@@ -1496,6 +1511,7 @@ fn load(session: &mut Session) {
     view.now.warnings = loaded.report.warnings();
     view.loaded = Some(Arc::new(loaded));
     view.publish();
+    changed
 }
 
 /// The file that shows the function of this name: when two files give it (`a.b.lcf` and `a/b.lcf`), the first that is

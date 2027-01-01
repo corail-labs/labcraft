@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
 use labcraft_diagram::style::{self, Style};
-use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::session::Message;
 
@@ -67,7 +67,7 @@ pub fn watch(path: &Path, changes: Sender<Message>) -> Result<RecommendedWatcher
             let _ = changes.send(Message::StyleChanged);
         }
     };
-    let mut watcher = RecommendedWatcher::new(handler, Config::default().with_follow_symlinks(false)).map_err(|error| error.to_string())?;
+    let mut watcher = crate::watch::watcher(handler).map_err(|error| error.to_string())?;
     watcher.watch(&folder, RecursiveMode::NonRecursive).map_err(|error| format!("cannot watch `{}`: {error}", folder.display()))?;
     Ok(watcher)
 }

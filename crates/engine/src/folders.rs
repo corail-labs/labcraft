@@ -15,6 +15,7 @@ use labcraft_check::{
 use labcraft_types::{CheckCounts, Code, Diagnostic, Interner, Limits, Report, Severity, normalize};
 
 use crate::kept::Seen;
+use crate::linked::Links;
 use crate::panics::last_panic;
 use crate::shipped::Shipped;
 use crate::walk::{self, ContentStamp, Found, Refused, Walked, io_text, read_manifest, read_program, read_program_stamped, shown_of, slashed};
@@ -127,7 +128,8 @@ fn check_roots(
     let stamped = purpose.stamp.then_some(&seen);
     // For a run, the files and manifests of the libraries found under `lib_paths`, hashed from what `check` reads, once.
     let hashed = purpose.for_run.then(|| RefCell::new(Hashed::default()));
-    let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: stamped, hashes: hashed.as_ref() };
+    let host =
+        Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: stamped, hashes: hashed.as_ref(), links: None };
     let mut counts = CheckCounts::default();
     let mut kept = Vec::new();
     let mut hashes = Vec::new();
@@ -398,6 +400,8 @@ pub struct Host<'a> {
     pub seen: Option<&'a RefCell<Seen>>,
     /// For a run: where the hashes of the files and manifests of the libraries found outside the folder are noted.
     pub hashes: Option<&'a RefCell<Hashed>>,
+    /// For the window: what the check finds of the libraries of `dependencies`, and who follows their folders.
+    pub links: Option<&'a Links<'a>>,
 }
 
 impl Libraries for Host<'_> {
@@ -440,13 +444,20 @@ impl Libraries for Host<'_> {
         };
         let shown_at = |at: &Path| key.shown_at(at);
         let walked = walk::walk_as(self.ws, &folder, &shown_at(&folder), self.limits);
-        self.library_in(&folder, rest.len(), walked, &shown_at)
+        let found = self.library_in(&folder, rest.len(), walked, &shown_at);
+        if let Some(links) = self.links {
+            links.reads(&shown_at(&folder), if let FoundLibrary::Library(source) = &found { Some(source) } else { None });
+        }
+        found
     }
 
     fn linked(&self, place: &Path, path: &str) -> Linked {
         let found = linked_folder(self.ws, place, path, self.current);
         if let Some(seen) = self.seen {
             seen.borrow_mut().links.insert((place.to_path_buf(), path.to_owned()), found.clone());
+        }
+        if let Some(links) = self.links {
+            links.leads(place, path, found.as_deref().ok());
         }
         match found {
             Ok(folder) => {
@@ -549,9 +560,8 @@ pub fn linked_folder(ws: &dyn Workspace, place: &Path, path: &str, current: Opti
     linked_within(ws, place, path, page.as_deref())
 }
 
-/// [`linked_folder`], with the only folder that can be read, if there is one.
-fn linked_within(ws: &dyn Workspace, place: &Path, path: &str, page: Option<&Path>) -> Result<PathBuf, String> {
-    // Where the whole path leads, for the message, whatever is there.
+/// Where the whole `path` leads from `place`, whatever is there, with the only folder that can be read, if there is one.
+pub fn leads_to(place: &Path, path: &str, page: Option<&Path>) -> Result<PathBuf, String> {
     let mut leads_to = place.to_path_buf();
     for part in path.split('/').filter(|part| !matches!(*part, "" | ".")) {
         if part != ".." {
@@ -565,7 +575,12 @@ fn linked_within(ws: &dyn Workspace, place: &Path, path: &str, page: Option<&Pat
             );
         }
     }
-    let leads_to = plain(&leads_to);
+    Ok(leads_to)
+}
+
+/// [`linked_folder`], with the only folder that can be read, if there is one.
+fn linked_within(ws: &dyn Workspace, place: &Path, path: &str, page: Option<&Path>) -> Result<PathBuf, String> {
+    let leads_to = plain(&leads_to(place, path, page)?);
     let mut folder = place.to_path_buf();
     for part in path.split('/').filter(|part| !matches!(*part, "" | ".")) {
         if part == ".." {

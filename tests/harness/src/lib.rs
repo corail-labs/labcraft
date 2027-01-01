@@ -887,7 +887,7 @@ mod tests {
         let sha = labcraft_trace::sha256_hex(source);
         assert_eq!(labcraft_trace::sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         let files = [("check_voltage.lcf", sha.as_str())];
-        let header = Header { run: "r1", function: "check_voltage", mode: "deterministic", files: &files };
+        let header = Header { run: "r1", function: "check_voltage", mode: "deterministic", files: &files, libraries: &[] };
         let mut writer = TraceWriter::new(Vec::new(), &header);
         let low = |w: &mut ValueWriter<'_>| w.f64(1.5e-7, Some("V"));
         let inputs = [Input { name: "low", ty: "f64[V]", value: &low }];

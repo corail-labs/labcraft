@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::error::CommandError;
 use crate::history::Author;
-use crate::runs::{hold, in_place, lock_of};
+use crate::runs::{hold, in_place, lock_of, own_folder};
 use crate::workspace::{Kind, Workspace};
 
 /// The parameters of a line are cut beyond this many bytes of JSON *(proposed)*, the cut said.
@@ -201,21 +201,12 @@ fn cli_lock(ws: &dyn Workspace, path: &Path) -> Option<crate::workspace::Held> {
 /// Makes `.labcraft/journal/` (and `.labcraft/.gitignore` holding `*` when it makes `.labcraft`), never through a link
 /// that leads out of the project, holds the lock of the process there, and keeps the newest files. The path of the file.
 fn open(ws: &Arc<dyn Workspace>, root: &Path, name: &str, cli: bool, process: u32) -> Option<PathBuf> {
-    let labcraft = root.join(".labcraft");
-    let new = ws.link_metadata(&labcraft).is_err();
-    for (path, shown) in [(labcraft.clone(), ".labcraft"), (labcraft.join("journal"), ".labcraft/journal")] {
-        if ws.link_metadata(&path).is_ok() {
-            if !in_place(&**ws, root, shown) {
-                return None;
-            }
-        } else {
-            ws.create_folders(&path).ok()?;
-        }
+    let folder = own_folder(&**ws, root).ok()?.join("journal");
+    if ws.link_metadata(&folder).is_err() {
+        ws.create_folders(&folder).ok()?;
+    } else if !in_place(&**ws, root, ".labcraft/journal") {
+        return None;
     }
-    if new {
-        ws.write(&labcraft.join(".gitignore"), crate::runs::LABCRAFT_GITIGNORE).ok()?;
-    }
-    let folder = labcraft.join("journal");
     let locks = hold(ws, &folder, process);
     if !cli {
         sweep(&**ws, &folder, name, process, locks);

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use labcraft_check::{Checked, DeclaredFunction};
+use labcraft_check::{Checked, DeclaredFunction, LINKED, LinkedFrom};
 use labcraft_graph::{Decl, PanelDirection, PanelItem};
 use labcraft_ir::{ElementId, Program, Refused, lower_for_run};
 use labcraft_runtime::io::{Context, StartedBy};
@@ -68,6 +68,8 @@ pub(crate) struct Prepared {
     pub check: CheckPart,
     /// The files the run reaches, with the SHA-256 of their bytes, for the first line of the trace.
     pub files: Vec<(String, String)>,
+    /// The libraries of other folders that it reaches, for the same line.
+    pub libraries: Vec<(String, LinkedFrom)>,
     pub trace: TraceMode,
     /// The file of the last trace of the function, from the root (`task::trace_path`).
     pub trace_file: String,
@@ -804,6 +806,7 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
     }
 
     let files = trace_files(session, &reached, &run_checked.hashes);
+    let libraries = trace_libraries(&checked, &reached);
     // The settings of a trace replayed (cli.md 6.4), or why it cannot be replayed (`LC8114`).
     let judged = replayed.as_ref().map(|replayed| replay::judge(replayed, &given.function, &files, max_nesting, limits.max_file_size));
     let from_trace = match judged {
@@ -897,6 +900,7 @@ pub(crate) fn prepare(session: &Session, given: &Given, id: &str) -> Result<Read
         natives,
         check,
         files,
+        libraries,
         trace: given.trace,
         trace_file,
         trace_display,
@@ -937,6 +941,16 @@ fn trace_files(session: &Session, reached: &[&str], hashes: &[(String, String)])
         }
     }
     files
+}
+
+/// The libraries of `dependencies` that hold the files the run reaches, or whose sub-library does, each once by its name, in
+/// the order of the first file reached (commands.md 8).
+fn trace_libraries(checked: &Checked, reached: &[&str]) -> Vec<(String, LinkedFrom)> {
+    let mut named: HashSet<&str> = HashSet::new();
+    let names = reached.iter().filter_map(|shown| shown.strip_prefix(LINKED)?.split('/').next()).filter(|name| named.insert(name));
+    // A shipped library can have the same name, for a library that does not see the linked one.
+    let linked = |name: &str| checked.libraries.iter().filter(|library| library.called == name).find_map(|library| library.linked.clone());
+    names.filter_map(|name| Some((name.to_owned(), linked(name)?))).collect()
 }
 
 /// Why an input whose type holds an opaque type, a function reference, a queue or a notifier has no argument (`LC8107`).

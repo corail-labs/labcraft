@@ -1613,10 +1613,13 @@ root that folder and its libraries those of `--lib-path`, on the disk; it watche
 `Session::set_style`: neither is a command, the first coming from the system, the second being a tool to tune the
 notation. A command of the session that writes a file marks the view stale, and the next `view.*` command reads the
 folder again. The command line is cli.md, section 8.
-Only a change of a program file (`.lcf`, `.lct`) or of a folder is a change: a log that a bench writes into its
+Only a change of a program file (`.lcf`, `.lct`), of a manifest `labcraft.toml` or of a folder is a change: a log that a bench writes into its
 folder checks nothing again. The changes of the 50 ms after the first are taken together, a window that does not
 move. Each path is watched on its own, before it is read; a path that cannot be watched is the only one looked at
-every second. With `--style FILE`, the session draws with the values of `FILE` (notation 10), watched in its folder
+every second. The folders of the libraries of other folders (commands.md 9.12), but the home folder and a whole disk, are followed the same way
+(`apps/labcraft/src/linked.rs`): the check names each one to the app before it reads it (`engine::linked::Follow`), there or not, then
+those that are left. As the watch of a folder does not see it renamed or replaced, the folder above is watched too, for that name
+alone, and every second each is looked for. With `--style FILE`, the session draws with the values of `FILE` (notation 10), watched in its folder
 and read again within the same 50 ms, and publishes them with the drawing, which the canvas paints with.
 The trace (cli.md 8): after each command the thread of the session publishes the
 drawing, then calls `Session::look_at_trace`, which reads the trace of the function shown when the drawing is new or
@@ -1643,7 +1646,7 @@ leaves out every path under a hidden name below what it watches, which a walk ne
   `Arc<Drawing>`. While a drawing is computed, the one before
   stays on screen; a function that is no longer drawable keeps its last drawing with its diagnostics
   (scenario 6, point 3).
-- **Watching.** `notify` (CC0-1.0) watches the folder and the folders of `--lib-path`, without
+- **Watching.** `notify` (CC0-1.0) watches the folder, the folders of `--lib-path` and those of the libraries of `dependencies`, without
   following symbolic links (cli.md, section 1); the changes of 50 ms are taken together, then the session checks
   again what they touch and draws the function shown. The trace shown is looked at every second, and read again when
   a run has replaced it. File
@@ -2082,6 +2085,8 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   makes a step or has an effect (commands.md 1: files, hardware, a run), and `commands.execute` is judged by the
   command it runs; a read (`file.read`, `functions.list`, `history.list`, `view.*`) is no line, so that what a window reads
   to draw itself never fills the journal.
+- **What the libraries held** (commands.md 9.12, "Since last time") is in `.labcraft/libraries.toml`, which `engine::linked` compares
+  at `view.open` and writes after each check that finds something else, for a window on the root of the project.
 - **The recovery folder** of the `Text` panel is `.labcraft/recovery/`: a text that does not parse is kept there under
   the path of its file, and removed when the text parses again. When the project opens and a recovery file is newer
   than its file, the window says so and offers to take it back. The session writes and reads it through its

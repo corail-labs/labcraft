@@ -698,20 +698,7 @@ impl ProjectFile {
 
     /// The file as TOML, none when it is not there; why it does not read, or is not in the project.
     fn doc(ws: &dyn Workspace, root: &Path) -> Result<Option<toml_edit::DocumentMut>, String> {
-        let path = project_path(root);
-        if ws.link_metadata(&path).is_err() {
-            return Ok(None);
-        }
-        // Never through a link that leads out of the project, as for a write.
-        if !crate::runs::in_place(ws, root, PROJECT_FILE) {
-            return Err("it leads out of the project through a link".to_owned());
-        }
-        let text = match ws.read(&path, MAX_PROJECT_FILE) {
-            Ok(Read::Bytes(bytes)) => String::from_utf8(bytes).map_err(|_| "it is not UTF-8".to_owned())?,
-            Ok(Read::TooLarge(size)) => return Err(format!("it holds {size} bytes, over {MAX_PROJECT_FILE}")),
-            Err(error) => return Err(crate::walk::io_text(&error)),
-        };
-        text.parse::<toml_edit::DocumentMut>().map(Some).map_err(|error| error.message().to_owned())
+        toml_in_project(ws, root, PROJECT_FILE, MAX_PROJECT_FILE)
     }
 
     /// Writes `value` (`None`: takes the key out) in the file as it is now, the rest of it as it was, and makes
@@ -728,6 +715,26 @@ impl ProjectFile {
             .map_err(|error| CommandError::new("file.unwritable", format!("`{PROJECT_FILE}` cannot be written: {}", crate::walk::io_text(&error))))?;
         Ok(keys_in(&doc, |key| key.project))
     }
+}
+
+/// The file `shown`, from the root, as TOML, none when it is not there; why it does not read, holds over `max` bytes, or is not
+/// in the project.
+pub(crate) fn toml_in_project(ws: &dyn Workspace, root: &Path, shown: &str, max: u64) -> Result<Option<toml_edit::DocumentMut>, String> {
+    let mut path = root.to_path_buf();
+    path.extend(shown.split('/'));
+    if ws.link_metadata(&path).is_err() {
+        return Ok(None);
+    }
+    // Never through a link that leads out of the project, as for a write.
+    if !crate::runs::in_place(ws, root, shown) {
+        return Err("it leads out of the project through a link".to_owned());
+    }
+    let text = match ws.read(&path, max) {
+        Ok(Read::Bytes(bytes)) => String::from_utf8(bytes).map_err(|_| "it is not UTF-8".to_owned())?,
+        Ok(Read::TooLarge(size)) => return Err(format!("it holds {size} bytes, over {max}")),
+        Err(error) => return Err(crate::walk::io_text(&error)),
+    };
+    text.parse::<toml_edit::DocumentMut>().map(Some).map_err(|error| error.message().to_owned())
 }
 
 /// The keys that `doc` holds, among those `taken` keeps, each with a value it takes.

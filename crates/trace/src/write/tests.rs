@@ -5,8 +5,13 @@ fn lines(bytes: &[u8]) -> Vec<String> {
     String::from_utf8(bytes.to_vec()).unwrap().lines().map(str::to_owned).collect()
 }
 
-const HEADER: Header<'static> =
-    Header { run: "r2", function: "check_voltage", mode: "deterministic", files: &[("check_voltage.lcf", "ab"), ("Verdict.lct", "cd")] };
+const HEADER: Header<'static> = Header {
+    run: "r2",
+    function: "check_voltage",
+    mode: "deterministic",
+    files: &[("check_voltage.lcf", "ab"), ("Verdict.lct", "cd")],
+    libraries: &[],
+};
 
 /// The lines of the example of commands.md 8, written by hand in the order of the writer: `seq`, `t_ms`, `event`,
 /// `frame`, then what the event holds.
@@ -106,6 +111,19 @@ fn the_files_of_the_first_line_are_dropped_past_its_bound() {
     // What comes before the files takes 99 bytes, each entry 38 and a comma, the tail 64: 99 + 38 + 39 + 39 = 215 fits in 236.
     assert_eq!(json["files"].as_array().unwrap().len(), 3);
     assert_eq!(json["truncated"], true);
+}
+
+#[test]
+fn the_libraries_of_the_first_line_come_before_its_files_and_keep_to_its_bound() {
+    let libraries = [Linked { name: "meas", version: Some("1.2.0"), path: "../a/meas" }, Linked { name: "dsp", version: None, path: "../\"d\"" }];
+    let header = Header { files: &[("a.lcf", "ab")], libraries: &libraries, ..HEADER };
+    let written = |limits| lines(&TraceWriter::with_limits(Vec::new(), &header, limits).into_inner()).remove(0);
+    let whole = r#""libraries":[{"name":"meas","version":"1.2.0","path":"../a/meas"},{"name":"dsp","path":"../\"d\""}],"files":[{"file":"a.lcf","sha256":"ab"}]}"#;
+    assert!(written(WriteLimits::default()).ends_with(whole));
+    let cut = written(WriteLimits { line: 300, ..WriteLimits::default() });
+    let json: serde_json::Value = serde_json::from_str(&cut).unwrap();
+    assert_eq!((json["libraries"].as_array().map(Vec::len), &json["truncated"]), (Some(1), &serde_json::json!(true)), "{cut}");
+    assert!(cut.len() <= 300 && json["files"].is_array());
 }
 
 #[test]

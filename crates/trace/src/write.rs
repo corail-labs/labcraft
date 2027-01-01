@@ -37,6 +37,18 @@ pub struct Header<'a> {
     pub mode: &'a str,
     /// `(file, sha256)`, as `check` names the file: `check_voltage.lcf`, `<labcraft>/scpi/query_f64.lcf`.
     pub files: &'a [(&'a str, &'a str)],
+    /// The libraries of other folders that the run read (spec 4.3); without one, the line does not name them.
+    pub libraries: &'a [Linked<'a>],
+}
+
+/// A library of `dependencies` that the run read: its files are in `files`.
+#[derive(Clone, Copy, Debug)]
+pub struct Linked<'a> {
+    pub name: &'a str,
+    /// The `version` of its manifest.
+    pub version: Option<&'a str>,
+    /// As the entry of `dependencies` writes it, never where it leads on the computer of the run.
+    pub path: &'a str,
 }
 
 /// A value of an event, with its name and its type as the trace writes it (`f64[V]`).
@@ -232,6 +244,20 @@ impl Line<'_> {
     }
 }
 
+/// `{"name":…,"version":…,"path":…}`, without the version of a library that gives none.
+fn linked_entry(library: &Linked<'_>) -> String {
+    let mut entry = "{\"name\":".to_owned();
+    push_string(&mut entry, library.name);
+    if let Some(version) = library.version {
+        entry.push_str(",\"version\":");
+        push_string(&mut entry, version);
+    }
+    entry.push_str(",\"path\":");
+    push_string(&mut entry, library.path);
+    entry.push('}');
+    entry
+}
+
 /// Writes a trace, line by line, to `sink`. A sink that fails stops the trace, never the run: [`TraceWriter::error`].
 pub struct TraceWriter<W: io::Write> {
     sink: W,
@@ -292,6 +318,21 @@ impl<W: io::Write> TraceWriter<W> {
             push_string(&mut text, value);
         }
         let mut line = Line { text: &mut text, limit: self.limits.line, values_cut: false, truncated: false };
+        // The libraries first: they are few, and the files take all the room that is left.
+        let mut libraries = String::new();
+        for library in header.libraries {
+            let entry = linked_entry(library);
+            if libraries.len() + entry.len() > line.room() / 2 {
+                line.truncated = true;
+                break;
+            }
+            libraries.push_str(if libraries.is_empty() { ",\"libraries\":[" } else { "," });
+            libraries.push_str(&entry);
+        }
+        if !libraries.is_empty() {
+            line.text.push_str(&libraries);
+            line.text.push(']');
+        }
         if line.entries(",\"files\":", header.files, false).is_err() {
             line.text.push_str(",\"files\":[]");
             line.truncated = true;

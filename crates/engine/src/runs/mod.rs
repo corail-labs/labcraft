@@ -18,8 +18,10 @@ mod read;
 mod replay;
 mod task;
 
+#[cfg(test)]
+pub(crate) use task::LABCRAFT_GITIGNORE;
 pub use task::labcraft_folder;
-pub(crate) use task::{LABCRAFT_GITIGNORE, hold, in_place, lock_of, trace_path};
+pub(crate) use task::{hold, in_place, lock_of, own_folder, trace_path};
 #[cfg(test)]
 mod tests;
 

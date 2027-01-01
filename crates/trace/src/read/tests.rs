@@ -67,7 +67,7 @@ fn read_expecting(lines: &[&str], expected: Expected, limits: ReadLimits) -> Tra
 /// What the writer writes, the reader reads: the two halves of the crate cannot drift apart.
 #[test]
 fn what_the_writer_writes_the_reader_reads() {
-    let header = Header { run: "r1", function: "f", mode: "deterministic", files: &[("f.lcf", "ab")] };
+    let header = Header { run: "r1", function: "f", mode: "deterministic", files: &[("f.lcf", "ab")], libraries: &[] };
     let mut writer = TraceWriter::new(Vec::new(), &header);
     let resource = |w: &mut ValueWriter<'_>| w.string("SIM::DMM0");
     let low = |w: &mut ValueWriter<'_>| w.f64(220.0, Some("V"));
@@ -340,7 +340,7 @@ fn a_hostile_trace_costs_its_length() {
 /// The lines that the writer shortens to stay within 16 MiB are read: the trace is cut, and what follows them stands.
 #[test]
 fn the_lines_the_writer_shortens_are_read() {
-    let header = Header { run: "r1", function: "f", mode: "deterministic", files: &[] };
+    let header = Header { run: "r1", function: "f", mode: "deterministic", files: &[], libraries: &[] };
     let limits = crate::write::WriteLimits { line: 300, ..crate::write::WriteLimits::default() };
     let mut writer = TraceWriter::with_limits(Vec::new(), &header, limits);
     let long = "n".repeat(100);

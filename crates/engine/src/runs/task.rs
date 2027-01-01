@@ -18,7 +18,7 @@ use labcraft_runtime::run::{
     AbortBy, Applied, Control, Live, Native, PanelSetting, Pool, Progress, RealTime, Run, RunEnd, SetBy, Unobserved, Wake, run,
 };
 use labcraft_runtime::trace::TraceObserver;
-use labcraft_trace::{Header, WriteLimits};
+use labcraft_trace::{Header, Linked, WriteLimits};
 use serde_json::{Value as Json, json};
 
 use super::Tag;
@@ -443,18 +443,29 @@ fn gitignore(ws: &dyn Workspace, labcraft: &Path) -> io::Result<()> {
     ws.write(&path, new.as_bytes())
 }
 
-/// Makes `.labcraft` under the root, never through a link that leads out of the project, and its `.gitignore`: for
-/// the settings of the project (commands.md 9.7).
-pub fn labcraft_folder(ws: &dyn Workspace, root: &Path) -> Result<(), String> {
+/// Makes `.labcraft` under the root with its `.gitignore`, or leaves the one that is there as it is, never through a link that
+/// leads out of the project: for the files that git does not see (the journal, `libraries.toml`).
+pub(crate) fn own_folder(ws: &dyn Workspace, root: &Path) -> Result<PathBuf, String> {
     let labcraft = root.join(".labcraft");
     if ws.link_metadata(&labcraft).is_ok() {
         if !in_place(ws, root, ".labcraft") {
             return Err("`.labcraft` leads out of the project through a link".to_owned());
         }
-    } else if let Err(error) = ws.create_folders(&labcraft) {
-        return Err(format!("`.labcraft` cannot be made: {}", io_text(&error)));
+        return Ok(labcraft);
     }
-    gitignore(ws, &labcraft).map_err(|error| format!("`.labcraft/.gitignore` cannot be written: {}", io_text(&error)))
+    ws.create_folders(&labcraft).map_err(|error| format!("`.labcraft` cannot be made: {}", io_text(&error)))?;
+    ws.write(&labcraft.join(".gitignore"), LABCRAFT_GITIGNORE).map_err(|error| gitignore_unwritten(&error))?;
+    Ok(labcraft)
+}
+
+fn gitignore_unwritten(error: &io::Error) -> String {
+    format!("`.labcraft/.gitignore` cannot be written: {}", io_text(error))
+}
+
+/// [`own_folder`], its `.gitignore` completed: for the settings of the project, which git sees (commands.md 9.7).
+pub fn labcraft_folder(ws: &dyn Workspace, root: &Path) -> Result<(), String> {
+    let labcraft = own_folder(ws, root)?;
+    gitignore(ws, &labcraft).map_err(|error| gitignore_unwritten(&error))
 }
 
 /// Makes the folder of the trace (and `.labcraft/.gitignore` holding `*` when it makes `.labcraft`), refuses one that a link
@@ -543,6 +554,7 @@ pub(crate) fn execute(
         natives,
         check,
         files,
+        libraries,
         trace,
         trace_file: under,
         trace_display,
@@ -560,7 +572,9 @@ pub(crate) fn execute(
     let header_files: Vec<(&str, &str)> = files.iter().map(|(file, sha)| (file.as_str(), sha.as_str())).collect();
     let shown = program.functions.first().map_or(function.as_str(), |top| &*top.shown);
     let mode = if real_time { "real_time" } else { "deterministic" };
-    let header = Header { run: &id, function: shown, mode, files: &header_files };
+    let header_libraries: Vec<Linked<'_>> =
+        libraries.iter().map(|(name, from)| Linked { name, version: from.version.as_deref(), path: &from.path }).collect();
+    let header = Header { run: &id, function: shown, mode, files: &header_files, libraries: &header_libraries };
     let of = ReportOf {
         run: &id,
         program: &program,

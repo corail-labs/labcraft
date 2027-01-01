@@ -35,6 +35,7 @@ pub mod guide;
 pub mod history;
 pub mod journal;
 mod kept;
+pub mod linked;
 pub mod panics;
 mod params;
 pub mod paths;

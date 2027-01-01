@@ -20,6 +20,7 @@ pub mod examples;
 pub mod frames;
 pub mod held;
 pub mod install;
+pub mod linked;
 pub mod monitors;
 pub mod picture;
 pub mod reopen;

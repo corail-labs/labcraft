@@ -448,7 +448,7 @@ watches the files says so.
 |---|---|---|
 | `diagram.svg` | The options of `labcraft-cli diagram` ([cli.md](cli.md), section 7), less the file it writes to and the folders of `--lib-path`, which are the session's: `folder`, *`functions`* (all by default), *`theme`* (`both`), *`one_ink`* (`false`) (every data wire in one ink, not in the colour of its type), *`arms`* (`all`) (or `tabs`: each `match`, `handle` and `events` in tabs, with one arm, [cli.md](cli.md), 7.2), *`max_diagram_nodes`* (20,000), *`trace`* (a trace of the project, with exactly one function in `functions`: its values on the wires, [cli.md](cli.md), 7.3), *`max_trace_size`* (536,870,912) | The SVG of each function asked for, the same as `labcraft-cli diagram --svg` writes, in the field `image` of its entry, and its report `labcraft-diagram/1` without `svg`, since no file is written, with its `trace` part when `trace` is given, so that an agent sees the drawing of what it wrote (D-18). When the result would pass the bound of a result (section 2), the SVGs give way from the last function to the first, each `image` as `{ "$cut": true }`, until it fits, and the result says `truncated`: an agent can ask for one function at a time, or use `labcraft-cli diagram`, which writes files and has no such bound |
 | `diagram.export` | `function` (of the open folder or of a shipped library), `path` (a `.png` or a `.svg` of the project, which gives the format), *`theme`* (`light`) (or `dark`), *`values`* (`false`) (the values of the run that the window shows over the function), *`arms`* (`all`) (or `tabs`) | Writes the diagram of the function, whole, as the window draws it: the settings `view.standard_everywhere` and those of `appearance` apply, and every arm of a `match`, a `handle` and an `events` is drawn. With `arms` at `tabs`, each of them is in tabs, with the arm that the window shows, picked or taken by the run, the first for a function that no window has shown; one unfolded there (`view.set_state`) stays unfolded. The SVG has the colours of one theme as values, with no CSS variable, for a tool that is not a browser; its font is named, not embedded (notation 2.3). A PNG is drawn from that SVG with the font Hack alone, at 2 pixels for a unit; past 16,384 pixels on a side or 64 million in all, the scale goes down. Returns `{ "written": path }`, and `scale`, the pixels for a unit, for a PNG. The file is written whole or not at all, and is no step of the history: one that exists is replaced only when it is the picture of a diagram, and is `path.exists` otherwise. A function that does not draw now is `params.invalid`. It serves a session that has a viewer |
-| `view.open` | `folder` (a library folder of the project, as the `folder` of `library.check`: `.` for its root) | The functions of the folder, each with its file and whether it is drawable, and the report of `check` (`labcraft-check/1`). The viewer shows it in place of the folder open before, and watches its files. It shows the first function, in a window of its own with the setting `view.functions_in_windows`. The desktop app, opening a project, gives it back the tabs and the windows kept for it in place of the first function, unless `view.restore_tabs` is off (ide.md 3) |
+| `view.open` | `folder` (a library folder of the project, as the `folder` of `library.check`: `.` for its root) | The functions of the folder, each with its file and whether it is drawable, and the report of `check` (`labcraft-check/1`). `changed_libraries`, there only when one did, names the libraries of other folders that changed since the project was last open on this computer, once (9.12). The viewer shows the folder in place of the one open before, and watches its files. It shows the first function, in a window of its own with the setting `view.functions_in_windows`. The desktop app, opening a project, gives it back the tabs and the windows kept for it in place of the first function, unless `view.restore_tabs` is off (ide.md 3) |
 | `view.show_function` | `function` (a function of the open folder or of a shipped library, named as the `FUNCTION` of `diagram`, cli.md 7), *`preview`* (`false`) (its tab is a preview, which the next preview replaces, ide.md 3; shown again without it, the tab stays), *`jump`* (for the window: the tab from which the user goes there, `{ "function" }` or `{ "file" }`, or `{}` for the one that the window of the project shows; `view.back` goes back to it, 6.7; without it, the tab is shown as by a click on its title) | Draws it in the viewer, as its file gives it (cli.md 7.1); returns its entry of `diagrams` in `labcraft-diagram/1` (function, file, drawn, nodes, codes). A function of a shipped library (`scpi.query_f64`, #697) is shown too, read only, drawn from its built-in file (`<labcraft>/scpi/query_f64.lcf`) as a run of a folder that uses its library would check it: every command that edits it is `path.outside_project` (9.2), and no operator window opens on it. A function in a window of its own (ide.md 9) stays there: no tab opens, and its entry is returned as its window last drew it. With `view.functions_in_windows` (9.7), a function with no tab opens in a window of its own, and `preview` changes nothing. An unknown function is an error of the command |
 | `view.show_file` | `file` (a `.lcf` or a `.lct` of the open folder, from its root, its folders joined by `/`, or of a shipped library, `<labcraft>/…`), *`preview`* (`false`), *`jump`* (as in `view.show_function`) | Shows the function or the type of the file in its tab (ide.md 3; #360): the function of a `.lcf` as `view.show_function` shows it, and returns the same; the type of a `.lct` in its tab, on the view it had while its tab was open, else on its form, the view `type`, or on `text` when the file does not read (ide.md 3), and returns `{ "type", "file" }`. A tab in a window of its own stays there, and one opens there with `view.functions_in_windows`, as for `view.show_function`. A file of a shipped library (`<labcraft>/visa/Address.lct`) is shown the same way, read only (#697), a type named by its library (`visa.Address`). A file that gives no function and no type of the folder or of a shipped library is `params.invalid` |
 | `view.set_standard_view` | `on` (boolean) | Writes `view.standard_everywhere` in the settings of the user (9.7), which shows every node in standard view (notation 3); returns the value it had, as `{ "before": false }`. Changes no file of the project; a store of the user that cannot be written is `file.unwritable` |
@@ -795,7 +795,10 @@ The example leaves lines out, and files from the first line.
   in the order of the first program file of its library, and shown as they are (`labcraft.toml` for the project's own,
   `lib/labcraft.toml` for a library of the project, `libs/visa/labcraft.toml` for one found through `--lib-path libs`,
   `<linked>/meas/labcraft.toml` for one of `dependencies` (cli.md 3), `<labcraft>/visa/labcraft.toml` for a shipped one, hashed from its built-in text). A library without a manifest, or
-  whose manifest is not UTF-8 text (`LC0106`), adds none.
+  whose manifest is not UTF-8 text (`LC0106`), adds none. When the run read libraries of `dependencies` (spec 4.3), the line also gives
+  `libraries`, before `files`: for each, its `name`, its `version` when its manifest gives one, and its `path`, as the entry writes
+  it and never where it leads on the computer of the run: `"libraries":[{"name":"meas","version":"1.2.0","path":"../bench_a/meas"}]`.
+  A sub-library counts as its library, and a library that another brings has the `path` of the manifest that names it.
 - **A frame** is one call of a function: the `call` event gives it a number, the number of the frame that
   called it (`parent`), the node of the caller and its `iter` there, the function, its inputs (`in`: name,
   type and value of each, in the order of the signature, an element parameter left out since it holds no value, as the outputs of a report), and the type of each
@@ -827,8 +830,8 @@ The example leaves lines out, and files from the first line.
   the order the run made them: among the nodes ready at one time, the global order of spec 8, or the order drawn from
   `schedule_seed`.
 - **Bounded**. Values are cut as in section 5. A whole line stays within 16 MiB, its
-  `types` and the `files` of the first line included: past it, the values of the line that are left show as
-  `{ "$cut": true }`, then the entries of `types` and `files` that are left are dropped and the line says
+  `types`, the `libraries` and the `files` of the first line included: past it, the values of the line that are left show as
+  `{ "$cut": true }`, then the entries of `types`, `libraries` and `files` that are left are dropped and the line says
   `"truncated": true`; a line that would still pass 16 MiB (a signature of hundreds of thousands of inputs) keeps
   only its `seq`, `t_ms`, `event`, `frame`, `node` and `"truncated": true`. So a reader that takes 16 MiB per line
   reads every line whole. After 1,000,000 events
@@ -1546,15 +1549,19 @@ another.
   link is `file.stale`, for every command.
 - **An entry written in a way that no command follows** (`{ dsp.path = "../dsp" }` in a table on one line) is `file.unparsed`, and nothing
   is written.
-- **A change in an original** *(planned)* is seen as a change of a file of the project is, and checked again; it is no step of the
-  history of the project, since the project did not change.
-- **Since last time** *(planned)*. `.labcraft/libraries.toml`, which git does not see, keeps the SHA-256 of what each library of
-  `dependencies` held when the project was last open on this computer. When it differs at the next opening, the window
-  says so once (ide.md 4). The first opening says nothing.
-
-The first line of a trace (section 8) gains *(planned)*
-`libraries`: for each library of `dependencies` that the run read, its `name`, its `version` and its `path`; the
-SHA-256 of its files is in `files` already.
+- **A change in an original**, its manifest included, is seen as a change of a file of the project is, and checked again; it is no
+  step of the history of the project, since the project did not change. So are a folder that goes away, one that comes back, and
+  the libraries that a linked one brings by its own `dependencies`. The home folder or a whole disk, which is no library, is not
+  followed, and the window says so. On Windows, as for the folder of the project, no folder above one that is followed can be renamed or
+  removed while the project is open.
+- **Since last time.** `.labcraft/libraries.toml`, which git does not see, keeps the SHA-256 of what each library of
+  `dependencies`, and each of its sub-libraries that something uses, held when the project was last open on this computer. When it
+  differs at the next opening, `view.open` names the library in `changed_libraries`, and the window says so once
+  *(planned for the window)* (ide.md 4). The first opening says nothing, nor does a library seen for the first time, or a change
+  that the window saw while the project was open. A library that is not there is still known when it comes back. Only a window
+  on the root of the project writes the file: what an agent or the command line reads, the user has not seen. A file that does
+  not read is as one that is not there, and one that cannot be written is left: neither is ever an error.
+- **In a trace**, the first line names the libraries of `dependencies` that the run read, in `libraries` (section 8).
 
 ## 10. Left for later
 

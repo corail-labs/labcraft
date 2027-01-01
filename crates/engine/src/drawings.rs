@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::error::CommandError;
 use crate::folders::{Host, library_of, readable_lib_paths, roots};
+use crate::linked::Links;
 use crate::panics::last_panic;
 use crate::params::Params;
 use crate::paths::{self, Wanted};
@@ -60,6 +61,19 @@ pub struct Loaded {
 /// Reads and checks `folder` with the folders of `--lib-path`, its paths shown from `current`, keeping the first
 /// diagnostics of each file for its picture, whatever `--max-report` lists (`docs/cli.md`, 7.2).
 pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[PathBuf], limits: &Limits, current: Option<&Path>) -> Loaded {
+    load_following(ws, shipped, folder, lib_paths, limits, current, None)
+}
+
+/// [`load`], noting in `links` what it finds of the libraries of other folders.
+pub fn load_following(
+    ws: &dyn Workspace,
+    shipped: &Shipped,
+    folder: &Path,
+    lib_paths: &[PathBuf],
+    limits: &Limits,
+    current: Option<&Path>,
+    links: Option<&Links<'_>>,
+) -> Loaded {
     let mut limits = limits.clone();
     limits.keep_per_file = MAX_LINES;
     let limits = &limits;
@@ -68,7 +82,7 @@ pub fn load(ws: &dyn Workspace, shipped: &Shipped, folder: &Path, lib_paths: &[P
     let mut report = std::mem::replace(&mut walked.report, Report::for_limits(limits));
     let lib_paths = readable_lib_paths(ws, &folders, lib_paths, current, &mut report);
     let in_the_walk: HashSet<PathBuf> = walked.reached().collect();
-    let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: None, hashes: None };
+    let host = Host { ws, shipped, lib_paths: &lib_paths, in_the_walk: &in_the_walk, current, limits, seen: None, hashes: None, links };
     let mut names = shipped.names();
     let Some(root) = roots(ws, &folders, current).into_iter().next() else {
         let (functions, type_files) = (Vec::new(), Vec::new());
