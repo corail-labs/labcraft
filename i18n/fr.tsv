@@ -1528,6 +1528,7 @@
 	`{variable}` stands for a type: {kind}. Each call has its own.	`{variable}` désigne un type : {kind}. Chaque appel a le sien.
 	`{variable}` stands for any type. Each call has its own.	`{variable}` désigne n’importe quel type. Chaque appel a le sien.
 	`{word}`: click, then draw it from corner to corner; or drag it to the canvas	`{word}` : cliquer, puis le dessiner d’un coin à l’autre ; ou le faire glisser sur le canvas
+	`{word}`: drag it to the canvas	`{word}` : faire glisser sur le canvas
 	`{zip}` is a zip, and the web page opens a folder only: unzip it, then drop the folder or choose it with Open folder	`{zip}` est un zip, et la page web n’ouvre que des dossiers : le décompresser, puis déposer le dossier ou le choisir avec Ouvrir un dossier
 	a bool or an integer without a unit	un bool ou un entier sans unité
 	a carry is for a `for` or a `loop`	un carry est pour un `for` ou une `loop`
@@ -1547,6 +1548,7 @@
 	an integer without a unit	un entier sans unité
 	another folder was opened	un autre dossier a été ouvert
 	another window of LabCraft is installing this update	une autre fenêtre de LabCraft est en train d’installer cette mise à jour
+	array	tableau
 	auto	auto
 	base type	type de base
 	branch	créer une branche
@@ -1627,6 +1629,7 @@
 	not a list of entries	ce n’est pas une liste d’entrées
 	not found	introuvable
 	not watching `{folder}`, {why}	`{folder}` n’est pas surveillé, {why}
+	number	nombre
 	one project, copied into your documents, ready to run	un projet, copié dans les documents, prêt à lancer
 	one project, opened in this page, in memory	un projet, ouvert dans cette page, en mémoire
 	only the block in compact view of a function of the project moves its terminals: a function shipped with LabCraft or found with --lib-path keeps its own	seul le bloc en vue compacte d’une fonction du projet déplace ses terminaux : une fonction fournie avec LabCraft ou trouvée avec --lib-path garde les siens
@@ -1702,6 +1705,7 @@
 	this program is not found ({error})	ce programme est introuvable ({error})
 	this project	ce projet
 	three values watched, each with a red dot	trois valeurs observées, chacune avec un point rouge
+	true / false	true / false
 	type {name}	type {name}
 	type {ty}	type {ty}
 	type {ty}, line {line}	type {ty}, ligne {line}
